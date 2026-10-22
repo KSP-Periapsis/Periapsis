@@ -190,6 +190,47 @@ public sealed class AtmosphereNodes
         SunLevel = craftFromBodyCentre is { } from && towardsSunSim is { } sun && from.Magnitude > 1.0 && FocusRadius(frame, focusBodyId) is { } radius
             ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)
             : 1.0;
+        UpdateSunDisc(frame, camera);
+    }
+
+    /// <summary>The star's body id in stock content (the sun's disc is drawn for it).</summary>
+    private const int StarBodyId = 1;
+
+    /// <summary>The star's colour before the air it shines through (the same base as the star's own sphere).</summary>
+    private static readonly Vec3 StarBase = new(1.0, 0.93, 0.7);
+
+    /// <summary>Plan 486: the star's disc in the sky as the camera sees it: half the angle it spans (2·atan(R/d) is its diameter), 0 when none is drawn (map view, no star, camera inside it).</summary>
+    public double SunDiscAngularRadius { get; private set; }
+
+    /// <summary>
+    /// Plan 486: the sun as a disc in the starfield shader, at the angular size the body data gives (asin of radius over distance), in the direction of the star's centre. The star's own sphere is
+    /// clipped by the camera's far plane from any planet (13.6 million km away against 1 million km), so the flight view had no sun at all; a disc in the sky has no distance. The map draws the
+    /// star as a body in its own scaled scene, so the disc is off there. The starfield is dimmed by the sky's exposure, so the disc's colour is raised by the same factor to stay as bright
+    /// by day.
+    /// </summary>
+    private void UpdateSunDisc(RenderFrameSnapshot frame, Camera3D camera)
+    {
+        if (_environment.Sky?.SkyMaterial is not ShaderMaterial material)
+            return;
+        SunDiscAngularRadius = 0.0;
+        foreach (var body in frame.Bodies)
+        {
+            if (body.Id != StarBodyId || body.RadiusMetres <= 0)
+                continue;
+            var toStar = GodotFrames.Position(body) - camera.GlobalPosition;
+            var distance = toStar.Length();
+            if (distance > body.RadiusMetres * 1.0001 && !MapViewActive && !_probe)
+                SunDiscAngularRadius = System.Math.Asin(body.RadiusMetres / distance);
+            if (SunDiscAngularRadius > 0.0)
+            {
+                var gain = 1.0 / System.Math.Max(_environment.BackgroundEnergyMultiplier, 0.02);
+                material.SetShaderParameter("sun_dir", toStar / distance);
+                material.SetShaderParameter("sun_radius", (float)SunDiscAngularRadius);
+                material.SetShaderParameter("sun_tint", new Vector3((float)(StarBase.X * Sunlight.X * gain), (float)(StarBase.Y * Sunlight.Y * gain), (float)(StarBase.Z * Sunlight.Z * gain)));
+            }
+            break;
+        }
+        material.SetShaderParameter("sun_on", SunDiscAngularRadius > 0.0 ? 1.0f : 0.0f);
     }
 
     /// <summary>

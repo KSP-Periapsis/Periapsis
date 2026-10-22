@@ -298,7 +298,7 @@ public partial class Boot
                 break;
             case HubClickKind.OpenVesselEditor:
                 // Plan 420: the building's editor is built behind the loading screen (the first time it is a long build) and shown once its interior stands.
-                BeginTransition($"Opening the {HubFacilityRules.DisplayName(nodeName)}", "Building the editor", () => OpenEditor(click.Facility), () => _editor is null || _editor.InteriorReady);
+                BeginTransition($"Opening the {HubFacilityRules.DisplayName(nodeName)}", "Building the editor", () => OpenEditor(click.Facility), () => _editor is null || _editor.FirstFrameReady, () => _editor?.LoadProgress() ?? (1.0, "Ready"));
                 break;
             case HubClickKind.OpenScienceArchive:
                 // Plan 406: the research building lists what the game has collected; a sandbox game earns no science, so it says so.
@@ -621,6 +621,7 @@ public partial class Boot
         });
         _settingsWindow.CloseRequested += CloseSettings;
         _modalLayer.AddChild(_settingsWindow);
+        UiKit.HideOpenerWhileOpen(_pauseMenu, _settingsWindow);
         _hub?.SetInputEnabled(false);
     }
 
@@ -765,6 +766,7 @@ public partial class Boot
         _recoverConfirm.Confirmed += RecoverFromPause;
         _recoverConfirm.Cancelled += CloseRecoverConfirm;
         _modalLayer.AddChild(_recoverConfirm);
+        UiKit.HideOpenerWhileOpen(_pauseMenu, _recoverConfirm);
     }
 
     private void CloseRecoverConfirm()

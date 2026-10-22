@@ -22,6 +22,8 @@ public partial class Boot
     private int _transitionFrames;
     private double _transitionSeconds;
     private bool _transitionBusy;
+    private Func<(double Fraction, string Text)>? _transitionProgress;
+    private int _transitionReadyFrames;
 
     /// <summary>True from a transition's request until its scene is ready (a second click on a building is ignored meanwhile).</summary>
     public bool TransitionBusy => _transitionBusy;
@@ -39,8 +41,10 @@ public partial class Boot
     /// Runs <paramref name="work"/> as the transition called <paramref name="title"/>, announcing it as <paramref name="step"/>; <paramref name="ready"/> says when the result may be shown
     /// (after at least three frames; null: the three frames alone). Returns false, and does nothing, while another transition is running.
     /// </summary>
-    private bool BeginTransition(string title, string step, Action work, Func<bool>? ready = null)
+    private bool BeginTransition(string title, string step, Action work, Func<bool>? ready = null, Func<(double Fraction, string Text)>? progress = null)
     {
+        _transitionProgress = progress;
+        _transitionReadyFrames = 0;
         if (!LoadingEnabled && (_transitionBusy || !_loadComplete || _watchReady))
         {
             // A scripted run presses faster than a player: the work is never refused or put off, it just goes untimed.
@@ -95,9 +99,20 @@ public partial class Boot
         _transitionSeconds += delta;
         var timedOut = _transitionSeconds > TransitionTimeoutSeconds;
         var ready = _transitionFrames >= 3 && (_transitionReady?.Invoke() ?? true);
-        if (!ready && !timedOut)
+        // Plan 486: ready for two frames in a row (one frame drawn with everything in place under the screen), and the bar has reached its end before the screen goes.
+        _transitionReadyFrames = ready ? _transitionReadyFrames + 1 : 0;
+        if (_transitionProgress is not null)
         {
-            _transitionScreen?.Report(0.90 + 0.05 * Math.Min(1.0, _transitionFrames / 60.0), "Starting", 0.99);
+            var (fraction, text) = _transitionProgress();
+            _transitionScreen?.Report(0.10 + 0.88 * fraction, text, 0.99);
+        }
+        if (ready && _transitionReadyFrames >= 2)
+            _transitionScreen?.Report(1.0, "Ready");
+        var barDone = _transitionScreen is null || _transitionScreen.ShownFraction >= 0.99;
+        if ((!ready || _transitionReadyFrames < 2 || !barDone) && !timedOut)
+        {
+            if (_transitionProgress is null)
+                _transitionScreen?.Report(0.90 + 0.05 * Math.Min(1.0, _transitionFrames / 60.0), "Starting", 0.99);
             return;
         }
         if (timedOut && !ready)

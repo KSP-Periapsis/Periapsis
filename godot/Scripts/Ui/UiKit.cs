@@ -146,6 +146,22 @@ public static class UiKit
         return box;
     }
 
+    /// <summary>
+    /// Plan 486: a window opened from another (Settings from the pause menu, a confirm from it) hides the window that opened it while it is open, and shows it again
+    /// when the new one leaves the tree. The panels stay translucent, so the opener would otherwise read through the new window.
+    /// </summary>
+    public static void HideOpenerWhileOpen(Control? opener, Control child)
+    {
+        if (opener is null || !GodotObject.IsInstanceValid(opener))
+            return;
+        opener.Visible = false;
+        child.TreeExited += () =>
+        {
+            if (GodotObject.IsInstanceValid(opener))
+                opener.Visible = true;
+        };
+    }
+
     /// <summary>A dark translucent panel with a thin accent outline, holding <paramref name="content"/>.</summary>
     public static PanelContainer Panel(Control content, bool active = false)
     {

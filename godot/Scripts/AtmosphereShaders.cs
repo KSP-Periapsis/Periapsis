@@ -213,6 +213,11 @@ shader_type sky;
 
 uniform float cells = 256.0;
 uniform float density = 0.0022;
+uniform float sun_on = 0.0;
+uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
+uniform float sun_radius = 0.019;
+uniform vec3 sun_tint = vec3(1.0, 0.93, 0.7);
+uniform float sun_glare = 0.14;
 
 float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -273,7 +278,18 @@ void sky() {
     // The band's glow: patchy, bluish white, at most a few percent of full white so orbit lines stay readable.
     float cloud = 0.55 * vnoise(d * 5.0) + 0.45 * vnoise(d * 13.0);
     col += vec3(0.60, 0.68, 0.85) * band * (0.012 + 0.03 * cloud);
-    COLOR = display_to_linear(col);
+    vec3 lin = display_to_linear(col);
+    if (sun_on > 0.5) {
+        // Plan 486: the star's disc at its true angular size (sun_radius is asin(R / d) from the body data), with a faint glare around it. The angle comes from the cross
+        // product, which is exact at a degree; acos of a dot product that close to 1 is not. The glare is dim and wide and has no edge, so it never reads as the disc.
+        vec3 s = normalize(sun_dir);
+        float ang = atan(length(cross(d, s)), dot(d, s));
+        float r = ang / max(sun_radius, 1e-5);
+        float edge = 1.0 - smoothstep(0.97, 1.0, r);
+        float glare = sun_glare * exp(-max(r - 1.0, 0.0) / 2.5) * (1.0 - smoothstep(8.0, 20.0, r));
+        lin = lin * (1.0 - edge) + sun_tint * edge + sun_tint * glare * (1.0 - edge);
+    }
+    COLOR = lin;
 }
 ";
 }

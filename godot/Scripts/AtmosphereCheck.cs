@@ -167,6 +167,9 @@ public sealed class AtmosphereCheck
         _placed = false;
     }
 
+    /// <summary>Plan 486: the star's centre in the Godot world (set by the boot; the sun-disc view aims at it).</summary>
+    public Func<Vector3?>? StarWorld { get; set; }
+
     private Vector3 Up() => _camera.Up.Normalized();
 
     private void PlaceSky(double height, (string Name, double PitchDegrees) view)
@@ -183,8 +186,13 @@ public sealed class AtmosphereCheck
             away = horizontal.Normalized();
         var pitch = Mathf.DegToRad(view.PitchDegrees);
         var forward = away * Mathf.Cos(pitch) - up * Mathf.Sin(pitch);
+        // Plan 486: PERIAPSIS_ATMO_AT_SUN=1 aims every view straight at the sun's disc (its angular size from space; the band checks do not hold then).
         var position = _vessel.Root.GlobalPosition + up * height;
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_ATMO_AT_SUN") == "1")
+            forward = StarWorld?.Invoke() is { } star ? (star - position).Normalized() : toSun.Normalized();
         _camera.SetFreeView(position, position + forward * 1000.0, up);
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_ATMO_AT_SUN") == "1")
+            _log($"[Periapsis.Godot] atmosphere sun view: star at {StarWorld?.Invoke()?.ToString() ?? "none"}, camera at {position}, far {_camera.Far:E2}, fov {_camera.Fov:F1}");
     }
 
     private void PlaceLimb()

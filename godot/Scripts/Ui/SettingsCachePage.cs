@@ -2,6 +2,8 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
 using Godot;
 using Periapsis.Data.Cache;
 using Periapsis.Data.Settings;
@@ -22,6 +24,8 @@ public sealed partial class SettingsCachePage : VBoxContainer
     private CacheManager? _manager;
     private Button _clear = null!;
     private bool _confirmClear;
+    private int _generation;
+    private readonly object _managerLock = new();
 
     /// <param name="path">The cache folder rule (<c>-cache</c> or the per-user folder).</param>
     public SettingsCachePage(GodotCachePath path) => _path = path;
@@ -47,7 +51,7 @@ public sealed partial class SettingsCachePage : VBoxContainer
         AddChild(_root);
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("What it holds"));
-        foreach (var name in new[] { "Meshes", "Textures", "Previews", "Index", "Total" })
+        foreach (var name in new[] { "Meshes", "Textures", "Terrain", "Previews", "Index", "Other", "Total" })
             AddChild(BuildRow(name));
         AddChild(UiKit.HorizontalDivider());
         _clear = UiKit.ActionButton("Clear cache");
@@ -70,27 +74,81 @@ public sealed partial class SettingsCachePage : VBoxContainer
         _manager = null;
     }
 
-    /// <summary>Reads the cache folder again and fills the table.</summary>
-    public void Refresh()
+    /// <summary>True while a measurement (or a clear followed by one) runs on its worker thread; the rows read "measuring…".</summary>
+    public bool IsMeasuring { get; private set; }
+
+    /// <summary>
+    /// Plan 486: starts measuring the cache folder on a worker thread and shows "measuring…" in the rows until the numbers arrive. The cache holds tens of thousands of
+    /// small files (terrain chunks), so walking it on the frame blocked the window for seconds. A newer call supersedes an older one still running.
+    /// </summary>
+    public void Refresh() => Start(clear: false);
+
+    private void Start(bool clear)
     {
-        try
+        var generation = ++_generation;
+        IsMeasuring = true;
+        _clear.Disabled = true;
+        foreach (var row in _rows.Values)
         {
-            _manager ??= new CacheManager(_path);
-            _root.Text = _manager.GetCacheRootPath();
-            var stats = _manager.GetStatistics();
-            Set("Meshes", stats.MeshCount, stats.MeshSizeBytes);
-            Set("Textures", stats.TextureCount, stats.TextureSizeBytes);
-            Set("Previews", stats.PreviewCount, stats.PreviewSizeBytes);
-            Set("Index", stats.IndexCount, stats.IndexSizeBytes);
-            Set("Total", stats.TotalFileCount, stats.TotalSizeBytes);
-            _clear.Disabled = false;
+            row.Count.Text = "";
+            row.Size.Text = "measuring…";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        _root.Text = _path.GetCacheRootPath();
+        Task.Run(() =>
         {
-            _root.Text = _path.GetCacheRootPath();
-            _note.Text = "Could not read the cache: " + ex.Message;
+            CacheStatistics? stats = null;
+            string? error = null;
+            string? clearNote = null;
+            try
+            {
+                CacheManager manager;
+                lock (_managerLock)
+                    manager = _manager ??= new CacheManager(_path);
+                if (clear)
+                {
+                    try
+                    {
+                        manager.ClearCache();
+                        clearNote = "The cache was cleared.";
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        clearNote = "Could not clear the cache: " + ex.Message;
+                    }
+                }
+                stats = manager.GetStatistics();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                error = "Could not read the cache: " + ex.Message;
+            }
+            Callable.From(() => Apply(generation, stats, error, clearNote)).CallDeferred();
+        });
+    }
+
+    private void Apply(int generation, CacheStatistics? stats, string? error, string? clearNote)
+    {
+        if (!IsInstanceValid(this) || generation != _generation)
+            return;
+        IsMeasuring = false;
+        if (clearNote is not null)
+            _note.Text = clearNote;
+        if (stats is null)
+        {
+            _note.Text = error ?? "";
+            foreach (var row in _rows.Values)
+                row.Size.Text = "";
             _clear.Disabled = true;
+            return;
         }
+        Set("Meshes", stats.MeshCount, stats.MeshSizeBytes);
+        Set("Textures", stats.TextureCount, stats.TextureSizeBytes);
+        Set("Terrain", stats.TerrainCount, stats.TerrainSizeBytes);
+        Set("Previews", stats.PreviewCount, stats.PreviewSizeBytes);
+        Set("Index", stats.IndexCount, stats.IndexSizeBytes);
+        Set("Other", stats.OtherCount, stats.OtherSizeBytes);
+        Set("Total", stats.TotalFileCount, stats.TotalSizeBytes);
+        _clear.Disabled = false;
     }
 
     private void OnClearPressed()
@@ -103,17 +161,7 @@ public sealed partial class SettingsCachePage : VBoxContainer
         }
         _confirmClear = false;
         _clear.Text = "Clear cache";
-        try
-        {
-            _manager ??= new CacheManager(_path);
-            _manager.ClearCache();
-            _note.Text = "The cache was cleared.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _note.Text = "Could not clear the cache: " + ex.Message;
-        }
-        Refresh();
+        Start(clear: true);
     }
 
     private Control BuildRow(string name)

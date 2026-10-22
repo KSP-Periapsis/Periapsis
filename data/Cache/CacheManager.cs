@@ -389,18 +389,56 @@ public class CacheManager : IDisposable
     public CacheStatistics GetStatistics()
     {
         var root = GetCacheRootPath();
-        var texturesRoot = Path.Combine(root, CacheLayout.TexturesSubdir);
 
-        var meshes = MeasureDirectory(Path.Combine(root, CacheLayout.MeshesSubdir), recursive: true);
-        var bodies = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.BodiesSubdir), recursive: true);
-        var parts = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.PartsSubdir), recursive: true);
-        var facilities = MeasureDirectory(Path.Combine(texturesRoot, CacheLayout.FacilitiesSubdir), recursive: true);
-        // Non-recursive on purpose: bodies/, parts/ and facilities/ are measured separately above,
-        // so this picks up only the loose entries GetTextureCachePath writes directly into textures/.
-        var loose = MeasureDirectory(texturesRoot, recursive: false);
-        var previews = MeasureDirectory(Path.Combine(root, CacheLayout.PreviewsSubdir), recursive: true);
-        var index = MeasureDirectory(Path.Combine(root, CacheLayout.IndexSubdir), recursive: true);
-        var total = MeasureDirectory(root, recursive: true);
+        // One walk of the tree (plan 486): every file is measured once, under the category its folder names; what no
+        // category names (root files, other folders such as the shader cache) is "other". The total is the sum, so the
+        // rows add up to it by construction. Terrain chunk files are tens of thousands of small files, so the walk is
+        // the cost that matters; the settings page runs it on a background thread.
+        var count = new int[CategoryCount];
+        var bytes = new long[CategoryCount];
+        if (Directory.Exists(root))
+        {
+            try
+            {
+                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+                var rootInfo = new DirectoryInfo(root);
+                var prefixLength = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Length + 1;
+                foreach (var file in rootInfo.EnumerateFiles("*", options))
+                {
+                    try
+                    {
+                        var category = Categorise(file.FullName, prefixLength);
+                        bytes[category] += file.Length;
+                        count[category]++;
+                    }
+                    catch (IOException)
+                    {
+                        // Raced away or unreadable; skip this one file and keep measuring.
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                // Enumeration itself failed part-way. Report what was measured rather than throwing.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var meshes = (Count: count[CatMeshes], Bytes: bytes[CatMeshes]);
+        var bodies = (Count: count[CatBodies], Bytes: bytes[CatBodies]);
+        var parts = (Count: count[CatParts], Bytes: bytes[CatParts]);
+        var facilities = (Count: count[CatFacilities], Bytes: bytes[CatFacilities]);
+        var loose = (Count: count[CatLoose], Bytes: bytes[CatLoose]);
+        var previews = (Count: count[CatPreviews], Bytes: bytes[CatPreviews]);
+        var index = (Count: count[CatIndex], Bytes: bytes[CatIndex]);
+        var terrain = (Count: count[CatTerrain], Bytes: bytes[CatTerrain]);
+        var other = (Count: count[CatOther], Bytes: bytes[CatOther]);
+        var total = (Count: count.Sum(), Bytes: bytes.Sum());
 
         return new CacheStatistics
         {
@@ -418,55 +456,43 @@ public class CacheManager : IDisposable
             PreviewSizeBytes = previews.Bytes,
             IndexCount = index.Count,
             IndexSizeBytes = index.Bytes,
+            TerrainCount = terrain.Count,
+            TerrainSizeBytes = terrain.Bytes,
+            OtherCount = other.Count,
+            OtherSizeBytes = other.Bytes,
             TotalFileCount = total.Count,
             TotalSizeBytes = total.Bytes,
         };
     }
 
-    /// <summary>
-    /// Count and size the files under <paramref name="directory"/>. A missing directory yields
-    /// (0, 0) rather than an error — a never-populated cache is a normal state. Files that vanish or
-    /// deny access mid-walk are skipped instead of aborting the measurement.
-    /// </summary>
-    private static (int Count, long Bytes) MeasureDirectory(string directory, bool recursive)
+    private const int CatMeshes = 0, CatBodies = 1, CatParts = 2, CatFacilities = 3, CatLoose = 4, CatPreviews = 5, CatIndex = 6, CatTerrain = 7, CatOther = 8, CategoryCount = 9;
+
+    /// <summary>The category a file counts under, from its first folders below the cache root (<paramref name="prefixLength"/> is the root path's length plus its separator).</summary>
+    private static int Categorise(string fullPath, int prefixLength)
     {
-        var count = 0;
-        long bytes = 0;
-
-        if (!Directory.Exists(directory))
-            return (count, bytes);
-
-        try
+        var parts = fullPath.Substring(prefixLength).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, 3);
+        if (parts.Length < 2)
+            return CatOther; // a file directly in the root: the manifest, fingerprint, README
+        if (string.Equals(parts[0], CacheLayout.MeshesSubdir, StringComparison.OrdinalIgnoreCase))
+            return CatMeshes;
+        if (string.Equals(parts[0], CacheLayout.PreviewsSubdir, StringComparison.OrdinalIgnoreCase))
+            return CatPreviews;
+        if (string.Equals(parts[0], CacheLayout.IndexSubdir, StringComparison.OrdinalIgnoreCase))
+            return CatIndex;
+        if (string.Equals(parts[0], CacheLayout.TerrainSubdir, StringComparison.OrdinalIgnoreCase))
+            return CatTerrain;
+        if (string.Equals(parts[0], CacheLayout.TexturesSubdir, StringComparison.OrdinalIgnoreCase))
         {
-            var files = recursive
-                ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-                : Directory.EnumerateFiles(directory);
-
-            foreach (var file in files)
-            {
-                try
-                {
-                    bytes += new FileInfo(file).Length;
-                    count++;
-                }
-                catch (IOException)
-                {
-                    // Raced away or unreadable; skip this one file and keep measuring.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
-            }
+            if (parts.Length == 2)
+                return CatLoose;
+            if (string.Equals(parts[1], CacheLayout.BodiesSubdir, StringComparison.OrdinalIgnoreCase))
+                return CatBodies;
+            if (string.Equals(parts[1], CacheLayout.PartsSubdir, StringComparison.OrdinalIgnoreCase))
+                return CatParts;
+            if (string.Equals(parts[1], CacheLayout.FacilitiesSubdir, StringComparison.OrdinalIgnoreCase))
+                return CatFacilities;
         }
-        catch (IOException)
-        {
-            // Enumeration itself failed part-way. Report what was measured rather than throwing.
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-
-        return (count, bytes);
+        return CatOther;
     }
 
     /// <summary>
@@ -624,6 +650,14 @@ public class CacheStatistics
     /// <summary>Persisted part config index under <c>index/</c>.</summary>
     public int IndexCount { get; init; }
     public long IndexSizeBytes { get; init; }
+
+    /// <summary>Terrain chunk elevation grids under <c>terrain/</c> (plan 058): tens of thousands of small files.</summary>
+    public int TerrainCount { get; init; }
+    public long TerrainSizeBytes { get; init; }
+
+    /// <summary>Files no other category names: the manifest, fingerprint and README, and any folder this list does not know (the shader cache).</summary>
+    public int OtherCount { get; init; }
+    public long OtherSizeBytes { get; init; }
 
     /// <summary>Every file under the cache root, including the manifest, fingerprint and README.</summary>
     public int TotalFileCount { get; init; }

@@ -356,7 +356,11 @@ public partial class Boot : Node3D
         else
             LoadTimeline.Step(what);
         var timedOut = _readyWaited > ReadyTimeoutSeconds;
-        if ((progress < 1.0 || _readyFrames < 3) && !timedOut)
+        // Plan 486: the screen goes only when the bar has reached its end, after the scene is ready (it used to be lifted at whatever the bar showed).
+        if (progress >= 1.0 && _readyFrames >= 3 && Loading is { IsFinished: false } finishing)
+            finishing.Report(1.0, what);
+        var barDone = Loading is not { IsFinished: false } shownScreen || shownScreen.ShownFraction >= 0.99;
+        if ((progress < 1.0 || _readyFrames < 3 || !barDone) && !timedOut)
             return;
         if (timedOut)
             GD.PushWarning($"[Periapsis.Godot] the scene was not settled after {ReadyTimeoutSeconds:0} s ({what}); the loading screen goes anyway");
@@ -1994,6 +1998,7 @@ public partial class Boot : Node3D
                 return (_bodies?.NodeFor(_boot.BodyId), radius, ratio);
             },
             elevation, Path.GetDirectoryName(_harness!.OutputPath("json"))!, () => GetViewport().GetTexture().GetImage(), msg => GD.Print(msg));
+        _atmosphereCheck.StarWorld = () => _bodies?.NodeFor(1)?.GlobalPosition;
     }
 
     private void BeginTerrainCheck()

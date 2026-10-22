@@ -203,10 +203,10 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             case Step.ResolutionKept when _frames >= 12:
                 OnResolutionKept(flight!);
                 break;
-            case Step.CachePage when _frames >= SettleFrames:
+            case Step.CachePage when _frames >= SettleFrames && flight?.OpenSettingsWindow is { Cache.IsMeasuring: false }:
                 OnCache(flight!);
                 break;
-            case Step.CacheCleared when _frames >= 2:
+            case Step.CacheCleared when _frames >= 2 && flight?.OpenSettingsWindow is { Cache.IsMeasuring: false }:
                 OnCacheCleared(flight!);
                 break;
             case Step.VerifyThrottleShift when _stepSeconds >= 1.2:
@@ -657,6 +657,9 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         Directory.CreateDirectory(meshes);
         _cacheSeedFile = Path.Combine(meshes, "harness-seed.bin");
         File.WriteAllBytes(_cacheSeedFile, new byte[2048]);
+        var terrain = Path.Combine(_cacheDir, "terrain", "harness");
+        Directory.CreateDirectory(terrain);
+        File.WriteAllBytes(Path.Combine(terrain, "0_1_0_0.chunk"), new byte[4392]);
         window.TabFor("cache").EmitSignal(BaseButton.SignalName.Pressed);
         window.Cache.Refresh();
         Next(Step.CachePage);
@@ -672,6 +675,10 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         };
         Check(string.Equals(Path.GetFullPath(cache.RootText), _cacheDir, StringComparison.OrdinalIgnoreCase), "the cache page must show the folder given with -cache");
         Check(cache.RowText("Meshes") is { Count: "1", Size: "2 KB" }, "the seeded 2 KB mesh file must read as 1 file, 2 KB");
+        var rowCounts = new[] { "Meshes", "Textures", "Terrain", "Previews", "Index", "Other" }.Sum(n => int.TryParse(cache.RowText(n)?.Count, out var c) ? c : -1000000);
+        _report["cacheRowsSum"] = new[] { rowCounts, int.TryParse(cache.RowText("Total")?.Count, out var tc) ? tc : -1 };
+        Check(cache.RowText("Terrain") is { Count: "1" }, "the seeded terrain chunk must read as 1 file in its own row");
+        Check(rowCounts == (int.TryParse(cache.RowText("Total")?.Count, out var totalCount) ? totalCount : -1), "the rows must add up to the total file count");
         Shot("settings-cache.png");
         cache.ClearButton.EmitSignal(BaseButton.SignalName.Pressed);
         _report["clearAfterOnePress"] = File.Exists(_cacheSeedFile);
@@ -766,6 +773,12 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             _report["verifyKeyText"] = window.Controls.KeyTextFor("flight.throttle_up");
             Check(window.Controls.KeyTextFor("flight.throttle_up") == "Y", "the restarted settings window must show Y for throttle up");
             Shot("settings-verify-controls.png");
+            // Plan 486: the pause menu that opened the settings is hidden while it is open (no buttons reading through the translucent panel) and comes back with it closed.
+            _report["pauseMenuHiddenUnderSettings"] = flight.OpenPauseMenuWindow is { Visible: false };
+            Check(flight.OpenPauseMenuWindow is { Visible: false }, "the pause menu must be hidden while the settings window it opened is open");
+            flight.CloseSettings();
+            Check(flight.OpenPauseMenuWindow is { Visible: true }, "the pause menu must be shown again when the settings window closes");
+            _report["pauseMenuBackAfterClose"] = flight.OpenPauseMenuWindow is { Visible: true };
         }
         Finish();
     }

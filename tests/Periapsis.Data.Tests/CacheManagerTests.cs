@@ -476,6 +476,30 @@ public class CacheManagerTests
     }
 
     [Fact]
+    public void GetStatistics_NamedRowsAndOtherAddUpToTheTotal_WithTerrainItsOwnRow()
+    {
+        // Plan 486: terrain chunk files were in no row (61,200 files in the owner's cache), so the rows did not add up to the total.
+        var manager = new CacheManager(new MockCachePathProvider(_testCacheRoot));
+        WriteExactFile(Path.Combine("meshes", "a.mesh.bin"), 1000);
+        WriteExactFile(Path.Combine("textures", "bodies", "x.blob"), 2000);
+        WriteExactFile(Path.Combine("textures", "loose.png"), 100);
+        WriteExactFile(Path.Combine("terrain", "h1", "0_1_0_0.chunk"), 4392);
+        WriteExactFile(Path.Combine("terrain", "h1", "0_1_0_1.chunk"), 4392);
+        WriteExactFile(Path.Combine("shaders", "s.bin"), 77);
+
+        var stats = manager.GetStatistics();
+
+        Assert.Equal(2, stats.TerrainCount);
+        Assert.Equal(8784, stats.TerrainSizeBytes);
+        Assert.Equal(1, stats.MeshCount);
+        var namedCount = stats.MeshCount + stats.TextureCount + stats.TerrainCount + stats.PreviewCount + stats.IndexCount + stats.OtherCount;
+        var namedBytes = stats.MeshSizeBytes + stats.TextureSizeBytes + stats.TerrainSizeBytes + stats.PreviewSizeBytes + stats.IndexSizeBytes + stats.OtherSizeBytes;
+        Assert.Equal(stats.TotalFileCount, namedCount);
+        Assert.Equal(stats.TotalSizeBytes, namedBytes);
+        Assert.True(stats.OtherSizeBytes >= 77);
+    }
+
+    [Fact]
     public void GetStatistics_OnFreshCache_ReportsZeroForEveryCategory()
     {
         var provider = new MockCachePathProvider(_testCacheRoot);

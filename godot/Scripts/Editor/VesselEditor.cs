@@ -354,6 +354,25 @@ public sealed partial class VesselEditor : Node
     /// <summary>True once the building interior is drawn and the assembly origin is at its anchor.</summary>
     public bool InteriorReady => _interior.IsReady;
 
+    /// <summary>
+    /// Plan 486: everything the editor's first frame needs is there: the building interior is drawn and the catalogue's first page has its part pictures (the loading screen stays up until then; before,
+    /// the pictures and the room were seen arriving).
+    /// </summary>
+    public bool FirstFrameReady => _interior.IsReady && _previews.Pending == 0;
+
+    /// <summary>Plan 486: catalogue part pictures still to be drawn (the harness reads it when the loading screen goes).</summary>
+    public int PicturesPending => _previews.Pending;
+
+    /// <summary>Plan 486: how far the editor's load is (0 to 1) and what it is waiting for, for the loading screen's bar.</summary>
+    public (double Fraction, string Text) LoadProgress()
+    {
+        var shown = _previews.Rendered + _previews.Pending;
+        var pictures = shown == 0 ? 1.0 : (double)_previews.Rendered / shown;
+        var room = _interior.IsReady ? 1.0 : _interior.Objects > 0 ? 0.5 : 0.0;
+        var text = !_interior.IsReady ? "Building the hangar" : _previews.Pending > 0 ? $"Drawing the part pictures ({_previews.Rendered} of {shown})" : "Ready";
+        return (0.6 * room + 0.4 * pictures, text);
+    }
+
     /// <summary>The staging column.</summary>
     public EditorStagingColumn StagingColumn => _stagingColumn;
 

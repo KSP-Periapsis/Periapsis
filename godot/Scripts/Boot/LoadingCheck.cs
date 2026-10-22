@@ -179,7 +179,19 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
         }
         else if (_screenFrames > 0 && _framesWithoutScreen++ == 0)
         {
-            // the screen was up and is gone: the load that was watched ended.
+            // The screen was up and is gone: the load that was watched ended. Plan 486: what the first frame without it shows, the bar's last value and what was still arriving.
+            var editor = _flow.Flight?.ActiveEditor;
+            _report[$"reveal-{_watching}"] = new Dictionary<string, object?>
+            {
+                ["lastBarFraction"] = Math.Round(_lastShown, 3),
+                ["editorInteriorReady"] = editor?.InteriorReady,
+                ["editorPicturesPending"] = editor?.PicturesPending,
+            };
+            if (_watching == "editor")
+                _flow.SaveShot(Path.Combine(_outDir, "loading-editor-reveal.png"));
+            Check(_lastShown >= 0.98, $"{_watching}: the loading screen went at a bar of {_lastShown:0.00}, before the load was complete");
+            if (_watching == "editor" && editor is not null)
+                Check(editor.InteriorReady && editor.PicturesPending == 0, $"editor: the screen went with the interior ready {editor.InteriorReady} and {editor.PicturesPending} part pictures still to come");
         }
     }
 
