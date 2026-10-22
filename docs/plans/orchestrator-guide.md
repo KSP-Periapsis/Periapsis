@@ -30,7 +30,9 @@ The owner streams bugs and ideas while testing. For each one:
 - **Write it down at once** in `docs/plans/known-bugs.md` (defects) or as a stub in `docs/plans/backlog/` (features).
   Include what they saw, the likely cause if you can tell, and the decided fix. Record owner design choices as such.
 - If an agent is already working in that area, send the item to it with `SendMessage` instead of a new entry.
-- Commit notes from a small notes worktree in batches, and push them to `main` before an agent needs to read them.
+- Commit notes on a branch in a small notes worktree and let them collect (owner, 2026-10-22). Push them to `main` when
+  there are enough, when the owner says so, or with a feature merge you are pushing anyway. An agent that needs an
+  unpushed note gets its text in the brief.
 - If the owner says "don't start anything today", only write notes.
 - Answer questions from the code when you can: a quick Grep or Read is cheaper than an agent.
 
@@ -77,7 +79,8 @@ main checkout). Each shell call is ONE command with absolute paths (git -C <path
 direct Godot launch, one copy command). No cd, &&, ;, heredocs, temp files, rm or scripts. Never pass -foreground.
 
 Worktree: git -C <repo> worktree add -b NNN-<slug> <scratchpad>/wNNN<x> origin/main, then
-copy godot/.nuget-local with one copy command; never stage a nested .nuget-local. Take the next free plan number
+copy godot/.nuget-local with one copy command into a destination that does not exist yet (a copy into an existing
+folder nests it as godot/.nuget-local/.nuget-local, which every agent on 2026-10-22 did); never stage a nested .nuget-local. Take the next free plan number
 (check git log origin/main and docs/plans); renumber on a collision.
 
 Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests wanted; at most one screenshot, only if visual>.

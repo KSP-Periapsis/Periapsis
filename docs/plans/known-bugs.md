@@ -19,6 +19,24 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Debris keeps its attitude and never tumbles - [found 2026-10-22, plan 522, deferred]
+
+A separated piece of debris keeps its stored attitude, while the controlled vessel pitches over in the air (the lone pod
+in plan 522 turned after about 3.5 s and its drag swung 5.9 to 7.2 to 2.5 kN). Debris has no attitude dynamics, so a
+dropped stage flies nose-first and keeps a low drag. `[H]` Part of why a dropped stage seems to fly on after plan 522's
+fix (owner report: the pod stops, the stage flies on far). Needs attitude dynamics for unpacked debris (a feature).
+
+### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
+
+Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held
+nearer the inner node (5 cm away) snapped inside the bay instead; 521 now prefers the outer node. Owner to confirm.
+
+### Editor: the Poodle-class engine cannot be dropped as a loose part - [reported, owner 2026-10-22; not reproduced, plan 514]
+
+The owner could not drop `liquidEngine2-2_v2` anywhere but on an attach node. Plan 514 dropped every catalogue part
+loose in the sim path (all pass) and found its stack-only attach rules are not the cause; not tried in the live editor.
+Needs the owner's exact steps (which variant, dragged from the catalogue or picked off the craft, where released).
+
 ### Sound that is still missing - [data or sim missing]
 
 Other vessels never burn in the sim (only the controlled vessel thrusts), so a stage left behind is silent. No data file names a clip for crew and EVA (jetpack, footsteps), docking, or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2). Not played: the night space-centre bed, the menu bed, `KSP_SpaceAmbience02..04`; no listener effects (cockpit versus outside, vacuum low-pass) or occlusion. Plan 504 did the ambience beds and Doppler.
