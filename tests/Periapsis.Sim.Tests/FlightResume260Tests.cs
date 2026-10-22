@@ -145,6 +145,56 @@ public class FlightResume260Tests
         Assert.Equal(new[] { "Hub Only" }, session.Roster.Members.Select(m => m.Name));
     }
 
+    private static string SaveOf(params (string Name, Periapsis.Sim.World.VesselKind Kind)[] vessels)
+    {
+        var world = new SimWorld(new[] { Body }, new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+        for (var i = 0; i < vessels.Length; i++)
+        {
+            world.AddVessel(Rails(vessels[i].Name, SavedUt));
+            world.SetKind(i, vessels[i].Kind);
+        }
+        return world.ToFlightSaveText();
+    }
+
+    [Fact]
+    public void Plan506_a_save_with_only_a_flag_has_no_active_vessel()
+    {
+        var session = TestCraftHelper.CreateSession(spawnOnPad: false);
+
+        var result = FlightResume.Apply(session, SaveOf(("Flag", Periapsis.Sim.World.VesselKind.Flag)));
+
+        Assert.True(result.HoldsNoVessel);
+        Assert.Equal(1, session.VesselCount);
+        Assert.Equal(Periapsis.Sim.World.VesselKind.Flag, session.World.Vessels[0].Kind);
+    }
+
+    [Fact]
+    public void Plan506_a_flag_saved_first_does_not_displace_the_craft_as_the_active_vessel()
+    {
+        var session = TestCraftHelper.CreateSession(spawnOnPad: false);
+
+        var result = FlightResume.Apply(session, SaveOf(
+            ("Flag", Periapsis.Sim.World.VesselKind.Flag), ("Ship", Periapsis.Sim.World.VesselKind.Craft)));
+
+        Assert.False(result.HoldsNoVessel);
+        Assert.Equal("Ship", session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.Name);
+        Assert.Equal("Flag", session.World.Vessels[1].Vessel.Name);
+    }
+
+    [Fact]
+    public void Plan506_a_hub_save_with_a_flag_resumes_into_the_hub_and_saves_again_the_same()
+    {
+        var first = TestCraftHelper.CreateSession(spawnOnPad: false);
+        FlightResume.Apply(first, SaveOf(("Flag", Periapsis.Sim.World.VesselKind.Flag)));
+
+        var again = TestCraftHelper.CreateSession(spawnOnPad: false);
+        var result = FlightResume.Apply(again, first.World.ToFlightSaveText());
+
+        Assert.True(result.HoldsNoVessel);
+        Assert.Equal(1, again.VesselCount);
+        Assert.Equal(Periapsis.Sim.World.VesselKind.Flag, again.World.Vessels[0].Kind);
+    }
+
     [Fact]
     public void Resume_needs_a_save_text()
     {

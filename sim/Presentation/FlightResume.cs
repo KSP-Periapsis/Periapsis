@@ -48,7 +48,11 @@ public static class FlightResume
         // Load all vessels from the saved world. The whole record is forwarded, so every field the save round-trips
         // reaches the player: OnRails (block 5), and since 051 the lit engines, chute states and manoeuvre plan. A
         // field-by-field copy here silently dropped whichever fields it forgot, and the save itself was correct.
-        foreach (var loadedVessel in loadedWorld.Vessels)
+        // Plan 506: the session's primary (the active vessel) is entry 0, so a vessel that cannot be flown (a planted flag, a
+        // launch clamp) must never be there. A save of a career left from the hub holds only the flags, and the first entry
+        // used to become the active vessel. The flyable vessels go first in their saved order, the rest after them.
+        var ordered = loadedWorld.Vessels.Where(v => CanBePrimary(v)).Concat(loadedWorld.Vessels.Where(v => !CanBePrimary(v))).ToList();
+        foreach (var loadedVessel in ordered)
             session.World.AddVessel(loadedVessel);
 
         // Plan 071a: the roster travels with the save.
@@ -88,6 +92,10 @@ public static class FlightResume
             session.World.Vessels.Count,
             session.World.UniversalTime,
             loadedWorld.SkippedUnknownRef ?? Array.Empty<string>(),
-            session.VesselCount == 0);
+            session.World.Vessels.Count == 0 || !CanBePrimary(session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex]));
     }
+
+    /// <summary>True for a vessel the player can fly: a craft or a person on EVA, never a flag or a ground fixture.</summary>
+    private static bool CanBePrimary(Periapsis.Sim.World.WorldVessel vessel) =>
+        vessel.Kind is Periapsis.Sim.World.VesselKind.Craft or Periapsis.Sim.World.VesselKind.Eva;
 }
