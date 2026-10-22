@@ -102,6 +102,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public const string ActionToggleAnimation = "ToggleAnimation";
 
+    /// <summary>The part window's "Run test": counts the test of an accepted part-test contract for a part that is not staged, when the vessel meets the contract's parameters.</summary>
+    public const string ActionRunTest = "RunTest";
+
     /// <summary>Toggle all landing legs on the vessel.</summary>
     public const string ActionToggleGear = "ToggleGear";
 
@@ -410,6 +413,9 @@ public sealed partial class DemoFreePlaySession
         AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
         // Plan 408: what a level opens (repacking a used chute).
         AddCrewSkillActions(actions, vesselIndex, partInstanceId);
+        // A part an accepted test contract asks for and that is not staged is tested by hand.
+        if (RunTestAction(vesselIndex, partName, isControlled) is { } runTest)
+            actions.Add(runTest);
 
         return actions;
     }
@@ -496,6 +502,9 @@ public sealed partial class DemoFreePlaySession
 
         if (string.IsNullOrEmpty(partInstanceId))
             return "no part";
+
+        if (string.Equals(actionId, ActionRunTest, StringComparison.Ordinal))
+            return RunContractTest(vesselIndex, partInstanceId);
 
         // Servos (plan 432): lock, motor, target steps, direction
         if (IsServoActionId(actionId))

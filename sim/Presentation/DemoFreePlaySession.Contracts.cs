@@ -362,7 +362,60 @@ public sealed partial class DemoFreePlaySession
             seed => CrewNames.Generate(unchecked(ApplicantSeed * 31 + seed), 12).First(n => Roster.Find(n) is null),
             IsLandPoint,
             (part, module) => PartDefinitionByName(part) is { } d && ContractModules.Has(d, module),
-            UnlockedPartHasModule);
+            UnlockedPartHasModule,
+            ContractPartCanWork);
+    }
+
+    /// <summary>
+    /// False when a part cannot work with the parts the player has or could test: an engine whose propellant is gathered by a part (the jets' intake air) needs at least one available part that gathers it.
+    /// The dependency is read from the engine's propellants and the intake modules, not from a list of names.
+    /// </summary>
+    private bool ContractPartCanWork(string partName)
+    {
+        if (PartDefinitionByName(partName) is not { } def || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null)
+            return true;
+        _intakeSpecsByPartName ??= BuildIntakeSpecs();
+        foreach (var propellant in spec.Propellants)
+        {
+            var gatherers = _intakeSpecsByPartName.Where(kv => string.Equals(kv.Value.ResourceName, propellant.Name, StringComparison.Ordinal)).ToList();
+            if (gatherers.Count == 0)
+                continue; // a tank resource, not gathered
+            if (!gatherers.Any(kv => PartDefinitionByName(kv.Key) is { } gatherer && PartAvailability.IsAvailable(gatherer)))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>The "Run test" action of a part that an accepted contract tests and that is not staged (the staged ones are tested by activating them), or null when it is not offered.</summary>
+    private PartAction? RunTestAction(int vesselIndex, string partName, bool isControlled)
+    {
+        if (!ContractsActive || Contracts!.ActiveTestFor(partName) is not { UseStaging: false } parameter)
+            return null;
+        var (enabled, reason) = ContractRunTestState(parameter, isControlled, isControlled ? ContractObservationOf(vesselIndex) : null);
+        return new PartAction(ActionRunTest, "Run test", enabled, reason);
+    }
+
+    /// <summary>Whether the "Run test" action can be used now, and when not why (not controlled, or the first unmet parameter).</summary>
+    public static (bool Enabled, string? Reason) ContractRunTestState(ContractParameter parameter, bool isControlled, VesselObservation? observation)
+    {
+        if (!isControlled)
+            return (false, "not controlled");
+        if (observation is null)
+            return (false, "position unknown");
+        var refusal = ContractEngine.TestRefusal(parameter, observation);
+        return (refusal is null, refusal);
+    }
+
+    /// <summary>Runs the contract test of a part by hand (<see cref="ActionRunTest"/>). Null when it counted, else why it did not.</summary>
+    private string? RunContractTest(int vesselIndex, string partInstanceId)
+    {
+        if (!ContractsActive)
+            return "no contract tests this part";
+        var entry = World.Vessels[vesselIndex];
+        var partName = PartNameOf(entry, partInstanceId);
+        if (ContractObservationOf(vesselIndex) is not { } observation)
+            return "position unknown";
+        return Contracts!.RunTest(observation, new PartRef(partInstanceId, partName), World.UniversalTime);
     }
 
     /// <summary>True when the point (latitude and longitude in degrees, body-fixed) is dry land of <paramref name="bodyName"/>: above the datum, or on a body that has no sea (plan 426: a survey waypoint is never in the water).</summary>

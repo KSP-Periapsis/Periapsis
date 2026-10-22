@@ -19,17 +19,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Part-test contracts can combine a ground situation with flight ranges, so they can never be completed - [reported, owner 2026-10-21]
-A generated contract asked to test the Wheesley "splashed down at Kerbin" with altitude 4,000–8,000 m and speed
-100–200 m/s. The altitude and speed ranges can't be met while splashed down (or landed). Confirmed in play: flying
-within the listed altitude and speed did not complete it, so the hidden "splashed down" condition is enforced
-(owner, 2026-10-21). In the original, landed and
-splashed part tests carry no altitude band, and speed limits go with flying situations. Fix the generator (plans
-421/422/426) so ranges are only attached to situations they can occur in, and add a test over many generated contracts
-that every parameter set is satisfiable. Contracts already in saves are left as they are (owner, 2026-10-21: not important).
-Second case seen: a test that requires altitude above 4,000 m "at the launch site", which means landed or prelaunch on the pad,
-at about 70 m. Treat the launch site as a ground situation in the same rule.
-
 ### Fairing bases (e.g. AE-FF2): attach nodes in the wrong place, and no fairing build mode - [reported, owner 2026-10-21]
 Seen on the AE-FF2, which came up through a test contract. It likely applies to every fairing base with
 ModuleProceduralFairing: check all of them, and the cargo-bay-style fairings too.
@@ -179,41 +168,12 @@ lighting and skybox): ambient light source, reflected light and sky contribution
 environment instead (e.g. a fixed ambient colour, or reflection probe or cubemap from the hangar interior), so parts show their real
 colours. Compare with the original's editor look.
 
-### Part-test tracker says "not activated" when the real problem is the situation - [found 2026-10-21, owner report; read in code]
-`ContractEngine.EvaluateTest` (`sim/Contracts/ContractEngine.Parameters.cs`) skips every vessel that is not at the
-contract's body in its situation before it looks at activation, so the note stays "not activated" whether the part is
-staged or not (owner saw this while flying for a "splashed down" test). The note should name the first unmet
-condition in order:
-1. wrong body or situation ("needs: splashed down at Kerbin, now flying");
-2. the part not activated (staged, or the "Run test" action for unstaged parts);
-3. the first altitude or speed limit that is off.
-Working case confirmed in play: a Mainsail test (flying, 4,000–8,000 m, 100–200 m/s) completes when the engine is
-staged inside the window (owner, 2026-10-21). So the basic flow works, and the bugs here are the misleading note and
-the timing rule below.
-For reference, "activated" means the part is in the vessel's activated set: an engine counts once staged, and needs no
-propellant, air or thrust.
-**Second bug: activation timing.** The test must happen while the vessel is inside the parameters: right body and
-situation, and every limit met. It doesn't count if the part was activated earlier (owner, 2026-10-21: "it should be
-activated within the parameters, not earlier"). Today any part in the activated set counts, so an engine staged on
-the pad completes the test once the vessel later enters the window. The only guard is `Excluded`, which holds the parts
-already active when the contract was accepted. Fix: record the activation event (staging, or the "Run test" action)
-with the vessel's observation at that moment, and complete the test only if that moment meets everything. A part
-already active when entering the window does not count; it has to be activated again (re-staged or "Run test").
-
 ### SAS state carries over from the previous flight into a new launch - [reported, owner 2026-10-21]
 If SAS was turned off in the last flight, a new launch also starts with SAS off. A new launch must start with the default
 control state, not the one left by the previous vessel. Check the same leak for RCS, SAS mode, throttle, brakes, gear,
 lights, action-group toggles and the navball frame, and reset them all per new vessel. Vessels loaded from a save keep
 their saved state. The default SAS state at launch is what the head used before this leak appeared. If the original's
 default is known, follow it.
-
-### Part-test contracts give an experimental part that can't work without parts the player lacks - [reported, owner 2026-10-21]
-A test contract makes its part available before research (experimental), e.g. a turbofan, but an air-breathing engine
-also needs an air intake the player may not have yet, so the test can't be flown.
-Decided fix (owner, 2026-10-21): the generator only offers a test whose part can work with what is available, meaning
-researched or experimental parts. For an air-breathing engine that means some intake. Find the dependency from the
-part's resource needs (IntakeAir propellant → a part that produces IntakeAir), not a hand-written list. This is likely
-the original's behaviour [H]. Granting the dependency with the contract was considered and not chosen.
 
 ### Overheating gauges show too early - [reported, owner 2026-10-21]
 A part's heat gauge appears long before the part is in danger. Owner: show it only once the part reaches 70 % of its
@@ -226,14 +186,6 @@ channel apparently doesn't go through the master level (plan 434 sound levels). 
 engines, ambience) must be scaled by master, and 0 % master must be silent. Add a test that master 0 mutes every bus.
 Owner also wants the volume sliders on their own Audio tab in settings, instead of mixed in with other settings,
 and to fix both together.
-
-### Part-test contracts: the part has no "Run test" button - [reported, owner 2026-10-21]
-A "test part" contract (plans 421/422/426) can't be completed by hand: the part's window has no button to run the test.
-The original adds a "Run Test" action to the part's right-click menu when the contract's conditions (body, situation,
-altitude and speed ranges) are met. The button matters for parts that are not staged (owner, 2026-10-21); a part
-that is staged, such as an engine or decoupler, is tested by activating it through staging. Add the action to the part window
-(and as an action-group action if the original has one). Show it only while an active contract tests this part. When
-the conditions aren't met, grey it out and give the reason, like the other refused actions.
 
 ### Recovering a vessel shows both a notification and the recovery popup - [reported, owner 2026-10-21]
 On recovery the player gets a notification message and the recovery summary popup (plan 412-era recovery summary).

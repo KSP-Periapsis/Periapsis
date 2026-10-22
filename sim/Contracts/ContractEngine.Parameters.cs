@@ -256,29 +256,125 @@ public sealed partial class ContractEngine
         return new OrbitMatch(System.Math.Abs(peError) <= peTolerance, System.Math.Abs(apError) <= apTolerance, incOk, peError, apError, incError);
     }
 
+    /// <summary>
+    /// A part test counts when the part is activated while the vessel is inside the parameters (body, situation and every limit). A part that is already active when the vessel is not there, or that is activated with a limit
+    /// off, is spent (<see cref="ContractParameter.Excluded"/>) until it stops being active and is activated again. The tracker's note names the first unmet condition: the place, then the activation, then the limit.
+    /// </summary>
     private bool EvaluateTest(Contract c, ContractParameter p, double ut, IReadOnlyList<VesselObservation> vessels)
     {
-        string? detail = "not activated";
+        var changed = false;
+        string detail = "not activated";
+        var rank = 0;
         foreach (var v in vessels)
         {
-            if (!string.Equals(v.Body, p.Body, StringComparison.Ordinal) || v.Situation != p.TestSituation)
+            if (!v.Parts.Any(a => a.Name == p.PartName) && !v.ActivatedParts.Any(a => a.Name == p.PartName))
                 continue;
-            var activated = v.ActivatedParts.Any(a => a.Name == p.PartName && !p.Excluded.Contains(v.Name + "|" + a.Id));
-            if (!activated)
-                continue;
-            if (ConstraintsMet(p.Constraints, v, out var why))
+            var placeOk = TestPlaceMet(p, v);
+            var limitsOk = ConstraintsMet(p.Constraints, v, out var why);
+            var fresh = v.ActivatedParts.Where(a => a.Name == p.PartName && !p.Excluded.Contains(v.Name + "|" + a.Id)).ToList();
+            if (fresh.Count > 0 && placeOk && limitsOk)
             {
                 MarkComplete(c, p, v.Name, ut);
                 return true;
             }
-            detail = "activated, but " + why;
+            string note;
+            int noteRank;
+            if (fresh.Count > 0)
+            {
+                // Activated outside the parameters: it does not count, and it will not until it is activated again.
+                foreach (var a in fresh)
+                    p.Excluded.Add(v.Name + "|" + a.Id);
+                changed = true;
+                // Wrong place first (the owner saw "not activated" for an engine staged in flight on a splashed-down test); then the limit.
+                note = placeOk ? "activated, but " + why + "; activate it again inside the limits" : TestPlaceNote(p, v);
+                noteRank = placeOk ? 3 : 1;
+            }
+            else if (!placeOk)
+            {
+                note = TestPlaceNote(p, v);
+                noteRank = 1;
+            }
+            else if (v.ActivatedParts.Any(a => a.Name == p.PartName))
+            {
+                note = "already active; it has to be activated again inside the limits";
+                noteRank = 3;
+            }
+            else
+            {
+                note = "not activated";
+                noteRank = 2;
+            }
+            if (noteRank > rank)
+            {
+                rank = noteRank;
+                detail = note;
+            }
         }
         if (p.Detail != detail)
         {
             p.Detail = detail;
-            return true;
+            changed = true;
         }
-        return false;
+        return changed;
+    }
+
+    private static bool TestPlaceMet(ContractParameter p, VesselObservation v) =>
+        string.Equals(v.Body, p.Body, StringComparison.Ordinal) && v.Situation == p.TestSituation;
+
+    private static string SituationWords(ContractSituation s) => s switch
+    {
+        ContractSituation.PreLaunch => "at the launch site",
+        ContractSituation.Landed => "landed",
+        ContractSituation.Splashed => "splashed down",
+        ContractSituation.Flying => "flying",
+        ContractSituation.SubOrbital => "sub-orbital",
+        ContractSituation.Orbiting => "orbiting",
+        _ => "escaping",
+    };
+
+    private static string PlaceWords(ContractSituation s, string? body) =>
+        s == ContractSituation.PreLaunch || string.IsNullOrEmpty(body) ? SituationWords(s) : SituationWords(s) + " at " + body;
+
+    /// <summary>"needs: splashed down at Kerbin, now flying": the place a test asks for against where the vessel is.</summary>
+    private static string TestPlaceNote(ContractParameter p, VesselObservation v) =>
+        "needs: " + PlaceWords(p.TestSituation ?? v.Situation, p.Body) + ", now " + PlaceWords(v.Situation, v.Body);
+
+    /// <summary>
+    /// Why <paramref name="v"/> cannot run the test of <paramref name="p"/> by hand now, the first unmet condition (the place, then the limits), or null when it can (the "Run test" action of a part that is not staged).
+    /// </summary>
+    public static string? TestRefusal(ContractParameter p, VesselObservation v)
+    {
+        if (!TestPlaceMet(p, v))
+            return TestPlaceNote(p, v);
+        return ConstraintsMet(p.Constraints, v, out var why) ? null : why;
+    }
+
+    /// <summary>The accepted contract's unfinished test of <paramref name="partName"/>, or null when none asks for it.</summary>
+    public ContractParameter? ActiveTestFor(string partName) =>
+        _book.ActiveContracts.SelectMany(c => c.Parameters).FirstOrDefault(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName);
+
+    /// <summary>
+    /// The player ran the test of <paramref name="part"/> by hand on <paramref name="v"/> (the part's "Run test" action). Completes the accepted contract that tests the part when the vessel meets the parameters now;
+    /// returns null then, or the reason it does not count (the contract stays open).
+    /// </summary>
+    public string? RunTest(VesselObservation v, PartRef part, double ut)
+    {
+        string? refusal = "no contract tests this part";
+        foreach (var c in _book.ActiveContracts.ToList())
+        {
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == part.Name).ToList())
+            {
+                var why = TestRefusal(p, v);
+                if (why is null)
+                {
+                    MarkComplete(c, p, v.Name, ut);
+                    _save?.Invoke();
+                    return null;
+                }
+                refusal = why;
+            }
+        }
+        return refusal;
     }
 
     /// <summary>True when every limit holds for the vessel; otherwise <paramref name="why"/> names the first that does not (<c>docs/36</c> section 4.4: the plain and the environment variants are read alike, <c>[H]</c>).</summary>

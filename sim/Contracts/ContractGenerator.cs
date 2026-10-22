@@ -197,6 +197,9 @@ public sealed partial class ContractGenerator
         var candidates = new List<TestCandidate>();
         foreach (var part in world.TestParts)
         {
+            // A part that cannot work with the parts available (a jet with no intake to be had) is not asked for.
+            if (world.PartCanWork is { } canWork && !canWork(part.PartName))
+                continue;
             if (world.PartUnlocked(part.PartName) || Duplicate(book, def.Name, c => c.Parameters.Any(p => p.PartName == part.PartName)))
                 continue;
             foreach (var body in world.Bodies.Where(b => !b.IsSun && Reached(book, world, b.Name)))
@@ -339,6 +342,9 @@ public sealed partial class ContractGenerator
                 case "SPEED":
                 case "SPEEDENV":
                 case "DENSITY":
+                    // A ground situation (landed, splashed, the launch site) carries no altitude band and no speed limit: they belong to the flying situations.
+                    if (OnGround(situation) && c.Type != "DENSITY")
+                        break;
                     if (c.Number is double n && (c.Test == "LT" || c.Test == "GT"))
                     {
                         result.Add(new ParamConstraint { Type = c.Type, Test = c.Test, Number = n });
@@ -357,7 +363,63 @@ public sealed partial class ContractGenerator
         // A density bound means air; a body without any cannot meet it.
         if (result.Any(c => c.Type == "DENSITY" && c.Test == "GT" && c.Number > 0) && !body.HasAtmosphere)
             return null;
-        return result;
+        // Every limit set has to be satisfiable in the situation: the limits must leave room inside the altitudes the situation can occur at.
+        return Satisfiable(result, body, situation) ? result : null;
+    }
+
+    private static bool OnGround(ContractSituation s) => s is ContractSituation.Landed or ContractSituation.Splashed or ContractSituation.PreLaunch;
+
+    /// <summary>
+    /// True when a vessel in <paramref name="situation"/> at <paramref name="body"/> can meet every limit at once: flying is below the atmosphere's top, the three space situations are above it, and air only
+    /// exists below it. The ground situations never carry an altitude or speed limit (<see cref="PlanTest"/> leaves them out), and air density at the surface is whatever the body's air gives there.
+    /// </summary>
+    public static bool Satisfiable(IReadOnlyList<ParamConstraint> constraints, ContractBodyInfo body, ContractSituation situation)
+    {
+        var top = body.AtmosphereTop;
+        var low = double.NegativeInfinity;
+        var high = double.PositiveInfinity;
+        switch (situation)
+        {
+            case ContractSituation.Flying:
+                if (!body.HasAtmosphere || top <= 0.0)
+                    return false; // no air to fly in
+                low = 0.0;
+                high = top;
+                break;
+            case ContractSituation.SubOrbital:
+            case ContractSituation.Orbiting:
+            case ContractSituation.Escaping:
+                low = top;
+                break;
+        }
+        var speedLow = 0.0;
+        foreach (var c in constraints)
+        {
+            if (c.Number is not double n)
+                continue;
+            var gt = c.Test == "GT";
+            switch (c.Type)
+            {
+                case "ALTITUDE":
+                case "ALTITUDEENV":
+                    if (OnGround(situation))
+                        return false;
+                    if (gt ? n >= high : n <= low)
+                        return false;
+                    break;
+                case "SPEED":
+                case "SPEEDENV":
+                    if (OnGround(situation) || (!gt && n <= speedLow))
+                        return false;
+                    break;
+                case "DENSITY":
+                    // No air above the atmosphere: a lower bound above zero cannot be met there.
+                    if (gt && n >= 0.0 && situation is ContractSituation.SubOrbital or ContractSituation.Orbiting or ContractSituation.Escaping)
+                        return false;
+                    break;
+            }
+        }
+        return true;
     }
 
     /// <summary>A part's repeatability for a prestige (<c>ALWAYS</c>, <c>BODYANDSITUATION</c> or <c>ONCEPERPART</c>): the data states one per prestige, and a part with none repeats always.</summary>

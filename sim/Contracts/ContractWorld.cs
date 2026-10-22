@@ -78,7 +78,8 @@ public sealed record ContractWorldInfo(
     Func<int, string>? NewPersonName,
     Func<string, double, double, bool>? IsLand = null,
     Func<string, string, bool>? PartHasModule = null,
-    Func<string, bool>? UnlockedPartHasModule = null)
+    Func<string, bool>? UnlockedPartHasModule = null,
+    Func<string, bool>? PartCanWork = null)
 {
     /// <summary>True when the game can put a stranded person in space (it can name one).</summary>
     public bool CanSpawnRescue => NewPersonName is not null;

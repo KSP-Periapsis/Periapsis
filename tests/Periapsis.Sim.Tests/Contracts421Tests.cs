@@ -339,11 +339,20 @@ public class Contracts421Tests
 
     private static ContractParameter TestParameter(Contract c) => c.Parameters.Single(p => p.Kind == ParameterKind.TestPart);
 
+    /// <summary>Makes the accepted test a flying one at 1000 to 5000 m (the fixture engine's limits), whatever situation the generator drew.</summary>
+    private static ContractParameter FlyingTest(Contract c)
+    {
+        var p = TestParameter(c);
+        p.TestSituation = ContractSituation.Flying;
+        p.Constraints = ContractGenerator.PlanTest(Engine1Module(Limit("ALTITUDE", "GT", 1000), Limit("ALTITUDE", "LT", 5000, "Trivial")), ContractPrestige.Trivial, Home, ContractSituation.Flying)!;
+        return p;
+    }
+
     [Fact]
     public void A_part_test_needs_the_part_activated_in_its_situation_inside_its_limits()
     {
         var (f, c) = Accepted(ContractTypes.Test);
-        var p = TestParameter(c);
+        var p = FlyingTest(c);
         var activated = new[] { new PartRef("p1", "engineX") };
         var parts = activated;
         var situation = p.TestSituation!.Value;
@@ -358,10 +367,187 @@ public class Contracts421Tests
         // Wrong body: no.
         f.Engine.Observe(f.Ut + 3, new[] { Obs("v", "Elsewhere", situation, altitude: 2000, parts: parts, activated: activated) });
         Assert.Equal(ContractState.Active, c.State);
-        // In the limits (a trivial test also has to stay under 5000 m): yes.
+        // That part was activated outside the limits, so it does not count now that the vessel is inside them: another one activated there does.
         f.Engine.Observe(f.Ut + 4, new[] { Obs("v", p.Body!, situation, altitude: 2000, parts: parts, activated: activated) });
+        Assert.Equal(ContractState.Active, c.State);
+        var second = new PartRef("p2", "engineX");
+        var both = new[] { activated[0], second };
+        f.Engine.Observe(f.Ut + 5, new[] { Obs("v", p.Body!, situation, altitude: 2000, parts: both, activated: both) });
         Assert.Equal(ContractState.Completed, c.State);
         Assert.Equal("v", p.MetBy);
+    }
+
+    [Fact]
+    public void The_tracker_note_names_the_first_unmet_condition_the_place_then_the_activation_then_the_limit()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.TestSituation = ContractSituation.Splashed;
+        var part = new[] { new PartRef("p1", "engineX") };
+        // Flying where a splashdown is asked for: the place, not "not activated", even with the part staged.
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000, parts: part, activated: part) });
+        Assert.Equal("needs: splashed down at " + p.Body + ", now flying at " + p.Body, p.Detail);
+        // Another body names it too.
+        f.Engine.Observe(f.Ut + 2, new[] { Obs("v", "Elsewhere", ContractSituation.Splashed, parts: part) });
+        Assert.Equal("needs: splashed down at " + p.Body + ", now splashed down at Elsewhere", p.Detail);
+        // In the right place and not staged: the activation.
+        p.Constraints = new List<ParamConstraint>();
+        f.Engine.Observe(f.Ut + 3, new[] { Obs("v", p.Body!, ContractSituation.Splashed, parts: part) });
+        Assert.Equal("not activated", p.Detail);
+        // Staged in the right place with a limit off: the limit.
+        p.Constraints = new List<ParamConstraint> { new() { Type = "SPEED", Test = "GT", Number = 50 } };
+        f.Engine.Observe(f.Ut + 4, new[] { Obs("v", p.Body!, ContractSituation.Splashed, speed: 3, parts: part, activated: part) });
+        Assert.StartsWith("activated, but speed 3 is not above 50", p.Detail);
+        Assert.Equal(ContractState.Active, c.State);
+    }
+
+    [Fact]
+    public void A_part_already_active_when_the_vessel_enters_the_parameters_does_not_count_until_it_is_activated_again()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        var part = new[] { new PartRef("p1", "engineX") };
+        // Staged on the pad (landed), then the vessel climbs into the window with it still active.
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, ContractSituation.Landed, parts: part, activated: part) });
+        f.Engine.Observe(f.Ut + 2, new[] { Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000, parts: part, activated: part) });
+        Assert.Equal(ContractState.Active, c.State);
+        Assert.Contains("activated again", p.Detail);
+        // It is shut down (no longer active) and lit again inside the window: now it counts.
+        f.Engine.Observe(f.Ut + 3, new[] { Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000, parts: part) });
+        f.Engine.Observe(f.Ut + 4, new[] { Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000, parts: part, activated: part) });
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void Running_the_test_by_hand_counts_only_inside_the_parameters_and_says_why_not()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.UseStaging = false;
+        var part = new PartRef("p1", "engineX");
+        Assert.Same(p, f.Engine.ActiveTestFor("engineX"));
+        Assert.Null(f.Engine.ActiveTestFor("other"));
+        var low = Obs("v", p.Body!, ContractSituation.Flying, altitude: 500);
+        Assert.Contains("altitude 500", ContractEngine.TestRefusal(p, low));
+        Assert.Contains("altitude 500", f.Engine.RunTest(low, part, f.Ut + 1));
+        Assert.Equal(ContractState.Active, c.State);
+        var wrong = Obs("v", p.Body!, ContractSituation.Landed, altitude: 2000);
+        Assert.StartsWith("needs: flying", f.Engine.RunTest(wrong, part, f.Ut + 2));
+        Assert.Equal("no contract tests this part", f.Engine.RunTest(low, new PartRef("p9", "other"), f.Ut + 3));
+        var good = Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000);
+        Assert.Null(ContractEngine.TestRefusal(p, good));
+        Assert.Null(f.Engine.RunTest(good, part, f.Ut + 4));
+        Assert.Equal(ContractState.Completed, c.State);
+        Assert.Null(f.Engine.ActiveTestFor("engineX"));
+    }
+
+    [Fact]
+    public void The_run_test_action_state_is_greyed_with_the_reason_when_not_controlled_or_outside_the_parameters()
+    {
+        var (_, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        var good = Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000);
+        Assert.Equal((true, (string?)null), Periapsis.Sim.Presentation.DemoFreePlaySession.ContractRunTestState(p, true, good));
+        Assert.Equal((false, (string?)"not controlled"), Periapsis.Sim.Presentation.DemoFreePlaySession.ContractRunTestState(p, false, good));
+        var (enabled, reason) = Periapsis.Sim.Presentation.DemoFreePlaySession.ContractRunTestState(p, true, Obs("v", p.Body!, ContractSituation.Landed));
+        Assert.False(enabled);
+        Assert.StartsWith("needs: flying", reason);
+        Assert.False(Periapsis.Sim.Presentation.DemoFreePlaySession.ContractRunTestState(p, true, null).Enabled);
+    }
+
+    private static readonly ContractSituation[] AllSituationsForTest =
+    {
+        ContractSituation.PreLaunch, ContractSituation.Landed, ContractSituation.Splashed, ContractSituation.Flying, ContractSituation.SubOrbital, ContractSituation.Orbiting, ContractSituation.Escaping,
+    };
+
+    /// <summary>A witness check that does not share code with the generator: some altitude, speed and density the situation allows that is inside every limit.</summary>
+    private static bool HasWitness(IReadOnlyList<ParamConstraint> limits, ContractBodyInfo body, ContractSituation s)
+    {
+        var ground = s is ContractSituation.PreLaunch or ContractSituation.Landed or ContractSituation.Splashed;
+        // The altitudes the situation occurs at (ground: about sea level to a few hundred metres; flying: inside the air; space: above it).
+        var (altLow, altHigh) = ground ? (0.0, 100.0) : s == ContractSituation.Flying ? (1.0, body.AtmosphereTop - 1.0) : (body.AtmosphereTop + 1.0, 1e9);
+        var (spdLow, spdHigh) = ground ? (0.0, 1.0) : (1.0, 1e5);
+        foreach (var limit in limits)
+        {
+            var n = limit.Number!.Value;
+            switch (limit.Type)
+            {
+                case "ALTITUDE" or "ALTITUDEENV":
+                    if (limit.Test == "GT") altLow = System.Math.Max(altLow, n + 1e-6); else altHigh = System.Math.Min(altHigh, n - 1e-6);
+                    break;
+                case "SPEED" or "SPEEDENV":
+                    if (limit.Test == "GT") spdLow = System.Math.Max(spdLow, n + 1e-6); else spdHigh = System.Math.Min(spdHigh, n - 1e-6);
+                    break;
+            }
+        }
+        return altLow <= altHigh && spdLow <= spdHigh;
+    }
+
+    [Fact]
+    public void A_ground_test_carries_no_altitude_or_speed_band_and_the_launch_site_case_is_one_of_them()
+    {
+        // The reported contracts: a splashed-down test with 4000-8000 m and 100-200 m/s, and an at-the-launch-site test above 4000 m.
+        var module = new Periapsis.Data.Contracts.TestSubjectModule("wheesley", true, true, Periapsis.Data.Contracts.TestSituationBits.All, new[]
+        {
+            Limit("ALTITUDEENV", "GT", 4000), Limit("ALTITUDEENV", "LT", 8000), Limit("SPEEDENV", "GT", 100), Limit("SPEEDENV", "LT", 200),
+        });
+        foreach (var s in new[] { ContractSituation.Splashed, ContractSituation.Landed, ContractSituation.PreLaunch })
+        {
+            var plan = ContractGenerator.PlanTest(module, ContractPrestige.Trivial, Home, s);
+            Assert.NotNull(plan);
+            Assert.Empty(plan!);
+        }
+        var flying = ContractGenerator.PlanTest(module, ContractPrestige.Trivial, Home, ContractSituation.Flying);
+        Assert.Equal(4, flying!.Count);
+        // A density limit stays on the ground (the air is there), and a limit set that the situation cannot hold is not offered.
+        var air = new Periapsis.Data.Contracts.TestSubjectModule("air", true, false, Periapsis.Data.Contracts.TestSituationBits.All, new[] { Limit("DENSITY", "GT", 0.5) });
+        Assert.Single(ContractGenerator.PlanTest(air, ContractPrestige.Trivial, Home, ContractSituation.Landed)!);
+        Assert.Null(ContractGenerator.PlanTest(air, ContractPrestige.Trivial, Home, ContractSituation.Orbiting));
+        var high = new Periapsis.Data.Contracts.TestSubjectModule("high", true, false, Periapsis.Data.Contracts.TestSituationBits.All, new[] { Limit("ALTITUDE", "GT", 80_000) });
+        Assert.Null(ContractGenerator.PlanTest(high, ContractPrestige.Trivial, Home, ContractSituation.Flying)); // the air ends at 70 km
+        Assert.NotNull(ContractGenerator.PlanTest(high, ContractPrestige.Trivial, Home, ContractSituation.Orbiting));
+        var low = new Periapsis.Data.Contracts.TestSubjectModule("low", true, false, Periapsis.Data.Contracts.TestSituationBits.All, new[] { Limit("ALTITUDE", "LT", 20_000) });
+        Assert.Null(ContractGenerator.PlanTest(low, ContractPrestige.Trivial, Home, ContractSituation.Orbiting)); // orbits are above the air
+        Assert.NotNull(ContractGenerator.PlanTest(low, ContractPrestige.Trivial, Home, ContractSituation.Flying));
+    }
+
+    [Fact]
+    public void Every_generated_part_test_can_be_satisfied()
+    {
+        // Parts with every mix of limits, at both bodies, in every situation and prestige: whatever PlanTest hands back has a vessel state inside it.
+        var modules = new[]
+        {
+            Engine1Module(Limit("ALTITUDE", "GT", 4000), Limit("ALTITUDE", "LT", 8000), Limit("SPEED", "GT", 100), Limit("SPEED", "LT", 200)),
+            Engine1Module(Limit("ALTITUDEENV", "GT", 1000, "Trivial"), Limit("ALTITUDEENV", "LT", 2000, "Trivial"), Limit("ALTITUDEENV", "GT", 20_000, "Significant"), Limit("SPEEDENV", "GT", 300, "Exceptional")),
+            Engine1Module(Limit("ALTITUDE", "GT", 90_000), Limit("SPEED", "LT", 50)),
+            Engine1Module(Limit("ALTITUDE", "LT", 30_000), Limit("DENSITY", "GT", 0.1)),
+            Engine1Module(),
+        };
+        var generated = 0;
+        foreach (var module in modules)
+        foreach (var body in new[] { Home, Moon })
+        foreach (var s in AllSituationsForTest)
+        foreach (var prestige in new[] { ContractPrestige.Trivial, ContractPrestige.Significant, ContractPrestige.Exceptional })
+        {
+            if (ContractGenerator.PlanTest(module, prestige, body, s) is not { } limits)
+                continue;
+            generated++;
+            Assert.True(HasWitness(limits, body, s), module.PartName + " at " + body.Name + " " + s + " " + prestige + ": " + string.Join(", ", limits.Select(l => l.Type + " " + l.Test + " " + l.Number)));
+        }
+        Assert.True(generated > 50, generated + " test plans were made");
+    }
+
+    [Fact]
+    public void A_part_that_cannot_work_with_what_is_available_is_not_offered_as_a_test()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        var working = false;
+        f.Engine.World = () => f.BuildWorld() with { PartCanWork = _ => working };
+        f.Engine.RefreshOffers(f.Ut, false);
+        Assert.DoesNotContain(f.Engine.Offered, o => o.TypeName == ContractTypes.Test);
+        working = true;
+        f.Engine.RefreshOffers(f.Ut, false);
+        Assert.Contains(f.Engine.Offered, o => o.TypeName == ContractTypes.Test);
     }
 
     [Fact]
@@ -370,7 +556,7 @@ public class Contracts421Tests
         var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
         f.Engine.RefreshOffers(f.Ut, false);
         var c = f.Offer(ContractTypes.Test);
-        var p = TestParameter(c);
+        var p = FlyingTest(c);
         var old = new[] { new PartRef("p1", "engineX") };
         var seen = Obs("old", p.Body!, p.TestSituation!.Value, altitude: 2000, parts: old, activated: old);
         Assert.Null(f.Engine.Accept(c.Id, f.Ut, new[] { seen }));
@@ -419,7 +605,7 @@ public class Contracts421Tests
         var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
         f.Engine.RefreshOffers(f.Ut, false);
         var c = f.Offer(ContractTypes.Test);
-        var p = TestParameter(c);
+        var p = FlyingTest(c);
         Assert.Null(f.Engine.Accept(c.Id, f.Ut, Array.Empty<VesselObservation>()));
         var activated = new[] { new PartRef("p1", "engineX") };
         f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, p.TestSituation!.Value, altitude: 2000, parts: activated, activated: activated) });

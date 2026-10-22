@@ -198,13 +198,16 @@ public class ContractsInstall421Tests
                     }
                 }
             }
+            if (!atHome)
+                _out.WriteLine("not plannable at home: " + m.PartName + " mask " + m.SituationMask + " " + string.Join(", ", m.Constraints.Select(c => c.Type + " " + c.Test + " " + c.Value + " " + c.Prestige + " " + c.Body + " " + c.SituationMask)));
             plannableAtHome += atHome ? 1 : 0;
             plannableAnywhere += anywhere ? 1 : 0;
         }
         _out.WriteLine("test subjects " + subjects.Count + ", plannable at home " + plannableAtHome + ", anywhere " + plannableAnywhere + ", (prestige, body, situation) plans " + planned);
         Assert.Equal(66, subjects.Count);
         Assert.Equal(66, plannableAnywhere);
-        Assert.Equal(plannableAtHome, plannableAnywhere);
+        // The ion engine's only limits are altitude bands of 1000 to 8000 m for the space situations; above the home body's air none of them can be met, so it is tested at the moon only.
+        Assert.Equal(65, plannableAtHome);
         Assert.True(planned >= 500);
     }
 
