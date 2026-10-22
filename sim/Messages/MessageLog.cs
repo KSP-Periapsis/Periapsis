@@ -155,6 +155,18 @@ public sealed class MessageLog
         return true;
     }
 
+    /// <summary>The id of the newest message posted so far (0 before the first).</summary>
+    public long LastId => _nextId - 1;
+
+    /// <summary>Plan 519: deletes every message posted after <paramref name="id"/>; returns how many went.</summary>
+    public int DeleteAfter(long id)
+    {
+        var removed = _messages.RemoveAll(m => m.Id > id);
+        if (removed > 0)
+            Changed?.Invoke();
+        return removed;
+    }
+
     /// <summary>Deletes every message (the ids keep rising, so a stale handle never names a later message).</summary>
     public void Clear()
     {

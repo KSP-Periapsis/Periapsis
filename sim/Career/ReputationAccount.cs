@@ -122,25 +122,41 @@ public sealed class ReputationAccount
     // ---- launch, revert ---------------------------------------------------------------------------------------------------------------
 
     /// <summary>Remembers the value as a flight begins.</summary>
-    public void MarkLaunch()
+    public void MarkLaunch(long? messageId = null)
     {
         _state.LaunchReputation = _state.Reputation;
+        _state.LaunchReputationLog = new List<ReputationLogEntry>(_state.ReputationLog.Select(Copy));
+        _state.LaunchMessageId = messageId;
         _save?.Invoke();
     }
 
     public bool HasLaunchMark => _state.LaunchReputation is not null;
 
-    /// <summary>Puts the value back to the launch mark (a revert to launch); the mark stays for a further revert.</summary>
+    /// <summary>The id of the newest message at the launch, or null (plan 519).</summary>
+    public long? LaunchMessageId => _state.LaunchMessageId;
+
+    /// <summary>
+    /// Puts the value and the log back as they were at the launch (a revert to launch); the mark stays for a further revert. Plan 519: the revert cancels the flight's changes
+    /// outright, so it adds no line of its own and raises nothing.
+    /// </summary>
     public void RestoreLaunch()
     {
-        if (_state.LaunchReputation is double mark)
-            Add(mark - _state.Reputation, ReputationReason.Revert, "Revert to launch", scale: false);
+        if (_state.LaunchReputation is not double mark)
+            return;
+        _state.Reputation = mark;
+        if (_state.LaunchReputationLog is { } log)
+            _state.ReputationLog = new List<ReputationLogEntry>(log.Select(Copy));
+        _save?.Invoke();
     }
 
     /// <summary>Forgets the mark (the flight ended for the building).</summary>
     public void ClearLaunchMark()
     {
         _state.LaunchReputation = null;
+        _state.LaunchReputationLog = null;
+        _state.LaunchMessageId = null;
         _save?.Invoke();
     }
+
+    private static ReputationLogEntry Copy(ReputationLogEntry e) => new() { UniversalTime = e.UniversalTime, Delta = e.Delta, Reason = e.Reason, Label = e.Label };
 }

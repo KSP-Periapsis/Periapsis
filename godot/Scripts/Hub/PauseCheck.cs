@@ -230,7 +230,14 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         DoThenWait(PressEscape, 3);
         Do(CheckPauseWithReverts);
         Do(() => Shot("pause-flight.png"));
-        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToLaunchButton), 4);
+        // Plan 519: the revert asks first; Cancel leaves the flight as it was, then it is asked again and confirmed.
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToLaunchButton), 3);
+        Do(() => Check(Flight.RevertConfirm is not null && Flight.RevertCount == 0, "Revert to launch must ask for confirmation before it acts"));
+        Do(() => Shot("pause-revert-confirm.png"));
+        DoThenWait(() => Press(Flight.RevertConfirm?.CancelButton), 3);
+        Do(() => Check(Flight.RevertConfirm is null && Flight.RevertCount == 0 && Flight.Paused, "cancelling the revert question must change nothing"));
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToLaunchButton), 3);
+        DoThenWait(() => Press(Flight.RevertConfirm?.ConfirmButton), 4);
         Do(CheckRevertedLaunchEarly);
         WaitSeconds(3.0);
         Do(CheckRevertedLaunch);
@@ -250,7 +257,8 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         // D. Revert to VAB from the loaded flight: the editor opens with the same craft.
         DoThenWait(PressEscape, 3);
         Do(CheckPauseWithReverts);
-        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToEditorButton), 4);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToEditorButton), 3);
+        DoThenWait(() => Press(Flight.RevertConfirm?.ConfirmButton), 4);
         WaitUntil(() => Flight is { HubActive: true, ActiveEditor.InteriorReady: true }, 60, "the editor after the revert");
         WaitSeconds(1.0);
         Do(CheckRevertedToVab);
@@ -286,7 +294,8 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         DoThenWait(PressEscape, 3);
         Do(CheckSphPause);
         Do(() => Shot("pause-sph-flight.png"));
-        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToLaunchButton), 4);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToLaunchButton), 3);
+        DoThenWait(() => Press(Flight.RevertConfirm?.ConfirmButton), 4);
         WaitSeconds(4.0);
         Do(CheckRevertedRunway);
 

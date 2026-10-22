@@ -69,6 +69,15 @@ public static class RevertRule
     public static string RevertToEditorLabel(RevertRecord record) =>
         record.Facility == RevertRecord.SphFacility ? "Revert to SPH" : "Revert to VAB";
 
+    /// <summary>Plan 519: the confirmation title of a revert (to launch, or to the building named <paramref name="buildingLabel"/>, e.g. "VAB"; null for a launch).</summary>
+    public static string ConfirmTitle(string? buildingLabel) => buildingLabel is null ? "Revert to launch?" : "Revert to the " + buildingLabel + "?";
+
+    /// <summary>Plan 519: what the confirmation says is lost: the flight's progress and everything it changed in the career (it reads as at launch).</summary>
+    public static string ConfirmText(string? buildingLabel) =>
+        buildingLabel is null
+            ? "The flight so far is lost: the craft goes back on its launch site as it was launched, and the game's clock, funds, science and reputation go back to what they were then."
+            : "The flight is lost: the craft opens in the " + buildingLabel + " as it was launched, and the game's clock, funds, science and reputation go back to what they were before the launch.";
+
     /// <summary>The site a revert to launch returns to: the one recorded at launch.</summary>
     public static SpawnSite SiteOf(RevertRecord record) => ResolveSite(record.Site, SpawnSite.Pad);
 

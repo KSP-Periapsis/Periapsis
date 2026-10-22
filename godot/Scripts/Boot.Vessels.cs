@@ -98,7 +98,42 @@ public partial class Boot
     private bool FromRunway() => RevertRule.FromRunway(_session?.PrimaryLaunchSite, SpawnSite.Pad);
 
     /// <summary>The report's "Revert to pad" or "Revert to runway": the craft of this flight is launched again at its site, as a hub launch does.</summary>
-    private void RevertToLaunch()
+    private void RevertToLaunch() => AskRevert(null, RevertToLaunchNow);
+
+    // ---- plan 519: a revert asks first --------------------------------------------------------------------------------------------
+
+    private ConfirmDialog? _revertConfirm;
+
+    /// <summary>The open revert question (the harness presses its buttons), or null.</summary>
+    public ConfirmDialog? RevertConfirm => _revertConfirm;
+
+    /// <summary>Asks before a revert (what is lost is named); <paramref name="act"/> runs on a yes, a no leaves everything as it was. <paramref name="building"/> is "VAB"/"SPH", null for a launch revert.</summary>
+    private void AskRevert(string? building, Action act)
+    {
+        if (_revertConfirm is not null || _modalLayer is null)
+            return;
+        _revertConfirm = new ConfirmDialog(RevertRule.ConfirmTitle(building), RevertRule.ConfirmText(building), building is null ? "Revert to launch" : "Revert");
+        _revertConfirm.Confirmed += () =>
+        {
+            CloseRevertConfirm();
+            act();
+        };
+        _revertConfirm.Cancelled += CloseRevertConfirm;
+        _modalLayer.AddChild(_revertConfirm);
+    }
+
+    private void CloseRevertConfirm()
+    {
+        if (_revertConfirm is null)
+            return;
+        _modalLayer!.RemoveChild(_revertConfirm);
+        _revertConfirm.QueueFree();
+        _revertConfirm = null;
+    }
+
+    private string BuildingName() => _session?.Revert is { } r ? (r.Facility == RevertRecord.SphFacility ? "SPH" : "VAB") : (FromRunway() ? "SPH" : "VAB");
+
+    private void RevertToLaunchNow()
     {
         CloseFlightReport();
         // Plan 324: a flight that carries its launch record reverts from that (the craft as launched); one that does not (a run started from the command line) from its craft file.
@@ -120,7 +155,9 @@ public partial class Boot
     }
 
     /// <summary>The report's "Revert to VAB" or "Revert to SPH": the flight is kept behind the hub and the building's vessel editor opens.</summary>
-    private void RevertToBuilding()
+    private void RevertToBuilding() => AskRevert(BuildingName(), RevertToBuildingNow);
+
+    private void RevertToBuildingNow()
     {
         CloseFlightReport();
         if (_session?.Revert is { } record)
@@ -139,20 +176,20 @@ public partial class Boot
     public Action? MainMenuRequested { get; set; }
 
     /// <summary>The pause menu's "Revert to launch".</summary>
-    private void RevertToLaunchFromPause()
+    private void RevertToLaunchFromPause() => AskRevert(null, () =>
     {
         ClosePauseMenu();
         if (_session?.Revert is { } record)
             RevertToLaunchOf(record);
-    }
+    });
 
     /// <summary>The pause menu's "Revert to VAB" or "Revert to SPH".</summary>
-    private void RevertToEditorFromPause()
+    private void RevertToEditorFromPause() => AskRevert(BuildingName(), () =>
     {
         ClosePauseMenu();
         if (_session?.Revert is { } record)
             RevertToEditorOf(record);
-    }
+    });
 
     /// <summary>Where the craft of a revert is written: the active game's Editor folder, else a folder of the temp path (a flight that belongs to no game).</summary>
     private string RevertFolder() =>

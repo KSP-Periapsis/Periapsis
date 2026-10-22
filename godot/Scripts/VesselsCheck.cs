@@ -578,6 +578,15 @@ public sealed partial class VesselsCheck
             ["buildingLabel"] = _boot.OpenFlightReportWindow?.RevertBuildingButton.Text,
         }, _boot.OpenFlightReportWindow is { TitleText: "Command lost" } w && w.RevertLaunchButton.Text == "Revert to pad" && w.RevertBuildingButton.Text == "Revert to VAB");
         Press(_boot.OpenFlightReportWindow?.RevertLaunchButton);
+        yield return 3;
+        // Plan 519: the revert asks first; nothing has happened until it is confirmed.
+        Step("revertAsks", new Dictionary<string, object?>
+        {
+            ["asking"] = _boot.RevertConfirm is not null,
+            ["reverts"] = _boot.RevertCount - revertsBefore,
+            ["text"] = _boot.RevertConfirm?.Message,
+        }, _boot.RevertConfirm is not null && _boot.RevertCount == revertsBefore && _boot.OpenFlightReportWindow is not null);
+        Press(_boot.RevertConfirm?.ConfirmButton);
         yield return 10;
         Step("revert", new Dictionary<string, object?>
         {

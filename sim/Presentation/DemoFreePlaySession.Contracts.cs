@@ -618,12 +618,16 @@ public sealed partial class DemoFreePlaySession
 
     private void ContractsLaunchMark()
     {
-        Reputation?.MarkLaunch();
+        Reputation?.MarkLaunch(Messages.LastId);
         Contracts?.MarkLaunch();
     }
 
     private void ContractsLaunchRestore()
     {
+        // Plan 519: a revert cancels the flight's changes outright: the reputation log and the messages go back to the launch, nothing is posted for the revert.
+        if (Reputation?.LaunchMessageId is { } messageId)
+            Messages.DeleteAfter(messageId);
+        _careerToasts.Clear();
         Reputation?.RestoreLaunch();
         Contracts?.RestoreLaunch();
     }

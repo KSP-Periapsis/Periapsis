@@ -268,6 +268,34 @@ public class ContractsSession421Tests
     }
 
     [Fact]
+    public void Plan519_a_revert_after_a_crew_death_leaves_no_log_line_message_or_toast_and_the_values_as_at_launch()
+    {
+        var (s, state) = CareerSession();
+        state.Reputation = 100;
+        s.Messages.Post(0, Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Info, "before launch");
+        var record = s.RecordLaunch("Craft", "path", "text", "VAB", SpawnSite.Pad, null);
+        var funds = state.Funds;
+        var logBefore = state.ReputationLog.Count;
+        var messagesBefore = s.Messages.Count;
+        RecordCrewLoss(s, "A", "B");
+        Assert.True(state.Reputation < 100.0);
+        Assert.True(state.ReputationLog.Count > logBefore);
+        Assert.True(s.Messages.Count > messagesBefore);
+        s.RestoreLaunchClock(record);
+        Assert.Equal(100.0, state.Reputation, 9);
+        Assert.Equal(funds, state.Funds, 9);
+        Assert.Equal(logBefore, state.ReputationLog.Count);
+        Assert.DoesNotContain(state.ReputationLog, e => e.Reason == "Revert" || e.Reason == "CrewLoss");
+        Assert.Equal(messagesBefore, s.Messages.Count);
+        Assert.Empty(s.TakeCareerToasts());
+        // A second revert from the same mark reads the same.
+        RecordCrewLoss(s, "C");
+        s.RestoreLaunchClock(record);
+        Assert.Equal(100.0, state.Reputation, 9);
+        Assert.Equal(logBefore, state.ReputationLog.Count);
+    }
+
+    [Fact]
     public void The_debug_cheats_move_reputation_and_remake_the_offers()
     {
         var (s, state) = CareerSession();

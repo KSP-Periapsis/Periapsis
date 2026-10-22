@@ -63,6 +63,14 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("launchReputation", NullValueHandling = NullValueHandling.Ignore)]
     public double? LaunchReputation { get; set; }
 
+    /// <summary>Plan 519: the reputation log as it stood at the current flight's launch; a revert puts it back instead of adding a line.</summary>
+    [JsonProperty("launchReputationLog", NullValueHandling = NullValueHandling.Ignore)]
+    public List<ReputationLogEntry>? LaunchReputationLog { get; set; }
+
+    /// <summary>Plan 519: the id of the newest message at the current flight's launch; a revert deletes what was posted after it.</summary>
+    [JsonProperty("launchMessageId", NullValueHandling = NullValueHandling.Ignore)]
+    public long? LaunchMessageId { get; set; }
+
     /// <summary>Plan 421: the contracts, the milestones reached and the generator's state (<c>Periapsis.Sim.Contracts.ContractBook</c>); null until the first contract is offered.</summary>
     [JsonProperty("contracts", NullValueHandling = NullValueHandling.Ignore)]
     public Periapsis.Sim.Contracts.ContractBook? Contracts { get; set; }
