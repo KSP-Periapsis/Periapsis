@@ -165,7 +165,8 @@ public class EditorAttachParts490Tests
                 replaced.Add(engine.JoinKey);
         }
         _out.WriteLine("stored cubes that stop short of the mesh: " + string.Join(", ", replaced));
-        Assert.Equal(new[] { "liquidEngine2-2_v2", "liquidEngine2_v2", "liquidEngine_v2" }, replaced.OrderBy(n => n, System.StringComparer.Ordinal).ToArray());
+        // Plan 514: the Poodle (liquidEngine2-2_v2) is a double bell by default and its box no longer takes the single-bell variant's extended bell, so its stored cube is no longer stale.
+        Assert.Equal(new[] { "liquidEngine2_v2", "liquidEngine_v2" }, replaced.OrderBy(n => n, System.StringComparer.Ordinal).ToArray());
         PartMeshBounds.MergeInto(extents, meshBoxes);
 
         foreach (var engine in engines)
@@ -208,8 +209,12 @@ public class EditorAttachParts490Tests
         var set = PartMeshBounds.MergeInto(extents, models.MeshBoxes!);
         _out.WriteLine($"{set} boxes set of {models.MeshBoxes!.Count} mesh boxes");
         Assert.True(extents["nuclearEngine"].Centre.Y - extents["nuclearEngine"].Extent.Y * 0.5 < -1.7);
+        // Plan 514: the Poodle's default variant is the double bell (bottom node -1.5 m); the -2.68 m extended bell belongs to the single-bell variant, under its own key.
         var poodle = extents["liquidEngine2-2_v2"];
-        Assert.True(poodle.Centre.Y - poodle.Extent.Y * 0.5 < -2.6, "the Poodle's box must reach its mesh bottom (-2.68 m)");
+        var poodleBottom = poodle.Centre.Y - poodle.Extent.Y * 0.5;
+        Assert.True(poodleBottom < -1.45 && poodleBottom > -2.2, $"the Poodle's default (double bell) box must reach its bottom node (-1.5 m), was {poodleBottom:F2}");
+        Assert.True(models.MeshBoxes!.TryGetValue(PartExtentKey.Of("liquidEngine2-2_v2", "SingleBell"), out var single), "the single-bell variant has its own box");
+        Assert.True(single!.Centre.Y - single.Extent.Y * 0.5 < -2.6, "the single-bell Poodle's box must reach its mesh bottom (-2.68 m)");
     }
 
     // ---- preview of a radial part -----------------------------------------------------------------------------------------------
