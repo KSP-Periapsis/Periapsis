@@ -36,7 +36,8 @@ The owner streams bugs and ideas while testing. For each one:
 
 ## 4. Starting an agent
 
-- Group 3–5 related entries into one task. Keep the groups apart by files, so two agents never edit the same area.
+- Give each agent 1–3 closely related entries. Bigger batches make the agent's own context grow and cost more tokens
+  per fix. Keep the groups apart by files, so two agents never edit the same area.
   Name what the others are working on, so the agent stays off it.
 - Use `model: "sonnet"`, `run_in_background: true`, and the brief template in section 7.
 - Defaults: the original game's behaviour, values from install data or owner observations, guesses labelled `[H]`.
