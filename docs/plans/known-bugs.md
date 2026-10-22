@@ -19,6 +19,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Flight pause menu: put "Recover vessel" at the top when recovery is possible - [reported, owner 2026-10-22; owner design choice]
+In flight, the Esc menu should list "Recover vessel" first whenever the active vessel can be recovered (landed or
+splashed on the home body, same rule as the existing recover action). Hide it when recovery isn't possible, or grey it
+out with the reason. It's the same action as the HUD and part-window recovery, and still opens the recovery popup.
+
 ### Going on EVA from a capsule whose hatch faces down in the water shoves the capsule up out of the water - [reported, owner 2026-10-22]
 With a splashed-down capsule lying hatch-down, going on EVA forces the capsule up out of the water, and it stops floating
 normally. Likely cause: the kerbal spawns at the hatch, under the capsule or inside its collider, and the overlap
