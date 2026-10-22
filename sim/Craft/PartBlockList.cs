@@ -41,6 +41,12 @@ public sealed class PartBlockList : IReadOnlyList<CraftAssemblyPart>
     /// <summary>True when block <paramref name="block"/> of this list and of <paramref name="other"/> (the same count) is the one array, so none of its parts differ.</summary>
     public bool SharesBlock(PartBlockList other, int block) => Count == other.Count && ReferenceEquals(_blocks[block], other._blocks[block]);
 
+    /// <summary>Number of blocks (plan 499: <see cref="BodyFramePartList"/> reads them without copying).</summary>
+    internal int BlockCount => _blocks.Length;
+
+    /// <summary>Block <paramref name="block"/>'s array; never written by a reader.</summary>
+    internal CraftAssemblyPart[] BlockAt(int block) => _blocks[block];
+
     /// <summary>The parts of <paramref name="parts"/> in blocks (every block copied).</summary>
     public static PartBlockList From(IReadOnlyList<CraftAssemblyPart> parts)
     {

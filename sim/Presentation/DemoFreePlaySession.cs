@@ -6034,6 +6034,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private static IReadOnlyList<CraftAssemblyPart> ConvertToBodyFrame(IReadOnlyList<CraftAssemblyPart> assemblyParts, Vec3 centreOfMass)
     {
+        // Plan 499: a list a servo's step made (blocks, most shared with the step before) is read in the body frame without a copy; the rotations are kept per block.
+        if (assemblyParts is PartBlockList blockParts)
+            return new BodyFramePartList(blockParts, centreOfMass);
         // Plan 476: in blocks (small arrays on the ordinary heap), not one array of 170 KiB on the large object heap that a moving servo made anew every step.
         return PartBlockList.Create(assemblyParts.Count, i =>
         {

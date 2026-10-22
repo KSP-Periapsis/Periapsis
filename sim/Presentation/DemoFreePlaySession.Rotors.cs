@@ -256,11 +256,12 @@ public sealed partial class DemoFreePlaySession
         if (!rig.HasServos)
             return null;
         var lookup = LookupFor(parts);
-        Dictionary<string, List<LinkMotion>>? map = null;
+        LinkMotion?[]? motions = null;
         var com = Vec3.Zero;
         var haveCom = false;
-        foreach (var link in rig.Links)
+        for (var li = 0; li < rig.Links.Count; li++)
         {
+            var link = rig.Links[li];
             if (link.Locked || !states.TryGetValue(link.ServoId, out var state) || System.Math.Abs(state.Rate) < 1e-12
                 || !lookup.TryGetValue(link.ServoId, out var servo) || !servo.Spec.IsPositionServo)
                 continue;
@@ -275,22 +276,30 @@ public sealed partial class DemoFreePlaySession
                 motion = new LinkMotion(Vec3.Zero, Vec3.Zero, CraftAssembly.AssemblyToBodyPosition(axis) * state.Rate, 0.0);
             else
                 motion = new LinkMotion(CraftAssembly.AssemblyAxialToBody(axis) * (state.Rate * System.Math.PI / 180.0), CraftAssembly.AssemblyToBodyPosition(pivot - com), Vec3.Zero, 0.0);
-            map ??= new Dictionary<string, List<LinkMotion>>(StringComparer.Ordinal);
-            foreach (var m in link.Moving)
-            {
-                var id = parts[m].PartInstanceId;
-                if (!map.TryGetValue(id, out var list))
-                    map[id] = list = new List<LinkMotion>(1);
-                list.Add(motion);
-            }
+            motions ??= new LinkMotion?[rig.Links.Count];
+            motions[li] = motion;
         }
-        if (map is null)
+        if (motions is null)
             return null;
-        var result = new Dictionary<string, LinkMotion>(map.Count, StringComparer.Ordinal);
-        foreach (var (id, list) in map)
-            result[id] = list.Count == 1 ? list[0] : list[0] with { Outer = list.GetRange(1, list.Count - 1) };
-        return result;
+        // Plan 499: which parts hang on which link is fixed for the rig; only the links' motions are made per step.
+        if (!ReferenceEquals(_linkCarriedRig, rig) || _linkCarried is null)
+        {
+            var ids = new List<IReadOnlyList<string>>(rig.Links.Count);
+            foreach (var link in rig.Links)
+            {
+                var list = new List<string>(link.Moving.Count);
+                foreach (var m in link.Moving)
+                    list.Add(parts[m].PartInstanceId);
+                ids.Add(list);
+            }
+            _linkCarried = Aero.LinkMotionMap.CarriedBy(ids);
+            _linkCarriedRig = rig;
+        }
+        return new Aero.LinkMotionMap(_linkCarried, motions);
     }
+
+    private ServoRig? _linkCarriedRig;
+    private Dictionary<string, int[]>? _linkCarried;
 
     /// <summary>The rotor angular momentum <c>sum I w a</c> of the rotors, body frame, kg m^2/s.</summary>
     private Vec3 RotorMomentumBody(IReadOnlyList<CraftAssemblyPart> parts, ServoRig rig, IReadOnlyDictionary<string, ServoState> states)
