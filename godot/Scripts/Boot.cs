@@ -1477,6 +1477,8 @@ public partial class Boot : Node3D
     /// Plan 417: the site frame at the pad's own level (its spawn marker anchors the site on the sim's pad), and, as a side effect, the markers the runway launch needs at the runway's
     /// level (<see cref="PadSpawnMarker"/>, <see cref="RunwayEndsSiteOffset"/>, the session's <see cref="DemoFreePlaySession.RunwayMarkers"/>). Null when the install has no pad marker.
     /// </summary>
+    private Periapsis.Sim.Math.Vec3? _stockPad;
+
     private SpaceCentreSiteFrame? BuildSiteFrame()
     {
         if (_facilitySource is null || _session is null)
@@ -1485,6 +1487,21 @@ public partial class Boot : Node3D
         var runwayLevel = LevelOfNode(HubFacilityRules.RunwayNodeName);
         if (!_facilitySource.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, padLevel, "LaunchPad_spawn", null, out var marker))
             return null;
+        // Plan 510: every building stands on one ground plane, site-local y = 24.8 (docs/17 s5.3), and the pad's deck stands only its marker's own height above it, which differs by level (0.035 / 2.3 / 4.9).
+        // The sim's pad point is the level-3 deck (ground + StockPadHeightAbovePlateauMetres), so at a lower pad level anchoring the site on it lifted the whole site (R&D included) by the difference above the
+        // terrain. The pad (deck, craft rest point, runway strip) is moved to this level's deck instead, and the site keeps its ground plane on the terrain. At level 3 nothing moves.
+        _stockPad ??= _session.PadBodyFixedPosition;
+        if (_facilitySource.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, FacilityBuildings.MaxLevel, "LaunchPad_spawn", null, out var topMarker))
+        {
+            var deckAboveGround = DemoFreePlaySession.StockPadHeightAbovePlateauMetres + (marker.Y - topMarker.Y);
+            var wanted = _stockPad.Value.Normalized * (_stockPad.Value.Magnitude - DemoFreePlaySession.StockPadHeightAbovePlateauMetres + deckAboveGround);
+            if (System.Math.Abs(wanted.Magnitude - _session.PadBodyFixedPosition.Magnitude) > 1e-6)
+            {
+                _session.RelocatePad(wanted);
+                if (_session.SpawnedOnPad)
+                    _session.RepinPrimaryToPad();
+            }
+        }
         var pad = _session.PadBodyFixedPosition;
         PadSpawnMarker = (marker.X, marker.Y, marker.Z);
         if (_facilitySource.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End09", out var e09)

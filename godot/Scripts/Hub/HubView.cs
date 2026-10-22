@@ -60,7 +60,18 @@ public sealed partial class HubView : CanvasLayer
         UiKit.SetButtonLook(messageButton, UiKit.ButtonLook.Idle);
         _messageButton = messageButton;
         _messageBadge = UiKit.AttachBadge(messageButton);
-        _messageRail = UiKit.PillPanel(messageButton, UiTheme.CornerRadius);
+        // Plan 510: the contracts icon (the flight tool rail's) under the message icon in the same right-hand rail; it opens the same ContractsWindow as the editor and the flight (career games only).
+        var (contractsButton, contractsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), "Contracts", "Contracts: the accepted contracts and what each asks for");
+        contractsButton.Name = "Contracts";
+        contractsIcon.Modulate = UiTheme.IconTint;
+        UiKit.SetButtonLook(contractsButton, UiKit.ButtonLook.Idle);
+        contractsButton.Visible = false;
+        _contractsButton = contractsButton;
+        var railColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        railColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        railColumn.AddChild(messageButton);
+        railColumn.AddChild(contractsButton);
+        _messageRail = UiKit.PillPanel(railColumn, UiTheme.CornerRadius);
         _messageRail.Name = "MessageRail";
 
         Layer = 2;
@@ -109,11 +120,6 @@ public sealed partial class HubView : CanvasLayer
         };
         _flag.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         column.AddChild(_flag);
-        // Plan 486: the same contracts panel as the editor's and the flight tracker's, without opening Mission Control (career games only).
-        _contractsButton = UiKit.ActionButton("Contracts", "The accepted contracts and what each asks for");
-        _contractsButton.Name = "Contracts";
-        _contractsButton.Visible = false;
-        column.AddChild(_contractsButton);
         _settings = UiKit.ActionButton("Settings", "Install, controls, graphics, cache");
         _settings.Name = "Settings";
         column.AddChild(_settings);

@@ -153,25 +153,31 @@ public sealed partial class MissionControlWindow : DraggablePanel
         right.AddChild(UiKit.Section("Rewards"));
         _rewards = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Rewards" };
         _rewards.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        right.AddChild(_rewards);
+        // Plan 510: the rewards scroll and take the spare height; the notes and the buttons are a footer pinned to the bottom, so the
+        // buttons stay at one place whatever the contract's rewards or text.
+        var rewardScroll = UiKit.Scroll(_rewards);
+        rewardScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
+        rewardScroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        rewardScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(120f));
+        right.AddChild(rewardScroll);
+        _acceptNote = Note("AcceptNote");
+        right.AddChild(_acceptNote);
+        _declineNote = Note("DeclineNote");
+        right.AddChild(_declineNote);
+        _cancelNote = Note("CancelNote");
+        right.AddChild(_cancelNote);
         _accept = UiKit.ActionButton("Accept", "Take the contract on");
         _accept.Name = "Accept";
         _accept.Pressed += () => Act(() => _model.Accept(_selected));
         right.AddChild(_accept);
-        _acceptNote = Note("AcceptNote");
-        right.AddChild(_acceptNote);
         _decline = UiKit.ActionButton("Decline", "Turn the offer down");
         _decline.Name = "Decline";
         _decline.Pressed += () => Act(() => _model.Decline(_selected));
         right.AddChild(_decline);
-        _declineNote = Note("DeclineNote");
-        right.AddChild(_declineNote);
         _cancel = UiKit.ActionButton("Cancel contract", "Give the contract up");
         _cancel.Name = "Cancel";
         _cancel.Pressed += () => Act(() => _model.Cancel(_selected));
         right.AddChild(_cancel);
-        _cancelNote = Note("CancelNote");
-        right.AddChild(_cancelNote);
         // Plan 484: a contract with survey waypoints can be looked at in the tracking station (they stand out there).
         _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's waypoints");
         _viewInStation.Name = "ViewInStation";
@@ -182,6 +188,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
                 ViewInTrackingStationRequested?.Invoke(_selected);
         };
         right.AddChild(_viewInStation);
+        right.MoveChild(_viewInStation, rewardScroll.GetIndex() + 1);
+        _rewards.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         panes.AddChild(right);
         body.AddChild(panes);
 
