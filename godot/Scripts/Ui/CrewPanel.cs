@@ -148,7 +148,7 @@ public sealed partial class CrewPanel : DraggablePanel
         Select(name);
         var entries = new List<(string, string, string, bool, Action)>
         {
-            ("Eva", "EVA", "Send this person outside", true, () =>
+            ("Eva", "EVA", _session.EvaRefusal(name) ?? "Send this person outside", _session.EvaRefusal(name) is null, () =>
             {
                 if (_session.GoEva(name) is { } failed)
                     Message?.Invoke("Cannot go outside: " + failed);
@@ -439,6 +439,10 @@ public sealed partial class CrewPanel : DraggablePanel
             _detailLines.Text = text;
         if (_detailName.Text != name)
             _detailName.Text = name;
+        // Plan 520: EVA is greyed with the reason as its tooltip when the session would refuse it, not an error after the press.
+        var evaRefusal = _session.EvaRefusal(name);
+        _detailEva.Disabled = evaRefusal is not null;
+        _detailEva.TooltipText = evaRefusal ?? "Send this person outside";
         // Plan 412: Crew report only where the person's part has the experiment; a refusal (not in this situation, ...) greys it with the reason, a held report is reviewed instead.
         var available = _session.CrewReportAvailable(name);
         _detailReport.Visible = available;

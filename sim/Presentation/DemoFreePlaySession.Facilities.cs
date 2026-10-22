@@ -25,8 +25,20 @@ public sealed partial class DemoFreePlaySession
         what + ": upgrade the " + HubFacilityRules.DisplayName(building) + " (it is at level " + (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
 
     /// <summary>Why a person cannot go outside now, or null: the astronaut complex's level does not allow it.</summary>
-    public string? EvaFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.AstronautComplex).Eva == false && !OnHomeBodySurface() ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet away from the home body's surface") : null;
+    public string? EvaFacilityRefusal()
+    {
+        if (LimitsOf(FacilityBuildings.AstronautComplex).Eva != false || OnHomeBodySurface())
+            return null;
+        // Plan 520 (owner): name the building and the level that allows it ("Needs Astronaut Complex level 2").
+        var needed = 0;
+        if (Facilities is { } levels)
+            for (var level = 1; level <= FacilityBuildings.MaxLevel && needed == 0; level++)
+                if (levels.Table.For(FacilityBuildings.AstronautComplex, level).Eva != false)
+                    needed = level;
+        return needed > 0
+            ? "Needs " + HubFacilityRules.DisplayName(FacilityBuildings.AstronautComplex) + " level " + needed.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet away from the home body's surface");
+    }
 
     /// <summary>Why a person outside cannot plant a flag now, or null.</summary>
     public string? FlagFacilityRefusal() =>

@@ -403,17 +403,29 @@ public sealed partial class DemoFreePlaySession
     // ── Going outside ────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Plan 071b §7: <paramref name="crewName"/> leaves their seat and becomes a one-person vessel just
-    /// outside their part, on the side away from the vessel's axis, with the vessel's velocity and a full
-    /// jetpack; control moves to them. Returns null, or why not.
+    /// Plan 520: why <paramref name="crewName"/> cannot go outside now, or null: the check <see cref="GoEva"/> opens with, cheap, for the head to grey the EVA
+    /// button (with this text as its tooltip) each time it is shown instead of reporting an error after the press.
     /// </summary>
-    public string? GoEva(string crewName)
+    public string? EvaRefusal(string crewName)
     {
         if (PrimaryKind != VesselKind.Craft || IsCrashed)
             return "only from a crewed craft";
         // Plan 417: the astronaut complex's level decides whether crew may leave a vessel at all.
         if (EvaFacilityRefusal() is { } facilityRefusal)
             return facilityRefusal;
+        var aboard = World.Vessels[PrimaryVesselIndex].Crew?.Values.Any(names => names.Contains(crewName)) == true;
+        return aboard ? null : $"'{crewName}' is not aboard";
+    }
+
+    /// <summary>
+    /// Plan 071b §7: <paramref name="crewName"/> leaves their seat and becomes a one-person vessel just
+    /// outside their part, on the side away from the vessel's axis, with the vessel's velocity and a full
+    /// jetpack; control moves to them. Returns null, or why not.
+    /// </summary>
+    public string? GoEva(string crewName)
+    {
+        if (EvaRefusal(crewName) is { } refusal)
+            return refusal;
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var entry = World.Vessels[PrimaryVesselIndex];

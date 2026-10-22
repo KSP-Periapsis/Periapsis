@@ -569,7 +569,8 @@ public class Facilities417Tests : IDisposable
         var position = new Vec3(900_000, 0, 0);
         session.SetPrimaryPhysics(new PhysicsState(2, position, new Vec3(0, 2000, 0), session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
         Assert.False(session.OnHomeBodySurface());
-        Assert.Equal("Crew cannot go outside yet away from the home body's surface: upgrade the Astronaut Complex (it is at level 1).", session.GoEva(name));
+        Assert.Equal("Needs Astronaut Complex level 2", session.GoEva(name)); // plan 520: names the building and the level
+        Assert.Equal("Needs Astronaut Complex level 2", session.EvaRefusal(name));
         Assert.Equal(VesselKind.Craft, session.PrimaryKind);
         Assert.Null(levels.TryUpgrade(FacilityBuildings.AstronautComplex)); // 75,000: level 2 allows EVA and flags in the fixture
         Assert.Null(session.GoEva(name));

@@ -205,8 +205,28 @@ public sealed partial class DemoFreePlaySession
     public bool IsVesselOnGround(int index) =>
         index >= 0 && index < World.Vessels.Count && IsVesselLanded(index);
 
-    private bool IsVesselLanded(int index) =>
-        index == PrimaryVesselIndex ? IsLanded || _evaOnGround : World.Vessels[index].LandedBodyFixed is not null;
+    private bool IsVesselLanded(int index)
+    {
+        // Plan 520: a person holding a ladder has the situation of the craft they hold.
+        if (HeldHostIndex(index) is var host and >= 0)
+            return IsVesselLanded(host);
+        return index == PrimaryVesselIndex ? IsLanded || _evaOnGround : World.Vessels[index].LandedBodyFixed is not null;
+    }
+
+    /// <summary>
+    /// Plan 520: the index of the craft the person <paramref name="index"/> holds by a ladder, or -1 (not a person, not holding, or the host is gone).
+    /// Only the controlled person holds a ladder in the live session; the hold record is the whole truth.
+    /// </summary>
+    private int HeldHostIndex(int index)
+    {
+        if (index != PrimaryVesselIndex || index < 0 || index >= World.Vessels.Count)
+            return -1;
+        var entry = World.Vessels[index];
+        if (entry.Kind != VesselKind.Eva || entry.EvaHold is not { } hold)
+            return -1;
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        return TryPrimaryPhys(out var phys, out _) ? FindHostIndex(hold, phys.Position, body, phys.UniversalTime) : -1;
+    }
 
     /// <summary>
     /// Where vessel <paramref name="index"/> is now, in inertial metres: a held vessel at its body-fixed point carried round to this time, the controlled one and the ones in the

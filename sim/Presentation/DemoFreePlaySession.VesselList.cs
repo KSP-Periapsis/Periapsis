@@ -115,7 +115,7 @@ public sealed partial class DemoFreePlaySession
                 distance = (s.Position - primaryPhys.Position).Magnitude;
 
             var landed = controlled
-                ? IsLanded || _evaOnGround
+                ? IsVesselLanded(i)
                 : entry.LandedBodyFixed is not null;
             var splashed = controlled ? IsSplashed : landed && IsSplashedVessel(i);
             var refusal = controlled ? "already controlled" : SwitchRefusal(i);

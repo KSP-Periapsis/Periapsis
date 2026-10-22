@@ -39,6 +39,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (index < 0 || index >= World.Vessels.Count)
             return false;
+        if (HeldHostIndex(index) is var host and >= 0)
+            return IsSplashedVessel(host);
         if (index == PrimaryVesselIndex)
         {
             if (PrimaryKind == VesselKind.Eva)

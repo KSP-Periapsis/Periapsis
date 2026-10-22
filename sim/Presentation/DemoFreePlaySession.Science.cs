@@ -34,7 +34,7 @@ public sealed partial class DemoFreePlaySession
             _scienceTrackerVessel = PrimaryVesselIndex;
         }
         var input = table.InputFor(
-            body.Name ?? "", seaLevelMetres, IsLanded || _evaOnGround, IsSplashed, body.AtmosphereTopAltitude ?? 0.0);
+            body.Name ?? "", seaLevelMetres, IsVesselLanded(PrimaryVesselIndex), IsSplashed, body.AtmosphereTopAltitude ?? 0.0);
         return _scienceTracker.Update(input);
     }
 
