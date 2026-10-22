@@ -200,6 +200,65 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         Flight.FlightCamera!.Distance = 420.0;
     }
 
+    /// <summary>
+    /// Plan 517: raises <paramref name="building"/> one level and samples every frame until the site is done again: frames in which a building that was drawn is not,
+    /// frames in which a building other than the upgraded one (and the ones that follow it) is hidden, and how far the site root moved (metres, Godot body-local).
+    /// </summary>
+    private void ProbeUpgrade(string building, string label)
+    {
+        string[] baseline = Array.Empty<string>();
+        var start = Godot.Vector3.Zero;
+        var samples = 0;
+        var framesAnyMissing = 0;
+        var framesUnrelatedMissing = 0;
+        var framesFacilityHidden = 0;
+        var maxShift = 0.0;
+        var done = 0;
+        var missingNames = new HashSet<string>();
+        bool Related(string name) => FacilityBuildings.LevelSourceOf(name) == building || name.StartsWith(building, StringComparison.Ordinal);
+        _steps.Add(() =>
+        {
+            if (!_stepStarted)
+            {
+                _stepStarted = true;
+                var site = Flight.Site!;
+                baseline = site.BuiltFacilityNames.ToArray();
+                start = site.SiteRoot.Position;
+                Levels.SetLevel(building, Levels.LevelOf(building) + 1);
+                _report[label + "Baseline"] = baseline.Length;
+                return false;
+            }
+            var s = Flight.Site!;
+            samples++;
+            var missing = baseline.Where(n => !s.IsDrawn(n)).ToArray();
+            if (missing.Length > 0)
+                framesAnyMissing++;
+            if (missing.Any(n => !Related(n)))
+                framesUnrelatedMissing++;
+            foreach (var n in missing)
+                missingNames.Add(n);
+            if (baseline.Any(n => s.Facility(n) is { } h && !h.IsVisibleInTree()))
+                framesFacilityHidden++;
+            maxShift = Math.Max(maxShift, (s.SiteRoot.Position - start).Length());
+            if (s.Done)
+                done++;
+            else
+                done = 0;
+            return done >= 3 && samples >= 5;
+        });
+        Do(() =>
+        {
+            _report[label + "Frames"] = samples;
+            _report[label + "FramesAnyBuildingMissing"] = framesAnyMissing;
+            _report[label + "FramesUnrelatedBuildingMissing"] = framesUnrelatedMissing;
+            _report[label + "FramesBuildingHidden"] = framesFacilityHidden;
+            _report[label + "MissingNames"] = missingNames.ToArray();
+            _report[label + "SiteRootMaxShiftMetres"] = maxShift;
+            Check(framesAnyMissing == 0, $"{label}: every building must stay drawn through the upgrade, the old model until the new one is done ({framesAnyMissing} frames without one: {string.Join(", ", missingNames)})");
+            Check(maxShift < 0.01, $"{label}: the site must not move on an upgrade (moved {maxShift:F4} m)");
+        });
+    }
+
     private void BuildSteps()
     {
         // A. A new Career game: every building at level 1.
@@ -384,6 +443,10 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             Flight.Hub!.View.FacilityInfo!.Visible = false;
             Shot("facilities-hub-vab2.png");
         });
+
+        // Plan 517: upgrading one building must not make the rest of the site disappear or move. The pad (its marker moves the site's anchor) and the tracking station are probed frame by frame.
+        ProbeUpgrade(FacilityBuildings.LaunchPad, "padUpgrade");
+        ProbeUpgrade(FacilityBuildings.TrackingStation, "trackingUpgrade");
 
         // F. Every building at level 2, then at level 3.
         Do(() => SetEveryLevel(2));

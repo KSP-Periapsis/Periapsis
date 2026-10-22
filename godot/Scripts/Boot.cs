@@ -1490,17 +1490,22 @@ public partial class Boot : Node3D
         // Plan 510: every building stands on one ground plane, site-local y = 24.8 (docs/17 s5.3), and the pad's deck stands only its marker's own height above it, which differs by level (0.035 / 2.3 / 4.9).
         // The sim's pad point is the level-3 deck (ground + StockPadHeightAbovePlateauMetres), so at a lower pad level anchoring the site on it lifted the whole site (R&D included) by the difference above the
         // terrain. The pad (deck, craft rest point, runway strip) is moved to this level's deck instead, and the site keeps its ground plane on the terrain. At level 3 nothing moves.
+        // Plan 517: the site frame is anchored once, on the level-3 marker at the stock pad point, and never again. Anchoring it on this level's marker moved the whole site by the markers'
+        // difference (0.7 m sideways, 2.7 m up between levels, which the radial deck fix above only cancelled in height) when the pad was upgraded. The pad is placed on this level's marker in that fixed frame.
         _stockPad ??= _session.PadBodyFixedPosition;
-        if (_facilitySource.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, FacilityBuildings.MaxLevel, "LaunchPad_spawn", null, out var topMarker))
+        if (_siteFrame is null)
         {
-            var deckAboveGround = DemoFreePlaySession.StockPadHeightAbovePlateauMetres + (marker.Y - topMarker.Y);
-            var wanted = _stockPad.Value.Normalized * (_stockPad.Value.Magnitude - DemoFreePlaySession.StockPadHeightAbovePlateauMetres + deckAboveGround);
-            if (System.Math.Abs(wanted.Magnitude - _session.PadBodyFixedPosition.Magnitude) > 1e-6)
-            {
-                _session.RelocatePad(wanted);
-                if (_session.SpawnedOnPad)
-                    _session.RepinPrimaryToPad();
-            }
+            _siteFrame = _facilitySource.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, FacilityBuildings.MaxLevel, "LaunchPad_spawn", null, out var topMarker)
+                ? SpaceCentreSiteFrame.Create(new Periapsis.Data.Geometry.Vec3d(_stockPad.Value.X, _stockPad.Value.Y, _stockPad.Value.Z), (topMarker.X, topMarker.Y, topMarker.Z))
+                : SpaceCentreSiteFrame.Create(new Periapsis.Data.Geometry.Vec3d(_stockPad.Value.X, _stockPad.Value.Y, _stockPad.Value.Z), (marker.X, marker.Y, marker.Z));
+        }
+        var deck = _siteFrame.LocalToBodyFixed((marker.X, marker.Y, marker.Z));
+        var wanted = new Periapsis.Sim.Math.Vec3(deck.X, deck.Y, deck.Z);
+        if ((wanted - _session.PadBodyFixedPosition).Magnitude > 1e-6)
+        {
+            _session.RelocatePad(wanted);
+            if (_session.SpawnedOnPad)
+                _session.RepinPrimaryToPad();
         }
         var pad = _session.PadBodyFixedPosition;
         PadSpawnMarker = (marker.X, marker.Y, marker.Z);
@@ -1513,8 +1518,10 @@ public partial class Boot : Node3D
                 ? null
                 : new RunwaySiteMarkers((marker.X, marker.Y, marker.Z), (e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
         }
-        return SpaceCentreSiteFrame.Create(new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
+        return _siteFrame;
     }
+
+    private SpaceCentreSiteFrame? _siteFrame;
 
     /// <summary>
     /// Plan 417: a building was upgraded (or its level set): the drawn building is rebuilt at its new level, the buildings that follow it too (the crawlerway and the flag pole follow the pad,
@@ -1524,8 +1531,8 @@ public partial class Boot : Node3D
     {
         if (_siteNodes is null || _facilitySource is null || _session is null)
             return;
-        if (BuildSiteFrame() is { } frame && building == FacilityBuildings.LaunchPad)
-            _siteNodes.Reanchor(frame);
+        // Plan 517: the site frame never moves; a pad upgrade only moves the session's pad onto the new level's marker.
+        BuildSiteFrame();
         foreach (var node in _facilitySource.Catalogue.Nodes)
         {
             if (node.Tiers is not null && FacilityBuildings.LevelSourceOf(node.Name) == building)

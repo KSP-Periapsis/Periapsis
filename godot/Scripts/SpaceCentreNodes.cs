@@ -270,8 +270,11 @@ public sealed class SpaceCentreNodes
             return false; // being built right now: the caller asks again once it is done
         _holders.Remove(nodeName);
         _centres.Remove(nodeName);
-        old.GetParent()?.RemoveChild(old);
-        old.QueueFree();
+        // Plan 517: the old model stays drawn until the new one is complete (a building's tree takes several frames to build, and a pad or crawlerway extraction a few hundred
+        // milliseconds), so an upgrade swaps the model in one frame instead of leaving a hole.
+        if (_retiring.Remove(nodeName, out var earlier))
+            FreeHolder(earlier);
+        _retiring[nodeName] = old;
         if (nodeName == "FlagPole")
             PoleFlagShown = null; // the new pole's cloth has the stand-in material until it is painted again
         _pending.Enqueue(node);
@@ -281,6 +284,27 @@ public sealed class SpaceCentreNodes
         _collisionDirty = _collisionPending is not null;
         return true;
     }
+
+    private readonly Dictionary<string, Node3D> _retiring = new();
+
+    private static void FreeHolder(Node3D holder)
+    {
+        holder.GetParent()?.RemoveChild(holder);
+        holder.QueueFree();
+    }
+
+    /// <summary>The new model of a rebuilt building is complete (or gave up): the old one goes and the new one shows, in the same frame.</summary>
+    private void SwapIn(string nodeName)
+    {
+        if (_retiring.Remove(nodeName, out var old))
+            FreeHolder(old);
+        if (_holders.TryGetValue(nodeName, out var holder))
+            holder.Visible = true;
+    }
+
+    /// <summary>Plan 517: true when the named building is on screen: its model, or the old one while a new one is being built.</summary>
+    public bool IsDrawn(string nodeName) =>
+        _retiring.ContainsKey(nodeName) || (_holders.TryGetValue(nodeName, out var holder) && holder.IsVisibleInTree());
 
     /// <summary>
     /// Plan 417: moves the site to a new frame: the pad's marker, which anchors the site on the pad, stands at another place for another pad level, so every building moves with it.
@@ -474,6 +498,8 @@ public sealed class SpaceCentreNodes
                     PadBuilt = true;
                     _log("[Periapsis.Godot] pad built");
                 }
+                if (_current is not null)
+                    SwapIn(_current.Name);
                 _tree = null;
                 _current = null;
             }
@@ -553,6 +579,7 @@ public sealed class SpaceCentreNodes
             if (result.RootNode is null)
             {
                 _log($"[Periapsis.Godot] facility '{node.Name}' prefab did not resolve; skipped");
+                SwapIn(node.Name);
                 FacilitiesBuilt++;
                 return true;
             }
@@ -569,7 +596,7 @@ public sealed class SpaceCentreNodes
                     _log($"[Periapsis.Godot] collision for '{name}': {collision.Authored} authored "
                         + $"({collision.Meshes} mesh, {collision.Boxes} box, {collision.Capsules} capsule), {collision.GroundShapes} ground, {collision.Triangles} triangles");
             }
-            var holder = new Node3D { Name = name, Transform = placement };
+            var holder = new Node3D { Name = name, Transform = placement, Visible = !_retiring.ContainsKey(name) };
             SiteRoot.AddChild(holder);
             _holders[name] = holder;
             _current = node;
@@ -580,6 +607,7 @@ public sealed class SpaceCentreNodes
             _log($"[Periapsis.Godot] facility '{node.Name}' failed to build ({ex.GetType().Name}: {ex.Message}); skipped");
             _tree = null;
             _current = null;
+            SwapIn(node.Name);
             FacilitiesBuilt++;
         }
         return true;
