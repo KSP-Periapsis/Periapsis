@@ -28,6 +28,7 @@ public sealed partial class MapMarkers : Control
         public Vector2 DotPosition = new(float.NaN, float.NaN);
         public float DotSizeSet = -1f;
         public bool DotShown, LabelShown;
+        public float AlphaSet = 1f;
         public string? TextSet;
         public Color FontColor;
         public bool HaveFontColor;
@@ -77,7 +78,8 @@ public sealed partial class MapMarkers : Control
     /// <param name="dotPixels">The dot's diameter in unscaled pixels (default <see cref="UiTheme.MapDotSize"/>).</param>
     /// <param name="outline">Plan 484: a ring round the dot in this colour (the waypoints of the chosen contract), or null for the thin dark edge every dot has.</param>
     /// <param name="labelShiftPixels">Plan 508: moves the label right of where it would sit (a body's name goes past the edge of its disc, not over its middle).</param>
-    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null, float labelShiftPixels = 0f)
+    /// <param name="labelAlpha">Plan 515: the label's opacity, 0 to 1 (a body's name fading with its lines).</param>
+    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null, float labelShiftPixels = 0f, float labelAlpha = 1f)
     {
         if (camera.IsPositionBehind(world))
             return;
@@ -86,6 +88,12 @@ public sealed partial class MapMarkers : Control
         if (screen.X < -50 || screen.Y < -50 || screen.X > size.X + 50 || screen.Y > size.Y + 50)
             return;
         PlaceAt(key, screen, color, text, dot, pill, dotPixels, outline, labelShiftPixels);
+        var item = _items[key];
+        if (System.Math.Abs(item.AlphaSet - labelAlpha) > 1e-3f)
+        {
+            item.Label.Modulate = new Color(1f, 1f, 1f, labelAlpha);
+            item.AlphaSet = labelAlpha;
+        }
     }
 
     /// <summary>Places a dot alone at a screen position (the preview of where a click would put a node).</summary>

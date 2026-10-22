@@ -42,6 +42,20 @@ public sealed partial class MapView : Node3D
     private readonly OrbitLineSet _set = new();
     private readonly Dictionary<int, (Node3D Root, MeshInstance3D Sphere)> _spheres = new();
     private readonly Dictionary<int, Vector2> _bodyScreen = new();
+    private int _nameFamily = -1;
+    private float _nameSystemFade = 1f;
+
+    /// <summary>
+    /// Plan 515: how much of a body's lines (and so its name and icon) the system-focus fade leaves, 0 to 1, the same factor <c>OrbitLines.BodyOrbitAlpha</c> applies to the body's orbit
+    /// (a body outside the focused family). The focus, the body the view is about and its family keep theirs.
+    /// </summary>
+    public float BodyLinesFade(Periapsis.Sim.Bodies.BodyRecord body)
+    {
+        if (_nameSystemFade >= 1f || body.Id == FocusBodyId || body.Id == _nameFamily)
+            return 1f;
+        var outside = body.ParentId is not int parent || parent == OrbitLines.StarBodyId || parent != _nameFamily;
+        return outside ? _nameSystemFade : 1f;
+    }
     private MapCamera _camera = null!;
     private OrbitLineNodes _lineNodes = null!;
     private MapMarkers _markers = null!;
@@ -629,6 +643,11 @@ public sealed partial class MapView : Node3D
         var camPos = _camera.GlobalPosition;
         var family = OrbitLines.FamilyBodyId(LodBodyId(world), ParentOf(world, LodBodyId(world)));
         _bodyScreen.Clear();
+        BodyNames.Clear(); // plan 515: only this frame's names (a body left out of the named set kept a stale one)
+        _nameFamily = family;
+        _nameSystemFade = family >= 0 && family != OrbitLines.StarBodyId
+            ? OrbitLines.SystemLinesFade(_camera.OrbitMetres, OrbitLines.SystemExtentMetres(world, family))
+            : 1f;
         Vec3? star = null;
         foreach (var body in world.Bodies)
         {
@@ -654,6 +673,10 @@ public sealed partial class MapView : Node3D
             entry.Root.Position = mapPosition;
             var radius = System.Math.Max((body.EquatorialRadius ?? 1000.0) * MapScale, (mapPosition - camPos).Length() * UiTheme.MapMinBodyFraction);
             entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngleAt(ut)).Scaled(Vector3.One * radius);
+            // Plan 515: a body whose lines the system-focus fade has taken loses its icon (its small disc) in step with them; the targets of a contract or the player keep it.
+            var iconVisible = BodyLinesFade(body) > 0.003f || _contractTargets.BodyIds.Contains(body.Id) || _session.TargetBodyId == body.Id;
+            if (entry.Root.Visible != iconVisible)
+                entry.Root.Visible = iconVisible;
             // Plan 382: a moon whose orbit is too small on screen sits on its parent: the parent stands for both, so it is no pick target of its own.
             if (!_camera.IsPositionBehind(mapPosition) && IsBodyPickable(world, body, family))
                 _bodyScreen[body.Id] = _camera.UnprojectPosition(mapPosition);

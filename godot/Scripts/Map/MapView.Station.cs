@@ -120,6 +120,14 @@ public sealed partial class MapView
         var name = body.Name ?? ("Body " + body.Id);
         var radiusPixels = BodyDiscPixels(root);
         var shift = 0f;
+        // Plan 515: the name goes with the body's faded lines, and is not drawn where a nearer body's disc covers it.
+        var fade = BodyLinesFade(body);
+        if (fade <= 0.003f || IsCoveredByNearerBody(body.Id, root))
+        {
+            BodyNames[body.Id] = "";
+            _markers.Place("body" + body.Id, root.Position, _camera, colour, "", dot: false, pill: pill);
+            return;
+        }
         if (radiusPixels >= BodyNameIconPixels)
         {
             var focused = body.Id == FocusBodyId;
@@ -132,7 +140,26 @@ public sealed partial class MapView
                 shift = Mathf.Min(radiusPixels, 4000f) + UiTheme.Px(4f); // past the disc's edge, never over its middle
         }
         BodyNames[body.Id] = name;
-        _markers.Place("body" + body.Id, root.Position, _camera, colour, name, dot: false, pill: pill, labelShiftPixels: shift);
+        _markers.Place("body" + body.Id, root.Position, _camera, colour, name, dot: false, pill: pill, labelShiftPixels: shift, labelAlpha: fade);
+    }
+
+    /// <summary>Plan 515: true when the point of body <paramref name="bodyId"/> lies inside the disc of another, visible body that is nearer to the camera.</summary>
+    public bool IsCoveredByNearerBody(int bodyId, Node3D root)
+    {
+        if (_camera.IsPositionBehind(root.Position))
+            return false;
+        var at = _camera.UnprojectPosition(root.Position);
+        var own = (root.Position - _camera.GlobalPosition).LengthSquared();
+        foreach (var (otherId, other) in _spheres)
+        {
+            if (otherId == bodyId || !other.Root.Visible || _camera.IsPositionBehind(other.Root.Position))
+                continue;
+            if ((other.Root.Position - _camera.GlobalPosition).LengthSquared() >= own)
+                continue;
+            if (_camera.UnprojectPosition(other.Root.Position).DistanceTo(at) < BodyDiscPixels(other.Root))
+                return true;
+        }
+        return false;
     }
 
     private void HandleStationInput(InputEvent @event)

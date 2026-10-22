@@ -146,8 +146,28 @@ public sealed partial class MapCheck
         var names = new Dictionary<string, object?>();
         foreach (var pair in _map.BodyNames)
             names[pair.Key.ToString(CultureInfo.InvariantCulture)] = pair.Value;
+        // Plan 515: a body whose lines are faded out has no name and no icon; no name sits under a nearer body's disc.
+        int fadedNamed = 0, fadedIconsShown = 0, coveredNamed = 0, faded = 0;
+        foreach (var body in _session.World.Bodies)
+        {
+            var named = _map.BodyNames.TryGetValue(body.Id, out var shown) && shown.Length > 0;
+            if (_map.BodyLinesFade(body) <= 0.003f)
+            {
+                faded++;
+                if (named)
+                    fadedNamed++;
+                if (_map.SphereRoot(body.Id).Visible)
+                    fadedIconsShown++;
+            }
+            if (named && _map.IsCoveredByNearerBody(body.Id, _map.SphereRoot(body.Id)))
+                coveredNamed++;
+        }
         var section = new Dictionary<string, object?>
         {
+            ["bodiesWithLinesFadedOut"] = faded,
+            ["fadedOutBodiesNamed"] = fadedNamed,
+            ["fadedOutBodiesWithIcon"] = fadedIconsShown,
+            ["namedBodiesUnderANearerDisc"] = coveredNamed,
             ["cameraMetres"] = _map.Camera.OrbitMetres,
             ["cameraRadii"] = _map.Camera.OrbitMetres / radius,
             ["systemExtentMetres"] = extent,
@@ -176,6 +196,12 @@ public sealed partial class MapCheck
                     Fail("plan 508: the home body is named over its disc at the closest zoom");
                 break;
         }
+        if (_sub508 == 0 && faded == 0)
+            Fail("plan 515: no body has its lines faded out with the system filling the view");
+        if (fadedNamed > 0 || fadedIconsShown > 0)
+            Fail($"plan 515: {fadedNamed} faded-out bodies still named, {fadedIconsShown} with an icon ({key})");
+        if (coveredNamed > 0)
+            Fail($"plan 515: {coveredNamed} names drawn under a nearer body's disc ({key})");
         _saveShot(System.IO.Path.Combine(_outDir, key + ".png"));
         _nextAt = t + 0.1;
         _sub508++;
