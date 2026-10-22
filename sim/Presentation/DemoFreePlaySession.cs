@@ -6454,7 +6454,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var origin = comAboveDeck + Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
             double? sphere = null;
             double? box = null;
-            if (p.PartName is { } name && _partExtentsByPartName.TryGetValue(name, out var cube))
+            if (p.PartName is { } name && Data.Parts.PartExtentKey.TryGet(_partExtentsByPartName, name, p.Variant, out var cube))
             {
                 var extent = new Vec3(cube.Extent.X, cube.Extent.Y, cube.Extent.Z);
                 var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
@@ -7608,7 +7608,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // extension, and the travel runs back up the axis from there. Without it the large
             // lander's feet ended 0.8 m above its own engine bells (plan 068 Editor acceptance).
             var anchor = origin;
-            if (_partExtentsByPartName is { } cubes && cubes.TryGetValue(part.PartName, out var cube))
+            if (_partExtentsByPartName is { } cubes && Data.Parts.PartExtentKey.TryGet(cubes, part.PartName, part.Variant, out var cube))
             {
                 var localAxis = part.LocalPose.Rotation.Inverse.Rotate(CraftAssembly.BodyToAssemblyPosition(axis));
                 var support = localAxis.X * cube.Centre.X + localAxis.Y * cube.Centre.Y + localAxis.Z * cube.Centre.Z

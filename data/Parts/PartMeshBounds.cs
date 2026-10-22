@@ -66,14 +66,27 @@ public static class PartMeshBounds
             catch { continue; }
             if (extract?.RootObject is null)
                 continue;
-            if (FromModel(extract, part.ModelScale) is { } cube)
+            // Plan 514: a part whose variants show or hide objects takes the box of the objects its default variant shows under its own key, and of each other variant's objects under
+            // PartExtentKey.Of(key, variant): a double-bell engine is not the box of the single-bell one's extended bell.
+            var variants = PartVariantsData.ReadPart(part);
+            Func<string, bool>? defaultActive = variants is null ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+            if (FromModel(extract, part.ModelScale, defaultActive) is { } cube)
                 result[part.JoinKey] = cube;
+            if (variants is null)
+                continue;
+            foreach (var option in variants.Options)
+            {
+                if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                    continue;
+                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantCube)
+                    result[PartExtentKey.Of(part.JoinKey, saved)] = variantCube;
+            }
         }
         return result;
     }
 
-    /// <summary>The box of a model's render meshes (null when it has none), scaled by <paramref name="modelScale"/>, in the model frame a stored cube's centre and extent are in.</summary>
-    public static DragCube? FromModel(ModelExtract extract, double modelScale)
+    /// <summary>The box of a model's render meshes (null when it has none), scaled by <paramref name="modelScale"/>, in the model frame a stored cube's centre and extent are in. <paramref name="objectActive"/> (plan 514) says whether a named child object counts (the active variant's GAMEOBJECTS); null counts every object.</summary>
+    public static DragCube? FromModel(ModelExtract extract, double modelScale, Func<string, bool>? objectActive = null)
     {
         Guard.ThrowIfNull(extract);
         if (extract.RootObject is not { } root)
@@ -93,7 +106,7 @@ public static class PartMeshBounds
 
         void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot)
         {
-            if (!node.IsActive)
+            if (!node.IsActive || (!isRoot && objectActive is not null && !objectActive(node.Name)))
                 return;
             var rot = Multiply(parentRot, Rotation(node));
             // The model root's own position is scene junk and the loader zeroes it (as the ladder and RCS readers do); its rotation and scale are kept.

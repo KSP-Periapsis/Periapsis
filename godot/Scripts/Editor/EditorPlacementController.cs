@@ -830,7 +830,7 @@ public sealed partial class EditorPlacementController : Node
                     _rightArmed = false;
                     _rightDragged = false;
                     if (finish)
-                        EndFairingBuild();
+                        _fairing.RemoveLast(); // plan 514: a right click steps back one section; the build stays open
                     break;
             }
             return;

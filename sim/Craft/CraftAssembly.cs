@@ -30,7 +30,8 @@ public readonly record struct CraftAssemblyPart(
     string? Flag = null,
     bool? FlagShown = null,
     bool? FlagMirrored = null,
-    double CrewMassKg = 0.0)
+    double CrewMassKg = 0.0,
+    string? Variant = null) // plan 514: the saved variant name (null: the default), for the variant's own extent box
 {
     /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
@@ -239,7 +240,8 @@ public sealed class CraftAssembly
                     : null,
                 Flag: cp.Flag ?? craft.MissionFlag,
                 FlagShown: ReadDecalSwitch(cp, "flagDisplayed") is false ? false : null,
-                FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null));
+                FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null,
+                Variant: PartVariantsData.SavedSelection(cp)));
 
             foreach (var link in cp.Links)
             {

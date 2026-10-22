@@ -66,7 +66,7 @@ public sealed class EditorFairingBuild
         var ci = CultureInfo.InvariantCulture;
         var added = _sections.Count - 1;
         var next = _candidate is { } c ? string.Format(ci, " Next: {0:F2} m up, radius {1:F2} m.", c.Height, c.Radius) : "";
-        return $"Building the fairing: {added} section{(added == 1 ? "" : "s")}.{next} Click adds a section (Alt: fine), right-click or Escape finishes.";
+        return $"Building the fairing: {added} section{(added == 1 ? "" : "s")}.{next} Click adds a section (Alt: fine), right-click steps back one section, a section pulled in to the axis closes the fairing, Escape finishes.";
     }
 
     /// <summary>
@@ -123,6 +123,8 @@ public sealed class EditorFairingBuild
         CommitShell();
         _candidate = null;
         _drawnCandidate = null;
+        if (_spec is { } spec && FairingBuild.IsClosing(spec, section))
+            End(); // plan 514: a section at the narrowest radius closes the fairing to a point and finishes the build
         return true;
     }
 

@@ -1251,8 +1251,13 @@ public sealed partial class VesselEditor : Node
     private void Note(string text)
     {
         _lastNote = text;
+        _noteAge = 0;
         UpdateStatus();
     }
+
+    // Plan 514: a note (a refused launch, a locked part) is a timed message, not a permanent line.
+    private const double NoteSeconds = 6.0;
+    private double _noteAge;
 
     /// <summary>The status line: the part in hand, else the last note, with the parts and the dry mass of the craft.</summary>
     public void UpdateStatus()
@@ -1458,6 +1463,15 @@ public sealed partial class VesselEditor : Node
     {
         if (!Active)
             return;
+        if (_lastNote.Length > 0)
+        {
+            _noteAge += delta;
+            if (_noteAge >= NoteSeconds)
+            {
+                _lastNote = "";
+                UpdateStatus();
+            }
+        }
         _contractsPoll += delta;
         if (_contractsPoll >= 0.5)
         {

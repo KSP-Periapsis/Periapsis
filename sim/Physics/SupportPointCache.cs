@@ -88,7 +88,7 @@ public sealed class SupportPointCache
     {
         var p = Source[i];
         var at = _start[i];
-        if (p.PartName is { } name && _extents is not null && _extents.TryGetValue(name, out var cube))
+        if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
         {
             var rot = p.LocalPose.Rotation;
             var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);

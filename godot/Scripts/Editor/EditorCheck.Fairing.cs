@@ -70,7 +70,7 @@ public sealed partial class EditorCheck
         });
         Add(() => _stepSeconds > 0.4);
         Do(() => Shot("editor-fairing-2-build-start.png"));
-        foreach (var (h, r) in new[] { (1.5, 1.25), (3.0, 1.0), (4.5, 0.5) })
+        foreach (var (h, r) in new[] { (1.5, 1.25), (3.0, 1.0), (4.5, 0.8) })
         {
             Do(() => FlowCheckInput.Motion(View, Editor.Placement.FairingMode.ScreenOf(h, r)!.Value));
             Add(() => _stepSeconds > 0.3);
@@ -98,9 +98,11 @@ public sealed partial class EditorCheck
         Do(() =>
         {
             _log.Add($"after right click: entries={Editor.Draft.Entries.Count} index={_fairingIndex} building={Editor.Placement.FairingBuilding} parts={string.Join(",", Editor.Draft.Entries.Select(e => e.PartName + ":" + (e.LaunchSettings?.Fairing?.Profile.Count.ToString() ?? "-")))}");
-            Check(!Editor.Placement.FairingBuilding, "a right click must end the build mode");
+            Check(Editor.Placement.FairingBuilding, "a right click must step back and keep the build mode (plan 514)");
             var shell = Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing;
-            Check(shell is { Profile.Count: 4 }, "the right click must keep the shell as built");
+            Check(shell is { Profile.Count: 3 } && Editor.Placement.FairingMode.Sections.Count == 3, "the right click must undo the last section only");
+            Editor.Placement.EndFairingBuild();
+            Check(!Editor.Placement.FairingBuilding, "ending the build keeps the shell");
             Check(Editor.Scene.HolderAt(_fairingIndex)!.GetNodeOrNull<Node3D>(FairingShellNodes.RootNodeName) is not null, "the shell must stay drawn");
             Check(Editor.Scene.HolderAt(_fairingIndex)!.GetNodeOrNull<Node3D>(FairingShellNodes.PreviewNodeName) is null, "the preview must be gone");
             Shot("editor-fairing-5-after-right-click.png");
@@ -109,12 +111,24 @@ public sealed partial class EditorCheck
         // Re-enter and cancel at once: the shell stays.
         Do(() => Editor.Placement.BeginFairingBuild(Entry(_fairingIndex).EntryId));
         Do(() => Check(Editor.Placement.FairingBuilding, "Build fairing must re-enter the build mode"));
-        Do(() => RightClick(new Vector2(40, 40)));
+        Do(() => Editor.Placement.EndFairingBuild());
         Add(() => _stepSeconds > 0.3);
         Do(() =>
         {
-            Check(!Editor.Placement.FairingBuilding && Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing is { Profile.Count: 4 }, "cancelling at once must keep the shell");
+            Check(!Editor.Placement.FairingBuilding && Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing is { Profile.Count: 3 }, "cancelling at once must keep the shell");
             Check(Editor.Scene.HolderAt(_fairingIndex)!.GetNodeOrNull<Node3D>(FairingShellNodes.RootNodeName) is not null, "the old shell must be drawn again");
+        });
+        // Plan 514: a section pulled in to the axis closes the fairing to a point and ends the build.
+        Do(() => Editor.Placement.BeginFairingBuild(Entry(_fairingIndex).EntryId));
+        Do(() => FlowCheckInput.Motion(View, Editor.Placement.FairingMode.ScreenOf(1.5, 0.0)!.Value));
+        Add(() => _stepSeconds > 0.3);
+        Do(() => FlowCheckInput.Click(View, Editor.Placement.FairingMode.ScreenOf(1.5, 0.0)!.Value));
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var shell = Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing;
+            _report["closedRadius"] = shell?.Profile[^1].Radius;
+            Check(!Editor.Placement.FairingBuilding && shell is { Profile.Count: 2 }, "a section at the narrowest radius must close the fairing and end the build");
         });
         // The variants.
         foreach (var variant in new[] { "Orange", "BlackAndWhite", "Gold", "Silver" })
@@ -139,7 +153,7 @@ public sealed partial class EditorCheck
             Check(File.Exists(path), "the craft must be saved");
             Check(Editor.LoadFile(path), "the craft must load back");
             var again = Editor.Draft.Entries.First(e => e.PartName == "fairingSize2").LaunchSettings;
-            Check(again?.Fairing is { Profile.Count: 4 }, "the loaded draft must keep the four sections");
+            Check(again?.Fairing is { Profile.Count: 2 }, "the loaded draft must keep the (closed, two-section) shell");
             Check(again?.SelectedVariant == "Silver", "the loaded draft must keep the variant: " + again?.SelectedVariant);
         });
     }

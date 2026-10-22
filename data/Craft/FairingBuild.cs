@@ -138,6 +138,13 @@ public static class FairingBuild
         return new FairingSection(last.Height + rise, r);
     }
 
+    /// <summary>True when a section sits at the narrowest radius the config allows (pulled in to the axis): it closes the fairing to a point and ends the build (plan 514).</summary>
+    public static bool IsClosing(FairingBuildSpec spec, FairingSection section)
+    {
+        Guard.ThrowIfNull(spec);
+        return section.Radius <= spec.CapRadius + 1e-9;
+    }
+
     /// <summary>
     /// The shell of the sections built so far, or null while there are fewer than two (a base ring alone is no shell). The panel count and the ejection force are the module's
     /// stock values unless <paramref name="like"/> (the shell being rebuilt) says otherwise.
