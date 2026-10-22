@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Geometry;
 using Periapsis.Data.Scene;
@@ -20,19 +22,81 @@ namespace Periapsis.GodotHead;
 /// </remarks>
 public static class TerrainShader
 {
-    /// <summary>The surface-array flags for the two custom arrays: <c>CUSTOM0</c> four floats, <c>CUSTOM1</c> three floats.</summary>
+    /// <summary>The surface-array flags for the three custom arrays: <c>CUSTOM0</c> four floats, <c>CUSTOM1</c> three floats, <c>CUSTOM2</c> (plan 501, the vertex's place on its chunk's grid, 0 to 1) two floats.</summary>
     public static Mesh.ArrayFormat CustomFlags =>
         (Mesh.ArrayFormat)((ulong)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift)
-        | (Mesh.ArrayFormat)((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift);
+        | (Mesh.ArrayFormat)((ulong)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift)
+        | (Mesh.ArrayFormat)((ulong)Mesh.ArrayCustomFormat.RgFloat << (int)Mesh.ArrayFormat.FormatCustom2Shift);
 
     private static Shader? _shader;
+    private static Shader? _bakedShader;
 
-    public static Shader Shader => _shader ??= MakeShader();
+    /// <summary>The full terrain shader: every ground colour is computed per pixel.</summary>
+    public static Shader Shader => _shader ??= MakeShader(FullCode, "TerrainShading");
 
-    private static Shader MakeShader()
+    /// <summary>
+    /// Plan 501: the same shader without the ground block and its noise, crater and body-look functions: a chunk whose home ground colour was baked (<see cref="TerrainGroundBake"/>) reads it from a layer of a
+    /// texture array instead, and only the fine noise octaves, the detail textures, the lighting and the haze run per pixel. A smaller program than the full one with a branch around the ground
+    /// block: the full shader's registers are those of its largest path whichever path a pixel takes, so the saving only comes with a program that does not contain the heavy path.
+    /// </summary>
+    public static Shader BakedShader => _bakedShader ??= MakeShader(BakedCode, "TerrainShadingBaked");
+
+    private static Shader MakeShader(string code, string name)
     {
         HazeShader.EnsureGlobals();
-        return new Shader { Code = Code, ResourceName = "TerrainShading" };
+        return new Shader { Code = code, ResourceName = name };
+    }
+
+    private static string FullCode => Strip(Template, "BAKEDECL", "BAKEVERT", "BAKED");
+
+    private static string BakedCode => Strip(Template, "HEAVY", "FULL").Replace("@@COLOUR_SCALE@@", TerrainGroundBake.ColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The text with every part between <c>//@@NAME_BEGIN</c> and <c>//@@NAME_END</c> (for each name given) removed.</summary>
+    private static string Strip(string text, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var begin = text.IndexOf("//@@" + name + "_BEGIN", StringComparison.Ordinal);
+            var endMarker = "//@@" + name + "_END";
+            var end = text.IndexOf(endMarker, StringComparison.Ordinal);
+            if (begin < 0 || end < begin)
+                throw new InvalidOperationException("terrain shader marker " + name + " is missing");
+            text = text.Remove(begin, end + endMarker.Length - begin);
+        }
+        return text;
+    }
+
+    private static readonly string[] BakedOnlyUniforms = { "bake_tex", "bake_size", "bake_layer" };
+    private static string[]? _bakedUniforms;
+
+    /// <summary>Plan 501: a material of the baked variant for a full one: the same values for every uniform both programs have, and the layers of the baked ground.</summary>
+    public static ShaderMaterial CreateBakedMaterial(ShaderMaterial full, Texture layers, int size)
+    {
+        var baked = new ShaderMaterial { Shader = BakedShader, ResourceName = full.ResourceName + " baked" };
+        baked.SetShaderParameter("bake_tex", layers);
+        baked.SetShaderParameter("bake_size", (float)size);
+        SyncBaked(full, baked, null);
+        return baked;
+    }
+
+    /// <summary>
+    /// Plan 501: copies every uniform value the baked variant shares with its full material onto it (those that changed since the last call, when <paramref name="last"/> holds the values copied then).
+    /// The terrain's code and the harness switches set the full material; the baked ones follow within a few frames.
+    /// </summary>
+    public static void SyncBaked(ShaderMaterial full, ShaderMaterial baked, Dictionary<string, Variant>? last)
+    {
+        _bakedUniforms ??= BakedShader.GetShaderUniformList().Select(entry => entry.AsGodotDictionary()["name"].AsString()).Where(name => Array.IndexOf(BakedOnlyUniforms, name) < 0).ToArray();
+        foreach (var name in _bakedUniforms)
+        {
+            var value = full.GetShaderParameter(name);
+            if (last is not null)
+            {
+                if (last.TryGetValue(name, out var before) && before.Equals(value))
+                    continue;
+                last[name] = value;
+            }
+            baked.SetShaderParameter(name, value);
+        }
     }
 
     /// <summary>A material for one body from its colour map and the four detail textures (a null one stays white: no modulation from that family).</summary>
@@ -158,7 +222,9 @@ public static class TerrainShader
         material.SetShaderParameter("smooth_on", smoothing ? 1.0f : 0.0f);
     }
 
-    private static readonly string Code = @"
+    // The one text of the terrain shader. Marked parts: BAKEDECL, BAKEVERT and BAKED belong to the baked variant only (plan 501), HEAVY (the ground noise, crater and body-look functions) and FULL (the
+    // full ground block) to the full one only; the markers are comments, so a text with them left in compiles too.
+    private static readonly string Template = @"
 shader_type spatial;
 
 uniform sampler2D map_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -175,6 +241,8 @@ uniform vec2 fine_fade = vec2(60.0, 700.0);
 uniform vec2 coarse_fade = vec2(500.0, 6000.0);
 uniform vec2 smooth_fade = vec2(1500.0, 8000.0);
 uniform float detail_on = 1.0;
+// Plan 501 harness: 0 reads the colour map even where the ground block replaces it (the shader as it was before the plan).
+uniform float map_skip = 1.0;
 uniform float smooth_on = 1.0;
 uniform float debug_albedo = 0.0;
 // Plan 345: the quality preset. lod_bias multiplies the pixel footprint that retires a noise octave or a crater layer (1.5: an octave goes when its cell is under one and a half pixels;
@@ -239,9 +307,20 @@ varying vec4 fam;
 varying vec3 tile_pos;
 varying vec3 mnormal;
 varying float cos_slope;
+//@@BAKEDECL_BEGIN
+// Plan 501 (the baked variant of this shader, see BakedCode): the home ground's colour of a mid or far chunk, baked on a background thread (TerrainGroundBake): one layer per chunk, the chunk's
+// own layer in the instance uniform. rgb = the colour without the fine noise over the colour scale (sRGB code), a = the coarse noise value.
+uniform sampler2DArray bake_tex : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float bake_size = 256.0;
+instance uniform int bake_layer = 0;
+varying vec2 chunk_t;
+//@@BAKEDECL_END
 
 void vertex() {
     fam = CUSTOM0;
+//@@BAKEVERT_BEGIN
+    chunk_t = CUSTOM2.xy;
+//@@BAKEVERT_END
     tile_pos = CUSTOM1.xyz;
     mnormal = NORMAL;
     elev = UV2.x;
@@ -348,6 +427,7 @@ float vnoise_np(vec3 x, float cell, uint seed) {
     return mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y), mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
 }
 
+//@@HEAVY_BEGIN
 float macro_octave(vec3 p, float cell, uint seed, float footprint) {
     float vis = clamp(1.0 - (footprint * lod_bias) / cell, 0.0, 1.0);
     return vis > 0.0 ? vis * (vnoise_np(p, cell, seed) * 2.0 - 1.0) : 0.0;
@@ -467,6 +547,23 @@ vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 b
     return col;
 }
 
+//@@HEAVY_END
+// Plan 501: the four fine octaves of ground_noise alone (cells 64 m down to 8 m, periodic), the part a baked chunk still needs per pixel.
+float fine_noise(vec3 p, float footprint) {
+    float hi = 0.0, hi_n = 0.0;
+    float amp = 0.2401;
+    int cells = 64;
+    for (int k = 4; k < 8; k++) {
+        float cell_m = 4096.0 / float(cells);
+        float vis = clamp(1.0 - (footprint * lod_bias) / cell_m, 0.0, 1.0);
+        if (vis > 0.0) { hi += amp * vis * (vnoise(p, cells, 11u + uint(k) * 7919u) * 2.0 - 1.0); }
+        hi_n += amp;
+        amp *= 0.7;
+        cells *= 2;
+    }
+    return hi / hi_n;
+}
+
 void fragment() {
     // Plan 351: the body-fixed position in metres from the map's longitude and latitude (never repeats; sub-metre precision is plenty for cells of 128 m and up).
     float lon = (UV.x - 0.5) * 6.2831853;
@@ -477,15 +574,20 @@ void fragment() {
     vec3 tdx = dFdx(tile_pos);
     vec3 tdy = dFdy(tile_pos);
     float smooth_f = (1.0 - smoothstep(smooth_fade.x, smooth_fade.y, dist)) * smooth_on;
-    vec3 base = texture(map_tex, UV).rgb;
-    if (map_base < 0.5 && proc_f < 0.999) { base = map_deoutline(map_tex, UV, base); }
+    // Plan 501: on the home body inside the procedural fade (20 km) the ground block replaces the colour map's colour whole (proc_f is exactly 1 there), so the map is not read at all.
+    bool ground_covers = map_skip > 0.5 && map_base < 0.5 && proc_f > 0.9999 && detail_on > 0.5;
+    vec3 base = vec3(0.0);
     vec2 bump_slope = vec2(0.0);
+    if (!ground_covers) {
+    base = texture(map_tex, UV).rgb;
+    if (map_base < 0.5 && proc_f < 0.999) { base = map_deoutline(map_tex, UV, base); }
     if (crater_soft < 0.999) {
         vec2 tsz = vec2(textureSize(map_tex, 0));
         moon_map(map_tex, UV, vec2(length(dFdx(UV * tsz)), length(dFdy(UV * tsz))), crater_soft, crater_bump, base, bump_slope);
     }
     if (smooth_f > 0.001 && crater_soft > 0.999) {
         base = mix(base, map_smooth(UV), smooth_f);
+    }
     }
 
     float fine_f = (1.0 - smoothstep(fine_fade.x, fine_fade.y, dist)) * detail_on;
@@ -523,6 +625,41 @@ void fragment() {
     vec3 colour = base * max(m, 0.0);
     if (proc_f > 0.001 && detail_on > 0.5) {
         float footprint = max(length(tdx), length(tdy));
+        vec3 ground = vec3(0.0);
+//@@BAKED_BEGIN
+        {
+            // Plan 501: the baked ground (everything but the fine octaves), the fine noise's effect on its brightness applied here. The baked colour already holds the factor of the coarse noise
+            // alone, so the fine noise multiplies it by the ratio of the full factor to that one (the sea floor takes none, as in the full block, which mixes it in after the factor).
+            vec2 bake_uv = (chunk_t * (bake_size - 1.0) + 0.5) / bake_size;
+            vec4 bk = texture(bake_tex, vec3(bake_uv, float(bake_layer)));
+            float n_mid_b = bk.a * 2.0 - 1.0;
+            // The fine octaves' strength follows the second coarse octave (2.5 km cells, the one octave of the ground noise a baked chunk still makes per pixel), as in ground_noise.
+            float vis_slow = clamp(1.0 - (footprint * lod_bias) / 2560.0, 0.0, 1.0);
+            float slow_b = vis_slow > 0.0 ? (vnoise_np(ROT1 * body_pos + vec3(8230.0, 104746.0, 1300232.0), 2654.72, 7930u) * 2.0 - 1.0) * vis_slow : 0.0;
+            float n_fine_b = fine_noise(tile_pos, footprint) * (1.0 + 0.5 * slow_b);
+            float floor_m = weight_fix > 0.5 ? 0.3 : 0.1;
+            float ratio = max(1.0 + 1.1 * n_mid_b + 0.8 * n_fine_b, floor_m) / max(1.0 + 1.1 * n_mid_b, floor_m);
+            // The texture holds the sRGB code of the colour (a plain 8-bit array on the rendering device, no hardware decode): to linear here.
+            vec3 bk_code = bk.rgb;
+            vec3 bk_lin = mix(bk_code / 12.92, pow((bk_code + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), bk_code));
+            ground = bk_lin * @@COLOUR_SCALE@@ * ratio;
+            // Below the shore: sand under shallow water going to dark sea floor, by this pixel's own depth, the colour map's tint on it as on the land (the baked land colour has it already).
+            float depth_b = clamp(-elev, 0.0, 200.0);
+            float under_b = smoothstep(0.0, 1.5, depth_b);
+            if (under_b > 0.0) {
+                vec3 floor_b = mix(fam_col2 * 0.75, vec3(0.012, 0.035, 0.05), smoothstep(2.0, 40.0, depth_b));
+                vec3 mid_b = textureLod(map_tex, UV, 5.0).rgb;
+                vec3 broad_b = textureLod(map_tex, UV, 8.0).rgb;
+                float l_mid_b = max(dot(mid_b, vec3(0.2126, 0.7152, 0.0722)), 0.002);
+                float l_broad_b = max(dot(broad_b, vec3(0.2126, 0.7152, 0.0722)), 0.002);
+                vec3 chroma_b = clamp((mid_b / l_mid_b) / max(broad_b / l_broad_b, vec3(0.02)), vec3(0.8), vec3(1.25));
+                float lum_tint_b = clamp(l_mid_b / l_broad_b, 0.7, 1.4);
+                vec3 tint_b = mix(vec3(1.0), chroma_b * lum_tint_b, 0.7);
+                ground = mix(ground, floor_b * tint_b, under_b);
+            }
+        }
+//@@BAKED_END
+//@@FULL_BEGIN
         vec3 gn = ground_noise(tile_pos, body_pos, footprint);
         float n_mid = gn.x;
         float n_fine = gn.y;
@@ -588,7 +725,7 @@ void fragment() {
         vec3 sand_base = home_biome ? mix(fam_col2, soil, biome_k) : fam_col2;
         vec3 grass = grass_base * mix(vec3(1.0), mix(vec3(1.9, 1.5, 0.6), vec3(1.3, 1.15, 0.85), biome_k), smoothstep(-0.05, 0.4, n_col));
         vec3 sand = mix(sand_base, beach_col, beach) * (1.0 + 0.5 * n_col);
-        vec3 ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
+        ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
         ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, weight_fix > 0.5 ? 0.3 : 0.1); // plan 354: floor raised from 0.1 (near black) to 0.3
         if (home_biome) { ground *= lk.x; }
         // Below the shore: sand under shallow water going to dark sea floor.
@@ -613,6 +750,7 @@ void fragment() {
             if (biome_on > 0.5) { pal *= mix(vec3(1.0), soil, biome_k); }
             ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos, lk, transpose(mat3(MODEL_MATRIX)) * relief_sun) + fam_col3 * wn;
         }
+//@@FULL_END
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);
     }

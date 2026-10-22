@@ -77,8 +77,11 @@ public sealed class BodyNodes
         {
             _biomeDressing = value;
             foreach (var entry in _nodes.Values)
+            {
                 if (entry.TerrainMaterial is { } material)
                     TerrainShader.SetBiomeEnabled(material, value);
+                entry.Terrain?.SetBakeInputs(_lodBias, value);
+            }
         }
     }
 
@@ -97,7 +100,12 @@ public sealed class BodyNodes
     }
 
     /// <summary>Plan 431: stops the relief bake thread (it makes Godot images, so it must be gone before the scene is torn down).</summary>
-    public void Shutdown() => _relief.Stop();
+    public void Shutdown()
+    {
+        _relief.Stop();
+        foreach (var entry in _nodes.Values)
+            entry.Terrain?.Bake?.Stop();
+    }
 
     /// <summary>The spin root of a body id (its origin is the body centre), or null before its first frame.</summary>
     public Node3D? NodeFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Root : null;
@@ -129,6 +137,7 @@ public sealed class BodyNodes
             if (entry.TerrainMaterial is { } material)
                 TerrainShader.SetQuality(material, _lodBias, _detailQuality);
             entry.Terrain?.SetWaterLodBias(_lodBias);
+            entry.Terrain?.SetBakeInputs(_lodBias, _biomeDressing);
         }
     }
 
@@ -293,6 +302,7 @@ public sealed class BodyNodes
             var id = body.Id;
             var sampler = _sampler;
             Material surface = entry.Material;
+            TerrainBakeSystem? bake = null;
             if (entry.Material.AlbedoTexture is { } colourMap)
             {
                 // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
@@ -301,12 +311,15 @@ public sealed class BodyNodes
                 TerrainShader.SetBiomeEnabled(entry.TerrainMaterial, _biomeDressing);
                 TerrainShader.SetQuality(entry.TerrainMaterial, _lodBias, _detailQuality);
                 surface = entry.TerrainMaterial;
+                // Plan 501: the home body's mid and far chunks draw a ground colour baked on a background thread.
+                if (!TerrainShadingRules.UsesMapAsBase(id) && BakeAllowed && TerrainBakeSystem.IsSupported)
+                    bake = MakeBake(entry.TerrainMaterial, colourMap, radius, BiomeImagesFor(id));
             }
             entry.Terrain = new TerrainNodes(
                 entry.Root, radius,
                 (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
                 surface,
-                withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id);
+                withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id, bake: bake);
             entry.Terrain.SetWaterLodBias(_lodBias);
             _log($"[Periapsis.Godot] terrain for body '{body.Name ?? id.ToString()}' (id {id}): max level {TerrainNodes.MaxLevel}, "
                 + $"radius {radius:F0} m");
@@ -324,6 +337,37 @@ public sealed class BodyNodes
         // should, so no crack needs a backing); a brief hole before the first chunks are built is what the Unity head has too.
         var terrainShown = want && entry.Terrain.DrawnChunkCount > 0;
         entry.Sphere.Visible = !terrainShown;
+    }
+
+    /// <summary>Plan 501: <c>PERIAPSIS_TERRAIN_BAKE=off</c> draws every chunk with the full ground shader (the before picture, and the cost reference of the A/B run).</summary>
+    public static readonly bool BakeAllowed = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_BAKE") != "off";
+
+    private System.Threading.Tasks.Task<(TerrainGroundBake.MapMip Mid, TerrainGroundBake.MapMip Broad)>? _homeMapMips;
+
+    /// <summary>
+    /// Plan 501: the ground bake of the home terrain. The colour map's pixels are read once (a read-back of the image), the two blurred copies the ground tint needs (mip 5 and mip 8) and the bake
+    /// surface are made on a background thread.
+    /// </summary>
+    private TerrainBakeSystem MakeBake(ShaderMaterial material, Texture2D colourMap, double radius, BiomeSurfaceImages? biome)
+    {
+        if (_homeMapMips is null)
+        {
+            // The map's pixels are read once (the image and the copy of its bytes are dropped as soon as the two blurred copies are made, on a worker).
+            var image = colourMap.GetImage();
+            if (image.IsCompressed())
+                image.Decompress();
+            image.Convert(Image.Format.Rgba8);
+            image.ClearMipmaps();
+            var bytes = image.GetData();
+            int width = image.GetWidth(), height = image.GetHeight();
+            image.Dispose();
+            _homeMapMips = System.Threading.Tasks.Task.Run(() => (TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 5), TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 8)));
+        }
+        var mips = _homeMapMips;
+        var beachVaries = System.Environment.GetEnvironmentVariable("PERIAPSIS_BEACH_VARY") != "0";
+        var weightFix = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") != "0";
+        var surface = System.Threading.Tasks.Task.Run(() => new TerrainGroundBake.Surface(radius, biome, mips.Result.Mid, mips.Result.Broad, beachVaries, weightFix));
+        return new TerrainBakeSystem(material, surface, _lodBias, _biomeDressing && biome is not null, _log);
     }
 
     /// <summary>Plan 343: the baked biome images of a body, made once per run (the terrain is freed and rebuilt as the camera comes and goes), or null for a body with no biome map.</summary>

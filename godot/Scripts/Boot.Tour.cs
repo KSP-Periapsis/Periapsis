@@ -35,6 +35,40 @@ public partial class Boot
     /// <summary>Plan 466 harness: the home terrain's drawn chunks per quadtree level ("level:count ...").</summary>
     public string TourHomeTerrainLevels() => _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.DrawnLevelHistogram() ?? "";
 
+    /// <summary>Plan 501 harness: true while the home terrain's ground bake has nothing queued, being baked or waiting to upload (true when this terrain has no bake).</summary>
+    public bool TourTerrainBakeIdle() => _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.Bake?.IsIdle ?? true;
+
+    /// <summary>Plan 501 harness: baked chunks draw from their texture (true) or run the full ground shader (false), for the before and after pictures.</summary>
+    public void TourSetBakeOn(bool on)
+    {
+        _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.Bake?.SetEnabled(on);
+    }
+
+    /// <summary>Plan 501 harness: the home terrain's ground bake, as "key: value" pairs for the report (empty when it has none).</summary>
+    public Dictionary<string, object> TourTerrainBakeStats()
+    {
+        var stats = new Dictionary<string, object>();
+        var terrain = _bodies?.TerrainFor(_boot?.BodyId ?? 0);
+        if (terrain?.Bake is not { } bake)
+            return stats;
+        var (baked, eligible) = terrain.BakedDrawn();
+        stats["bakeDrawnBaked"] = baked;
+        stats["bakeDrawnEligible"] = eligible;
+        stats["bakeLayersInUse"] = bake.LayersInUse;
+        stats["bakeLayerCapacity"] = TerrainBakeSystem.LayerCapacity;
+        stats["bakeTotalBaked"] = bake.BakedTotal;
+        stats["bakeWorkerMsTotal"] = System.Math.Round(bake.BakeMillisecondsTotal);
+        stats["bakeWorkerMsMax"] = System.Math.Round(bake.BakeMillisecondsMax, 1);
+        stats["bakeMainThreadUploadMsTotal"] = System.Math.Round(bake.UploadMillisecondsTotal, 1);
+        stats["bakeDroppedForLayers"] = bake.DroppedForLayers;
+        stats["bakeRejectedForSnow"] = bake.RejectedForSnow;
+        stats["bakeStolenLayers"] = bake.Stolen;
+        stats["bakeTextureKiB"] = TerrainBakeSystem.LayerBytes / 1024;
+        stats["bakeArrayMiB"] = System.Math.Round(TerrainBakeSystem.ArrayBytes / 1048576.0, 1);
+        stats["bakeInUseMiB"] = System.Math.Round(bake.LayersInUse * (double)TerrainBakeSystem.LayerBytes / 1048576.0, 1);
+        return stats;
+    }
+
     /// <summary>Plan 345 harness: what the debug window does after a placement that was accepted.</summary>
     public void AfterDebugPlacementForHarness() => AfterDebugPlacement(true, "harness");
 
@@ -137,6 +171,26 @@ public partial class Boot
             var t = _bodies?.TerrainFor(bodyId);
             t?.SetMaterialForHarness(new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.3f, 0.1f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded });
             return () => t?.SetMaterialForHarness(null);
+        }));
+        // Plan 501: baked chunks drawn with the full ground shader instead (the cost the bake saves).
+        list.Add(("terrain baked ground off (plan 501: the full ground shader on every chunk)", () =>
+        {
+            var bake = _bodies?.TerrainFor(bodyId)?.Bake;
+            bake?.SetEnabled(false);
+            return () => bake?.SetEnabled(true);
+        }));
+        // Plan 501: the whole plan switched off: every chunk runs the full ground shader and the colour map is read where it is not needed, as before the plan.
+        list.Add(("terrain as before plan 501 (no bake and the colour map always read)", () =>
+        {
+            var terrain = _bodies?.TerrainFor(bodyId);
+            var m = _bodies?.TerrainMaterialFor(bodyId);
+            terrain?.Bake?.SetEnabled(false);
+            m?.SetShaderParameter("map_skip", 0.0f);
+            return () =>
+            {
+                terrain?.Bake?.SetEnabled(true);
+                m?.SetShaderParameter("map_skip", 1.0f);
+            };
         }));
         list.Add(("anisotropic filtering off", () =>
         {

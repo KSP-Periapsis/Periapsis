@@ -257,6 +257,25 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     }
 
     /// <summary>
+    /// Plan 501 (<c>PERIAPSIS_TOUR_BAKE_DIFF=1</c>): the same view with the baked ground off (the full ground shader on every chunk) and on, two pictures (<c>bake-&lt;view&gt;-off.png</c>, <c>-on.png</c>) and what
+    /// differs between them: the mean absolute difference per channel (0 to 255), the 99th and 99.9th percentile of a pixel's largest channel difference and the share of pixels differing by more than 8.
+    /// The interface and the buildings are identical in both, so they count as zero.
+    /// </summary>
+    private void BakeDiff(string view)
+    {
+        var offPath = Path.Combine(_outDir, $"bake-{view}-off.png");
+        var onPath = Path.Combine(_outDir, $"bake-{view}-on.png");
+        DoThenWait(() => Flight.TourSetBakeOn(false), 8);
+        Do(() => _flow.SaveShot(offPath));
+        DoThenWait(() => Flight.TourSetBakeOn(true), 8);
+        Do(() =>
+        {
+            _flow.SaveShot(onPath);
+            _report[$"bakeDiff.{view}"] = ImageCompare.Compare(offPath, onPath, Path.Combine(_outDir, $"bake-{view}-diff-x16.png"));
+        });
+    }
+
+    /// <summary>
     /// Every feature switched off against the same scene, alternating (plan 345): four times a short window with the feature on, then one with it off. The GPU is shared with other
     /// processes whose load drifts from one minute to the next, so only measurements taken a few seconds apart can be compared; the table is the mean of the four ratios.
     /// </summary>
@@ -426,9 +445,15 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["workingSetMB"] = Math.Round(process.WorkingSet64 / 1048576.0),
             ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0),
             ["engineStaticMB"] = Math.Round(OS.GetStaticMemoryUsage() / 1048576.0),
+            // Plan 501: what the renderer holds in video memory (the working set above is a process-wide number that moves by 100 MB between two identical runs).
+            ["videoTextureMB"] = Math.Round(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed) / 1048576.0, 1),
+            ["videoBufferMB"] = Math.Round(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.BufferMemUsed) / 1048576.0, 1),
+            ["videoTotalMB"] = Math.Round(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) / 1048576.0, 1),
         };
         // Plan 461: what the managed heap holds once the garbage is gone (the figure above counts uncollected arrays: a few of the install's 500 MB files were read and dropped on the way), and the
         // process's working set after it.
+        foreach (var (key, value) in flight.TourTerrainBakeStats())
+            row[key] = value;
         row["managedLiveMB"] = Math.Round(GC.GetTotalMemory(true) / 1048576.0);
         row["workingSetAfterGcMB"] = Math.Round(Process.GetCurrentProcess().WorkingSet64 / 1048576.0);
         _table.Add(row);
@@ -524,9 +549,13 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             RenderingServer.ViewportSetMeasureRenderTime(Flight.GetViewport().GetViewportRid(), true);
             _report["window"] = $"{(int)Flight.GetViewport().GetVisibleRect().Size.X}x{(int)Flight.GetViewport().GetVisibleRect().Size.Y}";
         });
+        // Plan 501: the terrain's ground bake runs in the background after the chunks are built (and again after a preset change); a measurement waits for it so it reads the settled hub.
+        WaitUntil(() => Flight.TourTerrainBakeIdle(), 240, "the terrain ground bake");
         WaitSeconds(2.0);
         Sample(_loadSlug is null ? "1 fresh hub" : "1 hub of the saved game");
         Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-view.png"))); // plan 466: the before and after picture of the hub view
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_BAKE_DIFF") == "1")
+            BakeDiff("hub");
         if (_loadSlug is not null)
         {
             if (_probes)
@@ -657,12 +686,16 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 var rows = ab.Where(x => x.Parts[1] == feature).ToList();
                 var ratiosGpu = new List<double>();
                 var ratiosWall = new List<double>();
+                var baseGpu = new List<double>();
+                var offGpu = new List<double>();
                 for (var rep = 0; rep < AbReps; rep++)
                 {
                     var b = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "base").Row;
                     var o = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "off").Row;
                     if (b is null || o is null)
                         continue;
+                    baseGpu.Add(Convert.ToDouble(b["gpuMs"], CultureInfo.InvariantCulture));
+                    offGpu.Add(Convert.ToDouble(o["gpuMs"], CultureInfo.InvariantCulture));
                     ratiosGpu.Add(Convert.ToDouble(o["gpuMs"], CultureInfo.InvariantCulture) / Math.Max(0.001, Convert.ToDouble(b["gpuMs"], CultureInfo.InvariantCulture)));
                     ratiosWall.Add(Convert.ToDouble(o["frameMsMedian"], CultureInfo.InvariantCulture) / Math.Max(0.001, Convert.ToDouble(b["frameMsMedian"], CultureInfo.InvariantCulture)));
                 }
@@ -670,6 +703,9 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 {
                     ["feature"] = feature, ["gpuRatioMean"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Average(), 3), ["gpuRatioMin"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Min(), 3),
                     ["gpuRatioMax"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Max(), 3), ["frameRatioMean"] = Math.Round(ratiosWall.DefaultIfEmpty(0).Average(), 3),
+                    // Plan 501: the median of the pair ratios and the ratio of the sums resist the pairs a foreign process on the GPU spoiled; the means are the GPU ms of the two sides.
+                    ["gpuRatioMedian"] = Math.Round(Percentile(ratiosGpu, 0.5), 3), ["gpuRatioOfSums"] = Math.Round(offGpu.Sum() / Math.Max(0.001, baseGpu.Sum()), 3),
+                    ["gpuMsBaseMean"] = Math.Round(baseGpu.DefaultIfEmpty(0).Average(), 2), ["gpuMsOffMean"] = Math.Round(offGpu.DefaultIfEmpty(0).Average(), 2), ["pairs"] = ratiosGpu.Count,
                 });
             }
             _report["abSummary"] = summary;

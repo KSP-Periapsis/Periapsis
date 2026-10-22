@@ -41,8 +41,11 @@ public sealed class TerrainNodes : IDisposable
         public MeshInstance3D Terrain = null!;
         public MeshInstance3D? Water;
         public Vector3[]? Faces;
+        /// <summary>Plan 501: the chunk's baked-ground state, or null when it keeps the full shader (a deep level, or no baking on this body).</summary>
+        public TerrainBakeSystem.Slot? Bake;
     }
 
+    private readonly TerrainBakeSystem? _bake;
     private readonly int _bodyId;
     private readonly double _radiusMetres;
     private readonly Func<double, double, double> _elevation;
@@ -60,9 +63,11 @@ public sealed class TerrainNodes : IDisposable
     /// <param name="terrainMaterial">The body's colour-map material.</param>
     /// <param name="withWater">Sea-level water chunks where a chunk dips below 0 m.</param>
     /// <param name="bodyId">The body, for the detail family rule (<see cref="TerrainShadingRules"/>).</param>
+    /// <param name="bake">Plan 501: the home ground bake (null: every chunk runs the full ground shader).</param>
     public TerrainNodes(
-        Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater, int bodyId = 0)
+        Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater, int bodyId = 0, TerrainBakeSystem? bake = null)
     {
+        _bake = bake;
         _bodyId = bodyId;
         _radiusMetres = radiusMetres;
         _elevation = elevation;
@@ -105,6 +110,36 @@ public sealed class TerrainNodes : IDisposable
     /// <summary>True once no build is pending or waiting and the drawn set has stopped changing.</summary>
     public bool IsSettled => _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && _quietFrames >= SettledFrames;
 
+    /// <summary>Plan 501 harness: the ground bake, or null when this terrain has none.</summary>
+    public TerrainBakeSystem? Bake => _bake;
+
+    /// <summary>Plan 501: drawn chunks that draw from a baked layer (current inputs), and those the bake covers (a level it takes) whether baked yet or not.</summary>
+    public (int Baked, int Eligible) BakedDrawn()
+    {
+        int baked = 0, eligible = 0;
+        if (_bake is null)
+            return (0, 0);
+        foreach (var chunk in _drawn.Values)
+        {
+            if (chunk.Bake is not { } slot)
+                continue;
+            eligible++;
+            if (slot.IsBaked(_bake))
+                baked++;
+        }
+        return (baked, eligible);
+    }
+
+    /// <summary>Plan 501: the preset's lod bias and the biome switch changed: the baked ground is made again (drawn chunks first, the old layers showing meanwhile).</summary>
+    public void SetBakeInputs(float lodBias, bool biomeOn)
+    {
+        if (_bake is null || !_bake.SetInputs(lodBias, biomeOn))
+            return;
+        foreach (var chunk in _drawn.Values)
+            if (chunk.Bake is { } slot)
+                _bake.Request(slot);
+    }
+
     /// <summary>The last exception a build job threw, or null.</summary>
     public Exception? LastError => _scheduler.Queue.LastError;
 
@@ -114,6 +149,7 @@ public sealed class TerrainNodes : IDisposable
     /// </summary>
     public void FreeAll()
     {
+        _bake?.Stop();
         _scheduler.ReleaseAll();
         _drawn.Clear();
         if (GodotObject.IsInstanceValid(_root))
@@ -121,6 +157,8 @@ public sealed class TerrainNodes : IDisposable
             _root.GetParent()?.RemoveChild(_root);
             _root.Free();
         }
+        // Plan 501: the texture array (85 MiB) goes with the terrain, not whenever the garbage collector reaches its handle.
+        _bake?.Dispose();
     }
 
     /// <summary>Plan 345: the graphics preset's wave level on this terrain's water.</summary>
@@ -148,7 +186,7 @@ public sealed class TerrainNodes : IDisposable
     public void SetMaterialForHarness(Material? material)
     {
         foreach (var chunk in _drawn.Values)
-            chunk.Terrain.MaterialOverride = material ?? _terrainMaterial;
+            chunk.Terrain.MaterialOverride = material ?? (_bake is not null ? _bake.MaterialFor(chunk.Bake) : _terrainMaterial);
     }
 
     public bool Visible
@@ -165,6 +203,7 @@ public sealed class TerrainNodes : IDisposable
     {
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
+        _bake?.Pump();
         var active = _scheduler.ActiveChunkCount;
         _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle ? _quietFrames + 1 : 0;
         _lastActive = active;
@@ -279,10 +318,12 @@ public sealed class TerrainNodes : IDisposable
     {
         var chunk = new ChunkMeshes
         {
-            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId), _terrainMaterial, result.Terrain.CentreWorld),
+            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId, _bake is not null && result.Key.Level <= TerrainBakeSystem.MaxBakedLevel, out var bakeAttributes), _terrainMaterial, result.Terrain.CentreWorld),
         };
+        if (_bake is not null && bakeAttributes is not null)
+            chunk.Bake = _bake.CreateSlot(result.Key.Level, result.Terrain.MinElevationMetres, result.Terrain.MaxElevationMetres, chunk.Terrain, bakeAttributes);
         if (result.Water is { } water && _waterMaterial is not null)
-            chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false, _bodyId), _waterMaterial, water.CentreWorld);
+            chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false, _bodyId, false, out _), _waterMaterial, water.CentreWorld);
         return chunk;
     }
 
@@ -302,6 +343,8 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_NO_WATER") != "1")
             _root.AddChild(chunk.Water);
         _drawn[key] = chunk;
+        if (chunk.Bake is { } slot)
+            _bake?.OnShow(slot);
     }
 
     private void Hide(TerrainQuadtreeKey key, ChunkMeshes chunk)
@@ -310,11 +353,15 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null)
             _root.RemoveChild(chunk.Water);
         _drawn.Remove(key);
+        if (chunk.Bake is { } slot)
+            _bake?.OnHide(slot);
     }
 
     /// <summary>Evicted from the scheduler's LRU: neither drawn nor in the tree, so the nodes are freed directly.</summary>
-    private static void Release(ChunkMeshes chunk)
+    private void Release(ChunkMeshes chunk)
     {
+        if (chunk.Bake is { } slot)
+            _bake?.Release(slot);
         chunk.Terrain.Free();
         chunk.Water?.Free();
     }
@@ -323,8 +370,9 @@ public sealed class TerrainNodes : IDisposable
     /// One mesh from chunk data: positions are the chunk-local offsets mapped to Godot, normals are radial, UV is the
     /// equirectangular map coordinate and UV2 carries the elevation in metres in x (the same channel the Unity head uses).
     /// </summary>
-    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId)
+    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId, bool wantBake, out TerrainGroundBake.ChunkAttributes? bakeAttributes)
     {
+        bakeAttributes = null;
         var count = data.PositionsLocal.Length;
         var centre = data.CentreWorld;
         var positions = new Vector3[count];
@@ -394,11 +442,52 @@ public sealed class TerrainNodes : IDisposable
                 if (badNormals + badElevations + badWeights > 0 || steep > 0)
                     GD.Print($"[Periapsis.Godot] terrain nancheck: chunk {count} vertices, bad normals {badNormals}, bad elevations {badElevations}, bad weights {badWeights}, slopes past 53 degrees {steep}");
             }
+            // Plan 501: each vertex's place on the chunk's grid (0 to 1), which the baked ground is looked up by; a skirt vertex sits where the edge vertex it hangs from does.
+            var gridT = new float[count * 2];
+            const int side = TerrainChunk.VertsPerSide;
+            const int grid = TerrainChunk.GridVertexCount;
+            for (var i = 0; i < count; i++)
+            {
+                int gi, gj;
+                if (i < grid)
+                {
+                    gi = i % side;
+                    gj = i / side;
+                }
+                else
+                {
+                    var edge = (i - grid) / side;
+                    var k = (i - grid) % side;
+                    (gi, gj) = edge switch { 0 => (k, 0), 1 => (side - 1, k), 2 => (k, side - 1), _ => (0, k) };
+                }
+                gridT[i * 2] = gi / (float)(side - 1);
+                gridT[i * 2 + 1] = gj / (float)(side - 1);
+            }
             arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.TexUV2] = elevations;
             arrays[(int)Mesh.ArrayType.Custom0] = weights;
             arrays[(int)Mesh.ArrayType.Custom1] = tile;
+            arrays[(int)Mesh.ArrayType.Custom2] = gridT;
             flags = TerrainShader.CustomFlags;
+            if (wantBake)
+            {
+                var au = new float[grid];
+                var av = new float[grid];
+                var ae = new float[grid];
+                var ac = new float[grid];
+                var fam = new float[grid * 4];
+                var til = new float[grid * 3];
+                for (var i = 0; i < grid; i++)
+                {
+                    au[i] = (float)uvs[i].X;
+                    av[i] = (float)uvs[i].Y;
+                    ae[i] = (float)elevations[i].X;
+                    ac[i] = (float)elevations[i].Y;
+                    Array.Copy(weights, i * 4, fam, i * 4, 4);
+                    Array.Copy(tile, i * 3, til, i * 3, 3);
+                }
+                bakeAttributes = new TerrainGroundBake.ChunkAttributes(au, av, ae, ac, fam, til);
+            }
         }
         else
         {

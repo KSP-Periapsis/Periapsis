@@ -45,7 +45,7 @@ public sealed class TerrainCheck
     private const double RayStartAboveMetres = 3_000.0;
     private const double FloatToleranceMetres = 0.05;
 
-    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Terraces, Done }
+    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Terraces, DiffOn, DiffOff, Done }
 
     public sealed record PointResult(
         string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
@@ -138,8 +138,31 @@ public sealed class TerrainCheck
 
         switch (_phase)
         {
+            case Phase.DiffOn:
+                // The picture again once the view has settled (a probe or a camera change before it needs a few frames to reach the screen), then the full ground shader on every chunk.
+                if (_phaseFrames >= 4)
+                {
+                    _saveShot(Path.Combine(_outDir, _diffName + ".png"));
+                    terrain.Bake?.SetEnabled(false);
+                    Next(Phase.DiffOff);
+                }
+                break;
+            case Phase.DiffOff:
+                // The picture with the full ground shader on every chunk (a few frames for the swap to reach the screen), then back to the baked ground.
+                if (_phaseFrames >= 4)
+                {
+                    var onPath = Path.Combine(_outDir, _diffName + ".png");
+                    var offPath = Path.Combine(_outDir, _diffName + "-nobake.png");
+                    _saveShot(offPath);
+                    _bakeDiffs[_diffName] = ImageCompare.Compare(onPath, offPath, Path.Combine(_outDir, _diffName + "-diff-x16.png"));
+                    terrain.Bake?.SetEnabled(true);
+                    var then = _diffThen;
+                    _diffThen = null;
+                    then?.Invoke();
+                }
+                break;
             case Phase.SettleWest:
-                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                if (terrain.IsSettled && BakeSettled(terrain) && _phaseFrames >= MinSettleFrames)
                 {
                     _settleWestSeconds = elapsedMs / 1000.0;
                     _padDrawn = terrain.DrawnChunkCount;
@@ -152,7 +175,10 @@ public sealed class TerrainCheck
                 break;
             case Phase.ShotWest:
                 _saveShot(Path.Combine(_outDir, "terrain-west.png"));
-                Next(Phase.Frames);
+                if (BakeDiffOn)
+                    BeginDiff("terrain-west", () => Next(Phase.Frames));
+                else
+                    Next(Phase.Frames);
                 break;
             case Phase.Frames:
                 // The first sample is the previous frame's time, which saved the screenshot; leave it out.
@@ -166,7 +192,7 @@ public sealed class TerrainCheck
                 }
                 break;
             case Phase.SettleHigh:
-                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                if (terrain.IsSettled && BakeSettled(terrain) && _phaseFrames >= MinSettleFrames)
                 {
                     _settleHighSeconds = elapsedMs / 1000.0;
                     _highDrawn = terrain.DrawnChunkCount;
@@ -178,8 +204,19 @@ public sealed class TerrainCheck
                 break;
             case Phase.ShotHigh:
                 _saveShot(Path.Combine(_outDir, "terrain-high.png"));
-                _probe(true);
-                Next(Phase.ProbeHigh);
+                if (BakeDiffOn)
+                {
+                    BeginDiff("terrain-high", () =>
+                    {
+                        _probe(true);
+                        Next(Phase.ProbeHigh);
+                    });
+                }
+                else
+                {
+                    _probe(true);
+                    Next(Phase.ProbeHigh);
+                }
                 break;
             case Phase.ProbeHigh:
                 // Two frames for the background and the hidden backing to reach the screen, then count the pixels where nothing is drawn.
@@ -200,7 +237,7 @@ public sealed class TerrainCheck
                 }
                 break;
             case Phase.SettleLow:
-                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                if (terrain.IsSettled && BakeSettled(terrain) && _phaseFrames >= MinSettleFrames)
                 {
                     _lowDrawn = terrain.DrawnChunkCount;
                     _lowDeepest = terrain.DeepestDrawnLevel;
@@ -220,10 +257,17 @@ public sealed class TerrainCheck
                 {
                     _probe(false);
                     _saveShot(Path.Combine(_outDir, "terrain-ridge.png"));
-                    _camera.ClearFreeView();
-                    _pointIndex = 0;
-                    BeginPoint();
-                    Next(Phase.PointSettle);
+                    void Continue()
+                    {
+                        _camera.ClearFreeView();
+                        _pointIndex = 0;
+                        BeginPoint();
+                        Next(Phase.PointSettle);
+                    }
+                    if (BakeDiffOn)
+                        BeginDiff("terrain-ridge", Continue);
+                    else
+                        Continue();
                 }
                 break;
             case Phase.PointSettle:
@@ -304,6 +348,24 @@ public sealed class TerrainCheck
         }
         if (_bodies.TerrainMaterialFor(_bodyId) is { } material)
             TerrainShader.SetModes(material, albedoOnly, detail, smoothing);
+        // Plan 501: the baked chunks' material follows the full one every few frames; a mode change is drawn from the next frame on.
+        _bodies.TerrainFor(_bodyId)?.Bake?.Sync();
+    }
+
+    /// <summary>Plan 501: the terrain's ground bake has nothing queued or being made (true when there is none), so a picture shows the settled ground.</summary>
+    private static bool BakeSettled(TerrainNodes terrain) => terrain.Bake?.IsIdle ?? true;
+
+    private static readonly bool BakeDiffOn = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_BAKE_DIFF") == "1";
+    private readonly Dictionary<string, object> _bakeDiffs = new();
+    private string _diffName = "";
+    private Action? _diffThen;
+
+    /// <summary>Plan 501 (<c>PERIAPSIS_TERRAIN_BAKE_DIFF=1</c>): after the picture <paramref name="name"/>.png, the same view with the baked ground off (<paramref name="name"/>-nobake.png) and how they differ.</summary>
+    private void BeginDiff(string name, Action then)
+    {
+        _diffName = name;
+        _diffThen = then;
+        Next(Phase.DiffOn);
     }
 
     private void Next(Phase phase)
@@ -338,6 +400,7 @@ public sealed class TerrainCheck
             ridgeSilhouettePixels = _silhouettePixelsRidge,
             ridgeDrawnChunks = _lowDrawn,
             ridgeDeepestLevel = _lowDeepest,
+            bakeDiffs = _bakeDiffs.Count == 0 ? null : _bakeDiffs,
             uploadMaxMs = Math.Round(_uploadMaxMs, 3),
             steadyFrames = sorted.Count,
             steadyFrameMeanMs = mean,
