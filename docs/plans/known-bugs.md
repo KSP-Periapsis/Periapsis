@@ -19,6 +19,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### The sun is drawn many times too large in space; it should match its angular size - [reported, owner 2026-10-22]
+From near the home body the sun's disc should be about as large as the Mun's: from our body data, about 2.2° for the
+sun versus about 1.9° for the Mun at its orbit. In space the sun shows as a white glow several times wider, while the
+Mun is near its true size (owner screenshot). Draw the sun disc at its true angular size
+(2·atan(R/d) from the body data), with a separate, fainter glare/bloom halo around it that doesn't read as the disc.
+Check the sky/sun shader, and the flight versus map views.
+
 ### Harness windows may come to the front again - [reported, owner 2026-10-22; not checked]
 The owner sees Godot windows from agent runs that are no longer kept out of the way. `-harness` implies background mode
 (plans 311/314: no focus, bottom of the z-order on Windows). Agents were told not to pass `-foreground`. Check whether
