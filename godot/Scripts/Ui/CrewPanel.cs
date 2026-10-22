@@ -158,7 +158,8 @@ public sealed partial class CrewPanel : DraggablePanel
         {
             var refusal = _session.CrewReportRefusal(name);
             var enabled = refusal is null or "holds a result";
-            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report", enabled ? "Run the crew report of the part this person is in" : "Not now: " + refusal, enabled, () => RunCrewReport(name)));
+            var badge = DemoFreePlaySession.ScienceRemainingBadge(_session.CrewReportScienceRemaining(name));
+            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report" + badge, enabled ? "Run the crew report of the part this person is in" : "Not now: " + refusal, enabled, () => RunCrewReport(name)));
         }
         _menu.OpenAt(at, entries);
     }
@@ -213,12 +214,12 @@ public sealed partial class CrewPanel : DraggablePanel
         return _detailEva;
     }
 
-    private readonly List<(Button Button, Func<string?> Refusal, string Tip)> _evaButtons = new();
+    private readonly List<(Button Button, Func<string?> Refusal, string Tip, string Text, Func<double?>? Science)> _evaButtons = new();
 
     /// <summary>Plan 438: the buttons of the person outside by name (PlantFlag, EvaReport, SurfaceSample); empty otherwise.</summary>
     public IReadOnlyList<Button> EvaButtons => _evaButtons.ConvertAll(e => e.Button);
 
-    private void AddEvaButton(string name, string text, string tip, Func<string?> refusal, Func<string?> run, string? hotkeyAction = null)
+    private void AddEvaButton(string name, string text, string tip, Func<string?> refusal, Func<string?> run, string? hotkeyAction = null, Func<double?>? science = null)
     {
         var button = UiKit.ActionButton(text, tip);
         button.Name = name;
@@ -230,17 +231,24 @@ public sealed partial class CrewPanel : DraggablePanel
                 Message?.Invoke("Cannot do that: " + failed);
         };
         _rows.AddChild(button);
-        _evaButtons.Add((button, refusal, tip));
+        _evaButtons.Add((button, refusal, tip, text, science));
         UpdateEvaButtons();
     }
 
     private void UpdateEvaButtons()
     {
-        foreach (var (button, refusal, tip) in _evaButtons)
+        foreach (var (button, refusal, tip, text, science) in _evaButtons)
         {
             var why = refusal();
             button.Disabled = why is not null;
             button.TooltipText = why is null ? tip : "Not now: " + why;
+            // Plan 494: an experiment shows the science still to gain after its label, in the situation and biome of now (a middle dot and a plus, never a bracket, which is the hotkey's).
+            if (science is not null)
+            {
+                var label = text + DemoFreePlaySession.ScienceRemainingBadge(science());
+                if (button.Text != label)
+                    button.Text = label;
+            }
         }
     }
 
@@ -298,12 +306,12 @@ public sealed partial class CrewPanel : DraggablePanel
                 _evaButtons.Clear();
                 AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.PlantFlag(CrewInputRules.NextFlagName(_session)), "crew.plant_flag");
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaReportExperimentId))
-                    AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId));
+                    AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
-                    AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId));
+                    AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.SurfaceSampleExperimentId));
                 // Inventory step 7: the EVA science run needs a kit in the person's inventory; without one the button is there but disabled, with the reason as its tooltip.
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId))
-                    AddEvaButton("EvaScience", "EVA Science", "Perform EVA science with the kit you carry", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId));
+                    AddEvaButton("EvaScience", "EVA Science", "Perform EVA science with the kit you carry", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaScienceExperimentId));
                 break;
             case CrewPanelMode.Aboard:
                 var rows = new Dictionary<string, CrewPanelRow>();
@@ -412,6 +420,10 @@ public sealed partial class CrewPanel : DraggablePanel
             _grid.RemoveChild(child);
     }
 
+    /// <summary>Plan 494: ". Science still to gain here: 5" for a tooltip, empty when the game shows no figure.</summary>
+    private static string ScienceTip(double? remaining) =>
+        remaining is null ? "" : ". Science still to gain here: " + Math.Round(Math.Max(0.0, remaining.Value), 1).ToString("0.#", CultureInfo.InvariantCulture);
+
     private void UpdateDetails()
     {
         _details.Visible = _selected is not null;
@@ -438,7 +450,8 @@ public sealed partial class CrewPanel : DraggablePanel
             _detailReport.ClipText = true;
             _detailReport.Disabled = refusal is not (null or "holds a result");
             _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal
-                : refusal == "holds a result" ? "Review the stored crew report: keep, transmit or reset it" : "Run the crew report of the part this person is in";
+                : refusal == "holds a result" ? "Review the stored crew report: keep, transmit or reset it"
+                : "Run the crew report of the part this person is in" + ScienceTip(_session.CrewReportScienceRemaining(name));
         }
     }
 }

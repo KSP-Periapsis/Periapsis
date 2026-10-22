@@ -35,11 +35,24 @@ public sealed partial class StagingDropZone : PanelContainer
     /// <summary>Whether a payload can land here (the column's rule).</summary>
     public Func<string, bool>? Accepts { get; set; }
 
+    /// <summary>
+    /// Plan 494: where a payload lands relative to this zone when it is an insertion and not a join: -1 the dragged item goes just above this zone, +1 just below, 0 it
+    /// joins this zone (the zone glows), null for a payload that joins. An insertion draws a line on that edge and never glows the zone.
+    /// </summary>
+    public Func<string, int?>? Insertion { get; set; }
+
+    /// <summary>The edge an insertion line is drawn on now: -1 top, +1 bottom, 0 none (the harness reads it).</summary>
+    public int LineEdge { get; private set; }
+
     public override bool _CanDropData(Vector2 atPosition, Variant data)
     {
         Asked++;
         var ok = data.VariantType == Variant.Type.String && (Accepts?.Invoke(data.AsString()) ?? true);
-        AddThemeStyleboxOverride("panel", ok ? _over : _rest);
+        var side = ok ? Insertion?.Invoke(data.AsString()) : null;
+        var insertion = side is { } s && s != 0;
+        SetLine(insertion ? side!.Value : 0);
+        // An insertion shows its line only: the stage under the cursor is not where the drop lands, so it does not glow. A stage dropped on itself shows nothing.
+        AddThemeStyleboxOverride("panel", ok && side is null ? _over : _rest);
         return ok;
     }
 
@@ -47,6 +60,7 @@ public sealed partial class StagingDropZone : PanelContainer
     {
         DropsLanded++;
         AddThemeStyleboxOverride("panel", _rest);
+        SetLine(0);
         Dropped?.Invoke(data.AsString());
     }
 
@@ -54,6 +68,28 @@ public sealed partial class StagingDropZone : PanelContainer
     {
         // The drag ended or left: back to the resting look.
         if (what == NotificationDragEnd || what == NotificationMouseExit)
+        {
             AddThemeStyleboxOverride("panel", _rest);
+            SetLine(0);
+        }
+    }
+
+    private void SetLine(int edge)
+    {
+        if (LineEdge == edge)
+            return;
+        LineEdge = edge;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        if (LineEdge == 0)
+            return;
+        var thick = UiTheme.Px(3);
+        var gap = UiTheme.Px(UiTheme.StageCardGap) * 0.5f;
+        // The line sits in the gap between this card and its neighbour, so it reads as "between two stages".
+        var y = LineEdge < 0 ? -gap : Size.Y + gap;
+        DrawRect(new Rect2(0, y - thick * 0.5f, Size.X, thick), UiTheme.Accent);
     }
 }

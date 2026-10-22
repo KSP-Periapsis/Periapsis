@@ -554,6 +554,9 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Check(refusal is null, $"a vessel at rest on the runway must be recoverable, got '{refusal}'");
         Check(menu?.RecoverButton is { Disabled: false }, "Recover vessel must be enabled for a vessel at rest on the home body");
         Check(menu?.ResetWindowsButton is not null, "the pause menu must have Reset window positions");
+        // Plan 494: Recover vessel heads the list, above Resume.
+        Check(menu?.RecoverButton is { } recover && menu.ResumeButton is { } resume && recover.GetIndex() == 0 && recover.GetParent() == resume.GetParent() && resume.GetIndex() == 1,
+            "Recover vessel must be the first entry of the pause menu, then Resume");
     }
 
     private void CheckRecoverConfirm()

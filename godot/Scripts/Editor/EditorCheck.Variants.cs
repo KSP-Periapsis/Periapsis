@@ -55,9 +55,8 @@ public sealed partial class EditorCheck
         var windows = Editor.PartWindows;
         if (windows.Find(entryId) is null)
             Check(windows.Open(entryId, new Vector2(40, 140)) == "opened", $"the window of {entryId} must open");
-        var button = windows.Find(entryId)?.VariantButton(variant);
-        Check(button is not null, $"the window of {entryId} must list the variant {variant}: it lists {string.Join(",", windows.Find(entryId)?.VariantNames ?? Array.Empty<string>())}");
-        button?.EmitSignal(BaseButton.SignalName.Pressed);
+        var chosen = windows.Find(entryId)?.ChooseVariant(variant) ?? false;
+        Check(chosen, $"the window of {entryId} must list the variant {variant}: it lists {string.Join(",", windows.Find(entryId)?.VariantNames ?? Array.Empty<string>())}");
     }
 
     private bool? ObjectShown(string entryId, string objectName)

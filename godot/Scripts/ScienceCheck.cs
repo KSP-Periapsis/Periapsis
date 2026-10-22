@@ -164,10 +164,19 @@ public sealed partial class ScienceCheck
             Check("find parts", _pod.Length > 0 && _goo.Length > 0, $"pod {_pod}, goo {_goo}");
             return 0;
         }));
+        _script.Add(("crew report: open", () =>
+        {
+            OpenWindow(0, _pod);
+            return 3;
+        }));
         _script.Add(("crew report: window", () =>
         {
             var window = OpenWindow(0, _pod);
             var run = window?.ButtonFor(StepName("0"));
+            // Plan 494: in a science game the run button carries the science still to gain after its label (a middle dot and a plus, no bracket); a sandbox game shows none.
+            var badge = run?.Text.Contains('·') == true;
+            Check("the run button shows the science still to gain in a science game and none in sandbox", badge == _session.ScienceEnabled, $"'{run?.Text}', science game {_session.ScienceEnabled}");
+            Shot("crew-report-window");
             Check("the pod's window offers the crew report", run is { Disabled: false } && window!.InfoLines.Any(l => l.Value.Contains("Crew Report: ready")),
                 $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
             Press(run);

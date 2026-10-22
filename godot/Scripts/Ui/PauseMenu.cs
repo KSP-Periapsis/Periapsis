@@ -119,6 +119,17 @@ public sealed partial class PauseMenu : Control
 
         _entries = new VBoxContainer();
         _entries.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        // Plan 494: Recover vessel heads the list (greyed, with the reason, while the vessel cannot be recovered).
+        if (!_actions.InHub && _actions.Recover is { } recover)
+        {
+            RecoverButton = Entry(_entries, "Recover", "Recover vessel", "Take the vessel back to the space centre", recover);
+            var refusal = _actions.RecoverRefusal?.Invoke();
+            if (refusal is not null)
+            {
+                RecoverButton.Disabled = true;
+                RecoverButton.TooltipText = "Cannot recover: " + refusal;
+            }
+        }
         ResumeButton = Entry(_entries, "Resume", "Resume", "Back to the flight (Escape)", _actions.Resume);
         SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
         if (_actions.Save is { } save)
@@ -131,16 +142,6 @@ public sealed partial class PauseMenu : Control
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
         if (!_actions.InHub && RevertRule.CanRevertToEditor(_actions.Revert, difficulty))
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
-        if (!_actions.InHub && _actions.Recover is { } recover)
-        {
-            RecoverButton = Entry(_entries, "Recover", "Recover vessel", "Take the vessel back to the space centre", recover);
-            var refusal = _actions.RecoverRefusal?.Invoke();
-            if (refusal is not null)
-            {
-                RecoverButton.Disabled = true;
-                RecoverButton.TooltipText = "Cannot recover: " + refusal;
-            }
-        }
         ResetWindowsButton = Entry(_entries, "ResetWindows", "Reset window positions", "Put every window you have moved back where it starts", () =>
         {
             WindowLayoutStore.ResetAll();

@@ -214,7 +214,11 @@ public sealed partial class DemoFreePlaySession
         // Plan 462: a limp person stays limp (and in the bubble) when control leaves them, and a limp one control goes to is limp under control.
         EvaRagdoll.State? outgoingLimp = outgoingKind == VesselKind.Eva && _evaRagdoll.Limp ? _evaRagdoll : null;
         EvaRagdoll.State? incomingLimp = _limpPersons.TryGetValue(index, out var limpState) ? limpState : null;
-        var outgoingLanded = (IsLanded || _evaOnGround) && outgoingLimp is null;
+        // Plan 494: a craft floating in the sea stays where it floats. Left to the bubble it became a loose piece that the ground rules put down on the water plane
+        // (its lowest point at the surface), which shoved a capsule lying hatch-down up out of the water the moment its person went outside. Held at its floating
+        // point, it keeps its depth and its attitude, and reads as splashed (the held vessel over deep water).
+        var outgoingFloating = outgoingKind == VesselKind.Craft && _inWater && _waterSubmergedVolume > 0;
+        var outgoingLanded = (IsLanded || _evaOnGround || outgoingFloating) && outgoingLimp is null;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
         var incomingHeld = World.Vessels[index].LandedBodyFixed is not null;

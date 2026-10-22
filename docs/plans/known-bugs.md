@@ -19,38 +19,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Flight pause menu: put "Recover vessel" at the top when recovery is possible - [reported, owner 2026-10-22; owner design choice]
-In flight, the Esc menu should list "Recover vessel" first whenever the active vessel can be recovered (landed or
-splashed on the home body, same rule as the existing recover action). Hide it when recovery isn't possible, or grey it
-out with the reason. It's the same action as the HUD and part-window recovery, and still opens the recovery popup.
-
-### Going on EVA from a capsule whose hatch faces down in the water shoves the capsule up out of the water - [reported, owner 2026-10-22]
-With a splashed-down capsule lying hatch-down, going on EVA forces the capsule up out of the water, and it stops floating
-normally. Likely cause: the kerbal spawns at the hatch, under the capsule or inside its collider, and the overlap
-resolution pushes the capsule up. Fix: when the hatch is blocked or underwater, place the kerbal at the nearest free
-spot (beside the capsule at the waterline), or refuse with "hatch is obstructed" as the original does. Never let the
-spawn push the vessel. Add a test with a splashed capsule rolled hatch-down: EVA must not change the capsule's vertical
-velocity beyond a small tolerance.
-
-### Science buttons should show how much science is still to gain - [reported, owner 2026-10-22; owner design choice]
-Experiment buttons (Crew report, EVA report, Surface sample, Mystery Goo, Science Jr., EVA science and so on) should show
-the science still to be gained in the current situation and biome. For example "(5)" when 5 points are left, and "(0)"
-when it has already been collected or transmitted to its cap. Compute it from the plan 404–407 science value: subject
-value × remaining cap, after what is stored on board and in the archive. Recompute when the situation or biome changes.
-Plan 439 already puts hotkeys in brackets on buttons, so show the science differently to avoid two bracketed numbers,
-e.g. "Crew report (G) · +5" or a small science badge. This is an owner design choice, an improvement over the original.
-
-### Editor part window: variant/colour buttons take too much room; use a dropdown - [reported, owner 2026-10-22]
-The part window lists each variant (colour or material, plan 380) as its own button, which makes the window tall.
-Replace the row of buttons with one dropdown showing the current variant's name, built with the UI kit. Choosing one applies it
-as the buttons do now, symmetry copies and fairing shells (plan 485-fairing-build) included.
-
-### Editor staging: dragging a whole stage highlights a stage instead of showing an insertion line - [reported, owner 2026-10-22]
-When a whole stage is dragged in the editor's staging column, the stage under the cursor is highlighted. The drop
-actually inserts the stage between two stages, so the highlight is misleading. While a stage is dragged, show an insertion
-line between the stages where it will land, with no stage highlight. Keep the stage highlight for dragging a single part
-icon, which joins the stage it is dropped on. Same rule in flight staging if it can be reordered there.
-
 ### Harness windows may come to the front again - [reported, owner 2026-10-22; not checked]
 The owner sees Godot windows from agent runs that are no longer kept out of the way. `-harness` implies background mode
 (plans 311/314: no focus, bottom of the z-order on Windows). Agents were told not to pass `-foreground`. Check whether

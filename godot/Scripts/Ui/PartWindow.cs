@@ -25,7 +25,7 @@ public sealed partial class PartWindow : DraggablePanel
     private readonly Dictionary<string, (Label Text, Godot.Range Bar)> _resourceRows = new(StringComparer.Ordinal);
     private readonly HashSet<string> _fillDragging = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _buttons = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Button> _variantButtons = new(StringComparer.Ordinal);
+    private OptionButton? _variantChoice;
     private readonly List<string> _variantOrder = new();
     private Button? _deploy;
     private string? _deployActionId;
@@ -95,8 +95,22 @@ public sealed partial class PartWindow : DraggablePanel
     /// <summary>The bar (flight) or slider (editor) of a resource row, or null.</summary>
     public Godot.Range? ResourceControl(string resource) => _resourceRows.TryGetValue(resource, out var row) ? row.Bar : null;
 
-    /// <summary>The variant selector's button of a variant name (plan 380), or null.</summary>
-    public Button? VariantButton(string variantName) => _variantButtons.TryGetValue(variantName, out var button) ? button : null;
+    /// <summary>The variant dropdown (plans 380, 494), or null for a part with no variants.</summary>
+    public OptionButton? VariantChoice => _variantChoice;
+
+    /// <summary>The name of the variant the dropdown shows now, or null.</summary>
+    public string? SelectedVariantName => _variantChoice is { Selected: >= 0 } c && c.Selected < _variantOrder.Count ? _variantOrder[c.Selected] : null;
+
+    /// <summary>Chooses a variant by name as the player does in the dropdown; false when it is not listed (the harness uses it).</summary>
+    public bool ChooseVariant(string variantName)
+    {
+        var index = _variantOrder.IndexOf(variantName);
+        if (_variantChoice is null || index < 0)
+            return false;
+        _variantChoice.Select(index);
+        _variantChoice.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        return true;
+    }
 
     /// <summary>The variant selector's names, in the order drawn (plan 380); empty for a part with no variants.</summary>
     public IReadOnlyList<string> VariantNames => _variantOrder;
@@ -267,7 +281,7 @@ public sealed partial class PartWindow : DraggablePanel
         _fillDragging.Clear();
         _buttons.Clear();
         _buttonOrder.Clear();
-        _variantButtons.Clear();
+        _variantChoice = null;
         _variantOrder.Clear();
         _deploy = null;
         _thrust = null;
@@ -284,18 +298,28 @@ public sealed partial class PartWindow : DraggablePanel
 
         if (m.Variant is { } variant)
         {
-            // Plan 380: one button per variant, the current one lit; a click selects it (the symmetry set follows, the model redraws).
+            // Plan 380, 494: one dropdown showing the current variant (plan 441's pattern); choosing one selects it (the symmetry set follows, the model redraws).
             Section("Variant");
+            var choice = new OptionButton { Name = "VariantChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The part's colour or material" };
+            choice.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+            var selectedIndex = 0;
             foreach (var option in variant.Options)
             {
-                var id = PartWindowModel.EditorActionVariantPrefix + option.Name;
-                var button = UiKit.ActionButton(option.Label);
-                UiKit.SetButtonLook(button, option.Selected ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-                button.Pressed += () => Execute?.Invoke(id, 0.0);
-                _body.AddChild(button);
-                _variantButtons[option.Name] = button;
+                if (option.Selected)
+                    selectedIndex = _variantOrder.Count;
+                choice.AddItem(option.Label);
                 _variantOrder.Add(option.Name);
             }
+            choice.Select(selectedIndex);
+            var names = _variantOrder.ToArray();
+            choice.ItemSelected += index =>
+            {
+                UiKit.Clicked?.Invoke();
+                if (index >= 0 && index < names.Length)
+                    Execute?.Invoke(PartWindowModel.EditorActionVariantPrefix + names[index], 0.0);
+            };
+            _body.AddChild(choice);
+            _variantChoice = choice;
             if (!string.IsNullOrEmpty(variant.Detail))
                 _body.AddChild(UiKit.Text(variant.Detail, UiTheme.FontCaption, UiTheme.TextDim));
         }

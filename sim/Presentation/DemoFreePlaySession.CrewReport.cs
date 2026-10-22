@@ -45,6 +45,10 @@ public sealed partial class DemoFreePlaySession
     public string? CrewReportRefusal(string crewName) =>
         CrewReportTargetFor(crewName) is { } t ? ExperimentRunRefusal(t.Vessel, t.PartId, t.Module) : "no crew report here";
 
+    /// <summary>Plan 494: the science still to gain from <paramref name="crewName"/>'s crew report now (<see cref="ExperimentScienceRemaining"/>), or null.</summary>
+    public double? CrewReportScienceRemaining(string crewName) =>
+        CrewReportTargetFor(crewName) is { } t ? ExperimentScienceRemaining(t.Vessel, t.PartId, t.Module) : null;
+
     /// <summary>
     /// Runs the crew report of the part the person sits in (the science dialog opens with its result). A part that already holds its report opens the dialog on it instead, so the person can keep,
     /// transmit or reset it. Returns null, or why not.

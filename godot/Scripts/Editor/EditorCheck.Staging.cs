@@ -92,6 +92,26 @@ public sealed partial class EditorCheck
             Shot("editor-staging-moved.png");
         });
 
+        // Plan 494: a whole stage dragged over a card shows an insertion line on the edge it will land at and does not glow the card; a part chip over it joins it (no line).
+        Do(() =>
+        {
+            var zone = Column.ZoneOf(1)!;
+            Check(zone._CanDropData(Vector2.Zero, "stage:2"), "a stage must be accepted over the engine's card");
+            Check(zone.LineEdge == 1, $"stage 2 dropped on card 1 (the column lists the top stage first) lands below it: the line is on its bottom edge, got {zone.LineEdge}");
+            Check(EditorStagingColumn.InsertionSide("stage:2", 1) == 1 && EditorStagingColumn.InsertionSide("stage:0", 1) == -1 && EditorStagingColumn.InsertionSide("stage:1", 1) == 0 && EditorStagingColumn.InsertionSide("part:x", 1) is null,
+                "the insertion side: a stage from a higher number lands below the card, from a lower one above, on itself none, a part joins");
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            Shot("editor-staging-insertion-line.png");
+            var zone = Column.ZoneOf(1)!;
+            zone.Notification((int)Control.NotificationMouseExit);
+            Check(zone.LineEdge == 0, "the line goes when the drag leaves the card");
+            Check(zone._CanDropData(Vector2.Zero, "part:" + ChipId("radialDecoupler")) && zone.LineEdge == 0, "a part chip over a card shows no insertion line");
+            zone.Notification((int)Control.NotificationMouseExit);
+        });
+
         // Reorder: the decouplers' stage header dragged onto the engine's card (plan 411's layout: the engine is raw 1 and the stage the chips left, raw 0, is empty).
         AddDrag("stage header reorder",
             () => Column.HeaderOf(2), () => Column.ZoneOf(1),

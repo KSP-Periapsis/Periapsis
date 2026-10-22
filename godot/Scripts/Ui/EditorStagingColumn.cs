@@ -196,6 +196,7 @@ public sealed partial class EditorStagingColumn : Control
         var title = EditorStaging.Title(draft, raw);
         var zone = new StagingDropZone(CardStyle(active, false), CardStyle(true, true)) { Name = "Stage" + raw.ToString(CultureInfo.InvariantCulture) };
         zone.Accepts = payload => payload.StartsWith("part:", StringComparison.Ordinal) || payload.StartsWith("stage:", StringComparison.Ordinal);
+        zone.Insertion = payload => InsertionSide(payload, raw);
         zone.Dropped += payload => Drop(payload, raw);
         _zones[raw] = zone;
 
@@ -280,6 +281,19 @@ public sealed partial class EditorStagingColumn : Control
         _chips[id] = chip;
         parent.AddChild(chip);
         return new ChipInfo(id, member.PartName, label, secondary);
+    }
+
+    /// <summary>
+    /// Plan 494: where a dragged whole stage lands against the card of <paramref name="raw"/> (the column lists the highest stage first). A stage dropped on a card takes
+    /// that card's number and the stages between shift, so moved up it sits above the card (-1), moved down it sits below (+1), on itself nothing moves (0). A part chip
+    /// joins the card it is dropped on, so it has no side (null).
+    /// </summary>
+    public static int? InsertionSide(string payload, int raw)
+    {
+        if (!payload.StartsWith("stage:", StringComparison.Ordinal)
+            || !int.TryParse(payload.AsSpan(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out var from))
+            return null;
+        return from == raw ? 0 : from < raw ? -1 : 1;
     }
 
     /// <summary>

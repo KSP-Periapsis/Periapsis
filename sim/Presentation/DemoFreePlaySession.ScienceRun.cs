@@ -392,6 +392,38 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 494 (owner design choice): the science still to gain from running experiment module <paramref name="module"/> here and now: what a full result of this subject (experiment, body, situation,
+    /// biome) would bank at full value through the ledger, so what the archive already holds and the cap are counted (<see cref="ScienceLedger.Preview"/>). 0 when the vessel already holds a result of the
+    /// subject (it will bank that one) or the subject is at its cap. Null when no figure applies: a game that earns no science (sandbox), another ledger, no situation, an unknown experiment, or an experiment
+    /// that cannot run in this situation. Read it again when the situation or biome changes.
+    /// </summary>
+    public double? ExperimentScienceRemaining(int vesselIndex, string partId, int module)
+    {
+        if (RealScienceLedger is not { Enabled: true } ledger || vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return null;
+        var modules = ExperimentModulesOf(part.PartName);
+        if (module < 0 || module >= modules.Count || ScienceExperiments?.Find(modules[module].ExperimentId) is not { } def)
+            return null;
+        if (CurrentScienceSituation() is not { } situation || !TryGetPrimaryRelativeState(out _, out var body) || SituationRefusal(def, modules[module]) is not null)
+            return null;
+        var subjectId = ScienceSubjects.Build(def, body.Name ?? "", situation, ScienceBiome()?.Key).Id;
+        if (HeldSubject(vesselIndex, subjectId) is not null)
+            return 0.0;
+        return ledger.Preview(ScienceEventKind.Transmitted, def.Id, body.Name ?? "", situation, subjectId, def.BaseValue * def.DataScale, 1.0);
+    }
+
+    /// <summary>Plan 494: <see cref="ExperimentScienceRemaining"/> for the experiment <paramref name="experimentId"/> of the person outside, or null.</summary>
+    public double? EvaExperimentScienceRemaining(string experimentId) =>
+        EvaExperimentTarget(experimentId) is { } t ? ExperimentScienceRemaining(t.Vessel, t.PartId, t.Module) : null;
+
+    /// <summary>
+    /// Plan 494: the badge a button carries for <paramref name="remaining"/> science: <c> · +5</c> (one decimal when there is a fraction, <c> · +0</c> when none is left), empty for null.
+    /// It is a middle dot and a plus sign so it never reads as a hotkey, which a button shows in brackets.
+    /// </summary>
+    public static string ScienceRemainingBadge(double? remaining) =>
+        remaining is { } r ? " · +" + (System.Math.Round(System.Math.Max(0.0, r), 1)).ToString("0.#", CultureInfo.InvariantCulture) : "";
+
+    /// <summary>
     /// Runs experiment module <paramref name="module"/> of a part (plan 405): the result is held in the module, the event reaches the ledger, and the dialog is queued.
     /// Returns null, or why not.
     /// </summary>
@@ -720,7 +752,7 @@ public sealed partial class DemoFreePlaySession
             // hideUIwhenUnavailable: a button that can never work here is not drawn at all.
             var hidden = m.HideUiWhenUnavailable && (SituationRefusal(def, m) is not null || actor == ScienceActor.None);
             if (!hidden && (actor != ScienceActor.None || runWhy is null))
-                actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, "Run " + def.Title), runWhy is null, runWhy));
+                actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, "Run " + def.Title) + ScienceRemainingBadge(ExperimentScienceRemaining(vesselIndex, partInstanceId, k)), runWhy is null, runWhy));
             if (ms.Data is not null)
             {
                 actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, "Review data"), actor != ScienceActor.None, actor == ScienceActor.None ? "not controlled" : null));
