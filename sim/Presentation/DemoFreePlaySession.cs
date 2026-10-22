@@ -3095,6 +3095,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         session._roboticGeometryByPartName = roboticGeometryByPartName;
         // Plan 447: a game with the install's servo models runs the joint dynamics (a test fixture that injects its own geometry keeps the kinematic servos unless it asks).
         session.ArticulatedServos = roboticGeometryByPartName is { Count: > 0 };
+        session.JointsBreak = session.ArticulatedServos;
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.

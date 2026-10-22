@@ -1,6 +1,6 @@
 # Robotics step 5: articulated dynamics (reduced coordinates)
 
-**Status:** DONE in plan 449 ([`../449-robotics-05-articulated-dynamics.md`](../449-robotics-05-articulated-dynamics.md); the rules are in `docs/39` section 5b; not done: the link's velocity in the aerodynamic flow rule and per-link aero and thrust loads, backlog `robotics-aero-on-links`, and breaking, backlog `parts-breaking`). Roadmap: [`README.md`](README.md). Builds on step 4's coordinate and pose. Optional for kinematic play, required by step 6's rotors.
+**Status:** DONE in plan 449 ([`../449-robotics-05-articulated-dynamics.md`](../449-robotics-05-articulated-dynamics.md); the rules are in `docs/39` section 5b; not done: the link's velocity in the aerodynamic flow rule and per-link aero and thrust loads, backlog `robotics-aero-on-links`, breaking of servo joints is plan 503). Roadmap: [`README.md`](README.md). Builds on step 4's coordinate and pose. Optional for kinematic play, required by step 6's rotors.
 
 ## Goal
 

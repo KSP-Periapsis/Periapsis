@@ -52,7 +52,7 @@ The sim treats a vessel as one rigid body: `WorldVessel.AssemblyParts` carries f
 | 2 | [`02-save-format.md`](02-save-format.md) | Per-module cfg fields in `.craft` and `.sfs`, round trip, the KAL program node | step 1; owner sample of a saved servo |
 | 3 | [`03-editor.md`](03-editor.md) | Place, preview range of motion, part-window settings (target, speed, lock, motor, damping, invert), node-set choice | steps 1 and 2; plans 380 (row pattern), 375 (assigning servo actions) |
 | 4 | [`04-kinematic-servos.md`](04-kinematic-servos.md) | Locked and slow servos move: pose, mass properties, colliders, per-position drag cubes, EC use | step 3; plans 015, 020, 396 |
-| 5 | [`05-articulated-dynamics.md`](05-articulated-dynamics.md) | **DONE (plan 449).** Reduced-coordinate dynamics: reaction, motor limits, damping, joint loads, wobble, overload event (breaking: backlog [`parts-breaking`](../backlog/parts-breaking.md)) | step 4 |
+| 5 | [`05-articulated-dynamics.md`](05-articulated-dynamics.md) | **DONE (plan 449).** Reduced-coordinate dynamics: reaction, motor limits, damping, joint loads, wobble, overload event (servo breaking: plan 503) | step 4 |
 | 6 | [`06-rotors-propellers.md`](06-rotors-propellers.md) | **DONE (plan 458).** Rotor spool, brake, RPM; blade aero through the lift model (azimuth-averaged, the link's velocity in the flow rule); torque and gyroscopic reaction; EC and fuel; rotor engines | steps 4 and 5; plans 168, 215, 355 |
 | 7 | [`07-kal-controller.md`](07-kal-controller.md) | **DONE (plan 459).** KAL timelines of key frames (Hermite curves in the original's saved form), playback modes, the 12 action ids, the KAL window and the part window's rows | steps 2 to 4; plan 375 |
 | 8 | [`08-performance-and-verification.md`](08-performance-and-verification.md) | **DONE (plan 469).** Budgets measured (idle servos, a moving servo, rotor blade aero), a joint that creeps under load no longer re-poses the craft, the cross-step test matrix filled in with results | all |
@@ -66,7 +66,7 @@ Steps 1 to 4 are a complete, shippable kinematic milestone. Step 6 needs the spi
 - **Multipart vessels and attitude (plans 015, 020).** Part poses are fixed at launch today; step 4 makes the pose of every part below a servo time-varying, so `World.RebaseParts`, split and merge, `CraftAssembly.CentreOfMass` and `MomentOfInertia` read it per step.
 - **Struts (plan 336).** A strut is "satisfied already" in a rigid body. Across a servo it must lock that joint: step 4 disables motion for a strut bridging a servo's two sides and warns in the editor. The only place struts change.
 - **Plan 396 drag cubes.** `ServoDragCubes.ForFraction` already blends by fraction; step 4 feeds it the live coordinate instead of the launch value.
-- **Parts breaking (backlog stub [`parts-breaking`](../backlog/parts-breaking.md), opened by plan 449).** Without breaking, "structural limits" clamp a servo (it holds) and report overload. Step 5 produces a joint-load value and the overload event; the breaking plan decides what separates.
+- **Parts breaking (plan 503).** A servo joint over its limit separates its link as its own vessel; rigid attach links and decouplers have no load computation yet and do not break.
 - **Electric charge (plans 394, `25` section 10).** Servos and rotors consume EC with the auto-shift rule; rotor-engine alternators produce it.
 
 ## 6. Save format (summary; detail in step 2)

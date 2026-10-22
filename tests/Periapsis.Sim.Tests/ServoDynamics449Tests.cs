@@ -659,4 +659,55 @@ public class ServoDynamics449Tests
         foreach (var id in new[] { "demoHinge_2", "demoHinge_4", "demoHinge_6" })
             Assert.Equal(80.0, s.GetServoInfo(P, id)!.Value.Coordinate, 0.5);
     }
+
+    private const string WeakJoint = "            breakingForce = 0.01\n            breakingTorque = 0.01\n";
+
+    [Fact]
+    public void Plan503_an_overloaded_joint_comes_apart_and_the_link_it_carried_is_its_own_vessel()
+    {
+        var s = CreateSession(hingeExtra: WeakJoint);
+        s.JointsBreak = true;
+        s.ServoLoadFieldAssembly = new Vec3(0, 5 * G, 0);
+        Assert.Null(s.ChangeServoSettings(P, Hinge, r => r with { Target = 60.0, Speed = 20.0 }));
+        var before = s.World.Vessels.Count;
+        for (var i = 0; i < 50; i++)
+            s.Step(0.02);
+        Assert.Equal(before + 1, s.World.Vessels.Count);
+        Assert.Equal(1, s.JointBreakCount);
+        Assert.Equal(1, s.JointOverloadCount);
+        Assert.DoesNotContain(s.World.Vessels[P].AssemblyParts!, p => p.PartInstanceId == Tank);
+        Assert.Contains(s.World.Vessels[P].AssemblyParts!, p => p.PartInstanceId == Hinge);
+        Assert.Contains(s.World.Vessels[s.World.Vessels.Count - 1].AssemblyParts!, p => p.PartInstanceId == Tank);
+        Assert.Equal(1, s.Messages.NewestFirst().Count(m => m.Title.Contains("broke off", StringComparison.Ordinal)));
+        // The load now has nothing to carry: no second break however long the step goes on.
+        for (var i = 0; i < 50; i++)
+            s.Step(0.02);
+        Assert.Equal(1, s.JointBreakCount);
+        Assert.Equal(before + 1, s.World.Vessels.Count);
+    }
+
+    [Fact]
+    public void Plan503_a_joint_under_its_limit_never_breaks_and_with_breaking_off_an_overload_only_holds()
+    {
+        var strong = CreateSession();
+        strong.JointsBreak = true;
+        strong.ServoLoadFieldAssembly = new Vec3(0, 5 * G, 0);
+        Assert.Null(strong.ChangeServoSettings(P, Hinge, r => r with { Target = 60.0, Speed = 20.0 }));
+        var count = strong.World.Vessels.Count;
+        for (var i = 0; i < 100; i++)
+            strong.Step(0.02);
+        Assert.Equal(count, strong.World.Vessels.Count);
+        Assert.Equal(0, strong.JointBreakCount);
+
+        var off = CreateSession(hingeExtra: WeakJoint);
+        off.JointsBreak = false;
+        off.ServoLoadFieldAssembly = new Vec3(0, 5 * G, 0);
+        Assert.Null(off.ChangeServoSettings(P, Hinge, r => r with { Target = 60.0, Speed = 20.0 }));
+        count = off.World.Vessels.Count;
+        for (var i = 0; i < 100; i++)
+            off.Step(0.02);
+        Assert.Equal(count, off.World.Vessels.Count);
+        Assert.Equal(1, off.JointOverloadCount);
+        Assert.Equal(0, off.JointBreakCount);
+    }
 }

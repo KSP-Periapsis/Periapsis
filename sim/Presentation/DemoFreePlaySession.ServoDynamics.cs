@@ -152,6 +152,7 @@ public sealed partial class DemoFreePlaySession
         Dictionary<string, double>? from = null, to = null;
         var draw = 0.0;
         var anyRate = false;
+        List<(string PartName, IReadOnlyList<string> Cuts, ServoDynamicsResult Result)>? breakCuts = null;
         var links = rig.Links;
         for (var li = links.Count - 1; li >= 0; li--)
         {
@@ -178,7 +179,12 @@ public sealed partial class DemoFreePlaySession
                 _jointLoads[link.ServoId] = load;
             }
             if (result.NewOverload)
-                AnnounceJointOverload(parts[link.ServoIndex].PartName, result);
+            {
+                if (JointsBreak && JointSeparationCuts(parts, link) is { Count: > 0 } cuts)
+                    (breakCuts ??= new List<(string, IReadOnlyList<string>, ServoDynamicsResult)>()).Add((parts[link.ServoIndex].PartName, cuts, result));
+                else
+                    AnnounceJointOverload(parts[link.ServoIndex].PartName, result);
+            }
 
             var next = result.State;
             var posedBefore = state.PosedCoordinate;
@@ -203,6 +209,21 @@ public sealed partial class DemoFreePlaySession
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.joints", ref lapJ);
         if (changed is null)
             return;
+        // The cut runs on the way out of the step, whatever else the step did (the part lists below are the ones the joints were judged on).
+        try
+        {
+            StepServosDynamicApply(rig, parts, lookup, changed, from, to, baseFree, anyRate, momentumBefore, inertia, seconds, ref lapJ);
+        }
+        finally
+        {
+            if (breakCuts is not null)
+                BreakOverloadedJoints(breakCuts);
+        }
+    }
+
+    private void StepServosDynamicApply(ServoRig rig, IReadOnlyList<CraftAssemblyPart> parts, Dictionary<string, ServoPart> lookup, Dictionary<string, ServoState> changed,
+        Dictionary<string, double>? from, Dictionary<string, double>? to, bool baseFree, bool anyRate, Vec3 momentumBefore, double inertia, double seconds, ref long lapJ)
+    {
         World.SetServoStates(PrimaryVesselIndex, changed);
         if (from is not null && to is not null)
         {
@@ -241,6 +262,61 @@ public sealed partial class DemoFreePlaySession
         }
         _attitude = attitude with { AngularVelocity = omega };
         _flight = _flight?.WithAttitude(_attitude);
+    }
+
+    /// <summary>
+    /// Plan 503: an overloaded servo joint comes apart (the part's <c>breakingForce</c>/<c>breakingTorque</c> times the physics factors are the limit, <see cref="ServoDynamicsStep"/> judges the load). Off, an overload only
+    /// holds the joint and says so (plan 447). The game turns it on with <see cref="ArticulatedServos"/>.
+    /// </summary>
+    public bool JointsBreak { get; set; }
+
+    /// <summary>How many joints have come apart under load since the session began.</summary>
+    public int JointBreakCount { get; private set; }
+
+    /// <summary>
+    /// The parts whose parent edge is cut to separate a servo's moving side from the rest: every tree edge between a part of the link and one that is not (the child end of it, which travels with its subtree away from the root).
+    /// Empty when the link has no part or touches nothing else.
+    /// </summary>
+    private static List<string> JointSeparationCuts(IReadOnlyList<CraftAssemblyPart> parts, ServoLink link)
+    {
+        var cuts = new List<string>();
+        if (link.Moving.Count == 0)
+            return cuts;
+        var moving = new HashSet<int>(link.Moving);
+        var index = new Dictionary<string, int>(parts.Count, StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            index[parts[i].PartInstanceId] = i;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var parentId = parts[i].ParentInstanceId;
+            if (string.IsNullOrEmpty(parentId) || !index.TryGetValue(parentId!, out var p))
+                continue;
+            if (moving.Contains(i) != moving.Contains(p))
+                cuts.Add(parts[i].PartInstanceId);
+        }
+        return cuts;
+    }
+
+    private void BreakOverloadedJoints(List<(string PartName, IReadOnlyList<string> Cuts, ServoDynamicsResult Result)> breaks)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var all = new List<string>();
+        foreach (var b in breaks)
+            all.AddRange(b.Cuts);
+        if (SplitAtParts(PrimaryVesselIndex, all, withEjection: false) is not null)
+        {
+            // Nothing came apart (the cut found no second piece): the joint holds as an overloaded one does.
+            foreach (var b in breaks)
+                AnnounceJointOverload(b.PartName, b.Result);
+            return;
+        }
+        foreach (var b in breaks)
+        {
+            JointOverloadCount++;
+            JointBreakCount++;
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, PartTitleOf(b.PartName) + " broke off",
+                string.Format(ci, "The joint carried {0:0} % of its limit ({1:0.#} kN, {2:0.#} kN m) and came apart.", b.Result.Ratio * 100.0, b.Result.Force / 1000.0, b.Result.Torque / 1000.0));
+        }
     }
 
     private void AnnounceJointOverload(string partName, ServoDynamicsResult result)

@@ -23,7 +23,7 @@ The roadmap's decision (reduced coordinates, one body, never maximal coordinates
 - **Rails** (`!TimeWarp.AllowsPhysics`) and `ArticulatedServos` off keep step 4's kinematic law; the rate and the command are cleared there.
 - `DemoFreePlaySession.Create` turns `ArticulatedServos` on when the install's joint geometry is wired, so the game has it and a fixture that injects geometry keeps the kinematic servos of step 4 (every plan 432 test is unchanged).
 
-Breaking is not done: the stub `plans/backlog/parts-breaking.md` reads `JointLoadEvent` and decides what separates; without it an overload holds the joint and says so.
+Breaking is plan 503's: it reads the overload and separates the link; with `JointsBreak` off an overload holds the joint and says so.
 
 ## Decisions (each `[H]` until an owner observation, `docs/39` 5b)
 
@@ -52,7 +52,7 @@ Breaking is not done: the stub `plans/backlog/parts-breaking.md` reads `JointLoa
 
 ## Not done
 
-The moving link's velocity in the aerodynamic flow rule and a link's own engines and wings loaded at their own points (the whole-vessel specific force acts through the link's mass for now): backlog stub `robotics-aero-on-links`. Breaking (`parts-breaking`). A tensor for craft with moving links. Rotors (step 6): a rotor's `IsPositionServo` is false, so it has no joint here.
+The moving link's velocity in the aerodynamic flow rule and a link's own engines and wings loaded at their own points (the whole-vessel specific force acts through the link's mass for now): backlog stub `robotics-aero-on-links`. Breaking (plan 503). A tensor for craft with moving links. Rotors (step 6): a rotor's `IsPositionServo` is false, so it has no joint here.
 
 ## Outcome
 
