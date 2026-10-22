@@ -60,6 +60,89 @@ public sealed partial class MusicPlayer : Node
         AudioBuses.Ensure();
         _player.Bus = AudioBuses.Music;
         AddChild(_player);
+        _ambiencePlayer.Bus = AudioBuses.Music;
+        AddChild(_ambiencePlayer);
+    }
+
+    // Plan 504: the ambience bed (the install's space-centre, editor and space tracks) is a second looping layer under the music slider, at SoundRules.AmbienceLevel of it.
+    private readonly AudioStreamPlayer _ambiencePlayer = new() { Name = "Ambience" };
+    private string? _ambienceWanted;
+    private string? _ambiencePlaying;
+    private double _ambienceFade;
+    private Task<(string Clip, AudioStreamWav? Stream)>? _ambienceLoading;
+
+    /// <summary>The ambience clip that is playing (or fading), or null.</summary>
+    public string? AmbienceClip => _ambiencePlaying;
+
+    /// <summary>The ambience clip asked for last.</summary>
+    public string? AmbienceWanted => _ambienceWanted;
+
+    /// <summary>True while the ambience player holds a stream and plays.</summary>
+    public bool AmbienceIsPlaying => _ambiencePlayer.Playing;
+
+    /// <summary>How far the ambience has faded in, 0 to 1 (harness).</summary>
+    public double AmbienceFade => _ambienceFade;
+
+    /// <summary>The ambience player's volume in dB (harness).</summary>
+    public double AmbienceVolumeDb => _ambiencePlayer.VolumeDb;
+
+    /// <summary>Asks for an ambience track (a bare embedded clip name), or null for none. Asking for the one already wanted does nothing.</summary>
+    public void PlayAmbience(string? clip)
+    {
+        if (string.Equals(clip, _ambienceWanted, StringComparison.Ordinal))
+            return;
+        _ambienceWanted = clip;
+        if (clip is not null && !string.Equals(clip, _ambiencePlaying, StringComparison.Ordinal))
+            _ambienceLoading = LoadLooping(clip);
+    }
+
+    private Task<(string Clip, AudioStreamWav? Stream)> LoadLooping(string clip)
+    {
+        var root = _installRoot;
+        return Task.Run(() =>
+        {
+            var loader = new InstallAudioLoader(root);
+            var result = loader.Load(clip);
+            if (!result.IsLoaded || result.Audio is not { } audio)
+                return (clip, (AudioStreamWav?)null);
+            return (clip, new AudioStreamWav
+            {
+                Data = audio.ToPcm16Bytes(),
+                Format = AudioStreamWav.FormatEnum.Format16Bits,
+                MixRate = audio.SampleRate,
+                Stereo = audio.Channels == 2,
+                LoopMode = AudioStreamWav.LoopModeEnum.Forward,
+                LoopBegin = 0,
+                LoopEnd = audio.FrameCount,
+            });
+        });
+    }
+
+    private void StepAmbience(double delta, double musicGain)
+    {
+        if (_ambienceLoading is { IsCompleted: true } done)
+        {
+            _ambienceLoading = null;
+            var (clip, stream) = done.IsFaulted ? (_ambienceWanted ?? "", null) : done.Result;
+            if (stream is null)
+                _log($"[Periapsis.Godot] ambience: {clip} not played");
+            else if (string.Equals(clip, _ambienceWanted, StringComparison.Ordinal))
+            {
+                _ambiencePlayer.Stream = stream;
+                _ambiencePlaying = clip;
+                _ambienceFade = 0.0;
+                _ambiencePlayer.Play();
+            }
+        }
+        var target = string.Equals(_ambienceWanted, _ambiencePlaying, StringComparison.Ordinal) && _ambienceWanted is not null ? 1.0 : 0.0;
+        var step = delta / FadeSeconds;
+        _ambienceFade = target > _ambienceFade ? Math.Min(target, _ambienceFade + step) : Math.Max(target, _ambienceFade - step);
+        if (_ambienceFade <= 0.0 && target <= 0.0 && _ambiencePlayer.Playing)
+        {
+            _ambiencePlayer.Stop();
+            _ambiencePlaying = null;
+        }
+        _ambiencePlayer.VolumeDb = (float)FlightSound.LinearToDb(musicGain * SoundRules.AmbienceLevel * _ambienceFade);
     }
 
     /// <summary>Asks for a track (a bare embedded clip name), or null for silence.</summary>
@@ -118,6 +201,8 @@ public sealed partial class MusicPlayer : Node
             _playing = null;
         }
         var mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
-        _player.VolumeDb = (float)FlightSound.LinearToDb(SoundRules.Gain(mix, SoundCategory.Music) * _fade);
+        var musicGain = SoundRules.Gain(mix, SoundCategory.Music);
+        _player.VolumeDb = (float)FlightSound.LinearToDb(musicGain * _fade);
+        StepAmbience(delta, musicGain);
     }
 }

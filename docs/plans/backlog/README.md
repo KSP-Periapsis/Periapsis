@@ -12,7 +12,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, a seeded abundance field and scanner, the rest of core heat (plan 394 did the rest) |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (only comet/asteroid `TypeA`..`TypeI` left, waits for asteroid vessels) |
 | [`crew-iva-portraits`](crew-iva-portraits.md) | The crewed part's interior, what remains after plan 403 (rooms, seats and the first-person view are done; live props, window cameras, the room's own lighting, slim-suit rigs remain) |
-| [`sound-part-b`](sound-part-b.md) | Sound, what is left after plan 399: other vessels that burn, crew, docking, ambience, doppler |
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Air flow, wings, drag and thrust on a moving link at their own points and on their own joint (plan 449 loads a joint with the whole vessel's specific force only) |
 

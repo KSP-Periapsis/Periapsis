@@ -291,6 +291,31 @@ public sealed class SoundRulesTests
     }
 
     [Fact]
+    public void DopplerPitchRisesWhenApproachingFallsWhenReceedingAndIsAbsentInVacuum()
+    {
+        Assert.Equal(1.0, SoundRules.DopplerPitch(0.0, 1.0), Eps);
+        Assert.Equal(340.0 / 240.0, SoundRules.DopplerPitch(-100.0, 1.0), Eps);
+        Assert.Equal(340.0 / 440.0, SoundRules.DopplerPitch(100.0, 1.0), Eps);
+        // limited to +-0.5 c: an origin jump never gives more than a factor 2 up or 1/1.5 down
+        Assert.Equal(2.0, SoundRules.DopplerPitch(-5000.0, 1.0), Eps);
+        Assert.Equal(1.0 / 1.5, SoundRules.DopplerPitch(5000.0, 1.0), Eps);
+        Assert.Equal(1.0, SoundRules.DopplerPitch(-100.0, 0.0), Eps);
+        Assert.Equal(1.0, SoundRules.DopplerPitch(double.NaN, 1.0), Eps);
+    }
+
+    [Fact]
+    public void AmbienceClipsAreTheInstallsAndFollowThePlace()
+    {
+        Assert.Equal("KSP_SpaceCenterAmbienceDay", SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
+        Assert.Equal("KSP_SpaceCenterAmbienceNight", SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub, night: true));
+        Assert.Equal("KSP_VABAmbience", SoundRules.AmbienceClip(SoundRules.AmbienceContext.Vab));
+        Assert.Equal("KSP_SPHAmbience", SoundRules.AmbienceClip(SoundRules.AmbienceContext.Sph));
+        Assert.Equal("KSP_SpaceAmbience01", SoundRules.AmbienceClip(SoundRules.FlightAmbience(0.0)));
+        Assert.Null(SoundRules.AmbienceClip(SoundRules.FlightAmbience(1.0)));
+        Assert.Null(SoundRules.AmbienceClip(SoundRules.AmbienceContext.None));
+    }
+
+    [Fact]
     public void AnotherVesselsEngineIsHeardByDistanceAndNotBeyondRange()
     {
         var source = EngineSoundSource.From(PartDefinition.Parse(LegacyEngine))!;

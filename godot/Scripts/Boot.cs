@@ -1143,6 +1143,8 @@ public partial class Boot : Node3D
             UpdateEffects(delta, warp, paused: false);
         using (PerfLog.Begin("sound"))
             _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
+        // Plan 504: the install's space ambience bed in a flight in vacuum (none in the air, where the wind plays).
+        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.FlightAmbience(_session.PrimaryAmbientPressureAtm)));
         using (PerfLog.Begin("hud-update"))
             UpdateHud(warp, delta);
 

@@ -69,6 +69,10 @@ public sealed class SoundCheck
     private string? _musicAtHub, _musicAtEditor;
     private double _musicHubDb = double.NaN, _musicEditorDb = double.NaN, _musicHubFade, _musicEditorFade;
     private bool _musicHubPlaying, _musicEditorPlaying;
+    private string? _ambAtHub, _ambAtEditor;
+    private double _ambHubDb = double.NaN, _ambEditorDb = double.NaN, _ambHubFade, _ambEditorFade;
+    private bool _ambHubPlaying, _ambEditorPlaying;
+    private bool _ownDopplerFree = true;
 
     public SoundCheck(DemoFreePlaySession session, FlightSound sound, VesselNodes vessel, string outDir, MusicPlayer? music = null)
     {
@@ -232,7 +236,9 @@ public sealed class SoundCheck
             }
             var volume = Math.Pow(10.0, p.VolumeDb / 20.0);
             _maxVolumeError = Math.Max(_maxVolumeError, Math.Abs(volume - want.Volume * (key == "air" ? 1.0 : ensemble)));
-            _maxPitchError = Math.Max(_maxPitchError, Math.Abs(p.PitchScale - want.Pitch));
+            _maxPitchError = Math.Max(_maxPitchError, Math.Abs(p.PitchScale - want.Pitch * _sound.DopplerOf(key))); // plan 504: the rule's pitch times the Doppler factor the head held for the loop
+            if (Math.Abs(_sound.DopplerOf(key) - 1.0) > 1e-12)
+                _ownDopplerFree = false;
             if (p.Playing)
                 playing++;
             if (key != "air")
@@ -400,6 +406,7 @@ public sealed class SoundCheck
         {
             _hubAsked = true;
             _music.Play(SoundRules.HubMusicClip);
+            _music.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
         }
         if (!_editorAsked && t >= 25.0)
         {
@@ -407,8 +414,13 @@ public sealed class SoundCheck
             _musicHubDb = _music.VolumeDb;
             _musicHubFade = _music.Fade;
             _musicHubPlaying = _music.IsPlaying;
+            _ambAtHub = _music.AmbienceClip;
+            _ambHubDb = _music.AmbienceVolumeDb;
+            _ambHubFade = _music.AmbienceFade;
+            _ambHubPlaying = _music.AmbienceIsPlaying;
             _editorAsked = true;
             _music.Play(SoundRules.EditorMusicClip);
+            _music.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Vab));
         }
         if (_editorAsked && t >= ScenarioSeconds - 0.5)
         {
@@ -416,6 +428,10 @@ public sealed class SoundCheck
             _musicEditorDb = _music.VolumeDb;
             _musicEditorFade = _music.Fade;
             _musicEditorPlaying = _music.IsPlaying;
+            _ambAtEditor = _music.AmbienceClip;
+            _ambEditorDb = _music.AmbienceVolumeDb;
+            _ambEditorFade = _music.AmbienceFade;
+            _ambEditorPlaying = _music.AmbienceIsPlaying;
         }
     }
 
@@ -429,6 +445,7 @@ public sealed class SoundCheck
         if (_burningWithoutLoop > 0) _problems.Add($"{_burningWithoutLoop} frames with a burning engine and no engine loop");
         if (_maxVolumeError > VolumeTolerance) _problems.Add($"loop volume differs from the rule by {_maxVolumeError}");
         if (_maxPitchError > PitchTolerance) _problems.Add($"loop pitch differs from the rule by {_maxPitchError}");
+        if (!_ownDopplerFree) _problems.Add("the controlled vessel's own loops were Doppler shifted");
         if (_engageShots == 0) _problems.Add("no engage voice was started at ignition");
         if (_disengageShots == 0) _problems.Add("no disengage voice was started at the throttle cut");
         var musicWant = Math.Clamp(_sound.Director.Mix.Master * _sound.Director.Mix.Music, 0.0, 1.0);
@@ -438,6 +455,13 @@ public sealed class SoundCheck
             if (_musicAtEditor != SoundRules.EditorMusicClip || !_musicEditorPlaying) _problems.Add($"the editor track is not playing at the end ({_musicAtEditor ?? "none"})");
             if (_musicHubFade >= 1.0 && Math.Abs(_musicHubDb - FlightSound.LinearToDb(musicWant)) > 0.05) _problems.Add($"hub track volume {_musicHubDb} dB, the rule says {FlightSound.LinearToDb(musicWant)}");
             if (_musicEditorFade >= 1.0 && Math.Abs(_musicEditorDb - FlightSound.LinearToDb(musicWant)) > 0.05) _problems.Add($"editor track volume {_musicEditorDb} dB, the rule says {FlightSound.LinearToDb(musicWant)}");
+            var hubAmb = SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub);
+            var vabAmb = SoundRules.AmbienceClip(SoundRules.AmbienceContext.Vab);
+            var ambWant = FlightSound.LinearToDb(musicWant * SoundRules.AmbienceLevel);
+            if (_ambAtHub != hubAmb || !_ambHubPlaying) _problems.Add($"the hub ambience is not playing at 25 s ({_ambAtHub ?? "none"})");
+            if (_ambAtEditor != vabAmb || !_ambEditorPlaying) _problems.Add($"the editor ambience is not playing at the end ({_ambAtEditor ?? "none"})");
+            if (_ambHubFade >= 1.0 && Math.Abs(_ambHubDb - ambWant) > 0.05) _problems.Add($"hub ambience volume {_ambHubDb} dB, the rule says {ambWant}");
+            if (_ambEditorFade >= 1.0 && Math.Abs(_ambEditorDb - ambWant) > 0.05) _problems.Add($"editor ambience volume {_ambEditorDb} dB, the rule says {ambWant}");
         }
         if (_remoteLoopsChecked == 0) _problems.Add("no remote engine loop was held while the other vessels were forced to burn");
         if (_maxRemoteError > VolumeTolerance) _problems.Add($"a remote loop's volume differs from the rule by {_maxRemoteError}");
@@ -450,7 +474,12 @@ public sealed class SoundCheck
                 hubTrack = _musicAtHub, hubPlaying = _musicHubPlaying, hubFade = _musicHubFade, hubVolumeDb = _musicHubDb,
                 editorTrack = _musicAtEditor, editorPlaying = _musicEditorPlaying, editorFade = _musicEditorFade, editorVolumeDb = _musicEditorDb,
                 expectedDb = FlightSound.LinearToDb(musicWant),
+                ambienceHub = _ambAtHub, ambienceHubPlaying = _ambHubPlaying, ambienceHubFade = _ambHubFade, ambienceHubVolumeDb = _ambHubDb,
+                ambienceEditor = _ambAtEditor, ambienceEditorPlaying = _ambEditorPlaying, ambienceEditorFade = _ambEditorFade, ambienceEditorVolumeDb = _ambEditorDb,
+                ambienceExpectedDb = FlightSound.LinearToDb(musicWant * SoundRules.AmbienceLevel),
             },
+            maxDopplerShiftRemote = _sound.MaxDopplerShift,
+            ownLoopsDopplerFree = _ownDopplerFree,
             busLevels = _levels,
             remote = new { forcedBurnFrames = _remoteFramesChecked, loopsChecked = _remoteLoopsChecked, maxVolumeError = _maxRemoteError, nearestM = _minRemoteDistance, farthestM = _maxRemoteDistance },
             remoteEnginesMax = _sound.MaxRemoteEngines,

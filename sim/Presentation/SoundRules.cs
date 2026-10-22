@@ -63,6 +63,62 @@ public static class SoundRules
     /// <summary>The hub's track and the editor's loop (embedded clips; plan 399, project choices: the original's space-centre ambience is not what these play).</summary>
     public const string HubMusicClip = "KSP_MissionControlMusic", EditorMusicClip = "editorLoop01";
 
+    /// <summary>Where the player is, as far as the background ambience goes (plan 504).</summary>
+    public enum AmbienceContext
+    {
+        /// <summary>No ambience (a flight in the air, a menu).</summary>
+        None,
+        /// <summary>The space centre hub.</summary>
+        Hub,
+        /// <summary>The vehicle assembly editor.</summary>
+        Vab,
+        /// <summary>The spaceplane hangar editor.</summary>
+        Sph,
+        /// <summary>A flight in vacuum.</summary>
+        Space,
+    }
+
+    /// <summary>
+    /// The install's own ambience clip (a bare embedded clip name) for <paramref name="context"/>, or null for none (plan 504). The names are the install's
+    /// (<c>docs/08</c> section 2.2.9 decodes them); which one plays where is a project choice: the original's own mapping is not in the data. The hub plays the day
+    /// track by day and the night track by night.
+    /// </summary>
+    public static string? AmbienceClip(AmbienceContext context, bool night = false) => context switch
+    {
+        AmbienceContext.Hub => night ? "KSP_SpaceCenterAmbienceNight" : "KSP_SpaceCenterAmbienceDay",
+        AmbienceContext.Vab => "KSP_VABAmbience",
+        AmbienceContext.Sph => "KSP_SPHAmbience",
+        AmbienceContext.Space => "KSP_SpaceAmbience01",
+        _ => null,
+    };
+
+    /// <summary>Ambient pressure, atmospheres, below which a flight counts as in vacuum for the ambience and the Doppler shift. Project choice.</summary>
+    public const double VacuumPressureAtm = 1e-3;
+
+    /// <summary>The ambience of a flight: the space track in vacuum, none in the air (the wind plays there). Project choice (plan 504).</summary>
+    public static AmbienceContext FlightAmbience(double ambientPressureAtm) => ambientPressureAtm < VacuumPressureAtm ? AmbienceContext.Space : AmbienceContext.None;
+
+    /// <summary>Share of the music slider's level an ambience layer plays at. Project choice (plan 504): a bed under the music, not over it.</summary>
+    public const double AmbienceLevel = 0.6;
+
+    /// <summary>Speed of sound the Doppler shift uses, metres per second (air at sea level; project choice, plan 504).</summary>
+    public const double SpeedOfSoundMetresPerSecond = 340.0;
+
+    /// <summary>
+    /// The pitch factor of a source whose distance to the listener changes at <paramref name="radialSpeedMetresPerSecond"/> (positive when it recedes):
+    /// <c>c / (c + v)</c>, the shift of a source moving along the line to a still listener. The speed is limited to +-0.5 c so a teleport or an origin rebase never
+    /// gives an absurd pitch (the factor stays in 0.667 to 2). No shift in vacuum (<paramref name="ambientPressureAtm"/> under <see cref="VacuumPressureAtm"/>: there is
+    /// no air between the sound and the listener). Project choice (plan 504).
+    /// </summary>
+    public static double DopplerPitch(double radialSpeedMetresPerSecond, double ambientPressureAtm)
+    {
+        if (double.IsNaN(radialSpeedMetresPerSecond) || ambientPressureAtm < VacuumPressureAtm)
+            return 1.0;
+        var c = SpeedOfSoundMetresPerSecond;
+        var v = SysMath.Clamp(radialSpeedMetresPerSecond, -0.5 * c, 0.5 * c);
+        return c / (c + v);
+    }
+
     /// <summary>
     /// How much of an engine's sound at the source reaches the listener <paramref name="distanceMetres"/> away: 1 within <see cref="RemoteUnitMetres"/>, then the
     /// inverse-distance law, and 0 beyond <see cref="RemoteRangeMetres"/> (a vessel that far is not played). Project choice (plan 399).

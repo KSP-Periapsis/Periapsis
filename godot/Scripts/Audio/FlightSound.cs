@@ -190,6 +190,9 @@ public sealed partial class FlightSound : Node
     public void Update(RenderFrameSnapshot frame, VesselNodes vessel, DemoFreePlaySession session, bool silent)
     {
         _voices.Clear();
+        _frameDt = double.IsNaN(_frameUt) ? 0.0 : frame.UniversalTime - _frameUt;
+        _frameUt = frame.UniversalTime;
+        _pressureAtm = session.PrimaryAmbientPressureAtm;
         _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
         if (silent || frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
         {
@@ -471,9 +474,10 @@ public sealed partial class FlightSound : Node
             var volumeDb = (float)LinearToDb(loop.Volume);
             if (entry.Player is AudioStreamPlayer3D p3)
             {
-                p3.PitchScale = (float)Math.Max(0.01, loop.Pitch);
                 if (loop.PartKey is not null && _partNodes.TryGetValue(loop.PartKey, out var part) && part.IsInsideTree())
                     p3.GlobalPosition = part.GlobalPosition;
+                var doppler = DopplerFor(loop.Key, p3.GlobalPosition);
+                p3.PitchScale = (float)Math.Max(0.01, loop.Pitch * doppler);
                 p3.VolumeDb = loop.Remote ? volumeDb : (float)LinearToDb(loop.Volume * LocalReach(p3.GlobalPosition, loop.MaxVolumeDistance));
             }
             else if (entry.Player is AudioStreamPlayer p2)
@@ -497,8 +501,45 @@ public sealed partial class FlightSound : Node
                 if (GodotObject.IsInstanceValid(_loops[key].Player))
                     _loops[key].Player.QueueFree();
                 _loops.Remove(key);
+                _doppler.Remove(key);
+                _dopplerFactor.Remove(key);
             }
         }
+    }
+
+    // Plan 504: Doppler. The radial speed of a positional loop is the change of its distance to the listener over the frame's universal-time step (a floating-origin shift moves both
+    // ends and changes no distance), smoothed so a one-frame jump (a staging, a camera cut) does not whoop. The shift itself is SoundRules.DopplerPitch.
+    private const double DopplerSmoothing = 0.25;
+    private const double DopplerMaxStepSeconds = 0.5;
+    private readonly Dictionary<string, (double Distance, double Speed)> _doppler = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _dopplerFactor = new(StringComparer.Ordinal);
+    private double _frameUt = double.NaN, _frameDt;
+    private double _pressureAtm = 1.0;
+
+    /// <summary>The Doppler pitch factor each positional loop held in the last update, by loop key (harness; 1 when none).</summary>
+    public double DopplerOf(string key) => _dopplerFactor.GetValueOrDefault(key, 1.0);
+
+    /// <summary>The largest departure from 1 of any Doppler factor seen; the controlled vessel's own loops are never shifted, so it is another vessel's (harness).</summary>
+    public double MaxDopplerShift { get; private set; }
+
+    private double DopplerFor(string key, Vector3 source)
+    {
+        var factor = 1.0;
+        // The controlled vessel's own sounds carry no shift: the camera is its frame of reference (a lagging chase camera, a free view or the pad-side camera of a harness
+        // would otherwise bend its engines by the speed of the ascent). Only another vessel's loops are shifted.
+        var remote = key.StartsWith('v') && key.Contains(':');
+        if (remote && ListenerPosition() is { } at)
+        {
+            var distance = (source - at).Length();
+            var speed = 0.0;
+            if (_doppler.TryGetValue(key, out var before) && _frameDt > 1e-6 && _frameDt <= DopplerMaxStepSeconds)
+                speed = before.Speed + DopplerSmoothing * ((distance - before.Distance) / _frameDt - before.Speed);
+            _doppler[key] = (distance, speed);
+            factor = SoundRules.DopplerPitch(speed, _pressureAtm);
+        }
+        _dopplerFactor[key] = factor;
+        MaxDopplerShift = Math.Max(MaxDopplerShift, Math.Abs(factor - 1.0));
+        return factor;
     }
 
     private LoopPlayer CreateLoop(SoundLoop loop, bool positional)

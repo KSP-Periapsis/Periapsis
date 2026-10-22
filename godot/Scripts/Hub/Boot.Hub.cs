@@ -237,6 +237,7 @@ public partial class Boot
         _camera.ClearFreeView();
         _hub!.Enter(GameDisplayName(), ModeLine(), _session.GameMode);
         _music?.Play(SoundRules.HubMusicClip);
+        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
@@ -247,6 +248,7 @@ public partial class Boot
         PerfLog.Scene = "flight";
         _hub!.Leave();
         _music?.Play(null);
+        _music?.PlayAmbience(null);
         _map?.SetProcessUnhandledInput(true);
         if (_picker is not null)
             _picker.Enabled = true;
@@ -453,6 +455,7 @@ public partial class Boot
         _camera!.InputEnabled = false;
         editor.Enter();
         _music?.Play(SoundRules.EditorMusicClip);
+        _music?.PlayAmbience(SoundRules.AmbienceClip(facility == CraftFacility.Sph ? SoundRules.AmbienceContext.Sph : SoundRules.AmbienceContext.Vab));
         GD.Print($"[Periapsis.Godot] vessel editor opened: {facility}, {editor.Draft.Entries.Count} part(s) in the draft");
         return editor;
     }
@@ -482,6 +485,7 @@ public partial class Boot
         _hub!.View.Visible = true;
         _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
         _music?.Play(SoundRules.HubMusicClip);
+        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
         GD.Print("[Periapsis.Godot] vessel editor closed: back at the hub");
     }
 
