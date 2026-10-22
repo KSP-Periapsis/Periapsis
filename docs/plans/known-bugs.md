@@ -19,6 +19,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Career bar numbers jump sideways while the green reward text shows - [reported, owner 2026-10-22]
+Back in the hub after a contract, the career bar (science, funds, reputation) shows the green gain text, e.g. "+12,000".
+That text pushes the numbers sideways, and they jump back when it fades. Give each value a fixed-width slot sized for
+the number plus its gain, e.g. a minimum width and tabular (monospaced) digits, or draw the gain over or below the
+number instead of inline. Nothing should shift while it shows or fades. Plan 485-harness-focus just moved the bar top
+right; build on that.
+
 ### NERV's collision shape is too short: the engine bell sinks into the ground - [reported, owner 2026-10-22]
 A NERV resting on the ground sits with its bell inside the terrain, so its collider doesn't reach the bottom of the
 drawn model. Check how its collision shape is built (the .mu colliders or the drag/hull points used for ground contact)
