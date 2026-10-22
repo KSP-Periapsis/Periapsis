@@ -3520,6 +3520,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var lapStage = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             // Capture the stage being fired BEFORE ActivateStage drops the counter
             var firedStage = PrimaryInventory?.CurrentStage ?? 0;
+            // Plan 513: part tests of everything this stage acts on are judged now, before any of it changes the vessel.
+            NoteStagedPartsFiring(PrimaryVesselIndex, firedStage);
 
             // Plan 072b Block B1: staging and the part window share one per-part activation path.
             // Engines and chutes are armed BEFORE the decoupler split so each piece keeps its own.
@@ -3572,7 +3574,6 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 }
                 if (decouplerIds.Count > 0)
                 {
-                    NoteDecouplersFiring(PrimaryVesselIndex, decouplerIds);
                     SplitAtParts(PrimaryVesselIndex, decouplerIds, withEjection: true);
                     decouplersCut = decouplerIds.Count;
                 }

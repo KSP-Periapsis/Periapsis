@@ -475,6 +475,30 @@ public sealed partial class DemoFreePlaySession
         Contracts!.OnPartsActivated(observation, partIds.Select(id => new PartRef(id, PartNameOf(entry, id))), World.UniversalTime);
     }
 
+    /// <summary>
+    /// Plan 513: the staging press is about to fire stage <paramref name="firedStage"/> of <paramref name="vesselIndex"/>: every part in it that staging acts on (an engine, a parachute, a fairing, a decoupler, separator or clamp,
+    /// or any other stage-action module) is a part test judged at this moment, on the vessel as it stands before the stage changes anything. Engines and the like are also seen by the polled check; the parts that leave
+    /// the vessel (and fairings whose craft carries no shell) are seen only here.
+    /// </summary>
+    private void NoteStagedPartsFiring(int vesselIndex, int firedStage)
+    {
+        if (!ContractsActive || vesselIndex < 0 || vesselIndex >= World.Vessels.Count || _partCatalogueByName is null)
+            return;
+        var entry = World.Vessels[vesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } parts)
+            return;
+        List<string>? ids = null;
+        foreach (var part in parts)
+        {
+            if (part.Stage != firedStage || !_partCatalogueByName.TryGetValue(part.PartName, out var def))
+                continue;
+            if (part.Fairing is not null || IsEnginePart(part, _partCatalogueByName) || PartStagingEligibility.HasStageAction(def) || PartStagingEligibility.IsDecouplerOrClamp(def) || PartStagingEligibility.IsParachute(def))
+                (ids ??= new List<string>()).Add(part.PartInstanceId);
+        }
+        if (ids is not null)
+            NoteDecouplersFiring(vesselIndex, ids);
+    }
+
     /// <summary>Runs the contract test of a part by hand (<see cref="ActionRunTest"/>). Null when it counted, else why it did not.</summary>
     private string? RunContractTest(int vesselIndex, string partInstanceId)
     {
