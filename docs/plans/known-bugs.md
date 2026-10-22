@@ -46,20 +46,6 @@ the loader doesn't rebuild the symmetry links (the `sym` references in the `.cra
 groups, or it rebuilds them only for parts attached in the editor (plans 353, 390, 393). Check the loader and the
 grab path, and add a test that loads a stock craft with radial symmetry and checks that picking up one part removes the whole group.
 
-### Pod part window is too tall and runs off small screens; it has noise rows - [reported, owner 2026-10-21]
-The EVA kerbal's part window has the same problem, and worse ("HUGE"). It probably lists every inventory, science,
-repair, flag, jetpack, chute, ladder and crew row added by plans 438, 447, 451 and 462. Apply the same fixes to it: clamp
-and scroll, drop the text-only rows, and group into collapsible sections such as Science, Inventory and Actions.
-Right-clicking a command pod opens a part window so tall that it goes below the bottom of the screen on smaller
-displays. Fixes:
-- Keep the window on screen: clamp it to the viewport, and give it a maximum height with a scroll area.
-  `UiTheme.ScrollStep` sets the scroll speed floor.
-- Remove noise rows. "Toggle cabin light: Light" is a text-only row, most likely the action's action-group assignment
-  printed as info. The window also has a "Lights on" button for the same light, so the text row only repeats it.
-  Drop text rows that just restate an action's name or group, and keep the button.
-- Review the pod's row list for other rows like that (crew, inventory, science, experiments, repair, control from here)
-  and group or collapse them. Follow how the original lists actions.
-
 ### Survey waypoints can't be set as a navigation target - [reported, owner 2026-10-21]
 Survey contract waypoints already show on the map and in flight. They can't be selected as a target, like a vessel or body. The original lets you activate a
 waypoint for navigation. When set as target:
@@ -68,14 +54,6 @@ waypoint for navigation. When set as target:
 - distance to the waypoint radius is shown, so the player knows when they are inside.
 Set it from the map (click the waypoint), from the contract panel's waypoint row, or from the tracking station. Reuse
 plan 416's navball targeting.
-
-### Part windows show an animation's action-group name instead of its Deploy/Close button - [reported, owner 2026-10-21; read in install cfg]
-The Mystery Goo's part window shows a "toggle" button the owner couldn't make sense of. Its `ModuleAnimateGeneric`
-sets `startEventGUIName` = Deploy, `endEventGUIName` = Close and `actionGUIName` = "Toggle Cover". The action name is
-only meant for action groups, but the part window shows it. The window should show one button labelled with the
-start or end name for the animation's current state (Deploy when closed, Close when open), and use `actionGUIName` only in
-the action-group editor. Check every part with `ModuleAnimateGeneric` (bays, lights, ladders, panels, landing gear)
-for the same mistake, and make sure the button says what it does.
 
 ### Debris crashing into the ground has no explosion - [reported, owner 2026-10-21]
 When debris (spent stages and broken-off parts) hits the ground hard enough to be destroyed, it disappears without
@@ -175,28 +153,12 @@ lights, action-group toggles and the navball frame, and reset them all per new v
 their saved state. The default SAS state at launch is what the head used before this leak appeared. If the original's
 default is known, follow it.
 
-### Overheating gauges show too early - [reported, owner 2026-10-21]
-A part's heat gauge appears long before the part is in danger. Owner: show it only once the part reaches 70 % of its
-destruction temperature (part or skin, whichever is closer to its limit). Check the original's threshold if a source
-shows it, otherwise record 70 % as an owner design choice. Keep one place for the threshold so it can be tuned.
-
 ### Interface sounds play with master volume at 0 % - [reported, owner 2026-10-21]
 With the master volume slider at 0 %, interface sounds (button clicks and similar) are still audible. The interface
 channel apparently doesn't go through the master level (plan 434 sound levels). Every channel (interface, effects, music,
 engines, ambience) must be scaled by master, and 0 % master must be silent. Add a test that master 0 mutes every bus.
 Owner also wants the volume sliders on their own Audio tab in settings, instead of mixed in with other settings,
 and to fix both together.
-
-### Recovering a vessel shows both a notification and the recovery popup - [reported, owner 2026-10-21]
-On recovery the player gets a notification message and the recovery summary popup (plan 412-era recovery summary).
-The popup is enough: drop the duplicate notification for recovery. Check other events for the same double report.
-
-### Notification windows are much taller than their text - [reported, owner 2026-10-21]
-A notification with only a line or two of text, e.g. after researching a tech node, opens as a tall window with mostly
-empty space. The window should size to its content, with a sensible minimum and maximum height and scrolling only for
-long text. Check the messages and notification windows (plan 364) and the shared UI kit's window sizing.
-Owner also suggests showing short notifications in a screen corner, so they don't sit in the middle of the view. This is
-an owner design choice.
 
 ### EVA before the upgrade is refused everywhere; it should work on the home body - [reported, owner 2026-10-21]
 With EVA not yet unlocked (Astronaut Complex level 1, plans 417/423), going outside is refused in every situation. Owner:
@@ -206,11 +168,10 @@ Flag planting must follow the same rule. One of the early contracts is "plant a 
 level-1 career has to be able to complete (owner, 2026-10-21). The wiki facility notes list EVA and flag planting together as
 unavailable at level 1. Read those as "not off the home body", and recheck plan 423's gate.
 
-### Graphics settings apply on every change; switching FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
-Each change in the graphics settings is applied at once. Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes
-the game for about 10 s, likely while render targets and FSR 2 pipelines are rebuilt. Owner's proposal: graphics
-settings get an Apply button (stage the changes, apply them together once). Also check whether the stall can be cut,
-e.g. by warming the FSR 2 pipelines once at start-up.
+### Switching the upscaler from FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
+Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes the game for about 10 s, likely while render targets and
+FSR 2 pipelines are rebuilt. The settings now stage the change and apply it once on Apply (plan 477), so the stall comes
+once, at the press. Check whether it can be cut, e.g. by warming the FSR 2 pipelines once at start-up.
 
 ### Launch pad at facility level 1 draws its decals black - [reported, owner 2026-10-21; not reproduced]
 The level-1 (tier 1) launch pad shows its decals as black. Not yet looked into. Likely candidates: the decal material's

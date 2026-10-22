@@ -199,7 +199,8 @@ public sealed partial class DemoFreePlaySession
             _pendingRecoveryFunds = lines;
             _funds!.Earn(lines.Total, FundsReason.Recovery);
             PostMessage(MessageCategory.Vessel, MessageSeverity.Good, "Funds recovered: " + FundsText(lines.Total),
-                name + " was worth " + FundsText(lines.PartsRefund + lines.ResourcesRefund) + " at " + (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " % (" + (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km from the space centre).", toast: true);
+                name + " was worth " + FundsText(lines.PartsRefund + lines.ResourcesRefund) + " at " + (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " % (" + (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km from the space centre).");
+            // Plan 477: no toast. The recovery summary window shows the same funds, so a toast beside it said it twice; the log keeps the message.
         }
         LastRecoveredScience = RecoverScience(World.Vessels[index], name);
     }

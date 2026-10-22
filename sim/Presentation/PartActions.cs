@@ -325,9 +325,13 @@ public sealed partial class DemoFreePlaySession
         {
             var animOpen = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
             var spent = animOpen && IsAnimateGenericOneShotName(partName);
+            // Plan 477: the button names what a press does (the module's start or end event name for the state), never the action-group name.
+            var animLabel = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var animDef)
+                ? AnimateGenericDeploy.ButtonLabel(animDef, animOpen)
+                : "Toggle";
             actions.Add(new PartAction(
                 ActionToggleAnimation,
-                "Toggle",
+                animLabel,
                 isControlled && !spent,
                 !isControlled ? "not controlled" : spent ? "already played" : null));
         }

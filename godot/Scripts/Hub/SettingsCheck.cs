@@ -430,9 +430,14 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         // 4x antialiasing and sun shadows through the page's own buttons.
         ((Button)window.Graphics.AntialiasingRow.GetChild(2)).EmitSignal(BaseButton.SignalName.Pressed);
         ((Button)window.Graphics.ShadowsRow.GetChild(GraphicsSettings.ShadowQualityMedium)).EmitSignal(BaseButton.SignalName.Pressed);
-        // Plan 280: the shadow distance slider at its middle, let go (the handle's own release), which stores the shared setting and sets the sun at once.
+        // Plan 280: the shadow distance slider at its middle, which Apply stores as the shared setting and sets the sun at once.
         window.Graphics.ShadowDistanceSlider.Value = 0.5;
-        window.Graphics.ApplyShadowDistance();
+        // Plan 477: nothing is stored or applied before Apply; Apply does all of it together.
+        var stored = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
+        Check(window.Graphics.Pending && !window.Graphics.ApplyButton.Disabled, "a staged change must be pending and Apply enabled");
+        Check(stored.Msaa != 4 && GetWindow().Msaa3D != Viewport.Msaa.Msaa4X, "before Apply neither the file nor the window may hold the staged antialiasing");
+        window.Graphics.ApplyButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Check(!window.Graphics.Pending && window.Graphics.ApplyButton.Disabled, "after Apply nothing is pending and the button is disabled");
         Next(Step.GraphicsPage);
     }
 
@@ -476,6 +481,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         foreach (var level in new[] { GraphicsSettings.ShadowQualityOff, GraphicsSettings.ShadowQualityLow, GraphicsSettings.ShadowQualityHigh, GraphicsSettings.ShadowQualityMedium })
         {
             ((Button)window.Graphics.ShadowsRow.GetChild(level)).EmitSignal(BaseButton.SignalName.Pressed);
+            window.Graphics.Apply();
             var profile = ShadowQualityRules.Profile(level);
             var sun = flight.Sun!;
             var fileLevel = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName)).ShadowQuality;
@@ -506,6 +512,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         foreach (var level in new[] { GraphicsQualityRules.Low, GraphicsQualityRules.Medium, GraphicsQualityRules.High })
         {
             ((Button)window.Graphics.QualityRow.GetChild(level)).EmitSignal(BaseButton.SignalName.Pressed);
+            window.Graphics.Apply();
             var profile = GraphicsQualityRules.Profile(level);
             var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
             var scale = GetWindow().Scaling3DScale;
@@ -534,6 +541,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["qualityPresets"] = presets;
         // Plan 373: a number picked in the row is stored and handed to the vessel, and the preset it came from is kept.
         ((Button)window.Graphics.MaxLightsRow.GetChild(1)).EmitSignal(BaseButton.SignalName.Pressed);
+        window.Graphics.Apply();
         var chosen = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
         _report["maxActiveLightsPicked"] = chosen.MaxActiveLights;
         Check(chosen.MaxActiveLights == GodotGraphicsSettings.MaxLightsOptions[1], "picking the second option of the maximum active lights row must store it");

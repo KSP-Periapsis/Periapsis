@@ -18,13 +18,15 @@ public enum HeatWarningLevel
 
 /// <summary>
 /// The overheat indicator's rules (plan 070 section G, plan 268), shared by the Unity <c>HeatIndicator</c> and the Godot
-/// <c>HeatIndicatorView</c>: one line for the hottest part, hidden below half its temperature limit, amber from 50 %, red from
+/// <c>HeatIndicatorView</c>: one line for the hottest part, hidden below 70 % of its temperature limit, amber from 70 %, red from
 /// 80 %, and the text of the line.
 /// </summary>
 public static class HeatWarning
 {
-    /// <summary>Below this fraction of the limit the line is hidden.</summary>
-    public const double ShowRatio = 0.5;
+    /// <summary>
+    /// Below this fraction of the limit the line is hidden. Owner design choice (2026-10-21, plan 477): 70 %; the gauge showed from 50 %, long before a part was in danger. The one place to tune it.
+    /// </summary>
+    public const double ShowRatio = 0.7;
 
     /// <summary>From this fraction of the limit the line turns red.</summary>
     public const double DangerRatio = 0.8;

@@ -465,8 +465,8 @@ public sealed partial class HubView : CanvasLayer
         if (_missionControl is { Visible: true })
             _missionControl.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
-        var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
+        // Plan 477: the notice sits in the bottom left corner (it was the bottom centre, in the middle of the view); it grows upward from there.
         _notice.GrowUp = true;
-        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin + UiTheme.Px(UiTheme.HubNoticeLine));
+        _notice.Position = new Vector2(margin, size.Y - margin);
     }
 }

@@ -70,6 +70,15 @@ public sealed partial class FlightMessages : Control
         _fade = UiTheme.ToastFadeSeconds;
         _pill.Modulate = UiTheme.NoModulate;
         _pill.Visible = true;
+        // Plan 477: a panel keeps the size it grew to, so a one-line toast after a three-line one stayed three lines tall. Size to the text now and again once the wrapped label has its lines.
+        _pill.ResetSize();
+        Callable.From(SettleSize).CallDeferred();
+    }
+
+    private void SettleSize()
+    {
+        _pill.ResetSize();
+        PlacePill();
     }
 
     /// <summary>

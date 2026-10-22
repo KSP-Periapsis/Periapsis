@@ -696,8 +696,8 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyPanel.Size = new Vector2(infoWidth, _bodyPanel.GetCombinedMinimumSize().Y);
         _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
 
-        var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
+        // Plan 477: the bottom left corner, above the body strip (it was the middle of the bottom edge).
         _notice.GrowUp = true;
-        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin - bodiesHeight + UiTheme.Px(UiTheme.HubNoticeLine));
+        _notice.Position = new Vector2(margin, size.Y - margin - bodiesHeight - gap);
     }
 }

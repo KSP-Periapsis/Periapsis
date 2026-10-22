@@ -501,12 +501,12 @@ public sealed class AnimationCheck
     }
 
     /// <summary>
-    /// The indicator the HUD must show at a forced ratio, written out by hand: hidden below 0.5, amber (the warning colour) from 0.5, red (the danger colour)
+    /// The indicator the HUD must show at a forced ratio, written out by hand: hidden below 0.7, amber (the warning colour) from 0.7, red (the danger colour)
     /// from 0.8; the line "Heat N %  title K K" with N the ratio in percent and K the ratio of the limit; the bar is the ratio.
     /// </summary>
     private (bool Within, object Row) IndicatorRow(double ratio)
     {
-        var expectedLevel = ratio < 0.5 ? HeatWarningLevel.Hidden : ratio < 0.8 ? HeatWarningLevel.Warning : HeatWarningLevel.Danger;
+        var expectedLevel = ratio < 0.7 ? HeatWarningLevel.Hidden : ratio < 0.8 ? HeatWarningLevel.Warning : HeatWarningLevel.Danger;
         if (!_indicatorByRatio.TryGetValue(ratio, out var shown) || ForcedPart() is not { } part)
             return (false, new { ratio, within = false, note = "no indicator sample" });
         string? expectedText = null;

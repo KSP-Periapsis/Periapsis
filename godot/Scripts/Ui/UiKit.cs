@@ -623,6 +623,49 @@ public static class UiKit
     /// <summary>A section heading in a window: small, dim, upper case.</summary>
     public static Label Section(string text) => Text(text.ToUpperInvariant(), UiTheme.FontCaption, UiTheme.TextDim);
 
+    /// <summary>The text of a collapsible section's header: "- TITLE" while open, "+ TITLE" while folded (plain characters: every font has them).</summary>
+    public static string SectionHeaderText(string title, bool open) => (open ? "- " : "+ ") + title.ToUpperInvariant();
+
+    /// <summary>
+    /// Plan 477: a window section the player can fold: a flat header button in the look of <see cref="Section"/> ("- CREW") over <paramref name="content"/>, which holds the section's rows and is hidden while folded.
+    /// A press flips it, plays the kit's click and calls <paramref name="toggled"/> with the new state (the owner keeps it across a rebuild). The header is named <c>Section_</c> plus the title.
+    /// </summary>
+    public static VBoxContainer CollapsibleSection(string title, bool open, System.Action<bool>? toggled, out VBoxContainer content, out Button header)
+    {
+        var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Name = "Group_" + title };
+        box.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        var head = new Button
+        {
+            Text = SectionHeaderText(title, open),
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
+            FocusMode = Control.FocusModeEnum.None,
+            Name = "Section_" + title,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.FontCaption) * 1.9f),
+            TooltipText = "Click to fold or unfold",
+        };
+        head.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+        foreach (var color in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
+            head.AddThemeColorOverride(color, UiTheme.TextDim);
+        head.AddThemeColorOverride("font_hover_color", UiTheme.Text);
+        foreach (var state in new[] { "normal", "hover", "pressed", "focus" })
+            head.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+        var body = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = open, Name = "Rows" };
+        body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        head.Pressed += () =>
+        {
+            Clicked?.Invoke();
+            body.Visible = !body.Visible;
+            head.Text = SectionHeaderText(title, body.Visible);
+            toggled?.Invoke(body.Visible);
+        };
+        box.AddChild(head);
+        box.AddChild(body);
+        content = body;
+        header = head;
+        return box;
+    }
+
     /// <summary>
     /// Plan 427: the title bar every building window has: the heading in the heading font at the left (<paramref name="extra"/>, when given, between it and the button: a status line, a search box), the
     /// Close button ("X", named <c>Close</c>) at the right, and the whole bar the window's drag handle. <paramref name="window"/> is the draggable panel the bar is for; pressing Close hides it.

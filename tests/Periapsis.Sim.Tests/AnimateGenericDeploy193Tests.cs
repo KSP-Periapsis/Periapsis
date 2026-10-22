@@ -368,7 +368,7 @@ public class AnimateGenericDeploy193Tests
     {
         var s = CreateSession(CraftText(bayAnimTime: "0"));
         var action = Assert.Single(s.GetAvailableActions(P, Bay), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation);
-        Assert.Equal("Toggle", action.Label);
+        Assert.Equal("Open", action.Label); // plan 477: the module names no event here, so the neutral words for a closed part
         Assert.True(action.Enabled);
 
         Assert.Null(s.ExecuteAction(P, Bay, DemoFreePlaySession.ActionToggleAnimation));

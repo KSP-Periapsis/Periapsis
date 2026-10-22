@@ -548,7 +548,9 @@ public partial class Hud : CanvasLayer
             heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         Heat.Position = new Vector2(Mathf.Max(margin, heatLeft), heatTop);
         // Plans 268 and 427: the messages at the top centre under the career bar (or the top edge without one): the strip between the altitude box and the data panel is as wide as a toast, and nothing
-        // else lives there, so a toast of three lines (a launch charge, a strategy's price) no longer lands on the altitude box as it did at the top left.
+        // else lives there, so a toast of three lines (a launch charge, a strategy's price) no longer lands on the altitude box as it did at the top left. (Plan 477: the flight's corners all hold panels
+        // - status, altitude, signal and manoeuvre at the left, the data panel and the rail at the right, the stage stack below - so the flight keeps the top strip; the space centre and the tracking
+        // station, whose corners are free, show theirs in the bottom left.)
         double toastTop = margin;
         if (Career is { Visible: true } placedBar)
             toastTop = placedBar.Position.Y + placedBar.Size.Y + gap;

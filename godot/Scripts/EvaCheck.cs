@@ -331,8 +331,45 @@ public sealed partial class EvaCheck
         _camera.SetFreeView(centre + normal * 3.0f - up * 0.3f, centre, up);
     }
 
+    private double? _windowShotDue;
+
+    /// <summary>Plan 477: the person's own part window, opened on the ground, then (0.5 s later) measured against the screen and photographed (<c>eva-window.png</c>).</summary>
+    private void OpenPersonWindow()
+    {
+        var index = DemoFreePlaySession.PrimaryVesselIndex;
+        if (_hud.Windows is not { } windows || _session.World.Vessels[index].AssemblyParts is not { Count: > 0 } parts)
+            return;
+        var view = _hud.GetViewport().GetVisibleRect().Size;
+        windows.Open(index, parts[0].PartInstanceId, new Vector2(view.X * 0.4f, Periapsis.GodotHead.Ui.UiTheme.Px(Periapsis.GodotHead.Ui.UiTheme.WindowTopInset)));
+        _windowShotDue = _now + 0.05;
+    }
+
+    private void ServePersonWindowShot()
+    {
+        if (_windowShotDue is not { } due || _now < due)
+            return;
+        _windowShotDue = null;
+        var view = _hud.GetViewport().GetVisibleRect().Size;
+        var window = _hud.Windows?.Windows.Count > 0 ? _hud.Windows.Windows[0] : null;
+        if (window is null)
+        {
+            Step("personWindow", new Dictionary<string, object?> { ["error"] = "the person's window did not open" }, false);
+            return;
+        }
+        var rect = window.GetGlobalRect();
+        var inside = rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.X + 1 && rect.End.Y <= view.Y + 1;
+        Step("personWindow", new Dictionary<string, object?>
+        {
+            ["view"] = $"{view.X:0}x{view.Y:0}", ["windowRect"] = rect.ToString(), ["insideTheScreen"] = inside, ["sections"] = window.SectionIds.ToArray(),
+            ["buttons"] = window.ButtonIds.Count, ["infoLines"] = window.InfoLines.Count, ["scrollHeight"] = Math.Round(window.Scroll.Size.Y, 1),
+        }, inside);
+        _saveShot(System.IO.Path.Combine(_outDir, "eva-window.png"));
+        _hud.Windows!.CloseAll();
+    }
+
     private void ServePendingShot()
     {
+        ServePersonWindowShot();
         if (_pendingShot is not { } pending || _now < pending.Due)
             return;
         _saveShot(pending.File);
@@ -557,7 +594,7 @@ public sealed partial class EvaCheck
                     PressPanelEva();
                 break;
             case "hatchWait":
-                if (InStage >= 0.1)
+                if (InStage >= 0.1) // (the person's window of plan 477 is photographed and closed at 0.05 s, before this picture)
                 {
                     // The frame drawn since the key is in the viewport now.
                     _saveShot(System.IO.Path.Combine(_outDir, "eva-hatch.png"));
@@ -679,6 +716,7 @@ public sealed partial class EvaCheck
         else if (_site == "hatch")
         {
             // The pod of a rocket on the pad is a long fall above the ground: only the hatch and the way back in are measured.
+            OpenPersonWindow(); // plan 477: the person's own window, on the screen and photographed
             Go("hatchWait");
         }
         else

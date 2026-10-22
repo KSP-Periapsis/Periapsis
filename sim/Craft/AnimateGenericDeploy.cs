@@ -12,7 +12,7 @@ namespace Periapsis.Sim.Craft;
 /// panels and legs of plan 111: fraction is the animation position (the saved <c>animTime</c>): 0 is
 /// <see cref="DeployPhase.Retracted"/>, 1 is <see cref="DeployPhase.Extended"/>, and the part flies the cube <c>B</c> (0) to
 /// <c>A</c> (1). Which pose position 1 is depends on the part: a module with <c>closedPosition = 1</c> (the Mk2/Mk3 bays)
-/// is closed there, so for those <c>Extended</c> means closed, and the neutral "Toggle" label avoids the question (<c>DragCubeBlend.ForAnimateGenericFraction</c>).
+/// is closed there, so for those <c>Extended</c> means closed, which <see cref="ButtonLabel"/> reads from <c>closedPosition</c> (<c>DragCubeBlend.ForAnimateGenericFraction</c>).
 /// </summary>
 /// <remarks>
 /// The scope below is the census result of plan 193 M1 (<c>AnimateGenericCensus193Tests</c>): 19 of the 358 stock
@@ -79,6 +79,42 @@ public static class AnimateGenericDeploy
     {
         var values = FindModule(def)?.GetValues(DisableAfterPlayingKey);
         return values is { Count: > 0 } && string.Equals(values[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Config keys of the two button names and the action-group name of the module (byte-matched data literals).</summary>
+    public const string StartEventKey = "startEventGUIName", EndEventKey = "endEventGUIName", ActionNameKey = "actionGUIName", ClosedPositionKey = "closedPosition";
+
+    /// <summary>The words a button uses when the module names none (plan 477).</summary>
+    public const string DefaultOpenLabel = "Open", DefaultCloseLabel = "Close";
+
+    /// <summary>The animation position at which the part is closed (<c>closedPosition</c>, 0 when absent: the Mk2/Mk3 bays are closed at 1).</summary>
+    public static double ClosedPositionOf(PartDefinition def)
+    {
+        var values = FindModule(def)?.GetValues(ClosedPositionKey);
+        return values is { Count: > 0 } && double.TryParse(values[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ? p : 0.0;
+    }
+
+    /// <summary>
+    /// What the part window's one button says (plan 477): the module's <c>startEventGUIName</c> (Deploy, Open) while the part is closed, its <c>endEventGUIName</c> (Close, Retract) while it is open,
+    /// the neutral words when the module names none. <paramref name="atFullTime"/> is the deploy state at animation position 1 (<see cref="DeployPhase.Extended"/> or on its way there). The module's
+    /// <c>actionGUIName</c> ("Toggle Cover") names the action in the action-group editor and never appears on this button.
+    /// </summary>
+    public static string ButtonLabel(PartDefinition def, bool atFullTime)
+    {
+        var module = FindModule(def);
+        var closed = ClosedPositionOf(def) >= 0.5 ? atFullTime : !atFullTime;
+        var key = closed ? StartEventKey : EndEventKey;
+        var named = module?.GetValues(key);
+        if (named is { Count: > 0 } && named[0].Trim() is { Length: > 0 } text)
+            return text;
+        return closed ? DefaultOpenLabel : DefaultCloseLabel;
+    }
+
+    /// <summary>The module's <c>actionGUIName</c> for the action-group editor, or <paramref name="fallback"/> when it has none.</summary>
+    public static string ActionLabel(PartDefinition def, string fallback)
+    {
+        var named = FindModule(def)?.GetValues(ActionNameKey);
+        return named is { Count: > 0 } && named[0].Trim() is { Length: > 0 } text ? text : fallback;
     }
 
     /// <summary>

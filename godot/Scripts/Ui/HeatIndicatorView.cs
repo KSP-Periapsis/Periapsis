@@ -7,7 +7,7 @@ namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
 /// The overheat indicator (plan 268), the counterpart of the Unity <c>HeatIndicator</c>: one kit pill under the altitude readout with the hottest part's
-/// line (<see cref="HeatWarning.Text"/>) and a thin bar of its temperature over its limit. Hidden below half the limit, amber from there, red (with the
+/// line (<see cref="HeatWarning.Text"/>) and a thin bar of its temperature over its limit. Hidden below <see cref="HeatWarning.ShowRatio"/> of the limit (70 %), amber from there, red (with the
 /// glow) from 80 %; the thresholds, the colours' meaning and the text are the shared <see cref="HeatWarning"/> rule.
 /// </summary>
 public sealed partial class HeatIndicatorView : Control

@@ -11,7 +11,8 @@ namespace Periapsis.GodotHead.Ui;
 /// <summary>
 /// The settings window's Graphics page (plans 273 and 313): the Godot head's own options (<see cref="GodotGraphicsSettings"/>): the window mode, the window's resolution (with a
 /// revert countdown), vertical sync, antialiasing and the sun's shadow quality level (the shared <see cref="ShadowQualityRules"/> table). A choice is stored in the head's own section of
-/// the shared settings file and applied at once (<see cref="DisplayApplier"/>, the sun light); a new resolution is applied at once but stored only when the player keeps it. The Unity head
+/// the shared settings file and applied (<see cref="DisplayApplier"/>, the sun light) together when the player presses Apply (plan 477); the overlay options apply when chosen, and a new
+/// resolution is applied at once but stored only when the player keeps it. The Unity head
 /// keeps its own graphics category (resolution, quality level) and does not read these, as they do not mean the same there.
 /// </summary>
 public sealed partial class SettingsGraphicsPage : VBoxContainer
@@ -218,15 +219,111 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
             AdvanceCountdown(delta / Math.Max(Engine.TimeScale, 0.0001));
     }
 
+    // Plan 477: the display, quality and sun rows are staged: a press changes what the row shows and what is pending, and Apply stores and applies them together once (switching the upscaler
+    // rebuilds the render targets, so a change that is applied at every press stalls at every press). The edits are kept as functions and replayed on whatever is stored at Apply, so a
+    // setting another screen changed meanwhile (the heading box, the plane layout) is not overwritten by a stale copy of the whole.
+    private readonly List<Func<GodotGraphicsSettings, GodotGraphicsSettings>> _edits = new();
+    private bool _distancePending;
+    private Button _applyButton = null!;
+    private Label _pendingNote = null!;
+
+    /// <summary>The Apply button (plan 477): disabled while nothing is pending.</summary>
+    public Button ApplyButton => _applyButton;
+
+    /// <summary>The line next to Apply: what is pending.</summary>
+    public string PendingText => _pendingNote.Text;
+
+    /// <summary>True while a staged change waits for Apply.</summary>
+    public bool Pending => _edits.Count > 0 || _distancePending;
+
+    /// <summary>
+    /// Stores and applies every staged change together (the Apply button): the staged edits on the stored graphics settings, then the shadow distance. Nothing when nothing is pending. Overlay options and a kept
+    /// resolution are applied when chosen and are not part of it.
+    /// </summary>
+    public void Apply()
+    {
+        if (!Pending)
+            return;
+        if (_edits.Count > 0)
+        {
+            var graphics = _settings.Graphics;
+            foreach (var edit in _edits)
+                graphics = edit(graphics);
+            _edits.Clear();
+            _settings.SetGraphics(graphics);
+        }
+        if (_distancePending)
+            ApplyShadowDistance();
+        _distancePending = false;
+        ShowPending();
+        SyncRows(_settings.Graphics);
+    }
+
+    /// <summary>Drops every staged change and shows what is stored (what closing the settings window does).</summary>
+    public void Discard()
+    {
+        _edits.Clear();
+        _distancePending = false;
+        if (_windowMode is null)
+            return;
+        SyncRows(_settings.Graphics);
+        _shadowDistance.SetValueNoSignal(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));
+        _shadowDistanceText.Text = DistanceText(_shadowDistance.Value);
+        ShowPending();
+    }
+
+    private void ShowPending()
+    {
+        _applyButton.Disabled = !Pending;
+        UiKit.SetButtonLook(_applyButton, Pending ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Disabled);
+        _pendingNote.Text = Pending ? "Changes are not applied yet." : "Everything shown is applied.";
+    }
+
+    /// <summary>Puts every staged row on <paramref name="g"/> (no press, no store).</summary>
+    private void SyncRows(GodotGraphicsSettings g)
+    {
+        UiKit.SetSegment(_windowMode, g.WindowMode);
+        UiKit.SetSegment(_vsync, g.VSync ? 1 : 0);
+        UiKit.SetSegment(_maxFps, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(g.MaxFps)));
+        UiKit.SetSegment(_shadows, g.ShadowQuality);
+        UiKit.SetSegment(_msaa, Math.Max(0, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), g.Msaa)));
+        UiKit.SetSegment(_renderScale, ClosestScale(g.RenderScale));
+        UiKit.SetSegment(_upscaler, g.Upscaler);
+        UiKit.SetSegment(_quality, Math.Max(0, g.Quality));
+        UiKit.SetSegment(_lights, LightIndex(g.MaxActiveLights));
+        _resolution.Disabled = g.WindowMode != GodotGraphicsSettings.WindowModeWindowed;
+    }
+
     public override void _Ready()
     {
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var current = _settings.Graphics;
 
+        // Plan 477: the Apply row first, so it is in view whatever the page is scrolled to.
+        var applyRow = new HBoxContainer();
+        applyRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _pendingNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _pendingNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _pendingNote.VerticalAlignment = VerticalAlignment.Center;
+        _applyButton = UiKit.ActionButton("Apply", "Store and apply the display, quality and sun changes together");
+        _applyButton.Name = "ApplyGraphics";
+        _applyButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _applyButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsCaptionWidth), UiTheme.Px(UiTheme.SettingsRowHeight));
+        _applyButton.Pressed += Apply;
+        applyRow.AddChild(_pendingNote);
+        applyRow.AddChild(_applyButton);
+        AddChild(applyRow);
+        // Closing the window (or going to another page) drops what was staged and not applied.
+        VisibilityChanged += () =>
+        {
+            if (!IsVisibleInTree())
+                Discard();
+        };
+
         AddChild(UiKit.Section("Display"));
         _windowMode = UiKit.Segmented(WindowModes, current.WindowMode, i =>
         {
-            Change(g => g.WithWindowMode(i));
+            Stage(g => g.WithWindowMode(i));
             _resolution.Disabled = i != GodotGraphicsSettings.WindowModeWindowed;
         });
         AddChild(UiKit.FormRow("Window mode", _windowMode));
@@ -270,26 +367,26 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _revertPanel.Visible = false;
         AddChild(_revertPanel);
 
-        _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Change(g => g.WithVSync(i == 1)));
+        _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Stage(g => g.WithVSync(i == 1)));
         AddChild(UiKit.FormRow("Vertical sync", _vsync));
         // Plan 360: the gameplay frame cap, used when vertical sync is off (menus are held at 240 then).
-        _maxFps = UiKit.Segmented(FrameCapRules.Names, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Change(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
+        _maxFps = UiKit.Segmented(FrameCapRules.Names, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Stage(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
         AddChild(UiKit.FormRow("Max frame rate", _maxFps));
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Quality"));
         // Plan 345: a preset sets the options below it (shadows, antialiasing, render scale) and the terrain and water detail; any of them can still be changed after.
-        _quality = UiKit.Segmented(GraphicsQualityRules.Names, Math.Max(0, current.Quality), i => Change(g => g.WithQuality(i)));
+        _quality = UiKit.Segmented(GraphicsQualityRules.Names, Math.Max(0, current.Quality), i => Stage(g => g.WithQuality(i)));
         AddChild(UiKit.FormRow("Quality preset", _quality));
-        _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Change(g => g.WithRenderScale(ScaleValues[i])));
+        _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Stage(g => g.WithRenderScale(ScaleValues[i])));
         AddChild(UiKit.FormRow("Render scale", _renderScale));
         // Plan 471: how a scale under 100 % is drawn back to the window's size. FSR 2.2 is temporal (sharper, antialiased, can ghost) and also antialiases at 100 %; it takes no multisampling.
-        _upscaler = UiKit.Segmented(GodotGraphicsSettings.UpscalerNames.ToArray(), current.Upscaler, i => Change(g => g.WithUpscaler(i)));
+        _upscaler = UiKit.Segmented(GodotGraphicsSettings.UpscalerNames.ToArray(), current.Upscaler, i => Stage(g => g.WithUpscaler(i)));
         AddChild(UiKit.FormRow("Upscaler", _upscaler));
-        _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Change(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
+        _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Stage(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
         AddChild(UiKit.FormRow("Antialiasing", _msaa));
         // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
-        _shadows = UiKit.Segmented(ShadowQualityRules.Names, current.ShadowQuality, i => Change(g => g.WithShadowQuality(i)));
+        _shadows = UiKit.Segmented(ShadowQualityRules.Names, current.ShadowQuality, i => Stage(g => g.WithShadowQuality(i)));
         AddChild(UiKit.FormRow("Sun shadows", _shadows));
         // Plan 280: how far from the camera the sun's shadows are drawn. The same setting as the Unity head's slider; applied when the handle is let go.
         _shadowDistance = UiKit.Slider(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));
@@ -303,11 +400,15 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         distanceBox.AddChild(_shadowDistance);
         distanceBox.AddChild(_shadowDistanceText);
         AddChild(UiKit.FormRow("Shadow distance", distanceBox));
-        _shadowDistance.ValueChanged += value => _shadowDistanceText.Text = DistanceText(value);
-        _shadowDistance.DragEnded += _ => ApplyShadowDistance();
+        _shadowDistance.ValueChanged += value =>
+        {
+            _shadowDistanceText.Text = DistanceText(value);
+            _distancePending = true; // plan 477: stored with the rest by Apply
+            ShowPending();
+        };
 
         // Plan 373: how many part lights (lamps, gear lights) are real lights at once; the rest only show their glow. A preset sets it (Low 8, Medium 16, High 32).
-        _lights = UiKit.Segmented(LightCounts, LightIndex(current.MaxActiveLights), i => Change(g => g.WithMaxActiveLights(GodotGraphicsSettings.MaxLightsOptions[i])));
+        _lights = UiKit.Segmented(LightCounts, LightIndex(current.MaxActiveLights), i => Stage(g => g.WithMaxActiveLights(GodotGraphicsSettings.MaxLightsOptions[i])));
         AddChild(UiKit.FormRow("Maximum active lights", _lights));
 
         // Plan 332: the frame-rate counter, over every screen.
@@ -321,19 +422,24 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _coordinates = UiKit.Segmented(OnOff, current.ShowCoordinates ? 1 : 0, i => Change(g => g.WithShowCoordinates(i == 1)));
         AddChild(UiKit.FormRow("Flight coordinates", _coordinates));
 
-        AddChild(UiKit.Text("Applies at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.Text("Display, quality and sun options apply together when you press Apply; the overlay options apply at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
+        ShowPending();
     }
 
+    /// <summary>Stages a change (plan 477): the rows show it, Apply stores and applies it. A preset rewrites the options under it, so every row follows.</summary>
+    private void Stage(Func<GodotGraphicsSettings, GodotGraphicsSettings> change)
+    {
+        _edits.Add(change);
+        var shown = _settings.Graphics;
+        foreach (var edit in _edits)
+            shown = edit(shown);
+        SyncRows(shown);
+        ShowPending();
+    }
+
+    /// <summary>A change applied when chosen (the overlay options: cheap, and what they do is visible at once).</summary>
     private void Change(Func<GodotGraphicsSettings, GodotGraphicsSettings> change)
     {
         _settings.SetGraphics(change(_settings.Graphics));
-        // A preset rewrites the options under it: the rows show what is now stored.
-        var now = _settings.Graphics;
-        UiKit.SetSegment(_shadows, now.ShadowQuality);
-        UiKit.SetSegment(_msaa, Math.Max(0, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), now.Msaa)));
-        UiKit.SetSegment(_renderScale, ClosestScale(now.RenderScale));
-        UiKit.SetSegment(_upscaler, now.Upscaler);
-        UiKit.SetSegment(_quality, Math.Max(0, now.Quality));
-        UiKit.SetSegment(_lights, LightIndex(now.MaxActiveLights));
     }
 }

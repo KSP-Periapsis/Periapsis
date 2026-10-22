@@ -169,7 +169,7 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("RetractAction"), "Retract " + noun, PartActionKind.DeployRetract, DefaultOf(ActionGroupFlags.None)));
                     break;
                 case "ModuleAnimateGeneric" when ordinal == 0 && AnimateGenericDeploy.HasModule(def):
-                    list.Add(new CatalogueAction(K("ToggleAction"), "Toggle", PartActionKind.AnimationToggle, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleAction"), AnimateGenericDeploy.ActionLabel(def, "Toggle"), PartActionKind.AnimationToggle, DefaultOf(ActionGroupFlags.None)));
                     break;
                 case "RetractableLadder" when ordinal == 0 && LadderData.IsRetractable(def):
                     list.Add(new CatalogueAction(K("ToggleAction"), "Toggle ladder", PartActionKind.LadderToggle, DefaultOf(ActionGroupFlags.None)));

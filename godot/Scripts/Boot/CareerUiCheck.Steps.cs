@@ -223,7 +223,7 @@ public sealed partial class CareerUiCheck
             Shot("career-ui-flight.png");
         });
 
-        // F. Recover: the summary in the windows' style, and the toast in the space centre.
+        // F. Recover: the summary in the windows' style, and no toast beside it (plan 477).
         DoThenWait(PressEscape, 3);
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RecoverButton), 3);
         DoThenWait(() => Press(Flight.RecoverConfirm?.ConfirmButton), 4);
@@ -239,8 +239,8 @@ public sealed partial class CareerUiCheck
                 Check(window.FindChild("Heading", true, false) is not null, "the recovery summary has the windows' heading");
             }
             _report["recoveryToast"] = Flight.Hub!.View.Notice.Current;
-            Check(Flight.Hub.View.Notice.Current?.Contains("Funds recovered", StringComparison.Ordinal) == true, $"the recovery must toast the funds (read '{Flight.Hub.View.Notice.Current}')");
-            Check(Flight.Hub.View.GetViewport().GetVisibleRect().Encloses(Flight.Hub.View.Notice.PillRect), $"the toast in the space centre must lie on the screen ({Flight.Hub.View.Notice.PillRect})");
+            Check(Flight.Hub.View.Notice.Current?.Contains("Funds recovered", StringComparison.Ordinal) != true, $"the recovery summary shows the funds, so no toast may say it again (read '{Flight.Hub.View.Notice.Current}')");
+            Check(Flight.Hub.View.Notice.Current is null || Flight.Hub.View.GetViewport().GetVisibleRect().Encloses(Flight.Hub.View.Notice.PillRect), $"the toast in the space centre must lie on the screen ({Flight.Hub.View.Notice.PillRect})");
             Shot("career-ui-recovery.png");
         });
         DoThenWait(() => Press(Flight.RecoverySummaryView?.ContinueButton), 4);

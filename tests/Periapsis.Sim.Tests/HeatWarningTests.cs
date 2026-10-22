@@ -9,8 +9,9 @@ public class HeatWarningTests
 {
     [Theory]
     [InlineData(0.0, HeatWarningLevel.Hidden)]
-    [InlineData(0.49, HeatWarningLevel.Hidden)]
-    [InlineData(0.5, HeatWarningLevel.Warning)]
+    [InlineData(0.5, HeatWarningLevel.Hidden)]
+    [InlineData(0.69, HeatWarningLevel.Hidden)]
+    [InlineData(0.7, HeatWarningLevel.Warning)]
     [InlineData(0.79, HeatWarningLevel.Warning)]
     [InlineData(0.8, HeatWarningLevel.Danger)]
     [InlineData(1.0, HeatWarningLevel.Danger)]
@@ -25,7 +26,7 @@ public class HeatWarningTests
     {
         // 1700 K of 2000 K is 85 %: percentage, title and kelvin, no thousands separator.
         Assert.Equal("Heat 85 %  Mk1 Pod 1700 K", HeatWarning.Text("Mk1 Pod", 1700.0, 0.85));
-        Assert.Equal("Heat 50 %  Tank 1000 K", HeatWarning.Text("Tank", 1000.0, 0.5));
+        Assert.Equal("Heat 70 %  Tank 1400 K", HeatWarning.Text("Tank", 1400.0, 0.7));
     }
 
     [Fact]

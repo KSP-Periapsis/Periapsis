@@ -51,8 +51,11 @@ public readonly record struct PartWindowSliderRow(string Id, string Label, doubl
     public double ValueAt(double fraction) => Min + System.Math.Clamp(fraction, 0.0, 1.0) * (Max - Min);
 }
 
-/// <summary>A read-only line: a key (its row name) and the text.</summary>
-public readonly record struct PartWindowInfoRow(string Key, string Text);
+/// <summary>
+/// A read-only line: a key (its row name) and the text. <see cref="Section"/> names the collapsible group the head draws it in (plan 477: <see cref="PartWindowModel.CrewSection"/>,
+/// <see cref="PartWindowModel.ScienceSection"/>); empty is the plain status block under the part's own rows.
+/// </summary>
+public readonly record struct PartWindowInfoRow(string Key, string Text, string Section = "");
 
 /// <summary>One choice of the variant selector (plan 380): the name a selection passes back, the label shown, and whether it is the part's current one.</summary>
 public readonly record struct PartWindowVariantOption(string Name, string Label, bool Selected);
@@ -80,6 +83,9 @@ public sealed partial class PartWindowModel
 {
     /// <summary>The most part windows open at once.</summary>
     public const int MaxWindows = 4;
+
+    /// <summary>Plan 477: the section of the info rows that describe the people aboard (key is the person's name), and of the experiment, data and lab rows. The head folds each into a collapsible group.</summary>
+    public const string CrewSection = "Crew", ScienceSection = "Science";
 
     /// <summary>How often an open window's values are refreshed, in Hz.</summary>
     public const double RefreshHz = 5.0;
@@ -287,7 +293,7 @@ public sealed partial class PartWindowModel
             foreach (var crewName in info.CrewNames)
             {
                 if (session.Roster.Find(crewName) is { } member)
-                    m.Info.Add(new PartWindowInfoRow(crewName, string.Join(", ", CrewPanelModel.TraitLines(member, session.LevelText(member)))));
+                    m.Info.Add(new PartWindowInfoRow(crewName, string.Join(", ", CrewPanelModel.TraitLines(member, session.LevelText(member))), CrewSection));
             }
         }
 
@@ -356,11 +362,9 @@ public sealed partial class PartWindowModel
 
         // Plan 405: experiments, stored data, a transmission under way, a lab.
         foreach (var line in session.GetScienceInfoLines(vi, pid))
-            m.Info.Add(new PartWindowInfoRow(line.Key, line.Value));
+            m.Info.Add(new PartWindowInfoRow(line.Key, line.Value, ScienceSection));
 
-        // Plan 375: which groups each assigned action is in, read-only (assigning is the editor's, as in the original).
-        foreach (var line in session.PartGroupLines(vi, pid))
-            m.Info.Add(new PartWindowInfoRow("Groups", line));
+        // Plan 477: the groups an action is in ("Toggle cabin light: Light") are no longer a text row; the button beside them says what it does, and the editor shows the groups.
 
         var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
         PartAction? deployAction = null;

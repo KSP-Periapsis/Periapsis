@@ -390,6 +390,49 @@ public sealed class PartWindowCheck
             Check("the close button closes a (pinned) window", count == PartWindowModel.MaxWindows - 2, $"{count} windows");
             return 0;
         }));
+
+        // Plan 477: the pod's window alone: it fits the screen (the rows scroll), its crew and science rows are folded groups, and the action-group row is gone.
+        _script.Add(("pod alone", () =>
+        {
+            _hud.Windows!.CloseAll();
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            _hud.Windows.Open(0, _podId, new Vector2(view.X * 0.3f, UiTheme.Px(UiTheme.WindowTopInset)));
+            return 6;
+        }));
+        _script.Add(("pod alone shot", () =>
+        {
+            var window = _hud.Windows!.Find(0, _podId);
+            if (window is null)
+            {
+                Check("pod alone: the window opens", false, "none");
+                return 0;
+            }
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            var rect = window.GetGlobalRect();
+            Check("pod alone: the window lies inside the screen", rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.X + 1 && rect.End.Y <= view.Y + 1, $"{rect} in {view}");
+            Check("pod alone: no action-group text row", window.InfoLines.All(l => l.Key != "Groups"), string.Join(" | ", window.InfoLines.Select(l => l.Key)));
+            Check("pod alone: the crew group is folded by default", window.SectionHeader("Crew") is { } crew && crew.Text.StartsWith("+", StringComparison.Ordinal), $"sections {string.Join(",", window.SectionIds)}");
+            _saveShot(System.IO.Path.Combine(_outDir, $"partwindow-pod-{view.X:0}.png"));
+            // Unfold every folded group with a real click: the window grows to the screen and scrolls instead of leaving it.
+            foreach (var id in window.SectionIds.ToArray())
+            {
+                if (window.SectionHeader(id) is { } header && header.Text.StartsWith("+", StringComparison.Ordinal))
+                    Click(header.GetGlobalRect().GetCenter());
+            }
+            return 6;
+        }));
+        _script.Add(("pod unfolded shot", () =>
+        {
+            var window = _hud.Windows!.Find(0, _podId);
+            if (window is null)
+                return 0;
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            var rect = window.GetGlobalRect();
+            Check("pod unfolded: every group is open", window.SectionIds.All(id => window.SectionHeader(id)!.Text.StartsWith("-", StringComparison.Ordinal)), string.Join(",", window.SectionIds.Select(id => window.SectionHeader(id)!.Text)));
+            Check("pod unfolded: the window still lies inside the screen", rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.X + 1 && rect.End.Y <= view.Y + 1, $"{rect} in {view}");
+            _saveShot(System.IO.Path.Combine(_outDir, $"partwindow-pod-unfolded-{view.X:0}.png"));
+            return 1;
+        }));
     }
 
     private int _fifthBefore;

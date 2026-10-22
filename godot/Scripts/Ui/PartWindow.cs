@@ -161,11 +161,72 @@ public sealed partial class PartWindow : DraggablePanel
         _titleBar.AddChild(_close);
         Handle = _titleBar;
 
-        _body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        // Plan 477: the rows sit in a scroll area whose height is the rows' own up to what the screen leaves (FitHeight), so a tall window (a pod, a person) never runs off a small screen.
+        _body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        _scroll = UiKit.Scroll(_body);
+        _scroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _scroll.Name = "Scroll";
+        _body.MinimumSizeChanged += FitHeight;
         column.AddChild(_titleBar);
-        column.AddChild(_body);
+        column.AddChild(_scroll);
         AddChild(column);
+    }
+
+    private readonly ScrollContainer _scroll;
+    private readonly Dictionary<string, bool> _sectionOpen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _sectionHeaders = new(StringComparer.Ordinal);
+
+    /// <summary>The scroll area the rows are in (the harness reads its size and scroll).</summary>
+    public ScrollContainer Scroll => _scroll;
+
+    /// <summary>The header button of a collapsible section by its id ("Inventory", "Crew", "Science", "Status", "Actions", "Resources"), or null.</summary>
+    public Button? SectionHeader(string id) => _sectionHeaders.TryGetValue(id, out var button) ? button : null;
+
+    /// <summary>The ids of the collapsible sections as drawn, in order.</summary>
+    public IReadOnlyCollection<string> SectionIds => _sectionHeaders.Keys;
+
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        GetViewport().SizeChanged += FitHeight;
+        Callable.From(FitHeight).CallDeferred();
+    }
+
+    public override void _ExitTree()
+    {
+        base._ExitTree();
+        if (GetViewport() is { } viewport)
+            viewport.SizeChanged -= FitHeight;
+    }
+
+    /// <summary>
+    /// Plan 477: the scroll area is as tall as its rows, but never more than the screen leaves under the window's own title bar and padding (the screen less a margin above and below), so the
+    /// window never runs off a small screen; the rest scrolls. The panel keeps its size when its content shrinks, so a change resets it.
+    /// </summary>
+    private void FitHeight()
+    {
+        if (!IsInsideTree())
+            return;
+        var view = GetViewport().GetVisibleRect().Size;
+        var margin = UiTheme.Px(UiTheme.Margin);
+        var chrome = _titleBar.GetCombinedMinimumSize().Y + 2f * UiTheme.Px(UiTheme.PanelPadding) + UiTheme.Px(UiTheme.WindowSectionGap);
+        var most = Mathf.Max(UiTheme.Px(120f), view.Y - 2f * margin - chrome);
+        var want = Mathf.Min(_body.GetCombinedMinimumSize().Y, most);
+        if (Mathf.Abs(_scroll.CustomMinimumSize.Y - want) < 0.5f)
+            return;
+        _scroll.CustomMinimumSize = new Vector2(0, want);
+        CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    /// <summary>A collapsible section of the rows (plan 477): its header is kept by id, its state across rebuilds. Returns the box the section's rows go in.</summary>
+    private VBoxContainer BeginSection(string id, string title, bool defaultOpen)
+    {
+        var open = _sectionOpen.TryGetValue(id, out var kept) ? kept : defaultOpen;
+        var box = UiKit.CollapsibleSection(title, open, now => _sectionOpen[id] = now, out var content, out var header);
+        _body.AddChild(box);
+        _sectionHeaders[id] = header;
+        return content;
     }
 
     /// <summary>Pins or unpins the window.</summary>
@@ -219,6 +280,7 @@ public sealed partial class PartWindow : DraggablePanel
         _invChoices.Clear();
         _invSummaries.Clear();
         _invTrash = null;
+        _sectionHeaders.Clear();
 
         if (m.Variant is { } variant)
         {
@@ -268,7 +330,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (m.Resources.Count > 0)
         {
             Divider();
-            Section("Resources");
+            var resourcesHost = BeginSection("Resources", "Resources", defaultOpen: true);
             foreach (var resource in m.Resources)
             {
                 var text = UiKit.Text(resource.Text, UiTheme.FontBody, UiTheme.Text);
@@ -295,7 +357,7 @@ public sealed partial class PartWindow : DraggablePanel
                 box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
                 box.AddChild(text);
                 box.AddChild(bar);
-                _body.AddChild(box);
+                resourcesHost.AddChild(box);
                 _resourceRows[resource.Name] = (text, bar);
                 _resourceOrder.Add(resource.Name);
             }
@@ -353,39 +415,71 @@ public sealed partial class PartWindow : DraggablePanel
             }
         }
 
-        if (m.Info.Count > 0)
+        // Plan 477: the info lines in the model's order (the harness reads them so), drawn in three groups: the plain status lines, the people (a name over its traits) and the science lines.
+        var status = new List<Label>();
+        var science = new List<Label>();
+        var traits = new Dictionary<string, Label>(StringComparer.Ordinal);
+        foreach (var info in m.Info)
         {
-            Divider();
-            foreach (var info in m.Info)
+            var label = UiKit.Text(info.Text, UiTheme.FontBody, UiTheme.Text);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth - 2f * UiTheme.PanelPadding), 0);
+            _infoLabels[info.Key] = label;
+            _infoOrder.Add(info.Key);
+            if (info.Section == PartWindowModel.CrewSection)
             {
-                var label = UiKit.Text(info.Text, UiTheme.FontBody, UiTheme.Text);
-                label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth - 2f * UiTheme.PanelPadding), 0);
-                _body.AddChild(label);
-                _infoLabels[info.Key] = label;
-                _infoOrder.Add(info.Key);
+                label.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+                label.AddThemeColorOverride("font_color", UiTheme.TextDim);
+                traits[info.Key] = label;
             }
+            else if (info.Section == PartWindowModel.ScienceSection)
+                science.Add(label);
+            else
+                status.Add(label);
         }
 
-        if (m.Crew.Count > 0)
+        if (status.Count > 0)
         {
             Divider();
-            Section("Crew");
+            var host = BeginSection("Status", "Status", defaultOpen: true);
+            foreach (var label in status)
+                host.AddChild(label);
+        }
+
+        if (m.Crew.Count > 0 || traits.Count > 0)
+        {
+            Divider();
+            var count = System.Math.Max(m.Crew.Count, traits.Count);
+            var host = BeginSection("Crew", "Crew (" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")", defaultOpen: false);
             foreach (var name in m.Crew)
-                _body.AddChild(UiKit.Text(name, UiTheme.FontBody, UiTheme.Text));
+            {
+                host.AddChild(UiKit.Text(name, UiTheme.FontBody, UiTheme.Text));
+                if (traits.Remove(name, out var traitLabel))
+                    host.AddChild(traitLabel);
+            }
+            foreach (var left in traits.Values)
+                host.AddChild(left); // a person the model gives traits for and no name (never today): shown, not dropped
+        }
+
+        if (science.Count > 0)
+        {
+            Divider();
+            var host = BeginSection("Science", "Science", defaultOpen: false);
+            foreach (var label in science)
+                host.AddChild(label);
         }
 
         if (m.Actions.Count > 0)
         {
             Divider();
-            Section("Actions");
+            var host = BeginSection("Actions", "Actions", defaultOpen: true);
             foreach (var action in m.Actions)
             {
                 var id = action.Id;
                 var button = UiKit.ActionButton(action.Text);
                 UiKit.SetButtonLook(button, action.Enabled ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Disabled);
                 button.Pressed += () => Execute?.Invoke(id, 0.0);
-                _body.AddChild(button);
+                host.AddChild(button);
                 _buttons[id] = button;
                 _buttonOrder.Add(id);
             }
@@ -464,9 +558,9 @@ public sealed partial class PartWindow : DraggablePanel
     private void AddInventory(string section, string title, PartWindowInventoryRow row, PartWindowInventoryRow? other, bool offerItems)
     {
         var editor = VesselIndex < 0;
-        Section(title);
+        var host = BeginSection(section, title, defaultOpen: true); // plan 477: foldable, open (the slots are what the window is for)
         var summary = UiKit.Text(row.Summary, UiTheme.FontCaption, UiTheme.TextDim);
-        _body.AddChild(summary);
+        host.AddChild(summary);
         _invSummaries[section] = summary;
 
         var columns = System.Math.Clamp((int)System.Math.Ceiling(System.Math.Sqrt(row.Cells.Count)), 1, 4);
@@ -507,14 +601,14 @@ public sealed partial class PartWindow : DraggablePanel
             cells.Add(button);
         }
         _invCells[section] = cells;
-        _body.AddChild(grid);
+        host.AddChild(grid);
         if (!string.IsNullOrEmpty(row.Detail))
-            _body.AddChild(UiKit.Text(row.Detail, UiTheme.FontCaption, UiTheme.TextDim));
+            host.AddChild(UiKit.Text(row.Detail, UiTheme.FontCaption, UiTheme.TextDim));
 
         if (!offerItems || !editor || row.Choices.Count == 0)
             return;
         // The editor's items on offer: a click adds one to the first slot it fits; a drag drops it into a chosen slot. A refused one is dim and says why.
-        _body.AddChild(UiKit.Text("Add item (click, or drag onto a slot)", UiTheme.FontCaption, UiTheme.TextDim));
+        host.AddChild(UiKit.Text("Add item (click, or drag onto a slot)", UiTheme.FontCaption, UiTheme.TextDim));
         foreach (var choice in row.Choices)
         {
             var name = choice.PartName;
@@ -533,13 +627,13 @@ public sealed partial class PartWindow : DraggablePanel
                 else
                     GD.PushWarning($"[Periapsis.Godot] inventory: {choice.Label}: {choice.DisabledReason}");
             };
-            _body.AddChild(offer);
+            host.AddChild(offer);
             _invChoices[name] = offer;
         }
         var trash = new InventoryDropZone { MouseFilter = MouseFilterEnum.Stop };
         trash.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
         trash.AddChild(UiKit.Text("Drag a stack here to remove it", UiTheme.FontCaption, UiTheme.TextDim));
-        _body.AddChild(trash);
+        host.AddChild(trash);
         _invTrash = trash;
     }
 
