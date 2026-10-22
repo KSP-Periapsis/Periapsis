@@ -1524,7 +1524,7 @@ public sealed partial class VesselEditor : Node
         }
         var bindings = _bindings();
         if (bindings.Matches("editor.symmetry_cycle_count", key))
-            _draft.CycleCount();
+            _draft.CycleCount(key.ShiftPressed);
         else if (bindings.Matches("editor.symmetry_toggle_method", key))
             _draft.ToggleMethod();
         else if (bindings.Matches("editor.toggle_surface_snap", key))

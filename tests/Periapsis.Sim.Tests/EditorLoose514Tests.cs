@@ -17,6 +17,33 @@ public class EditorLoose514Tests
     public EditorLoose514Tests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
 
     [Fact]
+    public void Shift_X_steps_the_symmetry_count_down()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        var counts = new List<int>();
+        for (var i = 0; i < 7; i++)
+        {
+            draft.CycleCount();
+            counts.Add(draft.RadialCount);
+        }
+        var back = new List<int>();
+        for (var i = 0; i < 7; i++)
+        {
+            draft.CycleCount(reverse: true);
+            back.Add(draft.RadialCount);
+        }
+        Assert.Equal(new[] { 2, 3, 4, 6, 8, 1, 2 }, counts);
+        Assert.Equal(new[] { 1, 8, 6, 4, 3, 2, 1 }, back);
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.RadialCount = 1;
+        draft.CycleCount(reverse: true);
+        Assert.Equal(2, draft.RadialCount);
+        draft.CycleCount(reverse: true);
+        Assert.Equal(1, draft.RadialCount);
+    }
+
+    [Fact]
     public void A_section_at_the_cap_radius_closes_the_fairing()
     {
         var spec = new FairingBuildSpec(1.25, 3.0, 0.375, 0.25, 0.015, 0.3, 3.0, 0.06, 6.0);

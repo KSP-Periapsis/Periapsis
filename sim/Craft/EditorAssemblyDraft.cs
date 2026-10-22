@@ -649,7 +649,7 @@ public sealed partial class EditorAssemblyDraft
     }
 
     /// <summary>X: on Mirror, 1 → 2 → 3 → 4 → 6 → 8 → 1; on Radial, 1 ↔ 2.</summary>
-    public void CycleCount()
+    public void CycleCount(bool reverse = false)
     {
         if (ToolMethod == EditorSymmetryMethod.Mirror)
         {
@@ -668,7 +668,7 @@ public sealed partial class EditorAssemblyDraft
             }
         }
 
-        RadialCount = counts[(idx + 1) % counts.Length];
+        RadialCount = counts[(idx + (reverse ? counts.Length - 1 : 1)) % counts.Length]; // plan 514: Shift+X steps down
     }
 
     /// <summary>R: Mirror ↔ Radial. Switching onto Radial clamps a count above 2 down to 2.</summary>
