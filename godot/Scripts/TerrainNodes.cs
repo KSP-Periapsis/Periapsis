@@ -56,6 +56,10 @@ public sealed class TerrainNodes : IDisposable
     private readonly Dictionary<TerrainQuadtreeKey, ChunkMeshes> _drawn = new();
     private int _lastActive = -1;
     private int _quietFrames;
+    private bool _viewKnown;
+    private Vector3 _lastCamera;
+    private Vector3? _lastForward;
+    private int _skippedUpdates;
 
     /// <param name="parent">The body's spin node: terrain turns with the body.</param>
     /// <param name="radiusMetres">Body radius used for the chunk grid (the elevation is added to it).</param>
@@ -201,6 +205,21 @@ public sealed class TerrainNodes : IDisposable
     /// </summary>
     public void Update(Vector3 cameraBodyLocal, Vector3? cameraForwardBodyLocal = null)
     {
+        // Plan 505: a camera that has not moved (the hub between clicks) with every build done asks the quadtree the same question: the level-of-detail ground lookup, the
+        // quadtree walk and the display choice are repeated for the answer it already has. Once a second the scheduler runs anyway.
+        var sameView = _viewKnown && cameraBodyLocal == _lastCamera && cameraForwardBodyLocal == _lastForward;
+        _lastCamera = cameraBodyLocal;
+        _lastForward = cameraForwardBodyLocal;
+        _viewKnown = true;
+        if (sameView && _quietFrames >= SettledFrames && _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && ++_skippedUpdates < 60)
+        {
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.update-skipped", 0);
+            _bake?.Pump();
+            ++_quietFrames;
+            return;
+        }
+        _skippedUpdates = 0;
+        using var scheduled = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.scheduler");
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         _bake?.Pump();

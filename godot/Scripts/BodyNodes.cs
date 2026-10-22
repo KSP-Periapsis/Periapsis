@@ -256,10 +256,18 @@ public sealed class BodyNodes
                 _nodes[body.Id] = entry;
             }
 
-            entry.Root.Position = GodotFrames.Position(body);
-            entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngle);
+            // Plan 505: a write notifies the node's whole subtree (the terrain's chunks), so an unchanged pose is not written again.
+            var position = GodotFrames.Position(body);
+            if (entry.Root.Position != position)
+                entry.Root.Position = position;
+            var basis = new Basis(Vector3.Up, body.RotationAngle);
+            if (entry.Root.Basis != basis)
+                entry.Root.Basis = basis;
+            var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             UpdateTerrain(body, entry, cameraWorld);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("bodies.terrain", ref lap);
             UpdateRelief(body, entry, cameraWorld);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("bodies.relief", ref lap);
         }
     }
 

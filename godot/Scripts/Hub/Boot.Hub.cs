@@ -871,15 +871,31 @@ public partial class Boot
     /// <summary>One frame of the hub: the session stays frozen, the frame is captured about the pad, the scene is posed and the overlay is counted.</summary>
     private void RunHubFrame(double delta)
     {
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _elapsed += delta;
         _session!.Frozen = true;
         StepHubClock(delta);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.clock", ref lap);
         var frame = _session.CaptureFrame(HubOrigin());
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.capture-frame", ref lap);
         PoseHub(frame, delta);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose", ref lap);
         _hub!.Tick(delta);
         _hub.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.view-tick", ref lap);
         CheckShotAndRun();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.check", ref lap);
+        // Plan 505: with PERIAPSIS_FRAME_PROF=1 the hub's per-scope ms a frame are printed once, 300 frames after the warm-up.
+        if (PerfLog.Profiling)
+        {
+            PerfLog.ProfileFrame();
+            if (++_hubProfFrames == Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames + 300)
+                foreach (var (name, v) in PerfLog.ProfileReport())
+                    GD.Print($"[hub-prof] {name}: {v[0]:0.000} ms/frame, {v[1]:0.0} calls, worst {v[2]:0.00}");
+        }
     }
+
+    private int _hubProfFrames;
 
     // ---- the hub's clock (plan 327) -----------------------------------------------------------------------------------------------
 
@@ -979,9 +995,13 @@ public partial class Boot
     {
         if (_bodies is not null && _camera is not null)
             _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
+        var plap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.bodies", ref plap);
         UpdateSite();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.site", ref plap);
         UpdateSurfaceObjects(frame);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.surface-objects", ref plap);
         var up = Vector3.Up;
         if (FindBody(frame, _boot!.BodyId) is { } home)
         {
@@ -1021,9 +1041,12 @@ public partial class Boot
                 _sun?.Update(sunDirection);
             }
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.vessel-sun", ref plap);
         _camera!.SetUp(up);
         _camera.UpdateOrbit(_hub!.Frame(up));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.camera", ref plap);
         UpdateHubSky(frame, sunDirection);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.sky", ref plap);
     }
 
     /// <summary>
