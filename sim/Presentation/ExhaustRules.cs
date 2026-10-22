@@ -296,6 +296,9 @@ public static class ExhaustRules
     /// <summary>Plan 385: the rim of a bell is the vertices within this fraction of the depth of the deepest one, but not under <see cref="RimWindowMinMetres"/> or over <see cref="RimWindowMaxMetres"/>.</summary>
     public const double RimWindowFraction = 0.1, RimWindowMinMetres = 0.02, RimWindowMaxMetres = 0.1;
 
+    /// <summary>Plan 518: how far above the thrust transform the lowest vertex of a bell may be for the transform to count as sitting at the bell's lip.</summary>
+    public const double MouthToleranceMetres = 0.15, MouthFlareFromMetres = 0.2, MouthFlareToMetres = 0.4, MouthFlareRatio = 0.97;
+
     /// <summary>
     /// Where the bell ends, from model vertices (plans 241, 322, 385): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
     /// axis sits, and the bell exit radius: the widest reach of the vertices in the last tenth of that depth (the rim; plan 385. Before it was the widest vertex anywhere below the
@@ -327,6 +330,39 @@ public static class ExhaustRules
             if (below <= 0.0 || lateral > reach || below < rimFrom)
                 continue;
             radius = SysMath.Max(radius, lateral);
+        }
+        // Plan 518: a thrust transform that sits at the bell's own lip (the Poodle-class engine's single bell: its lowest vertices are a few centimetres above the transform) has no vertex below it,
+        // and the plume took the thrust-based radius (0.34 m against a 0.5 m bell). The lowest vertices within MouthToleranceMetres above the transform are the rim then; the plume starts at the transform.
+        if (!widestAnywhere && maxBelow < 0.01)
+        {
+            var deepest = double.NegativeInfinity;
+            foreach (var (below, lateral) in vertices)
+            {
+                if (lateral <= reach)
+                    deepest = SysMath.Max(deepest, below);
+            }
+            if (deepest > -MouthToleranceMetres && deepest <= 0.01)
+            {
+                var mouthRadius = 0.0;
+                foreach (var (below, lateral) in vertices)
+                {
+                    if (lateral <= reach && below >= deepest - RimWindowMaxMetres)
+                        mouthRadius = SysMath.Max(mouthRadius, lateral);
+                }
+                // A bell flares to its lip: the vertices 0.2 to 0.4 m up the model are narrower (a cylindrical body ending at the transform is not a bell).
+                var behind = 0.0;
+                foreach (var (below, lateral) in vertices)
+                {
+                    if (lateral <= reach && below < deepest - MouthFlareFromMetres && below >= deepest - MouthFlareToMetres)
+                        behind = SysMath.Max(behind, lateral);
+                }
+                if (mouthRadius >= 0.02 && mouthRadius >= 0.4 * thrustRadiusMetres && behind > 0.0 && behind < MouthFlareRatio * mouthRadius)
+                {
+                    exitOffsetMetres = 0.0;
+                    exitRadiusMetres = mouthRadius;
+                    return true;
+                }
+            }
         }
         // A rim under 40 percent of the thrust-based radius is a throat or a lip stub, not the bell (the thrust transform sits at the very end of the model).
         if (maxBelow < 0.01 || radius < 0.02 || radius < 0.4 * thrustRadiusMetres)

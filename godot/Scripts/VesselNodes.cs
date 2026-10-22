@@ -1435,7 +1435,7 @@ public sealed class VesselNodes
     }
 
     /// <summary>Plan 385 harness: <see cref="BuildEnginePart"/> that also returns the part's gimbal poses (null when it has none).</summary>
-    public PlumeNodes? BuildEnginePartPosed(string partName, Node3D parent, out PartPoseNodes? poses)
+    public PlumeNodes? BuildEnginePartPosed(string partName, Node3D parent, out PartPoseNodes? poses, string? variant = null)
     {
         poses = null;
         if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || !ExhaustRules.HasEngineModule(def))
@@ -1444,8 +1444,8 @@ public sealed class VesselNodes
         parent.AddChild(holder);
         var clone = InstancePart(def.Name);
         holder.AddChild(clone);
-        PartVisibility.Apply(clone, def, null, false);
-        SkinVariant(clone, def, null);
+        PartVisibility.Apply(clone, def, variant, false);
+        SkinVariant(clone, def, variant);
         var container = new Node3D { Name = "plumes" };
         parent.AddChild(container);
         poses = PartPoseNodes.Capture(holder, def, ModelExtractFor(def.Name));
