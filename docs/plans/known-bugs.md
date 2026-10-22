@@ -19,6 +19,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor part window: variant/colour buttons take too much room; use a dropdown - [reported, owner 2026-10-22]
+The part window lists each variant (colour or material, plan 380) as its own button, which makes the window tall.
+Replace the row of buttons with one dropdown showing the current variant's name, built with the UI kit. Choosing one applies it
+as the buttons do now, symmetry copies and fairing shells (plan 485-fairing-build) included.
+
 ### Editor staging: dragging a whole stage highlights a stage instead of showing an insertion line - [reported, owner 2026-10-22]
 When a whole stage is dragged in the editor's staging column, the stage under the cursor is highlighted. The drop
 actually inserts the stage between two stages, so the highlight is misleading. While a stage is dragged, show an insertion
