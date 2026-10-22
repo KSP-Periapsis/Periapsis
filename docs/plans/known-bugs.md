@@ -19,6 +19,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Going on EVA from a capsule whose hatch faces down in the water shoves the capsule up out of the water - [reported, owner 2026-10-22]
+With a splashed-down capsule lying hatch-down, going on EVA forces the capsule up out of the water, and it stops floating
+normally. Likely cause: the kerbal spawns at the hatch, under the capsule or inside its collider, and the overlap
+resolution pushes the capsule up. Fix: when the hatch is blocked or underwater, place the kerbal at the nearest free
+spot (beside the capsule at the waterline), or refuse with "hatch is obstructed" as the original does. Never let the
+spawn push the vessel. Add a test with a splashed capsule rolled hatch-down: EVA must not change the capsule's vertical
+velocity beyond a small tolerance.
+
 ### Science buttons should show how much science is still to gain - [reported, owner 2026-10-22; owner design choice]
 Experiment buttons (Crew report, EVA report, Surface sample, Mystery Goo, Science Jr., EVA science and so on) should show
 the science still to be gained in the current situation and biome. For example "(5)" when 5 points are left, and "(0)"
