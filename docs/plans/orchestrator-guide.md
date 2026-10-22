@@ -1,0 +1,101 @@
+# Orchestrator guide
+
+How to run a day of Periapsis work as the orchestrator: the owner tests and reports, you queue the work, delegate it to
+agents in git worktrees, merge the results to `main`, and keep the owner's checkout fresh. Start each day with a new
+session pointed at this file, so the orchestrator's own context stays small.
+
+Read `AGENTS.md` (especially "Agent working rules") and `docs/plans/how-to-implement-a-plan.md` first. This guide adds
+only what the orchestrator does; it doesn't repeat those.
+
+## 1. Start of the day
+
+1. Ask the owner for **today's weekly-usage cap**, e.g. "today's max is 50 %", if they haven't given one.
+2. Check usage with `get_usage`. Note the weekly percent and the 5-hour window.
+3. Bring the main checkout up to date: `git -C <repo> fetch -q`, then `git -C <repo> merge --ff-only origin/main`, then
+   `dotnet build <repo>/godot`. Plain `git pull` fails with "Cannot rebase onto multiple branches", so use the two commands.
+4. Read the open entries in `docs/plans/known-bugs.md` and the stubs in `docs/plans/backlog/`. They are the queue.
+
+## 2. Budget rules (hard)
+
+- **Weekly cap:** keep starting tasks while weekly usage is below the owner's cap for the day. Tasks already running may
+  finish past it. Never stop early "to leave margin"; the owner has corrected this more than once.
+- **5-hour window:** at **80 %** of the 5-hour window, stop all agents and start nothing until it resets. The owner's day job
+  shares the account.
+- **Parallel agents:** at most **3** at once; the laptop struggles with more. Fill every free slot while the budget
+  allows.
+- Check `get_usage` before every new start.
+
+## 3. When the owner reports something
+
+The owner streams bugs and ideas while testing. For each one:
+- **Write it down at once** in `docs/plans/known-bugs.md` (defects) or as a stub in `docs/plans/backlog/` (features).
+  Include what they saw, the likely cause if you can tell, and the decided fix. Record owner design choices as such.
+- If an agent is already working in that area, send the item to it with `SendMessage` instead of a new entry.
+- Commit notes from a small notes worktree in batches, and push them to `main` before an agent needs to read them.
+- If the owner says "don't start anything today", only write notes.
+- Answer questions from the code when you can: a quick Grep or Read is cheaper than an agent.
+
+## 4. Starting an agent
+
+- Group 3–5 related entries into one task. Keep the groups apart by files, so two agents never edit the same area.
+  Name what the others are working on, so the agent stays off it.
+- Use `model: "sonnet"`, `run_in_background: true`, and the brief template in section 7.
+- Defaults: the original game's behaviour, values from install data or owner observations, guesses labelled `[H]`.
+- Ask for screenshots only when the result is visual and the owner will want to see it. Agents should check by numbers
+  where they can, because images cost tokens.
+
+## 5. When an agent reports
+
+1. If it merged: `fetch` and `merge --ff-only` in the main checkout, then `dotnet build godot`.
+2. Read the report critically. Check what was not run (full suite, harness, netstandard build) and say so to the owner.
+   If a merge skipped `sim` netstandard2.1, build it yourself.
+3. Tell the owner in a few lines: what changed for them, what wasn't verified, and any decision they need to make. Send
+   one or two screenshots with `SendUserFile` when they show the change.
+4. Fill the freed slot, budget allowing.
+- "Waiting on its own background work" notices and leftover-timer notices need one short line or none. If an agent keeps
+  sending timer notices after merging, stop it with `TaskStop`.
+- When several merges have skipped the full suite, run `dotnet test <repo>/Periapsis.sln` once yourself in the
+  background with `PERIAPSIS_KSP_INSTALL` set.
+- After many merges, run a harness sweep like plans 460 and 497.
+
+## 6. Stopping
+
+- When the owner asks to stop (reboot, meeting), `TaskStop` every agent. Unmerged work stays in their worktrees. Resume
+  later with `SendMessage` to the same agent ("resume where you left off").
+- At the end of the day, list what merged, what is mid-flight, and the open queue.
+
+## 7. Brief template
+
+```
+Periapsis Godot head (repo <repo>). Read AGENTS.md first, including the "Agent working
+rules", and follow docs/plans/how-to-implement-a-plan.md. The owner has pre-approved this; avoid permission prompts.
+
+Command rules: Grep/Glob/Read/Edit/Write tools for all file work, ONLY inside your worktree (a hook refuses edits in the
+main checkout). Each shell call is ONE command with absolute paths (git -C <path> ..., dotnet build/test <abs>, one
+direct Godot launch, one copy command). No cd, &&, ;, heredocs, temp files, rm or scripts. Never pass -foreground.
+
+Worktree: git -C <repo> worktree add -b NNN-<slug> <scratchpad>/wNNN<x> origin/main, then
+copy godot/.nuget-local with one copy command; never stage a nested .nuget-local. Take the next free plan number
+(check git log origin/main and docs/plans); renumber on a collision.
+
+Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests and screenshots wanted>.
+Other agents are working on <areas>; stay off them. Remove each fixed known-bugs entry.
+
+Harness runs use --audio-driver Dummy, temp -saves/-content-settings/-game-settings and low quality (unless visual).
+Set PERIAPSIS_KSP_INSTALL for install-backed tests.
+
+When done, merge to main yourself: squash from fresh origin/main, diff-stat guard, build sim net8.0 and netstandard2.1
+plus godot, commit with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", push. Report concisely.
+```
+
+## 8. Useful paths and facts
+
+- **Install (read-only):** `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program`.
+- **600-part benchmark craft:** the owner's `CPU Test 600 v23_5.craft`, kept outside the repo and never committed.
+  Ask the owner where it is if it isn't in the session scratchpad.
+- **Reference launch distances:** Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2587.33 m. Re-check
+  them after physics or performance changes.
+- **Full suite:** about 20 minutes with the install set. Long runs mean load, not a hang (plan 444).
+- **Wiki values:** use them only when the owner opens a page in the browser pane. Read it with `get_page_text`, and label
+  the values `[P]` with the URL.
+- **Unity is frozen.** Godot is the only head worked on.
