@@ -19,6 +19,56 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### NERV's collision shape is too short: the engine bell sinks into the ground - [reported, owner 2026-10-22]
+A NERV resting on the ground sits with its bell inside the terrain, so its collider doesn't reach the bottom of the
+drawn model. Check how its collision shape is built (the .mu colliders or the drag/hull points used for ground contact)
+against the drawn mesh bounds. Then audit all engines for the same gap: a harness lists each part's collider bottom
+against its mesh bottom.
+
+### Part previews of the radial parachutes (Mk2-R, Mk12-R) show their back side - [reported, owner 2026-10-22]
+The part-list preview of the Mk2-R and Mk12-R radial parachutes shows the side that mounts against the hull, not the
+front. Radial parts face outward along their surface-attach normal, and the preview camera pose doesn't account for that.
+Plan 353 fixed the cockpit preview's forward. For surface-attached radial parts, turn the preview so the side away from
+the `srfAttach` node faces the camera. Check the other radial parts too (RCS blocks, radial decouplers, lights,
+ladders, radial engines).
+
+### Editor facility-limits line is redundant and cluttered - [reported, owner 2026-10-22]
+The editor shows one long line: "Vehicle Assembly Building 1, Launch Pad 1: parts 9 of 30, mass 9.22 of 18 t, height 4.8
+of 20, width 4 of 21.2 m" (plans 417/423). There is only one VAB, and the title bar already says which building it is, so the
+building name and level are noise. Show only the limits, compactly, e.g. "Parts 9/30 · 9.2/18 t · H 4.8/20 m · W 4.0/21.2 m".
+Merge them into the craft summary pill that plan 485 moved top left instead of a separate line. Colour a value amber
+near its limit and red over it, and keep the full wording, with building and pad level, in a tooltip.
+
+### Being on the launch site doesn't satisfy "Landed at Kerbin" - [reported, owner 2026-10-22]
+A contract asking for "landed at Kerbin" is not met while the vessel stands on the pad or runway.
+`ContractSituationOf` (`sim/Presentation/DemoFreePlaySession.Contracts.cs`) reports the pad deck as its own
+launch-site situation, so the landed check fails. Owner: being at the launch site should count as landed. Make a landed
+requirement accept the launch-site and prelaunch situations too, while a "at the launch site" requirement still only
+accepts the pad or runway. Check the situation row (plan 484 and the editor contracts panel) shows green on the pad.
+
+### Editor: a part flipped upside down won't attach to a stack node (NERV on a tank's top) - [reported, owner 2026-10-22]
+Capsule, then FL-T100 on top, then a NERV held upside down over the tank's top node. The node marker is not grey, so the
+pair is legal, but the part won't connect. `EditorPlacement`'s mating-node choice (`TryGetMatingNode`) probably picks
+the held part's node from its unrotated orientation, e.g. the engine's top node to meet the tank's top. It should
+use the held part's current rotation: a flipped engine mates with its bottom node, the one that now faces the parent node.
+The snap pose must use that node too. Add a test: tank top node, engine rotated 180°, expect a snap with
+the engine's bottom node. Check radial-symmetry and SPH (horizontal) rotations as well.
+
+### Editor refuses stack nodes of very different sizes (10 m heat shield on a capsule) - [reported, owner 2026-10-22; read in code]
+Holding the 10 m heat shield over a capsule's top node shows the node grey, meaning not allowed. `EditorPlacement.EvaluateStackMate`
+uses `AttachmentCompatibility.Evaluate`, and its size rule refuses node sizes more than one class apart. That rule is a
+documented guess ("node sizes differ by more than one class", confidence not Confirmed). The original lets mismatched node
+sizes attach, so drop the size gate from the legality check. Keep only the confirmed kind gate (attach rules: stack,
+surface and so on) and node occupancy. Size can still steer which node snaps first when several fit. Update the tests
+that pin the size refusal.
+
+### The 10 m inflatable heat shield is not deployable; staging it decouples it - [reported, owner 2026-10-22]
+The 10 m heat shield inflates in the original (ModuleAnimateGeneric / deployable heat shield module, check its cfg).
+Ours doesn't deploy, and staging it drops it like a decoupler. Check its modules in the install cfg: a shield that is also a
+decoupler should deploy on its first stage and decouple only on a later one, or only through its own action, as in
+the original. Model the inflated state's shape, drag and heat area, and save the deployed state. Check the other
+deployable heat shields too.
+
 ### The sun is drawn many times too large in space; it should match its angular size - [reported, owner 2026-10-22]
 From near the home body the sun's disc should be about as large as the Mun's: from our body data, about 2.2° for the
 sun versus about 1.9° for the Mun at its orbit. In space the sun shows as a white glow several times wider, while the
