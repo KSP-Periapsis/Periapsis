@@ -324,6 +324,11 @@ public sealed class FacilityTreeBuild
             // Plan 320: a shader that blends by alpha (the launch pad's service bars, window panes) is blended, not drawn opaque.
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
         }
+        else
+        {
+            // Plan 523: an opaque building surface takes the terrain's distance haze (a second pass blended over it).
+            material.NextPass = HazeShader.Overlay();
+        }
         return material;
     }
 
@@ -341,7 +346,9 @@ public sealed class FacilityTreeBuild
             var c = parameters.Color;
             return new StandardMaterial3D { AlbedoColor = new Color(c[0], c[1], c[2]), Roughness = 0.95f, ResourceName = entry.Material.Name };
         }
-        return GroundSplatShader.CreateMaterial(entry.Material.Name ?? "ground", parameters, mask, near, far, tarmac);
+        var ground = GroundSplatShader.CreateMaterial(entry.Material.Name ?? "ground", parameters, mask, near, far, tarmac);
+        ground.NextPass = HazeShader.Overlay(); // Plan 523: the space centre's ground is hazed like the terrain around it.
+        return ground;
     }
 
     private ImageTexture? TextureOf(SceneMaterialEntry entry, string propertyName)

@@ -7,7 +7,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// Plan 351: distance haze on the ground and the sea. The rules are <see cref="Periapsis.Sim.Presentation.AerialPerspectiveRules"/>; this file holds the global shader parameters the terrain and water
 /// shaders read, and the GLSL they and the far globe include. A surface's lit colour is multiplied by one minus the haze and the haze colour added as emission, so the haze is applied after lighting
-/// without Godot's scene fog (one value for the whole frame, which cannot follow the camera's height over the ground). Buildings and craft are not hazed (within a few kilometres, the haze is a few per cent).
+/// without Godot's scene fog (one value for the whole frame, which cannot follow the camera's height over the ground). Plan 523: the space centre's opaque buildings and ground take the same haze through <see cref="Overlay"/>, a second pass; craft are not hazed (within a few kilometres, the haze is a few per cent).
 /// Plan 389: the optical depth is the air density integrated along the view ray, clipped to the air shell, so the planet keeps its haze seen from space; the globe of any body takes its own body's numbers.
 /// </summary>
 public static class HazeShader
@@ -35,6 +35,40 @@ public static class HazeShader
         RenderingServer.GlobalShaderParameterAdd("haze_sun", RenderingServer.GlobalShaderParameterType.Vec3, n.SunWorld);
         RenderingServer.GlobalShaderParameterAdd("haze_col", RenderingServer.GlobalShaderParameterType.Vec3, new Vector3(0.5f, 0.6f, 0.8f));
     }
+
+    private const string OverlayCode = @"
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never;
+uniform float overlay_on = 1.0;
+" + Chunk + @"
+void fragment() {
+    float h = haze_opacity(VERTEX, VIEW_MATRIX);
+    if (h < 0.002 || overlay_on < 0.5) { discard; }
+    ALBEDO = haze_colour(VERTEX, VIEW_MATRIX);
+    ALPHA = h;
+}
+";
+
+    private static ShaderMaterial? _overlay;
+
+    /// <summary>
+    /// Plan 523: the terrain's haze as a second pass (<c>Material.NextPass</c>) for a surface whose own material is a StandardMaterial3D, which cannot carry shader code. The pass blends the haze colour over
+    /// the lit surface by the haze opacity: the lit colour times one minus the haze plus the haze colour times the haze, the terrain's own result, with the same functions and globals. One shared material.
+    /// </summary>
+    public static ShaderMaterial? Overlay()
+    {
+        if (_overlay is not null)
+            return _overlay;
+        // A measurement knob (plan 523): PERIAPSIS_HAZE_OVERLAY=0 builds the buildings without the pass, the "before" of a frame-time comparison.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HAZE_OVERLAY") == "0")
+            return null;
+        EnsureGlobals();
+        _overlay = new ShaderMaterial { Shader = new Shader { Code = OverlayCode, ResourceName = "HazeOverlay" }, ResourceName = "HazeOverlay" };
+        return _overlay;
+    }
+
+    /// <summary>A harness knob: draws the second pass or not (the buildings' haze), to take a picture of the building with and without it.</summary>
+    public static void SetOverlayEnabled(bool on) => Overlay()?.SetShaderParameter("overlay_on", on ? 1f : 0f);
 
     /// <summary>Sets this frame's haze for the camera's own body (the terrain and the water read it; extinction 0 = none).</summary>
     public static void Set(Params p)

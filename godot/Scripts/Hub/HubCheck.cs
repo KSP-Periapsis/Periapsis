@@ -39,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
@@ -142,8 +142,20 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.Overview when _frames >= SettleFrames:
                 Shot("hub-overview.png");
-                PlaceSky(flight!);
-                Next(Step.Sky);
+                _hazeIndex = 0;
+                Next(Step.HazeSet);
+                break;
+            case Step.HazeSet when _frames >= SettleFrames:
+                HazeSet(flight!);
+                break;
+            case Step.HazeA when _frames >= SettleFrames:
+                HazeA(flight!);
+                break;
+            case Step.HazeB when _frames >= SettleFrames:
+                HazeB(flight!);
+                break;
+            case Step.HazeC when _frames >= SettleFrames:
+                HazeC(flight!);
                 break;
             case Step.Sky when _frames >= SettleFrames:
                 MeasureSky(flight!);

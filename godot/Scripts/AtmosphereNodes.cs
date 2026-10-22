@@ -48,6 +48,9 @@ public sealed class AtmosphereNodes
     /// <summary>The haze this frame: opacity of a surface 10 km away on level ground at the camera's height (0 with no air, in space or with the haze off); for the harness.</summary>
     public double HazeOpacityAt10Km { get; private set; }
 
+    /// <summary>Plan 523: the focus body's haze as last given to the shaders (null: none). The harness reads the colour to work a surface's haze fraction from two pictures.</summary>
+    public HazeShader.Params? LastHaze { get; private set; }
+
     /// <summary>Plan 466 harness: the starfield background replaced by a flat colour (what the sky shader costs).</summary>
     public void SetStarsHiddenForHarness(bool hidden) => _environment.BackgroundMode = hidden ? Godot.Environment.BGMode.Color : Godot.Environment.BGMode.Sky;
 
@@ -170,6 +173,7 @@ public sealed class AtmosphereNodes
                 haze = hp is not null;
                 HazeBodyId = haze ? body.Id : -1;
                 HazeShader.Set(hp ?? HazeShader.Params.None);
+                LastHaze = hp;
                 HazeOpacityAt10Km = hp is { } q ? AerialPerspectiveRules.Drawn(AerialPerspectiveRules.AirPathOpticalDepth(
                     q.A.X, q.A.Y, q.B.X, q.B.Y, q.A.Z, 0.0, 10_000.0)) : 0.0;
             }
