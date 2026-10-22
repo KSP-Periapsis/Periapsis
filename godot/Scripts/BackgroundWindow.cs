@@ -10,7 +10,8 @@ namespace Periapsis.GodotHead;
 /// Plan 311: a window started by an agent must not take the owner's focus. <c>-background</c> (implied by <c>-harness</c>, unless <c>-foreground</c> is given)
 /// sets the main window to no-focus and minimises it. Measured on Windows (plan 311): a minimised window still renders, the harness numbers and screenshots
 /// are unchanged, and it never takes focus; moving the window off-screen with <c>WindowSetPosition</c> activates it (focus stolen), so that is not the default.
-/// <c>PERIAPSIS_BG_MODE</c> (<c>bottom</c> default on Windows, <c>minimize</c> default elsewhere, <c>offscreen</c>, <c>nofocus</c>) exists to compare the modes.
+/// Plan 516: the Windows default is <c>hidden</c> (<c>bottom</c> plus moved far off-screen and no taskbar button), so the window is out of the owner's sight and still renders.
+/// <c>PERIAPSIS_BG_MODE</c> (<c>hidden</c> default on Windows, <c>minimize</c> default elsewhere, <c>offscreen</c>, <c>nofocus</c>) exists to compare the modes.
 /// Plan 314: <c>bottom</c> keeps the window restored and visible (so it renders and resizes like a foreground window) but at the bottom of the z-order and never active.
 /// </summary>
 public static class BackgroundWindow
@@ -25,9 +26,16 @@ public static class BackgroundWindow
     {
         if (!Wanted(args))
             return null;
-        var mode = (System.Environment.GetEnvironmentVariable("PERIAPSIS_BG_MODE") ?? (OperatingSystem.IsWindows() ? "bottom" : "minimize")).ToLowerInvariant();
+        var mode = (System.Environment.GetEnvironmentVariable("PERIAPSIS_BG_MODE") ?? (OperatingSystem.IsWindows() ? "hidden" : "minimize")).ToLowerInvariant();
         DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
-        if (mode == "bottom")
+        if (mode == "hidden" && !OperatingSystem.IsWindows())
+            mode = "minimize"; // plan 516: no non-activating off-screen move elsewhere (macOS clamps windows to the screen, Wayland ignores positions)
+        if (mode == "hidden")
+        {
+            SendToBottom(true);
+            MoveOffscreen();
+        }
+        else if (mode == "bottom")
             SendToBottom(true);
         else if (mode == "minimize")
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
@@ -55,7 +63,12 @@ public static class BackgroundWindow
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
         if (DisplayServer.WindowGetFlag(DisplayServer.WindowFlags.AlwaysOnTop))
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.AlwaysOnTop, false);
-        if (mode == "bottom")
+        if (mode == "hidden")
+        {
+            SendToBottom(false);
+            MoveOffscreen();
+        }
+        else if (mode == "bottom")
             SendToBottom(false);
         else if (mode == "minimize" && DisplayServer.WindowGetMode() != DisplayServer.WindowMode.Minimized)
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
@@ -116,6 +129,11 @@ public static class BackgroundWindow
             alwaysOnTopFlag = DisplayServer.WindowGetFlag(DisplayServer.WindowFlags.AlwaysOnTop),
             foregroundNow = windows ? GetForegroundWindow() == handle : (bool?)null,
             topmostNow = windows ? (GetWindowLong(handle, -20) & 0x8) != 0 : (bool?)null,
+            visibleNow = windows ? IsWindowVisible(handle) : (bool?)null, // plan 516: true and iconicNow false = restored, rendering
+            iconicNow = windows ? IsIconic(handle) : (bool?)null,
+            toolWindowNow = windows ? (GetWindowLong(handle, -20) & 0x80) != 0 : (bool?)null,
+            rectLeftNow = windows && GetWindowRect(handle, out var rc) ? rc.Left : (int?)null,
+            rectTopNow = windows && GetWindowRect(handle, out var rc2) ? rc2.Top : (int?)null,
             windowsBelowNow = windows ? CountBelow(handle) : (int?)null,
             samples = _samples,
             foregroundSamples = _foregroundSamples,
@@ -146,6 +164,52 @@ public static class BackgroundWindow
         // HWND_BOTTOM = 1; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
         SetWindowPos((IntPtr)handle, (IntPtr)1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
+
+    private const int OffscreenX = -20000, OffscreenY = -20000;
+
+    /// <summary>
+    /// Plan 516 (<c>hidden</c>, the Windows default): the window stays restored (a minimised one draws no sun shadows and ignores resizes, plan 314) but is moved far off every
+    /// screen with a non-activating <c>SetWindowPos</c> (Godot's own <c>WindowSetPosition</c> activates it, plan 311) and made a tool window, which has no taskbar button.
+    /// Idempotent: only acts when the window is not already there, so the 0.25 s keeper costs nothing.
+    /// </summary>
+    private static void MoveOffscreen()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var handle = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
+        if (handle == IntPtr.Zero)
+            return;
+        // WS_EX_TOOLWINDOW 0x80, WS_EX_NOACTIVATE 0x08000000. A style change reaches the taskbar only through hide and show.
+        var ex = GetWindowLong(handle, -20);
+        const int wanted = 0x80 | 0x08000000;
+        if ((ex & wanted) != wanted)
+        {
+            ShowWindow(handle, 0);
+            SetWindowLong(handle, -20, ex | wanted);
+            ShowWindow(handle, 4);
+        }
+        if (GetWindowRect(handle, out var r) && (r.Left != OffscreenX || r.Top != OffscreenY))
+            // SWP_NOSIZE | SWP_NOACTIVATE
+            SetWindowPos(handle, (IntPtr)1, OffscreenX, OffscreenY, 0, 0, 0x0001 | 0x0010);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr h, out Rect r);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr h);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr h);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(IntPtr h, int index, int value);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
