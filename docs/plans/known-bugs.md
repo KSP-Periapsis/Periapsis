@@ -19,6 +19,39 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Harness windows may come to the front again - [reported, owner 2026-10-22; not checked]
+The owner sees Godot windows from agent runs that are no longer kept out of the way. `-harness` implies background mode
+(plans 311/314: no focus, bottom of the z-order on Windows). Agents were told not to pass `-foreground`. Check whether
+plan 477's staged graphics settings (display and window mode applied at start) override the background mode, and keep
+harness windows from taking focus or the front.
+
+### Settings Cache page is very slow to show its information - [reported, owner 2026-10-22]
+Opening the Cache tab in settings (`SettingsCachePage`, plan 273) takes a long time before the sizes and counts appear.
+Likely cause: it walks every file in the cache folder synchronously on the UI thread to sum sizes (the mesh and terrain
+caches hold many files). Fix: compute the totals on a background thread and show "measuring…" until they arrive, or keep a
+running total, e.g. a small index file the cache updates on write. Never block the frame.
+**The rows don't add up to the total** (owner screenshot, 2026-10-22): Meshes 493 (31.6 MB), Textures 220 (1.20 GB),
+Previews 504 (4.8 MB) and Index 1 (4.9 MB) make 1,218 files and about 1.24 GB, yet Total reads 62,418 files and 1.54 GB.
+About 61,200 files and 300 MB fall in a folder the page has no row for, most likely the terrain or elevation cache's
+many small files. Give every cache folder its own row (with "Other" for the rest) so the rows sum to the total. Check
+whether that folder's file count can shrink, e.g. by packing tiles. It also explains the slow page.
+**Settings window lets the pause menu show through:** behind the Cache page, the pause menu's buttons ("Settings",
+"Save", "Display windowed", …) are readable through the settings panel. Owner decision: keep the panels translucent, and
+hide the window that opened another while the new one is open. For example, the pause menu hides while Settings is
+open and comes back when Settings closes. Apply this to every window opened from another, via the UI kit.
+
+### Editor loading screen goes away before the editor has finished loading - [reported, owner 2026-10-22]
+Entering the VAB/SPH shows the loading page (plan 420), but the editor becomes visible before the loading bar is
+complete. Parts, the catalogue and the hangar are seen loading in. Keep the loading page up until everything the first
+frame needs is ready: hangar scene, part catalogue tiles and icons, the loaded craft's meshes, lighting. Drive the bar from
+those steps, and lift it only after one fully drawn frame. Check the other scene loads (flight, tracking station, hub) for the
+same early reveal.
+
+### Editor cost line sits in the middle of the view - [reported, owner 2026-10-22]
+The editor's cost/funds line (plan 415, editor costs) takes space in the middle of the screen, where the layout keeps
+clear for the craft. Move it to an edge, e.g. into the top bar next to mass and part count or into a corner,
+following the editor's other readouts. Use the UI kit.
+
 ### Fairing bases (e.g. AE-FF2): attach nodes in the wrong place, and no fairing build mode - [reported, owner 2026-10-21]
 Seen on the AE-FF2, which came up through a test contract. It likely applies to every fairing base with
 ModuleProceduralFairing: check all of them, and the cargo-bay-style fairings too.
