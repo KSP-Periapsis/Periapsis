@@ -258,6 +258,24 @@ public static class PartStagingEligibility
         return false;
     }
 
+    /// <summary>
+    /// The button text a decoupler module names for itself (plan 493): <c>ModuleDecouple.menuName</c>, resolved through the install's
+    /// localization dictionary (the five heat shields say "Jettison Heat Shield"). Null when the part names none.
+    /// </summary>
+    public static string? DecoupleMenuName(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (!string.Equals(GetModuleName(node), "ModuleDecouple", StringComparison.Ordinal))
+                continue;
+            var named = node.GetValues("menuName");
+            if (named.Count > 0 && Periapsis.Data.Localization.LocalizationDictionary.GuiText(named[0]) is { Length: > 0 } text)
+                return text;
+        }
+
+        return null;
+    }
+
     private static IEnumerable<ConfigNode> StageActionModules(PartDefinition part)
     {
         Guard.ThrowIfNull(part);

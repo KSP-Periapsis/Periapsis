@@ -189,9 +189,14 @@ public sealed partial class DemoFreePlaySession
         // DecoupleHere
         if (isDecoupler)
         {
+            // Plan 493: a module that names its own button (the heat shields' "Jettison Heat Shield") is read from the install.
+            var decoupleLabel = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var decoupleDef)
+                && PartStagingEligibility.DecoupleMenuName(decoupleDef) is { } menuName
+                ? menuName
+                : "Decouple here";
             actions.Add(new PartAction(
                 ActionDecoupleHere,
-                "Decouple here",
+                decoupleLabel,
                 isControlled,
                 isControlled ? null : "not controlled"));
         }

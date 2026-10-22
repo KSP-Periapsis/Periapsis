@@ -230,7 +230,13 @@ public sealed partial class DemoFreePlaySession
                         VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName, entry.SelectedVariants, ServoFractions(entry, ServoParts))
                     : null;
             if (occlusion is not null)
+            {
                 occlusion = ApplyEnclosures(occlusion, entry);
+                // Plan 493: the heat area follows the same deploy cubes the drag flies (an inflated shield's A cube, an open bay,
+                // extended gear), not the folded cube every part was heated by before.
+                if (DeployCubeOverrides(PrimaryVesselIndex, parts, null) is { } deployCubes)
+                    occlusion = occlusion with { CubeOverrides = deployCubes };
+            }
             velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
             exposure = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
                 dragOcclusion: occlusion);

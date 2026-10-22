@@ -171,7 +171,8 @@ public class PartWindowModelTests
     [Fact]
     public void Decoupler_window_lists_stage_and_decouple()
     {
-        var found = Find(i => i.IsDecoupler && !i.Engine.HasValue);
+        // Plan 493: a heat shield names its own button ("Jettison Heat Shield"), so it is not the plain decoupler this test is about.
+        var found = Find(i => i.IsDecoupler && !i.Engine.HasValue && !i.PartName.Contains("HeatShield", System.StringComparison.OrdinalIgnoreCase));
         if (found is not { } f) return;
         var model = PartWindowModel.Build(f.Session, f.Info);
 

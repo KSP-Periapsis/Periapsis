@@ -51,11 +51,6 @@ actually inserts the stage between two stages, so the highlight is misleading. W
 line between the stages where it will land, with no stage highlight. Keep the stage highlight for dragging a single part
 icon, which joins the stage it is dropped on. Same rule in flight staging if it can be reordered there.
 
-### Inflated 10 m heat shield: the heat area is not checked against the inflated shape - [found 2026-10-22, plan 490, not measured]
-Plan 490 made the shield unstaged (it inflates by its own button, once, and is let go from its part menu), and plan 193 already
-flies its inflated drag cube (`A`, 220 m2 against 28 m2) and saves `animTime`. What the shield's heating and ablation use for
-its exposed area when inflated was not read in plan 490: check that it follows the inflated cube, not the folded one.
-
 ### Harness windows may come to the front again - [reported, owner 2026-10-22; not checked]
 The owner sees Godot windows from agent runs that are no longer kept out of the way. `-harness` implies background mode
 (plans 311/314: no focus, bottom of the z-order on Windows). Agents were told not to pass `-foreground`. Check whether
