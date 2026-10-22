@@ -83,17 +83,17 @@ public sealed class FairingShellNodes
     /// Builds the shell under <paramref name="holder"/> (the node the part is posed with) from <paramref name="shell"/>; null when the part has no shell. A shell built already
     /// <paramref name="deployed"/> draws nothing. <paramref name="gameData"/> is the install's <c>GameData</c> folder the config's textures are read from at run time.
     /// </summary>
-    public static FairingShellNodes? Build(Node3D holder, PartDefinition definition, FairingShell? shell, bool deployed, string? gameData)
+    public static FairingShellNodes? Build(Node3D holder, PartDefinition definition, FairingShell? shell, bool deployed, string? gameData, string? variantName = null)
     {
         if (shell is null)
             return null;
-        var root = new Node3D { Name = "FairingShell" };
+        var root = new Node3D { Name = RootNodeName };
         var result = new FairingShellNodes(root);
         holder.AddChild(root);
         if (deployed)
             return result;
 
-        var material = MaterialFor(definition, gameData);
+        var material = MaterialFor(definition, gameData, variantName);
         var top = shell.Profile[shell.Profile.Count - 1].Height;
         var bottom = shell.Profile[0].Height;
         var middle = (top + bottom) * 0.5;
@@ -148,7 +148,42 @@ public sealed class FairingShellNodes
         }
     }
 
-    private static StandardMaterial3D MaterialFor(PartDefinition definition, string? gameData)
+    /// <summary>
+    /// Plan 485: the translucent shape the next section would give while a fairing is being built: one whole turn of surface between two sections, under
+    /// <paramref name="holder"/>, in the part's own frame. Replaces an earlier preview; <paramref name="from"/> null removes it.
+    /// </summary>
+    public static void SetBuildPreview(Node3D holder, FairingSection? from, FairingSection? to)
+    {
+        if (holder.GetNodeOrNull<Node3D>(PreviewNodeName) is { } old)
+        {
+            holder.RemoveChild(old);
+            old.QueueFree();
+        }
+        if (from is not { } a || to is not { } b)
+            return;
+        var preview = new FairingShell(new[] { a, b }, 1);
+        var node = new MeshInstance3D
+        {
+            Name = PreviewNodeName,
+            Mesh = BuildPanel(preview, 0.0, 2.0 * Math.PI, 0.0),
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.35f, 0.8f, 1.0f, 0.38f),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            },
+        };
+        holder.AddChild(node);
+    }
+
+    /// <summary>The shell root's node name under a part holder.</summary>
+    public const string RootNodeName = "FairingShell";
+
+    /// <summary>The build preview's node name under a part holder.</summary>
+    public const string PreviewNodeName = "FairingBuildPreview";
+
+    private static StandardMaterial3D MaterialFor(PartDefinition definition, string? gameData, string? variantName)
     {
         var material = new StandardMaterial3D
         {
@@ -157,7 +192,8 @@ public sealed class FairingShellNodes
             Metallic = 0.1f,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
         };
-        if (gameData is not null && TextureUrl(definition) is { } url)
+        // Plan 485: the chosen variant's panel picture (its EXTRA_INFO), else the module's own.
+        if (gameData is not null && (FairingSkin.For(definition, variantName)?.ShellTextureUrl ?? TextureUrl(definition)) is { } url)
         {
             foreach (var extension in new[] { ".dds", ".png", ".mbm", ".tga" })
             {

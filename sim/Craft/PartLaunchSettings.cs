@@ -61,8 +61,8 @@ public readonly record struct PartLaunchSettings
     public ActionAssignments? Actions { get; init; }
 
     /// <summary>
-    /// A payload fairing's shell (plan 378): the craft's <c>XSECTION</c> profile with its <c>nArcs</c> and <c>ejectionForce</c>. Null is the part config's own default
-    /// shell (<see cref="FairingShell.DefaultFor"/>). Saved and loaded with the craft, so the editor draws the height and shape the file says.
+    /// A payload fairing's shell (plan 378): the craft's <c>XSECTION</c> profile with its <c>nArcs</c> and <c>ejectionForce</c>. Null is a base with no shell built yet: the bare
+    /// ring (plan 485; before it a placed base was drawn with the config's default shell). Saved and loaded with the craft, so the editor draws the height and shape the file says.
     /// </summary>
     public FairingShell? Fairing { get; init; }
 
@@ -145,7 +145,7 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the action assignments replaced (plan 375).</summary>
     public PartLaunchSettings WithActions(ActionAssignments? actions) => this with { Actions = actions is { IsEmpty: true } ? null : actions };
 
-    /// <summary>Return settings with the fairing shell changed (plan 378; null = the config's default shell).</summary>
+    /// <summary>Return settings with the fairing shell changed (plan 378; null = no shell, the bare ring).</summary>
     public PartLaunchSettings WithFairing(FairingShell? shell) => this with { Fairing = shell };
 
     /// <summary>Return settings with the servo or rotor settings replaced (plan 432; null or all default = the part's own).</summary>

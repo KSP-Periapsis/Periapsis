@@ -59,26 +59,6 @@ The editor's cost/funds line (plan 415, editor costs) takes space in the middle 
 clear for the craft. Move it to an edge, e.g. into the top bar next to mass and part count or into a corner,
 following the editor's other readouts. Use the UI kit.
 
-### Fairing bases (e.g. AE-FF2): attach nodes in the wrong place, and no fairing build mode - [reported, owner 2026-10-21]
-Seen on the AE-FF2, which came up through a test contract. It likely applies to every fairing base with
-ModuleProceduralFairing: check all of them, and the cargo-bay-style fairings too.
-1. **Nodes:** the AE-FF2 fairing base's green attach node draws inside the fairing shell, not at the top and bottom of
-   the ring. Check the node positions read from its config (`node_stack_top` / `node_stack_bottom`, and any extra nodes
-   ModuleProceduralFairing adds) against the drawn model. Check which transform or scale they're placed by, and whether the shell's
-   own nodes are mistaken for the base's.
-2. **Picking up:** a fairing base in the parts list or held should be the bare ring, without a generated shell.
-3. **Build mode on placing:** placing a fairing base switches straight into fairing build mode. The player shapes the
-   shell section by section with the mouse, as in the original. Right-click cancels build mode and keeps the
-   fairing as built so far.
-4. **Build mode later:** right-clicking a placed fairing base offers "Build fairing" in its part window, which re-enters
-   build mode to reshape the shell.
-5. **Material choice:** the fairing's material or colour choice (ModulePartVariants on the base; plan 380 variants)
-   does nothing when selected. The shell keeps its look. Apply the chosen variant's material/texture to the generated
-   shell panels as well as the base, and save it.
-Working: deploying the fairing in flight looks good (owner, 2026-10-21).
-The shell's sections and their saved form come from ModuleProceduralFairing's saved fields in stock `.craft` files
-(read them, as plans 458/459 did for robotics). Keep plan 378's fairing work and existing saves loading as before.
-
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]

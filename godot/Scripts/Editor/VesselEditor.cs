@@ -516,6 +516,12 @@ public sealed partial class VesselEditor : Node
         _partWindows.InventoryRefused += why => Note("Inventory: " + why);
         _cataloguePanel.IsStorableItem = part => ItemCatalogue.Get(part.Name) is { IsStorable: true };
         _partWindows.ServoChanged += _ => OnServoChanged();
+        _partWindows.FairingBuildRequested += id =>
+        {
+            // Plan 485: the window closes so it does not stand in the way of the clicks that shape the shell.
+            _partWindows.CloseAll();
+            _placement.BeginFairingBuild(id);
+        };
         _partWindows.PreviewRequested += ShowServoPreview;
         _partWindows.SweepRequested += StartSweep;
         _partWindows.WindowClosed += _ => EndPreview();
@@ -1232,7 +1238,7 @@ public sealed partial class VesselEditor : Node
                 summary += " (launch " + charge.ToString("N0", CultureInfo.InvariantCulture) + (note is null ? "" : ", " + note) + ")";
             }
         }
-        var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
+        var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
         _topBar.SetLimits(_limits.Text, _limits.Over);
     }

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
@@ -439,6 +440,26 @@ void fragment() {
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
         UnfoldClamps();
+    }
+
+    /// <summary>
+    /// Plan 485: draws the shell of the placed part at an index again (null: the bare ring) without rebuilding the craft. The fairing build mode calls it after each section, and a variant
+    /// change reaches the panels through the ordinary rebuild.
+    /// </summary>
+    public void SetFairingShell(int index, string partName, FairingShell? shell, string? variantName)
+    {
+        if (HolderAt(index) is not { } holder)
+            return;
+        _models.SetFairing(holder, partName, shell, variantName);
+        RayEpoch++;
+    }
+
+    /// <summary>Plan 485: the translucent next-section shape of the fairing build mode on the placed part at an index (null: none).</summary>
+    public void SetFairingPreview(int index, FairingSection? from, FairingSection? to)
+    {
+        if (HolderAt(index) is not { } holder)
+            return;
+        _models.SetFairingPreview(holder, from, to);
     }
 
     /// <summary>The height of the ground the launch clamps stand on in the Godot world: the building's floor (0 once the interior is up), else the plain floor.</summary>

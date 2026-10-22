@@ -34,6 +34,9 @@ public sealed partial class PartWindowModel
     /// <summary>The flag decal's mirror toggle (plan 350, the original's <c>isMirrored</c>).</summary>
     public const string EditorActionFlagMirrored = "MirrorFlagDecal";
 
+    /// <summary>A fairing base's "Build fairing" button (plan 485): the head puts the editor into fairing build mode for the part; the draft is changed by the build itself, not by this action.</summary>
+    public const string EditorActionFairingBuild = "editor.fairingBuild";
+
     /// <summary>A variant selector option's action id is this prefix and the variant's name (plan 380); the base is <see cref="PartVariantsEntry.BaseName"/>.</summary>
     public const string EditorActionVariantPrefix = "editor.variant:";
 
@@ -148,6 +151,10 @@ public sealed partial class PartWindowModel
             m.Actions.Add(new PartWindowActionRow(EditorActionFlagMirrored, (settings.FlagMirrored ?? false) ? "Flag: Mirrored" : "Flag: Not mirrored", true, null));
         }
 
+        // Plan 485: a fairing base's shell is shaped section by section; the button puts the editor back into that build mode.
+        if (Periapsis.Data.Craft.FairingBuild.IsFairingBase(part))
+            m.Actions.Add(new PartWindowActionRow(EditorActionFairingBuild, "Build fairing", true, null));
+
         var others = draft.GetGroupMembers(entryId).Count - 1;
         if (others > 0)
             m.Note = "Applies to " + others + " symmetry part" + (others != 1 ? "s" : "");
@@ -170,6 +177,9 @@ public sealed partial class PartWindowModel
         // plan 459: the head opens the KAL window (the program is edited there, through KalEdit and SetKalProgram).
         if (actionId == EditorActionKalOpen)
             return part.Robotics?.Controller is null ? "the part is not a KAL" : null;
+        // Plan 485: the head starts the fairing build mode (the shell is then shaped by clicks, not by this action).
+        if (actionId == EditorActionFairingBuild)
+            return Periapsis.Data.Craft.FairingBuild.IsFairingBase(part) ? null : "the part is not a fairing base";
         var settings = SettingsOf(draft, entryId);
         if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
             return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));

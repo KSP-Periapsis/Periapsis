@@ -61,6 +61,9 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>Raised after a variant was selected in a window (plan 380): the editor draws the symmetry set again, since the objects, the texture and the nodes changed.</summary>
     public event Action<string>? VariantChanged;
 
+    /// <summary>Plan 485: the "Build fairing" button was pressed for the entry.</summary>
+    public event Action<string>? FairingBuildRequested;
+
     /// <summary>The open windows, oldest first.</summary>
     public IReadOnlyList<PartWindow> Windows => _windows;
 
@@ -218,6 +221,12 @@ public sealed partial class EditorPartWindows : Control
         if (actionId == PartWindowModel.EditorActionKalOpen)
         {
             OpenKal(window.PartId);
+            return;
+        }
+        // Plan 485: "Build fairing" puts the editor into fairing build mode for the part (the build changes the draft).
+        if (actionId == PartWindowModel.EditorActionFairingBuild)
+        {
+            FairingBuildRequested?.Invoke(window.PartId);
             return;
         }
         // Plan 432: the preview and the sweep are views, handled by the editor; every other servo row changes the draft.

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 
 namespace Periapsis.GodotHead;
@@ -86,6 +87,45 @@ public sealed class PartVariantSkin
                 s.Instance.SetSurfaceOverrideMaterial(s.Surface, skinned);
                 changed++;
             }
+        }
+        return changed + ApplyFairingBase(clone, definition, variantName);
+    }
+
+    /// <summary>
+    /// Plan 485: a fairing base's variant also paints the base ring: the variant's <c>EXTRA_INFO</c> names the ring's picture (<c>BaseTextureName</c>) and its material
+    /// (<c>BaseMaterialName</c>, the ring's own <c>FairingBase</c>); that material's picture is swapped. The shell's panels take the variant's <c>FairingsTextureURL</c>
+    /// where they are built (<see cref="FairingShellNodes"/>).
+    /// </summary>
+    private int ApplyFairingBase(Node3D clone, PartDefinition definition, string? variantName)
+    {
+        if (definition.Variants is not { } variants || FairingSkin.For(definition, variantName) is not { BaseTextureUrl: { } url } skin)
+            return 0;
+        var named = false;
+        foreach (var pair in variants.Active(variantName).ExtraInfo ?? Array.Empty<KeyValuePair<string, string>>())
+            named |= pair.Key == "BaseTextureName";
+        if (!named)
+            return 0; // the part's own default look: leave the model as built
+        var full = Path.Combine(_gameData, url.Replace('/', Path.DirectorySeparatorChar));
+        if (_textures.Get(Path.GetDirectoryName(full) ?? _gameData, Path.GetFileName(full)) is not { } texture)
+            return 0;
+        var materialName = skin.BaseMaterialName ?? "FairingBase";
+        var surfaces = new List<(MeshInstance3D Instance, int Surface, StandardMaterial3D Material, int Vertices)>();
+        Collect(clone, surfaces);
+        var changed = 0;
+        foreach (var s in surfaces)
+        {
+            if (!string.Equals(s.Material.ResourceName, materialName, StringComparison.Ordinal))
+                continue;
+            var key = (s.Material.GetInstanceId(), url);
+            if (!_materials.TryGetValue(key, out var skinned))
+            {
+                skinned = (StandardMaterial3D)s.Material.Duplicate();
+                skinned.AlbedoTexture = texture;
+                skinned.AlbedoColor = Colors.White;
+                _materials[key] = skinned;
+            }
+            s.Instance.SetSurfaceOverrideMaterial(s.Surface, skinned);
+            changed++;
         }
         return changed;
     }

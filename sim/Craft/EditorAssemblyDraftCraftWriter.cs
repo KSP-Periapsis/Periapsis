@@ -481,16 +481,17 @@ public static class EditorAssemblyDraftCraftWriter
             }
 
             // --- Payload fairing (plan 378): the shell's cross-sections, so the next load draws the same height and shape ---
-            if (HasModule(def, Periapsis.Data.Craft.FairingShell.ModuleName)
-                && (settings?.Fairing ?? Periapsis.Data.Craft.FairingShell.DefaultFor(def)) is { } shell)
+            // Plan 485: a base with no shell built yet (null) is saved as its bare ring: the module with its stock panel count and force and no XSECTION.
+            if (HasModule(def, Periapsis.Data.Craft.FairingShell.ModuleName))
             {
+                var shell = settings?.Fairing;
                 var elementsOfModule = new List<ConfigElement>
                 {
                     new ConfigPair("name", Periapsis.Data.Craft.FairingShell.ModuleName),
-                    new ConfigPair("nArcs", shell.ArcCount.ToString(CultureInfo.InvariantCulture)),
-                    new ConfigPair("ejectionForce", PartLaunchSettings.FormatDouble(shell.EjectionForce)),
+                    new ConfigPair("nArcs", (shell?.ArcCount ?? Periapsis.Data.Craft.FairingShell.DefaultArcCount).ToString(CultureInfo.InvariantCulture)),
+                    new ConfigPair("ejectionForce", PartLaunchSettings.FormatDouble(shell?.EjectionForce ?? Periapsis.Data.Craft.FairingShell.DefaultEjectionForce)),
                 };
-                foreach (var section in shell.Profile)
+                foreach (var section in shell?.Profile ?? System.Array.Empty<Periapsis.Data.Craft.FairingSection>())
                 {
                     elementsOfModule.Add(new ConfigNode(Periapsis.Data.Craft.FairingShell.SectionNodeName, new ConfigElement[]
                     {

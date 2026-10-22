@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Godot;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
@@ -83,6 +84,45 @@ public sealed partial class EditorPlacementController : Node
         _models = models;
         _draft = draft;
         _bindings = bindings;
+        _fairing = new EditorFairingBuild(scene, models, draft);
+        _fairing.Changed += () => DraftChanged?.Invoke();
+    }
+
+    private readonly EditorFairingBuild _fairing;
+
+    /// <summary>Plan 485: a part just picked from the catalogue (not picked off the craft); a fairing base placed so starts its build mode.</summary>
+    private bool _fresh;
+
+    /// <summary>Plan 485: the fairing build mode's state (the harness reads it).</summary>
+    public EditorFairingBuild FairingMode => _fairing;
+
+    /// <summary>True while a fairing is being built (plan 485): clicks add sections, a right click or Escape finishes, and nothing is picked, placed or opened.</summary>
+    public bool FairingBuilding => _fairing.Active;
+
+    /// <summary>
+    /// Plan 485: puts the editor into fairing build mode for the base at a draft entry (placing one does it by itself; the part window's "Build fairing" button calls it).
+    /// A part in hand is put away first. False for an entry that is not a fairing base.
+    /// </summary>
+    public bool BeginFairingBuild(string entryId)
+    {
+        Gizmo?.ClearSelection();
+        if (Placing)
+            Cancel();
+        if (!_fairing.Begin(entryId))
+            return false;
+        _scene.SetMarker(null);
+        _scene.SetNodeMarkers(Array.Empty<NodeMarker>());
+        DraftChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Plan 485: ends the fairing build mode, keeping the shell as built so far.</summary>
+    public void EndFairingBuild()
+    {
+        if (!_fairing.Active)
+            return;
+        _fairing.End();
+        DraftChanged?.Invoke();
     }
 
     /// <summary>Raised after the draft changed (a part placed, picked off, restored or deleted).</summary>
@@ -148,14 +188,19 @@ public sealed partial class EditorPlacementController : Node
         var draft = _draft();
         draft.HangarTool = EditorHangarTool.Place;
         Gizmo?.ClearSelection();
+        EndFairingBuild(); // plan 485: picking another part finishes the fairing being built
         if (Placing)
             Discard();
         if (draft.RootEntryId is null && !EditorCompoundLink.IsCompound(part)) // plan 336: a fuel line or strut needs a part to start on
         {
             draft.PlaceRoot(part.Name);
             Changed();
+            // Plan 485: a fairing base placed as the root goes straight into its build mode, as one placed on the craft does.
+            if (FairingBuild.IsFairingBase(part) && draft.RootEntryId is { } rootId)
+                BeginFairingBuild(rootId);
             return;
         }
+        _fresh = true;
         BeginHand(part, null, null, Quat.Identity, wasRoot: false);
     }
 
@@ -180,6 +225,11 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>Escape or a still right click: a part picked off the craft goes back where it was, anything else in hand is dropped.</summary>
     public void Cancel()
     {
+        if (_fairing.Active)
+        {
+            EndFairingBuild(); // plan 485: Escape or a right click finishes the fairing build and keeps the shell
+            return;
+        }
         if (!Placing)
             return;
         var restore = _restoreOnCancel;
@@ -223,6 +273,7 @@ public sealed partial class EditorPlacementController : Node
             _scene.Hide(index, false);
         _hiddenCraft.Clear();
         _hand = null;
+        _fresh = false;
         _grip = null;
         _pickupState = null;
         _subtree = null;
@@ -254,6 +305,8 @@ public sealed partial class EditorPlacementController : Node
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.placement-hover");
         if (Placing)
             Hover();
+        else if (_fairing.Active)
+            _fairing.Update(_cursor, Input.IsKeyPressed(Key.Alt));
     }
 
     /// <summary>
@@ -597,7 +650,7 @@ public sealed partial class EditorPlacementController : Node
                 canLie = true;
             foreach (var node in parent.GetAttachmentNodes())
             {
-                if (AttachmentNode.IsSurfaceKey(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key))
+                if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key))
                     continue;
                 var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false);
                 var compatible = !_wasRoot && verdict.IsLegal;
@@ -608,6 +661,8 @@ public sealed partial class EditorPlacementController : Node
         }
         foreach (var node in hand.GetAttachmentNodes())
         {
+            if (FairingBuild.IsInterstageNode(node.Key))
+                continue; // plan 485: a base's interstage nodes inside its shell are not offered
             var compatible = AttachmentNode.IsSurfaceKey(node.Key) ? canLie : matingKeys.Contains(node.Key);
             markers.Add(new NodeMarker(_ghostPose.TransformPoint(EditorPlacement.Position(node)), Held: true, compatible));
         }
@@ -646,6 +701,9 @@ public sealed partial class EditorPlacementController : Node
         }
         var beforeState = GrowthGuard is null ? null : draft.CaptureState();
         var before = draft.Entries.Count + (_restoreOnCancel?.Length ?? 0);
+        // Plan 485: a fairing base placed from the catalogue goes straight into its build mode; note the entries it is not to be found among.
+        var buildAfter = _fresh && FairingBuild.IsFairingBase(hand);
+        var idsBefore = buildAfter ? new HashSet<string>(draft.Entries.Select(e => e.EntryId), StringComparer.Ordinal) : null;
         var result = EditorPlacement.Commit(
             draft, _models.Definition, new EditorInHand(hand, _subtree, _wasRoot), _wasRoot ? null : _candidate, _ghostPose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
@@ -662,6 +720,18 @@ public sealed partial class EditorPlacementController : Node
         }
         Clear();
         Changed();
+        if (idsBefore is not null)
+        {
+            // The base that was just placed (the one in hand, not a symmetry copy): the first new entry of its part.
+            foreach (var entry in draft.Entries)
+            {
+                if (!idsBefore.Contains(entry.EntryId) && string.Equals(entry.PartName, hand.Name, StringComparison.Ordinal))
+                {
+                    BeginFairingBuild(entry.EntryId);
+                    break;
+                }
+            }
+        }
         return result;
     }
 
@@ -740,6 +810,31 @@ public sealed partial class EditorPlacementController : Node
 
     public override void _Input(InputEvent @event)
     {
+        if (_fairing.Active && !ActionGroupsMode)
+        {
+            // Plan 485: while a fairing is built the mouse belongs to the build: a still right click finishes it, a drag is still the camera's.
+            switch (@event)
+            {
+                case InputEventMouseMotion motion:
+                    _cursor = motion.Position;
+                    if (_rightArmed && (motion.Position - _rightPress).LengthSquared() > RightClickSlopPixels * RightClickSlopPixels)
+                        _rightDragged = true;
+                    break;
+                case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } press:
+                    _rightArmed = true;
+                    _rightDragged = false;
+                    _rightPress = press.Position;
+                    break;
+                case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false }:
+                    var finish = _rightArmed && !_rightDragged;
+                    _rightArmed = false;
+                    _rightDragged = false;
+                    if (finish)
+                        EndFairingBuild();
+                    break;
+            }
+            return;
+        }
         switch (@event)
         {
             case InputEventMouseMotion motion:
@@ -770,6 +865,27 @@ public sealed partial class EditorPlacementController : Node
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_fairing.Active && !ActionGroupsMode)
+        {
+            // Plan 485: a left click adds the section the cursor shows; Escape finishes; Backspace takes the last section away.
+            if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click && !_rightArmed)
+            {
+                _cursor = click.Position;
+                _fairing.Update(_cursor, Input.IsKeyPressed(Key.Alt));
+                _fairing.AddSection();
+            }
+            else if (@event is InputEventKey { Pressed: true, Echo: false } fairingKey && KeysEnabled)
+            {
+                if (fairingKey.Keycode == Key.Escape)
+                    EndFairingBuild();
+                else if (fairingKey.Keycode == Key.Backspace)
+                    _fairing.RemoveLast();
+                else
+                    return;
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press && !_rightArmed)
         {
             _cursor = press.Position;
@@ -893,6 +1009,8 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>A short line on the part in hand (the status line shows it): its name, the symmetry it will make, what it is snapped to.</summary>
     public string DescribeHand()
     {
+        if (_fairing.Active)
+            return _fairing.Describe();
         if (_hand is not { } hand)
             return "";
         var ci = CultureInfo.InvariantCulture;

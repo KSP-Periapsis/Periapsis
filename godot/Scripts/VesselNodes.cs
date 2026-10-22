@@ -1383,7 +1383,7 @@ public sealed class VesselNodes
                 }
                 else
                     FairingShellNodes.HideIcon(clone);
-                _fairings.Add(FairingShellNodes.Build(holder, def, part.Fairing, part.FairingDeployed, _gameDataDirectory));
+                _fairings.Add(FairingShellNodes.Build(holder, def, part.Fairing, part.FairingDeployed, _gameDataDirectory, part.VariantName));
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.fairing", ref lapR);
                 _plumes.Add(mask.Plume ? PlumeNodes.Capture(holder, clone, def, _plumeContainer) : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.plumes", ref lapR);

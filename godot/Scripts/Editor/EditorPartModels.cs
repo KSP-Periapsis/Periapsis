@@ -81,12 +81,35 @@ public sealed class EditorPartModels
         if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
             FlagLibrary.PaintDecals(clone, decal.QuadNames, FlagProvider?.Invoke(), flagShown, flagMirrored);
         // Plan 378: a fairing's model carries only its base and a catalogue picture; the shell is built from the craft's cross-sections.
+        // Plan 485: a base with no shell built (null) is drawn as its bare ring, in the catalogue, in hand and as placed.
         FairingShellNodes.HideIcon(clone);
         holder.AddChild(clone);
-        if (Definition(partName) is { } fairingPart && (fairing ?? FairingShell.DefaultFor(fairingPart)) is { } shell)
-            FairingShellNodes.Build(holder, fairingPart, shell, deployed: false, _gameData);
+        if (Definition(partName) is { } fairingPart && fairing is not null)
+            FairingShellNodes.Build(holder, fairingPart, fairing, deployed: false, _gameData, variantName);
         SetLayer(holder);
         return holder;
+    }
+
+    /// <summary>
+    /// Plan 485: draws a placed base's shell again (<paramref name="shell"/> null: the bare ring) without rebuilding the part: the fairing build mode adds a section at a time.
+    /// </summary>
+    public void SetFairing(Node3D holder, string partName, FairingShell? shell, string? variantName)
+    {
+        if (holder.GetNodeOrNull<Node3D>(FairingShellNodes.RootNodeName) is { } old)
+        {
+            holder.RemoveChild(old);
+            old.QueueFree();
+        }
+        if (shell is not null && Definition(partName) is { } definition)
+            FairingShellNodes.Build(holder, definition, shell, deployed: false, _gameData, variantName);
+        SetLayer(holder);
+    }
+
+    /// <summary>Plan 485: shows the shape the next section would give (between the last section and the candidate), or removes it.</summary>
+    public void SetFairingPreview(Node3D holder, FairingSection? from, FairingSection? to)
+    {
+        FairingShellNodes.SetBuildPreview(holder, from, to);
+        SetLayer(holder);
     }
 
     /// <summary>

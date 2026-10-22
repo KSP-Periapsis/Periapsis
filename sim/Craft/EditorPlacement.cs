@@ -73,13 +73,17 @@ public static class EditorPlacement
     public static bool TryGetMatingNode(IReadOnlyList<AttachmentNode> heldNodes, AttachmentNode parentNode, out AttachmentNode childNode)
     {
         childNode = default;
+        // Plan 485: a fairing base's interstage nodes (twelve of them, inside the shell) are neither snap points nor the node a base mates with: the first of them (a
+        // downward one, listed before the bottom node) used to be chosen as the base's mating node, so a base sat 1.19 m off its stack.
+        if (Periapsis.Data.Craft.FairingBuild.IsInterstageNode(parentNode.Key))
+            return false;
         if (AttachmentNode.IsStackKey(parentNode.Key))
         {
             var count = 0;
             AttachmentNode single = default;
             foreach (var n in heldNodes)
             {
-                if (!AttachmentNode.IsStackKey(n.Key))
+                if (!AttachmentNode.IsStackKey(n.Key) || Periapsis.Data.Craft.FairingBuild.IsInterstageNode(n.Key))
                     continue;
                 if (++count == 1)
                     single = n;
@@ -96,7 +100,7 @@ public static class EditorPlacement
             var found = false;
             foreach (var n in heldNodes)
             {
-                if (!AttachmentNode.IsStackKey(n.Key))
+                if (!AttachmentNode.IsStackKey(n.Key) || Periapsis.Data.Craft.FairingBuild.IsInterstageNode(n.Key))
                     continue;
                 var dot = Vec3.Dot(Direction(n).Normalized, parentDir);
                 if (dot < best)
