@@ -239,6 +239,13 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         WaitSeconds(1.0);
         Do(() => Shot("facilities-hub-L1.png"));
 
+        // Plan 510: R&D at level 1 seated on the terrain, framed close, and the hub's rail button for contracts (the left-hand one is gone).
+        Do(() =>
+        {
+            Check(Flight.Hub!.View.ContractsButton.Visible, "a career game's hub must show the Contracts icon in the right-hand rail");
+            Check(Flight.Hub.View.FindChild("Contracts", true, false) == Flight.Hub.View.ContractsButton, "the hub has one Contracts button, the rail's");
+        });
+
         // B. The limits, with the harness's own figures, in the assembly building at level 1.
         DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
