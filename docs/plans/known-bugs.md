@@ -19,6 +19,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor staging: dragging a whole stage highlights a stage instead of showing an insertion line - [reported, owner 2026-10-22]
+When a whole stage is dragged in the editor's staging column, the stage under the cursor is highlighted. The drop
+actually inserts the stage between two stages, so the highlight is misleading. While a stage is dragged, show an insertion
+line between the stages where it will land, with no stage highlight. Keep the stage highlight for dragging a single part
+icon, which joins the stage it is dropped on. Same rule in flight staging if it can be reordered there.
+
 ### Career bar numbers jump sideways while the green reward text shows - [reported, owner 2026-10-22]
 Back in the hub after a contract, the career bar (science, funds, reputation) shows the green gain text, e.g. "+12,000".
 That text pushes the numbers sideways, and they jump back when it fades. Give each value a fixed-width slot sized for
