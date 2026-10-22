@@ -27,7 +27,9 @@ public enum GlowDriverKind
 /// <param name="Kind">What drives it.</param>
 /// <param name="ClipName">The model animation clip it plays.</param>
 /// <param name="ResponseSpeed">The config's <c>responseSpeed</c> (0 for a heat animation, which has none).</param>
-public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed);
+/// <param name="EngineName">The config's <c>engineName</c> (plan 501): the engine mode the module follows (a turbojet's <c>Dry</c> and <c>Wet</c> modes each have their own nozzle clip and the heat clip is the <c>Wet</c> one), or null for every mode.</param>
+/// <param name="PlaysByPosition">False when the module says <c>affectTime = false</c> (the turbofan's fan spin: the config sets a speed, not a position); such a clip is not played by position (plan 501).</param>
+public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true);
 
 /// <summary>
 /// The glow-driving animation modules of a part, read from its config (plan 295). Stock engines declare their emissive glow as animations on the
@@ -70,7 +72,9 @@ public static class PartGlowData
                 if (!onThrottle && !onState)
                     continue;
                 var speed = double.TryParse(First(node, "responseSpeed"), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s > 0 ? s : DefaultResponseSpeed;
-                result.Add(new GlowDriverSpec(onThrottle ? GlowDriverKind.EngineThrottle : GlowDriverKind.EngineState, clip, speed));
+                var affectTime = First(node, "affectTime");
+                result.Add(new GlowDriverSpec(onThrottle ? GlowDriverKind.EngineThrottle : GlowDriverKind.EngineState, clip, speed,
+                    First(node, "engineName"), affectTime is null || !affectTime.Equals("false", StringComparison.OrdinalIgnoreCase)));
             }
             else if (module == AnimateHeatModule && First(node, "ThermalAnim") is { } thermal)
             {

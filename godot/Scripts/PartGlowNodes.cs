@@ -39,8 +39,50 @@ public sealed class PartGlowNodes
         public string SourcePath => Sources[0].Target.Path;
     }
 
+    /// <summary>One model object a motion clip (a jet's nozzle, plan 501) moves, with its transform as the model stores it.</summary>
+    public sealed class MotionTarget
+    {
+        internal string Path = "";
+        internal Node3D Node = null!;
+        internal ClipTransformPose Rest;
+    }
+
+    /// <summary>One light a motion clip animates: the light node the model builder put under the clip's target object.</summary>
+    public sealed class MotionLight
+    {
+        internal PartGlow.LightTarget Target = null!;
+        internal Light3D Light = null!;
+        internal double BaseEnergy;
+        internal double AppliedIntensity = -1.0;
+
+        /// <summary>The light node, for the harness.</summary>
+        public Light3D Node => Light;
+    }
+
+    /// <summary>The nodes one <see cref="PartGlow.MotionChannel"/> moves.</summary>
+    public sealed class MotionSlot
+    {
+        internal PartGlow.MotionChannel Channel = null!;
+        internal readonly List<MotionTarget> Targets = new();
+        internal readonly List<MotionLight> Lights = new();
+        internal double AppliedPosition = -1.0;
+
+        /// <summary>The motion channel.</summary>
+        public PartGlow.MotionChannel Source => Channel;
+
+        /// <summary>The nodes whose transform the clip drives.</summary>
+        public IReadOnlyList<Node3D> TargetNodes => Targets.ConvertAll(t => t.Node);
+
+        /// <summary>The lights the clip drives.</summary>
+        public IReadOnlyList<MotionLight> LightNodes => Lights;
+    }
+
     private readonly PartGlow _glow;
     private readonly List<Slot> _slots = new();
+    private readonly List<MotionSlot> _motionSlots = new();
+
+    /// <summary>The throttle clips that move the model or a light (a jet's nozzle and exhaust light, plan 501).</summary>
+    public IReadOnlyList<MotionSlot> MotionSlots => _motionSlots;
 
     /// <summary>Targets the clips name that resolved to no node of the built model.</summary>
     public int UnresolvedTargets { get; private set; }
@@ -126,13 +168,104 @@ public sealed class PartGlowNodes
                     nodes.UnmaskedTargets++;
             }
         }
-        return nodes._slots.Count == 0 ? null : nodes;
+        foreach (var motion in glow.Motions)
+            nodes.CaptureMotion(tree, clone, motion);
+        return nodes._slots.Count == 0 && nodes._motionSlots.Count == 0 ? null : nodes;
+    }
+
+    private void CaptureMotion(GodotClipTree tree, Node3D clone, PartGlow.MotionChannel motion)
+    {
+        var owner = ClipTargets.ResolveOwner(tree, clone, motion.OwnerPath);
+        var slot = new MotionSlot { Channel = motion };
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        if (motion.MovesTransforms)
+        {
+            foreach (var curve in motion.Clip.Curves)
+            {
+                if (curve.Kind == AnimationCurveKind.Transform && curve.Keys.Count > 0)
+                    paths.Add(curve.TargetPath);
+            }
+        }
+        var seen = new HashSet<Node3D>();
+        foreach (var path in paths)
+        {
+            var node = ClipTargets.ResolveCurveTarget(tree, clone, owner, path);
+            if (node is null || !seen.Add(node))
+                continue;
+            var (position, rotation, scale) = GodotFrames.ToModelTrs(node.Transform);
+            slot.Targets.Add(new MotionTarget
+            {
+                Path = path,
+                Node = node,
+                Rest = new ClipTransformPose(new Periapsis.Sim.Math.Vec3(position.X, position.Y, position.Z),
+                    new Periapsis.Sim.Math.Quat(rotation.X, rotation.Y, rotation.Z, rotation.W), new Periapsis.Sim.Math.Vec3(scale.X, scale.Y, scale.Z)),
+            });
+        }
+        foreach (var lightTarget in motion.Lights)
+        {
+            var node = ClipTargets.ResolveCurveTarget(tree, clone, owner, lightTarget.Path);
+            if (node is null)
+                continue;
+            foreach (var child in node.GetChildren())
+            {
+                if (child is Light3D light && light.Name == PartLightNodes.LightNodeName)
+                {
+                    slot.Lights.Add(new MotionLight { Target = lightTarget, Light = light, BaseEnergy = light.LightEnergy });
+                    break;
+                }
+            }
+        }
+        if (slot.Targets.Count > 0 || slot.Lights.Count > 0)
+            _motionSlots.Add(slot);
+    }
+
+    private void ApplyMotion(in GlowInputs inputs)
+    {
+        foreach (var slot in _motionSlots)
+        {
+            // The clip of the mode that is not running leaves the model as the running mode's clip posed it (the engine's own weight is zero).
+            if (!PartGlow.ModeMatches(slot.Channel.EngineMode, inputs.SecondaryMode))
+                continue;
+            var position = slot.Channel.Position;
+            if (Math.Abs(position - slot.AppliedPosition) < 1e-6)
+                continue;
+            slot.AppliedPosition = position;
+            if (slot.Targets.Count > 0)
+            {
+                var rest = new Dictionary<string, ClipTransformPose>(StringComparer.Ordinal);
+                foreach (var target in slot.Targets)
+                    rest[target.Path] = target.Rest;
+                var sampled = ClipPose.SampleAll(slot.Channel.Clip, slot.Channel.Time, rest, out _);
+                foreach (var target in slot.Targets)
+                {
+                    if (!sampled.TryGetValue(target.Path, out var pose))
+                        continue;
+                    target.Node.Transform = GodotFrames.ModelNodeTransform(
+                        new Vector3(pose.Position.X, pose.Position.Y, pose.Position.Z),
+                        new Quaternion(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W),
+                        new Vector3(pose.Scale.X, pose.Scale.Y, pose.Scale.Z));
+                }
+            }
+            foreach (var light in slot.Lights)
+            {
+                if (slot.Channel.IntensityOf(light.Target) is { } intensity)
+                {
+                    light.AppliedIntensity = intensity;
+                    light.Light.LightEnergy = (float)intensity;
+                    light.Light.Visible = intensity > 1e-3;
+                }
+                if (slot.Channel.ColorOf(light.Target) is { } colour)
+                    light.Light.LightColor = new Color(Math.Clamp(colour.R, 0f, 1f), Math.Clamp(colour.G, 0f, 1f), Math.Clamp(colour.B, 0f, 1f));
+            }
+        }
     }
 
     /// <summary>Advances the shared rule by <paramref name="deltaSeconds"/> and writes each driven material's emission (only when it changed).</summary>
     public void Apply(double deltaSeconds, in GlowInputs inputs)
     {
         _glow.Step(deltaSeconds, inputs);
+        if (_motionSlots.Count > 0)
+            ApplyMotion(inputs);
         foreach (var slot in _slots)
         {
             float r = 0f, g = 0f, b = 0f;

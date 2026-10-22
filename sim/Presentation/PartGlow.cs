@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Curves;
@@ -17,7 +18,8 @@ public readonly record struct GlowColor(float R, float G, float B);
 /// <param name="ThrustFraction">Thrust over maximum, 0..1 (the vessel throttle for an engine that burns).</param>
 /// <param name="HeatRatio">Part temperature over its limit (kelvin over limit, as the heat tint reads it).</param>
 /// <param name="LightLevel">A light's brightness 0..1, already faded (plan 373); drives a <see cref="GlowDriverKind.LightSwitch"/> clip.</param>
-public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0);
+/// <param name="SecondaryMode">The part runs its secondary engine mode (plan 501); a clip that names an engine (<c>engineName</c>) follows its own mode only.</param>
+public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0, bool SecondaryMode = false);
 
 /// <summary>
 /// The runtime emissive glow of one part (plan 295): the animations its config declares (<see cref="PartGlowData"/>), each played at a position
@@ -37,6 +39,9 @@ public sealed class PartGlow
 {
     /// <summary>The unit of <c>responseSpeed</c>: ticks per second.</summary>
     public const double TicksPerSecond = 60.0;
+
+    /// <summary>A clip that follows every engine mode of its part.</summary>
+    public const int AnyEngineMode = -1;
 
     /// <summary>The material property the clips drive.</summary>
     public const string EmissiveProperty = "_EmissiveColor";
@@ -69,13 +74,17 @@ public sealed class PartGlow
     /// <summary>One animation of the part: its driver, clip, owner object and the objects it colours.</summary>
     public sealed class Channel
     {
-        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets)
+        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets, int engineMode = AnyEngineMode)
         {
             Spec = spec;
             Clip = clip;
             OwnerPath = ownerPath;
             Targets = targets;
+            EngineMode = engineMode;
         }
+
+        /// <summary>The engine mode the clip follows: <see cref="AnyEngineMode"/>, 0 for the primary or 1 for the secondary (plan 501).</summary>
+        public int EngineMode { get; }
 
         /// <summary>What drives it.</summary>
         public GlowDriverSpec Spec { get; }
@@ -106,12 +115,95 @@ public sealed class PartGlow
         }
     }
 
+    /// <summary>A point light a motion clip animates (the jets' exhaust light, plan 501): intensity and colour curves of one model object.</summary>
+    public sealed class LightTarget
+    {
+        internal LightTarget(string path, HermiteCurve? intensity, HermiteCurve?[] color)
+        {
+            Path = path;
+            Intensity = intensity;
+            Color = color;
+        }
+
+        /// <summary>The model object that carries the light, relative to the clip's owner object.</summary>
+        public string Path { get; }
+
+        internal HermiteCurve? Intensity { get; }
+
+        internal HermiteCurve?[] Color { get; }
+
+        /// <summary>True when the clip animates the light's colour as well as its intensity.</summary>
+        public bool HasColor => Color[0] is not null && Color[1] is not null && Color[2] is not null;
+    }
+
+    /// <summary>
+    /// One throttle or engine-state animation that moves the model (plan 501): the jets' nozzle and flap transforms and their exhaust light. The position
+    /// follows the same lagged target as an emissive channel; a head samples <see cref="Clip"/> at <see cref="Position"/> times its length for the
+    /// transforms (<see cref="ClipPose"/>) and reads the lights through <see cref="IntensityOf"/> and <see cref="ColorOf"/>.
+    /// </summary>
+    public sealed class MotionChannel
+    {
+        internal MotionChannel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, int engineMode, bool movesTransforms, IReadOnlyList<LightTarget> lights)
+        {
+            Spec = spec;
+            Clip = clip;
+            OwnerPath = ownerPath;
+            EngineMode = engineMode;
+            MovesTransforms = movesTransforms;
+            Lights = lights;
+        }
+
+        /// <summary>What drives it.</summary>
+        public GlowDriverSpec Spec { get; }
+
+        /// <summary>The clip.</summary>
+        public AnimationClip Clip { get; }
+
+        /// <summary>Hierarchy path of the object that carries the clip.</summary>
+        public string OwnerPath { get; }
+
+        /// <summary>The engine mode the clip follows: <see cref="AnyEngineMode"/>, 0 primary, 1 secondary.</summary>
+        public int EngineMode { get; }
+
+        /// <summary>True when the clip carries transform curves.</summary>
+        public bool MovesTransforms { get; }
+
+        /// <summary>The lights the clip animates.</summary>
+        public IReadOnlyList<LightTarget> Lights { get; }
+
+        /// <summary>The clip position, 0..1.</summary>
+        public double Position { get; internal set; }
+
+        /// <summary>The clip time of <see cref="Position"/> (position times the clip's length [H]).</summary>
+        public double Time => SysMath.Clamp(Position, 0.0, 1.0) * Clip.Duration;
+
+        /// <summary>The intensity of <paramref name="light"/> at the current position, or null when the clip animates none.</summary>
+        public double? IntensityOf(LightTarget light) => light.Intensity is { } curve ? SysMath.Max(0.0, curve.Evaluate(Time)) : null;
+
+        /// <summary>The colour of <paramref name="light"/> at the current position, or null when the clip animates none.</summary>
+        public GlowColor? ColorOf(LightTarget light)
+        {
+            if (!light.HasColor)
+                return null;
+            var t = Time;
+            return new GlowColor((float)light.Color[0]!.Evaluate(t), (float)light.Color[1]!.Evaluate(t), (float)light.Color[2]!.Evaluate(t));
+        }
+    }
+
     private readonly List<Channel> _channels;
+    private readonly List<MotionChannel> _motions;
 
-    private PartGlow(List<Channel> channels) => _channels = channels;
+    private PartGlow(List<Channel> channels, List<MotionChannel> motions)
+    {
+        _channels = channels;
+        _motions = motions;
+    }
 
-    /// <summary>The part's glow animations (at least one).</summary>
+    /// <summary>The part's emissive glow animations (none for a part whose only clips move transforms, plan 501).</summary>
     public IReadOnlyList<Channel> Channels => _channels;
+
+    /// <summary>The part's throttle animations that move its model and light (the jets' nozzles, plan 501).</summary>
+    public IReadOnlyList<MotionChannel> Motions => _motions;
 
     /// <summary>
     /// Builds the glow of a part from its config and its model's animations, or returns null when no declared animation exists in the model or none of them
@@ -125,13 +217,14 @@ public sealed class PartGlow
     /// no emissive colour. Its channels follow <see cref="GlowInputs.LightLevel"/>.
     /// </summary>
     public static PartGlow? CreateForLight(PartDefinition definition, IReadOnlyList<ModelAnimation> animations) =>
-        Create(definition, animations, PartGlowData.ParseLights(definition));
+        Create(definition, animations, PartGlowData.ParseLights(definition), withMotion: false);
 
-    private static PartGlow? Create(PartDefinition definition, IReadOnlyList<ModelAnimation> animations, IReadOnlyList<GlowDriverSpec> specs)
+    private static PartGlow? Create(PartDefinition definition, IReadOnlyList<ModelAnimation> animations, IReadOnlyList<GlowDriverSpec> specs, bool withMotion = true)
     {
         Guard.ThrowIfNull(definition);
         Guard.ThrowIfNull(animations);
         List<Channel>? channels = null;
+        List<MotionChannel>? motions = null;
         foreach (var spec in specs)
         {
             foreach (var animation in animations)
@@ -139,14 +232,67 @@ public sealed class PartGlow
                 var clip = animation.FindClip(spec.ClipName);
                 if (clip is null)
                     continue;
+                var mode = EngineModeOf(definition, spec);
                 var targets = TargetsOf(clip);
                 if (targets.Count > 0)
-                    (channels ??= new List<Channel>()).Add(new Channel(spec, clip, animation.OwnerPath, targets));
+                    (channels ??= new List<Channel>()).Add(new Channel(spec, clip, animation.OwnerPath, targets, mode));
+                if (withMotion && spec.PlaysByPosition && spec.Kind is GlowDriverKind.EngineThrottle or GlowDriverKind.EngineState)
+                {
+                    var moves = clip.Curves.Any(c => c.Kind == AnimationCurveKind.Transform && c.Keys.Count > 0);
+                    var lights = LightsOf(clip);
+                    if (moves || lights.Count > 0)
+                        (motions ??= new List<MotionChannel>()).Add(new MotionChannel(spec, clip, animation.OwnerPath, mode, moves, lights));
+                }
                 break;
             }
         }
-        return channels is null ? null : new PartGlow(channels);
+        return channels is null && motions is null ? null : new PartGlow(channels ?? new List<Channel>(), motions ?? new List<MotionChannel>());
     }
+
+    /// <summary>
+    /// The engine mode a driver follows (plan 501): its <c>engineName</c> read against the part's <c>MultiModeEngine</c> ids, 0 primary, 1 secondary.
+    /// A part with one engine, or a module without <c>engineName</c>, follows whatever runs.
+    /// </summary>
+    private static int EngineModeOf(PartDefinition definition, GlowDriverSpec spec)
+    {
+        if (spec.EngineName is not { } name || !Periapsis.Sim.Craft.EngineModes.TryReadMultiMode(definition, out var multi) || multi is null)
+            return AnyEngineMode;
+        if (string.Equals(multi.PrimaryEngineId, name, StringComparison.Ordinal))
+            return 0;
+        return string.Equals(multi.SecondaryEngineId, name, StringComparison.Ordinal) ? 1 : AnyEngineMode;
+    }
+
+    private static List<LightTarget> LightsOf(AnimationClip clip)
+    {
+        var byPath = new Dictionary<string, (HermiteCurve? Intensity, HermiteCurve?[] Color)>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var curve in clip.Curves)
+        {
+            if (curve.Kind != AnimationCurveKind.Component || curve.Keys.Count == 0)
+                continue;
+            var channel = curve.Property switch { "m_Intensity" => 3, "m_Color.r" => 0, "m_Color.g" => 1, "m_Color.b" => 2, _ => -1 };
+            if (channel < 0)
+                continue;
+            if (!byPath.TryGetValue(curve.TargetPath, out var entry))
+            {
+                entry = (null, new HermiteCurve?[3]);
+                order.Add(curve.TargetPath);
+            }
+            var built = ClipPose.BuildCurve(curve);
+            if (channel == 3)
+                entry.Intensity = built;
+            else
+                entry.Color[channel] = built;
+            byPath[curve.TargetPath] = entry;
+        }
+        var result = new List<LightTarget>(order.Count);
+        foreach (var path in order)
+            result.Add(new LightTarget(path, byPath[path].Intensity, byPath[path].Color));
+        return result;
+    }
+
+    /// <summary>True when an engine that runs in the given mode drives a clip that follows <paramref name="engineMode"/>.</summary>
+    public static bool ModeMatches(int engineMode, bool secondaryMode) => engineMode == AnyEngineMode || (engineMode == 1) == secondaryMode;
 
     private static List<Target> TargetsOf(AnimationClip clip)
     {
@@ -208,22 +354,31 @@ public sealed class PartGlow
     {
         foreach (var channel in _channels)
         {
-            var target = TargetPosition(channel.Spec.Kind, inputs);
+            // Plan 501: a clip that names an engine follows that engine's mode only (a jet's Wet heat clip does not glow in Dry mode).
+            var own = inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(channel.EngineMode, inputs.SecondaryMode) };
+            var target = TargetPosition(channel.Spec.Kind, own);
             // A heat animation has no response speed: the temperature is already smooth.
             channel.Position = channel.Spec.Kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch
                 ? target
                 : Approach(channel.Position, target, channel.Spec.ResponseSpeed, deltaSeconds);
         }
+        foreach (var motion in _motions)
+        {
+            var own = inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(motion.EngineMode, inputs.SecondaryMode) };
+            motion.Position = Approach(motion.Position, TargetPosition(motion.Spec.Kind, own), motion.Spec.ResponseSpeed, deltaSeconds);
+        }
     }
 
-    /// <summary>The clip positions of the channels, in order; a head keeps them across a rebuild of the vessel's nodes (staging) and hands them back with <see cref="Restore"/>.</summary>
+    /// <summary>The clip positions of the glow channels, then of the motion channels, in order; a head keeps them across a rebuild of the vessel's nodes (staging) and hands them back with <see cref="Restore"/>.</summary>
     public double[] Positions
     {
         get
         {
-            var result = new double[_channels.Count];
-            for (var i = 0; i < result.Length; i++)
+            var result = new double[_channels.Count + _motions.Count];
+            for (var i = 0; i < _channels.Count; i++)
                 result[i] = _channels[i].Position;
+            for (var i = 0; i < _motions.Count; i++)
+                result[_channels.Count + i] = _motions[i].Position;
             return result;
         }
     }
@@ -231,10 +386,12 @@ public sealed class PartGlow
     /// <summary>Sets the channel positions saved from an earlier instance of the same part; ignored when the count differs.</summary>
     public void Restore(IReadOnlyList<double> positions)
     {
-        if (positions.Count != _channels.Count)
+        if (positions.Count != _channels.Count + _motions.Count)
             return;
-        for (var i = 0; i < positions.Count; i++)
+        for (var i = 0; i < _channels.Count; i++)
             _channels[i].Position = SysMath.Clamp(positions[i], 0.0, 1.0);
+        for (var i = 0; i < _motions.Count; i++)
+            _motions[i].Position = SysMath.Clamp(positions[_channels.Count + i], 0.0, 1.0);
     }
 
     /// <summary>True while any channel is off its start (a part that is dark everywhere needs no material write).</summary>

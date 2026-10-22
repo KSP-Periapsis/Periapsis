@@ -1,7 +1,7 @@
 # 485-harness-focus-career-corners.md - harness window focus, career bar and cost line to the corners, goo button label
 
 **Status:** DONE (2026-10-22). Branch `485-harness-focus-cost-line`.
-**Fixes:** the owner's reports of harness windows not kept out of the way, of the editor cost line and the career bar sitting in the middle, and of the Mystery Goo button reading "autoLOC_502050". The known-bugs entry "Editor cost line sits in the middle of the view" was not on `main` (nothing to delete).
+**Fixes:** the owner's reports of harness windows not kept out of the way, of the editor cost line and the career bar sitting in the middle, and of the Mystery Goo button reading "autoLOC_502050". The known-bugs entries "Harness windows may come to the front again" and "Editor cost line sits in the middle of the view" were still on `main` when plan 485 merged (it did not touch the file); plan 501 deleted both as handled here.
 
 ## Harness window focus
 

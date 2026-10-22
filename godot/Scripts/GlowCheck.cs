@@ -28,6 +28,7 @@ public sealed class GlowCheck
     public const double HalfUntil = 41.0;
     public const double ScenarioSeconds = 61.0;
 
+    private const int MotionKeyBase = 1000;
     private const double PositionTolerance = 1e-6;
     private const double EmissionTolerance = 1e-5;
     private const double ClosedFormMinSeconds = 10.0;
@@ -139,6 +140,23 @@ public sealed class GlowCheck
                 track.Running = running;
                 track.Target = target;
                 track.MaxPositionError = Math.Max(track.MaxPositionError, Math.Abs(channel.Position - track.Reference));
+            }
+            // Plan 501: the throttle clips that move the nozzle and the exhaust light, each against a reference lag integrated here (mode aware).
+            for (var m = 0; m < nodes.Glow.Motions.Count; m++)
+            {
+                var motion = nodes.Glow.Motions[m];
+                live.Add((id, MotionKeyBase + m));
+                if (!_tracks.TryGetValue((id, MotionKeyBase + m), out var mtrack))
+                {
+                    mtrack = new Track { Part = parts[i].PartName, Channel = MotionKeyBase + m, Clip = motion.Spec.ClipName, Kind = motion.Spec.Kind, Speed = motion.Spec.ResponseSpeed };
+                    _tracks[(id, MotionKeyBase + m)] = mtrack;
+                }
+                var active = running && (motion.EngineMode < 0 || (motion.EngineMode == 1) == parts[i].EngineSecondaryMode);
+                var mtarget = motion.Spec.Kind == GlowDriverKind.EngineThrottle ? (active ? Math.Clamp(thrust, 0.0, 1.0) : 0.0) : (active ? 1.0 : 0.0);
+                mtrack.Reference += (mtarget - mtrack.Reference) * (1.0 - Math.Exp(-mtrack.Speed * 60.0 * dt));
+                mtrack.Running = active;
+                mtrack.Target = mtarget;
+                mtrack.MaxPositionError = Math.Max(mtrack.MaxPositionError, Math.Abs(motion.Position - mtrack.Reference));
             }
             // The emission each driven material holds against the clip's colour at the position.
             foreach (var slot in nodes.Slots)
@@ -260,6 +278,32 @@ public sealed class GlowCheck
                 });
             }
         }
+        var motionRows = new List<object>();
+        foreach (var i in glowParts)
+        {
+            var id = parts[i].PartInstanceId!;
+            foreach (var slot in _vessel.Glows[i]!.MotionSlots)
+            {
+                var index = _vessel.Glows[i]!.Glow.Motions.ToList().IndexOf(slot.Source);
+                _tracks.TryGetValue((id, MotionKeyBase + index), out var mt);
+                var nodeScale = slot.TargetNodes.Count > 0 ? GodotFrames.ToModelTrs(slot.TargetNodes[0].Transform).Scale : (Vector3?)null;
+                var light = slot.LightNodes.Count > 0 ? slot.LightNodes[0].Node : null;
+                motionRows.Add(new
+                {
+                    part = parts[i].PartName,
+                    clip = slot.Source.Spec.ClipName,
+                    engineMode = slot.Source.EngineMode,
+                    secondaryMode = parts[i].EngineSecondaryMode,
+                    responseSpeed = slot.Source.Spec.ResponseSpeed,
+                    target = mt is null ? 0.0 : Math.Round(mt.Target, 4),
+                    position = Math.Round(slot.Source.Position, 6),
+                    referencePosition = mt is null ? 0.0 : Math.Round(mt.Reference, 6),
+                    firstNodeModelScale = nodeScale is null ? null : new[] { Math.Round(nodeScale.Value.X, 4), Math.Round(nodeScale.Value.Y, 4), Math.Round(nodeScale.Value.Z, 4) },
+                    lightEnergy = light is null ? (double?)null : Math.Round(light.LightEnergy, 4),
+                    lightVisible = light?.Visible,
+                });
+            }
+        }
         if (phase == "rest")
         {
             _restSurfacesGlowing = glowingSurfaces;
@@ -278,6 +322,7 @@ public sealed class GlowCheck
             maxEmissionOverAllSurfaces = Math.Round(maxAll, 5),
             maxEmissionOverGlowMaterials = Math.Round(maxSlot, 5),
             engines = rows,
+            motions = motionRows,
         };
     }
 

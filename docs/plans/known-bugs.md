@@ -19,17 +19,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Harness windows may come to the front again - [reported, owner 2026-10-22; not checked]
-The owner sees Godot windows from agent runs that are no longer kept out of the way. `-harness` implies background mode
-(plans 311/314: no focus, bottom of the z-order on Windows). Agents were told not to pass `-foreground`. Check whether
-plan 477's staged graphics settings (display and window mode applied at start) override the background mode, and keep
-harness windows from taking focus or the front.
-
-### Editor cost line sits in the middle of the view - [reported, owner 2026-10-22]
-The editor's cost/funds line (plan 415, editor costs) takes space in the middle of the screen, where the layout keeps
-clear for the craft. Move it to an edge, e.g. into the top bar next to mass and part count or into a corner,
-following the editor's other readouts. Use the UI kit.
-
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]
@@ -52,8 +41,8 @@ It lifts off and holds a hover (a 30 s `-harness launch -site runway` at `PERIAP
 
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
-- The throttle clips of the turbojet, turbofan and ramjet nozzles and fans move transforms and a light: not played. Seven named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`), so those parts never glow.
-- The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit) and sampling the clip at position times its length are chosen, not measured. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
+- Eight named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`, the deprecated LV-909's `HeatAnimatioEmissiveLiquidEngine3`), so those parts never glow. The turbofan's fan spin (`TF2FanSpin`, `affectTime = false`, `baseAnimSpeed 0.01`, `baseAnimSpeedMult 100`, `animWrapMode 2`) sets a speed, not a position, and is not played; how those three numbers make a spin rate is not in the install's files `[H]`.
+- The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit; `ModuleAnimateHeat` carries only `ThermalAnim`, no number to read) and sampling the clip at position times its length are chosen, not measured `[H]`. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
 - Unity was compiled offline (C# 9) but not run: `PeriapsisHarness.GlowReport()` is ready for a pad read at throttle 0 and 1.
 
 ### (Unity, frozen) EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]

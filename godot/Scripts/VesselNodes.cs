@@ -1223,7 +1223,7 @@ public sealed class VesselNodes
             var running = part.EngineRunning;
             // A solid motor burns at full thrust whatever the throttle says; the others follow it.
             var thrust = !running ? 0.0 : index < _plumes.Count && _plumes[index]?.Style == PlumeStyle.Solid ? 1.0 : ThrottleProvider?.Invoke() ?? 0.0;
-            glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio));
+            glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio, SecondaryMode: part.EngineSecondaryMode));
         }
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.glow", ref ppLap);
