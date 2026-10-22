@@ -91,8 +91,8 @@ plus godot, commit with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ## 8. Useful paths and facts
 
 - **Install (read-only):** `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program`.
-- **600-part benchmark craft:** the owner's `CPU Test 600 v23_5.craft`, kept outside the repo and never committed.
-  Ask the owner where it is if it isn't in the session scratchpad.
+- **600-part benchmark craft:** `tools/bench/CPU Test 600 v23_5.craft`, a CurseForge shareable made for CPU testing. Its
+  source and licence note are in `tools/bench/README.md`. Point `PERIAPSIS_BENCH_CRAFT` or `-craft` at it.
 - **Reference launch distances:** Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2587.33 m. Re-check
   them after physics or performance changes.
 - **Full suite:** about 20 minutes with the install set. Long runs mean load, not a hang (plan 444).
