@@ -418,6 +418,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HOVER_SWEEP") == "1")
         {
             _sweepNames = flight.Site!.BuiltFacilityNames.OrderBy(n => n, StringComparer.Ordinal).ToList();
+            // Plan 496 diagnostics: PERIAPSIS_SWEEP_ONLY="A,B" keeps those facilities, PERIAPSIS_SWEEP_DISTANCE the near camera's metres, PERIAPSIS_SWEEP_PITCH its degrees above the horizon.
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SWEEP_ONLY") is { Length: > 0 } only)
+                _sweepNames = _sweepNames.Where(n => only.Split(',').Contains(n)).ToList();
             _sweepIndex = 0;
             Next(Step.Sweep);
             return;
@@ -552,11 +555,11 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         if (side.LengthSquared() < 1e-6f)
             side = up.Cross(Vector3.Forward);
         side = side.Normalized();
-        var pitch = Mathf.DegToRad(28f);
+        var pitch = Mathf.DegToRad(float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_SWEEP_PITCH"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pitchDegrees) ? pitchDegrees : 28f);
         var direction = side * Mathf.Cos(pitch) + up * Mathf.Sin(pitch);
-        var distance = _sweepPhase == 0 ? Math.Max(size * 1.6f, 25f) : Math.Max(size * 1.6f, 25f) * 0f + 650f;
+        var distance = _sweepPhase == 0 ? (float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_SWEEP_DISTANCE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nearMetres) ? nearMetres : Math.Max(size * 1.6f, 25f)) : Math.Max(size * 1.6f, 25f) * 0f + 650f;
         camera.SetFreeView(centre + direction * (float)distance, centre, up);
-        picker.ForceHover(name);
+        picker.ForceHover(System.Environment.GetEnvironmentVariable("PERIAPSIS_SWEEP_NOHOVER") == "1" ? null : name);
         _sweepPhase++;
         Next(Step.Sweep);
     }

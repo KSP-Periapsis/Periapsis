@@ -121,7 +121,7 @@ public sealed class FacilityTextures
             var file = System.IO.Path.Combine(folder, $"{safe}_{key.Split('#').Last()}_{copy.GetWidth()}x{copy.GetHeight()}");
             copy.SavePng(file + ".png");
             // The alpha channel alone as grey (plan 480: a decal is drawn by its alpha, and a picture composited over a colour hides what the channel holds).
-            if (safe.Contains("decal", StringComparison.OrdinalIgnoreCase))
+            if (safe.Contains("decal", StringComparison.OrdinalIgnoreCase) || safe.Contains("dirt", StringComparison.OrdinalIgnoreCase) || safe.Contains("occlusion", StringComparison.OrdinalIgnoreCase))
             {
                 var alpha = (Image)copy.Duplicate();
                 for (var y = 0; y < alpha.GetHeight(); y++)

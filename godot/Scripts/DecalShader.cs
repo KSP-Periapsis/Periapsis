@@ -41,8 +41,9 @@ void vertex() {
     VERTEX = v - (v / max(d, 1e-4)) * (bias_metres + d * bias_per_metre);
 }
 void fragment() {
-    vec4 c = texture(albedo_tex, UV * uv_tiling.xy + uv_tiling.zw) * tint;
-    ALBEDO = mix(vec3(1.0), c.rgb, clamp(c.a, 0.0, 1.0));
+    // Plan 496: the strength is the picture's alpha alone; the material's colour tints the product but its alpha is not a factor (the building ambient-occlusion decals are black pictures with an alpha ramp under a material colour of alpha 0, and vanished with it).
+    vec4 c = texture(albedo_tex, UV * uv_tiling.xy + uv_tiling.zw);
+    ALBEDO = mix(vec3(1.0), c.rgb * tint.rgb, clamp(c.a, 0.0, 1.0));
     ALPHA = 1.0;
 }
 ";

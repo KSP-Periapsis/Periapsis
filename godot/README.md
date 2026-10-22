@@ -80,7 +80,7 @@ quicksaves and **F9** quickloads (the save point `quicksave` of the active game,
 Tests and harness runs always pass them, so the player's own games, settings and cache are never touched. The camera
 pose in a save is distance and pitch (same meaning in both heads) and yaw (each head's own zero).
 
-Plan 287 diagnostic env hooks: `PERIAPSIS_HUD=off` hides the flight HUD for a clean screenshot, `PERIAPSIS_SITE_CLOSE=1` puts the `-site` pad camera close and high over the deck (`crawler`, plan 320: 62 m west of it and 34 m up, looking at the deck over the crawlerway ramp), and `PERIAPSIS_FACILITY_CENSUS=<file>` writes one tab-separated line per facility object (facility, path, state, meshes, vertices, submeshes, materials, surfaces drawn).
+Plan 287 diagnostic env hooks: `PERIAPSIS_HUD=off` hides the flight HUD for a clean screenshot, `PERIAPSIS_SITE_CLOSE=1` puts the `-site` pad camera close and high over the deck (`crawler`, plan 320: 62 m west of it and 34 m up, looking at the deck over the crawlerway ramp), and `PERIAPSIS_FACILITY_CENSUS=<file>` writes one tab-separated line per facility object (facility, path, state, meshes, vertices, submeshes, materials, surfaces drawn). Plan 496: `PERIAPSIS_HOVER_SWEEP=1 -harness hub` takes near and far pictures of every facility; `PERIAPSIS_SWEEP_ONLY=A,B` keeps those, `PERIAPSIS_SWEEP_DISTANCE` (metres) and `PERIAPSIS_SWEEP_PITCH` (degrees) place the near camera, `PERIAPSIS_SWEEP_NOHOVER=1` drops the hover glow; with `PERIAPSIS_FACILITY_TIER=1..3` that is the close look at a building's decals.
 
 ## Space-centre hub, craft picker and settings (plan 273)
 
