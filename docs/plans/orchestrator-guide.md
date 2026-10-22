@@ -41,8 +41,10 @@ The owner streams bugs and ideas while testing. For each one:
   Name what the others are working on, so the agent stays off it.
 - Use `model: "sonnet"`, `run_in_background: true`, and the brief template in section 7.
 - Defaults: the original game's behaviour, values from install data or owner observations, guesses labelled `[H]`.
-- Ask for screenshots only when the result is visual and the owner will want to see it. Agents should check by numbers
-  where they can, because images cost tokens.
+- **Visual checks:** one good image beats twenty poor ones (owner). Ask for a screenshot only when the result is visual,
+  and then for one: a well-framed shot at normal quality showing the change, plus a "before" only when the difference
+  needs comparing. Agents check everything else by numbers in the harness JSON, and open an image only when the
+  numbers can't answer the question. Don't ask for shots at several resolutions or of every step.
 
 ## 5. When an agent reports
 
@@ -78,7 +80,7 @@ Worktree: git -C <repo> worktree add -b NNN-<slug> <scratchpad>/wNNN<x> origin/m
 copy godot/.nuget-local with one copy command; never stage a nested .nuget-local. Take the next free plan number
 (check git log origin/main and docs/plans); renumber on a collision.
 
-Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests and screenshots wanted>.
+Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests wanted; at most one screenshot, only if visual>.
 Other agents are working on <areas>; stay off them. Remove each fixed known-bugs entry.
 
 Harness runs use --audio-driver Dummy, temp -saves/-content-settings/-game-settings and low quality (unless visual).
