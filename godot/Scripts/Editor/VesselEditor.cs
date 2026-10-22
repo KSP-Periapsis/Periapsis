@@ -240,10 +240,10 @@ public sealed partial class VesselEditor : Node
     /// The limits line (career only): the buildings and their levels, what the draft has against each recorded limit, and the reason a launch would be refused. Empty in sandbox and science.
     /// A figure that is not recorded is not shown as a limit.
     /// </summary>
-    public (string Text, bool Over) LimitsLine()
+    public EditorLimitsView LimitsLine()
     {
         if (FundsSession?.Invoke()?.Facilities is not { Leveled: true } levels)
-            return ("", false);
+            return EditorLimitsView.None;
         var stats = LimitStats();
         var editorLimits = levels.LimitsOf(EditorBuilding);
         var siteLimits = levels.LimitsOf(SiteBuilding);
@@ -263,8 +263,24 @@ public sealed partial class VesselEditor : Node
         var text = head + string.Join(", ", parts);
         if (violations.Count > 0)
             text += "  |  over: " + string.Join(" ", violations.Select(v => v.Text()));
-        return (text, violations.Count > 0);
+        // Plan 491: the pill shows only the figures, compactly; the full wording (buildings, levels, the reason) is its tooltip.
+        var items = new List<LimitItem>();
+        items.Add(new LimitItem("Parts " + stats.Parts.ToString(ci) + (editorLimits.MaxParts is { } p ? "/" + p.ToString(ci) : ""), ToneOf(stats.Parts, editorLimits.MaxParts)));
+        items.Add(new LimitItem(stats.MassTonnes.ToString("0.#", ci) + (siteLimits.MaxMassTonnes is { } m ? "/" + m.ToString("0.#", ci) : "") + " t", ToneOf(stats.MassTonnes, siteLimits.MaxMassTonnes)));
+        if (stats.Size is { } box && (siteLimits.MaxHeightMetres is not null || siteLimits.MaxWidthMetres is not null || siteLimits.MaxLengthMetres is not null))
+        {
+            LimitItem Dim(string label, double value, double? max) => new(label + " " + value.ToString("0.0", ci) + (max is { } x ? "/" + x.ToString("0.#", ci) : "") + " m", ToneOf(value, max));
+            items.Add(Dim("H", box.Height, siteLimits.MaxHeightMetres));
+            items.Add(Dim("W", box.Width, siteLimits.MaxWidthMetres));
+            if (LaunchSite.IsRunway())
+                items.Add(Dim("L", box.Length, siteLimits.MaxLengthMetres));
+        }
+        return new EditorLimitsView(items, text);
     }
+
+    /// <summary>How near <paramref name="value"/> is to <paramref name="max"/> (none recorded: well inside): past it is over, within a tenth of it is near.</summary>
+    private static LimitTone ToneOf(double value, double? max) =>
+        max is not { } limit || limit <= 0.0 ? LimitTone.Ok : value > limit + 1e-9 ? LimitTone.Over : value >= limit * 0.9 ? LimitTone.Near : LimitTone.Ok;
 
     private CraftCost? _cost;
 
@@ -296,10 +312,10 @@ public sealed partial class VesselEditor : Node
         UpdateStatus();
     }
 
-    private (string Text, bool Over) _limits = ("", false);
+    private EditorLimitsView _limits = EditorLimitsView.None;
 
-    /// <summary>Plan 417: the facility limits line as last worked out (career only; the editor's bar shows it above the status line).</summary>
-    public (string Text, bool Over) Limits => _limits;
+    /// <summary>Plan 417: the facility limits as last worked out (career only; plan 491: the craft summary pill's second line).</summary>
+    public EditorLimitsView Limits => _limits;
 
     /// <summary>Plan 415: the funds in hand, or null when the game has none.</summary>
     public double? FundsInHand => FundsSession?.Invoke() is { FundsActive: true } s ? s.Funds!.Balance : null;
@@ -1260,7 +1276,7 @@ public sealed partial class VesselEditor : Node
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStats(summary); // plan 485: the craft's summary is the top left pill; the line of hints stays under the view
         _topBar.SetStatus(line ?? "");
-        _topBar.SetLimits(_limits.Text, _limits.Over);
+        _topBar.SetLimits(_limits);
     }
 
     /// <summary>One line on the offset gizmo: the selected part, and the drag in progress with its amount.</summary>

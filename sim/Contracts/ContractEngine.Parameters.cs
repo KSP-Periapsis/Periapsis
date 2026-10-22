@@ -151,7 +151,7 @@ public sealed partial class ContractEngine
         note = null;
         if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal))
             return false;
-        var inPlace = p.Goal == SituationGoal.Landed ? v.Situation == ContractSituation.Landed : v.Situation == ContractSituation.Orbiting;
+        var inPlace = p.Goal == SituationGoal.Landed ? SituationMeets(v.Situation, ContractSituation.Landed) : v.Situation == ContractSituation.Orbiting;
         if (!inPlace)
             return false;
         var typeOk = string.Equals(v.VesselType, p.VesselType, StringComparison.OrdinalIgnoreCase);
@@ -319,7 +319,14 @@ public sealed partial class ContractEngine
     }
 
     private static bool TestPlaceMet(ContractParameter p, VesselObservation v) =>
-        string.Equals(v.Body, p.Body, StringComparison.Ordinal) && v.Situation == p.TestSituation;
+        string.Equals(v.Body, p.Body, StringComparison.Ordinal) && SituationMeets(v.Situation, p.TestSituation);
+
+    /// <summary>
+    /// True when a vessel in <paramref name="actual"/> meets a requirement of <paramref name="asked"/>: the same situation, or, for a landed requirement,
+    /// standing at the launch site (a pad or runway is on the ground). A launch-site requirement still takes only the launch site.
+    /// </summary>
+    public static bool SituationMeets(ContractSituation actual, ContractSituation? asked) =>
+        asked is { } want && (actual == want || (want == ContractSituation.Landed && actual == ContractSituation.PreLaunch));
 
     private static string SituationWords(ContractSituation s) => s switch
     {

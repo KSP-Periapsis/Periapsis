@@ -114,6 +114,7 @@ public sealed partial class CareerUiCheck
             var rect = bar.GetGlobalRect();
             var view = bar.GetViewport().GetVisibleRect();
             Check(Math.Abs(rect.End.X - (view.Size.X - UiTheme.Px(UiTheme.Margin))) < 4 && rect.Position.Y < view.Size.Y * 0.2 && rect.Position.X >= 0, "the bar is in the top right corner and inside the screen (plan 485)");
+            _valueXBefore = BarValueXs(bar);
             // A gain in the three currencies (the cheat reason is not a strategy's).
             Flight.Session!.Rewards!.Apply(new CareerReward(RewardReason.Cheat, "harness gain", Funds: 1200.0, Science: 3.5, Reputation: 4.0));
         });
@@ -126,6 +127,11 @@ public sealed partial class CareerUiCheck
             Check(gains[0] == "+1,200" && gains[1] == "+3.5" && gains[2] == "+4", $"the gains must show with their sign (read {string.Join(" / ", gains)})");
             Check(bar.DeltaColor(CareerCurrency.Funds) == UiTheme.Gain, "a gain is drawn in the gain colour");
             Check(bar.TrendDirection == 1, "reputation went up: the arrow points up");
+            // Plan 491: the gain text must not push the numbers sideways (nor the bar's right edge, which is anchored).
+            var xsDuring = BarValueXs(bar);
+            _report["valueXBeforeGain"] = _valueXBefore;
+            _report["valueXDuringGain"] = xsDuring;
+            Check(_valueXBefore.Length == xsDuring.Length && _valueXBefore.Zip(xsDuring).All(p => Math.Abs(p.First - p.Second) < 0.5f), $"the values must not move while a gain shows (before {string.Join(",", _valueXBefore)}, during {string.Join(",", xsDuring)})");
             Check(bar.ReputationTooltip.Contains("harness gain", StringComparison.Ordinal), $"the reputation tooltip must carry the log (read '{bar.ReputationTooltip}')");
             Shot("career-ui-hub-gain.png");
             Flight.Session!.Rewards!.Apply(new CareerReward(RewardReason.Cheat, "harness loss", Funds: -300.0, Reputation: -2.0));
@@ -172,12 +178,18 @@ public sealed partial class CareerUiCheck
             var bar = editor.TopBar.Career;
             var barRect = bar.GetGlobalRect();
             Check(bar.Visible && bar.FundsText is not null && barRect.Position.X >= 0 && barRect.End.X <= view.Size.X, "the editor shows the career bar inside the screen");
-            var limits = editor.TopBar.FindChild("LimitsPill", true, false) as Control;
-            if (limits is { Visible: true })
+            // Plan 491: the facility limits are the second line of the craft summary pill, top left, compact.
+            var stats = editor.TopBar.FindChild("StatsPill", true, false) as Control;
+            var limitsText = editor.TopBar.LimitsText;
+            _report["limitsLine"] = limitsText;
+            _report["limitsTooltip"] = editor.TopBar.LimitsTooltip;
+            Check(limitsText.StartsWith("Parts ", StringComparison.Ordinal) && !limitsText.Contains("Vehicle Assembly", StringComparison.Ordinal), $"the limits line is compact and has no building name (read '{limitsText}')");
+            Check(editor.TopBar.LimitsTooltip.Contains("Vehicle Assembly Building", StringComparison.Ordinal), "the tooltip keeps the building and its level");
+            if (stats is { Visible: true })
             {
-                var limitsRect = limits.GetGlobalRect();
-                _report["limitsPill"] = new { x = (int)limitsRect.Position.X, width = (int)limitsRect.Size.X, height = (int)limitsRect.Size.Y };
-                Check(limitsRect.Position.X >= UiTheme.Px(UiTheme.EditorCatalogueWidth) && limitsRect.End.X <= view.Size.X - UiTheme.Px(UiTheme.EditorStagingWidth), "the limits line must lie between the catalogue and the staging column");
+                var statsRect = stats.GetGlobalRect();
+                _report["statsPill"] = new { x = (int)statsRect.Position.X, width = (int)statsRect.Size.X, height = (int)statsRect.Size.Y };
+                Check(statsRect.Position.X >= 0 && statsRect.End.X <= view.Size.X - UiTheme.Px(UiTheme.EditorStagingWidth) && statsRect.End.X <= barRect.Position.X, "the summary pill lies in the top left, clear of the career bar");
             }
             Shot("career-ui-editor-limits.png");
         });

@@ -51,13 +51,6 @@ actually inserts the stage between two stages, so the highlight is misleading. W
 line between the stages where it will land, with no stage highlight. Keep the stage highlight for dragging a single part
 icon, which joins the stage it is dropped on. Same rule in flight staging if it can be reordered there.
 
-### Career bar numbers jump sideways while the green reward text shows - [reported, owner 2026-10-22]
-Back in the hub after a contract, the career bar (science, funds, reputation) shows the green gain text, e.g. "+12,000".
-That text pushes the numbers sideways, and they jump back when it fades. Give each value a fixed-width slot sized for
-the number plus its gain, e.g. a minimum width and tabular (monospaced) digits, or draw the gain over or below the
-number instead of inline. Nothing should shift while it shows or fades. Plan 485-harness-focus just moved the bar top
-right; build on that.
-
 ### NERV's collision shape is too short: the engine bell sinks into the ground - [reported, owner 2026-10-22]
 A NERV resting on the ground sits with its bell inside the terrain, so its collider doesn't reach the bottom of the
 drawn model. Check how its collision shape is built (the .mu colliders or the drag/hull points used for ground contact)
@@ -70,20 +63,6 @@ front. Radial parts face outward along their surface-attach normal, and the prev
 Plan 353 fixed the cockpit preview's forward. For surface-attached radial parts, turn the preview so the side away from
 the `srfAttach` node faces the camera. Check the other radial parts too (RCS blocks, radial decouplers, lights,
 ladders, radial engines).
-
-### Editor facility-limits line is redundant and cluttered - [reported, owner 2026-10-22]
-The editor shows one long line: "Vehicle Assembly Building 1, Launch Pad 1: parts 9 of 30, mass 9.22 of 18 t, height 4.8
-of 20, width 4 of 21.2 m" (plans 417/423). There is only one VAB, and the title bar already says which building it is, so the
-building name and level are noise. Show only the limits, compactly, e.g. "Parts 9/30 · 9.2/18 t · H 4.8/20 m · W 4.0/21.2 m".
-Merge them into the craft summary pill that plan 485 moved top left instead of a separate line. Colour a value amber
-near its limit and red over it, and keep the full wording, with building and pad level, in a tooltip.
-
-### Being on the launch site doesn't satisfy "Landed at Kerbin" - [reported, owner 2026-10-22]
-A contract asking for "landed at Kerbin" is not met while the vessel stands on the pad or runway.
-`ContractSituationOf` (`sim/Presentation/DemoFreePlaySession.Contracts.cs`) reports the pad deck as its own
-launch-site situation, so the landed check fails. Owner: being at the launch site should count as landed. Make a landed
-requirement accept the launch-site and prelaunch situations too, while a "at the launch site" requirement still only
-accepts the pad or runway. Check the situation row (plan 484 and the editor contracts panel) shows green on the pad.
 
 ### Editor: a part flipped upside down won't attach to a stack node (NERV on a tank's top) - [reported, owner 2026-10-22]
 Capsule, then FL-T100 on top, then a NERV held upside down over the tank's top node. The node marker is not grey, so the

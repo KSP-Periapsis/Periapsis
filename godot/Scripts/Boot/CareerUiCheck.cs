@@ -162,5 +162,11 @@ public sealed partial class CareerUiCheck : Node, IBootFlowCheck
 
     private string InstallCraft(string folder, string name) => Path.Combine(_flow.InstallRoot, "Ships", folder, name + ".craft");
 
+    private double[] _valueXBefore = Array.Empty<double>();
+
+    /// <summary>The left edge of each shown value of the career bar (plan 491's check that a gain does not move them).</summary>
+    private static double[] BarValueXs(Control bar) =>
+        new[] { "ScienceValue", "FundsValue", "ReputationValue" }.Select(n => bar.FindChild(n, true, false) as Control).Where(c => c is not null && c.IsVisibleInTree()).Select(c => c!.GlobalPosition.X).ToArray();
+
     private static string Money(double amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
 }

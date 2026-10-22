@@ -270,8 +270,11 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             editor.RefreshLimits();
             var line = editor.TopBar.LimitsText;
             _report["limitsLineLevel1"] = line;
-            Check(line.Contains($"parts {_partsAtStart} of {_partsAtStart}", StringComparison.Ordinal) && line.Contains("Vehicle Assembly Building 1", StringComparison.Ordinal), $"the limits line must show the part count against the limit (read '{line}')");
-            Check(editor.TopBar.LimitsOver && line.Contains("over:", StringComparison.Ordinal) && line.Contains("Launch Pad (level 1)", StringComparison.Ordinal), $"the mass over the pad's limit must show red with the reason (read '{line}')");
+            var tip = editor.TopBar.LimitsTooltip;
+            _report["limitsTooltipLevel1"] = tip;
+            Check(line.Contains($"Parts {_partsAtStart}/{_partsAtStart}", StringComparison.Ordinal) && !line.Contains("Vehicle Assembly", StringComparison.Ordinal), $"the limits line must show the part count against the limit without the building (read '{line}')");
+            Check(tip.Contains("Vehicle Assembly Building 1", StringComparison.Ordinal), $"the tooltip must keep the building and level (read '{tip}')");
+            Check(editor.TopBar.LimitsOver && tip.Contains("over:", StringComparison.Ordinal) && tip.Contains("Launch Pad (level 1)", StringComparison.Ordinal), $"the mass over the pad's limit must show red with the reason in the tooltip (read '{tip}')");
         });
         WaitSeconds(0.4);
         Do(() => Shot("facilities-editor-over.png"));

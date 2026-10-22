@@ -419,6 +419,35 @@ public class Contracts421Tests
     }
 
     [Fact]
+    public void A_landed_requirement_accepts_the_launch_site_and_a_launch_site_requirement_does_not_accept_landed_elsewhere()
+    {
+        Assert.True(ContractEngine.SituationMeets(ContractSituation.PreLaunch, ContractSituation.Landed));
+        Assert.True(ContractEngine.SituationMeets(ContractSituation.Landed, ContractSituation.Landed));
+        Assert.True(ContractEngine.SituationMeets(ContractSituation.PreLaunch, ContractSituation.PreLaunch));
+        Assert.False(ContractEngine.SituationMeets(ContractSituation.Landed, ContractSituation.PreLaunch));
+        Assert.False(ContractEngine.SituationMeets(ContractSituation.Splashed, ContractSituation.Landed));
+        Assert.False(ContractEngine.SituationMeets(ContractSituation.Flying, ContractSituation.Landed));
+        Assert.False(ContractEngine.SituationMeets(ContractSituation.Landed, null));
+    }
+
+    [Fact]
+    public void A_test_asked_landed_is_met_on_the_pad_and_one_asked_at_the_launch_site_is_not_met_landed_elsewhere()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.UseStaging = false;
+        p.Constraints = new List<ParamConstraint>();
+        var part = new PartRef("p1", "engineX");
+        p.TestSituation = ContractSituation.Landed;
+        Assert.Null(ContractEngine.TestRefusal(p, Obs("v", p.Body!, ContractSituation.PreLaunch)));
+        Assert.Null(ContractEngine.TestRefusal(p, Obs("v", p.Body!, ContractSituation.Landed)));
+        Assert.NotNull(ContractEngine.TestRefusal(p, Obs("v", p.Body!, ContractSituation.Flying, altitude: 2000)));
+        p.TestSituation = ContractSituation.PreLaunch;
+        Assert.Null(ContractEngine.TestRefusal(p, Obs("v", p.Body!, ContractSituation.PreLaunch)));
+        Assert.StartsWith("needs: at the launch site", ContractEngine.TestRefusal(p, Obs("v", p.Body!, ContractSituation.Landed)));
+    }
+
+    [Fact]
     public void Running_the_test_by_hand_counts_only_inside_the_parameters_and_says_why_not()
     {
         var (f, c) = Accepted(ContractTypes.Test);

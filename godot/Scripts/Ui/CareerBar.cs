@@ -43,9 +43,9 @@ public sealed partial class CareerBar : PanelContainer
 
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        _scienceCell = Cell("Science", _scienceValue, _scienceDelta, "ScienceValue", "ScienceDelta", "Science points in hand");
+        _scienceCell = Cell("Science", _scienceValue, _scienceDelta, "ScienceValue", "ScienceDelta", "Science points in hand", null, "99,999.9", "+9,999.9");
         _fundsCell = Cell("Funds", _fundsValue, _fundsDelta, "FundsValue", "FundsDelta", "Funds in hand");
-        _reputationCell = Cell("Reputation", _reputationValue, _reputationDelta, "ReputationValue", "ReputationDelta", "Reputation", _trend);
+        _reputationCell = Cell("Reputation", _reputationValue, _reputationDelta, "ReputationValue", "ReputationDelta", "Reputation", _trend, "9,999", "+999");
         row.AddChild(_scienceCell);
         row.AddChild(_fundsCell);
         row.AddChild(_reputationCell);
@@ -61,9 +61,16 @@ public sealed partial class CareerBar : PanelContainer
         AddChild(row);
     }
 
-    private static VBoxContainer Cell(string caption, Label value, Label delta, string valueName, string deltaName, string tooltip, Control? trend = null)
+    private static VBoxContainer Cell(string caption, Label value, Label delta, string valueName, string deltaName, string tooltip, Control? trend = null, string widestValue = "9,999,999", string widestDelta = "+9,999,999")
     {
         var cell = new VBoxContainer { MouseFilter = MouseFilterEnum.Pass, TooltipText = tooltip };
+        // Plan 491: a cell reserves the width of its caption plus the widest change beside it, or of its widest value, so the gain that shows for a few seconds (and fades) never pushes the numbers sideways.
+        var font = value.GetThemeFont("font");
+        var gap = UiTheme.PxI(UiTheme.Gap);
+        var captionSize = UiTheme.PxI(UiTheme.FontCaption);
+        var headWidth = font.GetStringSize(caption.ToUpperInvariant(), HorizontalAlignment.Left, -1, captionSize).X + gap + font.GetStringSize(widestDelta, HorizontalAlignment.Left, -1, captionSize).X;
+        var valueWidth = font.GetStringSize(widestValue, HorizontalAlignment.Left, -1, UiTheme.PxI(UiTheme.FontBody)).X + (trend is null ? 0f : UiTheme.PxI(UiTheme.Gap * 0.6f) + UiTheme.Px(UiTheme.FontBody));
+        cell.CustomMinimumSize = new Vector2(Mathf.Ceil(Mathf.Max(headWidth, valueWidth)), 0);
         cell.AddThemeConstantOverride("separation", 0);
         var head = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         head.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));

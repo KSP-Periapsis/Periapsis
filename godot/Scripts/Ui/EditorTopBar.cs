@@ -1,9 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Periapsis.GodotHead.Ui;
+
+/// <summary>How near a craft figure is to its facility limit (plan 491): well inside, within a tenth of it, or past it.</summary>
+public enum LimitTone
+{
+    Ok = 0,
+    Near = 1,
+    Over = 2,
+}
+
+/// <summary>One figure of the compact limits line ("Parts 9/30") and how near its limit it is.</summary>
+public readonly record struct LimitItem(string Text, LimitTone Tone);
+
+/// <summary>The limits line of the craft summary pill: the compact figures, the full wording with the buildings and the reasons (the pill's tooltip), and the compact text joined.</summary>
+public sealed record EditorLimitsView(IReadOnlyList<LimitItem> Items, string Tooltip)
+{
+    /// <summary>Nothing to show (sandbox and science games).</summary>
+    public static EditorLimitsView None { get; } = new(Array.Empty<LimitItem>(), "");
+
+    /// <summary>The figures joined with a middle dot.</summary>
+    public string Text => string.Join(" · ", Items.Select(i => i.Text));
+
+    /// <summary>True while any figure is past its limit.</summary>
+    public bool Over => Items.Any(i => i.Tone == LimitTone.Over);
+}
 
 /// <summary>
 /// The vessel editor's top bar and status line (plan 274), in the kit's style: the building's name, the ship-name field, Save, Load, Launch and Return (to the space
@@ -195,24 +221,53 @@ public sealed partial class EditorTopBar : Control
             _statusPill.Visible = text.Length > 0; // the line of hints under the view: only while there is one
     }
 
-    private PanelContainer? _limitsPill;
-    private Label? _limitsLabel;
+    private PanelContainer? _statsPill;
+    private HBoxContainer? _limitsRow;
+    private string _limitsKey = "";
 
-    /// <summary>Plan 417: the facility limits line ("Vehicle Assembly Building level 1: parts 12 of 30, mass 4.2 of 18 t"), drawn in the danger colour while a limit is exceeded; empty hides it.</summary>
-    public void SetLimits(string text, bool over)
+    /// <summary>
+    /// Plan 491 (merged into the craft summary pill, plan 485): the facility limits as a compact second line of the pill, each figure coloured by how near its limit it is (amber near, red over),
+    /// the full wording with the buildings and the reason in the pill's tooltip; no limits (sandbox, science) hide the line.
+    /// </summary>
+    public void SetLimits(EditorLimitsView view)
     {
-        if (_limitsPill is null || _limitsLabel is null)
+        if (_limitsRow is null || _statsPill is null)
             return;
-        _limitsLabel.Text = text;
-        _limitsPill.Visible = text.Length > 0;
-        _limitsLabel.AddThemeColorOverride("font_color", over ? UiTheme.Danger : UiTheme.Text);
+        var key = view.Text + "|" + string.Join(",", view.Items.Select(i => (int)i.Tone)) + "|" + view.Tooltip;
+        if (key == _limitsKey)
+            return;
+        _limitsKey = key;
+        foreach (var child in _limitsRow.GetChildren())
+            child.QueueFree();
+        _limitsRow.Visible = view.Items.Count > 0;
+        for (var i = 0; i < view.Items.Count; i++)
+        {
+            if (i > 0)
+                _limitsRow.AddChild(UiKit.Text("·", UiTheme.FontChip, UiTheme.TextDim));
+            var item = view.Items[i];
+            var colour = item.Tone == LimitTone.Over ? UiTheme.Danger : item.Tone == LimitTone.Near ? UiTheme.Warning : UiTheme.Text;
+            _limitsRow.AddChild(UiKit.Text(item.Text, UiTheme.FontChip, colour));
+        }
+        _statsPill.TooltipText = view.Tooltip;
+        _statsPill.MouseFilter = view.Tooltip.Length > 0 ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
+        _limitsText = view.Text;
+        _limitsTone = view.Items.Count == 0 ? LimitTone.Ok : view.Items.Max(i => i.Tone);
     }
 
-    /// <summary>The facility limits line as drawn ("" when hidden).</summary>
-    public string LimitsText => _limitsPill is { Visible: true } && _limitsLabel is not null ? _limitsLabel.Text : "";
+    private string _limitsText = "";
+    private LimitTone _limitsTone = LimitTone.Ok;
 
-    /// <summary>True while the limits line is drawn in the danger colour.</summary>
-    public bool LimitsOver => _limitsLabel is not null && _limitsPill is { Visible: true } && _limitsLabel.GetThemeColor("font_color") == UiTheme.Danger;
+    /// <summary>The compact limits line as drawn ("" when hidden).</summary>
+    public string LimitsText => _limitsRow is { Visible: true } ? _limitsText : "";
+
+    /// <summary>The craft summary pill's tooltip (the limits with their buildings and the reasons).</summary>
+    public string LimitsTooltip => _statsPill?.TooltipText ?? "";
+
+    /// <summary>True while a limit is exceeded (a figure drawn in the danger colour).</summary>
+    public bool LimitsOver => _limitsRow is { Visible: true } && _limitsTone == LimitTone.Over;
+
+    /// <summary>True while a limit is near but not exceeded (a figure drawn in the warning colour).</summary>
+    public bool LimitsNear => _limitsRow is { Visible: true } && _limitsTone == LimitTone.Near;
 
     public override void _Ready()
     {
@@ -299,41 +354,26 @@ public sealed partial class EditorTopBar : Control
         statsPill.GrowHorizontal = GrowDirection.End;
         statsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         statsLabel.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorCatalogueWidth) - UiTheme.Px(UiTheme.Gap * 3f), 0);
+        statsLabel.HorizontalAlignment = HorizontalAlignment.Left;
+        // Plan 491: the facility limits are a second line of this pill.
+        statsPill.RemoveChild(statsLabel);
+        var statsColumn = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        statsColumn.AddThemeConstantOverride("separation", 0);
+        statsColumn.AddChild(statsLabel);
+        _limitsRow = new HBoxContainer { Name = "LimitsRow", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _limitsRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.8f));
+        statsColumn.AddChild(_limitsRow);
+        statsPill.AddChild(statsColumn);
+        _statsPill = statsPill;
         AddChild(statsPill);
         Career.SetAnchorsPreset(LayoutPreset.TopRight);
         Career.GrowHorizontal = GrowDirection.Begin;
         Career.OffsetRight = -UiTheme.Px(UiTheme.Margin);
         Career.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
         AddChild(Career);
-        // Plans 417 and 427: one summary strip under the tool strip (the bottom of the screen holds the symmetry bar and the status line): the career bar, then the facility limits line wrapped to the
-        // width the panels on both sides leave, so neither reaches over the catalogue or the staging column.
-        var (limitsPill, limitsLabel) = UiKit.Pill("", UiTheme.FontChip);
-        _limitsPill = limitsPill;
-        _limitsLabel = limitsLabel;
-        limitsPill.Name = "LimitsPill";
-        var limitsBox = UiKit.PanelStyle(true, UiTheme.CornerRadius);
-        limitsBox.ContentMarginLeft = limitsBox.ContentMarginRight = UiTheme.Px(UiTheme.Gap * 1.5f);
-        limitsBox.ContentMarginTop = limitsBox.ContentMarginBottom = UiTheme.Px(UiTheme.Gap * 0.8f);
-        limitsPill.AddThemeStyleboxOverride("panel", limitsBox);
-        limitsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        limitsPill.Visible = false;
-        limitsPill.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        _strip = new VBoxContainer { Name = "SummaryStrip", MouseFilter = MouseFilterEnum.Ignore };
-        _strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _strip.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _strip.GrowHorizontal = GrowDirection.Both;
-        _strip.GrowVertical = GrowDirection.End;
-        _strip.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(52f);
-        _strip.AddChild(limitsPill);
-        AddChild(_strip);
-        FitStrip();
-        GetViewport().SizeChanged += FitStrip;
-        TreeExiting += () => GetViewport().SizeChanged -= FitStrip;
     }
 
-    private VBoxContainer? _strip;
-
-    /// <summary>The career bar in the summary strip (funds, science and reputation of the game, the converting marker); hidden in sandbox.</summary>
+    /// <summary>The career bar in the top right corner (funds, science and reputation of the game, the converting marker); hidden in sandbox.</summary>
     public CareerBar Career { get; } = new();
 
     /// <summary>Plan 427: where the career bar reads what it shows from (the editor sets it to the session's summary); null shows nothing.</summary>
@@ -343,24 +383,6 @@ public sealed partial class EditorTopBar : Control
     {
         if (CareerSource is { } source)
             Career.Poll(source, delta);
-    }
-
-    /// <summary>The widest the strip is: what the catalogue on the left and the staging column on the right leave, never more than <see cref="StripMaxWidth"/>.</summary>
-    public const float StripMaxWidth = 720f;
-
-    /// <summary>Plan 427: the width of the summary strip's limits line now (the harness checks it stays between the two side panels).</summary>
-    public float StripWidth { get; private set; }
-
-    private void FitStrip()
-    {
-        if (_limitsLabel is null || !IsInsideTree())
-            return;
-        var width = GetViewport().GetVisibleRect().Size.X;
-        var margin = UiTheme.Px(UiTheme.Margin);
-        var side = margin + Mathf.Max(UiTheme.Px(UiTheme.EditorCatalogueWidth), UiTheme.Px(UiTheme.EditorStagingWidth)) + UiTheme.Px(UiTheme.Gap * 2f);
-        StripWidth = (float)Mathf.Clamp(width - 2f * side, UiTheme.Px(220f), UiTheme.Px(StripMaxWidth));
-        _limitsLabel.CustomMinimumSize = new Vector2(StripWidth - UiTheme.Px(UiTheme.Gap * 3f) - 2f * UiTheme.Px(UiTheme.OutlineWidth), 0);
-        _limitsPill?.ResetSize();
     }
 
     private static Button Button(string text, string tooltip, Action pressed)
