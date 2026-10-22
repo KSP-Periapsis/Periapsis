@@ -74,6 +74,25 @@ public static class AnimateGenericDeploy
         return true;
     }
 
+    /// <summary>
+    /// Plan 521: true when the part's editor window offers an open / close choice for the launch state: <see cref="IsToggleable"/> without the drag-cube condition (the editor has no
+    /// cubes), and not a one-shot part (the inflatable shield cannot start spent).
+    /// </summary>
+    public static bool IsEditorOpenable(PartDefinition def)
+    {
+        if (FindModule(def) is null || IsOneShot(def))
+            return false;
+        foreach (var node in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal) || NameOf(node) is not { } n)
+                continue;
+            if (n.StartsWith(EngineModulePrefix, StringComparison.Ordinal)
+                || string.Equals(n, GrappleModule, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>True when the animation plays once only (<c>disableAfterPlaying = true</c>): it never closes again.</summary>
     public static bool IsOneShot(PartDefinition def)
     {

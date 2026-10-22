@@ -59,6 +59,9 @@ public static class EditorPlacement
     /// </summary>
     public const double SnapScreenPixels = 90.0;
 
+    /// <summary>Plan 521: what a pair that would turn the held part round (the two nodes point the same way) is handicapped by in the choice of the nearest pair, in metres and in pixels. [H] our choice, a little over the 5 cm between a bay's outer and inner node.</summary>
+    public const double SameFacingBiasMetres = 0.06, SameFacingBiasPixels = 8.0;
+
     /// <summary>Degrees of one rotation step, and of a step with the flip modifier held.</summary>
     public const double RotationStepDegrees = 90.0;
     public const double RotationFlipDegrees = 180.0;
@@ -308,6 +311,10 @@ public static class EditorPlacement
                     if (measure > SnapDistanceMetres)
                         continue;
                 }
+                // Plan 521: a service or cargo bay has an inner node (top2) 5 cm from its outer one (top) pointing the other way. A node whose direction already opposes the held
+                // node's wins over one that would turn the part round when the two are nearly as close, so the outer node is not lost to the inner one 2 cm nearer the cursor.
+                if (Vec3.Dot(ghostRotation.Rotate(Direction(childNode)).Normalized, parentPose.Rotation.Rotate(Direction(parentNode)).Normalized) > 0.0)
+                    measure += project is not null ? SameFacingBiasPixels : SameFacingBiasMetres;
                 if (measure < nearestMeasure)
                 {
                     nearestMeasure = measure;

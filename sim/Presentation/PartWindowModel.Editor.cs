@@ -68,7 +68,14 @@ public sealed partial class PartWindowModel
     /// <summary>True when the part has anything to deploy: a deployable wheel or leg, or a panel, antenna or radiator module.</summary>
     public static bool IsEditorDeployable(PartDefinition part) =>
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
-        || CraftDeployStates.DeployableModuleName(part) is not null;
+        || CraftDeployStates.DeployableModuleName(part) is not null
+        || IsEditorAnimation(part);
+
+    /// <summary>Plan 521: a part whose only deploy is a generic open / close animation (a service or cargo bay, a science unit's doors): the launch choice is its animation position, 1 open-end and 0 closed-end.</summary>
+    public static bool IsEditorAnimation(PartDefinition part) =>
+        AnimateGenericDeploy.IsEditorOpenable(part)
+        && !(WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
+        && CraftDeployStates.DeployableModuleName(part) is null;
 
     /// <summary>
     /// Whether a deployable part starts extended at launch with these settings (plan 332: the editor draws that state and plays its animation when the choice changes):
@@ -77,7 +84,9 @@ public sealed partial class PartWindowModel
     public static bool EditorStartsExtended(PartDefinition part, PartLaunchSettings settings) =>
         settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
 
+    // Plan 521: an animated part starts at its closed end (the Mk2 and Mk3 bays are closed at animation position 1).
     private static bool DefaultExtended(PartDefinition part) =>
+        IsEditorAnimation(part) ? AnimateGenericDeploy.ClosedPositionOf(part) >= 0.5 :
         WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec) && CraftDeployStates.LaunchDefault(spec).IsExtended;
 
     private static PartLaunchSettings SettingsOf(EditorAssemblyDraft draft, string entryId) =>
@@ -114,7 +123,10 @@ public sealed partial class PartWindowModel
         if (IsEditorDeployable(part))
         {
             var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
-            m.Deploy = new PartWindowDeployRow(extended, extended ? "Extended at launch" : "Retracted at launch", true, null, EditorActionDeploy);
+            var label = IsEditorAnimation(part)
+                ? ((AnimateGenericDeploy.ClosedPositionOf(part) >= 0.5 ? extended : !extended) ? "Closed at launch" : "Open at launch")
+                : extended ? "Extended at launch" : "Retracted at launch";
+            m.Deploy = new PartWindowDeployRow(extended, label, true, null, EditorActionDeploy);
         }
 
         // Plan 447 (inventory step 4): a part with slots shows them; the items on offer are the storable cargo parts.
