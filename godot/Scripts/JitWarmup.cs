@@ -87,7 +87,13 @@ public static class JitWarmup
         // enumerator a foreach over a list of structs makes, the override a LINQ call reaches, the implementation behind an interface call, the engine bindings the sound first touches), compiled
         // whole. Scanning for every such type was tried (9,000 closed generic types, a minute of compiling and a slower first minute of play); the list is what was actually used. A name that no
         // longer resolves is skipped. How to remake the list: <c>Data/jit-warm-types.txt</c>'s header.
+        var phase = watch.Elapsed.TotalMilliseconds;
         ListedTypes = PrepareListedTypes();
+        var listed = watch.Elapsed.TotalMilliseconds - phase;
+        phase = watch.Elapsed.TotalMilliseconds;
+        WarmByCalling();
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_LOG") == "1")
+            Godot.GD.Print($"[JitWarmup] first pass {phase:0} ms, listed types {listed:0} ms, warm calls {watch.Elapsed.TotalMilliseconds - phase:0} ms");
         // Second pass: the generic instantiations the first pass's methods call (a List of a struct of ours, a tuple dictionary, a LINQ query over our types). The first call of each is compiled
         // too, on the frame that needs it, and the stage press made 170 of them. Found by reading the call tokens of every method body; a token that is not a generic method or a method of a
         // generic type, or that does not resolve (the scan is by bytes), is skipped.
@@ -134,6 +140,208 @@ public static class JitWarmup
 
     /// <summary>Types of the recorded list (<c>Data/jit-warm-types.txt</c>) that resolved and were prepared whole.</summary>
     public static int ListedTypes { get; private set; } = -1;
+
+    /// <summary>
+    /// Plan 496: what the first stage press still compiled on the main thread after <c>PrepareMethod</c> had been through it (<c>PERIAPSIS_JIT_LOG=1</c> on the 600-part craft): the ground probes' cast
+    /// (the clamps' release is the first frame that casts through the combined probe), the generic array interfaces and generic maths a press reaches through an array or a LINQ call. The code is
+    /// run once on the warm-up thread with throwaway values: pure functions of their arguments, nothing shared is touched.
+    /// </summary>
+    private static void WarmByCalling()
+    {
+        try
+        {
+            var centre = new Periapsis.Sim.Math.Vec3(6.0e5, 0.0, 0.0);
+            var up = new Periapsis.Sim.Math.Vec3(1.0, 0.0, 0.0);
+            var pad = new Periapsis.Sim.Physics.PadDeckGroundProbe(centre, 6.0e5, 100.0);
+            var plane = new Periapsis.Sim.Physics.PlaneGroundProbe(centre, up);
+            var combined = new Periapsis.Sim.Physics.CombinedGroundProbe(pad, plane);
+            Periapsis.Sim.Physics.IGroundProbe[] probes = { pad, plane, combined };
+            foreach (var probe in probes)
+            {
+                probe.TryCast(centre + up * 10.0, up * -1.0, 20.0, out _);
+                probe.TryCast(centre - up * 1.0, up * -1.0, 20.0, out _);
+            }
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            // The sorted copy of keys with their indices (a split orders its pieces by a double key).
+            Array.Sort(new double[] { 2.0, 1.0 }, new[] { 0, 1 });
+        }
+        catch (Exception)
+        {
+        }
+        TouchArrayInterfaces<int>();
+        TouchArrayInterfaces<long>();
+        TouchArrayInterfaces<float>();
+        TouchArrayInterfaces<double>();
+        TouchArrayInterfaces<bool>();
+        TouchArrayInterfaces<byte>();
+        TouchArrayInterfaces<string>();
+        TouchArrayInterfaces<Periapsis.Sim.Math.Vec3>();
+        TouchArrayInterfaces<(int, int)>();
+        TouchArrayInterfaces<(int, double)>();
+        TouchStructArrayInterfaces();
+        TouchMaths<int>();
+        TouchMaths<long>();
+        TouchMaths<float>();
+        TouchMaths<double>();
+        PrepareClosedGenericsOfFields(typeof(VesselNodes), new[] { "PickBy", "PickWhere", "Replace" });
+    }
+
+    /// <summary>The count, indexer and enumerator an array answers through <c>IList&lt;T&gt;</c> and <c>IReadOnlyList&lt;T&gt;</c> are generic methods of <c>SZArrayHelper</c>, one compile per element type.</summary>
+    private static void TouchArrayInterfaces<T>()
+    {
+        try
+        {
+            IList<T> list = new T[1];
+            IReadOnlyList<T> readOnly = new T[1];
+            IEnumerable<T> sequence = new T[1];
+            _ = list.Count + readOnly.Count + sequence.Count();
+            _ = list[0];
+            _ = readOnly[0];
+            _ = list.Contains(default!);
+            foreach (var _ in sequence)
+            {
+            }
+            foreach (var _ in list)
+            {
+            }
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(new List<T> { default! });
+            _ = span.Length;
+            var copy = new T[2];
+            span.CopyTo(copy);
+            Array.Copy(copy, 0, copy, 1, 1);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The same for every struct of the sim and the data layer, and its nullable: a press reaches the array interfaces and the list span of one of them or another (a contact element, a sound curve
+    /// point, a propellant mix entry: each found on the main thread by a recorded run), and which one depends on the craft. Tier-0 compiles of a dozen small methods per struct, on the background thread.
+    /// </summary>
+    private static void TouchStructArrayInterfaces()
+    {
+        var touch = typeof(JitWarmup).GetMethod(nameof(TouchArrayInterfaces), BindingFlags.NonPublic | BindingFlags.Static);
+        if (touch is null)
+            return;
+        // Only the structs that a signature or a field names as the element of an array or a list: a scan of every struct was 5.9 s of background compiling.
+        var elements = new HashSet<Type>();
+        foreach (var assembly in new[] { typeof(Periapsis.Sim.Math.Vec3).Assembly, typeof(Periapsis.Data.Parts.PartDefinition).Assembly })
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t is not null).ToArray()!;
+            }
+            foreach (var type in types)
+            {
+                if (_stop)
+                    return;
+                if (type.ContainsGenericParameters)
+                    continue;
+                try
+                {
+                    foreach (var field in type.GetFields(AllDeclared))
+                        CollectElement(field.FieldType, elements);
+                    foreach (var method in type.GetMethods(AllDeclared))
+                    {
+                        CollectElement(method.ReturnType, elements);
+                        foreach (var parameter in method.GetParameters())
+                            CollectElement(parameter.ParameterType, elements);
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+        foreach (var element in elements)
+        {
+            if (_stop)
+                return;
+            try
+            {
+                touch.MakeGenericMethod(element).Invoke(null, null);
+            }
+            catch (Exception)
+            {
+            }
+        }
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_LOG") == "1")
+            Godot.GD.Print($"[JitWarmup] array element structs touched: {elements.Count}");
+    }
+
+    /// <summary>Adds the struct element type of an array or a list-shaped generic (<c>T[]</c>, <c>List&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>, ...), when it is one of ours or a tuple or nullable of them.</summary>
+    private static void CollectElement(Type type, HashSet<Type> elements)
+    {
+        if (type.IsByRef)
+            type = type.GetElementType()!;
+        Type? element = null;
+        if (type.IsArray)
+            element = type.GetElementType();
+        else if (type.IsGenericType && !type.IsGenericTypeDefinition)
+        {
+            var definition = type.GetGenericTypeDefinition();
+            if (definition == typeof(List<>) || definition == typeof(IList<>) || definition == typeof(IReadOnlyList<>) || definition == typeof(IEnumerable<>)
+                || definition == typeof(ICollection<>) || definition == typeof(IReadOnlyCollection<>))
+                element = type.GetGenericArguments()[0];
+        }
+        if (element is null || !element.IsValueType || element.IsEnum || element.IsPrimitive || element.IsByRefLike || element.ContainsGenericParameters)
+            return;
+        elements.Add(element);
+    }
+
+    private static void TouchMaths<T>() where T : System.Numerics.INumberBase<T>
+    {
+        try
+        {
+            _ = double.CreateChecked(T.One);
+            _ = double.CreateTruncating(T.One);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>Compiles the named generic methods of a type over the element type of each of its <c>List&lt;T&gt;</c> fields (the closed instantiations its callers will make).</summary>
+    private static void PrepareClosedGenericsOfFields(Type owner, string[] methodNames)
+    {
+        try
+        {
+            var elements = new HashSet<Type>();
+            foreach (var field in owner.GetFields(AllDeclared))
+            {
+                if (field.FieldType is { IsGenericType: true } ft && ft.GetGenericTypeDefinition() == typeof(List<>))
+                    elements.Add(ft.GetGenericArguments()[0]);
+            }
+            foreach (var method in owner.GetMethods(AllDeclared))
+            {
+                if (!method.IsGenericMethodDefinition || Array.IndexOf(methodNames, method.Name) < 0)
+                    continue;
+                foreach (var element in elements)
+                    Prepare(method.MakeGenericMethod(element));
+            }
+            // The list's own helpers over a struct element (the span and the array interfaces a shrink goes through) are one compile per element type as well.
+            var touch = typeof(JitWarmup).GetMethod(nameof(TouchArrayInterfaces), BindingFlags.NonPublic | BindingFlags.Static);
+            foreach (var element in elements)
+            {
+                if (element.IsValueType && touch is not null)
+                    touch.MakeGenericMethod(element).Invoke(null, null);
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
 
     private const BindingFlags AllDeclared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
@@ -350,6 +558,8 @@ public static class JitWarmup
         return prepared;
     }
 
+    private static readonly HashSet<string>? TraceNames = System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_TRACE_TYPES") is { Length: > 0 } names ? new HashSet<string>(names.Split(','), StringComparer.Ordinal) : null;
+
     private static int Prepare(MethodBase method)
     {
         if (method.IsAbstract || method.ContainsGenericParameters || method.IsGenericMethodDefinition)
@@ -360,10 +570,14 @@ public static class JitWarmup
             if ((impl & MethodImplAttributes.InternalCall) != 0 || (impl & MethodImplAttributes.Runtime) != 0)
                 return 0;
             RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            if (TraceNames is not null && method.DeclaringType is { } declaring && TraceNames.Contains(declaring.Name))
+                Godot.GD.Print($"[JitWarmup] prepared {declaring.Name}::{method.Name}");
             return 1;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (TraceNames is not null && method.DeclaringType is { } declaring && TraceNames.Contains(declaring.Name))
+                Godot.GD.Print($"[JitWarmup] prepare failed {declaring.Name}::{method.Name}: {ex.GetType().Name}");
             return 0;
         }
     }

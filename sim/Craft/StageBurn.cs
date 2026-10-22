@@ -35,6 +35,7 @@ internal static class StageBurn
     /// <param name="startMassKg">Total mass of the vessel at the start of the segment.</param>
     /// <param name="resourceDensities">Densities (kg per unit); the tank's own density when absent.</param>
     /// <param name="nextDropPartIds">Parts the next stage takes away, or null when nothing more will be staged.</param>
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1): no tier-0 code with on-stack-replacement jits on the first stage press
     internal static Result Run(
         ResourceInventory inventory,
         IReadOnlyList<ActiveEngines.ThrusterGroup> groups,

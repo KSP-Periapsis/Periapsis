@@ -48,6 +48,9 @@ public sealed partial class FlightSound : Node
     private readonly InstallAudioLoader _loader;
     private bool _stagingClipLoaded;
     private bool _stagingWarmed;
+    // Plan 496: the clips of the craft's engine and RCS loops, whose looping stream (a copy of the decoded samples into the engine, one to three milliseconds each) is made one per frame
+    // once the worker has decoded the clip, not on the frame the first engine of that kind lights (the first stage press made them all, 8 ms).
+    private readonly List<string> _loopWarm = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _preloadClips = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _pcm = new(StringComparer.Ordinal);
     private int _preloadWorkerRunning;
@@ -217,9 +220,21 @@ public sealed partial class FlightSound : Node
                 AddChild(player);
                 player.Finished += player.QueueFree;
                 player.Play();
+                // Plan 496: the same through a positional player (how every engine, RCS and chute sound plays), so the first engine loop of a stage press does not meet the engine's 3D player,
+                // its play call and its release for the first time.
+                var positional = new AudioStreamPlayer3D
+                {
+                    Stream = warm, VolumeDb = -80f, Bus = AudioBuses.Effects, UnitSize = (float)EngineUnitSize, MaxDb = 0f, MaxDistance = 0f,
+                    AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, Name = "WarmPositional",
+                };
+                AddChild(positional);
+                positional.Finished += positional.QueueFree;
+                positional.Play(0f);
             }
         }
+        WarmOneLoopStream();
 
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _engines.Clear();
         _chutes.Clear();
         _partNodes.Clear();
@@ -239,7 +254,10 @@ public sealed partial class FlightSound : Node
                 if (source is not null)
                 {
                     foreach (var voice in source.Spec.Voices)
+                    {
                         EnqueuePreload(voice.Clip);
+                        QueueLoopWarm(voice.Clip);
+                    }
                 }
             }
             if (source is not null)
@@ -260,6 +278,7 @@ public sealed partial class FlightSound : Node
                 _chutes.Add(new ChuteSoundInput(id, chuteSpec, chute.Phase));
         }
         AddOtherVessels(frame, vessel);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.inputs", ref lap);
 
         var sound = _director.Step(_engines, session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers,
             _chutes, session.IsCrashed);
@@ -267,10 +286,13 @@ public sealed partial class FlightSound : Node
         MaxChuteInputs = Math.Max(MaxChuteInputs, _chutes.Count);
         MaxRemoteLoops = Math.Max(MaxRemoteLoops, sound.Loops.Count(l => l.Remote));
         MaxRcsLoops = Math.Max(MaxRcsLoops, sound.Loops.Count(l => l.Key.Contains("/rcs/", StringComparison.Ordinal)));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.step", ref lap);
         ApplyLoops(sound);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.loops", ref lap);
         foreach (var shot in sound.Shots)
             PlayShot(shot);
         PlayRepair(session);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.shots", ref lap);
     }
 
     private int _repairsHeard = -1;
@@ -321,7 +343,10 @@ public sealed partial class FlightSound : Node
             if (source is not null)
             {
                 foreach (var voice in source.Spec.Voices)
+                {
                     EnqueuePreload(voice.Clip);
+                    QueueLoopWarm(voice.Clip);
+                }
             }
         }
         return source;
@@ -606,6 +631,31 @@ public sealed partial class FlightSound : Node
 
     /// <summary>Decibels of a linear volume; silence is -80 dB (Godot's floor).</summary>
     public static double LinearToDb(double linear) => linear <= 1e-4 ? -80.0 : 20.0 * Math.Log10(linear);
+
+    private void QueueLoopWarm(string clip)
+    {
+        if (!string.IsNullOrEmpty(clip) && !_streams.ContainsKey((clip, true)) && !_loopWarm.Contains(clip))
+            _loopWarm.Add(clip);
+    }
+
+    /// <summary>Plan 496: makes the looping stream of one queued clip whose samples the worker has decoded (one per frame); a clip that already has its stream is dropped.</summary>
+    private void WarmOneLoopStream()
+    {
+        for (var i = 0; i < _loopWarm.Count; i++)
+        {
+            var clip = _loopWarm[i];
+            if (_streams.ContainsKey((clip, true)))
+            {
+                _loopWarm.RemoveAt(i--);
+                continue;
+            }
+            if (!_pcm.ContainsKey(clip))
+                continue;
+            _loopWarm.RemoveAt(i);
+            StreamFor(clip, loop: true);
+            return;
+        }
+    }
 
     /// <summary>Plan 401: asks the worker to load and decode a clip (the file read, the decode and the 16-bit conversion; nothing of the engine's is touched off the main thread).</summary>
     private void EnqueuePreload(string clip)

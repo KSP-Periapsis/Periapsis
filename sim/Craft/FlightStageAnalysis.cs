@@ -46,6 +46,7 @@ public static class FlightStageAnalysis
     /// <param name="partCatalogue">Part definitions keyed by part name.</param>
     /// <param name="decouplerPartNames">Part names that are decouplers.</param>
     /// <param name="resourceDensities">Resource densities (kg per unit).</param>
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static FlightAnalysisResult Analyse(
         IReadOnlyList<CraftAssemblyPart> parts,
         ResourceInventory inventory,
@@ -280,6 +281,7 @@ public static class FlightStageAnalysis
         return seconds;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     private static (ResourceInventory Inventory, double TotalWetMassKg) BuildFlightInventory(
         IReadOnlyList<CraftAssemblyPart> parts,
         ResourceInventory liveInventory,

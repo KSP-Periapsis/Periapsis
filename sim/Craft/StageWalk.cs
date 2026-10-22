@@ -88,6 +88,7 @@ public static class StageWalk
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="afterBurn">Optional callback invoked after each stage's burn with the burned tanks.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static IReadOnlyList<StageResult> Walk(
         IReadOnlyList<CraftAssemblyPart> allParts,
         IReadOnlyList<StageInput> stages,

@@ -210,6 +210,7 @@ public sealed class PadDeckGroundProbe : IGroundProbe
         _padFootprintRadiusMetres = padFootprintRadiusMetres;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public bool TryCast(Vec3 origin, Vec3 unitDirection, double maxLength, out GroundHit hit)
     {
         hit = default;
@@ -340,6 +341,7 @@ public sealed class CombinedGroundProbe : IGroundProbe
         _probes = (probes ?? Array.Empty<IGroundProbe>());
     }
 
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public bool TryCast(Vec3 origin, Vec3 unitDirection, double maxLength, out GroundHit hit)
     {
         hit = default;

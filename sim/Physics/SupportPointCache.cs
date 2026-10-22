@@ -107,6 +107,7 @@ public sealed class SupportPointCache
         }
     }
 
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     private void RescanBlock(int block)
     {
         var first = _start[System.Math.Min(block * PartsPerBlock, Source.Count)];

@@ -102,7 +102,7 @@ public static class FrameProfiler
         "session-step", "stage.split", "split.world-split", "pw.classify", "pw.drag-occlusion", "pw.live-mass", "pw.live-mass-surface-hold", "sh.ground-contact", "gc.inertia", "gc.probes",
         "gc.solve", "gc.wheel-states", "gc.write-result", "gc.impact-check", "pw.thruster-groups", "pw.nearby",
         "pw.electrical-rails", "pw.advance-powered", "pose-nodes", "vessel-layout", "vl.shrink", "vl.rebuild", "vl.stash", "rb.take", "vn.handovers", "vn.part-transform",
-        "vessel-update", "hud-update", "hud.stage-stack", "ss.fuel-fractions", "others-update", "sound", "jit.methods-this-frame", "jit.compile-ms-this-frame", "gc.pause-ms-of-last-collection",
+        "vessel-update", "hud-update", "hud.stage-stack", "ss.fuel-fractions", "others-update", "sound", "snd.inputs", "snd.step", "snd.loops", "snd.shots", "jit.methods-this-frame", "jit.compile-ms-this-frame", "gc.pause-ms-of-last-collection",
     };
 
     private static readonly Dictionary<string, (double Ms, int Calls)> Cumulative = new();

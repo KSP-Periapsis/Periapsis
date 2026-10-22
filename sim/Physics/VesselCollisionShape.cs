@@ -207,6 +207,7 @@ public static class VesselCollisionShape
     /// the craft). They still count towards the centre of mass.
     /// </param>
     /// <returns>Null when no counted part has a cube, so the caller can pick its own fallback.</returns>
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static double? BoxClearanceBelowCentre(
         IReadOnlyList<CraftAssemblyPart>? parts,
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
