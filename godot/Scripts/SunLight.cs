@@ -97,6 +97,16 @@ public sealed class SunLight
         set => _light.LightEnergy = (float)System.Math.Clamp(value, 0.0, 1.0);
     }
 
+    /// <summary>
+    /// Plan 480: the colour of the sun after the air it crosses (<see cref="Periapsis.Sim.Presentation.AtmosphereRules.SunlightColour"/>, brightest channel 1: white above the air, orange near the horizon).
+    /// It is the light's colour, so everything the sun lights, the water's glint included, reddens with the sun's disc instead of staying white.
+    /// </summary>
+    public Periapsis.Sim.Math.Vec3 Tint
+    {
+        get => new(_light.LightColor.R, _light.LightColor.G, _light.LightColor.B);
+        set => _light.LightColor = new Color((float)System.Math.Clamp(value.X, 0.0, 1.0), (float)System.Math.Clamp(value.Y, 0.0, 1.0), (float)System.Math.Clamp(value.Z, 0.0, 1.0));
+    }
+
     /// <summary>The light's world direction toward the sun (unit).</summary>
     public Vector3 DirectionToSun => _light.GlobalBasis.Z.Normalized();
 

@@ -151,6 +151,21 @@ public static class AtmosphereRules
         return max > 1e-6 ? new Vec3(t.X / max, t.Y / max, t.Z / max) : Vec3.Zero;
     }
 
+    /// <summary>Plan 480: the sunlight's green share (<see cref="SunlightColour"/>, brightest channel 1) at and above which the light is left white, and at and below which it takes the sunlight colour whole.</summary>
+    public const double LightTintNoneGreen = 0.85, LightTintFullGreen = 0.35;
+
+    /// <summary>
+    /// Plan 480: the colour of the sun's light for everything it lights (the sea's glint, the ground, the craft): white while the sun is high, the <see cref="SunlightColour"/> of the disc as it sinks.
+    /// The model's colour is strongly red well before sunset (green 0.75 at a mid-morning sun, 0.22 at 3 degrees), while the sky overhead stays a bright blue; applied whole at every height it
+    /// turned the grass olive and the concrete tan in the morning, so it fades in between the two green shares above. A project choice.
+    /// </summary>
+    public static Vec3 LightTint(Vec3 sunlight)
+    {
+        var t = SysMath.Clamp((LightTintNoneGreen - sunlight.Y) / (LightTintNoneGreen - LightTintFullGreen), 0.0, 1.0);
+        var w = t * t * (3.0 - 2.0 * t);
+        return new Vec3(1.0 + (sunlight.X - 1.0) * w, 1.0 + (sunlight.Y - 1.0) * w, 1.0 + (sunlight.Z - 1.0) * w);
+    }
+
     /// <summary>
     /// How much of the sun the camera can see past the planet, 0..1: the light's strength at the horizon. <paramref name="sunElevationRadians"/> is the sun's
     /// elevation above the local horizontal; <paramref name="horizonDipRadians"/> how far below horizontal the true horizon lies at this height.

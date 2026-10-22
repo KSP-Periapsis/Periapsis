@@ -50,6 +50,14 @@ public static class AgencyLogos
                     image = new Image();
                     if (image.LoadDdsFromBuffer(File.ReadAllBytes(path)) != Error.Ok)
                         image = null;
+                    else
+                    {
+                        // Plan 480: the install's DDS files hold the bottom row first (Unity's order, see TextureCache); a UI picture is top first, so it is flipped (a compressed image cannot be, so it is decompressed first,
+                        // as the tech icons are). Left alone every agency logo drew upside down.
+                        if (image.IsCompressed())
+                            image.Decompress();
+                        image.FlipY();
+                    }
                 }
                 else
                 {
@@ -59,6 +67,15 @@ public static class AgencyLogos
                 {
                     texture = ImageTexture.CreateFromImage(image);
                     Loaded++;
+                    // Diagnostic: PERIAPSIS_AGENCY_LOGO_DUMP=<folder> writes each loaded logo as the window draws it (the owner checks the orientation).
+                    if (System.Environment.GetEnvironmentVariable("PERIAPSIS_AGENCY_LOGO_DUMP") is { Length: > 0 } dump)
+                    {
+                        Directory.CreateDirectory(dump);
+                        var copy = (Image)image.Duplicate();
+                        if (copy.IsCompressed())
+                            copy.Decompress();
+                        copy.SavePng(Path.Combine(dump, Path.GetFileName(key) + ".png"));
+                    }
                 }
                 else
                 {

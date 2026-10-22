@@ -178,6 +178,9 @@ public sealed class AtmosphereCheck
             throw new InvalidOperationException("the sun is straight overhead; the view needs a direction away from it");
         // Looking away from the sun: its glare stays out of the picture, so the bands read the sky itself.
         var away = (-horizontal).Normalized();
+        // Plan 480: PERIAPSIS_ATMO_TOWARD_SUN=1 looks at the sun instead (a low sun's glint on the sea; the band checks are for the default away view and do not hold then).
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_ATMO_TOWARD_SUN") == "1")
+            away = horizontal.Normalized();
         var pitch = Mathf.DegToRad(view.PitchDegrees);
         var forward = away * Mathf.Cos(pitch) - up * Mathf.Sin(pitch);
         var position = _vessel.Root.GlobalPosition + up * height;

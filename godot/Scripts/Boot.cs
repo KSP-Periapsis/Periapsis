@@ -167,6 +167,8 @@ public partial class Boot : Node3D
     private SmokeNodes? _smoke;
     private JetTrailNodes? _jetTrails;
     private RcsPuffNodes? _rcsPuffs;
+    private DestructionEffects? _destruction;
+    private bool _fxExploded;
     private Map.MapCheck? _mapCheck;
     private LandingCheck? _landingCheck; // plan 386
     private Map.ManoeuvreCheck? _manoeuvreCheck;
@@ -260,6 +262,9 @@ public partial class Boot : Node3D
 
     private int ReadFacilityTier()
     {
+        // Harness (plan 480): PERIAPSIS_FACILITY_TIER=1..3 builds that tier for a direct launch, as a game of that tier would.
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_FACILITY_TIER"), out var forced) && forced is >= GameInfo.MinFacilityTier and <= GameInfo.MaxFacilityTier)
+            return forced;
         var slug = ActiveGameSlug;
         var tier = GameFolderOrOpen().ReadFacilityTier(slug, GameInfo.MaxFacilityTier, out var error);
         if (error is not null)
@@ -977,6 +982,8 @@ public partial class Boot : Node3D
         _jetTrails = new JetTrailNodes();
         _rcsPuffs = new RcsPuffNodes();
         _rcsPuffs.AttachTo(this);
+        _destruction = new DestructionEffects(Log);
+        _destruction.AttachTo(this);
         if (EffectsCheck.IsEffectsScenario(harnessScenario))
             _effectsCheck = new EffectsCheck(harnessScenario!, _session, _vessel, _smoke, _rcsPuffs, _hud, _input, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         // Plan 278: the handedness views.
@@ -1453,6 +1460,7 @@ public partial class Boot : Node3D
         _atmosphere.MapViewActive = _map is { Active: true };
         _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, craftFromCentre, towardsSunSim, _bodies.GlobeMaterialFor);
         _sun.Level = _atmosphere.SunLevel;
+        _sun.Tint = AtmosphereRules.LightTint(_atmosphere.Sunlight);
         _smoke?.SetLight((float)_atmosphere.SunLevel);
         _jetTrails?.SetLight((float)_atmosphere.SunLevel);
         _rcsPuffs?.SetLight((float)_atmosphere.SunLevel);
@@ -1919,6 +1927,21 @@ public partial class Boot : Node3D
             _rcsPuffs.Update(_vessel.Root, DemoFreePlaySession.EvaPackThrusters, _session.EvaPackDuty, null, paused ? 0.0 : realDelta);
         else
             _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, paused ? 0.0 : realDelta);
+        // Plan 480 harness: PERIAPSIS_FX_EXPLODE="mass:fuel:reach:lateral;..." queues those destructions (kg, kg, m, m to the side of the craft) two scenario seconds in.
+        if (!_fxExploded && _harness is not null && _harness.SimSeconds >= 2.0 && System.Environment.GetEnvironmentVariable("PERIAPSIS_FX_EXPLODE") is { Length: > 0 } explode)
+        {
+            _fxExploded = true;
+            foreach (var item in explode.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = item.Split(':');
+                if (f.Length == 4 && double.TryParse(f[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var mass) && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var fuel)
+                    && double.TryParse(f[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var reach) && double.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var lateral))
+                    _session.DebugQueueDestruction(mass, fuel, reach, lateral);
+            }
+        }
+        // Plan 480: a fireball and a boom for what the ground destroyed this frame.
+        if (_bodies is not null)
+            _destruction?.Update(_session, _bodies.NodeFor, _camera, _sound, paused ? 0.0 : realDelta);
         return (Time.GetTicksUsec() - start) / 1000.0;
     }
 

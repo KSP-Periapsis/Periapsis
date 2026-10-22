@@ -216,6 +216,13 @@ public sealed class FlightSoundDirector
         return volume > 0.0 ? new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, null) : null;
     }
 
+    /// <summary>Plan 480: the boom of a destroyed piece (<see cref="ExplosionRules.BoomClip"/> at its scale's volume and pitch) at the effects slider's level; null when that is silent.</summary>
+    public SoundShot? ExplosionShot(double scale, int variant)
+    {
+        var volume = ExplosionRules.BoomVolume(scale) * SoundRules.Gain(Mix, SoundCategory.Effects);
+        return volume > 0.0 ? new SoundShot(ExplosionRules.BoomClip(scale, variant), SoundCategory.Effects, volume, ExplosionRules.BoomPitch(scale), null) : null;
+    }
+
     /// <summary>A button click, final volume (the interface slider times the master).</summary>
     public SoundShot UiClick() => new(SoundRules.UiClickClip, SoundCategory.Ui, SoundRules.Gain(Mix, SoundCategory.Ui), 1.0, null);
 

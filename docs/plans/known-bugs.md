@@ -48,20 +48,6 @@ waypoint for navigation. When set as target:
 Set it from the map (click the waypoint), from the contract panel's waypoint row, or from the tracking station. Reuse
 plan 416's navball targeting.
 
-### Debris crashing into the ground has no explosion - [reported, owner 2026-10-21]
-When debris (spent stages and broken-off parts) hits the ground hard enough to be destroyed, it disappears without
-a fireball or sound. As in the original, a destroyed part should show an explosion and play a boom. Scale both by the
-part's size and mass, and by the fuel left in it if that is cheap. Use the install's explosion effect and sound
-assets if they exist, read at runtime. Apply it to every destroyed part, the active craft included, not only debris.
-When many parts are destroyed in the same frame, merge or cap the effects so a big crash doesn't hitch. Check plan 430
-(part breakage) and the existing crash path.
-
-### Sun glint on water stays white at sunset - [reported, owner 2026-10-21]
-When the sun is low, the sun and sky turn orange-red, but the sun's reflection on the water stays white. The water's
-specular glint (plan 389 glint, plan 351 haze) should use the sun colour after atmospheric extinction along the sun's
-path, the same colour the sun disc and the terrain light get. It should also dim with that extinction. Check that
-the water reads the attenuated sun colour from the shared atmosphere rule instead of a fixed white light colour.
-
 ### Survey waypoints: tracking-station clutter, no link from the contract, and sites hard to tell apart - [reported, owner 2026-10-21]
 Waypoints of offered (not yet accepted) survey contracts show in the tracking station, as in the original, but they
 clutter it. Proposed (owner and orchestrator, 2026-10-21):
@@ -98,13 +84,6 @@ The tracking station (plans 334, 344) shows no launch sites. As in the original,
 Use the same site list the launch-site picker uses, and hide sites that the game mode or facility level makes
 unavailable, as the picker does.
 
-### Mission Control: contract icons drawn upside down - [reported, owner 2026-10-21]
-The contract/agency icons in Mission Control are upside down (not mirrored; owner corrected an earlier "flipped and
-upside down"). Likely the texture origin issue other install textures had: DDS/Unity textures stored bottom-up and read
-without a vertical flip. Check the icon loader against how the tech tree, part icons and flags (plans 350, 427) load
-theirs. Fix it in the shared texture path rather than per screen. Dump the
-loaded icons to a folder for the owner to confirm the orientation (see the memory note on dumping assets for visual ID).
-
 ### Contracts show no difficulty; the original shows stars - [reported, owner 2026-10-21]
 In the original, each contract shows a difficulty rating of one to three stars (trivial, significant, exceptional) in
 Mission Control and the contract lists. Our contracts have a prestige level internally (the contract generator's
@@ -132,22 +111,10 @@ Difficulty stars follow the type (owner, 2026-10-21): the loose type keeps the l
 (one star), and the precise, higher-reward type gets a higher star rating. Link this with the "Contracts show no
 difficulty" entry.
 
-### Craft in the VAB/SPH has a blue tint from sky reflections - [reported, owner 2026-10-21]
-In the editor the craft looks blue-tinted, most likely from the sky's ambient light and reflections. The editor is
-inside a building, so it should be lit by the hangar's interior. Check the editor's environment (plans 383, 409 editor
-lighting and skybox): ambient light source, reflected light and sky contribution. Use a neutral or warm interior
-environment instead (e.g. a fixed ambient colour, or reflection probe or cubemap from the hangar interior), so parts show their real
-colours. Compare with the original's editor look.
-
 ### Switching the upscaler from FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
 Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes the game for about 10 s, likely while render targets and
 FSR 2 pipelines are rebuilt. The settings now stage the change and apply it once on Apply (plan 477), so the stall comes
 once, at the press. Check whether it can be cut, e.g. by warming the FSR 2 pipelines once at start-up.
-
-### Launch pad at facility level 1 draws its decals black - [reported, owner 2026-10-21; not reproduced]
-The level-1 (tier 1) launch pad shows its decals as black. Not yet looked into. Likely candidates: the decal material's
-texture is not bound, or its blend mode or alpha is not read for that tier's prefab (compare with how plan 400 handles
-old-format shaders and with the level 2/3 pads).
 
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 

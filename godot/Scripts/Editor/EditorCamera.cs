@@ -107,6 +107,8 @@ public sealed partial class EditorCamera : Camera3D
         var (r, g, b) = Periapsis.Data.Scene.EditorLightRules.AmbientColour;
         Environment!.AmbientLightColor = new Color((float)r, (float)g, (float)b);
         Environment.AmbientLightEnergy = (float)Periapsis.Data.Scene.EditorLightRules.AmbientEnergy;
+        // Plan 480: the sky is only the picture through the doors. Left as the reflection source it painted every shiny part blue (a day sky overhead), inside a hall that is lit by its own lamps.
+        Environment.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
     }
 
     public override void _Ready()

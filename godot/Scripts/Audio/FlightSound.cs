@@ -203,6 +203,10 @@ public sealed partial class FlightSound : Node
             _stagingClipLoaded = true;
             EnqueuePreload(SoundRules.StagingClip);
             EnqueuePreload(SoundRules.WindClip);
+            // Plan 480: the booms of a destroyed piece, so the first crash does not stall on the file.
+            EnqueuePreload(ExplosionRules.BoomClip(ExplosionRules.LargeBoomScale, 0));
+            EnqueuePreload(ExplosionRules.BoomClip(0.5, 0));
+            EnqueuePreload(ExplosionRules.BoomClip(0.5, 1));
         }
         if (!_stagingWarmed && _pcm.ContainsKey(SoundRules.StagingClip))
         {
@@ -383,6 +387,38 @@ public sealed partial class FlightSound : Node
             }
         }
     }
+
+    /// <summary>The booms played so far (harness; plan 480).</summary>
+    public int ExplosionsHeard { get; private set; }
+
+    /// <summary>
+    /// Plan 480: the boom of a destroyed piece at <paramref name="worldPosition"/>. The level is the shot's (scale, effects slider) times the distance rule (full within
+    /// <see cref="ExplosionUnitMetres"/>, then 1/distance, nothing past <see cref="SoundRules.RemoteRangeMetres"/>); the clip is the install's, decoded at the first one (a worker reads it from the first frame: <see cref="Preload"/>).
+    /// </summary>
+    public void PlayExplosion(Vector3 worldPosition, double scale, int variant)
+    {
+        var shot = _director.ExplosionShot(scale, variant);
+        if (shot is null)
+            return;
+        var gain = ListenerPosition() is { } at ? SoundRules.DistanceGain((worldPosition - at).Length(), ExplosionUnitMetres) : 1.0;
+        var stream = StreamFor(shot.Clip, loop: false);
+        _voices.Add(new SoundVoiceState("shot:" + shot.Clip, shot.Clip, true, stream is not null, shot.Volume * gain, shot.Pitch, false));
+        if (stream is null || gain <= 0.0)
+            return;
+        ExplosionsHeard++;
+        var p = new AudioStreamPlayer3D
+        {
+            Stream = stream, Bus = BusOf(shot.Category), VolumeDb = (float)LinearToDb(shot.Volume * gain), PitchScale = (float)Math.Max(0.01, shot.Pitch),
+            UnitSize = (float)ExplosionUnitMetres, MaxDb = 0f, MaxDistance = 0f, AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled,
+        };
+        AddChild(p);
+        p.GlobalPosition = worldPosition;
+        p.Finished += p.QueueFree;
+        p.Play();
+    }
+
+    /// <summary>Distance, metres, within which an explosion is at its full level (project choice, plan 480: it carries farther than an engine).</summary>
+    public const double ExplosionUnitMetres = 300.0;
 
     /// <summary>Plays the button click (the interface volume).</summary>
     public void PlayUiClick()

@@ -1248,6 +1248,7 @@ public sealed partial class DemoFreePlaySession
                 {
                     var crashed = World.Vessels[PrimaryVesselIndex].Vessel.Name ?? "";
                     PostMessage(MessageCategory.Vessel, MessageSeverity.Critical, MessageTexts.CrashedTitle(crashed), MessageTexts.CrashedBody(crashed));
+                    RecordPrimaryDestruction(); // plan 480: the head draws the fireball
                 }
             }
             if (value && !_isCrashed)
@@ -10808,6 +10809,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             destroyedIds.Add(entry.PartInstanceId);
 
         var dryMassByInstanceId = BuildDryMassByInstanceId();
+        RecordDestruction(PrimaryVesselIndex, phys.Position, destroyedIds, primary: false); // plan 480: parts torn off by the ground are a fireball too (the sound is the head's)
         var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
         RecordCrewLoss(World.LastLostCrew);
 

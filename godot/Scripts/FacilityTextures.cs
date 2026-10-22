@@ -118,7 +118,28 @@ public sealed class FacilityTextures
             copy.Convert(Image.Format.Rgba8);
             System.IO.Directory.CreateDirectory(folder);
             var safe = string.Concat((name ?? "tex").Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' ? c : '_'));
-            copy.SavePng(System.IO.Path.Combine(folder, $"{safe}_{key.Split('#').Last()}_{copy.GetWidth()}x{copy.GetHeight()}.png"));
+            var file = System.IO.Path.Combine(folder, $"{safe}_{key.Split('#').Last()}_{copy.GetWidth()}x{copy.GetHeight()}");
+            copy.SavePng(file + ".png");
+            // The alpha channel alone as grey (plan 480: a decal is drawn by its alpha, and a picture composited over a colour hides what the channel holds).
+            if (safe.Contains("decal", StringComparison.OrdinalIgnoreCase))
+            {
+                var alpha = (Image)copy.Duplicate();
+                for (var y = 0; y < alpha.GetHeight(); y++)
+                    for (var x = 0; x < alpha.GetWidth(); x++)
+                    {
+                        var a = alpha.GetPixel(x, y).A;
+                        alpha.SetPixel(x, y, new Color(a, a, a, 1f));
+                    }
+                alpha.SavePng(file + "-alpha.png");
+                var rgb = (Image)copy.Duplicate();
+                for (var y = 0; y < rgb.GetHeight(); y++)
+                    for (var x = 0; x < rgb.GetWidth(); x++)
+                    {
+                        var c = rgb.GetPixel(x, y);
+                        rgb.SetPixel(x, y, new Color(c.R, c.G, c.B, 1f));
+                    }
+                rgb.SavePng(file + "-rgb.png");
+            }
         }
         catch (Exception)
         {

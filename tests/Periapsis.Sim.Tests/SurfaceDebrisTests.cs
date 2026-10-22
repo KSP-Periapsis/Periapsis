@@ -53,6 +53,30 @@ public class SurfaceDebrisTests
         Assert.NotNull(session.LastDebrisLoss);
     }
 
+    [Fact]
+    public void Debris_destroyed_by_the_ground_queues_one_destruction_at_the_surface_for_the_head()
+    {
+        // Plan 480: a destroyed piece shows as a fireball and a boom; the session hands the head where (body-fixed) and how big.
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
+        var body = session.World.Bodies.First(b => b.Id == DemoFreePlaySession.DefaultBodyId);
+        var R = body.EquatorialRadius!.Value;
+        var rAp = R + 200_000;
+        var rPe = R - 40_000;
+        var el = new Periapsis.Sim.Orbit.OrbitalElements(0.5 * (rAp + rPe), (rAp - rPe) / (rAp + rPe), 0, 0, 0, System.Math.PI, session.UniversalTime, body.Id);
+        session.World.AddVessel(new RailsVessel(body.Id, el, session.UniversalTime, "Spent stage"));
+        session.DrainDestructions();
+        for (var i = 0; i < 400 && session.VesselCount > 1; i++)
+            session.Step(10.0, warpRate: 100);
+
+        var events = session.DrainDestructions();
+        Assert.Single(events);
+        Assert.Equal(body.Id, events[0].BodyId);
+        // A rails piece is caught on the step that takes it under the ground (a 10 s step at orbital speed: up to a few km under).
+        Assert.InRange(events[0].BodyFixedPosition.Magnitude, R - 40_000.0, R + 1_000.0);
+        Assert.False(events[0].Primary);
+        Assert.Empty(session.DrainDestructions()); // drained
+    }
+
     // Pod + decoupler + small tank. Optionally a radial chute on the tank and a Mk16 on the pod, both
     // staged with the decoupler, so the two halves descend together and stay inside the bubble.
     private static string Craft(bool chutes) => $$"""

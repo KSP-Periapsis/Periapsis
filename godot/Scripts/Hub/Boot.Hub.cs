@@ -1039,6 +1039,7 @@ public partial class Boot
             towardsSunSim = new Vec3(s.X, s.Y, s.Z);
         _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, padFromCentre, towardsSunSim);
         _sun.Level = _atmosphere.SunLevel;
+        _sun.Tint = AtmosphereRules.LightTint(_atmosphere.Sunlight);
         _bodies.SetStarTint(_atmosphere.Sunlight);
     }
 }

@@ -522,6 +522,7 @@ public sealed partial class DemoFreePlaySession
             return;
         }
 
+        RecordDestruction(PrimaryVesselIndex, null, ids, primary: false); // plan 480
         World.RemoveParts(PrimaryVesselIndex, ids, BuildDryMassByInstanceId());
         RecordCrewLoss(World.LastLostCrew);
         if (_flight is { Mode: FlightMode.Physics } fs)

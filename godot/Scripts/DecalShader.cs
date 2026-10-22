@@ -23,7 +23,31 @@ public static class DecalShader
     private static float Override(string variable, float fallback) =>
         float.TryParse(System.Environment.GetEnvironmentVariable(variable), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
 
-    private static string Code(string blend) => @"
+    // Plan 480: a multiply decal's picture is a dark colour where it is strong and white (or clear) where it is not, with its alpha as the strength: the launch pad's scorch (burn_marks, launchDirt) is
+    // a near-black brown. Multiplied by its colour alone, ignoring the alpha, the level 1 pad's burn marks were solid black blobs with hard-edged ragged outlines; the alpha lerps the product toward none.
+    private static string Code(string blend) => blend == "blend_mul" ? MultiplyCode : MixCode(blend);
+
+    private const string MultiplyCode = @"
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mul, skip_vertex_transform;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec4 tint = vec4(1.0);
+uniform vec4 uv_tiling = vec4(1.0, 1.0, 0.0, 0.0);
+uniform float bias_metres = 0.02;
+uniform float bias_per_metre = 0.0006;
+void vertex() {
+    vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    float d = length(v);
+    VERTEX = v - (v / max(d, 1e-4)) * (bias_metres + d * bias_per_metre);
+}
+void fragment() {
+    vec4 c = texture(albedo_tex, UV * uv_tiling.xy + uv_tiling.zw) * tint;
+    ALBEDO = mix(vec3(1.0), c.rgb, clamp(c.a, 0.0, 1.0));
+    ALPHA = 1.0;
+}
+";
+
+    private static string MixCode(string blend) => @"
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, " + blend + @", skip_vertex_transform;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;

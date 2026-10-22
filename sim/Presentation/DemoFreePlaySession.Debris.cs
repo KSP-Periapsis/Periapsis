@@ -163,6 +163,7 @@ public sealed partial class DemoFreePlaySession
                 var ids = new List<string>(result.Destroyed.Count);
                 foreach (var d in result.Destroyed)
                     ids.Add(d.PartInstanceId);
+                RecordDestruction(index, phys.Position, ids, primary: false); // plan 480
                 var pieces = World.RemoveParts(index, ids, BuildDryMassByInstanceId(index));
                 HoldPieceOnSurface(index, body, 0);
                 for (var k = World.Vessels.Count - pieces; k < World.Vessels.Count; k++)
@@ -170,6 +171,7 @@ public sealed partial class DemoFreePlaySession
                 break;
             }
             default:
+                _debrisImpactPosition = phys.Position;
                 RemoveDebrisVessel(index, $"Stage debris destroyed ({result.MaxClosingSpeed:F1} m/s)", result.MaxClosingSpeed);
                 break;
         }
@@ -342,6 +344,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
             return;
+        // Plan 480: where it hit (set by LandDebris; a rails piece has none and is placed from its orbit), for the explosion the head draws.
+        RecordDestruction(index, _debrisImpactPosition, null, primary: false);
+        _debrisImpactPosition = null;
         var name = World.Vessels[index].Vessel.Name ?? "";
         var routine = IsDebrisVessel(index);
         var hasAtmosphere = FindBody(World, World.Vessels[index].Vessel.DominantBodyId).AtmosphereTopAltitude is > 0;

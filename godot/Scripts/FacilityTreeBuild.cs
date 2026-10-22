@@ -259,6 +259,8 @@ public sealed class FacilityTreeBuild
 
         var texture = TextureOf(entry, "_MainTex");
         var tiling = SceneryMaterialRules.TilingOf(entry.Material, "_MainTex");
+        // Plan 480 diagnostic: every material built, with how it is drawn (with PERIAPSIS_FACILITY_CENSUS: a decal's tint and opacity decide whether it is a faint shadow or a black square).
+        Census?.Invoke($"{_holder.Name}\tmaterial\t{entry.Material.Name}\t{entry.Material.ShaderName}\t{draw}\ttint={(tint is { } t0 ? t0.ToHtml() : "none")}\topacity={opacity}\ttexture={(texture is null ? "none" : texture.ResourceName)}");
         if (texture is not null)
         {
             material.AlbedoTexture = texture;

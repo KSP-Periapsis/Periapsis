@@ -40,8 +40,8 @@ public static class EditorLightRules
     /// <summary>The rig's lights' energy each (a project choice; plan 383 halved it so the rig fills the sides without flattening the key light's shading).</summary>
     public const double RigEnergy = 0.2;
 
-    /// <summary>The ambient light of the interior (project choice, linear colour, energy): the hall's lightmaps carried the bounce light the realtime lights do not.</summary>
-    public static readonly (double R, double G, double B) AmbientColour = (0.62, 0.66, 0.74);
+    /// <summary>The ambient light of the interior (project choice, linear colour, energy): the hall's lightmaps carried the bounce light the realtime lights do not. Plan 480: a neutral warm grey (it was a pale blue, which tinted every part blue).</summary>
+    public static readonly (double R, double G, double B) AmbientColour = (0.70, 0.68, 0.64);
 
     /// <summary>The ambient energy (plan 383: lowered from 0.75, which filled every shadow and made the craft read flat; the key lights carry the form now).</summary>
     public const double AmbientEnergy = 0.32;
