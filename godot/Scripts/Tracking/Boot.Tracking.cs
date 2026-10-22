@@ -39,6 +39,29 @@ public partial class Boot
         _tracking.BackRequested += LeaveTrackingStation;
         _tracking.FlyRequested += FlyFromTrackingStation;
         _tracking.WarpRequested += RequestHubWarp;
+        // Plan 484: a waypoint's panel opens its contract in Mission Control; Mission Control's "View in tracking station" opens the station on the contract.
+        _tracking.OpenContractRequested += OpenMissionControlOnContract;
+        _hub!.View.ViewContractInStationRequested += ViewContractInTrackingStation;
+    }
+
+    /// <summary>Plan 484: "Open in Mission Control" of the station's waypoint panel: the station closes and Mission Control shows the contract (in the list it is in).</summary>
+    public void OpenMissionControlOnContract(int contractId)
+    {
+        if (!_trackingActive || _session is null || _hub is null)
+            return;
+        LeaveTrackingStation();
+        _session.ContractsTickNow();
+        _hub.View.OpenMissionControl(_session, true).ShowContract(contractId);
+    }
+
+    /// <summary>Plan 484: "View in tracking station" of Mission Control: the window closes, the station opens with the contract's waypoints outlined and aimed at.</summary>
+    public void ViewContractInTrackingStation(int contractId)
+    {
+        if (!_hubActive || _trackingActive || _session is null || _hub is null || _tracking is null)
+            return;
+        _hub.View.OpenMissionControl(_session, false);
+        EnterTrackingStation();
+        _tracking.ViewContract(contractId);
     }
 
     /// <summary>Opens the station from the hub: the hub's overlay, picker and camera step aside, the map takes the screen.</summary>
@@ -53,6 +76,7 @@ public partial class Boot
         _hub.View.Visible = false;
         _hub.SetInputEnabled(false);
         _camera!.InputEnabled = false;
+        _session.StationLaunchSites = BuildStationLaunchSites(); // plan 484
         // The hub switched the map's input off (its M key belongs to the flight); the station's map takes its clicks, drag and wheel.
         _map?.SetProcessUnhandledInput(true);
         _tracking.Enter();

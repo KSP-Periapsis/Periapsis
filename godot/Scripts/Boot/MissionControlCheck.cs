@@ -303,6 +303,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(Flight.Hub.View.ReputationTooltip is { } tip && tip.Contains("Contract completed", StringComparison.Ordinal), "the tooltip must list the contract's reward");
         });
         BuildStationSteps();
+        BuildContractUiSteps(); // plan 484
 
         // E. A contract left active through a launch: the tracker.
         Do(() =>

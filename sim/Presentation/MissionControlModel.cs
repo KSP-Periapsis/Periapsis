@@ -17,10 +17,19 @@ public enum MissionControlTab
 }
 
 /// <summary>One line of a list: the title, the issuer, the type, a chip with the deadline or the outcome.</summary>
-public sealed record MissionControlRow(int Id, string Title, string Agent, string Type, ContractState State, ContractPrestige Prestige, string Chip, bool IsMilestone, string LogoUrl = "");
+/// <param name="Number">Plan 484: the contract's short number (0 for a milestone).</param>
+/// <param name="Stars">Plan 484: the difficulty as one to three stars (<see cref="ContractPrestigeRules.Stars"/>).</param>
+public sealed record MissionControlRow(int Id, string Title, string Agent, string Type, ContractState State, ContractPrestige Prestige, string Chip, bool IsMilestone, string LogoUrl = "", int Number = 0, int Stars = 1)
+{
+    /// <summary>Plan 484: "#7 Survey near Highlands", the title with the contract's number.</summary>
+    public string NumberedTitle => Number > 0 ? "#" + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Title : Title;
+}
 
 /// <summary>One parameter of a contract as the screens write it: a mark ("[x]", "[ ]", "[!]"), the line, and the lines under it (orbit values, limits, the live note).</summary>
-public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines);
+/// <param name="ContractId">Plan 484: the contract it belongs to (0 when the parameter was written alone).</param>
+/// <param name="ParameterId">Plan 484: its id in the contract.</param>
+/// <param name="IsWaypoint">Plan 484: an open survey waypoint, which can be made the target.</param>
+public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines, int ContractId = 0, int ParameterId = 0, bool IsWaypoint = false);
 
 /// <summary>One line of the reward panel: a label and the funds, science and reputation that go with it ("-" for none).</summary>
 public sealed record MissionControlRewardRow(string Label, string Funds, string Science, string Reputation);
@@ -44,7 +53,14 @@ public sealed record MissionControlDetail(
     string DeclineNote,
     bool CanCancel,
     string CancelNote,
-    string LogoUrl = "");
+    string LogoUrl = "",
+    int Number = 0,
+    int Stars = 1,
+    bool HasWaypoints = false)
+{
+    /// <summary>Plan 484: "#7 Survey near Highlands".</summary>
+    public string NumberedTitle => Number > 0 ? "#" + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Title : Title;
+}
 
 /// <summary>
 /// The view model of Mission Control and the in-flight tracker (plan 422): lists with sorting and a type filter, the detail of one contract with its parameters, deadlines and reward panel, the penalty
@@ -118,6 +134,19 @@ public sealed class MissionControlModel
         _ => ContractTextKeys.ArchivedTab,
     });
 
+    /// <summary>Plan 484: the list a contract is in now (offered: Available, accepted: Active, finished: Archive), or null when it is gone. The tracking station's "Open in Mission Control" shows that list.</summary>
+    public MissionControlTab? TabOf(int contractId)
+    {
+        if (!_session.ContractsActive || Engine.Book.Find(contractId) is not { } c)
+            return null;
+        return c.State switch
+        {
+            ContractState.Offered => MissionControlTab.Available,
+            ContractState.Active => MissionControlTab.Active,
+            _ => MissionControlTab.Archive,
+        };
+    }
+
     /// <summary>The type names that occur in the current tab, for the filter.</summary>
     public IReadOnlyList<string> TypesInTab() => Source(Tab).Select(c => c.TypeName).Distinct(StringComparer.Ordinal).OrderBy(t => t, StringComparer.Ordinal).ToList();
 
@@ -145,7 +174,7 @@ public sealed class MissionControlModel
         return list.Select(RowOf).ToList();
     }
 
-    private MissionControlRow RowOf(Contract c) => new(c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.State, c.Prestige, ChipOf(c), c.IsMilestone, LogoOf(c));
+    private MissionControlRow RowOf(Contract c) => new(c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.State, c.Prestige, ChipOf(c), c.IsMilestone, LogoOf(c), c.Number, ContractPrestigeRules.Stars(c.Prestige));
 
     /// <summary>The issuing agency's logo as the install names it (a path under <c>GameData</c> without the extension), or empty for a milestone or an agency with none (plan 426).</summary>
     public string LogoOf(Contract c)
@@ -215,6 +244,21 @@ public sealed class MissionControlModel
     };
 
     private static string Metres(double value) => value.ToString("N0", Inv);
+
+    /// <summary>Plan 484: <see cref="ParameterOf(ContractParameter)"/> with the contract and parameter ids and whether it is a survey waypoint still to do (the screens' "Set as target" row).</summary>
+    public MissionControlParameter ParameterOf(Contract c, ContractParameter p)
+    {
+        var shown = ParameterOf(p) with { ContractId = c.Id, ParameterId = p.Id, IsWaypoint = !c.IsFinished && p.Kind == ParameterKind.SurveyPoint && p.State == ParameterState.Incomplete && p.Latitude is not null };
+        if (p.Kind != ParameterKind.SurveyPoint)
+            return shown;
+        // Plan 484: the site's place in the contract and where it is (the map shows where, a list does not).
+        var sites = c.Parameters.Where(x => x.Kind == ParameterKind.SurveyPoint).ToList();
+        var lines = new List<string> { "Site " + (sites.IndexOf(p) + 1).ToString(Inv) + " of " + sites.Count.ToString(Inv) + (c.Number > 0 ? " (" + c.Number.ToString(Inv) + "-" + (sites.IndexOf(p) + 1).ToString(Inv) + ")" : "") };
+        if (_session.SurveyPlaceText(p) is { Length: > 0 } place)
+            lines.Add(place);
+        lines.AddRange(shown.Lines);
+        return shown with { Lines = lines };
+    }
 
     /// <summary>A parameter as written: its line, then the orbit values, the limits of a test and the live note.</summary>
     public MissionControlParameter ParameterOf(ContractParameter p)
@@ -335,11 +379,16 @@ public sealed class MissionControlModel
         return new MissionControlDetail(
             c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.Prestige.ToString(), c.State,
             Texts.Render(c.SynopsisKey, c.SynopsisArgs), outcome,
-            c.Parameters.Select(ParameterOf).ToList(), deadlines, rows,
+            c.Parameters.Select(p => ParameterOf(c, p)).ToList(), deadlines, rows,
             c.State == ContractState.Offered && acceptRefusal is null, acceptRefusal,
             c.State == ContractState.Offered, PenaltyNote("Declining", preview.Decline),
-            c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel), LogoOf(c));
+            c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel), LogoOf(c),
+            c.Number, ContractPrestigeRules.Stars(c.Prestige), HasWaypoints(c));
     }
+
+    /// <summary>Plan 484: true when the contract is offered or accepted and has a survey waypoint still to do (the tracking station can show it).</summary>
+    public static bool HasWaypoints(Contract c) =>
+        c.IsAlive && c.Parameters.Any(p => p.Kind == ParameterKind.SurveyPoint && p.State == ParameterState.Incomplete && p.Latitude is not null);
 
     private static MissionControlRewardRow RewardRow(string label, AppliedReward r) =>
         new(label, Funds(r.Funds), Science(r.Science), Reputation(r.Reputation));
@@ -373,13 +422,16 @@ public sealed class MissionControlModel
     // ---- the in-flight tracker ----------------------------------------------------------------------------------------------------------
 
     /// <summary>One active contract in the tracker: its title, its nearest deadline and its parameters with their live marks.</summary>
-    public sealed record TrackerContract(int Id, string Title, string Chip, IReadOnlyList<MissionControlParameter> Parameters);
+    public sealed record TrackerContract(int Id, string Title, string Chip, IReadOnlyList<MissionControlParameter> Parameters, int Stars = 1);
 
-    /// <summary>The active contracts, nearest deadline first, for the tracker window.</summary>
+    /// <summary>The active contracts, nearest deadline first, for the tracker window. The title carries the contract's number (plan 484).</summary>
     public IReadOnlyList<TrackerContract> Tracker() => !_session.ContractsActive
         ? Array.Empty<TrackerContract>()
-        : Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, TitleOf(c), ChipOf(c), c.Parameters.Select(ParameterOf).ToList())).ToList();
+        : Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, NumberedTitleOf(c), ChipOf(c), c.Parameters.Select(p => ParameterOf(c, p)).ToList(), ContractPrestigeRules.Stars(c.Prestige))).ToList();
+
+    /// <summary>Plan 484: the title with the contract's number in front ("#7 Survey near Highlands"); the plain title for a contract with none.</summary>
+    public string NumberedTitleOf(Contract c) => c.Number > 0 ? c.NumberText + " " + TitleOf(c) : TitleOf(c);
 
     /// <summary>A signature of what the tracker would draw, so the window rebuilds only when it changes.</summary>
-    public string TrackerSignature() => string.Join("\n", Tracker().Select(t => t.Id + t.Title + t.Chip + string.Join("|", t.Parameters.Select(p => p.Mark + p.Text + string.Join("/", p.Lines)))));
+    public string TrackerSignature() => string.Join("\n", Tracker().Select(t => t.Id + t.Title + t.Chip + t.Stars + string.Join("|", t.Parameters.Select(p => p.Mark + p.Text + string.Join("/", p.Lines)))));
 }

@@ -17,5 +17,8 @@ asks for, so they can build for the mission.
 - The situation ("splashed down at Kerbin", "flying over…", "in orbit around…") is currently only in the contract's text.
   It should also be its own parameter row under the contract, next to altitude and speed, and turn green while
   the vessel is in that situation and body (owner, 2026-10-21).
+- Each contract in that panel shows its number and its one to three difficulty stars the way Mission Control and the flight tracker do
+  (plan 484: `MissionControlModel.NumberedTitleOf`, `ContractPrestigeRules.Stars`, `UiKit.Stars`), and a survey waypoint row has the
+  same "Set as target" button as the flight tracker's (`ContractsWindow`). Reuse that window rather than writing a third list.
 - Nice to have: mark contract parameters that the current craft can already meet, such as a required part being on board.
   This is an owner design choice if it goes beyond the original.

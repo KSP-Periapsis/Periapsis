@@ -64,6 +64,19 @@ public sealed partial class MapView
         bool isTarget;
         Action set;
         Action focus;
+        if (pick.Kind == TargetKind.Waypoint)
+        {
+            var (contractId, parameterId) = WaypointIds.Unpack(pick.Id);
+            if (_session.ContractWaypointFor(contractId, parameterId) is not { } waypoint)
+                return;
+            _menu.Close();
+            _pathMenu.Close();
+            _targetMenu.OpenAt(position, waypoint.NumberedTitle + ", " + waypoint.SiteText.ToLowerInvariant(),
+                _session.TargetWaypoint is { } held && held.ContractId == contractId && held.ParameterId == parameterId,
+                () => _session.SetTargetWaypoint(contractId, parameterId), () => _session.ClearTarget(),
+                new[] { new TargetMenu.Entry("Focus", "Centre the map on its body", () => FocusBody(waypoint.BodyId)) });
+            return;
+        }
         if (pick.Kind == TargetKind.Body)
         {
             name = BodyName(pick.Id);
@@ -109,6 +122,20 @@ public sealed partial class MapView
         var dotLimit = UiTheme.Px(UiTheme.MapNodePickPixels);
         var best = double.MaxValue;
         TargetPick? pick = null;
+        // Plan 484: a survey waypoint's dot is a target too.
+        foreach (var (key, at) in _markers.Screen)
+        {
+            if (!TryWaypointKey(key, out var contractId, out var parameterId))
+                continue;
+            var d = at.DistanceTo(screen);
+            if (d <= dotLimit && d < best)
+            {
+                best = d;
+                pick = new TargetPick(TargetKind.Waypoint, WaypointIds.Pack(contractId, parameterId));
+            }
+        }
+        if (pick is not null)
+            return pick;
         foreach (var (key, at) in _markers.Screen)
         {
             if (!key.StartsWith("ov", StringComparison.Ordinal) || !int.TryParse(key.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var index))

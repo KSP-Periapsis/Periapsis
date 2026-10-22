@@ -23,6 +23,7 @@ public sealed partial class MapMarkers : Control
         public float DotSize;
         // Plan 331: what the engine controls hold now, so a frame touches one only when its value changed (every call is a round trip into the engine).
         public StyleBoxFlat? DotStyle;
+        public Color? Outline;
         public Color DotColor;
         public Vector2 DotPosition = new(float.NaN, float.NaN);
         public float DotSizeSet = -1f;
@@ -60,6 +61,7 @@ public sealed partial class MapMarkers : Control
             item.Used = false;
         Screen.Clear();
         Texts.Clear();
+        Outlines.Clear();
         LabelRects.Clear();
         _order.Clear();
     }
@@ -73,7 +75,8 @@ public sealed partial class MapMarkers : Control
     /// <param name="dot">Draw the dot.</param>
     /// <param name="pill">Draw the label as a kit pill (else plain text).</param>
     /// <param name="dotPixels">The dot's diameter in unscaled pixels (default <see cref="UiTheme.MapDotSize"/>).</param>
-    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null)
+    /// <param name="outline">Plan 484: a ring round the dot in this colour (the waypoints of the chosen contract), or null for the thin dark edge every dot has.</param>
+    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null)
     {
         if (camera.IsPositionBehind(world))
             return;
@@ -81,16 +84,22 @@ public sealed partial class MapMarkers : Control
         var size = GetViewportRect().Size;
         if (screen.X < -50 || screen.Y < -50 || screen.X > size.X + 50 || screen.Y > size.Y + 50)
             return;
-        PlaceAt(key, screen, color, text, dot, pill, dotPixels);
+        PlaceAt(key, screen, color, text, dot, pill, dotPixels, outline);
     }
 
     /// <summary>Places a dot alone at a screen position (the preview of where a click would put a node).</summary>
     public void PlaceScreen(string key, Vector2 screen, Color color, float dotPixels) =>
         PlaceAt(key, screen, color, "", dot: true, pill: false, dotPixels);
 
-    private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels)
-    {
+    /// <summary>The outline each dot of this frame was placed with, by key (for the harness).</summary>
+    public Dictionary<string, Color> Outlines { get; } = new();
 
+    private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels, Color? outline = null)
+    {
+        if (outline is { } ring)
+            Outlines[key] = ring;
+        else
+            Outlines.Remove(key);
         if (!_items.TryGetValue(key, out var item))
         {
             item = Make(dot, pill, color);
@@ -126,6 +135,20 @@ public sealed partial class MapMarkers : Control
             {
                 item.DotStyle.BgColor = color;
                 item.DotColor = color;
+            }
+            if (outline != item.Outline)
+            {
+                item.Outline = outline;
+                if (outline is { } o)
+                {
+                    item.DotStyle.BorderColor = o;
+                    item.DotStyle.SetBorderWidthAll(Mathf.Max(2, Mathf.RoundToInt(UiTheme.Px(3f))));
+                }
+                else
+                {
+                    item.DotStyle.BorderColor = UiTheme.BezelBg;
+                    item.DotStyle.SetBorderWidthAll(1);
+                }
             }
         }
         var showLabel = text.Length > 0;

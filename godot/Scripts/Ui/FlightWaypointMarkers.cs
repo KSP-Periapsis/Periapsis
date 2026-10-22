@@ -22,7 +22,7 @@ public sealed partial class FlightWaypointMarkers : Control
     private const ulong RefreshMs = 250;
 
     /// <summary>One marker on screen.</summary>
-    public readonly record struct Marker(string Key, Vector2 Screen, string Text, bool InRange);
+    public readonly record struct Marker(string Key, Vector2 Screen, string Text, bool InRange, bool IsTarget = false);
 
     private readonly DemoFreePlaySession _session;
     private readonly List<(ContractWaypointTarget Waypoint, double Distance, double SurfaceRadius)> _near = new();
@@ -93,8 +93,9 @@ public sealed partial class FlightWaypointMarkers : Control
             _markers.Add(new Marker(
                 waypoint.ContractId.ToString(CultureInfo.InvariantCulture) + "_" + waypoint.ParameterId.ToString(CultureInfo.InvariantCulture),
                 screen,
-                waypoint.Name + "   " + DistanceText(distance),
-                distance <= waypoint.RangeMetres));
+                waypoint.Label + " " + waypoint.Name + "   " + DistanceText(distance),
+                distance <= waypoint.RangeMetres,
+                _session.TargetWaypoint is { } target && target.ContractId == waypoint.ContractId && target.ParameterId == waypoint.ParameterId));
         }
         var same = _markers.Count == _drawn.Count;
         for (var i = 0; same && i < _markers.Count; i++)
@@ -119,7 +120,7 @@ public sealed partial class FlightWaypointMarkers : Control
         var dark = new Color(0f, 0f, 0f, 0.65f);
         foreach (var marker in _drawn)
         {
-            var colour = marker.InRange ? UiTheme.MapContractMatched : UiTheme.MapContract;
+            var colour = marker.InRange ? UiTheme.MapContractMatched : marker.IsTarget ? UiTheme.MapTarget : UiTheme.MapContract;
             var c = marker.Screen;
             var diamond = new[] { c + new Vector2(0, -half), c + new Vector2(half, 0), c + new Vector2(0, half), c + new Vector2(-half, 0) };
             DrawColoredPolygon(diamond, new Color(colour.R, colour.G, colour.B, 0.35f));

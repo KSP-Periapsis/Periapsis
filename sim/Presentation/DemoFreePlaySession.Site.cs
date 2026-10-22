@@ -60,6 +60,12 @@ public sealed partial class DemoFreePlaySession
     public RunwaySiteMarkers? RunwayMarkers { get; set; }
 
     /// <summary>
+    /// Plan 484: the launch sites the tracking station marks on the home body (set by the head, which has the install's placed objects; <see cref="LaunchSiteMarkers.Build"/>). Empty until set. The head makes the
+    /// same list the craft picker offers.
+    /// </summary>
+    public IReadOnlyList<LaunchSiteMarker> StationLaunchSites { get; set; } = Array.Empty<LaunchSiteMarker>();
+
+    /// <summary>
     /// Runway spawn position and nose for the pad body, resolved with the same functions the bootstrap uses for a first
     /// launch (<see cref="ResolveRunwayBodyFixedPosition"/>, <see cref="ResolveRunwayNoseBodyFixed"/>). False when the body is
     /// not in <paramref name="bodies"/> or has no equatorial radius.

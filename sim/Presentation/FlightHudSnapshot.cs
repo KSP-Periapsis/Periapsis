@@ -67,6 +67,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Plan 416: the target's name, or null with none.</summary>
     public string? TargetName { get; init; }
 
+    /// <summary>Plan 484: for a waypoint target, the ground distance to it in metres; null for any other target or when the vessel is not over its body.</summary>
+    public double? TargetWaypointSurfaceMetres { get; init; }
+
+    /// <summary>Plan 484: for a waypoint target, the distance within which the contract counts the vessel as there, metres.</summary>
+    public double? TargetWaypointRangeMetres { get; init; }
+
     /// <summary>Plan 416: how fast the distance to the target is closing, m/s (negative while it opens); null with no target.</summary>
     public double? TargetClosingSpeedMetresPerSecond { get; init; }
 

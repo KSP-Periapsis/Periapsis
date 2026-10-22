@@ -43,6 +43,21 @@ public enum ContractPrestige
     Exceptional,
 }
 
+/// <summary>Plan 484: the difficulty as the original shows it, one to three stars (trivial, significant, exceptional).</summary>
+public static class ContractPrestigeRules
+{
+    /// <summary>The most stars a contract shows.</summary>
+    public const int MaxStars = 3;
+
+    /// <summary>One star for trivial, two for significant, three for exceptional.</summary>
+    public static int Stars(ContractPrestige prestige) => prestige switch
+    {
+        ContractPrestige.Significant => 2,
+        ContractPrestige.Exceptional => 3,
+        _ => 1,
+    };
+}
+
 /// <summary>What a parameter asks (plan 421).</summary>
 public enum ParameterKind
 {
@@ -355,6 +370,13 @@ public sealed class Contract
     [JsonProperty("type")]
     public string TypeName { get; set; } = "";
 
+    /// <summary>
+    /// Plan 484: the short number the screens show ("#7"): given when the contract is made, saved, kept for its whole life and not given to another contract while this one is offered or active
+    /// (<see cref="ContractBook.AllocateNumber"/>). Zero for a milestone and for a contract saved before the number existed and already finished.
+    /// </summary>
+    [JsonProperty("number")]
+    public int Number { get; set; }
+
     [JsonProperty("state")]
     [JsonConverter(typeof(StringEnumConverter))]
     public ContractState State { get; set; }
@@ -435,6 +457,14 @@ public sealed class Contract
 
     [JsonIgnore]
     public bool IsMilestone => string.Equals(TypeName, ContractTypes.Progression, StringComparison.Ordinal);
+
+    /// <summary>True while the contract is offered or accepted (its <see cref="Number"/> is in use).</summary>
+    [JsonIgnore]
+    public bool IsAlive => State is ContractState.Offered or ContractState.Active;
+
+    /// <summary>"#7", or empty without a number.</summary>
+    [JsonIgnore]
+    public string NumberText => Number > 0 ? "#" + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
 
     [JsonIgnore]
     public bool IsFinished => State is ContractState.Completed or ContractState.Failed or ContractState.Cancelled or ContractState.Declined or ContractState.Withdrawn or ContractState.DeadlineExpired;
@@ -523,6 +553,49 @@ public sealed class ContractBook
     [JsonProperty("nextGenerationUt")]
     public double NextGenerationUt { get; set; }
 
+    /// <summary>The short numbers go 1 to this, then round again (plan 484).</summary>
+    public const int MaxShortNumber = 99;
+
+    /// <summary>The next short number to try (plan 484); each contract takes the next one not used by a contract that is still offered or active, so a number is not used twice at once and not at once again.</summary>
+    [JsonProperty("nextNumber")]
+    public int NextNumber { get; set; } = 1;
+
+    /// <summary>
+    /// Plan 484: a short number for a new contract: counting up from <see cref="NextNumber"/> and round again after <see cref="MaxShortNumber"/>, skipping every number an offered or active contract holds. When all
+    /// 99 are held the numbers continue above it (never shared).
+    /// </summary>
+    public int AllocateNumber()
+    {
+        var held = new HashSet<int>(Contracts.Where(c => c.IsAlive && c.Number > 0).Select(c => c.Number));
+        var start = NextNumber is < 1 or > MaxShortNumber ? 1 : NextNumber;
+        for (var i = 0; i < MaxShortNumber; i++)
+        {
+            var n = ((start - 1 + i) % MaxShortNumber) + 1;
+            if (held.Contains(n))
+                continue;
+            NextNumber = (n % MaxShortNumber) + 1;
+            return n;
+        }
+        var over = MaxShortNumber + 1;
+        while (held.Contains(over))
+            over++;
+        return over;
+    }
+
+    /// <summary>Gives <paramref name="contract"/> a short number when it has none and is not a milestone.</summary>
+    public void AssignNumber(Contract contract)
+    {
+        if (contract.Number <= 0 && !contract.IsMilestone)
+            contract.Number = AllocateNumber();
+    }
+
+    /// <summary>Numbers every offered or active contract that has none (a game saved before plan 484).</summary>
+    public void EnsureNumbers()
+    {
+        foreach (var c in Contracts.Where(c => c.IsAlive).ToList())
+            AssignNumber(c);
+    }
+
     public Contract? Find(int id) => Contracts.FirstOrDefault(c => c.Id == id);
 
     public IEnumerable<Contract> OfferedContracts => Contracts.Where(c => c.State == ContractState.Offered);
@@ -548,6 +621,7 @@ public sealed class ContractBook
     {
         Version = other.Version;
         NextId = other.NextId;
+        NextNumber = other.NextNumber;
         Contracts = other.Contracts;
         Milestones = other.Milestones;
         CompletedTests = other.CompletedTests;

@@ -426,6 +426,46 @@ public static class UiKit
         return icon;
     }
 
+    /// <summary>
+    /// Plan 484: a difficulty rating, drawn: <paramref name="max"/> five-pointed stars, the first <paramref name="filled"/> of them filled (<see cref="UiTheme.Star"/>), the rest an outline. <paramref name="size"/> is the
+    /// unscaled height of one star.
+    /// </summary>
+    public static Control Stars(int filled, int max, float size)
+    {
+        var gap = size * 0.25f;
+        var stars = new Control
+        {
+            CustomMinimumSize = new Vector2(UiTheme.Px((size * max) + (gap * (max - 1))), UiTheme.Px(size)),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            Name = "Stars",
+        };
+        stars.SetMeta("filled", filled);
+        stars.Draw += () =>
+        {
+            // A star is as high as the control, but never so wide that the row of them is wider than the control (a box laid out taller than it asked for).
+            var s = Mathf.Min(stars.Size.Y, stars.Size.X / (max + (0.25f * (max - 1))));
+            var step = s + (s * 0.25f);
+            var top = (stars.Size.Y - s) * 0.5f;
+            for (var i = 0; i < max; i++)
+            {
+                var centre = new Vector2((i * step) + (s * 0.5f), top + (s * 0.54f));
+                var points = new Vector2[10];
+                for (var k = 0; k < 10; k++)
+                {
+                    var angle = (-Mathf.Pi / 2f) + (k * Mathf.Pi / 5f);
+                    var radius = (k % 2 == 0 ? 0.5f : 0.22f) * s * 1.05f;
+                    points[k] = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                }
+                if (i < filled)
+                    stars.DrawColoredPolygon(points, UiTheme.Star);
+                else
+                    stars.DrawPolyline(new[] { points[0], points[1], points[2], points[3], points[4], points[5], points[6], points[7], points[8], points[9], points[0] }, new Color(UiTheme.TextDim, 0.7f), Mathf.Max(1f, s * 0.07f), true);
+            }
+        };
+        return stars;
+    }
+
     /// <summary>A thin vertical divider line (inside a horizontal pill).</summary>
     public static ColorRect Divider() => new()
     {

@@ -288,6 +288,18 @@ public static class UiTheme
     /// <summary>Plan 426: the ghost orbit and its markers while the vessel meets the orbit.</summary>
     public static Color MapContractMatched { get; } = new(0.40f, 0.92f, 0.52f, 0.95f);
 
+    /// <summary>Plan 484: the outline round the survey waypoints of the contract that was chosen (cyan, apart from the contract amber and the target pink).</summary>
+    public static Color MapWaypointHighlight { get; } = new(0.30f, 0.90f, 1.0f);
+
+    /// <summary>Plan 484: a waypoint of an offered (not yet accepted) contract in the tracking station: the contract colour, dimmer.</summary>
+    public static Color MapContractOffered { get; } = new(1.0f, 0.78f, 0.25f, 0.55f);
+
+    /// <summary>Plan 484: a launch site's dot and name in the tracking station.</summary>
+    public static Color MapLaunchSite { get; } = new(0.72f, 0.90f, 0.62f);
+
+    /// <summary>Plan 484: a filled difficulty star.</summary>
+    public static Color Star { get; } = new(1.0f, 0.82f, 0.25f);
+
     /// <summary>Plan 426: the reputation arrow after a loss.</summary>
     public static Color Bad { get; } = new(1.0f, 0.42f, 0.38f);
     /// <summary>Alpha multiplier of an orbit line dimmed because it is the focused body's own.</summary>

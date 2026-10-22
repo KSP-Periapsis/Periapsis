@@ -38,6 +38,7 @@ public sealed partial class ContractEngine
         _state = state;
         _state.Contracts ??= new ContractBook { Seed = seed };
         _book = _state.Contracts;
+        _book.EnsureNumbers(); // plan 484: a game saved before contracts had short numbers
         _tuning = tuning ?? new ContractTuning(catalogue);
         _generator = new ContractGenerator(_tuning);
         _rewards = rewards;
@@ -407,6 +408,7 @@ public sealed partial class ContractEngine
     private void Add(Contract c)
     {
         c.Id = _book.NextId++;
+        _book.AssignNumber(c);
         _book.Contracts.Add(c);
         Raise(ContractNoticeKind.Offered, c);
     }
@@ -428,6 +430,7 @@ public sealed partial class ContractEngine
         if (_state.LaunchContracts is { } json)
         {
             _book.CopyFrom(ContractBook.FromJson(json));
+            _book.EnsureNumbers();
             _save?.Invoke();
         }
     }

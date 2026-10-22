@@ -145,8 +145,8 @@ public static class DockingToolModel
         if (session.TargetKind == TargetKind.None)
             return "no target";
         var hud = session.BuildFlightHudSnapshot();
-        if (session.TargetKind == TargetKind.Body)
-            return "target: " + session.TargetName + " (body)"
+        if (session.TargetKind is TargetKind.Body or TargetKind.Waypoint)
+            return "target: " + session.TargetName + (session.TargetKind == TargetKind.Body ? " (body)" : " (waypoint)")
                 + (hud?.TargetDistanceMetres is { } distance ? "  " + FlightToolText.Distance(distance) : "")
                 + (hud?.TargetRelativeSpeedMetresPerSecond is { } speed ? "  " + speed.ToString("F1", Inv) + " m/s" : "");
         return TargetLine(session.TargetVesselIndex, hud?.TargetDistanceMetres, hud?.TargetRelativeSpeedMetresPerSecond);

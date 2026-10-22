@@ -49,10 +49,36 @@ public sealed record ContractWaypointTarget(
     WaypointBand Band,
     double BandThreshold,
     bool Offered,
-    string Title)
+    string Title,
+    int ContractNumber = 0,
+    int SiteIndex = 1,
+    int SiteCount = 1)
 {
     /// <summary>The unit vector from the body's centre to the waypoint, in the body-fixed frame.</summary>
     public Vec3 BodyFixedUnit => BodyFixedFrame.ToCartesian(LatitudeDegrees * OrbitalMath.DegToRad, LongitudeDegrees * OrbitalMath.DegToRad, 1.0);
+
+    /// <summary>Plan 484: the label the markers carry: the contract's number and the site's place in it, "7-2".</summary>
+    public string Label => (ContractNumber > 0 ? ContractNumber : ContractId).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + SiteIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Plan 484: "#7 Survey near Highlands" (the contract's number and title).</summary>
+    public string NumberedTitle => (ContractNumber > 0 ? "#" + ContractNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " : "") + Title;
+
+    /// <summary>Plan 484: "Site 2 of 4".</summary>
+    public string SiteText => "Site " + SiteIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) + " of " + SiteCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Plan 484: the one number that names this waypoint (<see cref="WaypointIds.Pack"/>).</summary>
+    public int PackedId => WaypointIds.Pack(ContractId, ParameterId);
+}
+
+/// <summary>Plan 484: a survey waypoint's identity as one integer (the contract and the parameter), for a map pick and a saved target.</summary>
+public static class WaypointIds
+{
+    /// <summary>Parameters of one contract are numbered below this.</summary>
+    public const int ParametersPerContract = 256;
+
+    public static int Pack(int contractId, int parameterId) => (contractId * ParametersPerContract) + parameterId;
+
+    public static (int ContractId, int ParameterId) Unpack(int packed) => (packed / ParametersPerContract, packed % ParametersPerContract);
 }
 
 /// <summary>What the contracts want of the map (plan 426): orbit targets, waypoints, and the bodies an active contract is about.</summary>

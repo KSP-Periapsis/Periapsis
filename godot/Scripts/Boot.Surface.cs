@@ -153,6 +153,31 @@ public partial class Boot
     }
 
     /// <summary>
+    /// Plan 484: the launch sites the tracking station marks, the same list and names the craft picker offers (the space centre's pad and runway, then <see cref="SurfaceSites.LaunchSites"/>), each at the place of its
+    /// placed object on the home body. A site the install does not have is left out. Cheap: it reads the object records, not the models.
+    /// </summary>
+    public IReadOnlyList<LaunchSiteMarker> BuildStationLaunchSites()
+    {
+        if (_session is null)
+            return Array.Empty<LaunchSiteMarker>();
+        var bodies = _session.World.Bodies;
+        var home = bodies.FirstOrDefault(b => b.Id == _session.PadBodyId);
+        if (home.EquatorialRadius is not > 0)
+            return Array.Empty<LaunchSiteMarker>();
+        Vec3? runway = DemoFreePlaySession.TryResolveRunwaySpawn(bodies, home.Id, _session.ElevationSampler, out var runwaySpawn, out _) ? runwaySpawn : null;
+        var others = new List<(SurfaceLaunchSite, Vec3?)>();
+        foreach (var site in SurfaceSites.LaunchSites)
+        {
+            Vec3? place = null;
+            var record = _surfaceSource?.Records.FirstOrDefault(r => r.Name == site.ObjectName && r.BodyId == home.Id);
+            if (record is not null && SurfaceSites.FrameOf(record, home.EquatorialRadius.Value, _boot?.ElevationCatalog?.Sampler) is { } frame)
+                place = new Vec3(frame.AnchorBodyFixed.X, frame.AnchorBodyFixed.Y, frame.AnchorBodyFixed.Z);
+            others.Add((site, place));
+        }
+        return LaunchSiteMarkers.Build(home.Id, _session.PadBodyFixedPosition, runway, others);
+    }
+
+    /// <summary>
     /// The sites the debug window can go to (plan 346): every placed object that is drawn, on every body, as a spot 45 m beside it on the ground (a launch site, at its spawn marker).
     /// </summary>
     private IReadOnlyList<(string Label, int BodyId, double Latitude, double Longitude)> DebugSites()

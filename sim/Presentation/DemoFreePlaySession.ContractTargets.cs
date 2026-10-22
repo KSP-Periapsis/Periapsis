@@ -39,7 +39,11 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The contracts changed: the next <see cref="ContractTargets"/> is made again.</summary>
-    private void InvalidateContractTargets() => _contractTargetsStale = true;
+    private void InvalidateContractTargets()
+    {
+        _contractTargetsStale = true;
+        _targetWaypointCheckedUt = double.NaN; // plan 484: a waypoint target looks again whether its contract is still there
+    }
 
     private BodyRecord? BodyNamed(string? name)
     {
@@ -94,17 +98,61 @@ public sealed partial class DemoFreePlaySession
                         orbits.Add(new ContractOrbitTarget(contract.Id, p.Id, body.Id, body.Name ?? "", elements, pe, ap, p.InclinationDegrees ?? 0.0, offered, title, match, peLabel, apLabel, incLabel));
                         break;
                     }
-                    case ParameterKind.SurveyPoint when p.Latitude is double lat && p.Longitude is double lon:
-                        waypoints.Add(new ContractWaypointTarget(
-                            contract.Id, p.Id, body.Id, body.Name ?? "", lat, lon,
-                            p.SiteName is { } site ? ContractTexts.Text(site) : title,
-                            p.ExperimentId ?? "", ContractTexts.Render(p.TitleKey, p.TitleArgs),
-                            p.RangeMetres ?? 0.0, p.Band ?? WaypointBand.Ground, p.BandThreshold ?? 0.0, offered, title));
+                    case ParameterKind.SurveyPoint when MakeWaypoint(contract, p, body, offered, title) is { } waypoint:
+                        waypoints.Add(waypoint);
                         break;
                 }
             }
         }
         return new ContractTargetSet(orbits, waypoints, bodyIds);
+    }
+
+    /// <summary>
+    /// Plan 484: where a survey waypoint is, for a contract's text ("Highlands, 142 km W of the space centre"): the biome there (when the body has a biome map) and, on the home body, the distance and bearing from the
+    /// launch pad. Empty when neither is known.
+    /// </summary>
+    public string SurveyPlaceText(ContractParameter p)
+    {
+        if (p.Latitude is not double lat || p.Longitude is not double lon || BodyNamed(p.Body) is not { } body || (body.EquatorialRadius ?? 0.0) <= 0.0)
+            return "";
+        var radius = body.EquatorialRadius!.Value;
+        var unit = BodyFixedFrame.ToCartesian(lat * OrbitalMath.DegToRad, lon * OrbitalMath.DegToRad, 1.0);
+        var parts = new List<string>();
+        if (_biomes?.AtInertialPosition(body.Id, unit * radius, 0.0) is { } biome && !string.IsNullOrEmpty(biome.DisplayName))
+            parts.Add(biome.DisplayName);
+        if (body.Id == PadBodyId && PadBodyFixedPosition.SqrMagnitude > 0.0)
+        {
+            var (distance, bearing) = SurfacePlaces.Between(PadBodyFixedPosition, unit, radius);
+            parts.Add(SurfacePlaces.Describe(distance, bearing) + " of the space centre");
+        }
+        return string.Join(", ", parts);
+    }
+
+    private ContractWaypointTarget? MakeWaypoint(Contract contract, ContractParameter p, BodyRecord body, bool offered, string title)
+    {
+        if (p.Latitude is not double lat || p.Longitude is not double lon)
+            return null;
+        var sites = contract.Parameters.Where(x => x.Kind == ParameterKind.SurveyPoint).ToList();
+        return new ContractWaypointTarget(
+            contract.Id, p.Id, body.Id, body.Name ?? "", lat, lon,
+            p.SiteName is { } site ? ContractTexts.Text(site) : title,
+            p.ExperimentId ?? "", ContractTexts.Render(p.TitleKey, p.TitleArgs),
+            p.RangeMetres ?? 0.0, p.Band ?? WaypointBand.Ground, p.BandThreshold ?? 0.0, offered, title,
+            contract.Number, sites.IndexOf(p) + 1, sites.Count);
+    }
+
+    /// <summary>
+    /// Plan 484: the survey waypoint of parameter <paramref name="parameterId"/> of contract <paramref name="contractId"/>, whether the contract is offered or accepted, or null when the contract is gone or finished, the
+    /// parameter is not a waypoint, or its site is already done. The target, the tracking station and the contract panels all name a waypoint through this.
+    /// </summary>
+    public ContractWaypointTarget? ContractWaypointFor(int contractId, int parameterId)
+    {
+        if (!ContractsActive || Contracts!.Book.Find(contractId) is not { IsAlive: true } contract)
+            return null;
+        var p = contract.Parameters.FirstOrDefault(x => x.Id == parameterId && x.Kind == ParameterKind.SurveyPoint && x.State == ParameterState.Incomplete);
+        return p is not null && BodyNamed(p.Body) is { } body && (body.EquatorialRadius ?? 0.0) > 0.0
+            ? MakeWaypoint(contract, p, body, contract.State == ContractState.Offered, MissionControl.TitleOf(contract))
+            : null;
     }
 
     /// <summary>

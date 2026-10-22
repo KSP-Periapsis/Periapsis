@@ -241,7 +241,7 @@ public static class HudText
     {
         if (snapshot.TargetKind == TargetKind.None || snapshot.TargetName is not { } name)
             return null;
-        var title = "TARGET  " + name + (snapshot.TargetKind == TargetKind.Body ? " (body)" : "");
+        var title = "TARGET  " + name + (snapshot.TargetKind == TargetKind.Body ? " (body)" : snapshot.TargetKind == TargetKind.Waypoint ? " (waypoint)" : "");
         var parts = new List<string>();
         if (snapshot.TargetDistanceMetres is { } distance)
             parts.Add(FlightToolText.Distance(distance));
@@ -250,9 +250,23 @@ public static class HudText
         if (snapshot.TargetClosingSpeedMetresPerSecond is { } closing && System.Math.Abs(closing) >= 0.05)
             parts.Add((closing >= 0 ? "closing " : "opening ") + FormatSpeed(System.Math.Abs(closing)));
         string? approach = null;
-        if (snapshot.TargetClosestApproachMetres is { } ca && snapshot.TargetClosestApproachSeconds is { } seconds)
+        if (snapshot.TargetKind == TargetKind.Waypoint)
+            approach = WaypointRangeText(snapshot.TargetWaypointSurfaceMetres, snapshot.TargetWaypointRangeMetres);
+        else if (snapshot.TargetClosestApproachMetres is { } ca && snapshot.TargetClosestApproachSeconds is { } seconds)
             approach = "CLOSEST " + FlightToolText.Distance(ca) + " in " + FormatSpan(seconds);
         return new TargetReadoutLines(title, string.Join("   ", parts), approach);
+    }
+
+    /// <summary>
+    /// Plan 484: the line under a waypoint target: how far the vessel is from the contract's range, or that it is inside it ("RANGE 500 m  inside" / "RANGE 500 m  1.2 km to go"). Null when the vessel is not over
+    /// the waypoint's body.
+    /// </summary>
+    public static string? WaypointRangeText(double? surfaceMetres, double? rangeMetres)
+    {
+        if (surfaceMetres is not { } surface || rangeMetres is not { } range)
+            return null;
+        var head = "RANGE " + FlightToolText.Distance(range) + "  ";
+        return surface <= range ? head + "inside" : head + FlightToolText.Distance(surface - range) + " to go";
     }
 
     /// <summary>

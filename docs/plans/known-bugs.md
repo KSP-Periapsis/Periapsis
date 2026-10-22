@@ -79,58 +79,6 @@ Working: deploying the fairing in flight looks good (owner, 2026-10-21).
 The shell's sections and their saved form come from ModuleProceduralFairing's saved fields in stock `.craft` files
 (read them, as plans 458/459 did for robotics). Keep plan 378's fairing work and existing saves loading as before.
 
-### Survey waypoints can't be set as a navigation target - [reported, owner 2026-10-21]
-Survey contract waypoints already show on the map and in flight. They can't be selected as a target, like a vessel or body. The original lets you activate a
-waypoint for navigation. When set as target:
-- the navball shows a target marker and the HUD shows distance and bearing;
-- the map shows it as the target;
-- distance to the waypoint radius is shown, so the player knows when they are inside.
-Set it from the map (click the waypoint), from the contract panel's waypoint row, or from the tracking station. Reuse
-plan 416's navball targeting.
-
-### Survey waypoints: tracking-station clutter, no link from the contract, and sites hard to tell apart - [reported, owner 2026-10-21]
-Waypoints of offered (not yet accepted) survey contracts show in the tracking station, as in the original, but they
-clutter it. Proposed (owner and orchestrator, 2026-10-21):
-- **Filter:** a waypoint toggle in the tracking station with three states: All, Accepted only (default) and Off.
-  Offered-contract waypoints draw dimmer than accepted ones.
-- **"View in tracking station"** button on each contract, offered or accepted: it opens the tracking station centred
-  on that contract's waypoints. Every waypoint stays visible, whatever the filter is set to, but the chosen contract's
-  waypoints get a highlight outline (cyan, for example) so they stand out (owner, 2026-10-21). The highlight clears when
-  another contract is chosen or the player clears it.
-- **The other direction:** clicking a waypoint in the tracking station selects it and fills the side panel (as a
-  selected vessel does). The panel shows the contract number and title, the site "n of m", what to do there, and
-  buttons "Open in Mission Control", which jumps to that contract, and "Set as target". It also highlights the rest of
-  that contract's sites in the same outline (owner, 2026-10-21). Use the side panel rather than a floating context menu,
-  so it matches how the tracking station already shows vessels. A right-click menu with the same entries is optional. Pair it with "Set as target" (see the waypoint-target entry).
-- **Telling sites apart:** today the text is only "Temperature site" or "Observational site". Add:
-  1. a unique generated name per waypoint, from our own name list, not the original's;
-  2. the biome and the distance and bearing from KSC in the text, e.g. "Highlands, 142 km W of KSC";
-  3. "Site 2 of 4" numbering within a contract, with done/open state;
-  4. a colour per contract shared by its markers and its contract row;
-  5. an icon per experiment type (thermometer, barometer, observation) on markers and rows.
-  Owner (2026-10-21): biome and distance on the marker label add nothing, because the map already shows where the
-  point is. Several contracts can share a biome, so the label has to tell contracts apart. So the marker label is the
-  unique site name plus the contract colour (1 and 4), and "Site n of m" (3). Biome and distance (2) go only in the
-  contract's text in lists, where the location isn't visible.
-  Decided (owner, 2026-10-21): numbering is the key. Each contract gets a short number, shown on its row in every
-  contract list and panel (e.g. "#7 Survey near Highlands"). Each waypoint label carries the contract number and its site
-  number, e.g. "7-2" or "#7 · 2/4", so a marker maps straight to its contract. The number stays the same for the
-  contract's lifetime and is saved, and numbers are not reused while the contract is alive. Contract colour, unique
-  site names and type icons are optional extras.
-
-### Tracking station doesn't show launch sites - [reported, owner 2026-10-21]
-The tracking station (plans 334, 344) shows no launch sites. As in the original, mark the launch sites on the home body
-(KSC pad, runway and the other sites from plan 346) with icons and names, at least when zoomed in on the home body.
-Use the same site list the launch-site picker uses, and hide sites that the game mode or facility level makes
-unavailable, as the picker does.
-
-### Contracts show no difficulty; the original shows stars - [reported, owner 2026-10-21]
-In the original, each contract shows a difficulty rating of one to three stars (trivial, significant, exceptional) in
-Mission Control and the contract lists. Our contracts have a prestige level internally (the contract generator's
-trivial, significant and exceptional tiers, plans 421/422) but the UI doesn't show it. Show it as one to three stars on
-every contract row and in the details, in Mission Control and the in-flight and editor contract panels (see backlog
-`editor-contracts-panel`). Use the UI kit.
-
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]

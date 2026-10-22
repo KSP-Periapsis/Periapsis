@@ -52,7 +52,10 @@ public sealed partial class MissionControlWindow : DraggablePanel
     private readonly Label _acceptNote;
     private readonly Label _declineNote;
     private readonly Label _cancelNote;
+    private readonly Button _viewInStation;
     private readonly Dictionary<int, Button> _rowButtons = new();
+    private readonly Dictionary<int, Label> _rowSub = new();
+    private readonly Dictionary<int, int> _rowStars = new();
     private readonly Dictionary<int, string> _rowPrefix = new();
     private readonly List<string> _rowTexts = new();
     private readonly List<string> _detailLines = new();
@@ -169,6 +172,16 @@ public sealed partial class MissionControlWindow : DraggablePanel
         right.AddChild(_cancel);
         _cancelNote = Note("CancelNote");
         right.AddChild(_cancelNote);
+        // Plan 484: a contract with survey waypoints can be looked at in the tracking station (they stand out there).
+        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's waypoints");
+        _viewInStation.Name = "ViewInStation";
+        _viewInStation.Visible = false;
+        _viewInStation.Pressed += () =>
+        {
+            if (_selected >= 0)
+                ViewInTrackingStationRequested?.Invoke(_selected);
+        };
+        right.AddChild(_viewInStation);
         panes.AddChild(right);
         body.AddChild(panes);
 
@@ -218,6 +231,34 @@ public sealed partial class MissionControlWindow : DraggablePanel
     public string AcceptNoteText => _acceptNote.Text;
 
     public int SelectedId => _selected;
+
+    /// <summary>Plan 484: raised with the contract's id when "View in tracking station" is pressed.</summary>
+    public event System.Action<int>? ViewInTrackingStationRequested;
+
+    /// <summary>Plan 484: the "View in tracking station" button (shown for a contract with survey waypoints).</summary>
+    public Button ViewInStationButton => _viewInStation;
+
+    /// <summary>Plan 484: how many stars the row of a contract draws (for the harness), or 0 when the row is not in the list.</summary>
+    public int RowStarCount(int id) => _rowStars.TryGetValue(id, out var stars) ? stars : 0;
+
+    /// <summary>Plan 484: the stars drawn in the detail header (for the harness).</summary>
+    public int DetailStars { get; private set; }
+
+    /// <summary>Plan 484: the "Set as target" buttons of the detail's waypoint rows (for the harness), by parameter id.</summary>
+    public IReadOnlyDictionary<int, Button> WaypointTargetButtons => _waypointButtons;
+
+    private readonly Dictionary<int, Button> _waypointButtons = new();
+
+    /// <summary>Plan 484: opens the list the contract is in and selects it ("Open in Mission Control" of the tracking station).</summary>
+    public void ShowContract(int contractId)
+    {
+        if (_model.TabOf(contractId) is not { } tab)
+            return;
+        _model.Tab = tab;
+        _model.TypeFilter = null;
+        _selected = contractId;
+        Refresh(true);
+    }
 
     public MissionControlTab Tab => _model.Tab;
 
@@ -323,8 +364,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
         {
             foreach (var r in rows)
             {
-                if (_rowPrefix.TryGetValue(r.Id, out var prefix) && _rowButtons.TryGetValue(r.Id, out var button) && button.Text != prefix + r.Chip)
-                    button.Text = prefix + r.Chip;
+                if (_rowPrefix.TryGetValue(r.Id, out var prefix) && _rowSub.TryGetValue(r.Id, out var sub) && sub.Text != prefix + r.Chip)
+                    sub.Text = prefix + r.Chip;
             }
         }
         if (_selected < 0 || rows.All(r => r.Id != _selected))
@@ -366,6 +407,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
         Clear(_list);
         _rowLogos = 0;
         _rowButtons.Clear();
+        _rowSub.Clear();
+        _rowStars.Clear();
         _rowPrefix.Clear();
         _rowTexts.Clear();
         _listEmpty.Visible = rows.Count == 0;
@@ -385,27 +428,59 @@ public sealed partial class MissionControlWindow : DraggablePanel
                 FocusMode = FocusModeEnum.None,
                 Alignment = HorizontalAlignment.Left,
                 ClipText = false,
-                AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(UiTheme.Px(ListWidth - 20f), UiTheme.Px(UiTheme.ActionButtonHeight) * 1.9f),
+                CustomMinimumSize = new Vector2(UiTheme.Px(ListWidth - 20f), UiTheme.Px(UiTheme.ActionButtonHeight) * 2.5f),
                 TooltipText = row.Agent,
             };
             button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
             // Plan 426: the issuing agency's logo from the install, small, at the row's left.
+            var hasLogo = false;
             if (AgencyLogos.Texture(row.LogoUrl) is { } logo)
             {
                 button.Icon = logo;
                 button.ExpandIcon = true;
                 button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(LogoRowPixels));
                 _rowLogos++;
+                hasLogo = true;
             }
-            var prefix = row.Title + "\n" + row.Type + (row.Prestige == ContractPrestige.Trivial || row.IsMilestone ? "" : ", " + row.Prestige) + "  -  ";
-            var text = prefix + row.Chip;
-            button.Text = text;
+            // Plan 484: the contract's number in front of its title, and its difficulty as stars under it (a milestone has neither a number nor a rating).
+            var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+            margin.SetAnchorsPreset(LayoutPreset.FullRect);
+            var side = UiTheme.PxI(UiTheme.Gap * 1.5f);
+            margin.AddThemeConstantOverride("margin_left", hasLogo ? UiTheme.PxI(LogoRowPixels) + side * 2 : side);
+            margin.AddThemeConstantOverride("margin_right", side);
+            margin.AddThemeConstantOverride("margin_top", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            margin.AddThemeConstantOverride("margin_bottom", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            column.AddThemeConstantOverride("separation", 0);
+            var title = UiKit.Text(row.NumberedTitle, UiTheme.FontBody, UiTheme.Text);
+            title.Name = "Title";
+            title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            title.MaxLinesVisible = 2;
+            title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            column.AddChild(title);
+            column.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+            var sub = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            sub.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            var stars = row.IsMilestone ? 0 : row.Stars;
+            if (stars > 0)
+                sub.AddChild(UiKit.Stars(stars, ContractPrestigeRules.MaxStars, UiTheme.FontCaption));
+            var prefix = row.Type + "  -  ";
+            var text = row.NumberedTitle + "\n" + prefix + row.Chip;
+            var subLabel = UiKit.Text(prefix + row.Chip, UiTheme.FontCaption, UiTheme.TextDim);
+            subLabel.Name = "Sub";
+            subLabel.ClipText = true;
+            subLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            sub.AddChild(subLabel);
+            column.AddChild(sub);
+            margin.AddChild(column);
+            button.AddChild(margin);
             var id = row.Id;
             button.Pressed += () => Select(id);
             _list.AddChild(button);
             _rowButtons[row.Id] = button;
+            _rowSub[row.Id] = subLabel;
+            _rowStars[row.Id] = stars;
             _rowPrefix[row.Id] = prefix;
             _rowTexts.Add(text);
         }
@@ -416,7 +491,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
         var detail = _selected >= 0 ? _model.DetailOf(_selected) : null;
         var signature = detail is null ? "" : string.Join("\n", new[] { detail.Id.ToString(CultureInfo.InvariantCulture), detail.State.ToString(), detail.Briefing }
             .Concat(detail.Parameters.Select(p => p.Mark + p.Text + string.Join("/", p.Lines)))
-            .Concat(detail.Deadlines).Concat(detail.Rewards.Select(r => r.Label + r.Funds + r.Science + r.Reputation)).Append(detail.AcceptRefusal ?? "").Append(detail.DeclineNote).Append(detail.CancelNote));
+            .Concat(detail.Deadlines).Concat(detail.Rewards.Select(r => r.Label + r.Funds + r.Science + r.Reputation)).Append(detail.AcceptRefusal ?? "").Append(detail.DeclineNote).Append(detail.CancelNote)
+            .Append(_session.TargetKind == TargetKind.Waypoint ? _session.TargetKey ?? "" : ""));
         if (!force && signature == _detailSignature)
             return;
         _detailSignature = signature;
@@ -424,8 +500,10 @@ public sealed partial class MissionControlWindow : DraggablePanel
         Clear(_rewards);
         _detailLines.Clear();
         _rewardLines.Clear();
+        _waypointButtons.Clear();
         if (detail is null)
         {
+            _viewInStation.Visible = false;
             _accept.Visible = _decline.Visible = _cancel.Visible = false;
             _acceptNote.Text = _declineNote.Text = _cancelNote.Text = "";
             return;
@@ -450,8 +528,20 @@ public sealed partial class MissionControlWindow : DraggablePanel
         }
         var titles = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         titles.AddThemeConstantOverride("separation", 0);
-        Line(titles, detail.Title, UiTheme.FontHeading, UiTheme.Text, "Title");
-        Line(titles, detail.Agent + "  -  " + detail.Type + (detail.Prestige == "Trivial" || detail.Type == "Milestone" ? "" : "  -  " + detail.Prestige), UiTheme.FontCaption, UiTheme.TextDim, "Agent");
+        Line(titles, detail.NumberedTitle, UiTheme.FontHeading, UiTheme.Text, "Title");
+        // Plan 484: the difficulty as stars beside the issuer and the type.
+        var subline = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        subline.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        DetailStars = detail.Type == "Milestone" ? 0 : detail.Stars;
+        if (DetailStars > 0)
+            subline.AddChild(UiKit.Stars(DetailStars, ContractPrestigeRules.MaxStars, UiTheme.FontBody));
+        var agent = UiKit.Text(detail.Agent + "  -  " + detail.Type, UiTheme.FontCaption, UiTheme.TextDim);
+        agent.Name = "Agent";
+        agent.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        agent.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        subline.AddChild(agent);
+        titles.AddChild(subline);
+        _detailLines.Add(agent.Text);
         header.AddChild(titles);
         _detail.AddChild(header);
         Line(_detail, _session.ContractTexts.Render(ContractTextKeys.Briefing), UiTheme.FontCaption, UiTheme.TextDim, null);
@@ -464,6 +554,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
             Line(_detail, p.Mark + "  " + p.Text, UiTheme.FontBody, p.State == Periapsis.Sim.Contracts.ParameterState.Failed ? UiTheme.TextDim : UiTheme.Text, "Parameter");
             foreach (var extra in p.Lines)
                 Line(_detail, "        " + extra, UiTheme.FontCaption, UiTheme.TextDim, "ParameterLine");
+            if (p.IsWaypoint)
+                AddWaypointTarget(p);
         }
         foreach (var d in detail.Deadlines)
             Line(_detail, d, UiTheme.FontCaption, UiTheme.TextDim, "Deadline");
@@ -484,6 +576,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
                 Line(_rewards, part, UiTheme.FontBody, part.StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
             _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? "nothing" : string.Join(", ", parts)));
         }
+        _viewInStation.Visible = detail.HasWaypoints;
         _accept.Visible = detail.State == ContractState.Offered;
         _decline.Visible = detail.State == ContractState.Offered;
         _cancel.Visible = detail.State == ContractState.Active;
@@ -495,6 +588,34 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _accept.Text = _session.ContractTexts.Render(ContractTextKeys.AcceptButton);
         _decline.Text = _session.ContractTexts.Render(ContractTextKeys.DeclineButton);
         _cancel.Text = _session.ContractTexts.Render(ContractTextKeys.CancelButton);
+    }
+
+    /// <summary>Plan 484: under a survey waypoint's lines, a button that makes it the target (or clears it when it is).</summary>
+    private void AddWaypointTarget(MissionControlParameter p)
+    {
+        var isTarget = _session.TargetWaypoint is { } target && target.ContractId == p.ContractId && target.ParameterId == p.ParameterId;
+        var button = UiKit.ActionButton(isTarget ? "Clear target" : "Set as target", "Make this waypoint the target: the navball, the HUD and the map show it");
+        button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        button.CustomMinimumSize = new Vector2(UiTheme.Px(150f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        button.Name = "WaypointTarget_" + p.ParameterId.ToString(CultureInfo.InvariantCulture);
+        var contractId = p.ContractId;
+        var parameterId = p.ParameterId;
+        button.Pressed += () =>
+        {
+            if (isTarget)
+            {
+                _session.ClearTarget();
+                _status.Text = "Target cleared.";
+            }
+            else
+            {
+                _status.Text = _session.SetTargetWaypoint(contractId, parameterId) ?? "Waypoint set as the target.";
+            }
+            _detailSignature = "";
+            Refresh(true);
+        };
+        _detail.AddChild(button);
+        _waypointButtons[p.ParameterId] = button;
     }
 
     private void Line(VBoxContainer box, string text, int size, Color color, string? name, bool track = true)

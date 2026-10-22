@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Vessel;
@@ -20,6 +21,9 @@ public enum TargetKind
 
     /// <summary>A planet, a moon or the star.</summary>
     Body,
+
+    /// <summary>Plan 484: a survey contract's waypoint, a place on a body's surface.</summary>
+    Waypoint,
 }
 
 /// <summary>
@@ -33,16 +37,79 @@ public sealed partial class DemoFreePlaySession
     public int? TargetBodyId { get; private set; }
 
     /// <summary>What kind of target there is.</summary>
-    public TargetKind TargetKind => TargetBodyId is not null ? TargetKind.Body : TargetVesselIndex is not null ? TargetKind.Vessel : TargetKind.None;
+    public TargetKind TargetKind => _targetWaypoint is not null ? TargetKind.Waypoint : TargetBodyId is not null ? TargetKind.Body : TargetVesselIndex is not null ? TargetKind.Vessel : TargetKind.None;
 
-    /// <summary>True when there is a target of either kind.</summary>
+    /// <summary>True when there is a target of any kind.</summary>
     public bool HasTarget => TargetKind != TargetKind.None;
 
-    /// <summary>The target's name (a vessel's own, a body's install name), or null with none.</summary>
+    // ---- plan 484: a survey waypoint as the target ------------------------------------------------------------------------------------
+
+    private ContractWaypointTarget? _targetWaypoint;
+    private double _targetWaypointRadius;
+    private double _targetWaypointCheckedUt = double.NaN;
+
+    /// <summary>Seconds of game time between looks at whether the waypoint's contract is still there.</summary>
+    private const double TargetWaypointCheckSeconds = 1.0;
+
+    /// <summary>The survey waypoint that is the target, or null. A vessel, a body and a waypoint are never the target together.</summary>
+    public ContractWaypointTarget? TargetWaypoint
+    {
+        get
+        {
+            if (_targetWaypoint is { } held && (double.IsNaN(_targetWaypointCheckedUt) || System.Math.Abs(UniversalTime - _targetWaypointCheckedUt) >= TargetWaypointCheckSeconds))
+            {
+                _targetWaypointCheckedUt = UniversalTime;
+                // The contract finished, the site was done or the contract was given up: the target goes.
+                if (ContractWaypointFor(held.ContractId, held.ParameterId) is { } fresh)
+                    _targetWaypoint = fresh;
+                else
+                    ClearTarget();
+            }
+            return _targetWaypoint;
+        }
+    }
+
+    /// <summary>
+    /// Plan 484: makes survey waypoint <paramref name="parameterId"/> of contract <paramref name="contractId"/> the target (offered or accepted contracts). Returns null, or why not. The navball shows its marker,
+    /// the HUD its distance and bearing, and the map marks it as the target; the vessel and body targets are dropped.
+    /// </summary>
+    public string? SetTargetWaypoint(int contractId, int parameterId)
+    {
+        if (ContractWaypointFor(contractId, parameterId) is not { } waypoint)
+            return "no such waypoint";
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return "no vessel to target from";
+        _targetVesselIndex = null;
+        TargetBodyId = null;
+        _targetWaypoint = waypoint;
+        _targetWaypointRadius = ContractWaypointSurfaceRadius(waypoint) ?? 0.0;
+        _targetWaypointCheckedUt = UniversalTime;
+        _targetModeLatched = false;
+        ResetTargetApproachCache();
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 484: how far the controlled vessel is from the target waypoint along the ground, metres, and the waypoint's trigger range; null unless a waypoint is the target and the vessel is over its body. The
+    /// vessel is inside the range when the first is no more than the second.
+    /// </summary>
+    public (double SurfaceMetres, double RangeMetres)? TargetWaypointReach()
+    {
+        if (TargetWaypoint is not { } waypoint || PrimaryVesselIndex < 0 || PrimaryVesselIndex >= World.Vessels.Count
+            || ContractObservationOf(PrimaryVesselIndex) is not { BodyFixed: { } fixedPosition } vessel
+            || !string.Equals(waypoint.Body, vessel.Body, StringComparison.Ordinal) || fixedPosition.Magnitude <= 0.0)
+            return null;
+        var cosine = System.Math.Clamp(Vec3.Dot(fixedPosition, waypoint.BodyFixedUnit) / fixedPosition.Magnitude, -1.0, 1.0);
+        return (System.Math.Acos(cosine) * fixedPosition.Magnitude, waypoint.RangeMetres);
+    }
+
+    /// <summary>The target's name (a vessel's own, a body's install name, a waypoint's number and site), or null with none.</summary>
     public string? TargetName
     {
         get
         {
+            if (TargetWaypoint is { } waypoint)
+                return waypoint.Label + " " + waypoint.Name;
             if (TargetBodyId is int bodyId)
             {
                 foreach (var body in World.Bodies)
@@ -72,15 +139,17 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return "no vessel to target from";
         _targetVesselIndex = null;
+        _targetWaypoint = null;
         TargetBodyId = bodyId;
         ResetTargetApproachCache();
         return null;
     }
 
-    /// <summary>Drop the current target (a vessel or a body) without removing it.</summary>
+    /// <summary>Drop the current target (a vessel, a body or a waypoint) without removing it.</summary>
     public void ClearTarget()
     {
         _targetVesselIndex = null;
+        _targetWaypoint = null;
         TargetBodyId = null;
         _targetModeLatched = false;
         ResetTargetApproachCache();
@@ -115,6 +184,27 @@ public sealed partial class DemoFreePlaySession
         velocity = Vec3.Zero;
         if (!TryGetPrimaryRelativeState(out var self, out var selfBody))
             return false;
+
+        if (TargetWaypoint is { } waypoint)
+        {
+            // Plan 484: the point on the ground, turning with its body.
+            if (BodyNamed(waypoint.Body) is not { } waypointBody)
+                return false;
+            var radius = _targetWaypointRadius > 0.0 ? _targetWaypointRadius : waypointBody.EquatorialRadius ?? 0.0;
+            var onBody = BodyFixedFrame.ToInertial(waypoint.BodyFixedUnit * radius, waypointBody.RotationAngleAt(UniversalTime));
+            var surfaceVelocity = BodyFixedFrame.SurfaceVelocity(onBody, waypointBody.RotationPeriod);
+            if (waypointBody.Id == selfBody.Id)
+            {
+                position = onBody - self.Position;
+                velocity = surfaceVelocity - self.Velocity;
+                return true;
+            }
+            if (!TargetApproach.TryBodyRelative(World.Bodies, selfBody.Id, waypointBody.Id, UniversalTime, out var waypointCentre, out var waypointCentreVelocity))
+                return false;
+            position = waypointCentre + onBody - self.Position;
+            velocity = waypointCentreVelocity + surfaceVelocity - self.Velocity;
+            return true;
+        }
 
         if (TargetBodyId is int bodyId)
         {
@@ -365,6 +455,8 @@ public sealed partial class DemoFreePlaySession
     {
         get
         {
+            if (_targetWaypoint is { } waypoint)
+                return "wp:" + waypoint.ContractId.ToString(CultureInfo.InvariantCulture) + ":" + waypoint.ParameterId.ToString(CultureInfo.InvariantCulture);
             if (TargetBodyId is int bodyId)
                 return "body:" + bodyId.ToString(CultureInfo.InvariantCulture);
             if (TargetVesselIndex is int i && i >= 0 && i < World.Vessels.Count)
@@ -404,6 +496,14 @@ public sealed partial class DemoFreePlaySession
         if (key.StartsWith("body:", StringComparison.Ordinal)
             && int.TryParse(key.AsSpan(5), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bodyId))
             return SetTargetBody(bodyId) is null;
+        if (key.StartsWith("wp:", StringComparison.Ordinal))
+        {
+            var parts = key.Substring(3).Split(':');
+            return parts.Length == 2
+                && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var contractId)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parameterId)
+                && SetTargetWaypoint(contractId, parameterId) is null;
+        }
         if (!key.StartsWith("vessel:", StringComparison.Ordinal))
             return false;
         var rest = key.Substring(7);

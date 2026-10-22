@@ -2581,6 +2581,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TargetDirectionBodyFrame = targetBodyDir,
             TargetKind = targetDistance is null ? TargetKind.None : TargetKind,
             TargetName = targetDistance is null ? null : TargetName,
+            TargetWaypointSurfaceMetres = targetDistance is null ? null : TargetWaypointReach()?.SurfaceMetres,
+            TargetWaypointRangeMetres = targetDistance is null ? null : TargetWaypointReach()?.RangeMetres,
             TargetClosingSpeedMetresPerSecond = targetClosing,
             TargetClosestApproachMetres = targetApproach?.LabelDistanceMetres,
             TargetClosestApproachSeconds = targetApproach is { } approach ? approach.UniversalTime - UniversalTime : null,
@@ -4309,7 +4311,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _targetVesselIndex = value;
             // Plan 416: one target at a time, a vessel or a body.
             if (value is not null)
+            {
                 TargetBodyId = null;
+                _targetWaypoint = null;
+            }
         }
     }
 
@@ -4690,7 +4695,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         LastDockFailureReason = null;
         if (TargetVesselIndex is not int target || target == PrimaryVesselIndex)
         {
-            LastDockFailureReason = TargetBodyId is not null ? "the target is a body, not a vessel" : "no target";
+            LastDockFailureReason = TargetBodyId is not null ? "the target is a body, not a vessel" : _targetWaypoint is not null ? "the target is a waypoint, not a vessel" : "no target";
             return false;
         }
 

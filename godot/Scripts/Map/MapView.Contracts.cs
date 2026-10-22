@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
 using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Map;
 
 /// <summary>
 /// Plan 426: what the contracts show on the map and in the tracking station. An orbit target is a ghost orbit (sampled by <see cref="OrbitLines"/> as a <see cref="OrbitLineKind.Contract"/> line, amber, green while
-/// the vessel meets it) with its periapsis and apoapsis marked and labelled; a survey waypoint is a dot with its name on the globe of its body (not on the far side, and not while the globe is a speck); the body an
+/// the vessel meets it) with its periapsis and apoapsis marked and labelled; a survey waypoint is a dot with its label on the globe of its body (not on the far side, and not while the globe is a speck); the body an
 /// accepted contract is about has its name in the contract colour. A flight's map shows the accepted contracts; the tracking station adds the offered ones (the install's <c>DisplayOfferedOrbits</c> and <c>DisplayOfferedWaypoints</c>).
+/// Plan 484: a waypoint's label is its contract's number and its place in it ("7-2"); the station filters waypoints (<see cref="WaypointFilter"/>), outlines the chosen contract's in cyan
+/// (<see cref="HighlightContract"/>) and marks the launch sites on the home body.
 /// </summary>
 public sealed partial class MapView
 {
@@ -20,8 +24,23 @@ public sealed partial class MapView
     /// <summary>A globe this many pixels across (radius) or more shows its waypoints; a smaller one is a dot and its waypoints would sit on it.</summary>
     public const double WaypointMinGlobePixels = 24.0;
 
+    /// <summary>Plan 484: a globe this many pixels (radius) or more, zoomed in on, also shows the names of its launch sites; below it the sites are dots (the names of the home body's would overlap each other and the waypoints').</summary>
+    public const double LaunchSiteLabelGlobePixels = 400.0;
+
     /// <summary>The targets of the last update (for the harness).</summary>
     public ContractTargetSet ContractTargets => _contractTargets;
+
+    /// <summary>Plan 484: which waypoints the tracking station draws (the flight's map always draws its accepted ones). The chosen contract's are drawn whatever this says.</summary>
+    public WaypointFilter WaypointFilter { get; set; } = WaypointFilter.Accepted;
+
+    /// <summary>Plan 484: the contract whose waypoints are outlined (and drawn whatever the filter says), or 0 for none.</summary>
+    public int HighlightedContractId { get; private set; }
+
+    /// <summary>Plan 484: outlines the waypoints of contract <paramref name="contractId"/> (0 clears it).</summary>
+    public void HighlightContract(int contractId) => HighlightedContractId = contractId;
+
+    /// <summary>Plan 484: raised in station mode with the contract and parameter ids of the waypoint a click picked.</summary>
+    public event Action<int, int>? WaypointPicked;
 
     private void PrepareContractQuery(ref OrbitLineQuery query)
     {
@@ -33,38 +52,106 @@ public sealed partial class MapView
     public static string WaypointKey(int contractId, int parameterId) =>
         "wp" + contractId.ToString(CultureInfo.InvariantCulture) + "_" + parameterId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>Places the ghost orbits' markers and the waypoints (between the markers' begin and end).</summary>
+    private static bool TryWaypointKey(string key, out int contractId, out int parameterId)
+    {
+        contractId = parameterId = 0;
+        if (!key.StartsWith("wp", StringComparison.Ordinal))
+            return false;
+        var parts = key.Substring(2).Split('_');
+        return parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out contractId)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out parameterId);
+    }
+
+    /// <summary>The marker key of a launch site in the station: "ls" and its place in the list.</summary>
+    public static string LaunchSiteKey(int index) => "ls" + index.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Plan 484: the waypoint whose dot is under a screen position (within the node pick distance), or null.</summary>
+    public (int ContractId, int ParameterId)? PickWaypoint(Vector2 screen)
+    {
+        var limit = UiTheme.Px(UiTheme.MapNodePickPixels);
+        var best = double.MaxValue;
+        (int, int)? pick = null;
+        foreach (var (key, at) in _markers.Screen)
+        {
+            if (!TryWaypointKey(key, out var contractId, out var parameterId))
+                continue;
+            var d = at.DistanceTo(screen);
+            if (d <= limit && d < best)
+            {
+                best = d;
+                pick = (contractId, parameterId);
+            }
+        }
+        return pick;
+    }
+
+    /// <summary>The point on a body's globe (map units) over a body-fixed direction, and the globe's radius in pixels; false when the globe is not in the scene or the point faces away from the camera.</summary>
+    private bool TryGlobePoint(Periapsis.Sim.World.World world, int bodyId, Vec3 bodyFixedUnit, double pixelsPerRadian, out Vector3 point, out double globePixels)
+    {
+        point = default;
+        globePixels = 0.0;
+        if (!_spheres.TryGetValue(bodyId, out var entry))
+            return false;
+        Periapsis.Sim.Bodies.BodyRecord? record = null;
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == bodyId)
+                record = body;
+        }
+        if (record is not { } found)
+            return false;
+        var direction = GodotFrames.Direction(BodyFixedFrame.ToInertial(bodyFixedUnit, found.RotationAngleAt(world.UniversalTime))).Normalized();
+        var radius = entry.Root.Basis.Scale.X;
+        point = entry.Root.Position + (direction * radius);
+        if (_camera.IsPositionBehind(point) || (point - entry.Root.Position).Dot(_camera.GlobalPosition - point) < 0f)
+            return false;
+        var distance = (_camera.GlobalPosition - entry.Root.Position).Length();
+        if (distance <= 0f)
+            return false;
+        globePixels = radius / distance * pixelsPerRadian;
+        return globePixels >= WaypointMinGlobePixels;
+    }
+
+    /// <summary>Places the ghost orbits' markers, the waypoints and, in the station, the launch sites (between the markers' begin and end).</summary>
     private void PlaceContractMarkers(Periapsis.Sim.World.World world)
     {
         foreach (var marker in _set.ContractMarkers)
         {
             _markers.Place(marker.Key, MapPosition(marker.Position), _camera, marker.Matched ? UiTheme.MapContractMatched : UiTheme.MapContract, marker.Label, dot: true, pill: true);
         }
+        var pixelsPerRadian = PixelsPerRadian();
+        if (StationMode)
+            PlaceLaunchSiteMarkers(world, pixelsPerRadian);
         if (_contractTargets.Waypoints.Count == 0)
             return;
-        var ut = world.UniversalTime;
-        var pixelsPerRadian = PixelsPerRadian();
+        var target = _session.TargetWaypoint;
         foreach (var waypoint in _contractTargets.Waypoints)
         {
-            if (!_spheres.TryGetValue(waypoint.BodyId, out var entry))
+            var highlighted = StationMode && HighlightedContractId == waypoint.ContractId;
+            if (StationMode && !TrackingWaypointRules.Visible(WaypointFilter, waypoint.Offered, highlighted))
                 continue;
-            Periapsis.Sim.Bodies.BodyRecord? record = null;
-            foreach (var body in world.Bodies)
-            {
-                if (body.Id == waypoint.BodyId)
-                    record = body;
-            }
-            if (record is not { } found)
+            if (!TryGlobePoint(world, waypoint.BodyId, waypoint.BodyFixedUnit, pixelsPerRadian, out var point, out _))
                 continue;
-            var direction = GodotFrames.Direction(BodyFixedFrame.ToInertial(waypoint.BodyFixedUnit, found.RotationAngleAt(ut))).Normalized();
-            var radius = entry.Root.Basis.Scale.X;
-            var point = entry.Root.Position + (direction * radius);
-            if (_camera.IsPositionBehind(point) || (point - entry.Root.Position).Dot(_camera.GlobalPosition - point) < 0f)
+            var isTarget = target is { } t && t.ContractId == waypoint.ContractId && t.ParameterId == waypoint.ParameterId;
+            var colour = isTarget ? UiTheme.MapTarget : waypoint.Offered ? UiTheme.MapContractOffered : UiTheme.MapContract;
+            var dot = highlighted ? UiTheme.MapDotSize * 1.9f : isTarget ? UiTheme.MapDotSize * 1.4f : (float?)null;
+            _markers.Place(WaypointKey(waypoint.ContractId, waypoint.ParameterId), point, _camera, colour, waypoint.Label, dot: true, pill: true,
+                dotPixels: dot, outline: highlighted ? UiTheme.MapWaypointHighlight : null);
+        }
+    }
+
+    /// <summary>Plan 484: the launch sites of the home body as dots with their picker names (the names only while the globe is large enough to tell them apart).</summary>
+    private void PlaceLaunchSiteMarkers(Periapsis.Sim.World.World world, double pixelsPerRadian)
+    {
+        var sites = _session.StationLaunchSites;
+        for (var i = 0; i < sites.Count; i++)
+        {
+            var site = sites[i];
+            if (!TryGlobePoint(world, site.BodyId, site.BodyFixedUnit, pixelsPerRadian, out var point, out var globePixels))
                 continue;
-            var distance = (_camera.GlobalPosition - entry.Root.Position).Length();
-            if (distance <= 0f || radius / distance * pixelsPerRadian < WaypointMinGlobePixels)
-                continue;
-            _markers.Place(WaypointKey(waypoint.ContractId, waypoint.ParameterId), point, _camera, UiTheme.MapContract, waypoint.Name, dot: true, pill: true);
+            _markers.Place(LaunchSiteKey(i), point, _camera, UiTheme.MapLaunchSite, globePixels >= LaunchSiteLabelGlobePixels ? site.Label : "", dot: true, pill: true,
+                dotPixels: UiTheme.MapDotSize * 0.9f);
         }
     }
 }

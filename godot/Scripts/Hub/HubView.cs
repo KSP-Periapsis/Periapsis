@@ -335,6 +335,9 @@ public sealed partial class HubView : CanvasLayer
         return _complex;
     }
 
+    /// <summary>Plan 484: raised with a contract's id when Mission Control's "View in tracking station" is pressed (the host opens the station on it).</summary>
+    public event System.Action<int>? ViewContractInStationRequested;
+
     /// <summary>Plan 422: the Mission Control window, or null until <see cref="OpenMissionControl"/>.</summary>
     public MissionControlWindow? MissionControl => _missionControl;
 
@@ -344,6 +347,7 @@ public sealed partial class HubView : CanvasLayer
         if (_missionControl is null)
         {
             _missionControl = new MissionControlWindow(session);
+            _missionControl.ViewInTrackingStationRequested += id => ViewContractInStationRequested?.Invoke(id);
             _root.AddChild(_missionControl);
         }
         _missionControl.Toggle(open);

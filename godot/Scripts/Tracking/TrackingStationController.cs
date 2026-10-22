@@ -39,6 +39,8 @@ public sealed partial class TrackingStationController : Node
     private IReadOnlyList<VesselListEntry> _visible = Array.Empty<VesselListEntry>();
     private IReadOnlyDictionary<int, string> _keys = new Dictionary<int, string>();
     private IReadOnlyList<(int Id, string Name, int Depth)> _bodyOrder = Array.Empty<(int, string, int)>();
+    private WaypointFilter _waypointFilter = WaypointFilter.Accepted;
+    private (int Contract, int Parameter)? _selectedWaypoint;
 
     public TrackingStationController(DemoFreePlaySession session, MapView map, CanvasLayer modalLayer, Func<string, bool> autosave)
     {
@@ -62,6 +64,15 @@ public sealed partial class TrackingStationController : Node
 
     /// <summary>Raised with the rate a click on the warp bar asks for.</summary>
     public event Action<double>? WarpRequested;
+
+    /// <summary>Plan 484: raised with a contract's id when "Open in Mission Control" is pressed in a waypoint's panel (the host leaves the station and shows that contract).</summary>
+    public event Action<int>? OpenContractRequested;
+
+    /// <summary>Plan 484: the waypoint filter chosen.</summary>
+    public WaypointFilter WaypointFilter => _waypointFilter;
+
+    /// <summary>Plan 484: the contract and parameter of the selected waypoint, or null.</summary>
+    public (int Contract, int Parameter)? SelectedWaypoint => _selectedWaypoint;
 
     /// <summary>The filter chosen.</summary>
     public TrackingFilter Filter => _filter;
@@ -103,10 +114,19 @@ public sealed partial class TrackingStationController : Node
         _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
         _view.RenameSubmitted += Rename;
         _view.TypeChosen += Retype;
+        _view.WaypointFilterChosen += SetWaypointFilter;
+        _view.HighlightClearPressed += () => HighlightContract(0);
+        _view.OpenContractPressed += OpenSelectedContract;
+        _view.WaypointTargetPressed += ToggleWaypointTarget;
         _map.Selected += OnMapSelected;
+        _map.WaypointPicked += SelectWaypoint;
     }
 
-    public override void _ExitTree() => _map.Selected -= OnMapSelected;
+    public override void _ExitTree()
+    {
+        _map.Selected -= OnMapSelected;
+        _map.WaypointPicked -= SelectWaypoint;
+    }
 
     // ---- entering and leaving -----------------------------------------------------------------------------------------------------
 
@@ -121,6 +141,12 @@ public sealed partial class TrackingStationController : Node
         _view.SetBodies(BuildBodyOrder());
         var homeRadius = _session.World.Bodies.Where(b => b.Id == _session.PadBodyId).Select(b => b.EquatorialRadius).FirstOrDefault();
         _map.EnterStation(homeRadius ?? 600_000.0);
+        // Plan 484: no waypoint chosen, nothing outlined, the filter as the player left it.
+        _selectedWaypoint = null;
+        _map.WaypointFilter = _waypointFilter;
+        _map.HighlightContract(0);
+        _view.SetWaypointFilter(_waypointFilter, false);
+        _view.SetWaypointPanel(null);
         Refresh(force: true);
         if (_visible.Count > 0)
             Select(KeyOf(_visible[0].Index)!);
@@ -134,6 +160,8 @@ public sealed partial class TrackingStationController : Node
     {
         CloseConfirm();
         _view.EndRename(false);
+        _selectedWaypoint = null;
+        _view.SetWaypointPanel(null);
         _active = false;
         _view.Visible = false;
         _map.LeaveStation();
@@ -172,6 +200,7 @@ public sealed partial class TrackingStationController : Node
         // The map's own click can have focused a body: the list then shows no selection and the strip marks the body.
         if (_map.FocusBodyId >= 0 && _map.FocusBodyId != _focusedBody)
         {
+            _selectedWaypoint = null;
             _selectedKey = null;
             _view.SetSelected(null);
             _focusedBody = _map.FocusBodyId;
@@ -226,6 +255,7 @@ public sealed partial class TrackingStationController : Node
 
     private void UpdateInfo()
     {
+        UpdateWaypointPanel();
         if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || _session.TrackingInfoFor(row.Index) is not { } info)
         {
             _view.SetInfo(null);
@@ -249,7 +279,7 @@ public sealed partial class TrackingStationController : Node
     /// <summary>The focused body's panel: its name and Set as target; hidden while a vessel is selected.</summary>
     private void UpdateBodyTarget()
     {
-        if (_selectedKey is not null || _focusedBody < 0)
+        if (_selectedKey is not null || _focusedBody < 0 || _selectedWaypoint is not null)
         {
             _view.SetBodyTarget(null, false, null);
             return;
@@ -287,6 +317,109 @@ public sealed partial class TrackingStationController : Node
         UpdateBodyTarget();
     }
 
+    // ---- survey waypoints (plan 484) ------------------------------------------------------------------------------------------------
+
+    /// <summary>The waypoint filter's choice: the map draws by it (the chosen contract's waypoints stay whatever it says).</summary>
+    public void SetWaypointFilter(WaypointFilter filter)
+    {
+        _waypointFilter = filter;
+        _map.WaypointFilter = filter;
+        _view.SetWaypointFilter(filter, _map.HighlightedContractId != 0);
+    }
+
+    /// <summary>Outlines the waypoints of contract <paramref name="contractId"/> in the map (0 clears the outline).</summary>
+    public void HighlightContract(int contractId)
+    {
+        _map.HighlightContract(contractId);
+        _view.SetWaypointFilter(_waypointFilter, contractId != 0);
+    }
+
+    /// <summary>
+    /// "View in tracking station" of Mission Control: outlines the contract's waypoints, selects the first of them (its panel says which contract it is) and aims the map at them. Every waypoint of the contract is
+    /// drawn whatever the filter says. False when the contract has no waypoint left to show.
+    /// </summary>
+    public bool ViewContract(int contractId)
+    {
+        var sites = new List<ContractWaypointTarget>();
+        if (_session.Contracts?.Book.Find(contractId) is { IsAlive: true } contract)
+        {
+            foreach (var p in contract.Parameters)
+            {
+                if (_session.ContractWaypointFor(contractId, p.Id) is { } waypoint)
+                    sites.Add(waypoint);
+            }
+        }
+        if (sites.Count == 0)
+            return false;
+        HighlightContract(contractId);
+        _map.AimAtWaypoints(sites[0].BodyId, sites.Select(s => s.BodyFixedUnit).ToList());
+        SelectWaypoint(contractId, sites[0].ParameterId);
+        return true;
+    }
+
+    /// <summary>A click on a waypoint (or the first of a viewed contract): its panel is shown and its contract's waypoints are outlined with it.</summary>
+    public void SelectWaypoint(int contractId, int parameterId)
+    {
+        if (!_active || _session.ContractWaypointFor(contractId, parameterId) is null)
+            return;
+        _selectedKey = null;
+        _view.SetSelected(null);
+        _selectedWaypoint = (contractId, parameterId);
+        // The map keeps the camera where it is: the body it has the focus on stays the focus (a changed focus would drop the selection).
+        _focusedBody = _map.FocusBodyId;
+        _view.SetFocusedBody(_focusedBody);
+        HighlightContract(contractId);
+        UpdateInfo();
+    }
+
+    private void UpdateWaypointPanel()
+    {
+        if (_selectedWaypoint is not { } chosen)
+        {
+            _view.SetWaypointPanel(null);
+            return;
+        }
+        if (_session.ContractWaypointFor(chosen.Contract, chosen.Parameter) is not { } waypoint || _session.Contracts?.Book.Find(chosen.Contract) is not { } contract)
+        {
+            _selectedWaypoint = null;
+            _view.SetWaypointPanel(null);
+            return;
+        }
+        var parameter = contract.Parameters.FirstOrDefault(p => p.Id == chosen.Parameter);
+        var isTarget = _session.TargetWaypoint is { } target && target.ContractId == chosen.Contract && target.ParameterId == chosen.Parameter;
+        _view.SetWaypointPanel(new TrackingWaypointView(
+            waypoint.NumberedTitle,
+            Periapsis.Sim.Contracts.ContractPrestigeRules.Stars(contract.Prestige),
+            waypoint.SiteText + " (" + waypoint.Label + ")",
+            waypoint.Description,
+            parameter is null ? "" : _session.SurveyPlaceText(parameter),
+            isTarget,
+            _session.World.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex ? "There is no vessel to target from" : null));
+    }
+
+    /// <summary>"Open in Mission Control" of the selected waypoint's panel: the host leaves the station and shows the contract.</summary>
+    public void OpenSelectedContract()
+    {
+        if (_selectedWaypoint is { } chosen)
+            OpenContractRequested?.Invoke(chosen.Contract);
+    }
+
+    /// <summary>"Set as target" / "Clear target" of the selected waypoint.</summary>
+    public void ToggleWaypointTarget()
+    {
+        if (_selectedWaypoint is not { } chosen)
+            return;
+        if (_session.TargetWaypoint is { } target && target.ContractId == chosen.Contract && target.ParameterId == chosen.Parameter)
+        {
+            _session.ClearTarget();
+        }
+        else if (_session.SetTargetWaypoint(chosen.Contract, chosen.Parameter) is { } refusal)
+        {
+            _view.ShowNotice(refusal);
+        }
+        UpdateWaypointPanel();
+    }
+
     // ---- selection ----------------------------------------------------------------------------------------------------------------
 
     /// <summary>Selects the row with <paramref name="key"/>: the list marks it, the info panel shows it and the map focuses it. False when no such row.</summary>
@@ -294,6 +427,7 @@ public sealed partial class TrackingStationController : Node
     {
         if (!_rowsByKey.TryGetValue(key, out var row))
             return false;
+        _selectedWaypoint = null;
         _selectedKey = key;
         _focusedBody = -1;
         _view.SetFocusedBody(-1);
@@ -324,6 +458,7 @@ public sealed partial class TrackingStationController : Node
     /// <summary>Focuses a body (the strip's button): the selection is cleared and the camera never ends inside it.</summary>
     public void FocusBody(int bodyId)
     {
+        _selectedWaypoint = null;
         _selectedKey = null;
         _view.SetSelected(null);
         _map.FocusBody(bodyId);

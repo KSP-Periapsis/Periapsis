@@ -26,6 +26,16 @@ public sealed record TrackingRowView(string Key, string Title, string Subtitle, 
 /// <param name="CurrentType">The craft's type name (Ship, Probe, ...) when the name and type can be edited (plan 344), else null: the type selector is hidden and the name is not editable.</param>
 public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null, string? TargetRefusal = null, bool IsTarget = false);
 
+/// <summary>Plan 484: what the panel of a selected survey waypoint says.</summary>
+/// <param name="Title">The contract's number and title ("#7 Survey near Highlands").</param>
+/// <param name="Stars">The contract's difficulty, one to three stars.</param>
+/// <param name="Site">"Site 2 of 4 (7-2)".</param>
+/// <param name="Description">What to do there.</param>
+/// <param name="Place">Where it is ("Highlands, 142 km W of the space centre"), or empty.</param>
+/// <param name="IsTarget">The waypoint is the target now (the button reads Clear target).</param>
+/// <param name="TargetRefusal">Null when Set as target is offered, else why not.</param>
+public sealed record TrackingWaypointView(string Title, int Stars, string Site, string Description, string Place, bool IsTarget, string? TargetRefusal);
+
 /// <summary>
 /// What the tracking station draws over its map (plan 334), built only from <see cref="UiKit"/> and <see cref="UiTheme"/>: a top bar (the station's name, the universal time, Space Centre), a left
 /// panel with the filter row and the scrolling list of vessels, a right panel with the selected vessel's numbers and its Fly, Recover and Terminate buttons, a strip of buttons for the bodies,
@@ -63,6 +73,16 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly PanelContainer _bodyPanel;
     private readonly Label _bodyTitle;
     private readonly Button _bodyTarget;
+    private readonly HBoxContainer _waypointFilter;
+    private readonly Button _clearHighlight;
+    private readonly PanelContainer _waypointPanel;
+    private readonly Label _waypointTitle;
+    private readonly HBoxContainer _waypointStars;
+    private readonly Label _waypointSite;
+    private readonly Label _waypointDescription;
+    private readonly Label _waypointPlace;
+    private readonly Button _waypointOpen;
+    private readonly Button _waypointTarget;
     private readonly PanelContainer _bodiesPanel;
     private readonly HFlowContainer _bodies;
     private readonly TimeWarpBar _warpBar;
@@ -117,6 +137,23 @@ public sealed partial class TrackingStationView : CanvasLayer
         _scroll.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         _scroll.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         listColumn.AddChild(_scroll);
+        // Plan 484: which survey waypoints the map draws, and a way to drop the outline of the chosen contract.
+        listColumn.AddChild(UiKit.HorizontalDivider());
+        listColumn.AddChild(UiKit.Section("Survey waypoints"));
+        _waypointFilter = UiKit.Segmented(new[] { TrackingWaypointRules.Label(WaypointFilter.All), TrackingWaypointRules.Label(WaypointFilter.Accepted), TrackingWaypointRules.Label(WaypointFilter.Off) },
+            (int)WaypointFilter.Accepted, index => WaypointFilterChosen?.Invoke((WaypointFilter)index));
+        _waypointFilter.Name = "WaypointFilter";
+        _waypointFilter.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        foreach (var child in _waypointFilter.GetChildren())
+        {
+            if (child is Button b)
+                b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        }
+        listColumn.AddChild(_waypointFilter);
+        _clearHighlight = UiKit.ActionButton("Clear highlight", "Stop outlining the chosen contract's waypoints");
+        _clearHighlight.Name = "ClearHighlight";
+        _clearHighlight.Visible = false;
+        listColumn.AddChild(_clearHighlight);
         _listPanel = UiKit.Panel(listColumn);
         _listPanel.Name = "ListPanel";
 
@@ -241,6 +278,34 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyPanel.Name = "BodyPanel";
         _bodyPanel.Visible = false;
 
+        // Plan 484: a survey waypoint selected in the station: its contract, its place in it, what to do, and the two things to do with it.
+        var waypointColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        waypointColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _waypointTitle = UiKit.Text("", UiTheme.FontHeading, UiTheme.MapContract);
+        _waypointTitle.Name = "WaypointTitle";
+        _waypointTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _waypointTitle.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
+        waypointColumn.AddChild(_waypointTitle);
+        _waypointStars = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Name = "WaypointStars" };
+        _waypointStars.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        waypointColumn.AddChild(_waypointStars);
+        _waypointSite = WaypointLine("WaypointSite", UiTheme.Text);
+        waypointColumn.AddChild(_waypointSite);
+        _waypointDescription = WaypointLine("WaypointDescription", UiTheme.TextDim);
+        waypointColumn.AddChild(_waypointDescription);
+        _waypointPlace = WaypointLine("WaypointPlace", UiTheme.TextDim);
+        waypointColumn.AddChild(_waypointPlace);
+        waypointColumn.AddChild(UiKit.HorizontalDivider());
+        _waypointOpen = UiKit.ActionButton("Open in Mission Control", "Go to this contract in Mission Control");
+        _waypointOpen.Name = "WaypointOpen";
+        waypointColumn.AddChild(_waypointOpen);
+        _waypointTarget = UiKit.ActionButton("Set as target", "Make this waypoint the target of the vessel you fly");
+        _waypointTarget.Name = "WaypointTargetBtn";
+        waypointColumn.AddChild(_waypointTarget);
+        _waypointPanel = UiKit.Panel(waypointColumn);
+        _waypointPanel.Name = "WaypointPanel";
+        _waypointPanel.Visible = false;
+
         // Bottom: the bodies and the warp bar.
         _bodies = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _bodies.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
@@ -279,6 +344,78 @@ public sealed partial class TrackingStationView : CanvasLayer
 
     /// <summary>Raised with the rate a step button of the warp bar asks for.</summary>
     public event Action<double>? WarpRequested;
+
+    /// <summary>Plan 484: the waypoint filter's choice, the outline's Clear highlight, and the selected waypoint's two buttons.</summary>
+    public event Action<WaypointFilter>? WaypointFilterChosen;
+    public event Action? HighlightClearPressed;
+    public event Action? OpenContractPressed;
+    public event Action? WaypointTargetPressed;
+
+    /// <summary>Plan 484: the waypoint panel's buttons and rows (the harness presses and reads them).</summary>
+    public Button WaypointOpenButton => _waypointOpen;
+
+    public Button WaypointTargetButton => _waypointTarget;
+
+    public Button ClearHighlightButton => _clearHighlight;
+
+    public HBoxContainer WaypointFilterRow => _waypointFilter;
+
+    public bool WaypointPanelVisible => _waypointPanel.Visible;
+
+    public PanelContainer WaypointPanel => _waypointPanel;
+
+    /// <summary>The waypoint panel's lines as drawn (title, site, description, place), or empty while it is hidden.</summary>
+    public IReadOnlyList<string> WaypointLines => _waypointPanel.Visible
+        ? new[] { _waypointTitle.Text, _waypointSite.Text, _waypointDescription.Text, _waypointPlace.Text }
+        : Array.Empty<string>();
+
+    /// <summary>Stars drawn in the waypoint panel.</summary>
+    public int WaypointStarCount { get; private set; }
+
+    private Label WaypointLine(string name, Color colour)
+    {
+        var label = UiKit.Text("", UiTheme.FontCaption, colour);
+        label.Name = name;
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
+        return label;
+    }
+
+    /// <summary>Plan 484: marks <paramref name="filter"/> chosen and shows Clear highlight while a contract is outlined.</summary>
+    public void SetWaypointFilter(WaypointFilter filter, bool highlighted)
+    {
+        UiKit.SetSegment(_waypointFilter, (int)filter);
+        _clearHighlight.Visible = highlighted;
+    }
+
+    /// <summary>Plan 484: shows the selected waypoint's panel (null hides it).</summary>
+    public void SetWaypointPanel(TrackingWaypointView? view)
+    {
+        _waypointPanel.Visible = view is not null;
+        if (view is null)
+        {
+            CallDeferred(nameof(Place));
+            return;
+        }
+        _waypointTitle.Text = view.Title;
+        _waypointSite.Text = view.Site;
+        _waypointDescription.Text = view.Description;
+        _waypointPlace.Text = view.Place;
+        _waypointPlace.Visible = view.Place.Length > 0;
+        if (WaypointStarCount != view.Stars || _waypointStars.GetChildCount() == 0)
+        {
+            foreach (var child in _waypointStars.GetChildren())
+            {
+                _waypointStars.RemoveChild(child);
+                child.QueueFree();
+            }
+            _waypointStars.AddChild(UiKit.Stars(view.Stars, Periapsis.Sim.Contracts.ContractPrestigeRules.MaxStars, UiTheme.FontBody));
+            WaypointStarCount = view.Stars;
+        }
+        _waypointTarget.Text = view.IsTarget ? "Clear target" : "Set as target";
+        SetAction(_waypointTarget, "Make this waypoint the target of the vessel you fly", view.TargetRefusal);
+        CallDeferred(nameof(Place));
+    }
 
     public Button BackButton => _back;
     public LineEdit RenameEdit => _renameEdit;
@@ -389,6 +526,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _root.AddChild(_listPanel);
         _root.AddChild(_infoPanel);
         _root.AddChild(_bodyPanel);
+        _root.AddChild(_waypointPanel);
         _root.AddChild(_bodiesPanel);
         _root.AddChild(_top);
         _notice.ZIndex = 20; // plan 427: a toast is over the windows
@@ -400,8 +538,11 @@ public sealed partial class TrackingStationView : CanvasLayer
         _terminate.Pressed += () => TerminatePressed?.Invoke();
         _target.Pressed += () => TargetPressed?.Invoke();
         _bodyTarget.Pressed += () => BodyTargetPressed?.Invoke();
+        _clearHighlight.Pressed += () => HighlightClearPressed?.Invoke();
+        _waypointOpen.Pressed += () => OpenContractPressed?.Invoke();
+        _waypointTarget.Pressed += () => WaypointTargetPressed?.Invoke();
         _root.Resized += Place;
-        foreach (var control in new Control[] { _top, _infoPanel, _bodyPanel, _bodiesPanel, _warpBar })
+        foreach (var control in new Control[] { _top, _infoPanel, _bodyPanel, _waypointPanel, _bodiesPanel, _warpBar })
             control.Resized += Place;
         CallDeferred(nameof(Place));
     }
@@ -695,6 +836,9 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyPanel.Size = new Vector2(infoWidth, 0);
         _bodyPanel.Size = new Vector2(infoWidth, _bodyPanel.GetCombinedMinimumSize().Y);
         _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
+        _waypointPanel.Size = new Vector2(infoWidth, 0);
+        _waypointPanel.Size = new Vector2(infoWidth, _waypointPanel.GetCombinedMinimumSize().Y);
+        _waypointPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
 
         // Plan 477: the bottom left corner, above the body strip (it was the middle of the bottom edge).
         _notice.GrowUp = true;

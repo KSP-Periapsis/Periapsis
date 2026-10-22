@@ -61,6 +61,37 @@ public sealed partial class MapView
         _caption.Pill.Visible = true;
         FocusVesselIndex = -1;
         FocusBodyId = -1;
+        HighlightContract(0); // plan 484
+    }
+
+    /// <summary>
+    /// Plan 484: focuses body <paramref name="bodyId"/> and turns the camera to the middle of the given body-fixed directions (survey waypoints), far enough out that all of them show: close when they are near
+    /// each other, further when they are spread over the globe.
+    /// </summary>
+    public void AimAtWaypoints(int bodyId, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Math.Vec3> bodyFixedUnits)
+    {
+        if (bodyFixedUnits.Count == 0)
+            return;
+        var sum = Periapsis.Sim.Math.Vec3.Zero;
+        foreach (var unit in bodyFixedUnits)
+            sum += unit;
+        var centre = sum.SqrMagnitude > 1e-12 ? sum.Normalized : bodyFixedUnits[0].Normalized;
+        var spread = 0.0;
+        foreach (var unit in bodyFixedUnits)
+            spread = System.Math.Max(spread, System.Math.Acos(System.Math.Clamp(Periapsis.Sim.Math.Vec3.Dot(centre, unit.Normalized), -1.0, 1.0)));
+        Periapsis.Sim.Bodies.BodyRecord? record = null;
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == bodyId)
+                record = body;
+        }
+        if (record is not { } found)
+            return;
+        var direction = GodotFrames.Direction(Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(centre, found.RotationAngleAt(_session.World.UniversalTime))).Normalized();
+        FocusBody(bodyId);
+        _camera.OrbitMetres = (found.EquatorialRadius ?? 600_000.0) * System.Math.Clamp(2.4 + (6.0 * spread), 2.4, 8.0);
+        _camera.Yaw = System.Math.Atan2(direction.X, direction.Z);
+        _camera.Pitch = System.Math.Clamp(System.Math.Asin(direction.Y) + 0.15, -1.3, 1.3);
     }
 
     private void HandleStationInput(InputEvent @event)
@@ -70,7 +101,11 @@ public sealed partial class MapView
         switch (@event)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } left:
-                FocusAt(left.Position);
+                // Plan 484: a survey waypoint's dot is picked before a body or a vessel under it.
+                if (PickWaypoint(left.Position) is { } waypoint)
+                    WaypointPicked?.Invoke(waypoint.ContractId, waypoint.ParameterId);
+                else
+                    FocusAt(left.Position);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right } right:
                 _dragging = right.Pressed;

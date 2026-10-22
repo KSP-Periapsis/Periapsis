@@ -87,6 +87,7 @@ public sealed partial class MissionControlCheck
     {
         var book = Session.Contracts!.Book;
         c.Id = book.NextId++;
+        book.AssignNumber(c); // plan 484
         c.State = ContractState.Offered;
         c.Agent = Session.ContractCatalogue!.Agents.First().Name;
         c.OfferedUt = Session.UniversalTime;
@@ -132,7 +133,13 @@ public sealed partial class MissionControlCheck
             Check(targets.Waypoints.Any(w => w.ContractId == _surveyOfferId && w.Offered), "the tracking station must show an offered survey waypoint");
             Check(map.LastSet.Lines.Any(l => l.Kind == OrbitLineKind.Contract), "the tracking station must draw the ghost orbit");
             Check(map.Markers.Texts.Keys.Any(k => k.StartsWith("cp", StringComparison.Ordinal)) && map.Markers.Texts.Keys.Any(k => k.StartsWith("ca", StringComparison.Ordinal)), "the ghost orbit must have a periapsis and an apoapsis marker");
-            Check(map.Markers.Texts.TryGetValue(Periapsis.GodotHead.Map.MapView.WaypointKey(_surveyOfferId, 1), out var site) && site.Contains("Site", StringComparison.Ordinal), $"the waypoint must be marked with its name (read '{(map.Markers.Texts.TryGetValue(Periapsis.GodotHead.Map.MapView.WaypointKey(_surveyOfferId, 1), out var t) ? t : "nothing")}')");
+            // Plan 484: the label is the contract's number and the site's place in it. An offered contract's waypoint is not drawn under the default filter (accepted only).
+            var surveyNumber = Session.Contracts!.Book.Find(_surveyOfferId)!.Number;
+            Check(surveyNumber > 0, "an offer must carry a short number");
+            Check(!map.Markers.Texts.ContainsKey(Periapsis.GodotHead.Map.MapView.WaypointKey(_surveyOfferId, 1)), "the default filter (accepted only) must hide an offered contract's waypoint");
+            Flight.Tracking!.SetWaypointFilter(WaypointFilter.All);
+            map.Update();
+            Check(map.Markers.Texts.TryGetValue(Periapsis.GodotHead.Map.MapView.WaypointKey(_surveyOfferId, 1), out var site) && site == surveyNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-1", $"the waypoint must be labelled with its contract number and site (read '{(map.Markers.Texts.TryGetValue(Periapsis.GodotHead.Map.MapView.WaypointKey(_surveyOfferId, 1), out var t) ? t : "nothing")}', expected {surveyNumber}-1)");
             Check(Session.ContractTargets(true).BodyIds.Count == 0, "an offer must not highlight a body");
             Shot("mc-station-targets.png");
             Flight.LeaveTrackingStation();
@@ -175,7 +182,8 @@ public sealed partial class MissionControlCheck
             var map = Flight.MapViewNode!;
             var key = Periapsis.GodotHead.Map.MapView.WaypointKey(_flightWaypointId, 1);
             _report["mapWaypointMarker"] = map.Markers.Texts.TryGetValue(key, out var text) ? text : null;
-            Check(map.Markers.Texts.TryGetValue(key, out var shown) && shown.Contains("Site", StringComparison.Ordinal), "the map must mark the waypoint on the globe with its name");
+            var flightNumber = Session.Contracts!.Book.Find(_flightWaypointId)!.Number;
+            Check(map.Markers.Texts.TryGetValue(key, out var shown) && shown == flightNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-1", $"the map must mark the waypoint on the globe with its contract number and site (read '{(map.Markers.Texts.TryGetValue(key, out var seen) ? seen : "nothing")}')");
             Check(map.ContractTargets.BodyIds.Contains(Session.PadBodyId) && map.Markers.Texts.ContainsKey("body" + Session.PadBodyId), "the map must name the contract's body");
             Shot("mc-map-waypoint.png");
         });
@@ -184,13 +192,13 @@ public sealed partial class MissionControlCheck
         {
             var map = Flight.MapViewNode!;
             var ghost = map.LastSet.Lines.FirstOrDefault(l => l.Kind == OrbitLineKind.Contract);
-            Check(ghost is not null && ghost.Count >= 90 && ghost.Closed, "the map must draw the contract's orbit as a closed ghost line");
-            var labels = map.Markers.Texts.Where(kv => kv.Key.StartsWith("cp", StringComparison.Ordinal) || kv.Key.StartsWith("ca", StringComparison.Ordinal)).Select(kv => kv.Value).ToArray();
+            Check(ghost is not null && ghost.Count >= 90 && ghost.Closed, "the map must draw the contract's orbit as a closed ghost line");            var labels = map.Markers.Texts.Where(kv => kv.Key.StartsWith("cp", StringComparison.Ordinal) || kv.Key.StartsWith("ca", StringComparison.Ordinal)).Select(kv => kv.Value).ToArray();
             _report["ghostLabels"] = labels;
             Check(labels.Length == 2 && labels.Any(l => l.Contains("120", StringComparison.Ordinal)) && labels.Any(l => l.Contains("140", StringComparison.Ordinal)), $"the ghost orbit must label its periapsis and apoapsis (read {string.Join(" | ", labels)})");
             Shot("mc-map-orbit.png");
             Flight.MapViewNode.SetShown(false);
         });
         DoThenWait(() => { }, 3);
+        BuildWaypointTargetSteps();
     }
 }
