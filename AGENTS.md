@@ -415,6 +415,9 @@ means the user then tests the real code path rather than your temporary tweak.
     player state, not the audio device, so it works the same.
   - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
     folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
+  - No personal paths in committed files: write `<repo>`, `<scratchpad>` and the install as
+    `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program` (or `<install>`), never a home folder or user name.
+    The repo goes public.
   - Unity is frozen: no `unity/` edits. Install content is read at runtime only and never committed.
   - Open design choices default to the original game's behaviour. Values come from install data or owner observations (labelled);
     owner design choices that improve on the original are recorded as such.

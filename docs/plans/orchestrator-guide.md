@@ -4,7 +4,7 @@ How to run a day of Periapsis work as the orchestrator: the owner tests and repo
 agents in git worktrees, merge the results to `main`, and keep the owner's checkout fresh. Start each day with a new
 session pointed at this file, so the orchestrator's own context stays small.
 
-Read `AGENTS.md` (especially "Agent working rules") and `docs/plans/how-to-implement-a-plan.md` first. This guide adds
+`AGENTS.md` loads automatically through `CLAUDE.md`, for agents too. Read `docs/plans/how-to-implement-a-plan.md`. This guide adds
 only what the orchestrator does; it doesn't repeat those.
 
 ## 1. Start of the day
@@ -69,7 +69,7 @@ The owner streams bugs and ideas while testing. For each one:
 ## 7. Brief template
 
 ```
-Periapsis Godot head (repo <repo>: the main checkout, i.e. the folder the session starts in; write its absolute path into the brief). Read AGENTS.md first, including the "Agent working
+Periapsis Godot head (repo <repo>: the main checkout, i.e. the folder the session starts in; write its absolute path into the brief). Follow AGENTS.md's "Agent working
 rules", and follow docs/plans/how-to-implement-a-plan.md. The owner has pre-approved this; avoid permission prompts.
 
 Command rules: Grep/Glob/Read/Edit/Write tools for all file work, ONLY inside your worktree (a hook refuses edits in the
