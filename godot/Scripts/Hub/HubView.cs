@@ -109,6 +109,11 @@ public sealed partial class HubView : CanvasLayer
         };
         _flag.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         column.AddChild(_flag);
+        // Plan 486: the same contracts panel as the editor's and the flight tracker's, without opening Mission Control (career games only).
+        _contractsButton = UiKit.ActionButton("Contracts", "The accepted contracts and what each asks for");
+        _contractsButton.Name = "Contracts";
+        _contractsButton.Visible = false;
+        column.AddChild(_contractsButton);
         _settings = UiKit.ActionButton("Settings", "Install, controls, graphics, cache");
         _settings.Name = "Settings";
         column.AddChild(_settings);
@@ -231,6 +236,11 @@ public sealed partial class HubView : CanvasLayer
         _sun.Pressed += () => WarpToDayRequested?.Invoke();
         _resume.Pressed += () => ResumeRequested?.Invoke();
         _settings.Pressed += () => SettingsRequested?.Invoke();
+        _contractsButton.Pressed += () =>
+        {
+            if (ContractsSource?.Invoke() is { } contractsSession)
+                ToggleContracts(contractsSession);
+        };
         _flag.Pressed += () =>
         {
             UiKit.Clicked?.Invoke();
@@ -355,6 +365,34 @@ public sealed partial class HubView : CanvasLayer
         return _missionControl;
     }
 
+    private readonly Button _contractsButton;
+    private ContractsWindow? _contractsPanel;
+
+    /// <summary>Plan 486: the Contracts button of the title panel (shown in a career game).</summary>
+    public Button ContractsButton => _contractsButton;
+
+    /// <summary>Plan 486: the contracts panel, or null until first opened.</summary>
+    public ContractsWindow? ContractsPanel => _contractsPanel;
+
+    /// <summary>Plan 486: where the Contracts button reads the game from (null result: no contracts, the button hides). Set by the host.</summary>
+    public Func<Periapsis.Sim.Presentation.DemoFreePlaySession?>? ContractsSource { get; set; }
+
+    /// <summary>Plan 486: shows the contracts panel of <paramref name="session"/> (built on the first call), or closes it when it is up.</summary>
+    public ContractsWindow ToggleContracts(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    {
+        if (_contractsPanel is null)
+        {
+            _contractsPanel = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "hub-contracts" };
+            _root.AddChild(_contractsPanel);
+        }
+        _contractsPanel.Visible = open ?? !_contractsPanel.Visible;
+        UiKit.SetButtonLook(_contractsButton, _contractsPanel.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        if (_contractsPanel.Visible)
+            _contractsPanel.Refresh();
+        CallDeferred(nameof(Place));
+        return _contractsPanel;
+    }
+
     /// <summary>Plan 424: the Administration window, or null until <see cref="OpenAdministration"/>.</summary>
     public AdministrationWindow? Administration => _administration;
 
@@ -447,6 +485,14 @@ public sealed partial class HubView : CanvasLayer
     {
         _frameSeconds = deltaSeconds;
         _notice.Tick(deltaSeconds);
+        var contracts = ContractsSource?.Invoke() is { ContractsActive: true };
+        if (_contractsButton.Visible != contracts)
+        {
+            _contractsButton.Visible = contracts;
+            if (!contracts && _contractsPanel is not null)
+                _contractsPanel.Visible = false;
+            CallDeferred(nameof(Place));
+        }
     }
 
     private void Place()
@@ -458,6 +504,9 @@ public sealed partial class HubView : CanvasLayer
         _resourcePill.Position = new Vector2(size.X - margin - _resourcePill.Size.X, margin);
         var railTop = _resourcePill.Visible ? margin + _resourcePill.Size.Y + UiTheme.Px(UiTheme.Gap) : margin;
         _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, railTop);
+        // Plan 492: the contracts panel hangs under the title panel at the left edge.
+        if (_contractsPanel is not null && !_contractsPanel.Moved)
+            _contractsPanel.Position = new Vector2(margin, _title.Position.Y + _title.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)

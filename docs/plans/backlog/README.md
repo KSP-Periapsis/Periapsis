@@ -15,7 +15,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`sound-part-b`](sound-part-b.md) | Sound, what is left after plan 399: other vessels that burn, crew, docking, ambience, doppler |
 | [`parts-breaking`](parts-breaking.md) | What separates when a joint is overloaded (plan 449 delivers the load and the event; nothing breaks yet) |
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
-| [`editor-contracts-panel`](editor-contracts-panel.md) | Active contracts visible in the VAB/SPH while building |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Air flow, wings, drag and thrust on a moving link at their own points and on their own joint (plan 449 loads a joint with the whole vessel's specific force only) |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).

@@ -131,6 +131,7 @@ public partial class Boot
         _hub = new HubController(_camera!, () => _siteNodes, () => _session!.VesselCount > 0);
         AddChild(_hub);
         _hub.View.StrategySource = () => _session?.Strategies;
+        _hub.View.ContractsSource = () => _session;
         _hub.FacilityClicked += OnHubClick;
         // Plan 417: a career game hovers and right-clicks every building to show its level and open its info and upgrade panel.
         _hub.Picker.ExtraTargets = name => FacilityInfoModel.IsInfoTarget(_session!, name);

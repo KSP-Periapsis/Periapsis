@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Periapsis.Sim.Presentation;
 
@@ -65,12 +66,39 @@ public sealed partial class ContractsWindow : DraggablePanel
 
     private readonly List<int> _starCounts = new();
 
+    /// <summary>
+    /// Plan 486: true in flight, where each condition is read against the vessel the player flies and lights green while it holds (the editor and the space centre have no flight to read: nothing lights there, except the
+    /// parameters already complete).
+    /// </summary>
+    public bool Live { get; set; }
+
+    /// <summary>Plan 486: true where nobody else refreshes the window (the editor and the space centre): it redraws itself while it is shown.</summary>
+    public bool AutoRefresh { get; set; }
+
+    private ulong _lastLiveMs;
+
+    public override void _Process(double delta)
+    {
+        if (AutoRefresh && Visible)
+            Refresh();
+    }
+
+    /// <summary>The lines drawn in green (a met condition or a completed parameter), for the harness.</summary>
+    public IReadOnlyList<string> GreenLines => _greenLines;
+
+    private readonly List<string> _greenLines = new();
+
     /// <summary>Redraws when the contracts or their marks changed.</summary>
     public void Refresh()
     {
-        var tracker = _model.Tracker();
+        // The live reading builds the vessel's observation: five times a second is plenty for a row that changes colour.
+        var now = Time.GetTicksMsec();
+        if (Live && _shown != "\0" && now - _lastLiveMs < 200)
+            return;
+        _lastLiveMs = now;
+        var tracker = _model.Tracker(Live);
         _header.Text = tracker.Count == 0 ? "No active contracts" : tracker.Count.ToString(CultureInfo.InvariantCulture) + (tracker.Count == 1 ? " active contract" : " active contracts");
-        var signature = _model.TrackerSignature() + "|" + _session.TargetKey;
+        var signature = MissionControlModel.TrackerSignature(tracker) + "|" + _session.TargetKey;
         if (signature == _shown)
             return;
         _shown = signature;
@@ -80,6 +108,7 @@ public sealed partial class ContractsWindow : DraggablePanel
             child.QueueFree();
         }
         _lines.Clear();
+        _greenLines.Clear();
         _targetButtons.Clear();
         _starCounts.Clear();
         foreach (var contract in tracker)
@@ -104,10 +133,24 @@ public sealed partial class ContractsWindow : DraggablePanel
             }
             foreach (var p in contract.Parameters)
             {
+                // Plan 486: a completed parameter and a situation goal the vessel is in now are green; the original colours completed ones.
+                var done = p.State == Periapsis.Sim.Contracts.ParameterState.Complete;
                 var text = p.Mark + "  " + p.Text;
-                _rows.AddChild(Wrapped(text, UiTheme.FontCaption, p.State == Periapsis.Sim.Contracts.ParameterState.Complete ? UiTheme.TextDim : UiTheme.Text));
+                _rows.AddChild(Wrapped(text, UiTheme.FontCaption, done || p.LiveMet ? UiTheme.Good : UiTheme.Text));
                 _lines.Add(text);
-                foreach (var extra in p.Lines)
+                if (done || p.LiveMet)
+                    _greenLines.Add(text);
+                // Plan 486: the conditions (situation, altitude, speed, density, orbit limits) are rows of their own and light up while they hold; the lines of the same text give way to them.
+                var conditionTexts = p.ConditionRows.Select(c => c.Text).ToHashSet(System.StringComparer.Ordinal);
+                foreach (var condition in p.ConditionRows)
+                {
+                    var conditionText = (condition.Met ? "[x]   " : "[ ]   ") + condition.Text;
+                    _rows.AddChild(Wrapped("   " + conditionText, UiTheme.FontCaption, condition.Met ? UiTheme.Good : UiTheme.TextDim));
+                    _lines.Add("   " + conditionText);
+                    if (condition.Met)
+                        _greenLines.Add("   " + conditionText);
+                }
+                foreach (var extra in p.Lines.Where(l => !conditionTexts.Contains(l)))
                 {
                     _rows.AddChild(Wrapped("       " + extra, UiTheme.FontCaption, UiTheme.TextDim));
                     _lines.Add("       " + extra);

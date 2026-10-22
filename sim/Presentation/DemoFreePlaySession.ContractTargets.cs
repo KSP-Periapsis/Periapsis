@@ -111,6 +111,15 @@ public sealed partial class DemoFreePlaySession
     /// Plan 484: where a survey waypoint is, for a contract's text ("Highlands, 142 km W of the space centre"): the biome there (when the body has a biome map) and, on the home body, the distance and bearing from the
     /// launch pad. Empty when neither is known.
     /// </summary>
+    /// <summary>Plan 486: the biome a survey waypoint lies in (its display name), or null when the body has no biome map.</summary>
+    public string? SurveyBiomeOf(ContractParameter p)
+    {
+        if (p.Latitude is not double lat || p.Longitude is not double lon || BodyNamed(p.Body) is not { } body || (body.EquatorialRadius ?? 0.0) <= 0.0)
+            return null;
+        var unit = BodyFixedFrame.ToCartesian(lat * OrbitalMath.DegToRad, lon * OrbitalMath.DegToRad, 1.0);
+        return _biomes?.AtInertialPosition(body.Id, unit * body.EquatorialRadius!.Value, 0.0) is { } biome && !string.IsNullOrEmpty(biome.DisplayName) ? biome.DisplayName : null;
+    }
+
     public string SurveyPlaceText(ContractParameter p)
     {
         if (p.Latitude is not double lat || p.Longitude is not double lon || BodyNamed(p.Body) is not { } body || (body.EquatorialRadius ?? 0.0) <= 0.0)

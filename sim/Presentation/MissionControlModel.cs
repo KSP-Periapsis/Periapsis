@@ -29,7 +29,16 @@ public sealed record MissionControlRow(int Id, string Title, string Agent, strin
 /// <param name="ContractId">Plan 484: the contract it belongs to (0 when the parameter was written alone).</param>
 /// <param name="ParameterId">Plan 484: its id in the contract.</param>
 /// <param name="IsWaypoint">Plan 484: an open survey waypoint, which can be made the target.</param>
-public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines, int ContractId = 0, int ParameterId = 0, bool IsWaypoint = false);
+/// <param name="Conditions">Plan 486: the conditions the parameter is made of that the contracts panel can light up (a part test's situation, altitude, speed and air density; an orbit's apoapsis, periapsis and inclination); the same text as lines of <see cref="Lines"/> are the ones shown here instead.</param>
+/// <param name="LiveMet">Plan 486: a situation goal that the vessel meets right now (the row turns green; always false when no live vessel was given).</param>
+public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines, int ContractId = 0, int ParameterId = 0, bool IsWaypoint = false, IReadOnlyList<MissionControlCondition>? Conditions = null, bool LiveMet = false)
+{
+    /// <summary>The conditions, never null.</summary>
+    public IReadOnlyList<MissionControlCondition> ConditionRows => Conditions ?? Array.Empty<MissionControlCondition>();
+}
+
+/// <summary>Plan 486: one condition row of a parameter and whether it holds now (a completed parameter's conditions all read as met).</summary>
+public sealed record MissionControlCondition(string Text, bool Met);
 
 /// <summary>One line of the reward panel: a label and the funds, science and reputation that go with it ("-" for none).</summary>
 public sealed record MissionControlRewardRow(string Label, string Funds, string Science, string Reputation);
@@ -246,9 +255,9 @@ public sealed class MissionControlModel
     private static string Metres(double value) => value.ToString("N0", Inv);
 
     /// <summary>Plan 484: <see cref="ParameterOf(ContractParameter)"/> with the contract and parameter ids and whether it is a survey waypoint still to do (the screens' "Set as target" row).</summary>
-    public MissionControlParameter ParameterOf(Contract c, ContractParameter p)
+    public MissionControlParameter ParameterOf(Contract c, ContractParameter p, VesselObservation? live = null)
     {
-        var shown = ParameterOf(p) with { ContractId = c.Id, ParameterId = p.Id, IsWaypoint = !c.IsFinished && p.Kind == ParameterKind.SurveyPoint && p.State == ParameterState.Incomplete && p.Latitude is not null };
+        var shown = ParameterOf(p, live) with { ContractId = c.Id, ParameterId = p.Id, IsWaypoint = !c.IsFinished && p.Kind == ParameterKind.SurveyPoint && p.State == ParameterState.Incomplete && p.Latitude is not null };
         if (p.Kind != ParameterKind.SurveyPoint)
             return shown;
         // Plan 484: the site's place in the contract and where it is (the map shows where, a list does not).
@@ -257,23 +266,43 @@ public sealed class MissionControlModel
         if (_session.SurveyPlaceText(p) is { Length: > 0 } place)
             lines.Add(place);
         lines.AddRange(shown.Lines);
-        return shown with { Lines = lines };
+        // Plan 486: the biome of the site is a requirement row of its own, lit while the vessel is in that biome (the place line above keeps the words).
+        var rows = shown.ConditionRows.ToList();
+        if (_session.SurveyBiomeOf(p) is { } biome)
+            rows.Add(new MissionControlCondition("Biome: " + biome, p.State == ParameterState.Complete || (live?.Biome is { } here && string.Equals(here, biome, StringComparison.Ordinal))));
+        return shown with { Lines = lines, Conditions = rows };
     }
 
     /// <summary>A parameter as written: its line, then the orbit values, the limits of a test and the live note.</summary>
-    public MissionControlParameter ParameterOf(ContractParameter p)
+    public MissionControlParameter ParameterOf(ContractParameter p, VesselObservation? live = null)
     {
         var lines = new List<string>();
+        var conditions = new List<MissionControlCondition>();
+        var liveMet = false;
+        var done = p.State == ParameterState.Complete;
         switch (p.Kind)
         {
             case ParameterKind.ReachOrbit:
+            {
+                // Plan 486: each limit is a condition that lights up while the vessel's orbit is inside it (the satellite's own check, one tolerance).
+                var match = live is null || done || !_session.ContractsActive ? null : Engine.OrbitMatchOf(p, live);
                 if (p.ApoapsisAltitude is double ap)
+                {
                     lines.Add(Texts.Render(ContractTextKeys.ApoapsisLine, new[] { "", Metres(ap), "" }).Trim());
+                    conditions.Add(new MissionControlCondition(lines[^1], done || match is { ApoapsisOk: true }));
+                }
                 if (p.PeriapsisAltitude is double pe)
+                {
                     lines.Add(Texts.Render(ContractTextKeys.PeriapsisLine, new[] { "", Metres(pe), "" }).Trim());
+                    conditions.Add(new MissionControlCondition(lines[^1], done || match is { PeriapsisOk: true }));
+                }
                 if (p.InclinationDegrees is double inc)
+                {
                     lines.Add("Inclination: " + inc.ToString("0.#", Inv) + " degrees (within " + (p.AngleTolerance ?? 0.0).ToString("0.#", Inv) + ")");
+                    conditions.Add(new MissionControlCondition(lines[^1], done || match is { InclinationOk: true }));
+                }
                 break;
+            }
             case ParameterKind.SurveyPoint:
                 if (p.SiteName is { } site)
                     lines.Add(Texts.Text(site) + " (" + (p.Latitude ?? 0.0).ToString("0.000", Inv) + ", " + (p.Longitude ?? 0.0).ToString("0.000", Inv) + ")");
@@ -293,20 +322,35 @@ public sealed class MissionControlModel
                 lines.Add("Aboard: " + string.Join(", ", p.People));
                 break;
             case ParameterKind.TestPart:
+                // Plan 486: the situation is a row of its own beside the altitude and speed limits, and each lights up while it holds.
+                var liveTest = live is null || done ? (TestLive?)null : ContractEngine.LiveTest(p, live);
+                if (p.TestSituation is not null)
+                    conditions.Add(new MissionControlCondition("Situation: " + ContractEngine.TestPlaceText(p), done || liveTest is { Situation: true }));
                 var altitude = Range(p.Constraints, "ALTITUDE");
                 if (altitude is { } a)
+                {
                     lines.Add(a);
+                    conditions.Add(new MissionControlCondition(a, done || liveTest is { Altitude: true }));
+                }
                 var speed = Range(p.Constraints, "SPEED");
                 if (speed is { } s)
+                {
                     lines.Add(s);
+                    conditions.Add(new MissionControlCondition(s, done || liveTest is { Speed: true }));
+                }
                 var density = p.Constraints.FirstOrDefault(c => c.Type == "DENSITY" && c.Test == "GT");
                 if (density?.Number is double dn)
+                {
                     lines.Add("Air density above " + dn.ToString("0.##", Inv));
+                    conditions.Add(new MissionControlCondition(lines[^1], done || liveTest is { Density: true }));
+                }
                 break;
         }
+        if (p.Kind == ParameterKind.ReachSituation && live is not null && !done && ContractEngine.GoalMet(p, live))
+            liveMet = true;
         if (!string.IsNullOrEmpty(p.Detail) && p.State == ParameterState.Incomplete)
             lines.Add(p.Detail!);
-        return new MissionControlParameter(p.State, Mark(p.State), Texts.Render(p.TitleKey, p.TitleArgs), lines);
+        return new MissionControlParameter(p.State, Mark(p.State), Texts.Render(p.TitleKey, p.TitleArgs), lines, Conditions: conditions, LiveMet: liveMet);
     }
 
     private static string CapabilityKey(string capability) => capability switch
@@ -425,13 +469,22 @@ public sealed class MissionControlModel
     public sealed record TrackerContract(int Id, string Title, string Chip, IReadOnlyList<MissionControlParameter> Parameters, int Stars = 1);
 
     /// <summary>The active contracts, nearest deadline first, for the tracker window. The title carries the contract's number (plan 484).</summary>
-    public IReadOnlyList<TrackerContract> Tracker() => !_session.ContractsActive
-        ? Array.Empty<TrackerContract>()
-        : Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, NumberedTitleOf(c), ChipOf(c), c.Parameters.Select(p => ParameterOf(c, p)).ToList(), ContractPrestigeRules.Stars(c.Prestige))).ToList();
+    public IReadOnlyList<TrackerContract> Tracker(bool live = false)
+    {
+        if (!_session.ContractsActive)
+            return Array.Empty<TrackerContract>();
+        // Plan 486: with <paramref name="live"/> the conditions are read against the vessel the player flies, so the panel can light them up.
+        var observation = live ? _session.ContractObservationOfPrimary() : null;
+        return Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, NumberedTitleOf(c), ChipOf(c), c.Parameters.Select(p => ParameterOf(c, p, observation)).ToList(), ContractPrestigeRules.Stars(c.Prestige))).ToList();
+    }
 
     /// <summary>Plan 484: the title with the contract's number in front ("#7 Survey near Highlands"); the plain title for a contract with none.</summary>
     public string NumberedTitleOf(Contract c) => c.Number > 0 ? c.NumberText + " " + TitleOf(c) : TitleOf(c);
 
     /// <summary>A signature of what the tracker would draw, so the window rebuilds only when it changes.</summary>
-    public string TrackerSignature() => string.Join("\n", Tracker().Select(t => t.Id + t.Title + t.Chip + t.Stars + string.Join("|", t.Parameters.Select(p => p.Mark + p.Text + string.Join("/", p.Lines)))));
+    public string TrackerSignature(bool live = false) => TrackerSignature(Tracker(live));
+
+    /// <summary>Plan 486: the signature of a tracker already built (the panel builds it once a refresh). It includes which conditions are met, so the rows are drawn again when one turns green or back.</summary>
+    public static string TrackerSignature(IReadOnlyList<TrackerContract> tracker) => string.Join("\n", tracker.Select(t => t.Id + t.Title + t.Chip + t.Stars + string.Join("|", t.Parameters.Select(p =>
+        p.Mark + p.Text + (p.LiveMet ? "+" : "") + string.Join("/", p.Lines) + string.Join("/", p.ConditionRows.Select(c => (c.Met ? "+" : "-") + c.Text))))));
 }

@@ -316,9 +316,11 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Session.UnlockAllTech(); // the stock craft needs the research the cheat gives
             Session.UpgradeAllFacilities(); // plan 427: and a building at level 1 allows 30 parts, the Science Jr has 33 (plan 423's figures)
         });
+        BuildHubPanelSteps(); // plan 486
         DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
         WaitSeconds(1.0);
+        BuildEditorPanelSteps(); // plan 486
         Do(() =>
         {
             Session.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
@@ -352,6 +354,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(Flight.FlightHud.Rail!.MessageBadgeText is not null, "the completion must raise the unread badge");
             Shot("mc-tracker-done.png");
         });
+        BuildFlightPanelSteps(); // plan 486
         BuildFlightMarkerSteps();
     }
 

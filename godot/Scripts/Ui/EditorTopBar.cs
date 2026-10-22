@@ -186,6 +186,14 @@ public sealed partial class EditorTopBar : Control
     /// <summary>The Crew button (plan 275).</summary>
     public Button? CrewButton => _crew;
 
+    /// <summary>Plan 486: raised when Contracts is pressed (the contracts panel opens or closes).</summary>
+    public event Action? ContractsRequested;
+
+    /// <summary>Plan 486: the Contracts button (hidden in a game without contracts).</summary>
+    public Button? ContractsButton => _contracts;
+
+    private Button? _contracts;
+
     /// <summary>The status line's text.</summary>
     public string StatusText => string.IsNullOrEmpty(_status?.Text) ? _stats?.Text ?? "" : string.IsNullOrEmpty(_stats?.Text) ? _status!.Text : _stats!.Text + "   |   " + _status!.Text;
 
@@ -324,6 +332,9 @@ public sealed partial class EditorTopBar : Control
         row.AddChild(_save);
         row.AddChild(_load);
         row.AddChild(_crew);
+        _contracts = Button("Contracts", "The accepted contracts and what each asks for", () => ContractsRequested?.Invoke());
+        _contracts.Visible = false;
+        row.AddChild(_contracts);
         row.AddChild(_launch);
         row.AddChild(_return);
 

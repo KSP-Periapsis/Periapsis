@@ -356,6 +356,24 @@ public sealed partial class ContractEngine
         return ConstraintsMet(p.Constraints, v, out var why) ? null : why;
     }
 
+    /// <summary>"splashed down at Kerbin" or "at the launch site": the place a part test asks for, in words (plan 486: the situation row of the contracts panel).</summary>
+    public static string TestPlaceText(ContractParameter p) => PlaceWords(p.TestSituation ?? ContractSituation.Flying, p.Body);
+
+    /// <summary>
+    /// Plan 486: which of a part test's conditions hold for <paramref name="v"/> right now, for the contracts panel to light green: the situation and body, the altitude limits, the speed limits and the air density.
+    /// A family the parameter has no limit for reads as met. It says nothing of the activation (that is the parameter's own mark).
+    /// </summary>
+    public static TestLive LiveTest(ContractParameter p, VesselObservation v)
+    {
+        bool Family(string name)
+        {
+            var own = p.Constraints.Where(c => c.Type == name || c.Type == name + "ENV").ToList();
+            return ConstraintsMet(own, v, out _);
+        }
+
+        return new TestLive(TestPlaceMet(p, v), Family("ALTITUDE"), Family("SPEED"), Family("DENSITY"));
+    }
+
     /// <summary>The accepted contract's unfinished test of <paramref name="partName"/>, or null when none asks for it.</summary>
     public ContractParameter? ActiveTestFor(string partName) =>
         _book.ActiveContracts.SelectMany(c => c.Parameters).FirstOrDefault(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName);

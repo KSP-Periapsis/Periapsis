@@ -36,6 +36,11 @@ public static class UiTheme
     /// <summary>A button under the pointer.</summary>
     public static Color ControlHover { get; } = new(0.13f, 0.19f, 0.26f, 0.95f);
 
+    /// <summary>Plan 486: the fill of a tile that a contract asks to test (green instead of the normal blue), at rest and under the cursor.</summary>
+    public static Color TestFill { get; } = new(0.10f, 0.36f, 0.17f, 0.92f);
+
+    public static Color TestFillHover { get; } = new(0.14f, 0.46f, 0.22f, 0.95f);
+
     /// <summary>Light text.</summary>
     public static Color Text { get; } = new(0.93f, 0.96f, 1.0f);
 

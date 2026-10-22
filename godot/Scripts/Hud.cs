@@ -270,7 +270,7 @@ public partial class Hud : CanvasLayer
             Waypoints = new FlightWaypointMarkers(_session);
             root.AddChild(Waypoints);
             root.MoveChild(Waypoints, 0); // under every panel
-            ContractTracker = new ContractsWindow(_session);
+            ContractTracker = new ContractsWindow(_session) { Live = true };
             root.AddChild(ContractTracker);
         }
         Rail = new ToolRail(id =>

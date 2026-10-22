@@ -32,7 +32,8 @@ public sealed record VesselObservation(
     IReadOnlyList<string>? CrewTraits = null,
     IReadOnlyDictionary<string, double>? Resources = null,
     IReadOnlyList<string>? Capabilities = null,
-    Vec3? BodyFixed = null)
+    Vec3? BodyFixed = null,
+    string? Biome = null)
 {
     /// <summary>The crew traits aboard (plan 426); empty when the game did not say.</summary>
     public IReadOnlyList<string> TraitsAboard => CrewTraits ?? System.Array.Empty<string>();
@@ -43,6 +44,9 @@ public sealed record VesselObservation(
     /// <summary>True when the vessel can do <paramref name="capability"/> (<see cref="ContractCapabilities"/>).</summary>
     public bool Can(string capability) => Capabilities is not null && Capabilities.Contains(capability);
 }
+
+/// <summary>Plan 486: which conditions of a part test hold for a vessel right now (<see cref="ContractEngine.LiveTest"/>).</summary>
+public readonly record struct TestLive(bool Situation, bool Altitude, bool Speed, bool Density);
 
 /// <summary>How near a vessel is to a satellite contract's orbit (plan 426): each of the three limits met or not, and by how much it is off (periapsis and apoapsis in metres, inclination in degrees).</summary>
 public readonly record struct OrbitMatch(bool PeriapsisOk, bool ApoapsisOk, bool InclinationOk, double PeriapsisError, double ApoapsisError, double InclinationError)

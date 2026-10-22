@@ -28,6 +28,8 @@ public static class UiKit
         Dim,
         /// <summary>Not clickable.</summary>
         Disabled,
+        /// <summary>Plan 486: a tile a contract asks to test: green fill and outline.</summary>
+        Test,
     }
 
     /// <summary>The Godot <see cref="Theme"/> for every control: default font size, label and button looks. The font is Godot's default.</summary>
@@ -128,12 +130,13 @@ public static class UiKit
     /// <summary>A button's look in one state.</summary>
     public static StyleBoxFlat ButtonStyle(ButtonLook look, bool hover = false)
     {
-        var box = new StyleBoxFlat { BgColor = look == ButtonLook.Active ? UiTheme.AccentFill : hover ? UiTheme.ControlHover : UiTheme.ControlBg };
+        var box = new StyleBoxFlat { BgColor = look == ButtonLook.Test ? (hover ? UiTheme.TestFillHover : UiTheme.TestFill) : look == ButtonLook.Active ? UiTheme.AccentFill : hover ? UiTheme.ControlHover : UiTheme.ControlBg };
         SetRadius(box, UiTheme.CornerRadius * 0.6f);
         SetMargins(box, UiTheme.Gap * 0.5f);
         var border = look switch
         {
             ButtonLook.Active => UiTheme.Accent,
+            ButtonLook.Test => UiTheme.Good,
             ButtonLook.Idle => new Color(UiTheme.Outline.R, UiTheme.Outline.G, UiTheme.Outline.B, hover ? UiTheme.BorderHoverAlpha : UiTheme.BorderIdleAlpha),
             _ => new Color(UiTheme.TextDisabled.R, UiTheme.TextDisabled.G, UiTheme.TextDisabled.B, UiTheme.BorderIdleAlpha),
         };

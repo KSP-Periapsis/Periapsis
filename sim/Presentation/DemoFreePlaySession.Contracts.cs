@@ -212,6 +212,24 @@ public sealed partial class DemoFreePlaySession
         return list;
     }
 
+    /// <summary>
+    /// Plan 486: "Test for #7" when an accepted contract still asks for a test of the part (the editor's catalogue tile turns green with this as its tooltip), or null. A contract without a number reads "Test for a contract";
+    /// several contracts read "Test for #7, #9".
+    /// </summary>
+    public string? ContractTestLabelOf(string partName)
+    {
+        if (!ContractsActive)
+            return null;
+        var holders = Contracts!.Active.Where(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName)).ToList();
+        if (holders.Count == 0)
+            return null;
+        return "Test for " + (holders.All(c => c.Number == 0) ? "a contract" : string.Join(", ", holders.Where(c => c.Number > 0).Select(c => c.NumberText)));
+    }
+
+    /// <summary>Plan 486: what the engine sees of the vessel the player flies, or null when there is none (the contracts panel lights conditions against it).</summary>
+    public VesselObservation? ContractObservationOfPrimary() =>
+        PrimaryVesselIndex >= 0 && PrimaryVesselIndex < World.Vessels.Count ? ContractObservationOf(PrimaryVesselIndex) : null;
+
     /// <summary>What the engine sees of the vessel named <paramref name="name"/> (plan 426: the vessel an experiment ran on), or null when there is none or it is not one that counts.</summary>
     private VesselObservation? ContractObservationByName(string name)
     {
@@ -298,7 +316,8 @@ public sealed partial class DemoFreePlaySession
                 traits,
                 resources,
                 capabilities,
-                bodyFixed);
+                bodyFixed,
+                Biome: state is { } biomeState && _biomes?.AtInertialPosition(body.Id, biomeState.Position, body.RotationAngleAt(World.UniversalTime)) is { } biomeHere && !string.IsNullOrEmpty(biomeHere.DisplayName) ? biomeHere.DisplayName : null);
         }
     }
 

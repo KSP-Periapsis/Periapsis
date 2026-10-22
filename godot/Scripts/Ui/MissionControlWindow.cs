@@ -551,8 +551,12 @@ public sealed partial class MissionControlWindow : DraggablePanel
         Line(_detail, _session.ContractTexts.Render(ContractTextKeys.Objectives), UiTheme.FontCaption, UiTheme.TextDim, null);
         foreach (var p in detail.Parameters)
         {
-            Line(_detail, p.Mark + "  " + p.Text, UiTheme.FontBody, p.State == Periapsis.Sim.Contracts.ParameterState.Failed ? UiTheme.TextDim : UiTheme.Text, "Parameter");
-            foreach (var extra in p.Lines)
+            Line(_detail, p.Mark + "  " + p.Text, UiTheme.FontBody, p.State == Periapsis.Sim.Contracts.ParameterState.Failed ? UiTheme.TextDim : p.State == Periapsis.Sim.Contracts.ParameterState.Complete ? UiTheme.Good : UiTheme.Text, "Parameter");
+            // Plan 486: the same condition rows as the contracts panel (situation, biome, limits); green once the parameter is complete.
+            var conditionTexts = p.ConditionRows.Select(c => c.Text).ToHashSet(StringComparer.Ordinal);
+            foreach (var condition in p.ConditionRows)
+                Line(_detail, "        " + (condition.Met ? "[x]   " : "[ ]   ") + condition.Text, UiTheme.FontCaption, condition.Met ? UiTheme.Good : UiTheme.TextDim, "ParameterLine");
+            foreach (var extra in p.Lines.Where(l => !conditionTexts.Contains(l)))
                 Line(_detail, "        " + extra, UiTheme.FontCaption, UiTheme.TextDim, "ParameterLine");
             if (p.IsWaypoint)
                 AddWaypointTarget(p);

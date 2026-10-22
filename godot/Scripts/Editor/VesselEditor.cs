@@ -595,6 +595,8 @@ public sealed partial class VesselEditor : Node
         _topBar.ReturnRequested += Return;
         _topBar.CareerSource = () => FundsSession?.Invoke()?.BuildCareerSummary() ?? Periapsis.Sim.Presentation.CareerSummary.None;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
+        _topBar.ContractsRequested += ToggleContracts;
+        _cataloguePanel.ContractTest = part => FundsSession?.Invoke()?.ContractTestLabelOf(part.Name);
         _topBar.FlagRequested += OpenFlagPicker;
         _topBar.ActionGroupsRequested += () => SetActionGroupsMode(!ActionGroupsMode);
         _ui.AddChild(_topBar);
@@ -725,6 +727,11 @@ public sealed partial class VesselEditor : Node
         _partWindows.CloseAll();
         ClosePicker();
         _crewWindow.Close();
+        if (_contracts is not null)
+        {
+            _contracts.Visible = false;
+            UiKit.SetButtonLook(_topBar.ContractsButton!, UiKit.ButtonLook.Idle);
+        }
         CloseConfirm();
         SetActionGroupsMode(false);
         _scene.SetHighlight(Array.Empty<int>());
@@ -1415,10 +1422,51 @@ public sealed partial class VesselEditor : Node
         RefreshHoverOutline();
     }
 
+    private ContractsWindow? _contracts;
+    private double _contractsPoll = 1.0;
+
+    /// <summary>Plan 486: the contracts panel (the same window the flight tracker and the space centre use), or null before it was first opened.</summary>
+    public ContractsWindow? ContractsPanel => _contracts;
+
+    /// <summary>Plan 486: shows the contracts panel, or hides it when it is up (the top bar's Contracts button).</summary>
+    public void ToggleContracts()
+    {
+        if (FundsSession?.Invoke() is not { ContractsActive: true } session)
+        {
+            Note("Contracts are a career rule: this game has none.");
+            return;
+        }
+        if (_contracts is null)
+        {
+            // Left of the crew window, at the staging column's height: the strip under the top bar (career bar, limits line) stays clear.
+            _contracts = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "editor-contracts" };
+            _contracts.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+            _contracts.GrowHorizontal = Control.GrowDirection.Begin;
+            _contracts.OffsetRight = -UiTheme.Px(UiTheme.Margin * 3f + UiTheme.EditorStagingWidth + UiTheme.EditorCrewWidth);
+            _contracts.OffsetLeft = _contracts.OffsetRight - UiTheme.Px(ContractsWindow.Width);
+            // Under the strip (career bar and limits line), which reaches over the middle of the screen for about 150 px below the staging column's top.
+            _contracts.OffsetTop = UiTheme.Px(UiTheme.EditorStagingTop + 150f);
+            _ui.AddChild(_contracts);
+        }
+        _contracts.Visible = !_contracts.Visible;
+        UiKit.SetButtonLook(_topBar.ContractsButton!, _contracts.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        if (_contracts.Visible)
+            _contracts.Refresh();
+    }
+
     public override void _Process(double delta)
     {
         if (!Active)
             return;
+        _contractsPoll += delta;
+        if (_contractsPoll >= 0.5)
+        {
+            // Plan 486: the Contracts button exists in a career game; the catalogue's green tiles follow contracts accepted, finished or cancelled.
+            _contractsPoll = 0.0;
+            if (_topBar.ContractsButton is { } contractsButton)
+                contractsButton.Visible = FundsSession?.Invoke() is { ContractsActive: true };
+            _cataloguePanel.RefreshContractMarks();
+        }
         using var whole = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.editor-process");
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.autosave"))
             TickAutosave(delta);

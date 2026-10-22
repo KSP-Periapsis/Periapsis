@@ -446,6 +446,14 @@ public sealed partial class CataloguePanel : Control
             TooltipText = (partLock is null ? _displayName(part) : _displayName(part) + "\n" + partLock.Words) + (_costLine?.Invoke(part) is { } cost ? "\n" + cost : ""),
         };
         button.AddChild(stack);
+        // Plan 486: a part an accepted contract asks to test is a green tile, and its tooltip names the contract.
+        if (partLock is null && ContractTest?.Invoke(part) is { Length: > 0 } testLabel)
+        {
+            UiKit.SetButtonLook(button, UiKit.ButtonLook.Test);
+            button.AddThemeStyleboxOverride("pressed", UiKit.ButtonStyle(UiKit.ButtonLook.Test, hover: true));
+            button.TooltipText += "\n" + testLabel;
+            button.SetMeta("contractTest", testLabel);
+        }
         var picked = part;
         if (partLock is null)
         {
@@ -470,6 +478,23 @@ public sealed partial class CataloguePanel : Control
         }
         _tilePictures[part.Name] = picture;
         return button;
+    }
+
+    /// <summary>Plan 486: the label ("Test for #7") of a part an accepted contract asks to test, or null; set by the editor.</summary>
+    public Func<PartDefinition, string?>? ContractTest { get; set; }
+
+    private string _marksShown = "";
+
+    /// <summary>Plan 486: redraws the grid when a contract was accepted, finished or cancelled since the tiles were made (their green marks change); cheap when nothing did.</summary>
+    public void RefreshContractMarks()
+    {
+        if (ContractTest is null || _grid is null)
+            return;
+        var signature = string.Join("|", _parts.Where(p => _partButtons.ContainsKey(p.Name)).Select(p => ContractTest(p) ?? ""));
+        if (signature == _marksShown)
+            return;
+        _marksShown = signature;
+        Rebuild();
     }
 
     /// <summary>Plan 447: true for a part a slot can hold (set by the editor); only such a tile starts an inventory drag.</summary>
