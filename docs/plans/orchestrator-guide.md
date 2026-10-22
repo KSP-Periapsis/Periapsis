@@ -66,7 +66,7 @@ The owner streams bugs and ideas while testing. For each one:
 ## 7. Brief template
 
 ```
-Periapsis Godot head (repo <repo>). Read AGENTS.md first, including the "Agent working
+Periapsis Godot head (repo <repo>, the main checkout's absolute path). Read AGENTS.md first, including the "Agent working
 rules", and follow docs/plans/how-to-implement-a-plan.md. The owner has pre-approved this; avoid permission prompts.
 
 Command rules: Grep/Glob/Read/Edit/Write tools for all file work, ONLY inside your worktree (a hook refuses edits in the
@@ -89,7 +89,7 @@ plus godot, commit with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 ## 8. Useful paths and facts
 
-- **Install (read-only):** `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program`.
+- **Install (read-only):** for example `C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program`; pass the local path in `PERIAPSIS_KSP_INSTALL` and `-install`.
 - **600-part benchmark craft:** `tools/bench/CPU Test 600 v23_5.craft`, a CurseForge shareable made for CPU testing. Its
   source and licence note are in `tools/bench/README.md`. Point `PERIAPSIS_BENCH_CRAFT` or `-craft` at it.
 - **Reference launch distances:** Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2587.33 m. Re-check
