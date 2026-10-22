@@ -66,7 +66,7 @@ The owner streams bugs and ideas while testing. For each one:
 ## 7. Brief template
 
 ```
-Periapsis Godot head (repo <repo>, the main checkout's absolute path). Read AGENTS.md first, including the "Agent working
+Periapsis Godot head (repo <repo>: the main checkout, i.e. the folder the session starts in; write its absolute path into the brief). Read AGENTS.md first, including the "Agent working
 rules", and follow docs/plans/how-to-implement-a-plan.md. The owner has pre-approved this; avoid permission prompts.
 
 Command rules: Grep/Glob/Read/Edit/Write tools for all file work, ONLY inside your worktree (a hook refuses edits in the
