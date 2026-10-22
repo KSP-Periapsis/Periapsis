@@ -86,6 +86,31 @@ public static class DisplayApplier
             window.TextureMipmapBias = bias;
     }
 
+    /// <summary>
+    /// Plan 482: draws one frame of a tiny throwaway view with FSR 2.2 so the renderer builds its FSR 2.2 shaders and pipelines now, at start-up, and not on the first frame after the player picks
+    /// the upscaler (measured: that frame took 135 to 140 ms, at 1152x648 and at 1920x1080). The view is freed after the frame it was drawn in. A run that already uses FSR 2.2 has built them.
+    /// </summary>
+    public static void WarmFsr2(Node host)
+    {
+        var view = new SubViewport
+        {
+            Size = new Vector2I(256, 144),
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr2,
+            Scaling3DScale = 0.67f,
+            TransparentBg = true,
+            OwnWorld3D = true,
+        };
+        view.AddChild(new Camera3D { Current = true });
+        host.AddChild(view);
+        var tree = host.GetTree();
+        tree.CreateTimer(0.5).Timeout += () =>
+        {
+            if (GodotObject.IsInstanceValid(view))
+                view.QueueFree();
+        };
+    }
+
     /// <summary>The preset a machine starts on (plan 345): the adapter the renderer found, integrated or discrete, through the shared rule.</summary>
     public static int DefaultQualityForThisMachine()
     {

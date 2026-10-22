@@ -102,6 +102,9 @@ public partial class BootFlow : Node
         _fps = new FpsCounter();
         AddChild(_fps);
         ApplyDisplay();
+        // Plan 482: FSR 2.2's pipelines are built at start-up (a tiny throwaway view), not on the first frame after the player picks it. PERIAPSIS_FSR2_WARMUP=off for comparison.
+        if (_settings.Graphics.Upscaler != Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2 && System.Environment.GetEnvironmentVariable("PERIAPSIS_FSR2_WARMUP") != "off")
+            Callable.From(() => DisplayApplier.WarmFsr2(this)).CallDeferred();
         _settings.Changed += ApplyDisplay;
         DisplayApplier.SuspendedChanged += ApplyDisplay; // plan 473: the map view is drawn without the temporal upscaler
         // Plan 412 diagnostic: PERIAPSIS_WINDOW_SIZE=3440x1440 sizes the window beyond what --resolution is allowed (the ultrawide pictures on a smaller desktop).

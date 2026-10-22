@@ -311,6 +311,53 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         }
     }
 
+    /// <summary>
+    /// Plan 482 (<c>PERIAPSIS_TOUR_FSR2_STALL=1</c>): the stall a switch of the upscaler causes. FSR 1 at 67 % is the start; then FSR 2.2, back to FSR 1, FSR 2.2 again. For each switch: the call itself (ms) and the
+    /// longest frame in the 40 frames after it (the renderer builds its targets and pipelines on the next frame). Rows go to <c>fsr2Stall</c> in the JSON.
+    /// </summary>
+    private void Fsr2StallMatrix(string phase)
+    {
+        if (!_report.TryGetValue("fsr2Stall", out var existing) || existing is not List<Dictionary<string, object?>> rows)
+            _report["fsr2Stall"] = rows = new List<Dictionary<string, object?>>();
+        var sequence = new (string Name, float Scale, int Upscaler)[]
+        {
+            ("fsr1-67 (start)", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr1),
+            ("fsr2-67 first", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2),
+            ("fsr1-67 back", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr1),
+            ("fsr2-67 second", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2),
+        };
+        foreach (var config in sequence)
+        {
+            var c = config;
+            double callMs = 0;
+            _steps.Add(() =>
+            {
+                if (!_stepStarted)
+                {
+                    _stepStarted = true;
+                    _wallMs.Clear();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    // The stored-settings path (what the settings window's Apply does), so every listener of a settings change is in the measurement.
+                    var settings = Flight.Settings!;
+                    settings.SetGraphics(settings.Graphics.WithUpscaler(c.Upscaler).WithRenderScale(c.Scale));
+                    callMs = watch.Elapsed.TotalMilliseconds;
+                    _collecting = true;
+                    return false;
+                }
+                if (_frames < 40)
+                    return false;
+                _collecting = false;
+                rows.Add(new Dictionary<string, object?>
+                {
+                    ["phase"] = phase, ["switch"] = c.Name, ["callMs"] = Math.Round(callMs, 1), ["longestFrameMs"] = Math.Round(_wallMs.Max(), 1),
+                    ["framesOver100ms"] = _wallMs.Count(m => m > 100), ["totalOver16msMs"] = Math.Round(_wallMs.Where(m => m > 33).Sum(m => m - 16.7), 1),
+                });
+                return true;
+            });
+            WaitSeconds(1.5);
+        }
+    }
+
     /// <summary>One sample for each body hidden in turn (which sphere is the expensive one).</summary>
     private void BodyProbes()
     {
@@ -497,6 +544,15 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         if (_abOnly is not null)
         {
             AbProbes();
+            return;
+        }
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_FSR2_STALL") == "1")
+        {
+            Fsr2StallMatrix("hub");
+            DoThenWait(() => Flight.LaunchCraft(new CraftListEntry(PadCraft, Path.Combine(_flow.InstallRoot, "Ships", "VAB", PadCraft + ".craft"), CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad), 2);
+            WaitUntil(() => Flight is { HubActive: false } && S.VesselCount == 1, 90, "the launch");
+            WaitSeconds(3.0);
+            Fsr2StallMatrix("flight");
             return;
         }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_UPSCALE") == "1")

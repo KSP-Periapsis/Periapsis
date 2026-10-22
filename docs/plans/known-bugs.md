@@ -111,11 +111,6 @@ Difficulty stars follow the type (owner, 2026-10-21): the loose type keeps the l
 (one star), and the precise, higher-reward type gets a higher star rating. Link this with the "Contracts show no
 difficulty" entry.
 
-### Switching the upscaler from FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
-Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes the game for about 10 s, likely while render targets and
-FSR 2 pipelines are rebuilt. The settings now stage the change and apply it once on Apply (plan 477), so the stall comes
-once, at the press. Check whether it can be cut, e.g. by warming the FSR 2 pipelines once at start-up.
-
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]

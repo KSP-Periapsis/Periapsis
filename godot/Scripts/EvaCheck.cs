@@ -457,7 +457,10 @@ public sealed partial class EvaCheck
                 }
                 else if (InStage > 12.0)
                 {
-                    Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["error"] = "never reached the ground" }, false);
+                    // Plan 482: the ground script is for the Crater Crawler (`-craft` its .craft). Started on the default Kerbal X the person comes to rest about 4 m above the paving (still there after 40 s), on the rocket
+                    // and not the ground (plans 442/454), so no landing is ever reported: a stale expectation of the script, not a regression of plans 477/481.
+                    const string error = "never reached the ground (at rest on the craft?): the ground script is for a craft with a low seat, run it with -craft \"Ships/SPH/Crater Crawler.craft\"";
+                    Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["error"] = error }, false);
                     Go("end");
                 }
                 break;
