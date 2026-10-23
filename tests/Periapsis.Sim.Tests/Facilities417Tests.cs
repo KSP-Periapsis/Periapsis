@@ -597,7 +597,11 @@ public class Facilities417Tests : IDisposable
         Assert.False(inSpace.Enabled);
         Assert.Equal("Needs Astronaut Complex level 2", inSpace.DisabledReason);
         var row = new PartWindowActionRow(inSpace.ActionId, inSpace.Label, inSpace.Enabled, inSpace.DisabledReason);
-        Assert.Contains("Needs Astronaut Complex level 2", row.Text);
+        // Plan 539: the row keeps the short label; the reason is the tooltip's source (DisabledReason).
+        Assert.Equal("Go EVA: " + name, inSpace.Label);
+        Assert.Equal("Go EVA: " + name, row.Text);
+        Assert.False(row.Enabled);
+        Assert.Equal("Needs Astronaut Complex level 2", row.DisabledReason);
         Assert.Equal("Needs Astronaut Complex level 2", session.ExecuteAction(vi, pod, id));
     }
 
