@@ -484,6 +484,20 @@ public sealed partial class VesselEditor : Node
     /// <summary>The part models (the harness reads the definitions through it).</summary>
     public EditorPartModels Models => _models;
 
+    /// <summary>Env <c>PERIAPSIS_EDITOR_TIER=1..3</c> (harness): builds that tier's room whatever the game's level is.</summary>
+    public const string TierVariable = "PERIAPSIS_EDITOR_TIER";
+
+    /// <summary>
+    /// Plan 546: the room of the building's own level in a leveled (career) game, as the original shows it (the tier-3 rooms are the only ones with vehicles); the first tier's elsewhere
+    /// (the room this head has always built). <see cref="TierVariable"/> overrides both.
+    /// </summary>
+    private int InteriorTier()
+    {
+        if (int.TryParse(System.Environment.GetEnvironmentVariable(TierVariable), out var forced) && forced is >= 1 and <= 3)
+            return forced;
+        return FundsSession?.Invoke()?.Facilities is { Leveled: true } levels ? System.Math.Clamp(levels.LevelOf(EditorBuilding), 1, 3) : EditorInterior.Tier;
+    }
+
     public override void _Ready()
     {
         _scene = new EditorScene(_facility, _models) { ServosSource = () => Servos };
@@ -502,7 +516,7 @@ public sealed partial class VesselEditor : Node
         _gizmo.Changed += OnDraftChanged;
         _scene.AddChild(_gizmo);
         _placement.Gizmo = _gizmo;
-        _interior = new EditorInterior(_dataDirectory, _facility, message => GD.Print(message));
+        _interior = new EditorInterior(_dataDirectory, _facility, message => GD.Print(message), InteriorTier());
         _interior.RoomReady += OnInteriorReady;
         _scene.AddChild(_interior);
         _interior.Begin();

@@ -55,7 +55,7 @@ set comparison, mode `animbind`).
 
 Instances of the same rig also occur in scene files (`level2`, `level12`–`level17`, `sharedassets2/5/12`; raw string
 count of `bn_spA01` per file in Measurements) — e.g. `level2` has a scene node `maleEVA` under `Kerbals`. These are
-scene placements, not separate figure definitions; they were not walked `[P]`.
+scene placements, not separate figure definitions; they were not walked `[P]`. The `level12`–`level17` ones (the vessel editors' ambient crew: 41 and 40 small figures, scale 1.0, with the same bind offsets, their own meshes and clip lists) are walked in `observations/OBS-2026-10-23-editor-ambient-crew-and-vehicles.md` and `17-ksc-facility-data.md` §14.
 
 ### 1.2 Searched and not found
 

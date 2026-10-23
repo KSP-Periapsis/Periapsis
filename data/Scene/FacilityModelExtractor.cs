@@ -554,6 +554,8 @@ public sealed class FacilityModelExtractor
         return null;
     }
 
+    private readonly Dictionary<(SerializedFile File, long PathId), FigureClip?> _clipCache = new();
+
     private FigureClip? ReadClip(int fileId, long pathId)
     {
         if (pathId == 0)
@@ -561,7 +563,13 @@ public sealed class FacilityModelExtractor
         var resolved = _workspace.Resolve(_sourceFile, fileId, pathId);
         if (!resolved.IsSuccess || resolved.Reference is not { ClassId: FigureClipParser.AnimationClipClassId } reference)
             return null;
-        return FigureClipParser.ParseClip(reference.TargetFile.ReadObjectBytes(reference.TargetObject));
+        // Plan 546: a clip is parsed once per extractor (the ambient crew's figures share their clips).
+        var key = (reference.TargetFile, reference.TargetObject.PathId);
+        if (_clipCache.TryGetValue(key, out var cached))
+            return cached;
+        var parsed = FigureClipParser.ParseClip(reference.TargetFile.ReadObjectBytes(reference.TargetObject));
+        _clipCache[key] = parsed;
+        return parsed;
     }
 
     /// <summary>

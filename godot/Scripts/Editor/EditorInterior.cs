@@ -41,13 +41,30 @@ public sealed partial class EditorInterior : Node3D
     private readonly List<Light3D> _keyLights = new();
     private ulong _startedMs;
 
-    public EditorInterior(string dataDirectory, EditorFacility facility, Action<string> log)
+    private readonly int _tier;
+    private Node3D? _rootHolder;
+
+    /// <param name="tier">Plan 546: the facility level whose room is built (1 to 3); the default is <see cref="Tier"/>.</param>
+    public EditorInterior(string dataDirectory, EditorFacility facility, Action<string> log, int tier = Tier)
     {
         _dataDirectory = dataDirectory;
         _facility = facility;
         _log = log;
+        _tier = tier;
         Name = "Interior";
     }
+
+    /// <summary>Env <c>PERIAPSIS_EDITOR_AMBIENT=off</c> (harness): the room is built without its ambient figures.</summary>
+    public const string AmbientVariable = "PERIAPSIS_EDITOR_AMBIENT";
+
+    /// <summary>Plan 546: the scene's own animations that play on their own (the tier-3 rooms' truck loops and elevators, the lamps' flicker), available once the room is built.</summary>
+    public IReadOnlyList<FacilityAnimator> Animators => _tree?.Animators ?? Array.Empty<FacilityAnimator>();
+
+    /// <summary>The tier of the room this interior builds.</summary>
+    public int BuiltTier => _tier;
+
+    /// <summary>Plan 546: the ambient figures of the building (the ground crew, mechanics and scientists), read from the room's own scene; null before <see cref="Begin"/>.</summary>
+    public EditorAmbientFigures? Ambient { get; private set; }
 
     /// <summary>Raised once the room is built and lit (the plan is the shared layout's).</summary>
     public event Action<EditorInteriorPlan>? RoomReady;
@@ -91,9 +108,15 @@ public sealed partial class EditorInterior : Node3D
         _startedMs = Time.GetTicksMsec();
         _extract = Task.Run(() =>
         {
-            var result = EditorInteriorCatalogue.ExtractInterior(_dataDirectory, _facility, Tier);
+            var result = EditorInteriorCatalogue.ExtractInterior(_dataDirectory, _facility, _tier);
             return (result, EditorInteriorLayout.Plan(result, _facility));
         });
+        // Plan 546: the ambient figures are read in parallel with the room (they are built once the room is). Env PERIAPSIS_EDITOR_AMBIENT=off leaves them out (harness: the baseline of a frame-cost comparison).
+        if (System.Environment.GetEnvironmentVariable(AmbientVariable) != "off")
+        {
+            Ambient = new EditorAmbientFigures(_dataDirectory, _facility, _tier, _log);
+            Ambient.Begin();
+        }
     }
 
     public override void _Process(double delta)
@@ -123,7 +146,7 @@ public sealed partial class EditorInterior : Node3D
         var (result, plan) = done.Result;
         if (result.RootNode is not { } root || !plan.HasRoom)
         {
-            _log($"[Periapsis.Godot] editor interior: no room found for {_facility} tier {Tier}");
+            _log($"[Periapsis.Godot] editor interior: no room found for {_facility} tier {_tier}");
             return;
         }
         Plan = plan;
@@ -132,7 +155,7 @@ public sealed partial class EditorInterior : Node3D
         // takes it to S·(shift + T·v).
         _holder = new Node3D
         {
-            Name = $"{_facility}_Tier{Tier}",
+            Name = $"{_facility}_Tier{_tier}",
             Transform = new Transform3D(GodotFrames.SimBasis.Inverse(), new Vector3(-(float)plan.OffsetX, (float)plan.OffsetY, (float)plan.OffsetZ)),
         };
         // The room is built detached and joins the scene when it is whole (and on the editor's layer), so no frame shows a half-built or wrongly-layered room.
@@ -146,6 +169,7 @@ public sealed partial class EditorInterior : Node3D
                 new Vector3(root.Scale[0], root.Scale[1], root.Scale[2])),
         };
         _holder.AddChild(rootHolder);
+        _rootHolder = rootHolder;
         _textures = new FacilityTextures(_dataDirectory, _log);
         _tree = new FacilityTreeBuild(rootHolder, result, _textures, batchedInRootSpace: true);
         _tree.Step(Time.GetTicksUsec() + BudgetMicroseconds);
@@ -156,6 +180,9 @@ public sealed partial class EditorInterior : Node3D
         if (_holder is null || Plan is null)
             return;
         SetLayer(_holder);
+        // Plan 546: the ambient figures hang from the room's root object (their own layer and no shadows are theirs to set), so they take its transform, the mirror and the shift.
+        if (Ambient is not null && _rootHolder is not null)
+            _rootHolder.AddChild(Ambient);
         AddChild(_holder);
         // Plan 318: every authored positional light (up to the rule's cap) with its own type, colour, range and angle, and the build volume's key rig when they leave the craft dark.
         // The earlier four kept lights with a brightening (plan 276, the Unity editor's rule) left the hall dark; the clustered renderer takes them all.
@@ -201,7 +228,7 @@ public sealed partial class EditorInterior : Node3D
         ApplyShadows(_shadowLevel);
         IsReady = true;
         ReadySeconds = (Time.GetTicksMsec() - _startedMs) / 1000.0;
-        _log($"[Periapsis.Godot] editor interior ready: {_facility} tier {Tier}, {Objects} objects, {_lights.Count} lights, floor {Plan.FloorHeight.ToString("F2", CultureInfo.InvariantCulture)} m (shifted to 0), "
+        _log($"[Periapsis.Godot] editor interior ready: {_facility} tier {_tier}, {Objects} objects, {_lights.Count} lights, floor {Plan.FloorHeight.ToString("F2", CultureInfo.InvariantCulture)} m (shifted to 0), "
             + $"assembly origin {Plan.AnchorY.ToString("F1", CultureInfo.InvariantCulture)} m up, {_textures?.Unavailable ?? 0} textures without a Godot loader, {ReadySeconds.ToString("F1", CultureInfo.InvariantCulture)} s");
         RoomReady?.Invoke(Plan);
     }

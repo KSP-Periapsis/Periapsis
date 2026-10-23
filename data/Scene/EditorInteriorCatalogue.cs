@@ -95,6 +95,20 @@ public sealed class EditorInteriorCatalogue
         "Sphere",  // Stray empty root in five of the six scenes
     };
 
+    /// <summary>The scene file (bare name, <c>level12</c>...) of a facility's interior at a tier, or null when there is none (plan 546: the ambient crew is read from the same scene).</summary>
+    public static string? SceneFileName(EditorFacility facility, int tier)
+    {
+        foreach (var (file, (fac, tierNum)) in SceneFileMapping)
+        {
+            if (fac == facility && tierNum == tier)
+                return file;
+        }
+        return null;
+    }
+
+    /// <summary>The name of the scene's root object (the interior's root), or null for an unknown scene file.</summary>
+    public static string? InteriorRootName(string sceneFile) => InteriorRootNames.TryGetValue(sceneFile, out var name) ? name : null;
+
     /// <summary>
     /// Resolve a facility + tier combination to the interior scene file and extract its geometry.
     /// Returns the extracted FacilityModelResult with crew subtree and other non-geometry elements excluded.
@@ -155,7 +169,8 @@ public sealed class EditorInteriorCatalogue
             return new FacilityModelResult();
 
         // Create an extractor and extract with exclusions applied.
-        var extractor = new FacilityModelExtractor(dataDirectory, sceneFilePath, sf, workspace);
+        // Plan 546: the scene's legacy animations (the tier-3 interiors' truck loops and elevators) play.
+        var extractor = new FacilityModelExtractor(dataDirectory, sceneFilePath, sf, workspace) { IncludeAnimation = true };
         var result = extractor.ExtractFromTransform(rootTransformPathId.Value, shouldExcludeSubtree: (name) =>
             ExcludedNames.Contains(name));
 

@@ -5,8 +5,8 @@
 **Observer:** Claude (static analysis of the shipped data files; nothing was run in-game)
 **Reference install:** build id 03190 (`buildID64.txt`, 2022-12-12)
 **Question id:** Periapsis research request of 2026-10-23 (not queued in `QUEUE.md`)
-**Cites / promotes into:** none yet. Candidate home: a new section in `17-ksc-facility-data.md` (interior scenes),
-cross-referenced from `30-crew-figure.md` §1.1, which says the `level12`–`17` rig instances "were not walked".
+**Cites / promotes into:** plan 546 (`docs/plans/546-editor-ambient-crew.md`) builds from it; `17-ksc-facility-data.md` §14 and `30-crew-figure.md` §1.1
+point here. One correction in place: §2.2 (the `level17` rows' composition).
 
 ---
 
@@ -100,7 +100,7 @@ there, compose the crew root's transform with its ancestors' transforms:
 | `level14` | (2.0043, −0.0865, 0) | identity | 1.25 | 0.8 | **1.000** |
 | `level15` | (0, −0.2689, 0) | +90° about y | 0.99999 | 1 | **1** |
 | `level16` | (0, −0.2689, 0) | +90° about y | 0.99999 | 1 | **1** |
-| `level17` | (0, −0.2988, 0) | identity | 1.1111 | 0.9 | **1.000** |
+| `level17` | (0, −0.2988, 0) | identity (the interior node above it turns **+90° about y**, see below) | 1.1111 | 0.9 | **1.000** |
 
 The scene author has evidently cancelled the tier-3 interior's 0.8 / 0.9 scale on the crew root. As a result, **the
 actors are at a net scale of 1 in every scene** `[C]` (the arithmetic is exact to float32).
@@ -109,7 +109,14 @@ actors are at a net scale of 1 in every scene** `[C]` (the arithmetic is exact t
 - Hangar: `level13` matches `level12` on **40 of 41** actors. The exception is one `MechanicWrenchEnglish`,
   which moved from (22.03, 6.13) to (20.05, 4.82). `level14` matches `level12` on **41 of 41** up to a translation
   of (−0.855, −4.752).
-- Assembly building: `level16` matches `level15` on **40 of 40**. `level17` has the same layout, rotated −90° about y.
+- Assembly building: `level16` matches `level15` on **40 of 40**. `level17`'s rows, as the probe composed them, have the same layout rotated −90° about y.
+  **Corrected 2026-10-23 (plan 546).** That "rotation" was the probe's omission: the interior node the `level17` crew root hangs from (`VAB_interior_modern`)
+  carries a **+90° turn about y** (and the 0.9 scale), which the probe's composition into the room frame left out (it took the ancestors' scale and position
+  and not their rotation; the other five scenes' interior nodes have none). Composed with it, `level17`'s figures stand exactly where `level15`'s do, so the
+  assembly building has one layout in all three levels, and the figures turn with the room they stand in, as they must (the room's geometry hangs from the
+  same node). The `level17` rows of `data/OBS-2026-10-23-editor-crew-actors.csv` and `-waypoints.csv` are left as measured; true room-frame values are those
+  rows turned a quarter turn (x', z', yaw') = (z, −x, yaw + 90°), which is what `EditorAmbientCrewTests` applies. The earlier reading was wrong because a
+  rotation sat in an ancestor, which the table above did not list; the net-scale check (§2.2) covers scale only.
 
 Footprints in the room frame (x, z in m):
 

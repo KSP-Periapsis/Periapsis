@@ -94,10 +94,12 @@ public sealed partial class EditorCheck
         var count = 0;
         Dictionary<string, double[]>? before = null;
         long wall0 = 0;
+        (int G0, int G1, int G2, double PauseMs) gc0 = default;
         Add(() =>
         {
             if (count == 0)
             {
+                gc0 = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration().TotalMilliseconds);
                 _perfDeltas.Clear();
                 _perfGpu = _perfRenderCpu = 0;
                 RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
@@ -129,6 +131,10 @@ public sealed partial class EditorCheck
                 renderCpuMs = Math.Round(_perfRenderCpu / frames, 2),
                 drawCalls = (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame),
                 objects = (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame),
+                gcGen0 = GC.CollectionCount(0) - gc0.G0,
+                gcGen1 = GC.CollectionCount(1) - gc0.G1,
+                gcGen2 = GC.CollectionCount(2) - gc0.G2,
+                gcPauseMsPerFrame = Math.Round((GC.GetTotalPauseDuration().TotalMilliseconds - gc0.PauseMs) / frames, 3),
                 nodes = (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount),
                 scopesMsPerFrame = scopes.OrderByDescending(p => p.Value).Take(40).ToDictionary(p => p.Key, p => p.Value),
             };

@@ -271,6 +271,31 @@ public static class CrewFigureLibrary
         return actor;
     }
 
+    /// <summary>Plan 546: decodes the textures a figure model's drawn meshes use (any thread: no engine object is touched), so the build on the main thread only uploads them.</summary>
+    public static void PrepareTextures(string dataDirectory, CrewFigureModel model, Action<string> log)
+    {
+        EnsureTextures(dataDirectory, log);
+        FacilityTextures textures;
+        lock (Gate)
+            textures = _textures!;
+        foreach (var entry in DrawnMaterials(model))
+        {
+            foreach (var reference in MainTextureReferences(model, entry))
+                textures.Prepare(reference);
+        }
+    }
+
+    /// <summary>
+    /// Plan 546: a figure from a model that is not one of the player file's prefabs (an editor building's ambient crew, read from its scene): built like any crew figure, its materials and textures
+    /// shared per entry. The caller drives it (<see cref="CrewFigureActor.TableOff"/>, <see cref="CrewFigureActor.ForceClip"/>). Main thread.
+    /// </summary>
+    public static CrewFigureActor BuildFromModel(string dataDirectory, CrewFigureModel model, Action<string> log)
+    {
+        EnsureTextures(dataDirectory, log);
+        using var buildScope = PerfLog.Begin("ambient-figure-build");
+        return CrewFigureActor.Build(model, false, entry => MaterialOf(model, entry));
+    }
+
     /// <summary>The prebuilt walking figure of a sex, if one is held (the warm-up draws it once to compile its shaders).</summary>
     public static CrewFigureActor? Held(bool female)
     {
