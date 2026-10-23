@@ -43,6 +43,11 @@ public static class MuMeshExtractor
             throw new InvalidDataException(err ?? "root object failed");
 
         // Extract root scale and rotation from the root object for backward compatibility
+        // Plan 527: the three Mk3 cargo bays carry +90 degrees about X on the root object and -90 on their main child, which cancel and leave the bay lying along Z
+        // (the Mk2 bays carry the -90 once, on the child, and are right). A root that tilts the part axis and is undone by a child is authoring-scene residue and is not applied.
+        if (rootObject != null && TiltsPartAxis(rootObject.Rotation) && rootObject.Meshes.Count == 0
+            && rootObject.Children.Any(c => SameTurn(c.Rotation, rootObject.Rotation)))
+            rootObject = rootObject.WithRotation(new float[] { 0, 0, 0, 1 });
         if (rootObject != null)
         {
             rootScale = rootObject.Scale;
@@ -96,6 +101,23 @@ public static class MuMeshExtractor
 
         return new ModelExtract(modelName, version, meshes, materials, textures, rootScale, rootRotation, rootObject, animations,
             recoveredObjectHeaders: diag.RecoveredObjectHeaders, lightChunks: diag.LightChunks);
+    }
+
+    /// <summary>True when the quaternion (xyzw) turns the +Y axis off +Y (a pitch or roll, not a yaw).</summary>
+    private static bool TiltsPartAxis(float[] q)
+    {
+        if (q.Length < 4) return false;
+        // the Y component of the rotated +Y axis is 1 - 2(x^2 + z^2)
+        var ny = 1.0 - 2.0 * ((double)q[0] * q[0] + (double)q[2] * q[2]);
+        return ny < 0.99;
+    }
+
+    private static bool SameTurn(float[] a, float[] b)
+    {
+        if (a.Length < 4 || b.Length < 4) return false;
+        // a is the inverse of b when a = conjugate(b): the dot of a with conjugate(b) is 1 (or -1, the same turn)
+        var dot = -(double)a[0] * b[0] - (double)a[1] * b[1] - (double)a[2] * b[2] + (double)a[3] * b[3];
+        return System.Math.Abs(System.Math.Abs(dot) - 1.0) < 1e-3;
     }
 
     /// <summary>

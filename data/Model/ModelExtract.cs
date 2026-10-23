@@ -228,6 +228,11 @@ public sealed class ObjectNode
         MaterialIndices = materialIndices;
     }
 
+    /// <summary>A copy of this object with another local rotation (plan 527).</summary>
+    public ObjectNode WithRotation(float[] rotation) =>
+        new(Name, Position, rotation, Scale, Meshes, Children, IsActive, StaticBatchWindow, Light, HasMeshCollider, BoxCollider, SphereCollider, CapsuleCollider,
+            MaterialIndices, GameObjectTag, GameObjectLayer, RawChunks) { Animation = Animation };
+
     /// <summary>Object name from the .mu file.</summary>
     public string Name { get; }
 
