@@ -510,9 +510,15 @@ public sealed partial class HubView : CanvasLayer
         _resourcePill.Position = new Vector2(size.X - margin - _resourcePill.Size.X, margin);
         var railTop = _resourcePill.Visible ? margin + _resourcePill.Size.Y + UiTheme.Px(UiTheme.Gap) : margin;
         _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, railTop);
-        // Plan 492: the contracts panel hangs under the title panel at the left edge.
+        // Plan 533: the contracts panel opens left of the right-hand rail (beside its button, as the flight places it), level with the rail's top, inside the screen.
         if (_contractsPanel is not null && !_contractsPanel.Moved)
-            _contractsPanel.Position = new Vector2(margin, _title.Position.Y + _title.Size.Y + UiTheme.Px(UiTheme.Gap));
+        {
+            var left = _messageRail.Position.X - UiTheme.Px(UiTheme.Gap) - _contractsPanel.Size.X;
+            var top = Mathf.Max(railTop, UiTheme.Px(UiTheme.WindowTopInset));
+            _contractsPanel.Position = new Vector2(
+                Mathf.Clamp(left, margin, Mathf.Max(margin, size.X - margin - _contractsPanel.Size.X)),
+                Mathf.Clamp(top, margin, Mathf.Max(margin, size.Y - margin - _contractsPanel.Size.Y)));
+        }
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)

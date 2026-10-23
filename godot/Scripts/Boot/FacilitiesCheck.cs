@@ -304,6 +304,30 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             Check(Flight.Hub!.View.ContractsButton.Visible, "a career game's hub must show the Contracts icon in the right-hand rail");
             Check(Flight.Hub.View.FindChild("Contracts", true, false) == Flight.Hub.View.ContractsButton, "the hub has one Contracts button, the rail's");
         });
+        // Plan 533: the contracts window opens beside the rail (left of it), inside the screen and under the career bar.
+        Do(() =>
+        {
+            Flight.Hub!.View.ToggleContracts(Flight.Session!, true);
+        });
+        WaitSeconds(0.5);
+        Do(() =>
+        {
+            var view = Flight.Hub!.View;
+            var win = view.ContractsPanel;
+            if (win is null) { Check(false, "contracts window exists"); return; }
+            var rail = view.ContractsButton.GetParent().GetParent<Control>();
+            var wr = win.GetGlobalRect();
+            var rr = rail.GetGlobalRect();
+            GD.Print($"[plan533] contractsWindowRect={wr} railRect={rr}");
+            var screen = view.GetViewport().GetVisibleRect();
+            Check(wr.End.X <= rr.Position.X + 1f, "the contracts window is left of the rail");
+            Check(wr.Position.Y >= rr.Position.Y - 1f, "the contracts window starts at the rail's top");
+            Check(screen.Encloses(wr), "the contracts window is inside the screen");
+            FrameShot();
+        });
+        WaitSeconds(0.5);
+        Do(() => Shot("facilities-hub-contracts.png"));
+        Do(() => Flight.Hub!.View.ToggleContracts(Flight.Session!, false));
 
         // B. The limits, with the harness's own figures, in the assembly building at level 1.
         DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
