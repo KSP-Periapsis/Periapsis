@@ -1277,6 +1277,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (_partCatalogueByName is null || !_partCatalogueByName.TryGetValue(partName, out var def))
             return false;
+        if (AnimateGenericDeploy.IsArmable(def))
+            return true; // plan 531: the claw's Arm / Disarm toggle
         PartDragCubes? cubes = null;
         _dragCubesByPartName?.TryGetValue(partName, out cubes);
         return AnimateGenericDeploy.IsToggleable(def, cubes);

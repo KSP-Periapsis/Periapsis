@@ -74,6 +74,27 @@ public static class AnimateGenericDeploy
         return true;
     }
 
+    /// <summary>True when the part is a grapple claw (<c>ModuleGrappleNode</c>); its animate module is the arming animation (plan 531).</summary>
+    public static bool IsGrapple(PartDefinition def)
+    {
+        foreach (var node in def.SourceNode.Nodes)
+        {
+            if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal)
+                && NameOf(node) is { } n && string.Equals(n, GrappleModule, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 531: a grapple claw with its arming animation (<c>ModuleAnimateGeneric</c>: Arm, Disarm, Toggle Arming). Armed is animation position 1;
+    /// the claw launches shielded (position 0). Needs no drag cubes: the flight window shows Arm / Disarm and an action group toggles it.
+    /// </summary>
+    public static bool IsArmable(PartDefinition def) => IsGrapple(def) && FindModule(def) is not null;
+
+    /// <summary>True when an armable claw's state is armed: only an armed claw latches onto what it bumps into (plan 531).</summary>
+    public static bool IsArmed(DeployState state) => state.Phase is DeployPhase.Extended;
+
     /// <summary>
     /// Plan 521: true when the part's editor window offers an open / close choice for the launch state: <see cref="IsToggleable"/> without the drag-cube condition (the editor has no
     /// cubes), and not a one-shot part (the inflatable shield cannot start spent).

@@ -69,7 +69,7 @@ public static class CraftDeployStates
             PartDragCubes? cubes = null;
             dragCubes?.TryGetValue(name, out cubes);
             result[craftPart.PartValue] = AnimateGenericDeploy.StateForAnimTime(
-                time, AnimateGenericDeploy.IsToggleable(animDef, cubes));
+                time, AnimateGenericDeploy.IsToggleable(animDef, cubes) || AnimateGenericDeploy.IsArmable(animDef));
         }
 
         // Telescopic ladders (plan 214): the saved StateName (Extended / Retracted); a ladder with none starts retracted.
