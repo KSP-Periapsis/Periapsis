@@ -43,6 +43,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>A person outside takes everything a container holds.</summary>
     public const string ActionScienceContainerCollect = "ScienceContainerCollect";
 
+    /// <summary>Plan 568: a crewed craft's container gathers every result the craft's experiments and other containers may give.</summary>
+    public const string ActionScienceCollectAll = "ScienceCollectAll";
+
     /// <summary>Starts or stops a lab's research.</summary>
     public const string ActionScienceLabToggle = "ScienceLabToggle";
 
@@ -692,6 +695,88 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    /// <summary>
+    /// Plan 568: the results other parts of the controlled craft hold that the container of <paramref name="partId"/> could take now: an experiment's result
+    /// that states <c>dataIsCollectable</c>, a container's results when both containers state the transfer keys. A result whose subject the unit already holds
+    /// (or that an earlier one in this list repeats) is a duplicate: it is dropped, not moved.
+    /// </summary>
+    private List<(string PartId, int Module, int DataIndex, ScienceData Data, bool Duplicate)> CollectAllCandidates(int vesselIndex, string partId)
+    {
+        var list = new List<(string, int, int, ScienceData, bool)>();
+        if (!TryFindPart(World.Vessels[vesselIndex], partId, out _) || World.Vessels[vesselIndex].AssemblyParts is not { } parts)
+            return list;
+        var seen = new HashSet<string>(ScienceStateOf(vesselIndex, partId).Stored.Select(d => d.SubjectId), StringComparer.Ordinal);
+        foreach (var p in parts)
+        {
+            if (p.PartInstanceId == partId || !HasScienceModules(p.PartName))
+                continue;
+            var state = ScienceStateOf(vesselIndex, p.PartInstanceId);
+            var experiments = ExperimentModulesOf(p.PartName);
+            for (var k = 0; k < experiments.Count; k++)
+                if (experiments[k].DataIsCollectable && state.Module(k).Data is { } d)
+                    list.Add((p.PartInstanceId, k, 0, d, !seen.Add(d.SubjectId)));
+            if (TransferAllowed(vesselIndex, p.PartInstanceId, partId))
+                for (var i = 0; i < state.Stored.Count; i++)
+                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !seen.Add(state.Stored[i].SubjectId)));
+        }
+        return list;
+    }
+
+    /// <summary>Null when "Collect All" can gather something into the container of <paramref name="partId"/> now, else why not (plan 568).</summary>
+    public string? CollectAllRefusal(int vesselIndex, string partId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || PrimaryKind != VesselKind.Craft)
+            return "not controlled";
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return "no such part";
+        if (ContainerModulesOf(part.PartName).Count == 0)
+            return "no container";
+        return CollectAllCandidates(vesselIndex, partId).Count == 0 ? "no data elsewhere on the craft" : null;
+    }
+
+    /// <summary>
+    /// Plan 568 ("Collect All" on a storage unit): moves every result the craft's experiments and other containers may give into this unit. Duplicates are
+    /// discarded with a message that counts them; what the unit cannot take stays where it is. Returns null, or why not.
+    /// </summary>
+    public string? CollectAllIntoContainer(int vesselIndex, string partId)
+    {
+        if (CollectAllRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        var moved = 0;
+        var discarded = 0;
+        string? firstWhy = null;
+        // Highest index first, so removing from one container never shifts the indices still to be read.
+        foreach (var c in CollectAllCandidates(vesselIndex, partId).OrderByDescending(x => x.DataIndex))
+        {
+            if (!c.Duplicate && ContainerCannotTake(vesselIndex, partId, c.Data, null, true) is { } why)
+            {
+                firstWhy ??= why;
+                continue;
+            }
+            var source = ScienceStateOf(vesselIndex, c.PartId);
+            if (c.Module == ScienceDialogRequest.ContainerModule)
+            {
+                var rest = source.Stored.ToList();
+                rest.RemoveAt(c.DataIndex);
+                SetScienceState(vesselIndex, c.PartId, source.WithStored(rest));
+            }
+            else
+            {
+                TryFindPart(World.Vessels[vesselIndex], c.PartId, out var sp);
+                SetScienceState(vesselIndex, c.PartId, source.WithModule(AfterDataLeft(ExperimentModulesOf(sp.PartName)[c.Module], c.Module)));
+            }
+            if (c.Duplicate)
+                discarded++;
+            else
+            {
+                AddToContainer(vesselIndex, partId, c.Data);
+                moved++;
+            }
+        }
+        PostDuplicatesDiscarded(discarded);
+        return moved == 0 && discarded == 0 ? firstWhy ?? "the container takes none of it" : null;
+    }
+
     /// <summary>Whether a container may send its data to another container of the same vessel (the install's transfer keys).</summary>
     private bool TransferAllowed(int vesselIndex, string fromPartId, string toPartId)
     {
@@ -790,6 +875,11 @@ public sealed partial class DemoFreePlaySession
                 actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, "Take data"), collectWhy is null, collectWhy));
             }
         }
+        if (containers.Count > 0 && actor == ScienceActor.Inside)
+        {
+            var gatherWhy = CollectAllRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceCollectAll, "Collect All", gatherWhy is null, gatherWhy));
+        }
         if (TryLabOf(partName, out var lab, out var converter) && converter is not null && actor == ScienceActor.Inside)
         {
             var on = ScienceStateOf(vesselIndex, partInstanceId).Lab?.Running ?? false;
@@ -827,6 +917,7 @@ public sealed partial class DemoFreePlaySession
                 return null;
             case ActionScienceContainerStore: return StoreCarriedData(vesselIndex, partInstanceId);
             case ActionScienceContainerCollect: return CollectContainerData(vesselIndex, partInstanceId);
+            case ActionScienceCollectAll: return CollectAllIntoContainer(vesselIndex, partInstanceId);
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
         }
         return "unknown science action";
