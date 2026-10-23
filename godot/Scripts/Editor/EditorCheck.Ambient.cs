@@ -55,11 +55,15 @@ public sealed partial class EditorCheck
     private void AddAmbientBuilding(CraftFacility facility, int tier, bool shoot)
     {
         var vab = facility == CraftFacility.Vab;
-        var tag = $"{(vab ? "VAB" : "SPH")}-T{tier}";
+        // Plan 550: tier 0 forces nothing, so the room is the one the game's own rule picks (a sandbox game: level 3).
+        var unforced = tier == 0;
+        if (unforced)
+            tier = 3;
+        var tag = $"{(vab ? "VAB" : "SPH")}-T{tier}{(unforced ? "-unforced" : "")}";
         var off = System.Environment.GetEnvironmentVariable(EditorInterior.AmbientVariable) == "off";
         var report = new Dictionary<string, object?>();
         _report[tag] = report;
-        Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, tier.ToString(CultureInfo.InvariantCulture)));
+        Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, unforced ? null : tier.ToString(CultureInfo.InvariantCulture)));
         OpenAndWait(facility);
         if (!off)
         {

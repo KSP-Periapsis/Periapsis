@@ -495,7 +495,8 @@ public sealed partial class VesselEditor : Node
     {
         if (int.TryParse(System.Environment.GetEnvironmentVariable(TierVariable), out var forced) && forced is >= 1 and <= 3)
             return forced;
-        return FundsSession?.Invoke()?.Facilities is { Leveled: true } levels ? System.Math.Clamp(levels.LevelOf(EditorBuilding), 1, 3) : EditorInterior.Tier;
+        // Plan 550: outside a career the level is the game's stored tier (the top level unless the game says otherwise), the one rule the hub's buildings use (FacilityLevels.LevelOf).
+        return FundsSession?.Invoke()?.Facilities is { } levels ? System.Math.Clamp(levels.LevelOf(EditorBuilding), 1, 3) : Periapsis.Sim.Save.GameInfo.MaxFacilityTier;
     }
 
     public override void _Ready()
