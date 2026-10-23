@@ -283,6 +283,60 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SaveButton), 3);
         Do(CheckQuitWithSaving);
 
+        // E2 (plan 532). Save as: the arrow beside Save opens a name box; the name is written as its own save point; a name already used asks before it is overwritten.
+        Do(() => Check(Flight.OpenPauseMenuWindow?.SaveAsButton is not null, "the pause menu must have the Save as arrow beside Save"));
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SaveAsButton), 3);
+        Do(() =>
+        {
+            Check(Flight.SaveAsWindow is not null, "the Save arrow must open the Save as box");
+            TypeSaveAs(NamedTyped);
+            Check(Flight.SaveAsWindow?.PreviewText == "Written as " + NamedClean + ".sfs", $"the box must show the cleaned name, shows '{Flight.SaveAsWindow?.PreviewText}'");
+            _report["saveAsPreview"] = Flight.SaveAsWindow?.PreviewText;
+        });
+        Do(() => Shot("pause-save-as.png"));
+        DoThenWait(() => Press(Flight.SaveAsWindow?.SaveButton), 3);
+        Do(() =>
+        {
+            var path = Path.Combine(_folder.GameDirectoryPath(_slug), NamedClean + ".sfs");
+            _report["namedSaveFile"] = path;
+            _report["namedSaveExists"] = File.Exists(path);
+            Check(File.Exists(path), $"Save as must write {path}");
+            Check(Flight.SaveAsWindow is null && Flight.Paused, "after Save as the box closes and the pause menu stays");
+            Check(_folder.ListSavePoints(_slug).Any(p => p.Name == NamedClean), "the named save must be listed with the game's save points");
+            _namedUt = Flight.Session!.UniversalTime;
+            File.SetLastWriteTimeUtc(path, _stampTime);
+        });
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SaveAsButton), 3);
+        Do(() => TypeSaveAs(NamedTyped));
+        DoThenWait(() => Press(Flight.SaveAsWindow?.SaveButton), 3);
+        Do(() =>
+        {
+            Check(Flight.SaveAsOverwriteConfirm is not null, "a name already saved must ask before it is overwritten");
+            Check(File.GetLastWriteTimeUtc(Path.Combine(_folder.GameDirectoryPath(_slug), NamedClean + ".sfs")) == _stampTime, "asking must not touch the file");
+            _report["overwriteAsked"] = Flight.SaveAsOverwriteConfirm?.Message;
+        });
+        Do(() => Shot("pause-save-as-overwrite.png"));
+        DoThenWait(() => Press(Flight.SaveAsOverwriteConfirm?.CancelButton), 3);
+        Do(() => Check(Flight.SaveAsOverwriteConfirm is null && Flight.SaveAsWindow is not null
+            && File.GetLastWriteTimeUtc(Path.Combine(_folder.GameDirectoryPath(_slug), NamedClean + ".sfs")) == _stampTime, "cancelling the overwrite must leave the file and the box"));
+        DoThenWait(() => Press(Flight.SaveAsWindow?.SaveButton), 3);
+        DoThenWait(() => Press(Flight.SaveAsOverwriteConfirm?.ConfirmButton), 3);
+        Do(() =>
+        {
+            var changed = File.GetLastWriteTimeUtc(Path.Combine(_folder.GameDirectoryPath(_slug), NamedClean + ".sfs")) != _stampTime;
+            _report["overwritten"] = changed;
+            Check(changed && Flight.SaveAsWindow is null && Flight.SaveAsOverwriteConfirm is null, "confirming must overwrite the file and close the box");
+        });
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SaveAsButton), 3);
+        Do(() => TypeSaveAs("quicksave"));
+        DoThenWait(() => Press(Flight.SaveAsWindow?.SaveButton), 3);
+        Do(() =>
+        {
+            Check(Flight.SaveAsWindow is not null, "a name the game uses itself must keep the box open");
+            DoCancelSaveAs();
+        });
+        WaitSeconds(0.5);
+
         // F. The Aeris 4A from the hangar: the site and the second building's label.
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SpaceCentreButton), 6);
         WaitUntil(() => Flight is { HubActive: true }, 30, "the hub");
@@ -335,7 +389,38 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         WaitSeconds(1.0);
         Do(CheckMainMenu);
         Do(() => Shot("pause-main-menu.png"));
+
+        // J (plan 532). The named save is in the Load page's list for its game and loads.
+        Do(() =>
+        {
+            _menu!.SelectGame(_slug);
+            _report["listedSavePoints"] = _menu.ListedSavePoints.ToArray();
+            Check(_menu.ListedSavePoints.Contains(NamedClean), $"the Load page must list the named save '{NamedClean}'");
+            _oldFlight = null;
+            _menu.Load(_slug, NamedClean);
+        });
+        WaitUntil(NewFlightReady, 120, "the named save to load");
+        WaitSeconds(2.0);
+        Do(() =>
+        {
+            _report["namedSaveLoadedUt"] = Flight.Session!.UniversalTime;
+            Check(Flight.Session!.VesselCount >= 0 && Math.Abs(Flight.Session.UniversalTime - _namedUt) < 60.0, $"the named save must load at about UT {_namedUt:F1}, got {Flight.Session.UniversalTime:F1}");
+            Shot("pause-named-loaded.png");
+        });
     }
+
+    private const string NamedTyped = "Before: the burn";
+    private const string NamedClean = "Before_ the burn";
+    private double _namedUt;
+
+    private void TypeSaveAs(string text)
+    {
+        var field = Flight.SaveAsWindow!.NameField;
+        field.Text = text;
+        field.EmitSignal(LineEdit.SignalName.TextChanged, text);
+    }
+
+    private void DoCancelSaveAs() => Press(Flight.SaveAsWindow?.CancelButton);
 
     // ---- the steps' work ---------------------------------------------------------------------------------------------------------
 

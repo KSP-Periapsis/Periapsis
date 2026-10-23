@@ -130,6 +130,26 @@ public sealed class QuickSave
         return true;
     }
 
+    /// <summary>Plan 532: whether the active game already has a save point under the cleaned form of <paramref name="typed"/>.</summary>
+    public bool NamedSaveExists(string typed)
+    {
+        var name = SavePointNames.Sanitize(typed);
+        return ActiveGame is { Length: > 0 } slug && name.Length > 0 && SavePointNames.Exists(_folder, slug, name);
+    }
+
+    /// <summary>Plan 532: the pause menu's "Save as": writes the save point named <paramref name="typed"/> into the active game. The result's message is the player's line.</summary>
+    public FlightSaveResult NamedSave(string typed)
+    {
+        var result = FlightSaveService.NamedSave(_folder, ActiveGame, typed, _session(), _camera());
+        if (result.Message is not null)
+            _message(result.Message);
+        if (result.Outcome == FlightSaveOutcome.Failed)
+            _log("[Periapsis.Godot] Named save failed: " + result.Error);
+        else if (result.Saved)
+            _log($"[Periapsis.Godot] Saved '{SavePointNames.Sanitize(typed)}' to game '{ActiveGame}'");
+        return result;
+    }
+
     /// <summary>The F9 action. True when a quicksave exists and the boot flow was asked to enter it.</summary>
     public bool Load()
     {

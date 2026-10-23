@@ -61,6 +61,31 @@ public static class FlightSaveService
             : new FlightSaveResult(FlightSaveOutcome.Failed, slug, error, HudText.QuicksaveFailedMessage(error));
     }
 
+    /// <summary>
+    /// Plan 532: the pause menu's "Save as": writes a save point named <paramref name="typedName"/> (made a safe file name by <see cref="SavePointNames.Sanitize"/>) into
+    /// the active game. Skipped when there is no session or game; failed, with the reason in the message, for a name that is empty after cleaning or is one the game writes itself.
+    /// </summary>
+    /// <param name="folder">The saves root.</param>
+    /// <param name="activeSlug">The slug of the game the flight belongs to, or null.</param>
+    /// <param name="typedName">What the player typed.</param>
+    /// <param name="session">The running session.</param>
+    /// <param name="camera">The camera pose to keep beside the save, or null.</param>
+    /// <param name="modeName">The head's world-mode name for the sidecar.</param>
+    public static FlightSaveResult NamedSave(GameFolder folder, string? activeSlug, string typedName, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight")
+    {
+        if (session?.World is null || string.IsNullOrEmpty(activeSlug))
+            return new FlightSaveResult(FlightSaveOutcome.Skipped, activeSlug, null, null);
+        var name = SavePointNames.Sanitize(typedName);
+        if (name.Length == 0)
+            return new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, "empty name", "Type a name to save under");
+        if (SavePointNames.IsReserved(name))
+            return new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, "reserved name", $"'{name}' is used by the game's own saves: pick another name");
+        var error = FlightSavePoint.Write(folder, activeSlug, name, session, modeName, camera);
+        return error is null
+            ? new FlightSaveResult(FlightSaveOutcome.Saved, activeSlug, null, $"Saved as {name}")
+            : new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, error, "Save failed: " + error);
+    }
+
     /// <summary>F9: whether the active game has a quicksave to enter, and the line for the player either way.</summary>
     public static QuickloadResult Quickload(GameFolder folder, string? activeSlug)
     {

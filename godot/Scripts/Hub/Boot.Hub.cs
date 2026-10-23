@@ -723,8 +723,8 @@ public partial class Boot
         // Plan 332: the hub has the same menu (Esc there used to open only the settings, with no way to quit): no reverts and no Space Centre entry, a Save entry, and the debug window.
         _pauseMenu = new PauseMenu(new PauseMenuActions(
             ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
-            _hubActive ? () => SaveBeforeLeaving(true, "save") : null, OpenDebugFromPause, _hubActive,
-            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine()));
+            () => SaveBeforeLeaving(true, "save"), OpenDebugFromPause, _hubActive,
+            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine(), OpenSaveAs));
         _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
@@ -748,6 +748,77 @@ public partial class Boot
     {
         ClosePauseMenu();
         OpenDebug();
+    }
+
+    // ---- Save as (plan 532) -----------------------------------------------------------------------------------------------------
+
+    private SaveAsDialog? _saveAsDialog;
+    private ConfirmDialog? _saveAsOverwrite;
+
+    /// <summary>The pause menu's "Save as" name box (plan 532), or null.</summary>
+    public SaveAsDialog? SaveAsWindow => _saveAsDialog;
+
+    /// <summary>The overwrite question of a named save (plan 532), or null.</summary>
+    public ConfirmDialog? SaveAsOverwriteConfirm => _saveAsOverwrite;
+
+    /// <summary>Opens the "Save as" name box over the pause menu.</summary>
+    public void OpenSaveAs()
+    {
+        if (_saveAsDialog is not null || _modalLayer is null || _quick is null)
+            return;
+        _saveAsDialog = new SaveAsDialog();
+        _saveAsDialog.Submitted += SubmitSaveAs;
+        _saveAsDialog.Cancelled += CloseSaveAs;
+        _modalLayer.AddChild(_saveAsDialog);
+        UiKit.HideOpenerWhileOpen(_pauseMenu, _saveAsDialog);
+    }
+
+    private void CloseSaveAs()
+    {
+        CloseSaveAsOverwrite();
+        if (_saveAsDialog is null)
+            return;
+        _modalLayer!.RemoveChild(_saveAsDialog);
+        _saveAsDialog.QueueFree();
+        _saveAsDialog = null;
+    }
+
+    private void CloseSaveAsOverwrite()
+    {
+        if (_saveAsOverwrite is null)
+            return;
+        _modalLayer!.RemoveChild(_saveAsOverwrite);
+        _saveAsOverwrite.QueueFree();
+        _saveAsOverwrite = null;
+    }
+
+    /// <summary>A name was typed: a name already saved asks before it is written over; anything else is written at once.</summary>
+    private void SubmitSaveAs(string typed)
+    {
+        if (_quick is null || _saveAsOverwrite is not null)
+            return;
+        if (!_quick.NamedSaveExists(typed))
+        {
+            WriteSaveAs(typed);
+            return;
+        }
+        _saveAsOverwrite = new ConfirmDialog("Overwrite save?", $"A save named '{SavePointNames.Sanitize(typed)}' already exists in this game. Replace it?", "Overwrite");
+        _saveAsOverwrite.Confirmed += () =>
+        {
+            CloseSaveAsOverwrite();
+            WriteSaveAs(typed);
+        };
+        _saveAsOverwrite.Cancelled += CloseSaveAsOverwrite;
+        _modalLayer!.AddChild(_saveAsOverwrite);
+    }
+
+    private void WriteSaveAs(string typed)
+    {
+        var result = _quick!.NamedSave(typed);
+        if (result.Saved)
+            CloseSaveAs();
+        else
+            _saveAsDialog?.ShowError(result.Message ?? "Nothing was saved (the flight belongs to no game)");
     }
 
     private ConfirmDialog? _recoverConfirm;

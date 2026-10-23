@@ -25,7 +25,7 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
 public sealed record PauseMenuActions(
     Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
-    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null);
+    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null, Action? SaveAs = null);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -54,6 +54,9 @@ public sealed partial class PauseMenu : Control
 
     /// <summary>The Revert to VAB / Revert to SPH button, or null when the flight cannot be reverted.</summary>
     public Button? RevertToEditorButton { get; private set; }
+
+    /// <summary>Plan 532: the arrow beside Save that opens the "Save as" name box, or null when the menu has none.</summary>
+    public Button? SaveAsButton { get; private set; }
 
     /// <summary>The Recover vessel button (plan 363), or null when the menu has none. Disabled, with the reason as its tooltip, when the vessel cannot be recovered.</summary>
     public Button? RecoverButton { get; private set; }
@@ -133,7 +136,21 @@ public sealed partial class PauseMenu : Control
         ResumeButton = Entry(_entries, "Resume", "Resume", "Back to the flight (Escape)", _actions.Resume);
         SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
         if (_actions.Save is { } save)
-            Entry(_entries, "Save", "Save", "Write the game's save now", save);
+        {
+            // Plan 532: the plain Save, with an arrow beside it that opens the "Save as" name box.
+            if (_actions.SaveAs is { } saveAs)
+            {
+                var row = new HBoxContainer { Name = "SaveRow" };
+                row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+                var plain = Entry(row, "Save", "Save", "Write the game's save now", save);
+                plain.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                SaveAsButton = Entry(row, "SaveAs", "v", "Save under a name you type (listed with the game's other save points)", saveAs);
+                SaveAsButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuButtonHeight), UiTheme.Px(UiTheme.MenuButtonHeight));
+                _entries.AddChild(row);
+            }
+            else
+                Entry(_entries, "Save", "Save", "Write the game's save now", save);
+        }
         if (_actions.Debug is { } debug)
             Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
         // Plan 402: each revert is also a difficulty option (allow revert to launch, allow revert to editor); a refused one is not offered.
@@ -194,7 +211,7 @@ public sealed partial class PauseMenu : Control
         then?.Invoke(save);
     }
 
-    private static Button Entry(VBoxContainer column, string name, string text, string tooltip, Action pressed)
+    private static Button Entry(Container column, string name, string text, string tooltip, Action pressed)
     {
         var button = UiKit.ActionButton(text, tooltip);
         button.Name = name;
