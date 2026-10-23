@@ -70,6 +70,9 @@ public sealed partial class EditorCheck
         }
     }
 
+    /// <summary>Plan 574: the room meshes that are a lamp's cone (the floodlight housings' additive quads).</summary>
+    private IEnumerable<MeshInstance3D> LampCones() => Editor.Interior.Meshes().Where(m => m.GetParent()?.Name.ToString().Contains("lights_flood", StringComparison.OrdinalIgnoreCase) == true).ToList();
+
     private static Aabb? BoxOf(Node3D node)
     {
         Aabb? box = null;

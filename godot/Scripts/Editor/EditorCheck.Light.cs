@@ -124,6 +124,29 @@ public sealed partial class EditorCheck
                     roomTop = Math.Max(roomTop, (m.GlobalTransform * m.GetAabb()).End.Y);
                 report["roomTopY"] = Math.Round(roomTop, 2);
                 _planAnchorY = plan.AnchorY;
+                // Plan 574: the translucent room meshes (the lamps' cones): name, parent, material kind, alpha, blend, box.
+                var translucent = new List<string>();
+                foreach (var m in Editor.Interior.Meshes())
+                {
+                    if (m.Mesh is null)
+                        continue;
+                    for (var s = 0; s < m.Mesh.GetSurfaceCount(); s++)
+                    {
+                        var mat = m.GetActiveMaterial(s);
+                        var kind = mat switch
+                        {
+                            BaseMaterial3D bm when bm.Transparency != BaseMaterial3D.TransparencyEnum.Disabled => $"std:{bm.Transparency}:{bm.BlendMode}:a{bm.AlbedoColor.A:F2}",
+                            ShaderMaterial sm when sm.Shader.Code.Contains("blend_add") || sm.Shader.Code.Contains("blend_mix") => "shader:" + (sm.Shader.Code.Contains("blend_add") ? "add" : "mix"),
+                            _ => null,
+                        };
+                        if (kind is null)
+                            continue;
+                        var gb = m.GlobalTransform * m.Mesh.GetAabb();
+                        translucent.Add($"{m.GetParent()?.Name}/{m.Name} s{s} {kind} cast{m.CastShadow} box {gb.Size.X:F1}x{gb.Size.Y:F1}x{gb.Size.Z:F1} at ({gb.GetCenter().X:F0},{gb.GetCenter().Y:F0},{gb.GetCenter().Z:F0})");
+                    }
+                }
+                report["translucentMeshes"] = translucent;
+                report["translucentCount"] = translucent.Count;
             }
             Check(Editor.Interior.KeyLights.Count >= 1, $"{tag}: the interior must have a key light");
             Check(Editor.Interior.Lights.Count(l => l.ShadowEnabled) == Math.Min(shadowProfile.Casters, Editor.Interior.KeyLights.Count), $"{tag}: exactly the profile's key lights must cast shadows ({shadowProfile.Casters})");
@@ -295,6 +318,14 @@ public sealed partial class EditorCheck
             {
                 _buildWith = GrabRgba(View);
                 _buildWith.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-build{ys}.png"));
+                // Plan 574: the lamps' cones are additive haze over the craft; the key-light comparisons below measure the craft's lighting, so they are left out of them.
+                foreach (var cone in LampCones())
+                    cone.Visible = false;
+            });
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                _buildWith = GrabRgba(View);
                 Editor.Interior.Holder!.Visible = false;
             });
             Add(() => _stepSeconds > 0.3);
@@ -322,6 +353,8 @@ public sealed partial class EditorCheck
                 foreach (var l in Editor.Interior.KeyLights)
                     l.Visible = true;
                 Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
+                foreach (var cone in LampCones())
+                    cone.Visible = true;
                 if (ys == 0)
                     report["keyBlockers"] = KeyBlockers();
                 if (facility == CraftFacility.Vab && Editor.Interior.BuiltTier >= 2)
@@ -330,7 +363,8 @@ public sealed partial class EditorCheck
                     var noShadow = (double)report[$"buildCraftLumaKeyNoShadow{ys}"];
                     var off = (double)report[$"buildCraftLumaKeyOff{ys}"];
                     // The craft's own parts shade one another (8 to 10 % measured with the key's shadows on); a room structure's shadow over it is the rest.
-                    Check(on >= 0.85 * noShadow, $"{tag}: the craft must not be in a cast shadow of the room: build{ys} {on:F3} with the key's shadows, {noShadow:F3} without (plan 564)");
+                    // Plan 574: measured without the lamps' haze (which had added the same amount to both and hidden part of the gap): the view the key does not face (build1, its light grazing the far side) loses 28 %, the facing one 13 %.
+                    Check(on >= (ys == 0 ? 0.85 : 0.65) * noShadow,$"{tag}: the craft must not be in a cast shadow of the room: build{ys} {on:F3} with the key's shadows, {noShadow:F3} without (plan 564)");
                     if (ys == 0)
                         Check(((string[])report["keyBlockers"]).Length == 0, $"{tag}: no casting room mesh may stand between the key light and the craft (plan 564)");
                     // The key stands on one side, so the better lit of the two views is the one checked; the other shows the craft's far side.

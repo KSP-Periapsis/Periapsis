@@ -237,6 +237,7 @@ public sealed class FacilityTreeBuild
         var tint = (Color?)null;
         float? cutoff = null;
         var glow = false;
+        Color? glowTint = null;
         Color? emissive = null;
         var emission = 1f;
         foreach (var p in entry.Material.Properties)
@@ -245,7 +246,7 @@ public sealed class FacilityTreeBuild
             {
                 case MaterialPropertyKind.Color when p.Floats is { Length: >= 4 } f:
                     if (p.Name == "_Color") tint = new Color(f[0], f[1], f[2], f[3]);
-                    else if (p.Name == "_TintColor") glow = true;
+                    else if (p.Name == "_TintColor") { glow = true; glowTint = new Color(f[0], f[1], f[2], f[3]); }
                     else if (p.Name == "_EmissiveColor") emissive = new Color(f[0], f[1], f[2], 1f);
                     break;
                 case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Cutoff":
@@ -263,7 +264,7 @@ public sealed class FacilityTreeBuild
         var texture = TextureOf(entry, "_MainTex");
         var tiling = SceneryMaterialRules.TilingOf(entry.Material, "_MainTex");
         // Plan 480 diagnostic: every material built, with how it is drawn (with PERIAPSIS_FACILITY_CENSUS: a decal's tint and opacity decide whether it is a faint shadow or a black square).
-        Census?.Invoke($"{_holder.Name}\tmaterial\t{entry.Material.Name}\t{entry.Material.ShaderName}\t{draw}\ttint={(tint is { } t0 ? t0.ToHtml() : "none")}\topacity={opacity}\ttexture={(texture is null ? "none" : texture.ResourceName)}");
+        Census?.Invoke($"{_holder.Name}\tmaterial\t{entry.Material.Name}\t{entry.Material.ShaderName}\t{draw}\ttint={(tint is { } t0 ? t0.ToHtml() : "none")}\tglowTint={(glowTint is { } g0 ? g0.ToHtml() : "none")}\topacity={opacity}\ttexture={(texture is null ? "none" : texture.ResourceName)}");
         if (texture is not null)
         {
             material.AlbedoTexture = texture;
@@ -315,6 +316,11 @@ public sealed class FacilityTreeBuild
             material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            // Plan 574: the additive particle shader draws 2 * _TintColor * texture (alpha included); the tint was dropped, so every lamp cone and flare was drawn at full strength.
+            if (glowTint is { } gt)
+            {
+                material.AlbedoColor = new Color(Math.Min(1f, 2f * gt.R), Math.Min(1f, 2f * gt.G), Math.Min(1f, 2f * gt.B), Math.Min(1f, 2f * gt.A));
+            }
         }
         else if (cutoff is { } threshold && draw == SceneryDraw.Cutout)
         {
