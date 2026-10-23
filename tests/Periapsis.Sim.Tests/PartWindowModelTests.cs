@@ -41,8 +41,16 @@ public class PartWindowModelTests
         Assert.Equal("Converter: on, output 100%, 1.20 EC/s", PartWindowModel.ConverterText(new ConverterStatus(true, 1.0, 1.2, 1.2)));
         Assert.Equal("on, stowed, ore 0.0000/s, 0.00 EC/s, abundance 12.5%",
             PartWindowModel.DrillText(new DrillStatus(true, false, true, 0.125, 0, 0, 0)));
-        Assert.Equal("Hibernation: asleep, 0.005 EC/s, in warp: on",
+        Assert.Equal("Hibernation: asleep, 0.01 EC/s, in warp: on",
             PartWindowModel.HibernationText(new HibernationStatus(true, true, true, 1.0, 0.005)));
+    }
+
+    [Fact]
+    public void Alternator_and_power_line_rates_show_two_decimals_plan543()
+    {
+        Assert.Equal("Alternator: makes 8.33 EC/s", PartWindowModel.PowerLineText(new PartPowerLine("Alternator", 8.3333333, false, "")));
+        Assert.Equal("Command: draws 0.05 EC/s (hibernating)", PartWindowModel.PowerLineText(new PartPowerLine("Command", 0.0499, true, "hibernating")));
+        Assert.Equal("Engine: 10 / 20 kN [active], 8.33 EC/s", PartWindowModel.EngineText(new PartEngineInfo(20000, 10000, true, false, 8.3333333)));
     }
 
     [Fact]

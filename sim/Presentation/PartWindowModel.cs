@@ -209,8 +209,11 @@ public sealed partial class PartWindowModel
 
     /// <summary>Plan 394: "Command: draws 0.05 EC/s (hibernating)" or "RTG: makes 0.75 EC/s".</summary>
     public static string PowerLineText(PartPowerLine l) =>
-        string.Format(CultureInfo.InvariantCulture, "{0}: {1} {2:0.00###} EC/s{3}", l.Kind, l.IsDraw ? "draws" : "makes", l.EcPerSecond,
+        string.Format(CultureInfo.InvariantCulture, "{0}: {1} {2} EC/s{3}", l.Kind, l.IsDraw ? "draws" : "makes", RateText(l.EcPerSecond),
             string.IsNullOrEmpty(l.Note) ? "" : " (" + l.Note + ")");
+
+    /// <summary>Plan 543: the one format of a charge rate in the part window: two decimals, the unit stays outside.</summary>
+    public static string RateText(double perSecond) => perSecond.ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>"Converter: on, output 100%, 1.20 EC/s" or "Converter: off".</summary>
     public static string ConverterText(ConverterStatus c) =>
@@ -248,7 +251,7 @@ public sealed partial class PartWindowModel
     public static string HibernationText(HibernationStatus h)
     {
         var state = h.Hibernating ? (h.Asleep ? "asleep" : "asleep (warp)") : "awake";
-        return string.Format(CultureInfo.InvariantCulture, "Hibernation: {0}, {1:0.#####} EC/s{2}", state, h.EcPerSecond, h.OnWarp ? ", in warp: on" : "");
+        return string.Format(CultureInfo.InvariantCulture, "Hibernation: {0}, {1} EC/s{2}", state, RateText(h.EcPerSecond), h.OnWarp ? ", in warp: on" : "");
     }
 
     /// <summary>
