@@ -68,6 +68,7 @@ public sealed partial class VesselEditor : Node
     private CraftPicker? _picker;
     private ConfirmDialog? _confirm;
     private bool _showCentres;
+    private bool _showThrust;
     private EditorCentres.Centres? _centres;
     private bool _showLift;
     private Vec3? _centreOfLift;
@@ -168,6 +169,9 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>True while the centre-of-mass and centre-of-thrust markers are shown.</summary>
     public bool CentresShown => _showCentres;
+
+    /// <summary>True while the centre-of-thrust marker and its direction arrow are shown (plan 573: its own toggle).</summary>
+    public bool ThrustShown => _showThrust;
 
     /// <summary>The centres the markers were last put at (the shared <see cref="EditorCentres"/> of the draft), or null for an empty draft.</summary>
     public EditorCentres.Centres? Centres => _centres;
@@ -553,7 +557,8 @@ public sealed partial class VesselEditor : Node
 
         _toolStrip = new EditorToolStrip(() => _draft);
         _toolStrip.ClearRequested += RequestClear;
-        _toolStrip.MarkersToggled += () => ShowCentres(!_showCentres);
+        _toolStrip.MarkersToggled += () => ShowCentreOfMass(!_showCentres);
+        _toolStrip.ThrustToggled += () => ShowCentreOfThrust(!_showThrust);
         _toolStrip.LiftToggled += () => ShowCentreOfLift(!_showLift);
         _toolStrip.ToolChosen += tool =>
         {
@@ -1037,7 +1042,25 @@ public sealed partial class VesselEditor : Node
     public void ShowCentres(bool show)
     {
         _showCentres = show;
+        _showThrust = show;
         _toolStrip.SetMarkersShown(show);
+        _toolStrip.SetThrustShown(show);
+        RefreshCentres();
+    }
+
+    /// <summary>Plan 573: shows or hides the centre-of-mass marker alone (the CoM button).</summary>
+    public void ShowCentreOfMass(bool show)
+    {
+        _showCentres = show;
+        _toolStrip.SetMarkersShown(show);
+        RefreshCentres();
+    }
+
+    /// <summary>Plan 573: shows or hides the centre-of-thrust marker and its direction arrow (the CoT button).</summary>
+    public void ShowCentreOfThrust(bool show)
+    {
+        _showThrust = show;
+        _toolStrip.SetThrustShown(show);
         RefreshCentres();
     }
 
@@ -1058,7 +1081,7 @@ public sealed partial class VesselEditor : Node
         {
             _centres = null;
             _centreOfLift = null;
-            _scene.SetCentres(null, null, _showCentres);
+            _scene.SetCentres(null, null, null, _showCentres, _showThrust);
             _scene.SetCentreOfLift(null, _showLift);
             return;
         }
@@ -1067,7 +1090,7 @@ public sealed partial class VesselEditor : Node
         if (centres.CentreOfThrust is not null && _scene.NozzleThrustCentre(_draft) is { } nozzleCentre)
             centres = centres with { CentreOfThrust = nozzleCentre };
         _centres = centres;
-        _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, _showCentres);
+        _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, centres.ThrustDirection, _showCentres, _showThrust);
         _centreOfLift = PhysicsConfig?.Invoke() is { } physics ? EditorCentreOfLift.Compute(_draft, _catalogue, physics) : null;
         _scene.SetCentreOfLift(_centreOfLift, _showLift);
     }

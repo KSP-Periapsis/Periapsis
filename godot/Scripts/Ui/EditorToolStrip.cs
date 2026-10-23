@@ -19,6 +19,7 @@ public sealed partial class EditorToolStrip : Control
     private Button? _clear;
     private Button? _markers;
     private Button? _lift;
+    private Button? _thrust;
 
     public EditorToolStrip(Func<EditorAssemblyDraft> draft) => _draft = draft;
 
@@ -33,6 +34,19 @@ public sealed partial class EditorToolStrip : Control
 
     /// <summary>Raised when the CoL button is pressed (plan 353): the editor shows or hides the centre-of-lift marker.</summary>
     public event Action? LiftToggled;
+
+    /// <summary>Raised when the CoT button is pressed (plan 573): the editor shows or hides the centre-of-thrust marker and its direction arrow.</summary>
+    public event Action? ThrustToggled;
+
+    /// <summary>The CoT button (plan 573).</summary>
+    public Button? ThrustButton => _thrust;
+
+    /// <summary>Lights the CoT button while the centre-of-thrust marker is shown.</summary>
+    public void SetThrustShown(bool shown)
+    {
+        if (_thrust is not null)
+            UiKit.SetButtonLook(_thrust, shown ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
 
     /// <summary>The CoL button (plan 353).</summary>
     public Button? LiftButton => _lift;
@@ -70,20 +84,26 @@ public sealed partial class EditorToolStrip : Control
         var strip = new HBoxContainer();
         strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         strip.AddChild(_row);
-        _clear = UiKit.ActionButton("Clear", "Empty the craft (asks first)");
+        _clear = StripButton(ToolIcons.Trash, "Clear", "Clear: empty the craft (asks first)");
         _clear.Name = "Clear";
         _clear.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_clear);
         _clear.AddThemeColorOverride("font_color", new Color(1f, 0.6f, 0.55f));
         _clear.Pressed += () => ClearRequested?.Invoke();
         strip.AddChild(_clear);
-        _markers = UiKit.ActionButton("CoM/CoT", "Show the centre of mass (yellow) and the centre of thrust (cyan)");
+        _markers = StripButton(ToolIcons.CentreOfMass, "CoM", "CoM: show the centre of mass (yellow); only parts connected to the root count");
         _markers.Name = "Markers";
         _markers.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_markers);
         _markers.Pressed += () => MarkersToggled?.Invoke();
         strip.AddChild(_markers);
-        _lift = UiKit.ActionButton("CoL", "Show the centre of lift (blue): where the wings and control surfaces lift, at 100 m/s and 5 degrees of attack");
+        _thrust = StripButton(ToolIcons.CentreOfThrust, "CoT", "CoT: show the centre of thrust (cyan) of the craft's engines, with the thrust direction arrow");
+        _thrust.Name = "ThrustMarker";
+        _thrust.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        StripStyle(_thrust);
+        _thrust.Pressed += () => ThrustToggled?.Invoke();
+        strip.AddChild(_thrust);
+        _lift = StripButton(ToolIcons.CentreOfLift, "CoL", "CoL: show the centre of lift (blue), where the wings and control surfaces lift, at 100 m/s and 5 degrees of attack");
         _lift.Name = "LiftMarker";
         _lift.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_lift);
@@ -97,6 +117,16 @@ public sealed partial class EditorToolStrip : Control
         panel.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
         AddChild(panel);
         Refresh();
+    }
+
+    /// <summary>Plan 573: a strip button with its icon (project-authored, <see cref="ToolIcons"/>), a short label beside it and a tooltip that names it.</summary>
+    private static Button StripButton(string icon, string text, string tooltip)
+    {
+        var button = UiKit.IconButton(ToolIcons.Get(icon), text, tooltip);
+        button.ExpandIcon = false;
+        button.IconAlignment = HorizontalAlignment.Left;
+        button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(UiTheme.FontButton + 8));
+        return button;
     }
 
     /// <summary>A strip button the size of the tool buttons beside it: the text is never clipped.</summary>

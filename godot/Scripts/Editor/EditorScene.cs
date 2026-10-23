@@ -49,6 +49,8 @@ public sealed partial class EditorScene : Node3D
     private readonly MeshInstance3D _marker;
     private readonly MeshInstance3D _comMarker;
     private readonly MeshInstance3D _cotMarker;
+    private readonly Node3D _cotArrow;
+    private const float ArrowLength = 1.6f, ArrowHead = 0.4f;
     private readonly MeshInstance3D _colMarker;
     private readonly DirectionalLight3D _sun;
     private double _placedLowest;
@@ -80,6 +82,7 @@ public sealed partial class EditorScene : Node3D
         };
         _comMarker = CentreMarker("CentreOfMassMarker", Colors.Yellow);
         _cotMarker = CentreMarker("CentreOfThrustMarker", Colors.Cyan);
+        _cotArrow = CentreArrow("CentreOfThrustArrow", Colors.Cyan);
         _colMarker = CentreMarker("CentreOfLiftMarker", new Color(0.35f, 0.55f, 1f));
         _sun = new DirectionalLight3D
         {
@@ -98,6 +101,7 @@ public sealed partial class EditorScene : Node3D
         AddChild(_marker);
         AddChild(_comMarker);
         AddChild(_cotMarker);
+        AddChild(_cotArrow);
         AddChild(_colMarker);
         PlaceFloor(0);
     }
@@ -133,14 +137,47 @@ public sealed partial class EditorScene : Node3D
     /// Puts the two markers at assembly-frame points (plan 309, the shared <see cref="EditorCentres"/>). The thrust marker is hidden when the craft has no engine
     /// (<paramref name="thrust"/> null), the mass marker when the draft is empty; both are hidden while <paramref name="show"/> is false.
     /// </summary>
-    public void SetCentres(Vec3? mass, Vec3? thrust, bool show)
+    public void SetCentres(Vec3? mass, Vec3? thrust, Vec3? thrustDirection, bool showMass, bool showThrust)
     {
-        _comMarker.Visible = show && mass is not null;
-        _cotMarker.Visible = show && thrust is not null;
+        _comMarker.Visible = showMass && mass is not null;
+        _cotMarker.Visible = showThrust && thrust is not null;
         if (mass is { } m)
             _comMarker.Position = Frames.ToGodot(m);
         if (thrust is { } t)
             _cotMarker.Position = Frames.ToGodot(t);
+        // Plan 573: the thrust direction arrow starts at the thrust centre and points where the engines push.
+        _cotArrow.Visible = _cotMarker.Visible && thrustDirection is not null;
+        if (thrust is { } at && thrustDirection is { } d)
+        {
+            var from = Frames.ToGodot(at);
+            var dir = (Frames.ToGodot(at + d) - from).Normalized();
+            _cotArrow.Position = from;
+            _cotArrow.Quaternion = new Quaternion(Vector3.Up, dir);
+        }
+    }
+
+    /// <summary>The centre-of-thrust direction arrow (plan 573), a child of the scene: hidden with the marker.</summary>
+    public Node3D CentreOfThrustArrow => _cotArrow;
+
+    private static Node3D CentreArrow(string name, Color colour)
+    {
+        var material = new StandardMaterial3D { AlbedoColor = colour, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true };
+        var root = new Node3D { Name = name, Visible = false };
+        root.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.04f, BottomRadius = 0.04f, Height = ArrowLength - ArrowHead, RadialSegments = 8 },
+            Position = new Vector3(0, (ArrowLength - ArrowHead) / 2f, 0),
+            MaterialOverride = material,
+            Layers = EditorPartModels.EditorLayer,
+        });
+        root.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = 0.12f, Height = ArrowHead, RadialSegments = 12 },
+            Position = new Vector3(0, ArrowLength - ArrowHead / 2f, 0),
+            MaterialOverride = material,
+            Layers = EditorPartModels.EditorLayer,
+        });
+        return root;
     }
 
     /// <summary>
@@ -156,6 +193,8 @@ public sealed partial class EditorScene : Node3D
         for (var i = 0; i < entries.Count && i < _holders.Count; i++)
         {
             var entry = entries[i];
+            if (!draft.IsConnectedToRoot(entry.EntryId)) // plan 573: a loose part is not in the craft
+                continue;
             if (_models.Definition(entry.PartName) is not { } definition)
                 continue;
             var thrust = DemoEngineModule.TryReadStockEngineThrust(definition);

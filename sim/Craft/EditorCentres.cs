@@ -14,12 +14,16 @@ public static class EditorCentres
 {
     /// <param name="CentreOfMass">The centre of mass (the origin for an empty draft).</param>
     /// <param name="CentreOfThrust">The thrust centre, or null when the draft has no engine.</param>
-    public readonly record struct Centres(Vec3 CentreOfMass, Vec3? CentreOfThrust);
+    /// <param name="ThrustDirection">Plan 573: the unit direction the engines push along (each engine's part +Y, weighted by max thrust), in the assembly frame; null when there is no engine or the pushes cancel.</param>
+    public readonly record struct Centres(Vec3 CentreOfMass, Vec3? CentreOfThrust, Vec3? ThrustDirection = null);
 
-    /// <summary>The centres of the draft as it stands (every entry, connected to the root or not, as the snapshot has it).</summary>
+    /// <summary>
+    /// The centres of the draft as it stands. Plan 573: only the root and the parts connected to it count; a loose (ghost) part is editor scratch and is
+    /// not in the craft, so it moves neither centre. The thrust centre is that of every engine on the craft (all of them, not only the next stage's, as the original's editor marker does).
+    /// </summary>
     public static Centres Compute(EditorAssemblyDraft draft, PartCatalogue catalogue)
     {
-        var snapshot = draft.Snapshot(catalogue.ByName);
+        var snapshot = draft.CopyConnectedToRoot().Snapshot(catalogue.ByName);
         var thrusts = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var part in snapshot.Parts)
         {
@@ -29,6 +33,13 @@ public static class EditorCentres
             if (thrust > 0)
                 thrusts[part.PartName] = thrust;
         }
-        return new Centres(snapshot.CentreOfMass, thrusts.Count > 0 ? CraftAssembly.ThrustCentre(snapshot.Parts, thrusts) : null);
+        var direction = Vec3.Zero;
+        foreach (var part in snapshot.Parts)
+        {
+            if (part.PartName is not null && thrusts.TryGetValue(part.PartName, out var t))
+                direction += part.LocalPose.Rotation.Rotate(Vec3.UnitY) * t;
+        }
+        Vec3? unit = direction.Magnitude > 1e-9 ? direction.Normalized : null;
+        return new Centres(snapshot.CentreOfMass, thrusts.Count > 0 ? CraftAssembly.ThrustCentre(snapshot.Parts, thrusts) : null, unit);
     }
 }

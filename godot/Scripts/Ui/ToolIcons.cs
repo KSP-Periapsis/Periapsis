@@ -14,7 +14,9 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels",
-        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science";
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science",
+        // Plan 573: the vessel editor's toolbar.
+        CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash";
 
     private const string Head = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'>";
 
@@ -37,7 +39,11 @@ public static class ToolIcons
         [Info] = Head + "<circle cx='32' cy='32' r='24'/><path d='M32 28v16'/><circle cx='32' cy='19' r='2.5' fill='white'/></svg>",
         [Contract] = Head + "<path d='M16 8h24l10 10v38H16z'/><path d='M40 8v10h10M24 32h18M24 42h18'/></svg>",
         [Science] = Head + "<path d='M26 8h12M28 8v18L12 52a4 4 0 0 0 4 6h32a4 4 0 0 0 4-6L36 26V8'/><path d='M20 42h24'/></svg>",
-        [Vessels] = Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
+        [CentreOfMass] = Head + "<circle cx='32' cy='32' r='18'/><path d='M32 14v36M14 32h36'/><path d='M32 32m-18 0a18 18 0 0 1 18-18v18z' fill='white'/></svg>",
+        [CentreOfThrust] = Head + "<path d='M32 6v34M20 20l12-14 12 14'/><path d='M20 48c4 4 8 6 12 10 4-4 8-6 12-10' stroke-width='4'/><circle cx='32' cy='44' r='3' fill='white'/></svg>",
+        [CentreOfLift] = Head + "<path d='M6 38c10-6 18-20 26-22 8 2 16 16 26 22-8 4-18 4-26 8-8-4-18-4-26-8z'/><circle cx='32' cy='34' r='4' fill='white'/></svg>",
+        [Trash] = Head + "<path d='M10 16h44M24 16V8h16v8M16 16l3 40h26l3-40M28 26v22M36 26v22'/></svg>",
+        [Vessels] =Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
     };
 
     private static readonly Dictionary<string, ImageTexture?> Cache = new();

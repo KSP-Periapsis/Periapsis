@@ -46,6 +46,23 @@ public class EditorGaps309Tests
     }
 
     [Fact]
+    public void Plan573_thrust_direction_is_the_engines_part_axis_and_a_loose_part_moves_no_centre()
+    {
+        var draft = ThreePart();
+        var before = EditorCentres.Compute(draft, Catalogue());
+        Assert.NotNull(before.ThrustDirection);
+        Assert.Equal(1.0, before.ThrustDirection!.Value.Y, 9); // identity rotations: part +Y
+
+        // A free-placed heavy engine far off to the side: loose, so neither centre changes.
+        draft.PlaceFree("big", new Pose(new Vec3(40, -9, 0), Quat.Identity), 50.0);
+        var after = EditorCentres.Compute(draft, Catalogue());
+        Assert.Equal(before.CentreOfMass.X, after.CentreOfMass.X, 9);
+        Assert.Equal(before.CentreOfMass.Y, after.CentreOfMass.Y, 9);
+        Assert.Equal(before.CentreOfThrust!.Value.X, after.CentreOfThrust!.Value.X, 9);
+        Assert.Equal(before.CentreOfThrust.Value.Y, after.CentreOfThrust.Value.Y, 9);
+    }
+
+    [Fact]
     public void A_draft_without_an_engine_has_no_thrust_centre()
     {
         var draft = new EditorAssemblyDraft();

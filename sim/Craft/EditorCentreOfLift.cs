@@ -42,7 +42,7 @@ public static class EditorCentreOfLift
     public static Vec3? Compute(EditorAssemblyDraft draft, PartCatalogue catalogue, PhysicsConfig physics)
     {
         var surfaces = SurfaceCache.GetValue(catalogue, c => LiftingSurfaceData.Build(c.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal));
-        var parts = draft.Snapshot(catalogue.ByName).Parts;
+        var parts = draft.CopyConnectedToRoot().Snapshot(catalogue.ByName).Parts; // plan 573: a loose part does not lift
         return Compute(
             parts, surfaces, physics,
             part => surfaces.TryGetValue(part.PartName, out var entry) && entry.RequiredFreeNodeKey is { } key && draft.IsNodeOccupied(part.PartInstanceId, key),

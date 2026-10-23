@@ -50,7 +50,7 @@ public sealed partial class EditorCheck
         var scene = Editor.Scene;
         var camera = scene.Camera;
         var frames = scene.Frames;
-        var expectedCom = Editor.Draft.Snapshot(Editor.PartCatalogue.ByName).CentreOfMass;
+        var expectedCom = Editor.Draft.CopyConnectedToRoot().Snapshot(Editor.PartCatalogue.ByName).CentreOfMass;
         // Plan 448: the marker sits at the nozzles' thrust transforms; the part-origin mean worked out above is reported beside it (the offset is the point of the change).
         var originCot = IndependentThrustCentre();
         var expectedCot = scene.NozzleThrustCentre(Editor.Draft);
@@ -118,8 +118,33 @@ public sealed partial class EditorCheck
             Editor.Scene.Camera.ClearFreeView();
             Editor.FrameDraft();
             Editor.Scene.Camera.Distance = 14;
-            Check(!Editor.CentresShown && !Editor.Scene.CentreOfMassMarker.Visible, "the markers must start hidden");
-            Editor.ToolStrip.MarkersButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            Check(!Editor.CentresShown && !Editor.ThrustShown && !Editor.Scene.CentreOfMassMarker.Visible && !Editor.Scene.CentreOfThrustMarker.Visible, "the markers must start hidden");
+            // Plan 573: every toolbar button has an icon and a tooltip naming it; the CoM and CoT buttons are separate toggles.
+            var strip = Editor.ToolStrip;
+            var buttons = new (string Name, Button? Button)[] { ("Clear", strip.ClearButton), ("CoM", strip.MarkersButton), ("CoT", strip.ThrustButton), ("CoL", strip.LiftButton) };
+            var buttonReport = new List<string>();
+            foreach (var (name, button) in buttons)
+            {
+                var ok = button is not null && button.Icon is not null && button.TooltipText.StartsWith(name, StringComparison.Ordinal);
+                buttonReport.Add($"{name}: icon={(button?.Icon is { } icon ? $"{icon.GetWidth()}x{icon.GetHeight()}" : "none")} text='{button?.Text}' tooltip='{button?.TooltipText}'");
+                Check(ok, $"the {name} button must have an icon and a tooltip that names it");
+            }
+            _report["editorToolbarButtons"] = buttonReport;
+            strip.ThrustButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            Check(Editor.ThrustShown && !Editor.CentresShown && Editor.Scene.CentreOfThrustMarker.Visible && Editor.Scene.CentreOfThrustArrow.Visible && !Editor.Scene.CentreOfMassMarker.Visible, "CoT alone must show the thrust marker and its arrow, not the CoM marker");
+            var cot = Editor.Centres!.Value;
+            _report["cotAlone"] = new { Centre = cot.CentreOfThrust, Direction = cot.ThrustDirection, Arrow = Editor.Scene.CentreOfThrustArrow.GlobalPosition.ToString(), ArrowUp = (Editor.Scene.CentreOfThrustArrow.GlobalTransform.Basis.Y).ToString() };
+            // Plan 573: a loose (ghost) part moves no centre.
+            var comBefore = cot.CentreOfMass;
+            Editor.Draft.PlaceFree("fuelTank", new Pose(new Vec3(30, -5, 0), Quat.Identity), 40.0);
+            Editor.RefreshCentres();
+            var comAfter = Editor.Centres!.Value.CentreOfMass;
+            _report["looseCentreShift"] = (comAfter - comBefore).Magnitude;
+            Check((comAfter - comBefore).Magnitude < 1e-9, "a loose part must not move the centre of mass");
+            Editor.Draft.Detach(Editor.Draft.Entries[Editor.Draft.Entries.Count - 1].EntryId);
+            Editor.RefreshCentres();
+            strip.MarkersButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            Check(Editor.CentresShown && Editor.ThrustShown, "both markers must be on");
         });
         Add(() => _stepSeconds > 0.3);
         Do(() => CheckCentres("built"));
@@ -170,7 +195,11 @@ public sealed partial class EditorCheck
             Check(!Editor.Scene.CentreOfMassMarker.Visible && !Editor.Scene.CentreOfThrustMarker.Visible && Editor.Centres is null, "an empty craft shows no centre markers");
             Shot("editor-cleared.png");
         });
-        Do(() => Editor.ToolStrip.MarkersButton!.EmitSignal(BaseButton.SignalName.Pressed));
+        Do(() =>
+        {
+            Editor.ToolStrip.MarkersButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            Editor.ToolStrip.ThrustButton!.EmitSignal(BaseButton.SignalName.Pressed);
+        });
 
         // 3. Autosave: Return writes it, a new editor on re-entry restores an equal draft.
         Do(() =>
