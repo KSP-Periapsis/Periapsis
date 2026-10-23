@@ -83,6 +83,27 @@ public static class MapCameraRules
         return Clamp(currentOrbitMetres, near, far);
     }
 
+    /// <summary>Plan 548: the share of the camera's half field of view the farthest waypoint may take when waypoints are framed (the rest is margin, and room for the station's side panels). [H]</summary>
+    public const double WaypointFrameFillFraction = 0.65;
+
+    /// <summary>The farthest the framing of waypoints goes, in radii.</summary>
+    public const double WaypointFrameFarthestRadii = 8.0;
+
+    /// <summary>
+    /// Plan 548: the camera distance, in the body's radii from its centre, that shows every waypoint when the camera looks at the middle of them: a point <paramref name="spreadRadians"/> of arc from the middle
+    /// appears <see cref="WaypointFrameFillFraction"/> of the half field of view <paramref name="halfFovRadians"/> from the screen centre (the point's angle seen from distance d is atan(sin s / (d - cos s))).
+    /// Never closer than <paramref name="nearestRadii"/>, never past <see cref="WaypointFrameFarthestRadii"/>.
+    /// </summary>
+    public static double WaypointFrameRadii(double spreadRadians, double halfFovRadians, double nearestRadii)
+    {
+        var s = System.Math.Clamp(spreadRadians, 0.0, System.Math.PI);
+        var allowed = System.Math.Tan(halfFovRadians * WaypointFrameFillFraction);
+        var radii = System.Math.Cos(s) + (System.Math.Sin(s) / allowed);
+        radii = System.Math.Clamp(radii, nearestRadii, WaypointFrameFarthestRadii);
+        // A spread past the horizon of the chosen distance (sites on opposite sides of the globe) cannot all show: frame the whole globe from the farthest.
+        return radii * System.Math.Cos(s) <= 1.0 && s > 0.5 ? WaypointFrameFarthestRadii : radii;
+    }
+
     /// <summary>Plan 342: fraction of the distance one wheel notch removes on a body or in the open map: a flat 18 %, so system view to a small moon takes a dozen notches at most.</summary>
     public const double BodyWheelStepFraction = 0.18;
 

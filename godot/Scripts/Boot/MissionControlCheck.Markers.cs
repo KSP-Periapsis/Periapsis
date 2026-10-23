@@ -145,7 +145,83 @@ public sealed partial class MissionControlCheck
             Flight.LeaveTrackingStation();
         });
         WaitSeconds(0.5);
+        BuildViewInStationSteps();
     }
+
+    /// <summary>Plan 548: "View in tracking station" of a survey contract far from the pad: the station opens on the waypoints' body, turned to them and close enough to read them.</summary>
+    private void BuildViewInStationSteps()
+    {
+        var sites = new[] { (-20.0, 80.0), (-12.0, 92.0), (-26.0, 70.0) };
+        Do(() =>
+        {
+            var contract = NewSurveyContract(HomeBody().Name ?? "", sites[0].Item1, sites[0].Item2);
+            for (var i = 1; i < sites.Length; i++)
+            {
+                var first = contract.Parameters[0];
+                contract.Parameters.Add(new ContractParameter
+                {
+                    Id = i + 1, Kind = first.Kind, Body = first.Body, Latitude = sites[i].Item1, Longitude = sites[i].Item2, RangeMetres = first.RangeMetres, Band = first.Band,
+                    BandThreshold = first.BandThreshold, ExperimentId = first.ExperimentId, NeedsEva = first.NeedsEva, SiteName = first.SiteName, TitleKey = first.TitleKey,
+                });
+            }
+            _viewId = Offer(contract);
+            Check(Session.AcceptContract(_viewId) is null, "the survey must be accepted"); // also makes the station's target list new
+            var window = Flight.Hub!.View.OpenMissionControl(Session, true);
+            window.ShowTab(MissionControlTab.Active);
+        });
+        WaitSeconds(0.5);
+        Do(() => Window!.Select(_viewId));
+        WaitSeconds(0.5);
+        Do(() =>
+        {
+            _report["viewSelected"] = new { selected = Window!.SelectedId, expected = _viewId, buttonVisible = Window.ViewInStationButton.Visible, tracking = Flight.TrackingActive };
+            Press(Window!.ViewInStationButton);
+        });
+        WaitUntil(() => Flight.TrackingActive && Flight.StationMap is { Active: true }, 30, "the tracking station from the contract");
+        WaitSeconds(1.5);
+        Do(() =>
+        {
+            var map = Flight.StationMap!;
+            var body = HomeBody();
+            var sum = Vector3.Zero;
+            var spin = body.RotationAngleAt(Session.UniversalTime);
+            foreach (var (la, lo) in sites)
+                sum += (Vector3)GodotFrames.Direction(BodyFixedFrame.ToInertial(BodyFixedFrame.ToCartesian(la * Math.PI / 180.0, lo * Math.PI / 180.0, 1.0), spin)).Normalized();
+            var want = sum.Normalized();
+            var view = map.GetViewport().GetVisibleRect().Size;
+            var onScreen = 0;
+            var screens = new List<string>();
+            for (var i = 1; i <= sites.Length; i++)
+            {
+                if (map.Markers.Screen.TryGetValue(Periapsis.GodotHead.Map.MapView.WaypointKey(_viewId, i), out var s))
+                {
+                    screens.Add(s.ToString());
+                    if (s.X > view.X * 0.08f && s.X < view.X * 0.92f && s.Y > view.Y * 0.08f && s.Y < view.Y * 0.92f)
+                        onScreen++;
+                }
+            }
+            _report["viewSites"] = new { onScreen, screens, view = view.ToString() };
+            Check(onScreen == sites.Length, $"every waypoint of the contract must show inside the view (read {onScreen} of {sites.Length})");
+            var yaw = map.Camera.Yaw;
+            var pitch = map.Camera.Pitch;
+            var seen = new Vector3(Math.Cos(pitch) * Math.Sin(yaw), Math.Sin(pitch), Math.Cos(pitch) * Math.Cos(yaw)).Normalized();
+            var angle = Math.Acos(Math.Clamp(seen.Dot(want), -1.0, 1.0)) * 180.0 / Math.PI;
+            var radii = map.Camera.OrbitMetres / (body.EquatorialRadius ?? 600_000.0);
+            _report["viewInStation"] = new { stationActive = Flight.TrackingActive, focusBody = map.FocusBodyId, padBody = Session.PadBodyId, focusVessel = map.FocusVesselIndex, radii, angleToWaypointDegrees = angle, highlighted = map.HighlightedContractId, window = Window!.Visible };
+            var key = Periapsis.GodotHead.Map.MapView.WaypointKey(_viewId, 1);
+            _report["viewMarker"] = new { text = map.Markers.Texts.TryGetValue(key, out var label) ? label : null, screen = map.Markers.Screen.TryGetValue(key, out var at) ? at.ToString() : null, viewport = map.GetViewport().GetVisibleRect().Size.ToString(), bodyScreen = map.BodyScreen.TryGetValue(body.Id, out var b) ? b.ToString() : null };
+            var root = map.SphereRoot(body.Id);
+            var point = root.Position + (want * root.Basis.Scale.X);
+            _report["viewDebug"] = new { targets = map.ContractTargets.Waypoints.Count, has = map.ContractTargets.Waypoints.Any(w => w.ContractId == _viewId), behind = map.Camera.IsPositionBehind(point), facing = (point - root.Position).Dot(map.Camera.GlobalPosition - point), cam = map.Camera.GlobalPosition.ToString(), centre = root.Position.ToString(), radius = root.Basis.Scale.X, filter = map.WaypointFilter.ToString(), visible = root.Visible };
+            Check(Flight.TrackingActive, "View in tracking station must open the station");
+            Check(map.FocusBodyId == body.Id, $"the station must focus the waypoint's body (focus {map.FocusBodyId})");
+            Check(angle < 1.0, $"the camera must point at the middle of the waypoints (off by {angle:F1} degrees)");
+            Check(radii < 3.0, $"the camera must be close to the body (at {radii:F2} radii)");
+            Shot("mc-station-view.png");
+        });
+    }
+
+    private int _viewId;
 
     /// <summary>Block F2: in flight, an accepted survey waypoint under the vessel and an accepted orbit target, over the ground and in the map.</summary>
     private void BuildFlightMarkerSteps()

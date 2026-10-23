@@ -92,9 +92,11 @@ public sealed partial class MapView
             return;
         var direction = GodotFrames.Direction(Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(centre, found.RotationAngleAt(_session.World.UniversalTime))).Normalized();
         FocusBody(bodyId);
-        _camera.OrbitMetres = (found.EquatorialRadius ?? 600_000.0) * System.Math.Clamp(AimNearestRadii + (6.0 * spread), AimNearestRadii, 8.0);
+        // Plan 548: the camera looks straight at the middle of the waypoints (a tilt that was right at 2.4 radii put a site at 1.12 radii off the screen), and the distance is the one that brings the
+        // farthest site inside the field of view.
+        _camera.OrbitMetres = (found.EquatorialRadius ?? 600_000.0) * MapCameraRules.WaypointFrameRadii(spread, Mathf.DegToRad(_camera.Fov) * 0.5, AimNearestRadii);
         _camera.Yaw = System.Math.Atan2(direction.X, direction.Z);
-        _camera.Pitch = System.Math.Clamp(System.Math.Asin(direction.Y) + 0.15, -1.3, 1.3);
+        _camera.Pitch = System.Math.Clamp(System.Math.Asin(direction.Y), -1.5, 1.5);
     }
 
     /// <summary>Plan 508: a body's name beside its icon while the body is small on screen (under this many pixels of radius); a bigger disc is named on hover or focus, past its edge.</summary>
