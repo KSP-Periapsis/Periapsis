@@ -61,6 +61,7 @@ public sealed partial class DemoFreePlaySession
     // the person's jetpack (kept here while control is on the person, so a craft's own RCS state comes back when they board).
     private bool _evaJumpHeld;
     private bool _evaJumping;
+    private EvaJetpackRamp _evaRamp; // plan 575
 
     // Plan 442: the person is limp after a hard hit (tumbling, no control) until they have lain still for the recover time.
     private EvaRagdoll.State _evaRagdoll = EvaRagdoll.State.Standing;
@@ -498,6 +499,11 @@ public sealed partial class DemoFreePlaySession
             faceAway = side * -1;
         }
 
+        // Plan 575 (owner choice): a person who steps out turns to the camera's heading, back to the camera, so forward moves away from it. A person put on a ladder keeps
+        // the ladder's orientation (they face the rungs).
+        if (ladderStart is null)
+            faceAway = FacingAlongCamera(up, EvaCameraForward, faceAway);
+
         // Out of the seat.
         var remaining = entry.Crew!.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.Where(n => n != crewName).ToList());
         foreach (var empty in remaining.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList())
@@ -549,6 +555,24 @@ public sealed partial class DemoFreePlaySession
             RecordCrewEvent(crewName, FlightEvents.ExitVessel, exitBody);
         LastCrewEvent = (UniversalTime, $"{crewName} went outside");
         return null;
+    }
+
+    /// <summary>
+    /// Plan 575: the direction the head's camera looks, in the inertial frame; the head sets it each frame. A person going outside faces along it (its part along the ground, or
+    /// along the tangent plane in space). Null (headless, tests) keeps the hatch's outward direction.
+    /// </summary>
+    public Vec3? EvaCameraForward { get; set; }
+
+    /// <summary>
+    /// Plan 575: the way a person stepping out faces: <paramref name="cameraForward"/> without its part along <paramref name="up"/>, or <paramref name="fallback"/> when there is no
+    /// camera direction or it points (nearly) along up and has no heading.
+    /// </summary>
+    public static Vec3 FacingAlongCamera(Vec3 up, Vec3? cameraForward, Vec3 fallback)
+    {
+        if (cameraForward is not { } cam)
+            return fallback;
+        var flat = cam - up * Vec3.Dot(cam, up);
+        return flat.SqrMagnitude < 1e-6 * System.Math.Max(cam.SqrMagnitude, 1e-12) ? fallback : flat.Normalized;
     }
 
     /// <summary>The last EVA, boarding or flag event, for the HUD (plan 071c).</summary>
@@ -763,6 +787,7 @@ public sealed partial class DemoFreePlaySession
         Quat attitude;
         Vec3 moveBf = velBf;
         var packFired = EvaInput.None;
+        var freeStep = false;
         // Plan 442: a landing hard enough (below the fatal speed, checked in the ground branch) throws them; the sea takes the limp state away.
         var settings = EvaRagdollSettings;
         if (swimming)
@@ -828,7 +853,11 @@ public sealed partial class DemoFreePlaySession
             var canopy = EvaCanopyForce(chuteState, EffectiveAttitude, body, phys.Position.Magnitude, density);
             // Plan 358: with the jetpack off nothing is fired and nothing turns them (an open canopy still steers); a jump's speed is added along the radial up.
             var freeInput = jetpackOn ? input : chuteState.IsOpen ? input with { Forward = 0, Right = 0, Up = 0 } : EvaInput.None;
-            var startVelocity = jumpSpeed > 0 ? phys.Velocity + phys.Position.Normalized * jumpSpeed : phys.Velocity;
+            // Plan 575: a tap is a small push, a hold ramps up (the jetpack's own thrust only; an open canopy steers as it did).
+            if (jetpackOn)
+                freeInput = _evaRamp.Apply(freeInput, deltaTime);
+            freeStep = true;
+            var startVelocity = jumpSpeed > 0? phys.Velocity + phys.Position.Normalized * jumpSpeed : phys.Velocity;
             var f = EvaMotion.StepFree(phys.Position, startVelocity, EffectiveAttitude, propellant, body.Mu, freeInput, deltaTime, density, air, canopy);
             packFired = jetpackOn && f.PropellantUsedUnits > 0 ? freeInput : EvaInput.None;
             position = f.Position;
@@ -845,6 +874,8 @@ public sealed partial class DemoFreePlaySession
             IsLanded = false;
         }
 
+        if (!freeStep)
+            _evaRamp = default;
         _evaPackDuty = PackDuty(packFired);
         var mass = EvaMotion.MassKg(propellant);
         var next = new PhysicsState(body.Id, position, velocity, ut1, mass);

@@ -177,8 +177,9 @@ public class EvaControls358Tests
         var coast = EvaMotion.StepFree(s0.Position, s0.Velocity, attitude0, EvaMotion.PropellantCapacityUnits, Mu, EvaInput.None, 1.0);
         Assert.InRange((s1.Velocity - coast.Velocity).Magnitude, 0.0, 0.2); // drag only
 
-        var fuelBefore = session.EvaPropellantUnits;
         session.RcsEnabled = true;
+        Run(session, 1.0, new EvaInput(Forward: 1)); // plan 575: the push ramps up over EvaJetpackRamp.RampSeconds; the second second of the hold is at full thrust
+        var fuelBefore = session.EvaPropellantUnits;
         session.TryPrimaryPhys(out var t0, out _);
         var attitude1 = session.EffectiveAttitude;
         Run(session, 1.0, new EvaInput(Forward: 1));

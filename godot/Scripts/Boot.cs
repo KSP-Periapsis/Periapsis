@@ -796,6 +796,8 @@ public partial class Boot : Node3D
         _input.SwapRollYaw = () => PlaneLayoutActive();
         _input.ForceOverlayToggle = ToggleForceOverlay;
         _input.CameraKeysBlocked = () => _map is { Active: true };
+        // Plan 575: a person going outside faces where the camera looks. Godot world axes are the sim's inertial axes under the plain map (docs/23 §1), so the way back is (x, -z, y).
+        _input.CameraForward = () => _camera is { } cam ? new Periapsis.Sim.Math.Vec3(-cam.GlobalBasis.Z.X, cam.GlobalBasis.Z.Z, -cam.GlobalBasis.Z.Y) : null;
         // Plan 403: the first-person view (C): built only when first stepped into, the interiors freed on stepping out.
         _iva = new Iva.IvaView(_session, _vessel, _camera, () => _hud.CrewMoodNow, roots.InstallRoot, Log);
         AddChild(_iva);
