@@ -149,6 +149,13 @@ public static class EditorPlacement
         return false;
     }
 
+    /// <summary>
+    /// Plan 537: the rotation a placed part has in the hand when picked off the craft. A part that hung on a hull by its surface node got its tilt from that hull's normal, which is not
+    /// its own: it comes up upright (as from the catalogue) and takes the next surface's normal where it is mounted. A stack-attached part keeps its rotation.
+    /// </summary>
+    public static Quat PickupBaseRotation(EditorAssemblyDraftEntry entry) =>
+        entry.ChildNodeKey is { } child && AttachmentNode.IsSurfaceKey(child) ? Quat.Identity : entry.AssemblyPose.Rotation;
+
     /// <summary>The distance, in metres, within which a stack node counts as sitting on the surface node of the same part. [H] our choice.</summary>
     public const double SameNodePointMetres = 0.01;
 

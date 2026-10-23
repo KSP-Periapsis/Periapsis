@@ -774,7 +774,7 @@ public sealed partial class EditorPlacementController : Node
         if (duplicate)
         {
             draft.AdoptSymmetryOf(entry.EntryId);
-            BeginHand(part, copy, null, entry.AssemblyPose.Rotation, wasRoot: false);
+            BeginHand(part, copy, null, EditorPlacement.PickupBaseRotation(entry), wasRoot: false);
             return true;
         }
         var pickingRoot = string.Equals(entry.EntryId, draft.RootEntryId, StringComparison.Ordinal);
@@ -808,7 +808,7 @@ public sealed partial class EditorPlacementController : Node
         for (var i = 0; i < restore.Length; i++)
             restore[i] = taken[i];
         _scene.Rebuild(draft);
-        BeginHand(part, copy, restore, entry.AssemblyPose.Rotation, pickingRoot);
+        BeginHand(part, copy, restore, EditorPlacement.PickupBaseRotation(entry), pickingRoot);
         _pickupState = before; // plan 393: a cancel puts the draft back exactly (the order, the symmetry methods and the stages the pick-up dissolved)
         DraftChanged?.Invoke();
         return true;

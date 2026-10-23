@@ -89,6 +89,19 @@ public class SurfaceAttach528Tests
     }
 
     [Fact]
+    public void Plan537_a_part_picked_off_a_sloped_surface_mount_comes_up_upright_but_a_stack_part_keeps_its_rotation()
+    {
+        var tilt = Periapsis.Sim.Math.Quat.FromAxisAngle(Periapsis.Sim.Math.Vec3.UnitZ, System.Math.PI / 4);
+        var pose = new Periapsis.Sim.Math.Pose(Periapsis.Sim.Math.Vec3.Zero, tilt);
+        var surfaceMounted = new EditorAssemblyDraftEntry("a", "x", pose, "p", "node_attach", "node_attach", 1.0);
+        var stacked = new EditorAssemblyDraftEntry("b", "x", pose, "p", "top", "bottom", 1.0);
+        var up = EditorPlacement.PickupBaseRotation(surfaceMounted).Rotate(Periapsis.Sim.Math.Vec3.UnitY);
+        Assert.True((up - Periapsis.Sim.Math.Vec3.UnitY).Magnitude < 1e-9);
+        var kept = EditorPlacement.PickupBaseRotation(stacked).Rotate(Periapsis.Sim.Math.Vec3.UnitY);
+        Assert.True((kept - tilt.Rotate(Periapsis.Sim.Math.Vec3.UnitY)).Magnitude < 1e-9);
+    }
+
+    [Fact]
     public void The_relay_dish_has_a_surface_node_and_mounts()
     {
         var cat = Catalogue();
