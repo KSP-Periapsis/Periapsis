@@ -443,7 +443,8 @@ public sealed partial class CataloguePanel : Control
             ClipContents = true,
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTileWidth), UiTheme.Px(UiTheme.EditorTilePreview) + captionHeight + UiTheme.Px(8)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = (partLock is null ? _displayName(part) : _displayName(part) + "\n" + partLock.Words) + (_costLine?.Invoke(part) is { } cost ? "\n" + cost : ""),
+            // Plan 554: the tooltip is the part's info (mass, size, crash tolerance, temperature limits, modules); the lock words follow the title.
+            TooltipText = PartTooltip(part, partLock?.Words),
         };
         button.AddChild(stack);
         // Plan 486: a part an accepted contract asks to test is a green tile, and its tooltip names the contract.
@@ -499,6 +500,15 @@ public sealed partial class CataloguePanel : Control
 
     /// <summary>Plan 447: true for a part a slot can hold (set by the editor); only such a tile starts an inventory drag.</summary>
     public Func<PartDefinition, bool>? IsStorableItem { get; set; }
+
+    /// <summary>Plan 554: the hover text of a tile: the part's info lines (<see cref="PartInfoLines"/>), the lock words after the title, the funds line in place of the plain cost.</summary>
+    private string PartTooltip(PartDefinition part, string? lockWords)
+    {
+        var lines = PartInfoLines.For(part, _displayName(part), _costLine?.Invoke(part)).ToList();
+        if (lockWords is not null)
+            lines.Insert(1, lockWords);
+        return string.Join("\n", lines);
+    }
 
     private Variant BeginItemDrag(Control tile, PartDefinition part)
     {

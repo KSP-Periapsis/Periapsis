@@ -160,6 +160,18 @@ public sealed partial class EditorCheck
             Shot("editor-catalogue-dropped.png");
             Editor.Placement.Cancel();
         });
+        // Plan 554: hovering a tile shows the part's info (mass, crash tolerance, temperature limits, module lines).
+        Do(() => Editor.Catalogue.SelectCategory(Editor.Catalogue.Categories.FirstOrDefault(c => c.Contains("ngine", StringComparison.OrdinalIgnoreCase)) ?? Editor.Catalogue.Categories[0]));
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var button = Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[0])!;
+            _report["hoverTooltip"] = button.TooltipText;
+            Check(button.TooltipText.Contains("Crash tolerance") && button.TooltipText.Contains("Mass "), "a tile's tooltip must list mass and crash tolerance");
+            FlowCheckInput.Motion(View, button.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 1.5);
+        Do(() => Shot("editor-catalogue-hover.png"));
         // Plan 327: a long part name wraps to two lines at the tile's own size and ends in an ellipsis; the tile does not grow.
         Do(() => Editor.Catalogue.SetSearch("Advanced Nose"));
         Add(() => _stepSeconds > 0.4);
