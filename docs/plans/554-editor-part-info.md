@@ -13,7 +13,7 @@ A catalogue tile's tooltip showed only the display name (and the funds cost line
 - `editor-catalogue` harness: hovers a tile and takes `editor-catalogue-hover.png`; checks the tooltip lists mass and crash tolerance.
 - Tests: `PartInfoLines554Tests` (engine, tank, pod).
 
-Not done: hovering a placed part in the assembly (the tile hover is the part of the request that was needed); the lines are ready for it (`PartInfoLines.For`).
+Follow-up: a placed part held under the cursor for 0.5 s (nothing in hand, no drag: exactly when the hover outline is on) shows the same lines in a panel beside the cursor, clamped to the window (`VesselEditor.TickPartInfo`). Tooltips are opaque at theme level: `UiKit.TooltipStyle` (window fill at alpha 0.98) is set as the theme's `TooltipPanel` and used for the placed-part panel, so every tooltip in the game reads over any colour.
 
 ## Outcome
 

@@ -140,6 +140,17 @@ public sealed partial class EditorCheck
         });
         HoverAt("root", () => 0, () => Front, () => new[] { 0 }, EditorScene.HoverRootColour, "editor-tools-hover-root.png");
         HoverAt("engine", () => IndexOf("liquidEngine"), () => Front, () => new[] { IndexOf("liquidEngine") }, EditorScene.HoverPartColour, "editor-tools-hover-engine.png");
+        // Plan 554: held under the cursor for a moment, the placed engine shows its info beside the cursor, inside the window.
+        Wait(0.8);
+        Do(() =>
+        {
+            var text = Editor.PartInfoText;
+            _tools["hover info"] = new { text };
+            Check(text is not null && text.Contains("Thrust") && text.Contains("Crash tolerance") && text.Contains("Max temperature"), $"hovering the placed engine must show its info, text: {text}");
+            var tip = Editor.FindChild("PartInfoTip", true, false) as Control;
+            Check(tip is not null && tip.GetGlobalRect().End.X <= View.GetVisibleRect().Size.X + 1 && tip.GetGlobalRect().End.Y <= View.GetVisibleRect().Size.Y + 1, "the info panel must stay on screen");
+            Shot("editor-tools-hover-info.png");
+        });
         HoverAt("fin pair", () => IndexOf("basicFin"), () => OutwardFrom(Entry(IndexOf("basicFin")).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
             () => Editor.Draft.Entries.Select((e, i) => (e, i)).Where(x => x.e.PartName == "basicFin").Select(x => x.i), EditorScene.HoverPartColour, "editor-tools-hover-fins.png");
 

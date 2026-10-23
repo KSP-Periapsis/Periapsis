@@ -170,7 +170,9 @@ public sealed partial class EditorCheck
             Check(button.TooltipText.Contains("Crash tolerance") && button.TooltipText.Contains("Mass "), "a tile's tooltip must list mass and crash tolerance");
             FlowCheckInput.Motion(View, button.GetGlobalRect().GetCenter());
         });
-        Add(() => _stepSeconds > 1.5);
+        Add(() => _stepSeconds > 0.3);
+        Do(() => FlowCheckInput.Motion(View, Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[4])!.GetGlobalRect().GetCenter() + new Vector2(3, 2)));
+        Add(() => _stepSeconds > 2.5);
         Do(() => Shot("editor-catalogue-hover.png"));
         // Plan 327: a long part name wraps to two lines at the tile's own size and ends in an ellipsis; the tile does not grow.
         Do(() => Editor.Catalogue.SetSearch("Advanced Nose"));

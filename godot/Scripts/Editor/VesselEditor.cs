@@ -1431,6 +1431,65 @@ public sealed partial class VesselEditor : Node
         _scene.SetHoverOutline(Array.Empty<int>(), EditorScene.HoverPartColour);
     }
 
+    private PanelContainer? _infoPanel;
+    private Label? _infoLabel;
+    private string? _infoEntry;
+    private double _infoSeconds;
+
+    /// <summary>The text of the placed-part info tooltip while it shows, else null (the harness reads it).</summary>
+    public string? PartInfoText => _infoPanel is { Visible: true } ? _infoLabel?.Text : null;
+
+    /// <summary>
+    /// Plan 554: a part held under the cursor for half a second (nothing in hand, no drag: exactly when the hover outline is on) shows its info lines
+    /// (<see cref="PartInfoLines"/>) in a panel beside the cursor, kept inside the window.
+    /// </summary>
+    private void TickPartInfo(double delta)
+    {
+        var entry = _hoverOutlineEntry;
+        if (entry is null || ActionGroupsMode)
+        {
+            _infoEntry = null;
+            if (_infoPanel is not null)
+                _infoPanel.Visible = false;
+            return;
+        }
+        if (!string.Equals(entry, _infoEntry, StringComparison.Ordinal))
+        {
+            _infoEntry = entry;
+            _infoSeconds = 0;
+            if (_infoPanel is not null)
+                _infoPanel.Visible = false;
+            return;
+        }
+        _infoSeconds += delta;
+        if (_infoSeconds < 0.5)
+            return;
+        var partName = _draft.Entries.Where(e => string.Equals(e.EntryId, entry, StringComparison.Ordinal)).Select(e => e.PartName).FirstOrDefault();
+        if (partName is null || LookupPart(partName) is not { } part)
+            return;
+        if (_infoPanel is null)
+        {
+            _infoLabel = UiKit.Text("", UiTheme.FontBody);
+            _infoPanel = UiKit.Panel(_infoLabel);
+            _infoPanel.AddThemeStyleboxOverride("panel", UiKit.TooltipStyle());
+            _infoPanel.Name = "PartInfoTip";
+            _infoPanel.MouseFilter = Control.MouseFilterEnum.Ignore;
+            _infoPanel.ZIndex = 100;
+            _ui.AddChild(_infoPanel);
+        }
+        var text = PartInfoLines.Text(part, DisplayName(part));
+        if (_infoLabel!.Text != text)
+            _infoLabel.Text = text;
+        _infoPanel.Visible = true;
+        var size = _infoPanel.GetCombinedMinimumSize();
+        var screen = GetViewport().GetVisibleRect().Size;
+        var at = _placement.Cursor + new Vector2(18, 18);
+        at.X = Mathf.Clamp(at.X, 0, Mathf.Max(0, screen.X - size.X));
+        at.Y = Mathf.Clamp(at.Y, 0, Mathf.Max(0, screen.Y - size.Y));
+        _infoPanel.Position = at;
+        _infoPanel.Size = size;
+    }
+
     /// <summary>The entry the hover outline is on now, or null (the harness reads it).</summary>
     public string? HoveredEntry => _hoverOutlineEntry;
 
@@ -1508,6 +1567,7 @@ public sealed partial class VesselEditor : Node
             else
                 RefreshHoverOutline();
         }
+        TickPartInfo(delta);
         TickServoPreview(delta); // plan 432: a sweep plays, a preview ends when the craft changes
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.history-poll"))
             PollHistory();

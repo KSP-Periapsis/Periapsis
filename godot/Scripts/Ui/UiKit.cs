@@ -47,6 +47,9 @@ public static class UiKit
         theme.SetStylebox("disabled", "Button", ButtonStyle(ButtonLook.Disabled));
         theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
         // Plan 272: the text field of the boot screens (the install path, the new game's name).
+        // Plan 554: every tooltip sits on the near-opaque window fill, so the part tiles and craft behind it (very varied colours) do not show through its text.
+        theme.SetStylebox("panel", "TooltipPanel", TooltipStyle());
+        theme.SetColor("font_color", "TooltipLabel", UiTheme.Text);
         theme.SetStylebox("normal", "LineEdit", FieldStyle(false));
         theme.SetStylebox("focus", "LineEdit", FieldStyle(true));
         theme.SetStylebox("read_only", "LineEdit", FieldStyle(false));
@@ -124,6 +127,14 @@ public static class UiKit
     {
         var box = PanelStyle(active: true);
         box.BgColor = UiTheme.WindowBg;
+        return box;
+    }
+
+    /// <summary>Plan 554: a tooltip's look: the window panel at alpha 0.98 (readable over any colour), no glow, the panel padding.</summary>
+    public static StyleBoxFlat TooltipStyle()
+    {
+        var box = PanelStyle();
+        box.BgColor = new Color(UiTheme.WindowBg.R, UiTheme.WindowBg.G, UiTheme.WindowBg.B, 0.98f);
         return box;
     }
 
