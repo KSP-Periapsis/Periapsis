@@ -11,7 +11,7 @@ Plan 540's twin is the reflected frame of the primary with one of the part's own
 - `EditorSymmetry.ReflectedRotation`, forced-axis branch: if the part's own negated axis is the one lying along the fuselage (|dot| above 0.5 with the parent's axis) or is the mount axis, the negated axis becomes the first of X, Z, Y that is neither. A part that is not rolled that way keeps plan 540's axis (stock-craft fit unchanged). The callers pass an unknown mount axis as a zero vector instead of a made-up X.
 - Owner decision: per-facility default symmetry is now Radial in the SPH and Mirror in the VAB (`EditorAssemblyDraft.DefaultSymmetryMethod`); the editor check and tests follow.
 
-- Owner decision, symmetry bar: Radial is the plane mirror, so only 1x and 2x exist. In both methods the bar greys out 3x and up (tooltip: "Radial and Mirror are one twin across a plane: only 1x and 2x"), switching method drops a larger count to 2x (`ToolMethod` setter), and X / Shift+X (`CycleCount`) toggle 1x and 2x. Mirror keeps its 1x/2x as before. The harness stack and symmetry scenarios and the draft tests follow.
+- Owner decision, symmetry bar: Radial is the plane mirror, so only 1x and 2x exist there: the bar greys out 3x and up in Radial (tooltip), switching onto Radial drops a larger count to 2x (`ToolMethod` setter), and X / Shift+X (`CycleCount`) toggle 1x and 2x. MIRROR keeps all its counts (1, 2, 3, 4, 6, 8): 2x is `OppositeTwin`, 3x and up are the rotational rings about the vessel axis as before (`ImagesAbout`), and X / Shift+X cycle them. The harness stack and symmetry scenarios and the draft tests follow.
 
 ## Outcome
 

@@ -44,7 +44,7 @@ public class EditorSymmetryPickup477Tests
                 // The hand takes the set's method and count, so the copies show again in the hand and come back on placing.
                 Assert.True(draft.AdoptSymmetryOf(entry.EntryId));
                 Assert.True(draft.TryGetGroupSymmetryMethod(gid, out var method) && draft.ToolMethod == method);
-                Assert.Equal(method == EditorSymmetryMethod.Mirror ? System.Math.Min(2, members.Count) : members.Count, draft.RadialCount);
+                Assert.Equal(method == EditorSymmetryMethod.Radial ? System.Math.Min(2, members.Count) : members.Count, draft.RadialCount);
                 var taken = draft.DetachBranchBreakingSymmetry(entry.EntryId);
                 var takenIds = new HashSet<string>(taken.Select(t => t.EntryId), StringComparer.Ordinal);
                 var left = members.Where(m => m != entry.EntryId && draft.Entries.Any(e => e.EntryId == m)).ToList();

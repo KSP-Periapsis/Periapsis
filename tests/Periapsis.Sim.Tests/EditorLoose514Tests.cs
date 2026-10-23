@@ -20,7 +20,7 @@ public class EditorLoose514Tests
     public void Shift_X_steps_the_symmetry_count_down()
     {
         var draft = new EditorAssemblyDraft();
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         var counts = new List<int>();
         for (var i = 0; i < 7; i++)
         {
@@ -33,10 +33,10 @@ public class EditorLoose514Tests
             draft.CycleCount(reverse: true);
             back.Add(draft.RadialCount);
         }
-        // Plan 561: Radial is the plane mirror, 1x and 2x only, both directions.
-        Assert.Equal(new[] { 2, 1, 2, 1, 2, 1, 2 }, counts);
-        Assert.Equal(new[] { 1, 2, 1, 2, 1, 2, 1 }, back);
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        // Plan 561: Mirror keeps all the counts; Radial (the plane mirror) is 1x and 2x only, both directions.
+        Assert.Equal(new[] { 2, 3, 4, 6, 8, 1, 2 }, counts);
+        Assert.Equal(new[] { 1, 8, 6, 4, 3, 2, 1 }, back);
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
         draft.RadialCount = 1;
         draft.CycleCount(reverse: true);
         Assert.Equal(2, draft.RadialCount);

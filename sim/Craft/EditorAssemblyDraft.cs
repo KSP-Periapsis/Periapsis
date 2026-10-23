@@ -123,8 +123,8 @@ public sealed partial class EditorAssemblyDraft
         set
         {
             _toolMethod = value;
-            // Plan 561 (owner): Radial is the plane mirror now, 1x or 2x only; switching onto either method drops a larger count to 2x.
-            if (_toolMethod != EditorSymmetryMethod.Off && _radialCount > 2)
+            // Plan 561 (owner): Radial is the plane mirror now, 1x or 2x only; switching onto it drops a larger count to 2x. Mirror keeps 1/2/3/4/6/8.
+            if (_toolMethod == EditorSymmetryMethod.Radial && _radialCount > 2)
                 _radialCount = 2;
         }
     }
@@ -136,7 +136,7 @@ public sealed partial class EditorAssemblyDraft
     public int RadialCount
     {
         get => _radialCount;
-        set => _radialCount = _toolMethod == EditorSymmetryMethod.Mirror && value > 2 ? 2 : value;
+        set => _radialCount = _toolMethod == EditorSymmetryMethod.Radial && value > 2 ? 2 : value;
     }
 
     /// <summary>
@@ -652,11 +652,28 @@ public sealed partial class EditorAssemblyDraft
     /// <summary>X: on Mirror, 1 → 2 → 3 → 4 → 6 → 8 → 1; on Radial, 1 ↔ 2.</summary>
     public void CycleCount(bool reverse = false)
     {
-        // Plan 561 (owner): both methods are 1x or 2x only, so X and Shift+X toggle between them.
-        RadialCount = RadialCount == 2 ? 1 : 2;
+        // Plan 561 (owner): Radial is 1x or 2x only (X and Shift+X toggle); Mirror cycles 1, 2, 3, 4, 6, 8.
+        if (ToolMethod == EditorSymmetryMethod.Radial)
+        {
+            RadialCount = RadialCount == 2 ? 1 : 2;
+            return;
+        }
+
+        var counts = EditorSymmetry.CopyCounts;
+        var idx = 0;
+        for (var i = 0; i < counts.Length; i++)
+        {
+            if (counts[i] == RadialCount)
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        RadialCount = counts[(idx + (reverse ? counts.Length - 1 : 1)) % counts.Length]; // plan 514: Shift+X steps down
     }
 
-    /// <summary>The counts the bar offers (plan 561): 1x and 2x only, in either method.</summary>
+    /// <summary>The largest count Radial offers (plan 561); Mirror has all of <see cref="EditorSymmetry.CopyCounts"/>.</summary>
     public const int MaxSymmetryCount = 2;
 
     /// <summary>R: Mirror ↔ Radial. Switching onto Radial clamps a count above 2 down to 2.</summary>

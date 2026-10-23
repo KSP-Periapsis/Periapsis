@@ -557,21 +557,22 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         // Mirror x3: X pressed twice from x1.
         Do(() =>
         {
-            PressSegment(Editor.Symmetry.MethodRow, 0);
+            PressSegment(Editor.Symmetry.MethodRow, 1);
+            PressKey(Key.X);
             PressKey(Key.X);
         });
-        // Plan 561: Radial is 1x or 2x only (X toggles, 3x and up are greyed).
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"X once must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        // Plan 561: Mirror keeps its rings (3x and up); Radial is 1x or 2x only.
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 3, $"X twice must give Mirror x3, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("radialDecoupler", "radialDecoupler",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(-45),
-            text => Check(text.Contains("surface") && text.Contains("copies=1"), "the decoupler must lie on the tank hull with one twin: " + text),
+            text => Check(text.Contains("surface") && text.Contains("copies=2"), "the decoupler must lie on the tank hull with two copies: " + text),
             shot: () => Shot("editor-symmetry-ghost.png"));
         Place("booster", "fuelTankSmall",
             () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
             text =>
             {
                 // Plan 319: the nearest drawn hit wins, so the cursor on a radial decoupler mounts the booster on the decoupler (no collision-mesh rule any more).
-                Check(text.Contains("surface") && text.Contains("copies=1"), "the booster must lie on a hull with one twin: " + text);
+                Check(text.Contains("surface") && text.Contains("copies=2"), "the booster must lie on a hull with two copies: " + text);
                 var parentId = Editor.Placement.Candidate?.ParentEntryId;
                 var parentPart = parentId is not null && Editor.Draft.TryGetEntry(parentId, out var parent) ? parent.PartName : null;
                 _report["boosterParentPart"] = parentPart;
@@ -580,7 +581,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
 
         // Radial x2: R presses to Radial (the count clamps to 2).
         Do(() => PressKey(Key.R));
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 2, $"R must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"R must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("fin", "basicFin",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, -0.6, 0), () => Az(135),
             text => Check(text.Contains("surface") && text.Contains("copies=1"), "the fin must lie on the hull with one twin: " + text));
@@ -591,7 +592,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             PressKey(Key.R);
             PressSegment(Editor.Symmetry.CountRow, 0);
         });
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 1, $"R and x1 must give Mirror x1, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 1, $"R and x1 must give Mirror x1, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("panel", "solarPanels4",
             () => Entry(0).AssemblyPose.Position + new Vec3(0, 0.1, 0), () => Az(225),
             text => Check(text.Contains("surface") && text.Contains("copies=0"), "the panel must lie on the pod with no copies: " + text));

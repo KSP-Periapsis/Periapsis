@@ -182,7 +182,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror; // plan 561: the rings of 3x and up belong to Mirror
         draft.RadialCount = 3;
         // The primary stands 1 m out on +X at height 0.3. Turning it by -120 and -240 degrees about +Y (the Y rotation sends (1,0,0) to (cos, 0, -sin)):
         var primary = new Pose(new Vec3(1, 0.3, 0), Quat.Identity);
@@ -228,9 +228,9 @@ public class EditorPlacementTests
             ids.Add(draft.AttachAt(rootId, Node(Tank, "node_attach"), "tankA", Node(Tank, "node_attach"), pose));
         }
         draft.FormGroup(ids);
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.RadialCount = 3;
-        var first = draft.Entries.First(e => e.EntryId == ids[0]).AssemblyPose;
+        var first =draft.Entries.First(e => e.EntryId == ids[0]).AssemblyPose;
         var primary = first.Compose(new Pose(new Vec3(0.625, 0.3, 0), Quat.Identity));
         var copies = EditorSymmetryCopies.Collect(draft, ids[0], surfaceAttach: true, primary, Vec3.UnitY);
         Assert.Equal(2, copies.Count);
@@ -252,7 +252,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.RadialCount = 3;
         Assert.Empty(EditorSymmetryCopies.Collect(draft, tankId, surfaceAttach: false, Pose.Identity, Vec3.UnitY));
         Assert.Empty(EditorSymmetryCopies.Collect(draft, null, surfaceAttach: true, Pose.Identity, Vec3.UnitY));
@@ -367,7 +367,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.RadialCount = 3;
         var candidate = new EditorCandidate(tankId, Node(Tank, "node_attach"), Node(Fin, "node_attach"), Surface: true);
         var ghost = new Pose(new Vec3(0.625, 0.3, 0), Quat.Identity);
@@ -421,8 +421,8 @@ public class EditorPlacementTests
 
     [Theory]
     [InlineData(EditorSymmetryMethod.Radial, 2, 2)]
-    [InlineData(EditorSymmetryMethod.Radial, 3, 3)]
-    [InlineData(EditorSymmetryMethod.Radial, 4, 4)]
+    [InlineData(EditorSymmetryMethod.Mirror, 3, 3)]
+    [InlineData(EditorSymmetryMethod.Mirror, 4, 4)]
     [InlineData(EditorSymmetryMethod.Mirror, 2, 2)]
     public void Commit_of_a_symmetric_surface_mount_on_a_parent_whose_own_surface_rule_is_off_keeps_every_copy(EditorSymmetryMethod method, int count, int expected)
     {

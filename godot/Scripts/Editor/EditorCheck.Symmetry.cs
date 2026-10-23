@@ -113,14 +113,16 @@ public sealed partial class EditorCheck
     {
         foreach (var method in new[] { 0, 1 })
         {
-            foreach (var countIndex in new[] { 1 }) // Plan 561: 1x and 2x only (3x and up are greyed out in both methods).
+            foreach (var countIndex in new[] { 1, 2, 3 })
             {
+                if (method == 0 && countIndex > 1)
+                    continue; // Plan 561: Radial is 1x and 2x only (3x and up are greyed out); Mirror keeps the rings.
                 foreach (var azimuth in new[] { -45.0, 45.0, 135.0, 225.0 })
                 {
                     var methodIndex = method;
                     var count = EditorSymmetry.CopyCounts[countIndex];
                     var key = host + "-" + (methodIndex == 0 ? "Radial" : "Mirror") + "x" + count + "-az" + azimuth.ToString("0", CultureInfo.InvariantCulture);
-                    var expected = methodIndex == 0 ? count : Math.Min(count, 2);
+                    var expected = count;
                     var before = 0;
                     Do(() =>
                     {

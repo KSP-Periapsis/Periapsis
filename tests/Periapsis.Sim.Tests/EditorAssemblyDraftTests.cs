@@ -774,20 +774,16 @@ public class EditorAssemblyDraftTests
     [Fact]
     public void CycleCount_walks_1_2_3_4_6_8()
     {
-        var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        // Plan 561: Mirror cycles all the counts; Radial is 1x and 2x only and drops a larger count to 2x on a method switch.
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
         Assert.Equal(1, draft.RadialCount);
-        // Plan 561: 1x and 2x only, in both methods, forwards and backwards; a larger count drops to 2x on a method switch.
-        foreach (var n in new[] { 2, 1, 2, 1 })
+        foreach (var n in new[] { 2, 3, 4, 6, 8, 1 })
         {
             draft.CycleCount();
             Assert.Equal(n, draft.RadialCount);
         }
-        draft.CycleCount(reverse: true);
-        Assert.Equal(2, draft.RadialCount);
         draft.RadialCount = 4;
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
-        Assert.Equal(2, draft.RadialCount);
         draft.ToolMethod = EditorSymmetryMethod.Radial;
         Assert.Equal(2, draft.RadialCount);
     }
@@ -798,9 +794,11 @@ public class EditorAssemblyDraftTests
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
         draft.RadialCount = 3;
         Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.Equal(2, draft.RadialCount); // set while on Radial: clamped
         draft.ToggleMethod();
         Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
-        Assert.Equal(2, draft.RadialCount);
+        draft.RadialCount = 3;
+        Assert.Equal(3, draft.RadialCount);
         draft.ToggleMethod();
         Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
         Assert.Equal(2, draft.RadialCount);
@@ -810,8 +808,7 @@ public class EditorAssemblyDraftTests
     public void Setting_radial_count_above_2_while_on_radial_clamps_to_2()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        draft.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
         draft.RadialCount = 4;
         Assert.Equal(2, draft.RadialCount);
     }
@@ -820,13 +817,14 @@ public class EditorAssemblyDraftTests
     public void CycleCount_on_radial_only_toggles_1_and_2()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        draft.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
         Assert.Equal(1, draft.RadialCount);
         draft.CycleCount();
         Assert.Equal(2, draft.RadialCount);
         draft.CycleCount();
         Assert.Equal(1, draft.RadialCount);
+        draft.CycleCount(reverse: true);
+        Assert.Equal(2, draft.RadialCount);
     }
 
     [Fact]

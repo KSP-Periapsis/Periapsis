@@ -111,9 +111,10 @@ public class EditorMirror390Tests
     [Theory]
     [InlineData(3)]
     [InlineData(4)]
-    public void Radial_n_rotates_evenly_about_the_axis(int n)
+    public void Mirror_n_rotates_evenly_about_the_axis(int n)
     {
-        var (draft, tank) = Standing(EditorFacility.VAB, EditorSymmetryMethod.Radial, n);
+        // Plan 561 (owner): Mirror keeps the rings of 3x and up; Radial is 1x/2x only.
+        var (draft, tank) = Standing(EditorFacility.VAB, EditorSymmetryMethod.Mirror, n);
         var primary = Wing(30, 20);
         var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, Vec3.UnitY, null, true, new Vec3(1, 0, 0));
         Assert.Equal(n - 1, copies.Count);
@@ -129,10 +130,11 @@ public class EditorMirror390Tests
     {
         Assert.Equal(EditorSymmetryMethod.Radial, new EditorAssemblyDraft(EditorFacility.SPH).ToolMethod);
         Assert.Equal(EditorSymmetryMethod.Mirror, new EditorAssemblyDraft(EditorFacility.VAB).ToolMethod);
-        var d = new EditorAssemblyDraft(EditorFacility.SPH) { RadialCount = 4 };
+        var d = new EditorAssemblyDraft(EditorFacility.VAB) { RadialCount = 4 };
+        Assert.Equal(4, d.RadialCount); // Mirror keeps its larger counts
         d.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Mirror, d.ToolMethod);
-        Assert.Equal(2, d.RadialCount);
+        Assert.Equal(EditorSymmetryMethod.Radial, d.ToolMethod);
+        Assert.Equal(2, d.RadialCount); // Radial drops to 2x
     }
 
     [Fact]

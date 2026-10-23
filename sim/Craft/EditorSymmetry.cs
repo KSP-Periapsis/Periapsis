@@ -109,7 +109,7 @@ public static class EditorSymmetry
     {
         // Plan 560 (owner design choice, may differ from the original's naming): Mirror 2x puts the twin exactly on the opposite side of the vessel's axis (the half turn's position,
         // the orientation the original's mirror image); Radial 2x is the plane reflection (MirrorTwin). Radial 3 and more stay rotational below.
-        if (method == EditorSymmetryMethod.Mirror)
+        if (method == EditorSymmetryMethod.Mirror && radialCount == 2)
             return new[] { primary, OppositeTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
         if (method == EditorSymmetryMethod.Radial && radialCount == 2)
             return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
@@ -124,7 +124,8 @@ public static class EditorSymmetry
         // (radial decouplers on a standing tank: +0.65 m and -0.65 m).
         var frame = CylinderFrame(pivot, primary.Position);
         var local = frame.Inverse.Compose(primary);
-        var localImages = Images(local, method, radialCount);
+        // Plan 561: Mirror 3x and up are the rotational rings about the vessel's axis, as before.
+        var localImages = Images(local, method == EditorSymmetryMethod.Mirror && radialCount > 2 ? EditorSymmetryMethod.Radial : method, radialCount);
         var assembly = new Pose[localImages.Count];
         for (var i = 0; i < localImages.Count; i++)
             assembly[i] = frame.Compose(localImages[i]);

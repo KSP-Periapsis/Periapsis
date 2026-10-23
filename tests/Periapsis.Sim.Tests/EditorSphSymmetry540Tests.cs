@@ -51,7 +51,7 @@ public class EditorSphSymmetry540Tests
         var negated = EditorPlacement.MirrorNegatedAxis(part);
         var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), EditorPlacement.SurfaceNodeDirection(part), withRule ? negated : null);
         copyCount = copies.Count;
-        if (method == EditorSymmetryMethod.Radial && count > 2)
+        if (method == EditorSymmetryMethod.Mirror && count > 2)
         {
             if (copies.Count != count - 1)
                 return $"{copies.Count} copies, expected {count - 1}";
@@ -131,7 +131,7 @@ public class EditorSphSymmetry540Tests
             ["45deg"] = new Vec3(1, 0, -1).Normalized,
         };
         foreach (var facility in new[] { EditorFacility.VAB, EditorFacility.SPH })
-        foreach (var (method, counts) in new[] { (EditorSymmetryMethod.Radial, new[] { 2, 3, 4 }), (EditorSymmetryMethod.Mirror, new[] { 2 }) })
+        foreach (var (method, counts) in new[] { (EditorSymmetryMethod.Radial, new[] { 2 }), (EditorSymmetryMethod.Mirror, new[] { 2, 3, 4 }) })
         foreach (var count in counts)
         foreach (var name in PartNames)
         foreach (var (label, n) in normals)

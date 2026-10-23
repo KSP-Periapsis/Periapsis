@@ -95,12 +95,12 @@ public sealed partial class SymmetryBar : Control
         UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, draft.RadialCount)));
         // Plan 561: Radial is the plane mirror, so only 1x and 2x exist; the other counts are greyed with the reason.
-        var reason = "Radial and Mirror are one twin across a plane: only 1x and 2x";
+        var reason = "Radial is one twin across a plane: only 1x and 2x (Mirror has the larger counts)";
         for (var i = 0; i < _count.GetChildCount(); i++)
         {
             if (_count.GetChild(i) is not Button b || i >= EditorSymmetry.CopyCounts.Length)
                 continue;
-            var allowed = EditorSymmetry.CopyCounts[i] <= EditorAssemblyDraft.MaxSymmetryCount;
+            var allowed = draft.ToolMethod != EditorSymmetryMethod.Radial || EditorSymmetry.CopyCounts[i] <= EditorAssemblyDraft.MaxSymmetryCount;
             b.Disabled = !allowed;
             b.TooltipText = allowed ? "" : reason;
         }
