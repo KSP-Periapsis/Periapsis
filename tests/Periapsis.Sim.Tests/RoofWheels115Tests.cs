@@ -186,6 +186,11 @@ public sealed class RoofWheels115Tests
         }
         """;
 
+    /// <summary>Plan 544: the rover with a slim body box that stays above its wheels, so it drives, and a collision sphere to brush a wall with.</summary>
+    internal static DemoFreePlaySession CreateSlimBodyRover(double heightAboveTerrain) =>
+        Create(RoverParts.Replace("name = roof.core", "name = roof.core_plain") + LowBodyCore.Replace("1.25,2.4,1.25", "1.25,0.8,1.25"),
+            RoverCraft, heightAboveTerrain, Upright);
+
     private static DemoFreePlaySession Create(string partsText, string craftText, double heightAboveTerrain, Quat attitude)
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + partsText);
@@ -240,7 +245,7 @@ public sealed class RoofWheels115Tests
 
     // The same rover with a body box that reaches below its wheels, so a fast touchdown hits the hull and the
     // impact check has something to read (the wheels alone absorb a fall on the toy suspension).
-    private static DemoFreePlaySession CreateLowBodyRover(double heightAboveTerrain) =>
+    internal static DemoFreePlaySession CreateLowBodyRover(double heightAboveTerrain) =>
         Create(RoverParts.Replace("name = roof.core", "name = roof.core_plain") + LowBodyCore,
             RoverCraft, heightAboveTerrain, Upright);
 

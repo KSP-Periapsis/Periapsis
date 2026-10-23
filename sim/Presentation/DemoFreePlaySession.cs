@@ -7512,9 +7512,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private string _contactDecision = "none";
 
+    /// <summary>Whether the last step's decision was the wheel and leg contact path (<see cref="Decide"/>).</summary>
+    private bool _contactHandledLastStep;
+
+    /// <summary>
+    /// Plan 544: the wheels and legs carried the craft on the last step (the contact path ran with a loaded element). A facility surface the support
+    /// cast finds under the body (a footing, a ledge beside the wheels) is then not a roof the craft rests on: it does not hand the craft to the
+    /// rigid hold, which would drop the gear through the ground the wheels were standing on.
+    /// </summary>
+    private bool WheelsCarryTheCraft => _contactHandledLastStep && _contactSummary.LoadedContactCount > 0;
+
     private bool Decide(bool handled, string reason)
     {
         _contactDecision = (handled ? "contact path: " : "legacy hold: ") + reason;
+        _contactHandledLastStep = handled;
         return handled;
     }
 
@@ -7745,7 +7756,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // craft with no wheel on it.
             // Plan 149: nor does a hull point standing on a roof (a craft balanced on a ledge can tip).
             if (!isPadDeck && _restingSurfaceRadiusMetres > ground + RoofAboveGroundMetres && !IsStandingOnRoofPlane
-                && HullRoofHitCount == 0)
+                && HullRoofHitCount == 0 && !WheelsCarryTheCraft)
                 return Decide(false, "on a roof");
         }
 
