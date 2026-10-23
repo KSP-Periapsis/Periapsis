@@ -233,7 +233,12 @@ public sealed class FairingShellNodes
     /// </summary>
     public static ArrayMesh BuildPanel(FairingShell shell, double angle0, double sweep, double originHeight)
     {
-        var profile = shell.Profile;
+        // Plan 526: the shell ends in a rounded nose down to the axis (mesh only; the profile the craft stores is unchanged).
+        var profile = new List<FairingSection>(shell.Profile);
+        if (profile.Count >= 2)
+            profile.AddRange(FairingNose.Rings(profile[profile.Count - 2], profile[profile.Count - 1]));
+        else if (profile.Count == 1)
+            profile.AddRange(FairingNose.Rings(null, profile[0]));
         var segments = Math.Max(4, (int)Math.Ceiling(30.0 / shell.ArcCount));
         var vertices = new List<Vector3>();
         var normals = new List<Vector3>();

@@ -37,7 +37,7 @@ public sealed class ModelBuilder
     /// <param name="rootObject">The object tree to build instead of <c>model.RootObject</c> (the part's tree after <see cref="WheelColliderPose.Neutralise"/>).</param>
     /// <param name="buildInactive">Build the objects the file marks inactive too, hidden (plan 265: a part variant can show one).</param>
     /// <param name="textureMap">The part's <c>MODEL</c> texture replacements (<see cref="PartTextureMap.Read"/>, plan 353), or null.</param>
-    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false, IReadOnlyDictionary<string, string>? textureMap = null)
+    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false, IReadOnlyDictionary<string, string>? textureMap = null, Vector3? blockScale = null)
     {
         _textureMap = textureMap;
         var materials = new Dictionary<int, StandardMaterial3D>();
@@ -46,6 +46,8 @@ public sealed class ModelBuilder
 
         var scale = model.RootScale is { Length: >= 3 } rs ? new Vector3(rs[0], rs[1], rs[2]) : Vector3.One;
         scale *= modelScale;
+        if (blockScale is { } bs)
+            scale *= bs; // plan 526: the MODEL block's own scale line
         var rotation = model.RootRotation is { Length: >= 4 } rr
             ? new Quaternion(rr[0], rr[1], rr[2], rr[3])
             : Quaternion.Identity;

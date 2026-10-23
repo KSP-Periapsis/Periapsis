@@ -470,7 +470,7 @@ public sealed partial class EditorAssemblyDraft
         foreach (var e in _entries)
         {
             if (set.Contains(e.EntryId))
-                taken.Add(e);
+                taken.Add(e.LaunchSettings is { Fairing: not null } ls ? e with { LaunchSettings = ls with { Fairing = null } } : e); // plan 526: a picked-up fairing base loses its built shell
         }
 
         _entries.RemoveAll(e => set.Contains(e.EntryId));

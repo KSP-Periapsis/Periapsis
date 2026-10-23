@@ -26,6 +26,9 @@ public sealed partial class EditorCheck
     private bool _fairingMode;
     private int _fairingIndex;
 
+    // Plan 526: the scenario runs on the AE-FF1.5 base (the one whose mesh was drawn too small).
+    private const string FairingPartName = "fairingSize1p5";
+
     private void AddFairingScript()
     {
         OpenAndWait(CraftFacility.Vab);
@@ -36,12 +39,12 @@ public sealed partial class EditorCheck
             Check(Editor.Draft.Entries.Count == 1, "the tank must go on as the root");
         });
         // The bare ring in hand, over the tank's top node.
-        Do(() => Editor.Placement.Pick(Editor.Models.Definition("fairingSize2")!));
+        Do(() => Editor.Placement.Pick(Editor.Models.Definition(FairingPartName)!));
         Do(() =>
         {
             Check(Editor.Placement.Placing && !Editor.Placement.FairingBuilding, "the base in hand is not yet building");
             var catalogue = Editor.PartCatalogue;
-            var target = NodeWorld(0, "node_stack_top") - NodeLocal(catalogue, "fairingSize2", "node_stack_bottom");
+            var target = NodeWorld(0, "node_stack_top") - NodeLocal(catalogue, FairingPartName, "node_stack_bottom");
             FairingView(NodeWorld(0, "node_stack_top"), 2.0, 9.0);
             _aimTarget = target;
             FlowCheckInput.Motion(View, Editor.Scene.Camera.UnprojectPosition(Editor.Scene.Frames.ToGodot(target)));
@@ -63,7 +66,7 @@ public sealed partial class EditorCheck
         Add(() => _stepSeconds > 0.3);
         Do(() =>
         {
-            _fairingIndex = Editor.Draft.Entries.Select((e, i) => (e, i)).First(t => t.e.PartName == "fairingSize2").i;
+            _fairingIndex = Editor.Draft.Entries.Select((e, i) => (e, i)).First(t => t.e.PartName == FairingPartName).i;
             Check(Editor.Placement.FairingBuilding, "placing the base must start the build mode");
             Check(Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing is null, "no shell yet");
             FairingView(Entry(_fairingIndex).AssemblyPose.Position, 2.5, 14.0);
@@ -129,13 +132,16 @@ public sealed partial class EditorCheck
             var shell = Editor.Draft.Entries[_fairingIndex].LaunchSettings?.Fairing;
             _report["closedRadius"] = shell?.Profile[^1].Radius;
             Check(!Editor.Placement.FairingBuilding && shell is { Profile.Count: 2 }, "a section at the narrowest radius must close the fairing and end the build");
+            FairingView(Entry(_fairingIndex).AssemblyPose.Position, 2.2, 7.0);
         });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-fairing-7-closed-nose.png"));
         // The variants.
         foreach (var variant in new[] { "Orange", "BlackAndWhite", "Gold", "Silver" })
         {
             Do(() =>
             {
-                var definition = Editor.Models.Definition("fairingSize2")!;
+                var definition = Editor.Models.Definition(FairingPartName)!;
                 var error = PartWindowModel.ApplyEditor(Editor.Draft, Entry(_fairingIndex).EntryId, definition, PartWindowModel.EditorActionVariantPrefix + variant);
                 Check(error is null, "variant " + variant + ": " + error);
                 Editor.Scene.Rebuild(Editor.Draft);
@@ -152,7 +158,7 @@ public sealed partial class EditorCheck
             var path = Path.Combine(new GameFolder(_flow.SavesRoot).ShipsVabPath(Flight!.ActiveGameSlug!), "Plan481 Fairing.craft");
             Check(File.Exists(path), "the craft must be saved");
             Check(Editor.LoadFile(path), "the craft must load back");
-            var again = Editor.Draft.Entries.First(e => e.PartName == "fairingSize2").LaunchSettings;
+            var again = Editor.Draft.Entries.First(e => e.PartName == FairingPartName).LaunchSettings;
             Check(again?.Fairing is { Profile.Count: 2 }, "the loaded draft must keep the (closed, two-section) shell");
             Check(again?.SelectedVariant == "Silver", "the loaded draft must keep the variant: " + again?.SelectedVariant);
         });
