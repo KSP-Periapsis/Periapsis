@@ -302,7 +302,45 @@ public sealed partial class EditorCheck
             {
                 var empty = GrabRgba(View);
                 Editor.Interior.Holder!.Visible = true;
+                _buildEmpty = empty;
                 report[$"buildCraftLuma{ys}"] = Math.Round(MeanOverMask(_buildWith!, empty).Craft, 4);
+                foreach (var l in Editor.Interior.KeyLights)
+                    l.ShadowEnabled = false;
+            });
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                // Plan 564: the craft with the key lights' shadows off: it must match the shadowed one, or the craft is inside a cast shadow.
+                report[$"buildCraftLumaKeyNoShadow{ys}"] = Math.Round(MeanOverMask(GrabRgba(View), _buildEmpty!).Craft, 4);
+                foreach (var l in Editor.Interior.KeyLights)
+                    l.Visible = false;
+            });
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                report[$"buildCraftLumaKeyOff{ys}"] = Math.Round(MeanOverMask(GrabRgba(View), _buildEmpty!).Craft, 4);
+                foreach (var l in Editor.Interior.KeyLights)
+                    l.Visible = true;
+                Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
+                if (ys == 0)
+                    report["keyBlockers"] = KeyBlockers();
+                if (facility == CraftFacility.Vab && Editor.Interior.BuiltTier >= 2)
+                {
+                    var on = (double)report[$"buildCraftLuma{ys}"];
+                    var noShadow = (double)report[$"buildCraftLumaKeyNoShadow{ys}"];
+                    var off = (double)report[$"buildCraftLumaKeyOff{ys}"];
+                    // The craft's own parts shade one another (8 to 10 % measured with the key's shadows on); a room structure's shadow over it is the rest.
+                    Check(on >= 0.85 * noShadow, $"{tag}: the craft must not be in a cast shadow of the room: build{ys} {on:F3} with the key's shadows, {noShadow:F3} without (plan 564)");
+                    if (ys == 0)
+                        Check(((string[])report["keyBlockers"]).Length == 0, $"{tag}: no casting room mesh may stand between the key light and the craft (plan 564)");
+                    // The key stands on one side, so the better lit of the two views is the one checked; the other shows the craft's far side.
+                    if (ys == 1)
+                    {
+                        var best = Math.Max((double)report["buildCraftLuma0"] / (double)report["buildCraftLumaKeyOff0"], on / off);
+                        report["buildKeyLitRatio"] = Math.Round(best, 3);
+                        Check(best >= 1.25, $"{tag}: the key light must visibly light the craft: the better build view is {best:F2} times the key-off one (plan 564)");
+                    }
+                }
             });
         }
         // The editor's own view, with the panels (what the player sees), and the frame time with the lights on and off.
@@ -386,6 +424,44 @@ public sealed partial class EditorCheck
     private Image? _lightEmpty;
     private Image? _shadowOn;
     private Image? _buildWith;
+    private Image? _buildEmpty;
+
+    /// <summary>
+    /// Plan 564: what stands between the oblique key light and the craft: every room mesh whose triangles a segment from the key to a point on the craft (its centre and a ring of points) crosses,
+    /// named with the node chain and the number of segments it blocks.
+    /// </summary>
+    private string[] KeyBlockers()
+    {
+        var key = Editor.Interior.KeyLights.FirstOrDefault(l => l.Name == "KeyOblique");
+        if (key is null || Editor.Interior.Holder is not { } holder)
+            return Array.Empty<string>();
+        var from = key.GlobalPosition;
+        var points = new List<Vector3>();
+        for (var k = 0; k < 9; k++)
+        {
+            var ang = k * Math.PI / 4.0;
+            var ring = k == 8 ? Vector3.Zero : new Vector3((float)Math.Cos(ang) * 1.5f, 0f, (float)Math.Sin(ang) * 1.5f);
+            for (var dy = -1; dy <= 1; dy++)
+                points.Add(_lightCentre + ring + new Vector3(0f, dy * (float)_lightRadius * 0.6f, 0f));
+        }
+        var hits = new Dictionary<string, int>();
+        foreach (var node in holder.FindChildren("*", "MeshInstance3D", true, false))
+        {
+            if (node is not MeshInstance3D m || m.Mesh is null || m.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off)
+                continue;
+            var tri = m.Mesh.GenerateTriangleMesh();
+            if (tri is null)
+                continue;
+            var inv = m.GlobalTransform.AffineInverse();
+            foreach (var p in points)
+                if (tri.IntersectSegment(inv * from, inv * p).Count > 0)
+                {
+                    var name = $"{m.GetParent()?.GetParent()?.Name}/{m.GetParent()?.Name}/{m.Name}";
+                    hits[name] = hits.GetValueOrDefault(name) + 1;
+                }
+        }
+        return hits.OrderByDescending(h => h.Value).Select(h => $"{h.Key}: {h.Value} of {points.Count}").ToArray();
+    }
 
     private static (double Craft, double Hall) MeanOverMask(Image with, Image empty)
     {

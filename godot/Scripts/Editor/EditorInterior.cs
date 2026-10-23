@@ -271,13 +271,63 @@ public sealed partial class EditorInterior : Node3D
             return;
         var ceiling = (float)((Vector3)hit["position"]).Y - RoofClearance;
         var position = _oblique.Position;
-        if (position.Y <= ceiling || ceiling <= _obliqueTarget.Y + 1f)
+        if (ceiling <= _obliqueTarget.Y + 1f)
             return;
-        var scale = (ceiling - _obliqueTarget.Y) / (position.Y - _obliqueTarget.Y);
-        position = _obliqueTarget + (position - _obliqueTarget) * scale;
+        // Where the key can stand: under the roof and seeing the build volume. Candidates are tried from the rule's own bearing and elevation outward (steeper, then turned round the build axis, then nearer
+        // the axis); the first from which no shell triangle lies between it and a spread of points in the volume is taken. None clear: the first under the roof.
+        var old = position - _obliqueTarget;
+        var oldDistance = old.Length();
+        var bearing = Mathf.Atan2(old.X, old.Z);
+        var elevation = Mathf.Asin(old.Y / oldDistance);
+        var height = (float)(Plan?.Volume?.ExtentY ?? 10f);
+        var points = new List<Vector3>();
+        for (var k = 0; k < 8; k++)
+        {
+            var a = k * Mathf.Pi / 4f;
+            for (var dy = -1; dy <= 1; dy++)
+                points.Add(_obliqueTarget + new Vector3(Mathf.Cos(a) * 1.5f, dy * height * 0.3f, Mathf.Sin(a) * 1.5f));
+        }
+        Vector3? chosen = null;
+        Vector3? firstUnderRoof = null;
+        foreach (var elDegrees in new[] { 0f, 10f, 20f, 30f })
+        {
+            var el = elevation + Mathf.DegToRad(elDegrees);
+            if (el > Mathf.DegToRad(75f))
+                continue;
+            foreach (var azDegrees in new[] { 0f, 20f, -20f, 40f, -40f, 60f, -60f, 90f, -90f, 120f, -120f, 150f, -150f, 180f })
+            {
+                var az = bearing + Mathf.DegToRad(azDegrees);
+                var distance = Math.Min(oldDistance, (ceiling - _obliqueTarget.Y) / Mathf.Sin(el));
+                if (distance < 12f)
+                    continue;
+                var candidate = _obliqueTarget + new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)) * distance;
+                firstUnderRoof ??= candidate;
+                var clear = true;
+                foreach (var p in points)
+                    if (space.IntersectRay(PhysicsRayQueryParameters3D.Create(candidate, p, WallLayer)).Count > 0)
+                    {
+                        clear = false;
+                        break;
+                    }
+                if (clear)
+                {
+                    chosen = candidate;
+                    break;
+                }
+            }
+            if (chosen is not null)
+                break;
+        }
+        position = chosen ?? firstUnderRoof ?? position;
         // The same craft seen from nearer fills a wider cone: the cone is widened so the build volume stays inside it (the key was darker on the craft when it was not).
-        _oblique.SpotAngle = Math.Min(80f, Mathf.RadToDeg(Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_oblique.SpotAngle)) / scale)));        _oblique.Transform = new Transform3D(Basis.LookingAt(_obliqueTarget - position, Vector3.Up), position);
+        var scale = (position - _obliqueTarget).Length() / oldDistance;
+        _oblique.SpotAngle = Math.Min(80f, Mathf.RadToDeg(Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_oblique.SpotAngle)) / scale)));
+        _oblique.LightEnergy *= RelocatedKeyEnergyScale;
+        _oblique.Transform = new Transform3D(Basis.LookingAt(_obliqueTarget - position, Vector3.Up), position);
     }
+
+    /// <summary>Plan 564: the key moved under the roof lights the craft more by direct light only if it is stronger (measured: the craft with the key off 0.2385, with the unscaled key 0.2612).</summary>
+    public const float RelocatedKeyEnergyScale = 4f;
 
     private int _shadowLevel;
     private (int Size, Viewport.PositionalShadowAtlasQuadrantSubdiv[] Quads)? _savedAtlas;
@@ -368,6 +418,15 @@ public sealed partial class EditorInterior : Node3D
         return light;
     }
 
+    /// <summary>Plan 564: a room mesh that is a ceiling lamp's fixture (its node or a parent is named for the interior lights).</summary>
+    public static bool IsLampFixture(Node node)
+    {
+        for (var n = node; n is not null; n = n.GetParent())
+            if (n.Name.ToString().Contains("interior_lights", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
     /// <summary>Plan 538: the ground plane outside the building (the grass seen through the door) is a room mesh whose node, or a parent's, is named for the ground plane.</summary>
     public static bool IsExteriorGround(Node node)
     {
@@ -409,6 +468,9 @@ public sealed partial class EditorInterior : Node3D
     {
         if (node is VisualInstance3D visual)
             visual.Layers = EditorPartModels.EditorLayer;
+        // Plan 564: a lamp fixture does not shadow the light it holds (the key light stands at a ceiling lamp's bearing, in its fixture's housing, and the housing darkened the craft).
+        if (node is MeshInstance3D lamp && IsLampFixture(lamp))
+            lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         if (node is MeshInstance3D ground && IsExteriorGround(node))
             DisableReceivingShadows(ground);
         foreach (var child in node.GetChildren())
