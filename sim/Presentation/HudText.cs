@@ -200,9 +200,9 @@ public static class HudText
         Heading = 2,
     }
 
-    /// <summary>The mode after <paramref name="mode"/> in the click order: radar altitude, sea level, heading, and round.</summary>
+    /// <summary>The mode after <paramref name="mode"/> in the click order: sea level, radar altitude, heading, and round (plan 536: the surface height follows the water, not the degrees). The stored numbers are unchanged.</summary>
     public static HeadingBoxMode NextHeadingBoxMode(HeadingBoxMode mode) =>
-        mode == HeadingBoxMode.RadarAltitude ? HeadingBoxMode.SeaLevelAltitude : mode == HeadingBoxMode.SeaLevelAltitude ? HeadingBoxMode.Heading : HeadingBoxMode.RadarAltitude;
+        mode == HeadingBoxMode.SeaLevelAltitude ? HeadingBoxMode.RadarAltitude : mode == HeadingBoxMode.RadarAltitude ? HeadingBoxMode.Heading : HeadingBoxMode.SeaLevelAltitude;
 
     /// <summary>A stored mode number as a mode (anything unknown is the radar altitude).</summary>
     public static HeadingBoxMode HeadingBoxModeFromNumber(int number) =>

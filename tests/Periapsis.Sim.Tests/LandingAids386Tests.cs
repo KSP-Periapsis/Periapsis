@@ -204,9 +204,9 @@ public sealed class LandingAids386Tests
 
         var mode = HudText.HeadingBoxMode.RadarAltitude;
         mode = HudText.NextHeadingBoxMode(mode);
-        Assert.Equal(HudText.HeadingBoxMode.SeaLevelAltitude, mode);
-        mode = HudText.NextHeadingBoxMode(mode);
         Assert.Equal(HudText.HeadingBoxMode.Heading, mode);
+        mode = HudText.NextHeadingBoxMode(mode);
+        Assert.Equal(HudText.HeadingBoxMode.SeaLevelAltitude, mode);
         Assert.Equal(HudText.HeadingBoxMode.RadarAltitude, HudText.NextHeadingBoxMode(mode));
 
         // The settings: radar by default, the choice round-trips, a stray number reads as radar.

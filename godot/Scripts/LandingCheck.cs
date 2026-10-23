@@ -144,24 +144,24 @@ public sealed class LandingCheck
                 return;
             case 4:
             {
-                var expected = HudText.HeadingBoxValue(HudText.HeadingBoxMode.SeaLevelAltitude, snapshot);
-                _report["seaLevel"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["expected"] = expected, ["icon"] = navball.HeadingBoxIcon };
-                if (navball.HeadingMode != HudText.HeadingBoxMode.SeaLevelAltitude) Fail("the first click did not go to sea level");
-                if (navball.HeadingBoxIcon != "waves") Fail("sea level has no waves icon: " + navball.HeadingBoxIcon);
-                if (!HeadingTextAgrees(navball.HeadingBoxText, expected, 0.05)) Fail($"sea level reads {navball.HeadingBoxText}, expected {expected}");
-                SaveCrop(navball, "landing-box-sea.png");
+                var expected = HudText.HeadingBoxValue(HudText.HeadingBoxMode.Heading, snapshot);
+                _report["heading"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["expected"] = expected, ["icon"] = navball.HeadingBoxIcon, ["stored"] = _readBoxSetting() };
+                if (navball.HeadingMode != HudText.HeadingBoxMode.Heading) Fail("the first click did not go to the heading");
+                if (navball.HeadingBoxIcon != "") Fail("the heading has an icon: " + navball.HeadingBoxIcon);
+                if (navball.HeadingBoxText != expected || !navball.HeadingBoxText.EndsWith("\u00B0")) Fail($"the heading reads {navball.HeadingBoxText}, expected {expected}");
+                if (_readBoxSetting() != (int)HudText.HeadingBoxMode.Heading) Fail("the choice is not stored in the settings");
+                SaveCrop(navball, "landing-box-heading.png");
                 ClickBox(navball);
                 return;
             }
             case 5:
             {
-                var expected = HudText.HeadingBoxValue(HudText.HeadingBoxMode.Heading, snapshot);
-                _report["heading"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["expected"] = expected, ["icon"] = navball.HeadingBoxIcon, ["stored"] = _readBoxSetting() };
-                if (navball.HeadingMode != HudText.HeadingBoxMode.Heading) Fail("the second click did not go to the heading");
-                if (navball.HeadingBoxIcon != "") Fail("the heading has an icon: " + navball.HeadingBoxIcon);
-                if (navball.HeadingBoxText != expected || !navball.HeadingBoxText.EndsWith("\u00B0")) Fail($"the heading reads {navball.HeadingBoxText}, expected {expected}");
-                if (_readBoxSetting() != (int)HudText.HeadingBoxMode.Heading) Fail("the choice is not stored in the settings");
-                SaveCrop(navball, "landing-box-heading.png");
+                var expected = HudText.HeadingBoxValue(HudText.HeadingBoxMode.SeaLevelAltitude, snapshot);
+                _report["seaLevel"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["expected"] = expected, ["icon"] = navball.HeadingBoxIcon };
+                if (navball.HeadingMode != HudText.HeadingBoxMode.SeaLevelAltitude) Fail("the second click did not go to sea level");
+                if (navball.HeadingBoxIcon != "waves") Fail("sea level has no waves icon: " + navball.HeadingBoxIcon);
+                if (!HeadingTextAgrees(navball.HeadingBoxText, expected, 0.05)) Fail($"sea level reads {navball.HeadingBoxText}, expected {expected}");
+                SaveCrop(navball, "landing-box-sea.png");
                 ClickBox(navball);
                 return;
             }
