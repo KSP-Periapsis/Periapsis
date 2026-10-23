@@ -51,7 +51,7 @@ public class EditorSphSymmetry540Tests
         var negated = EditorPlacement.MirrorNegatedAxis(part);
         var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), EditorPlacement.SurfaceNodeDirection(part), withRule ? negated : null);
         copyCount = copies.Count;
-        if (method == EditorSymmetryMethod.Radial)
+        if (method == EditorSymmetryMethod.Radial && count > 2)
         {
             if (copies.Count != count - 1)
                 return $"{copies.Count} copies, expected {count - 1}";
@@ -71,8 +71,35 @@ public class EditorSphSymmetry540Tests
             return null;
         }
 
-        // Plan 558: the reflection plane is fixed: the SPH's vertical plane along the craft (normal across the fuselage's lateral axis), the VAB's vertical plane through the rocket's axis (normal X).
+        // Plan 560: Radial 2x is plan 558's fixed reflection plane: the SPH's vertical plane along the craft (normal across the fuselage's lateral axis), the VAB's vertical plane through the rocket's axis (normal X).
+        // Mirror puts the twin on the opposite side of the axis (the half turn's position), its frame the primary's reflected across the plane perpendicular to the girth offset.
         var plane = facility == EditorFacility.SPH ? Vec3.Cross(Vec3.UnitY, up).Normalized : Vec3.UnitX;
+        var wantPos0 = new Vec3(primary.Position.X, primary.Position.Y, primary.Position.Z);
+        if (method == EditorSymmetryMethod.Mirror)
+        {
+            var axis = facility == EditorFacility.SPH ? Vec3.UnitY : up;
+            var girth = primary.Position - axis * Vec3.Dot(primary.Position, axis);
+            if (girth.SqrMagnitude < 1e-12)
+                return copies.Count == 0 ? null : "copy on the axis";
+            plane = girth.Normalized;
+            wantPos0 = primary.Position - girth * 2.0;
+            if (copies.Count != 1)
+                return $"{copies.Count} copies, expected 1";
+            var t = copies[0].Pose;
+            if ((t.Position - wantPos0).Magnitude > 1e-6)
+                return $"mirror twin at {Fmt(t.Position)}, expected {Fmt(wantPos0)}";
+            for (var i = 0; i < 3; i++)
+            {
+                var local = i == 0 ? Vec3.UnitX : i == 1 ? Vec3.UnitY : Vec3.UnitZ;
+                var image = primary.Rotation.Rotate(local);
+                if (i == negated)
+                    image = -image;
+                var want = Reflect(image, plane);
+                if ((t.Rotation.Rotate(local) - want).Magnitude > 1e-6)
+                    return $"mirror twin axis {"XYZ"[i]} to {Fmt(t.Rotation.Rotate(local))}, expected {Fmt(want)}";
+            }
+            return null;
+        }
         if (copies.Count == 0)
             return System.Math.Abs(Vec3.Dot(primary.Position, plane)) < 1e-4 ? null : "no copy";
         var twin = copies[0].Pose;

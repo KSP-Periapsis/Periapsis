@@ -67,17 +67,15 @@ public static class EditorSymmetryCopies
             return copies;
 
         var parentPose = PoseOf(parent);
-        if (draft.ToolMethod == EditorSymmetryMethod.Mirror)
-        {
-            var twin = EditorSymmetry.MirrorTwin(parentPose, primary, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
-            if ((twin.Position - primary.Position).SqrMagnitude >= MinTwinSeparationSquared)
-                copies.Add(new EditorSymmetryCopy(twin, candidateParentId!));
-            return copies;
-        }
-
-        var images = EditorSymmetry.ImagesAbout(primary, parentPose, draft.ToolMethod, draft.RadialCount, hangarUp);
+        // Plan 560: Mirror is the opposite side, Radial 2x the plane reflection (both 2-image cases drop a twin that lands on the primary); Radial 3+ rotates.
+        var images = EditorSymmetry.ImagesAbout(primary, parentPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
+        var twoImages = images.Count == 2 && (draft.ToolMethod == EditorSymmetryMethod.Mirror || draft.RadialCount == 2);
         for (var i = 1; i < images.Count; i++)
+        {
+            if (twoImages && (images[i].Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
+                continue;
             copies.Add(new EditorSymmetryCopy(images[i], candidateParentId!));
+        }
         return copies;
     }
 

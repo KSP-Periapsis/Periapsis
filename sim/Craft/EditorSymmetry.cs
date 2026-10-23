@@ -107,14 +107,12 @@ public static class EditorSymmetry
         bool aimOpposite = false,
         int? negatedAxis = null)
     {
+        // Plan 560 (owner design choice, may differ from the original's naming): Mirror 2x puts the twin exactly on the opposite side of the vessel's axis (the half turn's position,
+        // the orientation the original's mirror image); Radial 2x is the plane reflection (MirrorTwin). Radial 3 and more stay rotational below.
         if (method == EditorSymmetryMethod.Mirror)
-        {
-            // Radial works directly in the frame it is handed — no body conversion.
-            // MirrorTwin needs the hangar's own vertical to know which way is
-            // "sideways" and which way must stay level, and that is a property of
-            // the frame the caller is working in, not of the vessel-body basis.
+            return new[] { primary, OppositeTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
+        if (method == EditorSymmetryMethod.Radial && radialCount == 2)
             return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
-        }
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
         // pivot's own local +Y in ASSEMBLY space (a standing tank's parts run along assembly
@@ -283,6 +281,32 @@ public static class EditorSymmetry
             columns[i] = v - s * (2.0 * Vec3.Dot(v, s));
         }
         return FromBasis(columns[0], columns[1], columns[2]);
+    }
+
+    /// <summary>
+    /// Plan 560, Mirror 2x in both buildings: the twin sits exactly on the opposite side of the vessel's axis (the half turn's position: the offset along the axis kept, the girth offset negated).
+    /// The axis is the hangar's vertical in the VAB (<paramref name="verticalAxis"/>) and the parent's own in the SPH. The orientation is the mirror image of the primary's frame across the plane
+    /// through the axis perpendicular to the girth offset (with 540's per-part negated axis, so a gear on the fuselage side stays right side up). On the axis the twin is the primary itself.
+    /// </summary>
+    public static Pose OppositeTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool verticalAxis = false, int? negatedAxis = null)
+    {
+        var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
+        var cyl = verticalAxis ? up : parent.Rotation.Rotate(Vec3.UnitY);
+        if (cyl.SqrMagnitude < 1e-16)
+            cyl = Vec3.UnitY;
+        cyl = cyl.Normalized;
+        var offset = primary.Position - parent.Position;
+        var along = cyl * Vec3.Dot(offset, cyl);
+        var girth = offset - along;
+        if (girth.SqrMagnitude < 1e-12)
+            return primary;
+        var normal = girth.Normalized;
+        var position = parent.Position + along - girth;
+        if (negatedAxis is { } forced)
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
+        if (nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDir, keepForward ? null : up));
+        return new Pose(position, (Quat.FromAxisAngle(cyl, System.Math.PI) * primary.Rotation).Normalized);
     }
 
     /// <summary>

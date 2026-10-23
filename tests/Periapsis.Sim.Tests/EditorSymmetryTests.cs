@@ -46,7 +46,7 @@ public class EditorSymmetryTests
         // asserted the copy there, which rang about assembly Z and put copies at
         // different heights. See the regression test below.
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
-        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
+        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(0, copy.Position.Y, precision: 9);
         Assert.Equal(-1, copy.Position.Z, precision: 9);
@@ -151,8 +151,9 @@ public class EditorSymmetryTests
         // height and fore/aft and flips left/right. Mirror 180 around the stack also
         // sends it to the back.
         var primary = new Pose(new Vec3(2, 1, 1), Quat.Identity);
-        var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
-        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
+        // Plan 560: Radial 2x is the plane reflection, Mirror the opposite side.
+        var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
+        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
 
         Assert.Equal(-primary.Position.X, radial.Position.X, precision: 9);
         Assert.Equal(primary.Position.Y, radial.Position.Y, precision: 9);
@@ -167,10 +168,10 @@ public class EditorSymmetryTests
     {
         var close = ToBody(EditorSymmetry.ImagesAbout(
             new Pose(new Vec3(0.5, 1, 1), Quat.Identity),
-            Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
+            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
         var far = ToBody(EditorSymmetry.ImagesAbout(
             new Pose(new Vec3(3, 1, 1), Quat.Identity),
-            Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
+            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
         Assert.True(System.Math.Abs(far.Position.X - close.Position.X) > 1.0,
             "Radial spacing must change with the click, not stay a fixed 90° follow.");
     }
@@ -245,7 +246,7 @@ public class EditorSymmetryTests
         var tank = new Pose(new Vec3(0, -7.886, 0), Quat.Identity);
         var primary = new Pose(new Vec3(0.628, -7.235, 0), new Quat(0, 1, 0, 0));
 
-        var copy = EditorSymmetry.ImagesAbout(primary, tank, EditorSymmetryMethod.Radial, 2)[1];
+        var copy = EditorSymmetry.ImagesAbout(primary, tank, EditorSymmetryMethod.Mirror, 2)[1];
 
         Assert.Equal(-0.628, copy.Position.X, precision: 9);
         Assert.Equal(-7.235, copy.Position.Y, precision: 9);
@@ -264,8 +265,8 @@ public class EditorSymmetryTests
         var lyingParent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
 
-        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Radial, 2)[1];
-        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Radial, 2)[1];
+        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Mirror, 2)[1];
+        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Mirror, 2)[1];
 
         Assert.False(
             System.Math.Abs(standingCopy.Position.X - lyingCopy.Position.X) < 1e-6
@@ -294,7 +295,7 @@ public class EditorSymmetryTests
         var pivot = Pose.Identity;
         var root = new Pose(new Vec3(2, 0, 0), Quat.Identity);
         var child = new Pose(new Vec3(3, 0.5, 0), Quat.Identity);
-        var images = EditorSymmetry.ImagesAbout(root, pivot, EditorSymmetryMethod.Radial, 2);
+        var images = EditorSymmetry.ImagesAbout(root, pivot, EditorSymmetryMethod.Mirror, 2);
         var mapped = EditorSymmetry.MapByParent(root, images[1], child);
         var original = root.Inverse.Compose(child);
         var copied = images[1].Inverse.Compose(mapped);

@@ -198,11 +198,11 @@ public class EditorPlacementTests
     }
 
     [Fact]
-    public void Mirror_pair_is_the_reflection_across_the_parents_plane_with_a_half_turn_about_up()
+    public void Radial_2x_pair_is_the_reflection_across_the_parents_plane_with_a_half_turn_about_up()
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.ToolMethod = EditorSymmetryMethod.Radial; // plan 560: Radial 2x is the plane reflection
         draft.RadialCount = 2;
         var primary = new Pose(new Vec3(0.5, -1, 0.2), Quat.Identity);
         var copies = EditorSymmetryCopies.Collect(draft, tankId, surfaceAttach: true, primary, Vec3.UnitY);
