@@ -6,10 +6,12 @@
 
 **Fix.** `EditorInterior.Finish` brings the oblique key down along its line to the build centre until it is `RoofClearance` (2 m) under `RoomTop()` (the highest room mesh bound). The bearing and aim are unchanged.
 
+**Follow-up (same day).** (1) The first fix clamped with the highest room mesh, which also moved level 1's and the hangar's keys (their roofs do not shadow from above: contrast fell 0.52 to 0.28). It now asks the shell collider what is above the build centre (`KeepObliqueUnderRoof`, 20 frames after the room is ready) and applies only to the assembly building from level 2. (2) The level-3 "ground outside must not receive shadows" failure: from level 3 the outside ground meshes are named `model_vab_exterior_ground_v46n` / `model_sph_exterior_ground_v46n`, not `...groundPlane`, so `IsExteriorGround` missed them; it matches `exterior_ground` too. (3) The harness takes the player's orbit camera on the build spot without panels (`editor-light-<vab|sph>-build0.png`, `-build1.png`, yaw 40 and 220, pitch 12) beside the old `-view.png`, which is the panelled default view and is dominated by a wall.
+
 **Harness.** `editor-light` reports `anchorY`, `roomTopY`, the key lights' positions and `floorCentreLuma` (mean luminance of the floor's centre in the top-down floor view) and fails when the oblique key is not under the roof.
 
 ## Outcome
 
 `-harness editor-light` at normal quality, level 2 (`PERIAPSIS_EDITOR_TIER=2`), assembly building: oblique key 111.4 m -> 83.9 m (roof 85.9 m); shadowed share of the side view 0.231 -> 0.060; floor centre luminance 0.358 (unchanged, the floor was lit; the roof's shadow fell over the craft and walls); hangar key 75.3 -> 30.9 m, craft contrast 0.394 (check wants 0.38). Level 3: floor centre 0.482, key under the roof. Screenshots: `editor-light-vab-floor.png`, `-side1.png`, `-view.png` before (`o564a`) and after (`o564d`) in the scratchpad.
 
-Known and not from this plan: at level 3 the check "the ground outside must not receive shadows (plan 538)" fails (that room has no ground plane mesh with the marker).
+After the follow-up `editor-light` passes at levels 1, 2 and 3 (no failures). Level 2 assembly building: oblique key 111.4 -> 82.8 m under the 84.8 m roof, shadow share of the side view 0.23 -> 0.058; hangar and level 1 unchanged.

@@ -123,7 +123,11 @@ public sealed partial class EditorInterior : Node3D
     public override void _Process(double delta)
     {
         if (IsReady)
+        {
+            if (_oblique is not null && ++_readyFrames == 20)
+                KeepObliqueUnderRoof();
             return;
+        }
         if (_tree is null)
         {
             if (_extract is not { IsCompleted: true } done)
@@ -204,13 +208,9 @@ public sealed partial class EditorInterior : Node3D
             };
             var position = new Vector3(-(float)oblique.X, (float)oblique.Y, (float)oblique.Z);
             var target = new Vector3(0f, (float)Plan.AnchorY, 0f);
-            // Plan 564: a light above the room's roof is shadowed by it over the whole interior (the level-2 assembly building's roof is 86 m up, the key stood at 111 m): the key is brought down along its
-            // line to the build centre until it is under the roof.
-            var roofTop = RoomTop();
-            var ceiling = roofTop - RoofClearance;
-            if (position.Y > ceiling && ceiling > target.Y + 1f)
-                position = target + (position - target) * ((ceiling - target.Y) / (position.Y - target.Y));
             spot.Transform = new Transform3D(Basis.LookingAt(target - position, Vector3.Up), position);
+            _oblique = spot;
+            _obliqueTarget = target;
             AddChild(spot);
             _lights.Add(spot);
             _keyLights.Add(spot);
@@ -252,16 +252,29 @@ public sealed partial class EditorInterior : Node3D
     /// <summary>Plan 564: how far under the room's highest point the oblique key light is kept (m).</summary>
     public const float RoofClearance = 2f;
 
-    /// <summary>The highest point of any room mesh in editor world space (the roof's top).</summary>
-    public float RoomTop()
+    private SpotLight3D? _oblique;
+    private Vector3 _obliqueTarget;
+    private int _readyFrames;
+
+    /// <summary>
+    /// Plan 564: a roof over the build centre shadows the whole interior from a key light that stands above it (the level-2 assembly building's roof is 86 m up, the key stood at 111 m). The shell's collider
+    /// (plan 556) is asked what is straight above the build centre; the key is brought down along its line to the centre until it is <see cref="RoofClearance"/> under that roof. A room open above
+    /// the centre (nothing hit) keeps the key where it was.
+    /// </summary>
+    private void KeepObliqueUnderRoof()
     {
-        var top = float.MinValue;
-        if (_holder is null)
-            return top;
-        foreach (var child in _holder.FindChildren("*", "MeshInstance3D", true, false))
-            if (child is MeshInstance3D m)
-                top = Math.Max(top, (float)(m.GlobalTransform * m.GetAabb()).End.Y);
-        return top;
+        // Only the assembly building from level 2: level 1's roof and the hangar's do not shadow the interior from above (their keys stood above them and lit the hall well, measured), so they stay where the rule put them.
+        if (_facility != EditorFacility.VAB || _tier < 2 || _oblique is null || !IsInsideTree() || GetWorld3D()?.DirectSpaceState is not { } space)
+            return;
+        var hit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(_obliqueTarget, _obliqueTarget + new Vector3(0f, 600f, 0f), WallLayer));
+        if (hit.Count == 0)
+            return;
+        var ceiling = (float)((Vector3)hit["position"]).Y - RoofClearance;
+        var position = _oblique.Position;
+        if (position.Y <= ceiling || ceiling <= _obliqueTarget.Y + 1f)
+            return;
+        position = _obliqueTarget + (position - _obliqueTarget) * ((ceiling - _obliqueTarget.Y) / (position.Y - _obliqueTarget.Y));
+        _oblique.Transform = new Transform3D(Basis.LookingAt(_obliqueTarget - position, Vector3.Up), position);
     }
 
     private int _shadowLevel;
@@ -357,7 +370,7 @@ public sealed partial class EditorInterior : Node3D
     public static bool IsExteriorGround(Node node)
     {
         for (var n = node; n is not null; n = n.GetParent())
-            if (n.Name.ToString().Contains("groundPlane", StringComparison.OrdinalIgnoreCase))
+            if (n.Name.ToString().Contains("groundPlane", StringComparison.OrdinalIgnoreCase) || n.Name.ToString().Contains("exterior_ground", StringComparison.OrdinalIgnoreCase))
                 return true;
         return false;
     }

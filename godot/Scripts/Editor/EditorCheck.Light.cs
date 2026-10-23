@@ -62,6 +62,8 @@ public sealed partial class EditorCheck
         return image;
     }
 
+    private double _planAnchorY;
+
     private static double Luma(byte[] d, int i) => (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255.0;
 
     private void AddLightScript()
@@ -121,7 +123,7 @@ public sealed partial class EditorCheck
                 foreach (var m in Editor.Interior.Holder!.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
                     roomTop = Math.Max(roomTop, (m.GlobalTransform * m.GetAabb()).End.Y);
                 report["roomTopY"] = Math.Round(roomTop, 2);
-                Check(Editor.Interior.KeyLights.Where(l => l.Name == "KeyOblique").All(l => l.GlobalPosition.Y < roomTop), $"{tag}: the oblique key light must be under the room's roof, or the roof shadows the interior (plan 564)");
+                _planAnchorY = plan.AnchorY;
             }
             Check(Editor.Interior.KeyLights.Count >= 1, $"{tag}: the interior must have a key light");
             Check(Editor.Interior.Lights.Count(l => l.ShadowEnabled) == Math.Min(shadowProfile.Casters, Editor.Interior.KeyLights.Count), $"{tag}: exactly the profile's key lights must cast shadows ({shadowProfile.Casters})");
@@ -241,6 +243,14 @@ public sealed partial class EditorCheck
                     changed++;
             var fraction = changed / (double)count;
             report["shadowPixelFraction"] = Math.Round(fraction, 4);
+            {
+                // Plan 564: in the assembly building from level 2 the oblique key is under the roof over the build centre (it ran in the first frames of the room, the roof's shadow covered the whole interior).
+                var roofHit = Editor.Interior.GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(new Vector3(0f, (float)_planAnchorY, 0f), new Vector3(0f, (float)_planAnchorY + 600f, 0f), EditorInterior.WallLayer));
+                var roofY = roofHit.Count == 0 ? double.PositiveInfinity : ((Vector3)roofHit["position"]).Y;
+                report["roofAboveCentreY"] = roofHit.Count == 0 ? -1.0 : Math.Round(roofY, 2);
+                report["obliqueY"] = Math.Round(Editor.Interior.KeyLights.Where(l => l.Name == "KeyOblique").Select(l => (double)l.GlobalPosition.Y).DefaultIfEmpty(0).First(), 2);
+                Check(facility != CraftFacility.Vab || Editor.Interior.BuiltTier < 2 || Editor.Interior.KeyLights.Where(l => l.Name == "KeyOblique").All(l => l.GlobalPosition.Y < roofY), $"{tag}: the oblique key light must be under the roof over the build centre, or the roof shadows the interior (plan 564)");
+            }
             noShadow.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-noshadow.png"));
             var casting = EditorLightRules.ShadowProfile(_flow!.Settings.Graphics.ShadowQuality).Casters;
             Check(casting >= 1 && fraction >= ShadowPixelsMin, $"{tag}: the shadows must change at least {ShadowPixelsMin:P0} of the pixels of the view, they change {fraction:P2}");
@@ -267,6 +277,22 @@ public sealed partial class EditorCheck
             report["hallMeanLastSideLightsOn"] = Math.Round(MeanOverMask(_lightWith!, _lightEmpty!).Hall, 4);
             Check(_sideMeans[^1] > craftOff * 1.05, $"{tag}: the lights must add at least 5 % to the craft ({_sideMeans[^1]:F3} on, {craftOff:F3} off)");
         });
+        // Plan 564: the player's orbit camera on the build spot (no free view, no panels), the craft in the middle of the hall at an ordinary distance, four yaws, so the build area's lighting is seen.
+        for (var yawStep = 0; yawStep < 2; yawStep++)
+        {
+            var ys = yawStep;
+            Do(() =>
+            {
+                Editor.Scene.Camera.ClearFreeView();
+                Editor.FrameDraft();
+                Editor.SetUiVisible(false);
+                Editor.Scene.Camera.YawDegrees = 40.0 + ys * 180.0;
+                Editor.Scene.Camera.PitchDegrees = 12.0;
+                Editor.Scene.Camera.Distance = Math.Max(_lightRadius * 3.0, 14.0);
+            });
+            Add(() => _stepSeconds > 0.5);
+            Do(() => GrabRgba(View).SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-build{ys}.png")));
+        }
         // The editor's own view, with the panels (what the player sees), and the frame time with the lights on and off.
         Do(() =>
         {
