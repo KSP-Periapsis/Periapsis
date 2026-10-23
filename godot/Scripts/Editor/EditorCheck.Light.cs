@@ -291,7 +291,19 @@ public sealed partial class EditorCheck
                 Editor.Scene.Camera.Distance = Math.Max(_lightRadius * 3.0, 14.0);
             });
             Add(() => _stepSeconds > 0.5);
-            Do(() => GrabRgba(View).SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-build{ys}.png")));
+            Do(() =>
+            {
+                _buildWith = GrabRgba(View);
+                _buildWith.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-build{ys}.png"));
+                Editor.Interior.Holder!.Visible = false;
+            });
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                var empty = GrabRgba(View);
+                Editor.Interior.Holder!.Visible = true;
+                report[$"buildCraftLuma{ys}"] = Math.Round(MeanOverMask(_buildWith!, empty).Craft, 4);
+            });
         }
         // The editor's own view, with the panels (what the player sees), and the frame time with the lights on and off.
         Do(() =>
@@ -373,6 +385,7 @@ public sealed partial class EditorCheck
 
     private Image? _lightEmpty;
     private Image? _shadowOn;
+    private Image? _buildWith;
 
     private static (double Craft, double Hall) MeanOverMask(Image with, Image empty)
     {

@@ -273,8 +273,10 @@ public sealed partial class EditorInterior : Node3D
         var position = _oblique.Position;
         if (position.Y <= ceiling || ceiling <= _obliqueTarget.Y + 1f)
             return;
-        position = _obliqueTarget + (position - _obliqueTarget) * ((ceiling - _obliqueTarget.Y) / (position.Y - _obliqueTarget.Y));
-        _oblique.Transform = new Transform3D(Basis.LookingAt(_obliqueTarget - position, Vector3.Up), position);
+        var scale = (ceiling - _obliqueTarget.Y) / (position.Y - _obliqueTarget.Y);
+        position = _obliqueTarget + (position - _obliqueTarget) * scale;
+        // The same craft seen from nearer fills a wider cone: the cone is widened so the build volume stays inside it (the key was darker on the craft when it was not).
+        _oblique.SpotAngle = Math.Min(80f, Mathf.RadToDeg(Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_oblique.SpotAngle)) / scale)));        _oblique.Transform = new Transform3D(Basis.LookingAt(_obliqueTarget - position, Vector3.Up), position);
     }
 
     private int _shadowLevel;

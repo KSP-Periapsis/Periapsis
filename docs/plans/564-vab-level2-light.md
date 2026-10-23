@@ -8,6 +8,8 @@
 
 **Follow-up (same day).** (1) The first fix clamped with the highest room mesh, which also moved level 1's and the hangar's keys (their roofs do not shadow from above: contrast fell 0.52 to 0.28). It now asks the shell collider what is above the build centre (`KeepObliqueUnderRoof`, 20 frames after the room is ready) and applies only to the assembly building from level 2. (2) The level-3 "ground outside must not receive shadows" failure: from level 3 the outside ground meshes are named `model_vab_exterior_ground_v46n` / `model_sph_exterior_ground_v46n`, not `...groundPlane`, so `IsExteriorGround` missed them; it matches `exterior_ground` too. (3) The harness takes the player's orbit camera on the build spot without panels (`editor-light-<vab|sph>-build0.png`, `-build1.png`, yaw 40 and 220, pitch 12) beside the old `-view.png`, which is the panelled default view and is dominated by a wall.
 
+**Craft brightness (owner, 2026-10-23).** The craft looked darker after the lowering. `editor-light` now reports `buildCraftLuma0/1`, the mean luminance of the craft's own pixels (the room hidden for the mask) in the two build-spot shots. Level 2, assembly building: before the fix 0.2855 / 0.2906; lowered key with the unchanged cone 0.2666 / 0.2829; lowered key with its cone widened by the distance ratio (`SpotAngle` to atan(tan(angle) / scale), max 80) 0.2883 / 0.2913, which is the final state. The nearer key's cone had been cutting the build volume's edge.
+
 **Harness.** `editor-light` reports `anchorY`, `roomTopY`, the key lights' positions and `floorCentreLuma` (mean luminance of the floor's centre in the top-down floor view) and fails when the oblique key is not under the roof.
 
 ## Outcome
