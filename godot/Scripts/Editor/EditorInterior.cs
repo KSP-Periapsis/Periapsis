@@ -204,6 +204,12 @@ public sealed partial class EditorInterior : Node3D
             };
             var position = new Vector3(-(float)oblique.X, (float)oblique.Y, (float)oblique.Z);
             var target = new Vector3(0f, (float)Plan.AnchorY, 0f);
+            // Plan 564: a light above the room's roof is shadowed by it over the whole interior (the level-2 assembly building's roof is 86 m up, the key stood at 111 m): the key is brought down along its
+            // line to the build centre until it is under the roof.
+            var roofTop = RoomTop();
+            var ceiling = roofTop - RoofClearance;
+            if (position.Y > ceiling && ceiling > target.Y + 1f)
+                position = target + (position - target) * ((ceiling - target.Y) / (position.Y - target.Y));
             spot.Transform = new Transform3D(Basis.LookingAt(target - position, Vector3.Up), position);
             AddChild(spot);
             _lights.Add(spot);
@@ -242,6 +248,21 @@ public sealed partial class EditorInterior : Node3D
     /// metre or more apart, kept.
     /// </summary>
     public const float KeyShadowBias = 0.5f;
+
+    /// <summary>Plan 564: how far under the room's highest point the oblique key light is kept (m).</summary>
+    public const float RoofClearance = 2f;
+
+    /// <summary>The highest point of any room mesh in editor world space (the roof's top).</summary>
+    public float RoomTop()
+    {
+        var top = float.MinValue;
+        if (_holder is null)
+            return top;
+        foreach (var child in _holder.FindChildren("*", "MeshInstance3D", true, false))
+            if (child is MeshInstance3D m)
+                top = Math.Max(top, (float)(m.GlobalTransform * m.GetAabb()).End.Y);
+        return top;
+    }
 
     private int _shadowLevel;
     private (int Size, Viewport.PositionalShadowAtlasQuadrantSubdiv[] Quads)? _savedAtlas;

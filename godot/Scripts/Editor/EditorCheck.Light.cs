@@ -114,7 +114,15 @@ public sealed partial class EditorCheck
             report["shadowLevel"] = _flow!.Settings.Graphics.ShadowQuality;
             report["keyShadowBias"] = Editor.Interior.KeyLights.Select(l => Math.Round(l.ShadowBias, 3)).ToArray();
             Check(Editor.Interior.KeyLights.All(l => Math.Abs(l.ShadowBias - EditorInterior.KeyShadowBias) < 1e-4), $"{tag}: every key light must have the plan 538 shadow bias");
-            report["keyLights"] =Editor.Interior.KeyLights.Select(l => $"{l.Name} energy {l.LightEnergy:F2} shadow {l.ShadowEnabled}").ToArray();
+            report["keyLights"] =Editor.Interior.KeyLights.Select(l => $"{l.Name} energy {l.LightEnergy:F2} shadow {l.ShadowEnabled} at ({l.GlobalPosition.X:F1}, {l.GlobalPosition.Y:F1}, {l.GlobalPosition.Z:F1}) range {(l is SpotLight3D sp ? sp.SpotRange : 0):F0}").ToArray();
+            report["anchorY"] = Math.Round(plan.AnchorY, 2);
+            {
+                var roomTop = double.MinValue;
+                foreach (var m in Editor.Interior.Holder!.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+                    roomTop = Math.Max(roomTop, (m.GlobalTransform * m.GetAabb()).End.Y);
+                report["roomTopY"] = Math.Round(roomTop, 2);
+                Check(Editor.Interior.KeyLights.Where(l => l.Name == "KeyOblique").All(l => l.GlobalPosition.Y < roomTop), $"{tag}: the oblique key light must be under the room's roof, or the roof shadows the interior (plan 564)");
+            }
             Check(Editor.Interior.KeyLights.Count >= 1, $"{tag}: the interior must have a key light");
             Check(Editor.Interior.Lights.Count(l => l.ShadowEnabled) == Math.Min(shadowProfile.Casters, Editor.Interior.KeyLights.Count), $"{tag}: exactly the profile's key lights must cast shadows ({shadowProfile.Casters})");
             Check(Editor.Interior.Lights.Where(l => l.ShadowEnabled).All(l => Editor.Interior.KeyLights.Contains(l)), $"{tag}: only key lights may cast");
@@ -179,6 +187,21 @@ public sealed partial class EditorCheck
         {
             var floor = GrabRgba(View);
             floor.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-floor.png"));
+            {
+                // Plan 564: the mean luminance of the floor's middle third of the picture (below the towers), the build area's own floor.
+                var data = floor.GetData();
+                var w = floor.GetWidth();
+                var h = floor.GetHeight();
+                double sum = 0;
+                var n = 0;
+                for (var y = h * 55 / 100; y < h * 95 / 100; y++)
+                    for (var x = w * 30 / 100; x < w * 70 / 100; x++)
+                    {
+                        sum += Luma(data, (y * w + x) * 4);
+                        n++;
+                    }
+                report["floorCentreLuma"] = Math.Round(sum / Math.Max(1, n), 4);
+            }
             foreach (var l in Editor.Interior.KeyLights)
                 l.ShadowEnabled = false;
         });
