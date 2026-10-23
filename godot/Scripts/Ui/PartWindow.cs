@@ -502,6 +502,8 @@ public sealed partial class PartWindow : DraggablePanel
                 var id = action.Id;
                 var button = UiKit.ActionButton(action.Text);
                 UiKit.SetButtonLook(button, action.Enabled ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Disabled);
+                if (!action.Enabled && !string.IsNullOrEmpty(action.DisabledReason))
+                    button.TooltipText = action.DisabledReason; // plan 535: the reason, as on the crew window's EVA button
                 button.Pressed += () => Execute?.Invoke(id, 0.0);
                 host.AddChild(button);
                 _buttons[id] = button;

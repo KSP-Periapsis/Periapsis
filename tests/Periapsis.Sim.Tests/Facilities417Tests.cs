@@ -577,6 +577,31 @@ public class Facilities417Tests : IDisposable
     }
 
     [Fact]
+    public void Part_window_EVA_action_is_disabled_with_the_facility_reason() // plan 535
+    {
+        var (levels, _, _) = Career(10_000_000.0);
+        var session = EvaSessionTests.CreatePodOnTheGround();
+        session.GameMode = "Career";
+        session.Facilities = levels;
+        var vi = DemoFreePlaySession.PrimaryVesselIndex;
+        var crew = session.World.Vessels[vi].Crew!;
+        var pod = crew.Keys.Single();
+        var name = crew.Values.Single().Single();
+        var id = DemoFreePlaySession.ActionGoEvaPrefix + name;
+
+        var onGround = session.GetAvailableActions(vi, pod).Single(a => a.ActionId == id);
+        Assert.True(onGround.Enabled);
+
+        session.SetPrimaryPhysics(new PhysicsState(2, new Vec3(900_000, 0, 0), new Vec3(0, 2000, 0), session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        var inSpace = session.GetAvailableActions(vi, pod).Single(a => a.ActionId == id);
+        Assert.False(inSpace.Enabled);
+        Assert.Equal("Needs Astronaut Complex level 2", inSpace.DisabledReason);
+        var row = new PartWindowActionRow(inSpace.ActionId, inSpace.Label, inSpace.Enabled, inSpace.DisabledReason);
+        Assert.Contains("Needs Astronaut Complex level 2", row.Text);
+        Assert.Equal("Needs Astronaut Complex level 2", session.ExecuteAction(vi, pod, id));
+    }
+
+    [Fact]
     public void Flags_are_a_level_of_their_own()
     {
         var session = EvaSessionTests.CreatePodOnTheGround();

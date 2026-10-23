@@ -215,12 +215,13 @@ public sealed partial class DemoFreePlaySession
         var crew = BuildPartCrew(entry.Crew, partInstanceId);
         foreach (var name in crew)
         {
-            var canGoEva = isControlled && PrimaryKind == VesselKind.Craft && !IsCrashed;
+            // Plan 535: the same rule as the crew window's button (EvaRefusal), reason as the tooltip.
+            var evaRefusal = isControlled ? EvaRefusal(name) : "not available";
             actions.Add(new PartAction(
                 ActionGoEvaPrefix + name,
                 $"Go EVA: {name}",
-                canGoEva,
-                canGoEva ? null : "not available"));
+                evaRefusal is null,
+                evaRefusal));
         }
 
         // Board (plan 323): a person outside offered a free seat of a part of another craft; disabled, with the reason, when it is out of reach or too fast.
