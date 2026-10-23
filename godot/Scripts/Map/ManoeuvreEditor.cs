@@ -67,6 +67,15 @@ public sealed class ManoeuvreEditor
     /// <summary>Plan 416: true when what <see cref="MarkerPicker"/> found is a dot or a sphere (not just an orbit line).</summary>
     public Func<Vector2, bool>? MarkerUnderPointerIsDotOrSphere { get; set; }
 
+    /// <summary>Plan 571: true when a vessel's or waypoint's dot (not a body's disc) is under a screen position.</summary>
+    public Func<Vector2, bool>? MarkerUnderPointerIsDot { get; set; }
+
+    /// <summary>Plan 571: true when a body's disc is under a screen position.</summary>
+    public Func<Vector2, bool>? BodyUnderPointer { get; set; }
+
+    /// <summary>Plan 571: true when a body's sphere lies between the camera and a map-space point.</summary>
+    public Func<Vector3, bool>? PointIsHiddenByBody { get; set; }
+
     /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
     public event Action<int, Vector2>? ContextMenuRequested;
 
@@ -282,7 +291,9 @@ public sealed class ManoeuvreEditor
         if (!onOwnPath)
             return;
         // A dot or a sphere under the pointer (a vessel's dot sits on its own path) is a target click even over the path; a line of someone else's is not.
-        if (markerPicked && MarkerUnderPointerIsDotOrSphere?.Invoke(position) == true)
+        // Plan 571: the line is drawn over the disc, so within its tolerance it wins over a body, unless its point is on the far side of that body.
+        var hidden = PointIsHiddenByBody?.Invoke(new Vector3(hit.Position.X, hit.Position.Y, hit.Position.Z)) == true;
+        if (markerPicked && (MarkerUnderPointerIsDot?.Invoke(position) == true || (hidden && BodyUnderPointer?.Invoke(position) == true)))
         {
             MarkerClicked?.Invoke(position);
             return;
@@ -328,7 +339,7 @@ public sealed class ManoeuvreEditor
     /// <param name="pointerOverUi">True when a UI control is under the pointer.</param>
     public void Update(bool pointerOverUi)
     {
-        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0 || MarkerUnderPointerIsDotOrSphere?.Invoke(_mouse) == true)
+        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0 || MarkerUnderPointerIsDot?.Invoke(_mouse) == true)
         {
             PreviewScreen = null;
             PreviewUt = null;
@@ -348,8 +359,12 @@ public sealed class ManoeuvreEditor
         PreviewUt = null;
         if (TryFindOnLines(_mouse, -1, out _, out var hit, out _))
         {
-            PreviewScreen = ScreenOf(hit);
-            PreviewUt = hit.Ut;
+            var covered = PointIsHiddenByBody?.Invoke(new Vector3(hit.Position.X, hit.Position.Y, hit.Position.Z)) == true && BodyUnderPointer?.Invoke(_mouse) == true;
+            if (!covered)
+            {
+                PreviewScreen = ScreenOf(hit);
+                PreviewUt = hit.Ut;
+            }
         }
     }
 

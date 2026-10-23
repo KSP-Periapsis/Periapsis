@@ -38,6 +38,10 @@ public sealed partial class MapView
         _menuLayer.AddChild(_targetMenu);
         _editor.MarkerPicker = position => PickTarget(position) is not null;
         _editor.MarkerUnderPointerIsDotOrSphere = position => PickTarget(position, includeLines: false) is not null;
+        // Plan 571: a vessel's or waypoint's dot beats the line; a body's disc beats it only where the line's point is hidden behind that disc.
+        _editor.MarkerUnderPointerIsDot = position => PickTarget(position, includeLines: false, includeBodies: false) is not null;
+        _editor.PointIsHiddenByBody = HiddenByBody;
+        _editor.BodyUnderPointer = position => PickTarget(position, includeLines: false) is not null;
         _editor.MarkerClicked += position =>
         {
             if (PickTarget(position) is { } pick)
@@ -115,7 +119,7 @@ public sealed partial class MapView
     /// The body or other vessel under a screen position, or null: another vessel's dot, a body's sphere (a moon over its planet when both are under the pointer), then, further from the
     /// pointer, the orbit line of a body or of another vessel (within <see cref="UiTheme.MapLinePickPixels"/>).
     /// </summary>
-    public TargetPick? PickTarget(Vector2 screen, bool includeLines = true)
+    public TargetPick? PickTarget(Vector2 screen, bool includeLines = true, bool includeBodies = true)
     {
         if (StationMode)
             return null;
@@ -155,7 +159,7 @@ public sealed partial class MapView
         var smallest = double.MaxValue;
         foreach (var (bodyId, centre) in _bodyScreen)
         {
-            if (!_spheres.TryGetValue(bodyId, out var entry))
+            if (!includeBodies || !_spheres.TryGetValue(bodyId, out var entry))
                 continue;
             var distanceUnits = (entry.Root.GlobalPosition - _camera.GlobalPosition).Length();
             var radiusPixels = distanceUnits > 1e-9 ? entry.Root.Basis.Scale.X / distanceUnits * pixelsPerRadian : 0.0;
@@ -170,6 +174,35 @@ public sealed partial class MapView
         if (pick is not null || !includeLines)
             return pick;
         return PickTargetLine(screen);
+    }
+
+    /// <summary>Plan 571: true when a visible body's sphere lies between the camera and a map-space point (the point is on the far side of that body).</summary>
+    public bool HiddenByBody(Vector3 world)
+    {
+        var camera = _camera.GlobalPosition;
+        var toPoint = world - camera;
+        var length = toPoint.Length();
+        if (length < 1e-9f)
+            return false;
+        var direction = toPoint / length;
+        foreach (var (_, entry) in _spheres)
+        {
+            if (!entry.Root.Visible)
+                continue;
+            var radius = entry.Root.Basis.Scale.X;
+            var offset = entry.Root.GlobalPosition - camera;
+            var along = offset.Dot(direction);
+            if (along <= 0f)
+                continue;
+            var miss2 = offset.LengthSquared() - along * along;
+            var half2 = radius * radius - miss2;
+            if (half2 <= 0f)
+                continue;
+            // The sphere's near surface along the ray is before the point.
+            if (along - Mathf.Sqrt(half2) < length)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The body orbit line or other vessel's orbit line nearest to a screen position within the line pick distance, or null.</summary>
