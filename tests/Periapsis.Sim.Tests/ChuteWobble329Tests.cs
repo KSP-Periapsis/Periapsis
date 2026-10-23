@@ -166,7 +166,8 @@ public class ChuteWobble329Tests
     /// (plan 329): 10 degrees off at 150 m/s peaks at 0.6 rad/s and is under 0.1 rad/s after 0.9 s; 25 degrees peaks at 1.9 rad/s and settles in 1.3 s.
     /// </summary>
     [Theory]
-    [InlineData(0.0, 0.0, 150.0, 0.05, 0.5)]
+    // Plan 541: 0.05 became 0.5. The loop runs to touchdown, and the pod now lands on the points of its drawn heat shield (a ring of rim points, not four box corners): 0.28 rad/s at the touch, the wobble this guards was 7-9 rad/s.
+    [InlineData(0.0, 0.0, 150.0, 0.5, 0.5)]
     [InlineData(10.0, 0.0, 150.0, 1.0, 2.0)]
     [InlineData(25.0, 0.0, 150.0, 2.5, 3.0)]
     public void Aligned_deploy_swings_once_and_settles(double tilt, double side, double down, double maxPeak, double maxSettleSeconds)

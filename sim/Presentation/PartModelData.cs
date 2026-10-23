@@ -19,13 +19,15 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="RcsFailure">Why the directions could not be resolved, or null.</param>
 /// <param name="Robotics">Plan 432: the joint geometry (pivot, axis, moving and fixed meshes) of the hinges, pistons, rotation servos and rotors by part name, or null.</param>
 /// <param name="MeshBoxes">Plan 490: the box round the drawn mesh of every engine and every part without a stored drag cube, by part name, or null (see <see cref="MeshBoxWanted"/>).</param>
+/// <param name="HullPoints">Plan 541: the points of every part's drawn mesh the ground contact rests on (<see cref="PartHullPoints"/>), by part name, or null.</param>
 public sealed record PartModelData(
     IReadOnlyDictionary<string, PartLadders>? Ladders,
     IReadOnlyDictionary<string, PartAirlock>? Airlocks,
     IReadOnlyDictionary<string, RcsData.RcsEntry>? Rcs,
     string? RcsFailure,
     IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? Robotics = null,
-    IReadOnlyDictionary<string, DragCube>? MeshBoxes = null)
+    IReadOnlyDictionary<string, DragCube>? MeshBoxes = null,
+    IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? HullPoints = null)
 {
     /// <summary>
     /// Plan 490: which parts get a box from their mesh for the ground and the inertia (<see cref="PartMeshBounds.MergeInto"/>): every engine (the table's cubes for the second-model Reliant, Swivel
@@ -47,6 +49,7 @@ public sealed record PartModelData(
         IReadOnlyDictionary<string, PartAirlock>? airlocks = null;
         IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? robotics = null;
         IReadOnlyDictionary<string, DragCube>? meshBoxes = null;
+        IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? hullPoints = null;
         ModelExtractCache.Begin();
         try
         {
@@ -140,11 +143,24 @@ public sealed record PartModelData(
                     meshBoxes = null;
                 }
             }
+
+            // Plan 541: the hull points of every part model, from the same extraction cache.
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                try
+                {
+                    hullPoints = PartHullPoints.Build(parts, installRoot);
+                }
+                catch (Exception)
+                {
+                    hullPoints = null;
+                }
+            }
         }
         finally
         {
             ModelExtractCache.End();
         }
-        return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes);
+        return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes, hullPoints);
     }
 }

@@ -44,7 +44,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var part in parts)
                 if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
                     excluded.Add(part.PartName);
-            var fresh = VesselCollisionShape.SupportPoints(parts, _partExtentsByPartName, excluded);
+            var fresh = VesselCollisionShape.SupportPoints(parts, _partExtentsByPartName, excluded, _partHullPoints);
             if (fresh.Count != hull.Length)
                 problems.Add($"hull points: {hull.Length} held, {fresh.Count} from scratch");
             else

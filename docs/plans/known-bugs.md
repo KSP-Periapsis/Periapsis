@@ -19,6 +19,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Three stock planes tip back onto their tail on the runway - [found 2026-10-23, plan 541, not diagnosed further]
+Ravenspear Mk1, Ravenspear Mk3 and Thunderbird spawn level, then pitch up 17, 2.5 and 11 degrees within 5 s and stay: nose wheel load 0, one hull point (the engine's tail tip) in contact. Their centre of mass is at or behind the main gear line in the sim (Thunderbird: CoM z -4.69 against main gear -4.67). Check the sim's CoM (dry masses, fuel masses, part `physicsSignificance`) against the original's on these three, and the gear's reach, before touching the hull.
+
 ### Debris keeps its attitude and never tumbles - [found 2026-10-22, plan 522, deferred]
 
 A separated piece of debris keeps its stored attitude, while the controlled vessel pitches over in the air (the lone pod

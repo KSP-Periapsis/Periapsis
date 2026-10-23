@@ -23,7 +23,31 @@ public sealed class SupportPointCache
     /// <summary>How many parts share one block of best corners.</summary>
     public const int PartsPerBlock = 32;
 
-    private static readonly Vec3[] Directions = MakeDirections();
+    private static readonly Vec3[] BaseDirections = MakeDirections();
+
+    /// <summary>
+    /// Plan 541: with mesh points the 26 directions are joined by 24 steep ones (each body axis, both ways, tilted 17 degrees towards each of the four sides): a flat round base (an engine's skirt) that stands lower than the
+    /// parts round it is then held up by a ring of its rim points, not by the two or three the 26 happen to pick (a box's corners were four, which is what kept a rocket standing).
+    /// </summary>
+    private static readonly Vec3[] MeshDirections = MakeMeshDirections();
+
+    private static Vec3[] MakeMeshDirections()
+    {
+        var list = new List<Vec3>(BaseDirections);
+        for (var axis = 0; axis < 3; axis++)
+            foreach (var sign in new[] { -1.0, 1.0 })
+                foreach (var (a, b) in new[] { (0.3, 0.0), (-0.3, 0.0), (0.0, 0.3), (0.0, -0.3) })
+                {
+                    var v = new double[3];
+                    v[axis] = sign;
+                    v[(axis + 1) % 3] = a;
+                    v[(axis + 2) % 3] = b;
+                    list.Add(new Vec3(v[0], v[1], v[2]));
+                }
+        return list.ToArray();
+    }
+
+    private readonly Vec3[] Directions;
 
     private static Vec3[] MakeDirections()
     {
@@ -37,6 +61,7 @@ public sealed class SupportPointCache
     }
 
     private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _extents;
+    private readonly IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _hulls;
     private readonly bool[] _counted;
     private readonly int[] _start;
     private readonly Vec3[] _corners;
@@ -51,10 +76,15 @@ public sealed class SupportPointCache
     /// <param name="parts">The craft's parts, assembly frame.</param>
     /// <param name="partExtentsByPartName"><c>DragCube</c> per part name.</param>
     /// <param name="excludedPartNames">Part names that do not count (wheels, legs, launch clamps).</param>
-    public SupportPointCache(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName, ISet<string>? excludedPartNames)
+    /// <param name="hullPointsByPartName">Plan 541: the points of each part's drawn mesh (<see cref="Data.Parts.PartHullPoints"/>, same keys as the extents). A part that has them contributes them in place of its box's 8 corners, so a round
+    /// part does not stand on a corner beyond its skin; a part without them keeps its box.</param>
+    public SupportPointCache(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName, ISet<string>? excludedPartNames,
+        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null)
     {
         Source = parts;
         _extents = partExtentsByPartName;
+        _hulls = hullPointsByPartName;
+        Directions = hullPointsByPartName is { Count: > 0 } ? MeshDirections : BaseDirections;
         _counted = new bool[parts.Count];
         _start = new int[parts.Count + 1];
         var total = 0;
@@ -81,14 +111,55 @@ public sealed class SupportPointCache
     /// <summary>True when the cache holds no corner (no counted part).</summary>
     public bool IsEmpty => _corners.Length == 0;
 
+    private bool TryHull(CraftAssemblyPart p, out Data.Geometry.Vec3d[] points)
+    {
+        points = Array.Empty<Data.Geometry.Vec3d>();
+        if (_hulls is null || p.PartName is not { } name)
+            return false;
+        if (!string.IsNullOrWhiteSpace(p.Variant) && _hulls.TryGetValue(Data.Parts.PartExtentKey.Of(name, p.Variant), out var variantPoints) && variantPoints.Length > 0)
+        {
+            points = variantPoints;
+            return true;
+        }
+        if (_hulls.TryGetValue(name, out var plain) && plain.Length > 0)
+        {
+            points = plain;
+            return true;
+        }
+        return false;
+    }
+
     private int CornerCount(CraftAssemblyPart p) =>
-        p.PartName is { } name && _extents is not null && _extents.ContainsKey(name) ? 8 : 1;
+        TryHull(p, out var hull) ? hull.Length : p.PartName is { } name && _extents is not null && _extents.ContainsKey(name) ? 8 : 1;
 
     private void FillCorners(int i)
     {
         var p = Source[i];
         var at = _start[i];
-        if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
+        if (TryHull(p, out var hull))
+        {
+            var rot = p.LocalPose.Rotation;
+            // A point of the mesh that lies outside the part's box (a deployed dish, a fairing's whole shell, a leg's foot) is held to the box: the contact never reaches farther than the box did.
+            var hasBox = p.PartName is { } boxName && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, boxName, p.Variant, out _);
+            Data.Parts.DragCube? box = null;
+            if (hasBox)
+            {
+                Data.Parts.PartExtentKey.TryGet(_extents!, p.PartName!, p.Variant, out var found);
+                box = found;
+            }
+            foreach (var h in hull)
+            {
+                double x = h.X, y = h.Y, z = h.Z;
+                if (box is { } b)
+                {
+                    x = System.Math.Clamp(x, b.Centre.X - b.Extent.X * 0.5, b.Centre.X + b.Extent.X * 0.5);
+                    y = System.Math.Clamp(y, b.Centre.Y - b.Extent.Y * 0.5, b.Centre.Y + b.Extent.Y * 0.5);
+                    z = System.Math.Clamp(z, b.Centre.Z - b.Extent.Z * 0.5, b.Centre.Z + b.Extent.Z * 0.5);
+                }
+                _corners[at++] = p.LocalPose.Position + rot.Rotate(new Vec3(x, y, z));
+            }
+        }
+        else if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
         {
             var rot = p.LocalPose.Rotation;
             var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);

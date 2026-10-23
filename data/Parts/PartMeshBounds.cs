@@ -89,12 +89,19 @@ public static class PartMeshBounds
     public static DragCube? FromModel(ModelExtract extract, double modelScale, Func<string, bool>? objectActive = null)
     {
         Guard.ThrowIfNull(extract);
-        if (extract.RootObject is not { } root)
-            return null;
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
         var any = false;
-        Walk(root, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), true);
+        ForEachVertex(extract, objectActive, (x, y, z) =>
+        {
+            any = true;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (z < minZ) minZ = z;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+            if (z > maxZ) maxZ = z;
+        });
         if (!any)
             return null;
         var faces = new DragCubeFace[6];
@@ -103,6 +110,17 @@ public static class PartMeshBounds
         return new DragCube(Label, faces,
             new Vec3d((minX + maxX) * 0.5 * modelScale, (minY + maxY) * 0.5 * modelScale, (minZ + maxZ) * 0.5 * modelScale),
             new Vec3d((maxX - minX) * modelScale, (maxY - minY) * modelScale, (maxZ - minZ) * modelScale));
+    }
+
+    /// <summary>The path of the part's model file under the install (null when it names none).</summary>
+    public static string? ModelPath(PartDefinition part, string installRoot) => LadderData.ModelPathOf(part, installRoot);
+
+    /// <summary>Calls <paramref name="visit"/> with every vertex of the model's render meshes in the model frame (unscaled by the part's rescale factor), by the walk <see cref="FromModel"/> takes its box from.</summary>
+    public static void ForEachVertex(ModelExtract extract, Func<string, bool>? objectActive, Action<double, double, double> visit)
+    {
+        if (extract.RootObject is not { } root)
+            return;
+        Walk(root, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), true);
 
         void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot)
         {
@@ -122,13 +140,7 @@ public static class PartMeshBounds
                 for (var i = 0; i + 2 < p.Length; i += 3)
                 {
                     var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
-                    any = true;
-                    if (w.x < minX) minX = w.x;
-                    if (w.y < minY) minY = w.y;
-                    if (w.z < minZ) minZ = w.z;
-                    if (w.x > maxX) maxX = w.x;
-                    if (w.y > maxY) maxY = w.y;
-                    if (w.z > maxZ) maxZ = w.z;
+                    visit(w.x, w.y, w.z);
                 }
             }
             foreach (var child in node.Children)

@@ -365,13 +365,14 @@ public static class VesselCollisionShape
     public static IReadOnlyList<Vec3> SupportPoints(
         IReadOnlyList<CraftAssemblyPart>? parts,
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
-        ISet<string>? excludedPartNames = null)
+        ISet<string>? excludedPartNames = null,
+        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null)
     {
         if (parts is null || parts.Count == 0)
             return Array.Empty<Vec3>();
 
         // Plan 474: the corners, the winner of each direction (chosen before the centre of mass is taken off, which cannot change which corner is farthest) and the dedupe live in SupportPointCache,
         // which the session keeps between steps; this is the same answer from a cache built for the one call. A part with no cube counts as a point at its origin, as in BoxClearanceBelowCentre.
-        return new SupportPointCache(parts, partExtentsByPartName, excludedPartNames).Points(CraftAssembly.ComputeCom(parts));
+        return new SupportPointCache(parts, partExtentsByPartName, excludedPartNames, hullPointsByPartName).Points(CraftAssembly.ComputeCom(parts));
     }
 }

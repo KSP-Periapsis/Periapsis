@@ -593,6 +593,8 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Drag-cube extents per part name, for <see cref="MomentOfInertia"/>'s 021c shape term.</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _partExtentsByPartName;
+    /// <summary>Plan 541: the points of each part's drawn mesh the hull contact rests on (set by <see cref="Create"/> from the part models; null: the part boxes' corners).</summary>
+    private IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _partHullPoints;
 
     /// <summary>Wheel module data per part name, from the part catalogue (plan 039c).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.WheelSpec>? _wheelsByPartName;
@@ -2850,6 +2852,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         IReadOnlyDictionary<string, Data.Parts.PartLadders>? laddersByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.PartAirlock>? airlocksByPartName = null;
         IReadOnlyDictionary<string, Data.Robotics.RoboticJointGeometry>? roboticGeometryByPartName = null;
+        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2871,6 +2874,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             laddersByPartName = models.Ladders;
             airlocksByPartName = models.Airlocks;
             roboticGeometryByPartName = models.Robotics;
+            hullPointsByPartName = models.HullPoints;
             rcsByPartName = models.Rcs;
             rcsResolutionFailure = models.RcsFailure;
             CreateLap("RCS directions");
@@ -3093,6 +3097,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
         session.CreateTimings = string.Join(", ", createLaps) + " ms";
+        session._partHullPoints = hullPointsByPartName;
         session._laddersByPartName = laddersByPartName;
         session._airlocksByPartName = airlocksByPartName;
         session._roboticGeometryByPartName = roboticGeometryByPartName;
@@ -7693,7 +7698,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 foreach (var part in assemblyParts)
                     if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
                         excluded.Add(part.PartName);
-                cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded);
+                cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded, _partHullPoints);
             }
             var list = cache.Points(MassOf(assemblyParts).Com);
             if (list.Count > 0)
