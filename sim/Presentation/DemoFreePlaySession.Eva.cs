@@ -98,6 +98,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 388 (tests): stand the controlled person on <paramref name="probe"/> (body-fixed) instead of the terrain; null restores the terrain.</summary>
     public void SetEvaGroundProbeOverride(IGroundProbe? probe) => _evaGroundProbeOverride = probe;
     private bool _craftRcsEnabled = true;
+    private bool _craftBrakeLatched;
+    private bool _craftStabilityAssist = true;
+    private StabilityHoldMode _craftStabilityHold = StabilityHoldMode.Current;
     private double[]? _evaPackDuty;
 
     /// <summary>
@@ -298,10 +301,18 @@ public sealed partial class DemoFreePlaySession
         {
             _craftRcsEnabled = RcsEnabled;
             RcsEnabled = !_evaOnGround;
+            // Plan 542: the brake latch and the stability assist are the craft's own state; the person has neither, and a B tap while outside must not become the craft's.
+            _craftBrakeLatched = BrakeLatched;
+            _craftStabilityAssist = StabilityAssistEnabled;
+            _craftStabilityHold = StabilityHoldMode;
+            BrakeLatched = false;
         }
         else if (outgoingKind == VesselKind.Eva && PrimaryKind == VesselKind.Craft)
         {
             RcsEnabled = _craftRcsEnabled;
+            BrakeLatched = _craftBrakeLatched;
+            StabilityAssistEnabled = _craftStabilityAssist;
+            StabilityHoldMode = _craftStabilityHold;
         }
         return null;
     }

@@ -38,6 +38,9 @@ public sealed class FacilityProbeResult
     /// <summary>The facility names touched this measurement, in build order.</summary>
     public IReadOnlyList<string> TouchedFacilities { get; init; } = Array.Empty<string>();
 
+    /// <summary>Plan 542: a person on foot or on a ladder was measured: only the touched facility is reported (a person has no wheels, hull or support to hold).</summary>
+    public bool PersonOnly { get; init; }
+
     /// <summary>Wall time of the wheel and hull ray queries, milliseconds.</summary>
     public double RaycastMilliseconds { get; init; }
 }
@@ -126,6 +129,11 @@ public sealed class FacilityContactProbe
     {
         if (result.SkipReason is not null)
             return;
+        if (result.PersonOnly)
+        {
+            session.ReportFacilityTouch(result.TouchedFacilities);
+            return;
+        }
         if (result.SiteHits is not null)
         {
             session.ReportContactSurfaceHits(result.SiteHits);
@@ -143,6 +151,8 @@ public sealed class FacilityContactProbe
     /// <summary>Measures the primary vessel against the world. Does not report; it only advances the probe's own last-clear pose.</summary>
     public FacilityProbeResult Measure(DemoFreePlaySession session, double frameDeltaSeconds)
     {
+        if (session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)
+            return MeasurePerson(session);
         var lapM = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var spheres = session.GetFacilityCollisionSpheres(); // plan 068: wheels and legs use the contact probe
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.get-spheres", ref lapM);
@@ -245,6 +255,34 @@ public sealed class FacilityContactProbe
             SweepHit = sweepHit,
             TouchedFacilities = _touched.OrderBy(t => t.Roster).Select(t => t.Name).ToList(),
             RaycastMilliseconds = rayMs,
+        };
+    }
+
+    /// <summary>How far above a person's centre the facility ray starts, and how far below it the ground may be and still count (metres): a person on a ladder is a few metres up.</summary>
+    private const double PersonRayLiftMetres = 1.0, PersonRayReachMetres = 8.0;
+
+    /// <summary>
+    /// Plan 542: a person standing or holding a ladder is inside a facility when the ground or slab straight below them belongs to one (the
+    /// space-centre mini-biomes apply to anything on the ground inside them, as the original's do). A person in the air or the water measures nothing.
+    /// </summary>
+    private FacilityProbeResult MeasurePerson(DemoFreePlaySession session)
+    {
+        if (!session.EvaOnGround && !session.EvaHeld)
+            return Skip("person not on the ground");
+        if (!session.TryPrimaryPhys(out var phys, out var body))
+            return Skip("no primary physics");
+        var pos = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(session.UniversalTime));
+        if (pos.Magnitude < 1e-9)
+            return Skip("at the body centre");
+        var up = pos.Normalized;
+        _touched.Clear();
+        LastSkipReason = null;
+        if (_world.TryRaycast(pos + up * PersonRayLiftMetres, -up, PersonRayLiftMetres + PersonRayReachMetres, out var hit))
+            NoteTouch(_world.Shapes[hit.ShapeIndex]);
+        return new FacilityProbeResult
+        {
+            PersonOnly = true,
+            TouchedFacilities = _touched.OrderBy(t => t.Roster).Select(t => t.Name).ToList(),
         };
     }
 
