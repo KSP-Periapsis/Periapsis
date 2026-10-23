@@ -97,6 +97,26 @@ public class EvaBiomeBrakes542Tests
     }
 
     [Fact]
+    public void Control_going_to_a_different_craft_does_not_take_the_first_crafts_switches()
+    {
+        var session = EvaSessionTests.CreatePodOnTheGround();
+        var name = session.PrimaryCrew.Values.Single().Single();
+        session.BrakeLatched = true;
+        session.StabilityAssistEnabled = false;
+        Assert.Null(session.GoEva(name));
+        Run(session, 0.5);
+        session.StabilityAssistEnabled = true; // what the person's own session holds
+        // A second craft (a copy of the first's record) that control goes to from the person.
+        var other = session.World.Vessels.First(v => v.Kind == Periapsis.Sim.World.VesselKind.Craft);
+        session.World.AddVessel(other with { Crew = null });
+        var otherIndex = session.World.Vessels.Count - 1;
+        Assert.Null(session.SwitchControlTo(otherIndex));
+        Assert.Equal(Periapsis.Sim.World.VesselKind.Craft, session.PrimaryKind);
+        Assert.False(session.BrakeLatched, "the first craft's brake latch went onto another craft");
+        Assert.True(session.StabilityAssistEnabled, "the first craft's assist setting went onto another craft");
+    }
+
+    [Fact]
     public void A_craft_with_the_brake_off_comes_back_with_it_off()
     {
         var session = EvaSessionTests.CreatePodOnTheGround();

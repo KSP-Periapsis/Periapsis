@@ -98,9 +98,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 388 (tests): stand the controlled person on <paramref name="probe"/> (body-fixed) instead of the terrain; null restores the terrain.</summary>
     public void SetEvaGroundProbeOverride(IGroundProbe? probe) => _evaGroundProbeOverride = probe;
     private bool _craftRcsEnabled = true;
-    private bool _craftBrakeLatched;
-    private bool _craftStabilityAssist = true;
-    private StabilityHoldMode _craftStabilityHold = StabilityHoldMode.Current;
+    /// <summary>Plan 542: the brake latch, stability assist and hold mode of each craft control left for a person, by vessel index (remapped with the others).</summary>
+    private readonly Dictionary<int, (bool Brake, bool Assist, StabilityHoldMode Hold)> _craftSwitches = new();
     private double[]? _evaPackDuty;
 
     /// <summary>
@@ -302,17 +301,19 @@ public sealed partial class DemoFreePlaySession
             _craftRcsEnabled = RcsEnabled;
             RcsEnabled = !_evaOnGround;
             // Plan 542: the brake latch and the stability assist are the craft's own state; the person has neither, and a B tap while outside must not become the craft's.
-            _craftBrakeLatched = BrakeLatched;
-            _craftStabilityAssist = StabilityAssistEnabled;
-            _craftStabilityHold = StabilityHoldMode;
+            _craftSwitches[outgoing] = (BrakeLatched, StabilityAssistEnabled, StabilityHoldMode);
             BrakeLatched = false;
         }
         else if (outgoingKind == VesselKind.Eva && PrimaryKind == VesselKind.Craft)
         {
             RcsEnabled = _craftRcsEnabled;
-            BrakeLatched = _craftBrakeLatched;
-            StabilityAssistEnabled = _craftStabilityAssist;
-            StabilityHoldMode = _craftStabilityHold;
+            // The boarded craft's own saved state; one with none keeps what it has (the latch the person cleared, assist as is).
+            if (_craftSwitches.Remove(PrimaryVesselIndex, out var saved))
+            {
+                BrakeLatched = saved.Brake;
+                StabilityAssistEnabled = saved.Assist;
+                StabilityHoldMode = saved.Hold;
+            }
         }
         return null;
     }
@@ -330,6 +331,13 @@ public sealed partial class DemoFreePlaySession
             _limpPersons.Clear();
             foreach (var kv in movedLimp)
                 _limpPersons[kv.Key] = kv.Value;
+        }
+        if (_craftSwitches.Count > 0)
+        {
+            var movedSwitches = _craftSwitches.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
+            _craftSwitches.Clear();
+            foreach (var kv in movedSwitches)
+                _craftSwitches[kv.Key] = kv.Value;
         }
         var movedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
         _heldAttitudeBodyFixed.Clear();
