@@ -144,9 +144,13 @@ public class AscentHeatBudget129Tests
         var parent = session.ThermalBudget("").Single(x => x.InstanceId == battery.ParentInstanceId);
 
         // The budget terms recomputed from the model's own functions and the budget's own flow figures.
-        var h = PartThermalModel.ConvectiveCoefficient(battery.Density, battery.Speed);
+        // Plan 578: the coefficient is Physics.cfg's law (fitted unit), and the power goes through the turbulent multiplier and the law's
+        // area (above Mach 1.5 the exposed area) into the skin.
+        var law = ConvectionLaw.FromConfig(Periapsis.Data.Physics.PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg")));
+        var h = law.Coefficient(battery.Density, battery.Speed, battery.Mach);
         Assert.Equal(h, battery.ConvectiveCoefficient, 6);
-        Assert.Equal(h * battery.ExposedArea * (battery.RecoveryKelvin - battery.Kelvin), battery.ConvectiveWatts, 3);
+        Assert.Equal(h * law.Turbulence(battery.Speed, battery.Density) * battery.ExposedArea * (battery.RecoveryKelvin - battery.SkinKelvin),
+            battery.ConvectiveWatts, 3);
         Assert.Equal(PartThermalModel.HeatCapacity(battery.MassKg, keys.ThermalMassModifier), battery.HeatCapacity, 6);
         Assert.Equal(PartThermalModel.Conductance(keys.Conductivity, PartThermal.Read(
             catalogue.Parts.Single(p => p.Name == parent.PartName)).Conductivity), battery.Links.Single().ConductanceWattsPerKelvin, 6);

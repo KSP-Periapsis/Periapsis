@@ -15,6 +15,12 @@ namespace Periapsis.Sim.Thermal;
 /// <param name="AblatorKg">Ablator the part carries now, kg (plan 118). 0 with no ablator.</param>
 /// <param name="Ablator">The part's ablation parameters, or null for a part that does not ablate.</param>
 /// <param name="AblatorMaxKg">Ablator the part holds when full, kg: the loss rate scales with it, not with what remains.</param>
+/// <param name="SkinCapacity">Plan 578: J/K of the part's skin. 0 keeps the part one lumped temperature (the model behaves as before);
+/// above 0, <see cref="HeatCapacity"/> is the interior and the skin is a second node that the flow heats and the sky cools.</param>
+/// <param name="SkinLimitKelvin">The skin's own limit (the interior keeps <see cref="LimitKelvin"/>); 0 means no separate skin limit.</param>
+/// <param name="SkinConductance">W/K between the skin and the interior (two-node parts).</param>
+/// <param name="WetShare">0..1: the share of the wetted area the flow reaches (a part in another's wake has less); only read with a
+/// <see cref="ConvectionLaw"/>, where a part with no exposed area at all gets no heat whatever its share.</param>
 public readonly record struct PartThermalInput(
     string InstanceId,
     double HeatCapacity,
@@ -25,7 +31,11 @@ public readonly record struct PartThermalInput(
     double HeatWatts,
     double AblatorKg = 0,
     AblatorSpec? Ablator = null,
-    double AblatorMaxKg = 0);
+    double AblatorMaxKg = 0,
+    double SkinCapacity = 0,
+    double SkinLimitKelvin = 0,
+    double SkinConductance = 0,
+    double WetShare = 1.0);
 
 /// <summary>
 /// One shield's ablation parameters as <see cref="PartThermalModel"/> uses them (plan 118). Every use is [H]:
@@ -59,7 +69,12 @@ public readonly record struct ThermalLink(int A, int B, double ConductanceWattsP
 /// The flow around the vessel for one step: ambient temperature, the recovery temperature the flow
 /// drives exposed surfaces toward, and the convective coefficient (W m^-2 K^-1).
 /// </summary>
-public readonly record struct ThermalFlow(double AmbientKelvin, double RecoveryKelvin, double ConvectiveCoefficient)
+/// <param name="Density">Plan 578: air density, kg/m^3, for the turbulent multiplier. Read only with a <paramref name="Law"/>.</param>
+/// <param name="Speed">Airspeed, m/s (turbulent multiplier).</param>
+/// <param name="Mach">Mach number (the area switch).</param>
+/// <param name="Law">The <c>Physics.cfg</c> convective law. Null keeps the plain form: the coefficient times the exposed area.</param>
+public readonly record struct ThermalFlow(double AmbientKelvin, double RecoveryKelvin, double ConvectiveCoefficient,
+    double Density = 0, double Speed = 0, double Mach = 0, ConvectionLaw? Law = null)
 {
     /// <summary>No flow: vacuum at <paramref name="ambientKelvin"/>.</summary>
     public static ThermalFlow Vacuum(double ambientKelvin) => new(ambientKelvin, ambientKelvin, 0);
@@ -136,6 +151,17 @@ public static class PartThermalModel
     /// <summary>Heat capacity of a part, J/K: mass x <see cref="SpecificHeatJoulesPerKilogramKelvin"/> x modifier.</summary>
     public static double HeatCapacity(double massKg, double thermalMassModifier) =>
         System.Math.Max(massKg, 1.0) * SpecificHeatJoulesPerKilogramKelvin * System.Math.Max(thermalMassModifier, 1e-3);
+
+    /// <summary>
+    /// Skin mass per square metre of a part's face area, kg/m^2 (plan 578, [P]): the re-entry reading's skin thermal masses over its
+    /// radiating areas are 5.11 / 6.39 (pod) and 0.73 / 0.91 (chute) kJ/K/m^2, both 0.8 kJ/K/m^2, which is 1 kg/m^2 at
+    /// <see cref="SpecificHeatJoulesPerKilogramKelvin"/>.
+    /// </summary>
+    public const double SkinMassKilogramsPerSquareMetre = 1.0;
+
+    /// <summary>Heat capacity of a part's skin, J/K: <see cref="SkinMassKilogramsPerSquareMetre"/> x the face area x the specific heat.</summary>
+    public static double SkinCapacity(double totalAreaSquareMetres) =>
+        SkinMassKilogramsPerSquareMetre * System.Math.Max(totalAreaSquareMetres, 0.01) * SpecificHeatJoulesPerKilogramKelvin;
 
     /// <summary>Conductance between two linked parts, W/K, from their <c>heatConductivity</c> values.</summary>
     public static double Conductance(double conductivityA, double conductivityB) =>
@@ -244,7 +270,8 @@ public static class PartThermalModel
         double[] t,
         double[] ablator,
         double[] lost,
-        List<int> over)
+        List<int> over,
+        double[]? skin = null)
     {
         var anyAblator = false;
         for (var i = 0; i < t.Length; i++)
@@ -265,7 +292,12 @@ public static class PartThermalModel
                 if (links is not null)
                     Conduct(parts, t, links, h, anyAblator ? ablator : null);
                 for (var i = 0; i < t.Length; i++)
-                    t[i] = ConvectAndRadiate(parts[i], t[i], flow, h);
+                {
+                    if (skin is not null && parts[i].SkinCapacity > 0)
+                        StepSkinAndInterior(parts[i], ref skin[i], ref t[i], flow, h);
+                    else
+                        t[i] = ConvectAndRadiate(parts[i], t[i], flow, h);
+                }
                 if (anyAblator)
                 {
                     for (var i = 0; i < t.Length; i++)
@@ -283,9 +315,52 @@ public static class PartThermalModel
 
         over.Clear();
         for (var i = 0; i < t.Length; i++)
-            if (t[i] > parts[i].LimitKelvin)
+        {
+            if (t[i] > parts[i].LimitKelvin
+                || (skin is not null && parts[i].SkinCapacity > 0 && parts[i].SkinLimitKelvin > 0 && skin[i] > parts[i].SkinLimitKelvin))
                 over.Add(i);
+        }
     }
+
+    /// <summary>
+    /// W m^-2 K^-1 times m^2 the flow's convection acts through on a part: the plain form (coefficient times the exposed area) with no
+    /// <see cref="ConvectionLaw"/>, else the coefficient times the turbulent multiplier times the law's area (plan 578).
+    /// </summary>
+    public static double ConvectiveHA(in PartThermalInput p, in ThermalFlow flow)
+    {
+        if (flow.Law is not { } law)
+            return flow.ConvectiveCoefficient * System.Math.Max(p.ExposedArea, 0);
+        if (flow.ConvectiveCoefficient <= 0)
+            return 0;
+        return flow.ConvectiveCoefficient * law.Turbulence(flow.Speed, flow.Density) * law.Area(p.ExposedArea, p.TotalArea, flow.Mach, p.WetShare);
+    }
+
+    /// <summary>
+    /// One substep of a two-node part (plan 578): the skin (small heat capacity) is heated by the flow, cooled by radiation and exchanges
+    /// heat with the interior over <see cref="PartThermalInput.SkinConductance"/>; the interior takes the part's internal heat. Both are
+    /// implicit (the skin's radiation linearised as in <see cref="ConvectAndRadiate"/>), so no step size overshoots.
+    /// </summary>
+    private static void StepSkinAndInterior(PartThermalInput p, ref double skin, ref double interior, ThermalFlow flow, double h)
+    {
+        var cs = System.Math.Max(p.SkinCapacity, 1e-6);
+        var g = System.Math.Max(p.SkinConductance, 0);
+        var hA = ConvectiveHA(p, flow);
+        var ambient = flow.AmbientKelvin;
+        var k = p.Emissivity * StefanBoltzmann * System.Math.Max(p.TotalArea, 0);
+        var ts = skin;
+        var t2 = ts * ts;
+        var a2 = ambient * ambient;
+        var r0 = k * (t2 * t2 - a2 * a2);
+        var d = 4 * k * t2 * ts;
+        var next = (cs * ts / h + hA * flow.RecoveryKelvin - r0 + d * ts + g * interior) / (cs / h + hA + d + g);
+        skin = next;
+        var ci = p.HeatCapacity;
+        interior = (ci * interior / h + g * skin + p.HeatWatts) / (ci / h + g);
+    }
+
+    /// <summary>The convective power into a part's skin, W, at <paramref name="skinKelvin"/> (negative when the flow is cooler).</summary>
+    public static double ConvectiveWatts(in PartThermalInput p, in ThermalFlow flow, double skinKelvin) =>
+        ConvectiveHA(p, flow) * (flow.RecoveryKelvin - skinKelvin);
 
     /// <summary>
     /// Fraction of its full ablator mass a shield loses per second at <paramref name="kelvin"/> (plan 118, [H]):
@@ -346,7 +421,7 @@ public static class PartThermalModel
     private static double ConvectAndRadiate(PartThermalInput p, double t, ThermalFlow flow, double h)
     {
         var c = p.HeatCapacity;
-        var hA = flow.ConvectiveCoefficient * System.Math.Max(p.ExposedArea, 0);
+        var hA = ConvectiveHA(p, flow);
         t = (c * t + h * hA * flow.RecoveryKelvin + h * p.HeatWatts) / (c + h * hA);
 
         var ambient = flow.AmbientKelvin;

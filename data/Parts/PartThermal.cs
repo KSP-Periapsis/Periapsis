@@ -17,7 +17,10 @@ public readonly record struct PartThermalKeys(
     double ThermalMassModifier,
     double Conductivity,
     double HeatProduction,
-    bool LimitIsFallback);
+    bool LimitIsFallback,
+    double InternalLimitKelvin = 0,
+    double SkinLimitKelvin = 0,
+    double SkinInternalConductionMult = 1.0);
 
 /// <summary>
 /// Reads thermal properties from a <see cref="PartDefinition"/> (plan 070 §B).
@@ -76,7 +79,9 @@ public static class PartThermal
                 FallbackThermalMassModifier,
                 FallbackConductivity,
                 FallbackHeatProduction,
-                LimitIsFallback: true);
+                LimitIsFallback: true,
+                InternalLimitKelvin: FallbackLimitKelvin,
+                SkinLimitKelvin: FallbackLimitKelvin);
 
         var maxTemp = ReadDoubleKey(definition, "maxTemp");
         var skinMaxTemp = ReadDoubleKey(definition, "skinMaxTemp");
@@ -112,13 +117,21 @@ public static class PartThermal
         var conductivity = ReadDoubleKeyOrFallback(definition, "heatConductivity", FallbackConductivity);
         var heatProduction = ReadHeatProduction(definition);
 
+        // Plan 578: the interior's limit is maxTemp and the skin's is skinMaxTemp (each falls back to the other, then to the fallback).
+        var internalLimit = maxTemp > 0 ? maxTemp : skinMaxTemp > 0 ? skinMaxTemp : FallbackLimitKelvin;
+        var skinLimit = skinMaxTemp > 0 ? skinMaxTemp : internalLimit;
+        var skinInternalMult = ReadDoubleKeyOrFallback(definition, "skinInternalConductionMult", 1.0);
+
         return new PartThermalKeys(
             limitKelvin,
             emissivity,
             thermalMassModifier,
             conductivity,
             heatProduction,
-            limitIsFallback);
+            limitIsFallback,
+            internalLimit,
+            skinLimit,
+            skinInternalMult);
     }
 
     /// <summary>

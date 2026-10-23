@@ -309,7 +309,9 @@ public class CanopyHeatTests
     [Fact]
     public void Session_ManualDeploy_AtReentrySpeed_OpensAtOnce_AndBurns()
     {
-        var s = FallingSession(20000, 2000, out var dir);
+        // Plan 578: 13 km at 1,800 m/s (was 20 km at 2,000). With Physics.cfg's convective law (fitted to a re-entry reading) the air at
+        // 20 km heats a deployed canopy about 9 times less than the old stand-in law did, too little to burn it within the loop's 30 s.
+        var s = FallingSession(13000, 1800, out var dir);
         if (s == null) return;
         try
         {
@@ -375,7 +377,8 @@ public class CanopyHeatTests
     public void Session_OpenedFast_BurnsOnItsOwnHeating()
     {
         // By hand at 20 km, falling at 2000 m/s (plan 172: was 1400; the pod's Cd-1 body drag now sheds speed before the canopy opens): no seam, the canopy's own heating has to cut it.
-        var s = FallingSession(20000, 2000, out var dir);
+        // Plan 578: 13 km at 1,800 m/s (was 20 km at 2,000): see Session_ManualDeploy_AtReentrySpeed_OpensAtOnce_AndBurns.
+        var s = FallingSession(13000, 1800, out var dir);
         if (s == null) return;
         try
         {

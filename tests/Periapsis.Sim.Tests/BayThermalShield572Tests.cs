@@ -81,8 +81,10 @@ public class BayThermalShield572Tests
             var all = session.ThermalBudget("probeCore");
             foreach (var b in all)
             {
-                if (b.InstanceId.EndsWith("_2")) { peakInner = System.Math.Max(peakInner, b.Kelvin); innerExposed = b.ExposedArea; innerLink = b.Links.Sum(l => l.ConductanceWattsPerKelvin); }
-                else { peakOuter = System.Math.Max(peakOuter, b.Kelvin); outerExposed = b.ExposedArea; outerLink = b.Links.Sum(l => l.ConductanceWattsPerKelvin); }
+                // Plan 578: a part's hottest point is its skin (the interior lags it).
+                var hottest = System.Math.Max(b.Kelvin, b.SkinKelvin);
+                if (b.InstanceId.EndsWith("_2")) { peakInner = System.Math.Max(peakInner, hottest); innerExposed = b.ExposedArea; innerLink = b.Links.Sum(l => l.ConductanceWattsPerKelvin); }
+                else { peakOuter = System.Math.Max(peakOuter, hottest); outerExposed = b.ExposedArea; outerLink = b.Links.Sum(l => l.ConductanceWattsPerKelvin); }
             }
         }
         _out.WriteLine($"inner peak {peakInner:F0} K exposed {innerExposed:F3} link {innerLink:F2}; outer peak {peakOuter:F0} K exposed {outerExposed:F3} link {outerLink:F2}");

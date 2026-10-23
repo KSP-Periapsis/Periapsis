@@ -20,6 +20,17 @@ public static class WakeShadow
     public const double UpstreamMargin = 0.05;
 
     /// <summary>
+    /// Plan 578 [P]: the flow area (m^2) a part wholly in a wake still presents, at most its windward silhouette, scaled by the share of
+    /// the part that is covered. The capsule reading's chute, wholly behind the pod, reached 907 K with the flow at 5,800 K: its skin
+    /// balance (heat to its interior and to the sky) needs about 110 kW, a flow area of about 0.1 m^2 (its silhouette is 0.28 m^2); 0.13
+    /// puts the run's chute skin on the reading's peak (914 K against 907 K).
+    /// An absolute area, not a share: a share of the part (0.11 of its faces, or 0.35 of its silhouette) made plan 576's science
+    /// module, which is wider and sits behind a heat shield, overheat again (0.60 to 0.70 of its limit against 0.23 to 0.35).
+    /// Applies only to parts the flow could reach (not to a part in a closed bay or fairing).
+    /// </summary>
+    public const double LeakAreaSquareMetres = 0.13;
+
+    /// <summary>
     /// Writes into <paramref name="factor"/>[k] the share of part k's exposed area that stays (1 = in the open, 0 = wholly in a wake).
     /// <paramref name="windward"/>[k] is its unoccluded area seen along the flow; <paramref name="eligible"/>[k] is false for a part with
     /// no cube (its factor is 1). Positions and <paramref name="flowDirection"/> (the vessel's motion through the air) share one frame.

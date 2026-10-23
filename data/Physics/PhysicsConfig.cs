@@ -269,6 +269,53 @@ public sealed class PhysicsConfig
     /// or fairing and one outside it). Labelled [C]: <c>shieldedConductionFactor</c> in <c>Physics.cfg</c> (0.01 shipped).</summary>
     public double ShieldedConductionFactor { get; init; } = 0.01;
 
+    // Plan 578: the convective law's keys, [C] as config values (what they mean in watts is fitted, see ConvectionLaw in sim).
+
+    /// <summary><c>newtonianConvectionFactorBase</c> (8.14): the low-Mach coefficient's base factor.</summary>
+    public double NewtonianConvectionFactorBase { get; init; } = 8.14;
+
+    /// <summary><c>newtonianConvectionFactorTotal</c> (4): the low-Mach coefficient's total multiplier.</summary>
+    public double NewtonianConvectionFactorTotal { get; init; } = 4.0;
+
+    /// <summary><c>newtonianDensityExponent</c> (0.5).</summary>
+    public double NewtonianDensityExponent { get; init; } = 0.5;
+
+    /// <summary><c>newtonianVelocityExponent</c> (1).</summary>
+    public double NewtonianVelocityExponent { get; init; } = 1.0;
+
+    /// <summary><c>machConvectionFactor</c> (7): the high-Mach coefficient's scalar.</summary>
+    public double MachConvectionFactor { get; init; } = 7.0;
+
+    /// <summary><c>machConvectionDensityExponent</c> (0.5).</summary>
+    public double MachConvectionDensityExponent { get; init; } = 0.5;
+
+    /// <summary><c>machConvectionVelocityExponent</c> (3).</summary>
+    public double MachConvectionVelocityExponent { get; init; } = 3.0;
+
+    /// <summary><c>turbulentConvectionStart</c> (100): pseudo-Reynolds number where the turbulent multiplier starts.</summary>
+    public double TurbulentConvectionStart { get; init; } = 100.0;
+
+    /// <summary><c>turbulentConvectionEnd</c> (200).</summary>
+    public double TurbulentConvectionEnd { get; init; } = 200.0;
+
+    /// <summary><c>turbulentConvectionMult</c> (50).</summary>
+    public double TurbulentConvectionMult { get; init; } = 50.0;
+
+    /// <summary><c>fullConvectionAreaMin</c> (0.2): the weight of the full wetted area left above the transonic band.</summary>
+    public double FullConvectionAreaMin { get; init; } = 0.2;
+
+    /// <summary><c>fullToCrossSectionLerpStart</c> (0.8): Mach where the area starts going from wetted to cross-section.</summary>
+    public double FullToCrossSectionLerpStart { get; init; } = 0.8;
+
+    /// <summary><c>fullToCrossSectionLerpEnd</c> (1.5).</summary>
+    public double FullToCrossSectionLerpEnd { get; init; } = 1.5;
+
+    /// <summary><c>conductionFactor</c> (120): multiplier to all conduction.</summary>
+    public double ConductionFactor { get; init; } = 120.0;
+
+    /// <summary><c>skinInternalConductionFactor</c> (0.005): multiplier to skin-to-interior conduction.</summary>
+    public double SkinInternalConductionFactor { get; init; } = 0.005;
+
     /// <summary>Relaxation rate for radiative cooling in vacuum (rails warp mode). A part's temperature
     /// exponentially approaches the ambient temperature with this rate constant (plan 070 §F).
     /// Labelled [C] — read from <c>Physics.cfg</c> as <c>analyticLerpRateSkin</c>.</summary>
@@ -362,6 +409,21 @@ public sealed class PhysicsConfig
             ReadDouble(file, "perCommandSeatReduction", 0.0))
         {
             ShieldedConductionFactor = ReadDouble(file, "shieldedConductionFactor", 0.01),
+            NewtonianConvectionFactorBase = ReadDouble(file, "newtonianConvectionFactorBase", 8.14),
+            NewtonianConvectionFactorTotal = ReadDouble(file, "newtonianConvectionFactorTotal", 4.0),
+            NewtonianDensityExponent = ReadDouble(file, "newtonianDensityExponent", 0.5),
+            NewtonianVelocityExponent = ReadDouble(file, "newtonianVelocityExponent", 1.0),
+            MachConvectionFactor = ReadDouble(file, "machConvectionFactor", 7.0),
+            MachConvectionDensityExponent = ReadDouble(file, "machConvectionDensityExponent", 0.5),
+            MachConvectionVelocityExponent = ReadDouble(file, "machConvectionVelocityExponent", 3.0),
+            TurbulentConvectionStart = ReadDouble(file, "turbulentConvectionStart", 100.0),
+            TurbulentConvectionEnd = ReadDouble(file, "turbulentConvectionEnd", 200.0),
+            TurbulentConvectionMult = ReadDouble(file, "turbulentConvectionMult", 50.0),
+            FullConvectionAreaMin = ReadDouble(file, "fullConvectionAreaMin", 0.2),
+            FullToCrossSectionLerpStart = ReadDouble(file, "fullToCrossSectionLerpStart", 0.8),
+            FullToCrossSectionLerpEnd = ReadDouble(file, "fullToCrossSectionLerpEnd", 1.5),
+            ConductionFactor = ReadDouble(file, "conductionFactor", 120.0),
+            SkinInternalConductionFactor = ReadDouble(file, "skinInternalConductionFactor", 0.005),
         };
     }
 

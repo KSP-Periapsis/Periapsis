@@ -56,3 +56,5 @@ These are structural deviations (a different convective law, no skin/internal sp
 law needs its unit convention (the config states the exponents and scalars but not the conversion to W), so it was not done
 without a reference reading; no fudge factor was applied. Next step: a plan to take one shipped-game reading of a pod's skin
 temperature at a known altitude and speed, then fit the unit of the config's law to it.
+
+*Done in plan 578:* the config's law, a skin and an interior per part, fitted to the capsule reading (`OBS-2026-10-23`, reconstruction, `[P]`).

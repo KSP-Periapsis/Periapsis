@@ -24,7 +24,9 @@ public readonly record struct PartThermalReadout(
     double ExposedFraction,
     double ExposedArea,
     double AblatorUnits = 0,
-    double AblatorMaxUnits = 0)
+    double AblatorMaxUnits = 0,
+    double SkinKelvin = 0,
+    double SkinLimitKelvin = 0)
 {
     /// <summary>True when the part carries ablator (full or spent).</summary>
     public bool HasAblator => AblatorMaxUnits > 0;
@@ -32,8 +34,18 @@ public readonly record struct PartThermalReadout(
     /// <summary>Ablator left as a fraction of full, 0 with none.</summary>
     public double AblatorFraction => AblatorMaxUnits > 0 ? AblatorUnits / AblatorMaxUnits : 0;
 
-    /// <summary>Temperature as a fraction of the limit.</summary>
-    public double Ratio => LimitKelvin > 0 ? Kelvin / LimitKelvin : 0;
+    /// <summary>True when the part has a skin temperature of its own (plan 578): <see cref="Kelvin"/> is then the interior.</summary>
+    public bool HasSkin => SkinLimitKelvin > 0;
+
+    /// <summary>Temperature as a fraction of the limit: the hotter of the interior and (when the part has one) the skin.</summary>
+    public double Ratio
+    {
+        get
+        {
+            var inner = LimitKelvin > 0 ? Kelvin / LimitKelvin : 0;
+            return HasSkin ? System.Math.Max(inner, SkinKelvin / SkinLimitKelvin) : inner;
+        }
+    }
 }
 
 /// <summary>Plan 070: per-part heating of the active vessel, overheat destruction and on-rails relaxation.</summary>
@@ -83,6 +95,7 @@ public sealed partial class DemoFreePlaySession
             : new Dictionary<string, double>(StringComparer.Ordinal);
         map[partInstanceId] = kelvin;
         World.SetPartTemperatures(PrimaryVesselIndex, map);
+        _thermalWork.SkinMap?.Remove(partInstanceId); // the skin follows the set temperature (plan 578)
         RefreshThermalReadouts(map, null);
         return true;
     }
@@ -143,7 +156,7 @@ public sealed partial class DemoFreePlaySession
         Array.Copy(ws.Temps, ws.Next, n);
         Array.Clear(ws.AblatorWork, 0, n);
         Array.Clear(ws.Lost, 0, n);
-        PartThermalModel.StepInPlace(ws.Inputs, snap.Links, flow, deltaTime, ws.Next, ws.AblatorWork, ws.Lost, ws.Over);
+        PartThermalModel.StepInPlace(ws.Inputs, snap.Links, flow, deltaTime, ws.Next, ws.AblatorWork, ws.Lost, ws.Over, ws.Skin);
         var next = ws.Next;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.model", ref lap);
 
@@ -164,6 +177,11 @@ public sealed partial class DemoFreePlaySession
             World.SetPartTemperatures(PrimaryVesselIndex, map);
         }
         ws.Map = map;
+        var skinMap = ws.SkinMap;
+        if (!snap.TempsReused || skinMap is null)
+            skinMap = ws.SkinMap = new Dictionary<string, double>(n, StringComparer.Ordinal);
+        for (var i = 0; i < n; i++)
+            skinMap[parts[i].PartInstanceId] = ws.Skin[i];
         ws.TempsRoot = PartListLineage.RootOf(parts);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.map", ref lap);
         DrainAblator(inventory, ablatorTankIndex, ws.Lost);
@@ -219,6 +237,10 @@ public sealed partial class DemoFreePlaySession
         public bool[] Has = Array.Empty<bool>();
         public int[] AblatorTank = Array.Empty<int>();
         public readonly List<int> Over = new();
+        /// <summary>Plan 578: each two-node part's skin temperature (updated in place by the step) and the same by part id, which seeds the
+        /// array again when the part list changes. Session only: a loaded game starts every skin at its part's stored temperature.</summary>
+        public double[] Skin = Array.Empty<double>();
+        public Dictionary<string, double>? SkinMap;
         /// <summary>Plan 572: the conduction links with the shielded-status factor applied, rewritten each step a shielded set exists.</summary>
         public readonly List<ThermalLink> ScaledLinks = new();
 
@@ -261,6 +283,7 @@ public sealed partial class DemoFreePlaySession
             ws.Inputs = new PartThermalInput[n];
             ws.Temps = new double[n];
             ws.Next = new double[n];
+            ws.Skin = new double[n];
             ws.AblatorWork = new double[n];
             ws.Lost = new double[n];
             ws.Exposed = new double[n];
@@ -344,6 +367,23 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    private ConvectionLaw? _convectionLaw;
+    private object? _convectionLawConfig;
+
+    /// <summary>Plan 578: <c>Physics.cfg</c>'s convective law (the shipped values when the session has no config), built once per config.</summary>
+    private ConvectionLaw ConvectionLawInUse
+    {
+        get
+        {
+            if (_convectionLaw is null || !ReferenceEquals(_convectionLawConfig, _physicsConfig))
+            {
+                _convectionLaw = _physicsConfig is { } cfg ? ConvectionLaw.FromConfig(cfg) : new ConvectionLaw();
+                _convectionLawConfig = _physicsConfig;
+            }
+            return _convectionLaw;
+        }
+    }
+
     private ThermalSnapshot BuildThermalSnapshot(Periapsis.Sim.World.WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts,
         PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body, ThermalWork ws)
     {
@@ -360,12 +400,13 @@ public sealed partial class DemoFreePlaySession
             var mach = machNumber = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
             var scalar = _physicsConfig?.MachTemperatureScalar ?? 21.0;
             var exponent = _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75;
+            var law = ConvectionLawInUse;
             flow = new ThermalFlow(ambient,
                 PartThermalModel.RecoveryTemperature(ambient, speed, mach, scalar, exponent,
                     _physicsConfig?.MachTempLerpStartMach ?? PartThermalModel.MachBandLow,
                     _physicsConfig?.MachTempLerpEndMach ?? PartThermalModel.MachBandHigh,
                     _physicsConfig?.MachTempLerpExponent ?? 1.0),
-                PartThermalModel.ConvectiveCoefficient(density, speed) * ReentryHeatScale);
+                law.Coefficient(density, speed, mach) * ReentryHeatScale, density, speed, mach, law);
         }
 
         // Exposure: the same cubes, occlusion and body frame VesselAeroSampler.Sample is fed (StepPowered).
@@ -373,6 +414,7 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyList<CraftAssemblyPart>? bodyParts = null;
         VesselDragOcclusion? occlusion = null;
         var velocityBody = Vec3.Zero;
+        var shadowOn = false;
         if (_dragCubesByPartName is not null)
         {
             bodyParts = ToBodyFrameAboutCom(parts, MassOf(parts).Com);
@@ -405,6 +447,7 @@ public sealed partial class DemoFreePlaySession
             // hit by it. The shares depend on the part list and the flow direction alone: recomputed when either changed by over a degree.
             if (speed > 0 && flow.ConvectiveCoefficient > 0)
             {
+                shadowOn = true;
                 var dirNow = velocityBody.Normalized;
                 if (!ReferenceEquals(ws.ShadowParts, bodyParts) || Vec3.Dot(dirNow, ws.ShadowDirection) < 0.99985)
                 {
@@ -413,8 +456,16 @@ public sealed partial class DemoFreePlaySession
                     ws.ShadowDirection = dirNow;
                 }
                 for (var k = 0; k < n; k++)
-                    if (ws.Has[k])
-                        ws.Exposed[k] *= ws.Shadow[k];
+                {
+                    if (!ws.Has[k])
+                        continue;
+                    // A part with no exposed area before the shadow (closed bay or fairing) stays shielded; one the flow could reach but a
+                    // wake covers keeps a small share of its area (plan 578).
+                    var open = ws.Exposed[k] > 1e-12;
+                    ws.Exposed[k] *= ws.Shadow[k];
+                    if (open && ws.Shadow[k] < 1.0)
+                        ws.Exposed[k] += System.Math.Min(WakeShadow.LeakAreaSquareMetres, ws.Windward[k]) * (1.0 - ws.Shadow[k]);
+                }
             }
         }
 
@@ -429,6 +480,15 @@ public sealed partial class DemoFreePlaySession
         // Plan 401: the index and the conduction links depend on the part list alone; built once per list.
         var listStatic = ThermalListStatic(parts);
         var index = listStatic.Index;
+        // Plan 578: a chute with its canopy open has the canopy (its own temperature, StepCanopies) in the flow; the packed part behind it is
+        // not hit by it. With the skin model a part left exposed at re-entry speed would reach its limit in a fraction of a second, before
+        // the canopy (which has the heat capacity of its cloth) burned.
+        if (entry.ParachuteStates is { Count: > 0 } chuteStates && ws.Has.Length >= n)
+        {
+            foreach (var kv in chuteStates)
+                if (kv.Value.IsOpen && index.TryGetValue(kv.Key, out var ck) && ws.Has[ck])
+                    ws.Exposed[ck] = 0;
+        }
         var anyBurning = _burningEnginePartIds.Count > 0;
         for (var i = 0; i < n; i++)
         {
@@ -456,12 +516,32 @@ public sealed partial class DemoFreePlaySession
                         ablator.PyrolysisLossFactor * 1000.0, ablator.ReentryConductivity, ablator.AblationTempThresh);
                 }
             }
-            inputs[i] = new PartThermalInput(p.PartInstanceId,
-                PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
-                keys.LimitKelvin, keys.Emissivity, exposed, total > 0 ? total : FallbackRadiatingArea, heat,
-                ablatorKg, ablatorSpec, ablatorMaxKg);
+            var totalArea = total > 0 ? total : FallbackRadiatingArea;
+            // Plan 578: every part but a shield (which ablates, and keeps its one lumped temperature) has a skin and an interior.
+            var twoNode = !ws.HasAblator[i] && keys.InternalLimitKelvin > 0;
+            var law = ConvectionLawInUse;
+            inputs[i] = twoNode
+                ? new PartThermalInput(p.PartInstanceId,
+                    PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
+                    keys.InternalLimitKelvin, keys.Emissivity, exposed, totalArea, heat,
+                    SkinCapacity: PartThermalModel.SkinCapacity(totalArea), SkinLimitKelvin: keys.SkinLimitKelvin,
+                    SkinConductance: law.SkinInternalConductance(keys.Conductivity, keys.SkinInternalConductionMult, totalArea),
+                    WetShare: shadowOn && ws.Has[i] ? ws.Shadow[i] : 1.0)
+                : new PartThermalInput(p.PartInstanceId,
+                    PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
+                    keys.LimitKelvin, keys.Emissivity, exposed, totalArea, heat,
+                    ablatorKg, ablatorSpec, ablatorMaxKg,
+                    WetShare: shadowOn && ws.Has[i] ? ws.Shadow[i] : 1.0);
             if (!tempsReused)
                 temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
+        }
+        if (!tempsReused)
+        {
+            // The skin of a part the last step knew carries over; any other part (a new list from a save, a seam that set a temperature)
+            // starts at its stored temperature.
+            var skinMap = ws.SkinMap;
+            for (var i = 0; i < n; i++)
+                ws.Skin[i] = skinMap is not null && skinMap.TryGetValue(parts[i].PartInstanceId, out var sk) ? sk : temps[i];
         }
 
         var links = listStatic.Links;
@@ -501,7 +581,7 @@ public sealed partial class DemoFreePlaySession
         double ExposedArea, double TotalArea,
         double AmbientKelvin, double Density, double Speed, double Mach, double RecoveryKelvin, double ConvectiveCoefficient,
         double ConvectiveWatts, double RadiativeWatts, double ConductiveWatts, double InternalWatts,
-        IReadOnlyList<ThermalLinkReadout> Links);
+        IReadOnlyList<ThermalLinkReadout> Links, double SkinKelvin = 0, double SkinLimitKelvin = 0, double SkinToInteriorWatts = 0);
 
     /// <summary>
     /// Plan 129: the heat budget of every part of the active vessel whose part name or title contains
@@ -515,7 +595,8 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 0 } parts)
             return result;
-        var snap = BuildThermalSnapshot(entry, parts, phys, PrimaryAtmosphere(), body, new ThermalWork());
+        var budgetWork = new ThermalWork { SkinMap = _thermalWork.SkinMap };
+        var snap = BuildThermalSnapshot(entry, parts, phys, PrimaryAtmosphere(), body, budgetWork);
         for (var i = 0; i < parts.Count; i++)
         {
             var p = parts[i];
@@ -525,9 +606,10 @@ public sealed partial class DemoFreePlaySession
                 continue;
             var input = snap.Inputs[i];
             var t = snap.Temps[i];
-            var convective = snap.Flow.ConvectiveCoefficient * input.ExposedArea * (snap.Flow.RecoveryKelvin - t);
+            var skinT = input.SkinCapacity > 0 ? budgetWork.Skin[i] : t;
+            var convective = PartThermalModel.ConvectiveWatts(input, snap.Flow, skinT);
             var radiative = input.Emissivity * PartThermalModel.StefanBoltzmann * input.TotalArea
-                * (System.Math.Pow(t, 4) - System.Math.Pow(snap.Flow.AmbientKelvin, 4));
+                * (System.Math.Pow(skinT, 4) - System.Math.Pow(snap.Flow.AmbientKelvin, 4));
             var links = new List<ThermalLinkReadout>();
             var conductive = 0.0;
             foreach (var link in snap.Links)
@@ -542,7 +624,9 @@ public sealed partial class DemoFreePlaySession
                 p.MassKg ?? FallbackPartMassKg, input.HeatCapacity, t, input.LimitKelvin, input.Emissivity,
                 input.ExposedArea, input.TotalArea,
                 snap.Flow.AmbientKelvin, snap.Density, snap.Speed, snap.Mach, snap.Flow.RecoveryKelvin, snap.Flow.ConvectiveCoefficient,
-                convective, radiative, conductive, input.HeatWatts, links));
+                convective, radiative, conductive, input.HeatWatts, links,
+                input.SkinCapacity > 0 ? skinT : 0, input.SkinCapacity > 0 ? input.SkinLimitKelvin : 0,
+                input.SkinCapacity > 0 ? input.SkinConductance * (skinT - t) : 0));
         }
         return result;
     }
@@ -771,6 +855,7 @@ public sealed partial class DemoFreePlaySession
                 map[p.PartInstanceId] = PartThermalModel.RelaxOnRails(t, ambient, deltaTime, rate, ThermalKeys(p.PartName).LimitKelvin);
         }
         World.SetPartTemperatures(PrimaryVesselIndex, map);
+        _thermalWork.SkinMap = null; // on rails the part is one temperature again; the skin starts from it (plan 578)
         if (_canopyKelvin.Count > 0 && _parachuteDataByPartName is not null)
         {
             foreach (var p in parts)
@@ -838,8 +923,11 @@ public sealed partial class DemoFreePlaySession
                     ablatorMax = inventory.Tanks[ti].MaxAmount;
                 }
             }
-            list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea,
-                ablatorLeft, ablatorMax));
+            var keysNow = ThermalKeys(p.PartName);
+            var twoNodeNow = ablatorMax <= 0 && !(_ablatorsByPartName?.ContainsKey(p.PartName) ?? false) && keysNow.InternalLimitKelvin > 0;
+            var skinNow = twoNodeNow && _thermalWork.SkinMap is { } sm && sm.TryGetValue(p.PartInstanceId, out var skinK) ? skinK : t;
+            list.Add(new PartThermalReadout(p.PartInstanceId, title, t, twoNodeNow ? keysNow.InternalLimitKelvin : keysNow.LimitKelvin,
+                fraction, exposedArea, ablatorLeft, ablatorMax, twoNodeNow ? skinNow : 0, twoNodeNow ? keysNow.SkinLimitKelvin : 0));
         }
         AppendCanopyReadouts(list, parts);
         list.Sort(ReadoutHottestFirst);
@@ -896,8 +984,10 @@ public sealed partial class DemoFreePlaySession
                 ablatorLeft = inventory.Tanks[ti].Amount;
                 ablatorMax = inventory.Tanks[ti].MaxAmount;
             }
-            list.Add(new PartThermalReadout(parts[i].PartInstanceId, ws.Titles[i], ws.Temps[i], ws.Keys[i].LimitKelvin, fraction, exposedArea,
-                ablatorLeft, ablatorMax));
+            var twoNode = !ws.HasAblator[i] && ws.Keys[i].InternalLimitKelvin > 0;
+            list.Add(new PartThermalReadout(parts[i].PartInstanceId, ws.Titles[i], ws.Temps[i],
+                twoNode ? ws.Keys[i].InternalLimitKelvin : ws.Keys[i].LimitKelvin, fraction, exposedArea,
+                ablatorLeft, ablatorMax, twoNode ? ws.Skin[i] : 0, twoNode ? ws.Keys[i].SkinLimitKelvin : 0));
         }
         AppendCanopyReadouts(list, parts);
         list.Sort(ReadoutHottestFirst);
