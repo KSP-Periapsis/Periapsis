@@ -34,6 +34,11 @@ The owner streams bugs and ideas while testing. For each one:
   there are enough, when the owner says so, or with a feature merge you are pushing anyway. An agent that needs an
   unpushed note gets its text in the brief.
 - If the owner says "don't start anything today", only write notes.
+- An agent whose push to `main` is refused by the permission check hands over a committed worktree. The orchestrator
+  may push it (owner, 2026-10-23: the push rule keeps agents off `main`, not the orchestrator); run the diff-stat guard
+  against a fresh `origin/main` first.
+- Observations the owner leaves uncommitted in the main checkout are committed by the orchestrator from a fresh
+  worktree (copy the files, re-apply index rows by hand rather than copying a whole stale file).
 - Answer questions from the code when you can: a quick Grep or Read is cheaper than an agent.
 
 ## 4. Starting an agent
