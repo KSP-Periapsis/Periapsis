@@ -280,8 +280,11 @@ public sealed class PartWindowCheck
         _script.Add(("fifth window result", () =>
         {
             var count = _hud.Windows!.Windows.Count;
-            Check("the window cap: a fifth part does not open, none closes", _fifthBefore == PartWindowModel.MaxWindows && count == PartWindowModel.MaxWindows && _hud.Windows.Find(0, _tankId) is null,
-                $"{_fifthBefore} windows before, {count} after, tank window {(_hud.Windows.Find(0, _tankId) is null ? "absent" : "present")}");
+            var fifth = _hud.Windows.Find(0, _tankId);
+            Check("no window limit (plan 567): a fifth part opens, none closes", _fifthBefore == MaxWindows && count == MaxWindows + 1 && fifth is not null,
+                $"{_fifthBefore} windows before, {count} after, tank window {(fifth is null ? "absent" : "present")}");
+            if (fifth is not null)
+                _hud.Windows.Close(fifth); // the later steps count four
             return 0;
         }));
 
@@ -491,7 +494,58 @@ public sealed class PartWindowCheck
             _saveShot(System.IO.Path.Combine(_outDir, "partwindow-goo.png"));
             return 1;
         }));
+        AddEvaSteps();
     }
+
+    private Vector2 _evaPosA, _evaPosB;
+    private string _evaCrew = "";
+
+    /// <summary>Plan 567: pinned windows belong to their vessel; they hide on EVA and come back, same parts and positions, on boarding.</summary>
+    private void AddEvaSteps()
+    {
+        _script.Add(("eva: pin two", () =>
+        {
+            var windows = _hud.Windows!;
+            windows.CloseAll();
+            windows.Open(0, _podId, new Vector2(300, 200));
+            windows.Open(0, _engineId, new Vector2(700, 260));
+            foreach (var w in windows.Windows)
+                w.SetPinned(true);
+            return 4;
+        }));
+        _script.Add(("eva: go out", () =>
+        {
+            var windows = _hud.Windows!;
+            _evaPosA = windows.Find(0, _podId)?.Position ?? Vector2.Zero;
+            _evaPosB = windows.Find(0, _engineId)?.Position ?? Vector2.Zero;
+            _evaCrew = _session.World.Vessels[0].Crew?.SelectMany(kv => kv.Value).FirstOrDefault() ?? "";
+            var error = _evaCrew.Length == 0 ? "no crew" : _session.GoEva(_evaCrew);
+            Check("eva: the person goes out", error is null, error ?? _evaCrew);
+            return 4;
+        }));
+        _script.Add(("eva: hidden", () =>
+        {
+            var windows = _hud.Windows!;
+            Check("eva: both windows are kept but hidden while control is elsewhere", windows.Windows.Count == 2 && windows.Windows.All(w => !w.Visible && w.VesselIndex != 0),
+                string.Join(", ", windows.Windows.Select(w => $"{w.PartId} v{w.VesselIndex} visible {w.Visible}")));
+            var error = _session.Board();
+            Check("eva: boards again", error is null, error ?? "ok");
+            return 4;
+        }));
+        _script.Add(("eva: back", () =>
+        {
+            var windows = _hud.Windows!;
+            var a = windows.Find(0, _podId);
+            var b = windows.Find(0, _engineId);
+            Check("eva: both windows are back, visible, pinned, at their positions",
+                a is { Visible: true, Pinned: true } && b is { Visible: true, Pinned: true } && a.Position.DistanceTo(_evaPosA) < 1 && b.Position.DistanceTo(_evaPosB) < 1,
+                $"count {windows.Windows.Count}; pod {a?.Position} (was {_evaPosA}); engine {b?.Position} (was {_evaPosB})");
+            return 0;
+        }));
+    }
+
+    /// <summary>The number of pinned windows this script opens (the old limit, no longer enforced, plan 567).</summary>
+    private const int MaxWindows = 4;
 
     private bool _gooOpened;
     private string _gooId = "";

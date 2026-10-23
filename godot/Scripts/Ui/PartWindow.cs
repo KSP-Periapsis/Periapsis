@@ -54,7 +54,7 @@ public sealed partial class PartWindow : DraggablePanel
     public string? SliderText(string actionId) => _sliderRows.TryGetValue(actionId, out var row) ? row.Text.Text : null;
 
     /// <summary>The vessel the part is on.</summary>
-    public int VesselIndex { get; }
+    public int VesselIndex { get; set; }
 
     /// <summary>The part instance id.</summary>
     public string PartId { get; }

@@ -138,8 +138,6 @@ public sealed partial class EditorPartWindows : Control
         var draft = _draft();
         if (!draft.TryGetEntry(entryId, out var entry) || _definition(entry.PartName) is not { } part)
             return "part not in the draft";
-        if (_windows.Count >= PartWindowModel.MaxWindows)
-            return "window cap reached";
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;

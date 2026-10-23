@@ -352,7 +352,11 @@ public sealed partial class DemoFreePlaySession
         if (_pendingAutoCaptureIndex is int capture)
             _pendingAutoCaptureIndex = remap(capture);
         _debrisOcclusion.Clear();
+        VesselIndicesRemapped?.Invoke(remap);
     }
+
+    /// <summary>Plan 567: raised after control moved or a vessel was removed, with the old-index to new-index map, so a head that keeps per-vessel-index state can follow it.</summary>
+    public event Action<Func<int, int>>? VesselIndicesRemapped;
 
     /// <summary>Forget everything cached about the previous primary's shape and contact.</summary>
     private void ResetPrimaryCaches()

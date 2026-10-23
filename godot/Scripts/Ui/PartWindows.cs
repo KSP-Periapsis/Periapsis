@@ -25,8 +25,29 @@ public sealed partial class PartWindows : Control
     {
         _session = session;
         _log = log;
+        _session.VesselIndicesRemapped += OnRemapped;
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+
+    public override void _ExitTree() => _session.VesselIndicesRemapped -= OnRemapped;
+
+    /// <summary>
+    /// Plan 567: a window belongs to its vessel. When indices move, every window follows its vessel; one whose vessel was controlled and no longer is hides
+    /// (a pinned window must not stay over another vessel), and one whose vessel is controlled again shows, at the position it had.
+    /// </summary>
+    private void OnRemapped(Func<int, int> remap)
+    {
+        foreach (var window in _windows)
+        {
+            var wasPrimary = window.VesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
+            window.VesselIndex = remap(window.VesselIndex);
+            var isPrimary = window.VesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
+            if (wasPrimary && !isPrimary)
+                window.Visible = false;
+            else if (isPrimary)
+                window.Visible = true;
+        }
     }
 
     /// <summary>The open windows, oldest first.</summary>
@@ -76,8 +97,6 @@ public sealed partial class PartWindows : Control
             return "already open";
         if (_session.GetPartInfo(vesselIndex, partId) is not { } info)
             return "part not found in session";
-        if (_windows.Count >= PartWindowModel.MaxWindows)
-            return "window cap reached";
 
         var window = new PartWindow(vesselIndex, partId);
         window.Execute = (actionId, value) => Run(window, actionId, value);
@@ -168,12 +187,6 @@ public sealed partial class PartWindows : Control
         var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);
         if (error is not null)
             _log("[Periapsis.Godot] Part action " + actionId + ": " + error);
-        // Plan 323: boarding moves control and the vessel indices; a window of the vessel that was boarded names a vessel that is no longer there.
-        if (error is null && actionId == DemoFreePlaySession.ActionBoard)
-        {
-            CloseAll();
-            return;
-        }
         RefreshNow(); // show the result now
     }
 }

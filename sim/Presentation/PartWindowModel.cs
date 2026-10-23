@@ -82,7 +82,7 @@ public readonly record struct PartWindowActionRow(string Id, string Label, bool 
 public sealed partial class PartWindowModel
 {
     /// <summary>The most part windows open at once.</summary>
-    public const int MaxWindows = 4;
+    public const int MaxWindows = 4; // Plan 567: no longer enforced by the Godot head (any number of windows); kept only for the frozen Unity head.
 
     /// <summary>Plan 477: the section of the info rows that describe the people aboard (key is the person's name), and of the experiment, data and lab rows. The head folds each into a collapsible group.</summary>
     public const string CrewSection = "Crew", ScienceSection = "Science";
