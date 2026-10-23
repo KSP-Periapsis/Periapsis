@@ -219,6 +219,8 @@ public sealed partial class DemoFreePlaySession
         public bool[] Has = Array.Empty<bool>();
         public int[] AblatorTank = Array.Empty<int>();
         public readonly List<int> Over = new();
+        /// <summary>Plan 572: the conduction links with the shielded-status factor applied, rewritten each step a shielded set exists.</summary>
+        public readonly List<ThermalLink> ScaledLinks = new();
 
         /// <summary>The list lineage <see cref="Temps"/> and <see cref="Map"/> are the temperatures of, and the dictionary the world holds them in.</summary>
         public object? TempsRoot;
@@ -439,6 +441,23 @@ public sealed partial class DemoFreePlaySession
         }
 
         var links = listStatic.Links;
+        // Plan 572: the same shielded set the drag reads (closed fairings and closed bays, updated as the doors move). A link between a
+        // shielded and an unshielded part conducts at Physics.cfg's shieldedConductionFactor; the parts inside a bay then only feel the
+        // bay's heat through that small factor. The list is the workspace's and is rewritten in place (no allocation in a steady step).
+        if (occlusion?.ShieldedParts is { Count: > 0 } shieldedSet && links.Count > 0)
+        {
+            var factor = _physicsConfig?.ShieldedConductionFactor ?? 0.01;
+            var scaled = ws.ScaledLinks;
+            scaled.Clear();
+            for (var k = 0; k < links.Count; k++)
+            {
+                var l = links[k];
+                var a = shieldedSet.Contains(parts[l.A].PartInstanceId);
+                var b = shieldedSet.Contains(parts[l.B].PartInstanceId);
+                scaled.Add(a == b ? l : l with { ConductanceWattsPerKelvin = l.ConductanceWattsPerKelvin * factor });
+            }
+            links = scaled;
+        }
 
         return new ThermalSnapshot(ambient, density, speed, machNumber, flow, inputs, temps, index, links, inventory,
             ablatorTankIndex, bodyParts, occlusion, velocityBody, tempsReused);

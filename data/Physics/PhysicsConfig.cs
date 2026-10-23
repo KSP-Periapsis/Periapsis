@@ -265,6 +265,10 @@ public sealed class PhysicsConfig
     /// Labelled [C] — read from <c>Physics.cfg</c>.</summary>
     public double ThermalMaxIntegrationWarp { get; }
 
+    /// <summary>Plan 572: multiplier on conduction between two parts whose shielded status differs (a part inside a closed bay
+    /// or fairing and one outside it). Labelled [C]: <c>shieldedConductionFactor</c> in <c>Physics.cfg</c> (0.01 shipped).</summary>
+    public double ShieldedConductionFactor { get; init; } = 0.01;
+
     /// <summary>Relaxation rate for radiative cooling in vacuum (rails warp mode). A part's temperature
     /// exponentially approaches the ambient temperature with this rate constant (plan 070 §F).
     /// Labelled [C] — read from <c>Physics.cfg</c> as <c>analyticLerpRateSkin</c>.</summary>
@@ -355,7 +359,10 @@ public sealed class PhysicsConfig
             ReadDouble(file, "jointBreakTorqueFactor", DefaultJointBreakFactor),
             ReadDouble(file, "kerbalCrewMass", 0.0),
             ReadDouble(file, "perSeatReduction", 0.0),
-            ReadDouble(file, "perCommandSeatReduction", 0.0));
+            ReadDouble(file, "perCommandSeatReduction", 0.0))
+        {
+            ShieldedConductionFactor = ReadDouble(file, "shieldedConductionFactor", 0.01),
+        };
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)
