@@ -188,6 +188,14 @@ public sealed partial class EditorCheck
             GrabRgba(View).SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-floor-noshadow.png"));
             Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
         });
+        // Plan 538: the ground outside the door seen from inside; the key lights' shadows must not fall on it.
+        Do(() =>
+        {
+            Check(facility != CraftFacility.Vab || Editor.Interior.Holder is { } room && EditorInteriorHasExterior(room), $"{tag}: the ground outside must not receive shadows (plan 538)");
+            Editor.Scene.Camera.SetFreeView(new Vector3(14f, 9f, 18f), new Vector3(-25f, 0f, -38f));
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => GrabRgba(View).SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-door.png")));
         // Plan 383: side 1 again with the key lights' shadows on and off: the shadows are what differs (self-shadowing, the floor and walls), nothing when the level is Off.
         Do(() => PointLightCamera(1));
         Add(() => _stepSeconds > 0.3);
@@ -296,6 +304,13 @@ public sealed partial class EditorCheck
                 l.Visible = true;
             Check((double)report["gpuMsLightsOnMean"]! < 25.0, $"{tag}: the GPU time with the lights on, {report["gpuMsLightsOnMean"]} ms, must stay under 25 ms");
         });
+    }
+
+    private static bool EditorInteriorHasExterior(Node room)
+    {
+        if (room is MeshInstance3D v && v.HasMeta("PeriapsisNoShadowReceive"))
+            return true;
+        return room.GetChildren().Any(EditorInteriorHasExterior);
     }
 
     private void PointLightCamera(int side)

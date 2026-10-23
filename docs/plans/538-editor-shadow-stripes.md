@@ -10,6 +10,8 @@
 
 **Tried and dropped.** Keeping the oblique key below the bearing lamp, and a search for a place from which a grid of rays reaches the floor clear: neither changed the assembly building's stripes, and in the hangar the search lowered the key to 22 m and the craft's lit-to-shaded contrast fell to 0.31 (the check wants 0.38).
 
+**Follow-up (owner, 2026-10-23): the hexagon on the grass.** Looking through the assembly building's big door, the grass outside carried a large hexagonal shadow, the lamp fixture's. The grass is the room's `VAB_lev1_groundPlane` mesh, lit by the key lights, so the fixture shadowed it. `EditorInterior.DisableReceivingShadows` copies the surface materials of any room mesh named for a ground plane with shadow receiving off (`DisableReceiveShadows` on a standard material, `shadows_disabled` in a shader's render modes); the grass keeps the key light's light. (Tried first: a separate exterior layer the key lights do not reach. The grass went dark: the other lights barely reach it, and an extra unshadowed directional light did not bring it back.) The hangar has no outside ground in view. The harness takes `editor-light-<vab|sph>-door.png` and checks the assembly building's ground is switched.
+
 ## Outcome
 
 `-harness editor-light` at normal quality (`PERIAPSIS_QUALITY=1`, 1600x900, temp saves): passed, no failures (the hall mean luminance, craft contrast and the 20 other checks of plan 318 and 383 as before). The assembly building's floor is clean apart from the towers' lattice shadow; the hangar's floor keeps its craft shadow and a few girder shadows.

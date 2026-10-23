@@ -303,10 +303,49 @@ public sealed partial class EditorInterior : Node3D
         return light;
     }
 
+    /// <summary>Plan 538: the ground plane outside the building (the grass seen through the door) is a room mesh whose node, or a parent's, is named for the ground plane.</summary>
+    public static bool IsExteriorGround(Node node)
+    {
+        for (var n = node; n is not null; n = n.GetParent())
+            if (n.Name.ToString().Contains("groundPlane", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 538: the outside ground still takes the key lights' light but not their shadows: the hexagonal lamp fixture's shadow lay on the grass seen through the door. Each surface's material is
+    /// copied (the import's is shared) with shadow receiving off: <c>DisableReceiveShadows</c> on a standard material, <c>shadows_disabled</c> in a shader's render modes.
+    /// </summary>
+    private static void DisableReceivingShadows(MeshInstance3D mesh)
+    {
+        for (var s = 0; s < mesh.Mesh.GetSurfaceCount(); s++)
+        {
+            var material = mesh.GetActiveMaterial(s);
+            if (material is BaseMaterial3D standard)
+            {
+                var copy = (BaseMaterial3D)standard.Duplicate();
+                copy.DisableReceiveShadows = true;
+                mesh.SetSurfaceOverrideMaterial(s, copy);
+            }
+            else if (material is ShaderMaterial shaderMaterial && shaderMaterial.Shader is { } shader && !shader.Code.Contains("shadows_disabled"))
+            {
+                var copy = (ShaderMaterial)shaderMaterial.Duplicate();
+                var code = shader.Code;
+                var at = code.IndexOf("render_mode", StringComparison.Ordinal);
+                var patched = new Shader { Code = at >= 0 ? code.Insert(at + "render_mode".Length, " shadows_disabled,") : code.Replace("shader_type spatial;", "shader_type spatial;\nrender_mode shadows_disabled;") };
+                copy.Shader = patched;
+                mesh.SetSurfaceOverrideMaterial(s, copy);
+            }
+        }
+        mesh.SetMeta("PeriapsisNoShadowReceive", true);
+    }
+
     private static void SetLayer(Node node)
     {
         if (node is VisualInstance3D visual)
             visual.Layers = EditorPartModels.EditorLayer;
+        if (node is MeshInstance3D ground && IsExteriorGround(node))
+            DisableReceivingShadows(ground);
         foreach (var child in node.GetChildren())
             SetLayer(child);
     }
