@@ -284,11 +284,11 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Do(CheckQuitWithSaving);
 
         // E2 (plan 532). Save as: the arrow beside Save opens a name box; the name is written as its own save point; a name already used asks before it is overwritten.
-        Do(() => Check(Flight.OpenPauseMenuWindow?.SaveAsButton is not null, "the pause menu must have the Save as arrow beside Save"));
+        Do(() => Check(Flight.OpenPauseMenuWindow?.SaveAsButton is not null, "the pause menu must have a full-width 'Save as…' entry right below Save"));
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SaveAsButton), 3);
         Do(() =>
         {
-            Check(Flight.SaveAsWindow is not null, "the Save arrow must open the Save as box");
+            Check(Flight.SaveAsWindow is not null, "the Save as… entry must open the Save as box");
             TypeSaveAs(NamedTyped);
             Check(Flight.SaveAsWindow?.PreviewText == "Written as " + NamedClean + ".sfs", $"the box must show the cleaned name, shows '{Flight.SaveAsWindow?.PreviewText}'");
             _report["saveAsPreview"] = Flight.SaveAsWindow?.PreviewText;

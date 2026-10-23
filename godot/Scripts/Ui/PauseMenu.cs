@@ -137,19 +137,10 @@ public sealed partial class PauseMenu : Control
         SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
         if (_actions.Save is { } save)
         {
-            // Plan 532: the plain Save, with an arrow beside it that opens the "Save as" name box.
+            Entry(_entries, "Save", "Save", "Write the game's save now", save);
+            // Plan 547: "Save as..." is an ordinary full-width entry right below Save (it was an arrow beside Save, plan 532).
             if (_actions.SaveAs is { } saveAs)
-            {
-                var row = new HBoxContainer { Name = "SaveRow" };
-                row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-                var plain = Entry(row, "Save", "Save", "Write the game's save now", save);
-                plain.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                SaveAsButton = Entry(row, "SaveAs", "v", "Save under a name you type (listed with the game's other save points)", saveAs);
-                SaveAsButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuButtonHeight), UiTheme.Px(UiTheme.MenuButtonHeight));
-                _entries.AddChild(row);
-            }
-            else
-                Entry(_entries, "Save", "Save", "Write the game's save now", save);
+                SaveAsButton = Entry(_entries, "SaveAs", "Save as…", "Save under a name you type (listed with the game's other save points)", saveAs);
         }
         if (_actions.Debug is { } debug)
             Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
