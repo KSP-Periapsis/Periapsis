@@ -80,8 +80,8 @@ public static class AnimateGenericDeploy
     /// </summary>
     public static bool IsEditorOpenable(PartDefinition def)
     {
-        if (FindModule(def) is null || IsOneShot(def))
-            return false;
+        if (FindModule(def) is null)
+            return false; // plan 529: a one-shot part is openable in the editor too (owner decision); only flight spends it
         foreach (var node in def.SourceNode.Nodes)
         {
             if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal) || NameOf(node) is not { } n)

@@ -56,16 +56,20 @@ public static class CraftDeployStates
         // Needs the part's cubes to tell a toggleable part from a fixed one, so it is skipped without them.
         foreach (var craftPart in craft.Parts)
         {
-            if (result.ContainsKey(craftPart.PartValue)
-                || AnimateGenericDeploy.ReadAnimTime(craftPart) is not double animTime)
+            if (result.ContainsKey(craftPart.PartValue))
                 continue;
             var name = craftPart.GetPartName();
             if (!catalogue.TryGetValue(name, out var animDef) || !AnimateGenericDeploy.HasModule(animDef))
                 continue;
+            // Plan 529: a one-shot part (the inflatable shield; its model is stored inflated) with no saved animTime launches at its closed end, as the original.
+            var animTime = AnimateGenericDeploy.ReadAnimTime(craftPart)
+                ?? (AnimateGenericDeploy.IsOneShot(animDef) ? AnimateGenericDeploy.ClosedPositionOf(animDef) : (double?)null);
+            if (animTime is not double time)
+                continue;
             PartDragCubes? cubes = null;
             dragCubes?.TryGetValue(name, out cubes);
             result[craftPart.PartValue] = AnimateGenericDeploy.StateForAnimTime(
-                animTime, AnimateGenericDeploy.IsToggleable(animDef, cubes));
+                time, AnimateGenericDeploy.IsToggleable(animDef, cubes));
         }
 
         // Telescopic ladders (plan 214): the saved StateName (Extended / Retracted); a ladder with none starts retracted.

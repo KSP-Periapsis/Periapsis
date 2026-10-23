@@ -124,7 +124,7 @@ public class ServiceBay521Tests
         Assert.All(missing, n =>
         {
             var d = cat.ByName[n];
-            Assert.True(AnimateGenericDeploy.IsOneShot(d) || !AnimateGenericDeploy.IsEditorOpenable(d));
+            Assert.False(AnimateGenericDeploy.IsEditorOpenable(d));
         });
         // The action group editor offers the toggle on each of them.
         foreach (var d in withModule)
