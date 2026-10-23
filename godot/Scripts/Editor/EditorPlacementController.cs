@@ -398,7 +398,7 @@ public sealed partial class EditorPlacementController : Node
         }
 
         _copies = _candidate is { } cand
-            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand))
+            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand), EditorPlacement.MirrorNegatedAxis(hand))
             : Array.Empty<EditorSymmetryCopy>();
         ShowGhost();
         if (_grip is { } held)

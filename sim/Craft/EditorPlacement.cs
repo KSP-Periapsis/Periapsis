@@ -669,7 +669,7 @@ public static class EditorPlacement
         if (primaryMap is { Count: > 0 })
             copyMaps.Add(primaryMap);
 
-        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part));
+        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), MirrorNegatedAxis(hand.Part));
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)
             warnings.Add($"no symmetry copies for count {draft.RadialCount} method {draft.ToolMethod} on {candidate.ParentEntryId}");
 
@@ -708,7 +708,7 @@ public static class EditorPlacement
                 continue;
             }
 
-            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface);
+            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
             var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes);
             landed.Add(id);
             if (subtree is { Count: > 1 })
@@ -751,6 +751,39 @@ public static class EditorPlacement
     /// </summary>
     public static Vec3? SurfaceNodeDirection(PartDefinition part) =>
         !part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) && TryGetSurfaceNode(part.GetAttachmentNodes(), out var node) ? Direction(node) : null;
+
+    /// <summary>
+    /// Plan 540: the local axis (0 = X, 2 = Z) the original negates when it mirrors a part. A mirrored copy is the reflection of the primary's frame; a reflection is not a rotation, so one of the
+    /// part's own axes is negated to keep the frame right-handed, and the choice is the part's: the 786 corpus pairs of 59 stock craft in both buildings all fit one of X or Z (never Y), 701 of 786
+    /// by this rule [P]: a part with <c>mirrorRefAxis</c> takes that axis (the landing gear LY-01, winglets: Z); else a part whose surface node points along X (fins, wings, control surfaces, wheels,
+    /// fuel cells: Z) negates Z; one pointing along Y or Z, or with no node direction (gear bays, RCS, fuselages, engines, panels), negates X. The remaining misses are parts the corpus itself
+    /// splits (a mini fuselage 5 to 8).
+    /// </summary>
+    public static int MirrorNegatedAxis(PartDefinition part)
+    {
+        var refAxis = part.SourceNode.GetValues("mirrorRefAxis");
+        if (refAxis.Count > 0)
+        {
+            var c = refAxis[0].Split(',');
+            if (c.Length == 3
+                && double.TryParse(c[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rx)
+                && double.TryParse(c[1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ry)
+                && double.TryParse(c[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rz))
+            {
+                var ax = System.Math.Abs(rx);
+                var ay = System.Math.Abs(ry);
+                var az = System.Math.Abs(rz);
+                if (ax + ay + az > 1e-9)
+                    return ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+            }
+        }
+        if (TryGetSurfaceNode(part.GetAttachmentNodes(), out var node) && Direction(node) is var d && d.SqrMagnitude > 1e-12)
+        {
+            var x = System.Math.Abs(d.X);
+            return x >= System.Math.Abs(d.Y) && x >= System.Math.Abs(d.Z) ? 2 : 0;
+        }
+        return 0;
+    }
 
     /// <summary>The surface rule the primary was placed under (<see cref="EditorSurfaceAttach.EvaluateMount"/>) for a copy's parent.</summary>
     private static bool SurfaceMountLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId) =>

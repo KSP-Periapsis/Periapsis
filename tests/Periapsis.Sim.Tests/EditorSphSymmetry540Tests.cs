@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
+using Periapsis.Data.Tests;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 540: symmetry copies of surface-mounted parts on a fuselage in both buildings. A radial copy is the primary turned about the parent's axis; a mirror copy is the reflection of the
+/// primary's frame with the part's own axis (<see cref="EditorPlacement.MirrorNegatedAxis"/>) negated, which the stock craft files fit (<see cref="Stock_mirror_pairs_follow_the_negated_axis_rule"/>).
+/// </summary>
+public class EditorSphSymmetry540Tests
+{
+    private readonly ITestOutputHelper _out;
+
+    public EditorSphSymmetry540Tests(ITestOutputHelper output) => _out = output;
+
+    private static readonly string[] PartNames =
+        { "GearFixed", "StandardCtrlSrf", "basicFin", "structuralWing", "RCSBlock_v2", "radialDecoupler", "ladder1", "solarPanels1", "smallRadialEngine", "GearSmall", "roverWheel1" };
+
+    private static PartCatalogue Catalogue()
+    {
+        var root = KspCorpus.InstallRoot!;
+        return PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+    }
+
+    private static Vec3 Reflect(Vec3 v, Vec3 n) => v - n * (2.0 * Vec3.Dot(v, n));
+
+    private static string Fmt(Vec3 v) => FormattableString.Invariant($"({v.X:F2},{v.Y:F2},{v.Z:F2})");
+
+    /// <summary>Runs one case; returns null when it holds, else what failed.</summary>
+    private static string? Check(EditorFacility facility, EditorSymmetryMethod method, int count, PartDefinition part, Vec3 normal, bool withRule, out int copyCount)
+    {
+        copyCount = 0;
+        if (!EditorPlacement.TryGetSurfaceNode(part.GetAttachmentNodes(), out var node))
+            return null;
+        var draft = new EditorAssemblyDraft(facility);
+        var tank = draft.PlaceRoot("fuselage");
+        draft.ToolMethod = method;
+        draft.RadialCount = count;
+        var up = EditorFacilityFrame.SphRoot.Inverse.Rotate(Vec3.UnitY);
+        if (facility == EditorFacility.VAB)
+            up = Vec3.UnitY;
+        var hit = new EditorSurfaceHit(normal * 0.625 + new Vec3(0, 0.2, 0), normal);
+        var primary = EditorSurfaceAttach.GhostPose(Pose.Identity, hit, node, null, 0, Quat.Identity);
+        var negated = EditorPlacement.MirrorNegatedAxis(part);
+        var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), EditorPlacement.SurfaceNodeDirection(part), withRule ? negated : null);
+        copyCount = copies.Count;
+        if (method == EditorSymmetryMethod.Radial)
+        {
+            if (copies.Count != count - 1)
+                return $"{copies.Count} copies, expected {count - 1}";
+            for (var k = 1; k < count; k++)
+            {
+                var turn = Quat.FromAxisAngle(Vec3.UnitY, -2.0 * System.Math.PI * k / count);
+                var want = new Pose(turn.Rotate(primary.Position), (turn * primary.Rotation).Normalized);
+                var got = copies[k - 1].Pose;
+                if ((got.Position - want.Position).Magnitude > 1e-6)
+                    return $"copy {k} at {Fmt(got.Position)}, expected {Fmt(want.Position)}";
+                foreach (var axis in new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ })
+                {
+                    if ((got.Rotation.Rotate(axis) - want.Rotation.Rotate(axis)).Magnitude > 1e-6)
+                        return $"copy {k} axis {Fmt(axis)} to {Fmt(got.Rotation.Rotate(axis))}, expected {Fmt(want.Rotation.Rotate(axis))}";
+                }
+            }
+            return null;
+        }
+
+        if (copies.Count == 0)
+            return Vec3.Dot(normal, new Vec3(1, 0, 0)) < 0.5 && facility == EditorFacility.SPH ? null : "no copy";
+        var twin = copies[0].Pose;
+        // The reflection plane: the hangar's centre plane (normal across the fuselage's lateral axis) or, in the assembly building, opposite the aim.
+        var girth = new Vec3(primary.Position.X, 0, primary.Position.Z).Normalized;
+        var plane = facility == EditorFacility.SPH ? Vec3.Cross(Vec3.UnitY, up).Normalized : girth;
+        var wantPos = new Vec3(primary.Position.X, primary.Position.Y, primary.Position.Z);
+        wantPos = wantPos - plane * (2.0 * Vec3.Dot(wantPos, plane));
+        if ((twin.Position - wantPos).Magnitude > 1e-6)
+            return $"twin at {Fmt(twin.Position)}, expected {Fmt(wantPos)}";
+        // The twin's frame is the primary's reflected, with the part's own axis negated.
+        for (var i = 0; i < 3; i++)
+        {
+            var local = i == 0 ? Vec3.UnitX : i == 1 ? Vec3.UnitY : Vec3.UnitZ;
+            var image = primary.Rotation.Rotate(local);
+            if (i == negated)
+                image = -image;
+            var want = Reflect(image, plane);
+            var got = twin.Rotation.Rotate(local);
+            if ((got - want).Magnitude > 1e-6)
+                return $"twin axis {"XYZ"[i]} to {Fmt(got)}, expected {Fmt(want)}";
+        }
+        return null;
+    }
+
+    private static IEnumerable<(EditorFacility, EditorSymmetryMethod, int, string, Vec3)> Cases(PartCatalogue cat)
+    {
+        var normals = new Dictionary<string, Vec3>
+        {
+            ["side"] = new Vec3(1, 0, 0),
+            ["top"] = new Vec3(0, 0, -1),
+            ["45deg"] = new Vec3(1, 0, -1).Normalized,
+        };
+        foreach (var facility in new[] { EditorFacility.VAB, EditorFacility.SPH })
+        foreach (var (method, counts) in new[] { (EditorSymmetryMethod.Radial, new[] { 2, 3, 4 }), (EditorSymmetryMethod.Mirror, new[] { 2 }) })
+        foreach (var count in counts)
+        foreach (var name in PartNames)
+        foreach (var (label, n) in normals)
+            if (cat.ByName.ContainsKey(name))
+                yield return (facility, method, count, $"{name} {label}", n);
+    }
+
+    private (int Total, List<string> Failures) Sweep(bool withRule)
+    {
+        var cat = Catalogue();
+        var failures = new List<string>();
+        var total = 0;
+        foreach (var (facility, method, count, label, normal) in Cases(cat))
+        {
+            var part = cat.ByName[label.Split(' ')[0]];
+            total++;
+            var why = Check(facility, method, count, part, normal, withRule, out _);
+            if (why != null)
+                failures.Add($"| {facility} | {method} {count}x | {label} | {why} |");
+        }
+        return (total, failures);
+    }
+
+    [Fact]
+    public void Sweep_of_radial_and_mirror_copies_in_both_buildings()
+    {
+        if (KspCorpus.InstallRoot == null)
+            return;
+        var before = Sweep(false);
+        _out.WriteLine($"BEFORE (no per-part negated axis): {before.Failures.Count} of {before.Total} fail");
+        foreach (var f in before.Failures)
+            _out.WriteLine("BEFORE " + f);
+        var after = Sweep(true);
+        _out.WriteLine($"AFTER: {after.Failures.Count} of {after.Total} fail");
+        foreach (var f in after.Failures)
+            _out.WriteLine("AFTER " + f);
+        Assert.Empty(after.Failures);
+    }
+
+    [Fact]
+    public void Stock_mirror_pairs_follow_the_negated_axis_rule()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        int total = 0, hit = 0;
+        foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))
+        {
+            var load = EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(File.ReadAllText(file)), catalogue);
+            if (load is not EditorAssemblyDraftCraftLoader.LoadResult.Success ok)
+                continue;
+            var d = ok.Draft;
+            var seen = new HashSet<string>();
+            foreach (var e in d.Entries)
+            {
+                if (e.SymmetryGroupId is not { Length: > 0 } g || !seen.Add(g) || !d.TryGetGroupSymmetryMethod(g, out var m) || m != EditorSymmetryMethod.Mirror)
+                    continue;
+                var mem = d.GetGroupMembers(e.EntryId);
+                if (mem.Count != 2 || !catalogue.ByName.TryGetValue(mem[0].PartName, out var def))
+                    continue;
+                var p = mem[0].AssemblyPose;
+                var q = mem[1].AssemblyPose;
+                var n = q.Position - p.Position;
+                if (n.SqrMagnitude < 1e-6)
+                    continue;
+                total++;
+                var predicted = EditorSymmetry.ReflectedRotation(p.Rotation, n.Normalized, Vec3.UnitY, Vec3.UnitX, null, EditorPlacement.MirrorNegatedAxis(def));
+                var dot = System.Math.Abs(predicted.X * q.Rotation.X + predicted.Y * q.Rotation.Y + predicted.Z * q.Rotation.Z + predicted.W * q.Rotation.W);
+                if (dot > 0.999)
+                    hit++;
+            }
+        }
+        _out.WriteLine($"STOCK mirror pairs fitting the rule: {hit} of {total}");
+        Assert.True(total > 500);
+        Assert.True(hit >= 0.85 * total, $"{hit} of {total}");
+    }
+}

@@ -38,7 +38,8 @@ public static class EditorSymmetryCopies
         Vec3 hangarUp,
         Func<string, Pose?>? renderedPoseOf = null,
         bool keepForward = false,
-        Vec3? nodeDirLocal = null)
+        Vec3? nodeDirLocal = null,
+        int? negatedAxis = null)
     {
         var copies = new List<EditorSymmetryCopy>();
         if (string.IsNullOrEmpty(candidateParentId) || draft.RadialCount <= 1)
@@ -57,7 +58,7 @@ public static class EditorSymmetryCopies
             {
                 if (string.Equals(member.EntryId, candidateParentId, StringComparison.Ordinal))
                     continue;
-                copies.Add(new EditorSymmetryCopy(CarryToSibling(draft, from, fromPose, member, PoseOf(member), primary, surfaceAttach, hangarUp, nodeDirLocal), member.EntryId));
+                copies.Add(new EditorSymmetryCopy(CarryToSibling(draft, from, fromPose, member, PoseOf(member), primary, surfaceAttach, hangarUp, nodeDirLocal, negatedAxis), member.EntryId));
             }
             return copies;
         }
@@ -68,7 +69,7 @@ public static class EditorSymmetryCopies
         var parentPose = PoseOf(parent);
         if (draft.ToolMethod == EditorSymmetryMethod.Mirror)
         {
-            var twin = EditorSymmetry.MirrorTwin(parentPose, primary, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB);
+            var twin = EditorSymmetry.MirrorTwin(parentPose, primary, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
             if ((twin.Position - primary.Position).SqrMagnitude >= MinTwinSeparationSquared)
                 copies.Add(new EditorSymmetryCopy(twin, candidateParentId!));
             return copies;
@@ -86,12 +87,12 @@ public static class EditorSymmetryCopies
     /// or a part on the top of one wing would land under the other (plan 353).
     /// </summary>
     private static Pose CarryToSibling(
-        EditorAssemblyDraft draft, EditorAssemblyDraftEntry from, Pose fromPose, EditorAssemblyDraftEntry to, Pose toPose, Pose subject, bool surfaceAttach, Vec3 hangarUp, Vec3? nodeDirLocal)
+        EditorAssemblyDraft draft, EditorAssemblyDraftEntry from, Pose fromPose, EditorAssemblyDraftEntry to, Pose toPose, Pose subject, bool surfaceAttach, Vec3 hangarUp, Vec3? nodeDirLocal, int? negatedAxis)
     {
         if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
             && draft.GetGroupMembers(from.EntryId).Count == 2
             && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Mirror
-            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir) is { } reflected)
+            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir, negatedAxis) is { } reflected)
             return reflected;
         return EditorSymmetry.MapByParent(fromPose, toPose, subject);
     }
@@ -111,19 +112,20 @@ public static class EditorSymmetryCopies
         Pose fallback,
         bool keepForward = false,
         Vec3? nodeDirLocal = null,
-        bool surfaceAttach = false)
+        bool surfaceAttach = false,
+        int? negatedAxis = null)
     {
         if (draft.GetGroupMembers(destParentId).Count < 2
             && draft.TryGetEntry(destParentId, out var destParent)
             && draft.TryGetEntry(primaryId, out var primaryEntry))
         {
-            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB);
+            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
             return images.Count > copyIndex + 1 ? images[copyIndex + 1] : primaryEntry.AssemblyPose;
         }
         if (draft.TryGetEntry(candidateParentId, out var fromParent)
             && draft.TryGetEntry(destParentId, out var toParent)
             && draft.TryGetEntry(primaryId, out var primaryStored))
-            return CarryToSibling(draft, fromParent, fromParent.AssemblyPose, toParent, toParent.AssemblyPose, primaryStored.AssemblyPose, surfaceAttach, hangarUp, nodeDirLocal);
+            return CarryToSibling(draft, fromParent, fromParent.AssemblyPose, toParent, toParent.AssemblyPose, primaryStored.AssemblyPose, surfaceAttach, hangarUp, nodeDirLocal, negatedAxis);
         return fallback;
     }
 }

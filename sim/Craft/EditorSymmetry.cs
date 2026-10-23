@@ -104,7 +104,8 @@ public static class EditorSymmetry
         Vec3? hangarUp = null,
         bool keepForward = false,
         Vec3? nodeDirLocal = null,
-        bool aimOpposite = false)
+        bool aimOpposite = false,
+        int? negatedAxis = null)
     {
         if (method == EditorSymmetryMethod.Mirror)
         {
@@ -112,7 +113,7 @@ public static class EditorSymmetry
             // MirrorTwin needs the hangar's own vertical to know which way is
             // "sideways" and which way must stay level, and that is a property of
             // the frame the caller is working in, not of the vessel-body basis.
-            return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite) };
+            return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
         }
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
@@ -170,9 +171,9 @@ public static class EditorSymmetry
     /// other horizontal axis is the fore/aft one, turns about the vertical (it is the same wheel back to front).
     /// </param>
     /// <param name="nodeDirLocal">The part's own surface-node direction in its own numbers (its mount axis); with it the reflection above is exact for a part mounted at any angle (a fin on the upper hull). Without it, or on a standing tube (which has no fore/aft), the copy is the turn of 180 degrees about the tube's own axis (or the vertical).</param>
-    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false)
+    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false, int? negatedAxis = null)
     {
-        if (aimOpposite && AimOppositeTwin(parent, primary, nodeDirLocal) is { } aimed)
+        if (aimOpposite && AimOppositeTwin(parent, primary, nodeDirLocal, negatedAxis) is { } aimed)
             return aimed;
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
 
@@ -205,6 +206,9 @@ public static class EditorSymmetry
         var pos = parent.Position + along + flippedGirth;
 
         var lying = System.Math.Abs(Vec3.Dot(cyl, up)) < 0.5;
+        // Plan 540: the original's twin is the reflection of the primary's frame with one of the part's own axes negated (the same one for every copy of a part, see NegatedAxis).
+        if (negatedAxis is { } forced)
+            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
         if (lying && nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDir, keepForward ? null : up));
 
@@ -222,8 +226,19 @@ public static class EditorSymmetry
     /// <paramref name="forward"/>, which must stay); that leaves the up axis of a plate on a lying tube. With <paramref name="standingUp"/> (a part that stands on the ground) the vertical axis is never
     /// the negated one. Plan 353.
     /// </summary>
-    public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null)
+    public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null, int? negatedAxis = null)
     {
+        if (negatedAxis is { } fixedAxis)
+        {
+            var sn = planeNormal.Normalized;
+            var cols = new[] { rotation.Rotate(Vec3.UnitX), rotation.Rotate(Vec3.UnitY), rotation.Rotate(Vec3.UnitZ) };
+            for (var i = 0; i < 3; i++)
+            {
+                var v = i == fixedAxis ? -cols[i] : cols[i];
+                cols[i] = v - sn * (2.0 * Vec3.Dot(v, sn));
+            }
+            return FromBasis(cols[0], cols[1], cols[2]);
+        }
         var s = planeNormal.Normalized;
         var f = forward.Normalized;
         var mount = DominantAxis(nodeDirLocal);
@@ -275,7 +290,7 @@ public static class EditorSymmetry
     /// direction along the parent's axis (forward) and the mount axis outward, as <see cref="ReflectedRotation"/>. Null when the aim is on the axis (no direction to mirror across), or
     /// the mount axis is unknown.
     /// </summary>
-    public static Pose? AimOppositeTwin(Pose parent, Pose primary, Vec3? nodeDirLocal)
+    public static Pose? AimOppositeTwin(Pose parent, Pose primary, Vec3? nodeDirLocal, int? negatedAxis = null)
     {
         var cyl = parent.Rotation.Rotate(Vec3.UnitY);
         if (cyl.SqrMagnitude < 1e-16)
@@ -287,6 +302,8 @@ public static class EditorSymmetry
             return null;
         var normal = girth.Normalized;
         var position = parent.Position + cyl * Vec3.Dot(offset, cyl) - girth;
+        if (negatedAxis is { } forced)
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
         if (nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDir));
         return new Pose(position, (Quat.FromAxisAngle(cyl, System.Math.PI) * primary.Rotation).Normalized);
@@ -306,7 +323,7 @@ public static class EditorSymmetry
     /// <see cref="MapByParent"/> carries a part by the turn that took one wing to the other, which puts a sensor from the top of one wing under the other. Null when the pair is on top of
     /// each other, or the plane is horizontal (the pair stands one above the other: no fore/aft to keep), where the rigid map is right.
     /// </summary>
-    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal)
+    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis = null)
     {
         var across = toParent.Position - fromParent.Position;
         if (across.SqrMagnitude < 1e-10 || nodeDirLocal.SqrMagnitude < 1e-12)
@@ -318,7 +335,7 @@ public static class EditorSymmetry
             return null;
         var mid = (fromParent.Position + toParent.Position) * 0.5;
         var position = subject.Position - normal * (2.0 * Vec3.Dot(subject.Position - mid, normal));
-        return new Pose(position, ReflectedRotation(subject.Rotation, normal, forward.Normalized, nodeDirLocal));
+        return new Pose(position, ReflectedRotation(subject.Rotation, normal, forward.Normalized, nodeDirLocal, null, negatedAxis));
     }
 
     /// <summary>
