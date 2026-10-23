@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
+using Periapsis.Data.Tests;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 561: a Radial 2x or Mirror twin of a surface part is the exact mirror image of the primary: every feature that points along the fuselage in the primary points the same way along it in
+/// the twin (the owner's landing legs and arm part pointed opposite ways), and the mount axis goes to the reflected outward direction. Swept over every surface-mountable part of the catalogue.
+/// </summary>
+public class EditorMirrorImage561Tests
+{
+    private readonly ITestOutputHelper _out;
+
+    public EditorMirrorImage561Tests(ITestOutputHelper output) => _out = output;
+
+    private static Vec3 Reflect(Vec3 v, Vec3 n) => v - n * (2.0 * Vec3.Dot(v, n));
+
+    private static string? Check(EditorFacility facility, EditorSymmetryMethod method, PartDefinition part, Vec3 normal, double roll)
+    {
+        if (!EditorPlacement.TryGetSurfaceNode(part.GetAttachmentNodes(), out var node))
+            return null;
+        var draft = new EditorAssemblyDraft(facility);
+        var tank = draft.PlaceRoot("fuselage");
+        draft.ToolMethod = method;
+        draft.RadialCount = 2;
+        var up = facility == EditorFacility.VAB ? Vec3.UnitY : EditorFacilityFrame.SphRoot.Inverse.Rotate(Vec3.UnitY);
+        var hit = new EditorSurfaceHit(normal * 0.625 + new Vec3(0, 0.2, 0), normal);
+        var primary = EditorSurfaceAttach.GhostPose(Pose.Identity, hit, node, null, roll, Quat.Identity);
+        var nodeDir = EditorPlacement.SurfaceNodeDirection(part);
+        var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), nodeDir, EditorPlacement.MirrorNegatedAxis(part));
+        if (copies.Count == 0)
+            return null;
+        var twin = copies[0].Pose;
+        var cyl = Vec3.UnitY;
+        var axes = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ };
+        for (var i = 0; i < 3; i++)
+        {
+            var c = Vec3.Dot(primary.Rotation.Rotate(axes[i]), cyl);
+            var t = Vec3.Dot(twin.Rotation.Rotate(axes[i]), cyl);
+            if (System.Math.Abs(c) > 0.5 && System.Math.Abs(c - t) > 1e-6)
+                return $"axis {"XYZ"[i]} along the fuselage {c:F2} -> {t:F2}";
+        }
+        if (nodeDir is { } nd && nd.SqrMagnitude > 1e-12)
+        {
+            var plane = (twin.Position - primary.Position).Normalized;
+            // The mount axis is the node direction's dominant local axis (stock nodes carry small off-axis components, e.g. the fixed gear's (0.01, 1, 0)).
+            var ax = System.Math.Abs(nd.X) >= System.Math.Abs(nd.Y) && System.Math.Abs(nd.X) >= System.Math.Abs(nd.Z) ? new Vec3(System.Math.Sign(nd.X), 0, 0)
+                : System.Math.Abs(nd.Y) >= System.Math.Abs(nd.Z) ? new Vec3(0, System.Math.Sign(nd.Y), 0) : new Vec3(0, 0, System.Math.Sign(nd.Z));
+            var want = Reflect(primary.Rotation.Rotate(ax), plane);
+            var got = twin.Rotation.Rotate(ax);
+            if ((want - got).Magnitude > 1e-6)
+                return "mount axis not the reflected outward direction";
+        }
+        return null;
+    }
+
+    [Fact]
+    public void Every_surface_part_twin_is_the_mirror_image_along_the_fuselage()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var normals = new[] { new Vec3(1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, -1).Normalized, new Vec3(0, 0, 1) };
+        var failures = new SortedSet<string>();
+        var total = 0;
+        foreach (var part in cat.ByName.Values)
+        foreach (var facility in new[] { EditorFacility.VAB, EditorFacility.SPH })
+        foreach (var method in new[] { EditorSymmetryMethod.Radial, EditorSymmetryMethod.Mirror })
+        foreach (var normal in normals)
+        foreach (var roll in new[] { 0.0, 90.0, 180.0, 270.0 })
+        {
+            total++;
+            var why = Check(facility, method, part, normal, roll);
+            if (why != null)
+                failures.Add($"{part.Name} | {facility} {method} | n={normal.X:F1},{normal.Y:F1},{normal.Z:F1} roll {roll} | {why}");
+        }
+        _out.WriteLine($"{failures.Count} of {total} cases fail; parts: {failures.Select(f => f.Split(' ')[0]).Distinct().Count()}");
+        foreach (var g in failures.GroupBy(f => f.Split('|')[0] + "|" + f.Split('|')[3]))
+            _out.WriteLine($"{g.Key} x{g.Count()} e.g. {g.First()}");
+        Assert.Empty(failures);
+    }
+}

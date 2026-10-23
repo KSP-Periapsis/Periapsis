@@ -73,7 +73,7 @@ public sealed partial class EditorCheck
         OpenAndWait(CraftFacility.Sph);
         Do(() =>
         {
-            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror, $"the spaceplane hangar must default to the left/right twin, it is {Editor.Draft.ToolMethod}");
+            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial, $"the spaceplane hangar must default to Radial, it is {Editor.Draft.ToolMethod}");
             PickFromCatalogue("Mark1Cockpit");
         });
         Do(() =>
@@ -113,7 +113,7 @@ public sealed partial class EditorCheck
     {
         foreach (var method in new[] { 0, 1 })
         {
-            foreach (var countIndex in new[] { 1, 2, 3 })
+            foreach (var countIndex in new[] { 1 }) // Plan 561: 1x and 2x only (3x and up are greyed out in both methods).
             {
                 foreach (var azimuth in new[] { -45.0, 45.0, 135.0, 225.0 })
                 {

@@ -127,9 +127,9 @@ public class EditorMirror390Tests
     [Fact]
     public void Mirror_count_is_clamped_to_two_and_defaults_follow_the_facility()
     {
-        Assert.Equal(EditorSymmetryMethod.Mirror, new EditorAssemblyDraft(EditorFacility.SPH).ToolMethod);
-        Assert.Equal(EditorSymmetryMethod.Radial, new EditorAssemblyDraft(EditorFacility.VAB).ToolMethod);
-        var d = new EditorAssemblyDraft(EditorFacility.VAB) { RadialCount = 4 };
+        Assert.Equal(EditorSymmetryMethod.Radial, new EditorAssemblyDraft(EditorFacility.SPH).ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Mirror, new EditorAssemblyDraft(EditorFacility.VAB).ToolMethod);
+        var d = new EditorAssemblyDraft(EditorFacility.SPH) { RadialCount = 4 };
         d.ToggleMethod();
         Assert.Equal(EditorSymmetryMethod.Mirror, d.ToolMethod);
         Assert.Equal(2, d.RadialCount);

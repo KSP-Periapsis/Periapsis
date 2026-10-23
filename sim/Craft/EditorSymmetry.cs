@@ -207,7 +207,7 @@ public static class EditorSymmetry
         var lying = System.Math.Abs(Vec3.Dot(cyl, up)) < 0.5;
         // Plan 540: the original's twin is the reflection of the primary's frame with one of the part's own axes negated (the same one for every copy of a part, see NegatedAxis).
         if (negatedAxis is { } forced)
-            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
+            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? default, null, forced));
         if ((lying || aimOpposite) && nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDir, keepForward ? null : up));
 
@@ -227,10 +227,33 @@ public static class EditorSymmetry
     /// </summary>
     public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null, int? negatedAxis = null)
     {
-        if (negatedAxis is { } fixedAxis)
+        if (negatedAxis is { } negatedForced)
         {
+            var fixedAxis = negatedForced;
             var sn = planeNormal.Normalized;
             var cols = new[] { rotation.Rotate(Vec3.UnitX), rotation.Rotate(Vec3.UnitY), rotation.Rotate(Vec3.UnitZ) };
+            // Plan 561: the part's own axis is only right while it is not the one lying along the fuselage: a part rolled a quarter turn has its X (or Z) along the fuselage, and negating that axis
+            // turns the twin end for end (the owner's landing legs and arm part pointed opposite ways). Then the negated axis is the remaining one that is neither the fore/aft axis nor the mount axis.
+            var fwd = forward.SqrMagnitude < 1e-16 ? Vec3.UnitY : forward.Normalized;
+            var alongAxis = 0;
+            for (var i = 1; i < 3; i++)
+            {
+                if (System.Math.Abs(Vec3.Dot(cols[i], fwd)) > System.Math.Abs(Vec3.Dot(cols[alongAxis], fwd)))
+                    alongAxis = i;
+            }
+            var alongFuselage = System.Math.Abs(Vec3.Dot(cols[alongAxis], fwd)) > 0.5 ? alongAxis : -1;
+            var mountAxis = nodeDirLocal.SqrMagnitude > 1e-12 ? DominantAxis(nodeDirLocal) : -1;
+            if (fixedAxis == alongFuselage || fixedAxis == mountAxis)
+            {
+                foreach (var cand in new[] { 0, 2, 1 })
+                {
+                    if (cand != alongFuselage && cand != mountAxis)
+                    {
+                        fixedAxis = cand;
+                        break;
+                    }
+                }
+            }
             for (var i = 0; i < 3; i++)
             {
                 var v = i == fixedAxis ? -cols[i] : cols[i];
@@ -303,7 +326,7 @@ public static class EditorSymmetry
         var normal = girth.Normalized;
         var position = parent.Position + along - girth;
         if (negatedAxis is { } forced)
-            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? default, null, forced));
         if (nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDir, keepForward ? null : up));
         return new Pose(position, (Quat.FromAxisAngle(cyl, System.Math.PI) * primary.Rotation).Normalized);
@@ -328,7 +351,7 @@ public static class EditorSymmetry
         var normal = girth.Normalized;
         var position = parent.Position + cyl * Vec3.Dot(offset, cyl) - girth;
         if (negatedAxis is { } forced)
-            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDirLocal ?? default, null, forced));
         if (nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDir));
         return new Pose(position, (Quat.FromAxisAngle(cyl, System.Math.PI) * primary.Rotation).Normalized);

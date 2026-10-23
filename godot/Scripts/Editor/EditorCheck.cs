@@ -559,19 +559,19 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         {
             PressSegment(Editor.Symmetry.MethodRow, 0);
             PressKey(Key.X);
-            PressKey(Key.X);
         });
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 3, $"X twice must give Mirror x3, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        // Plan 561: Radial is 1x or 2x only (X toggles, 3x and up are greyed).
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"X once must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("radialDecoupler", "radialDecoupler",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(-45),
-            text => Check(text.Contains("surface") && text.Contains("copies=2"), "the decoupler must lie on the tank hull with two copies: " + text),
+            text => Check(text.Contains("surface") && text.Contains("copies=1"), "the decoupler must lie on the tank hull with one twin: " + text),
             shot: () => Shot("editor-symmetry-ghost.png"));
         Place("booster", "fuelTankSmall",
             () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
             text =>
             {
                 // Plan 319: the nearest drawn hit wins, so the cursor on a radial decoupler mounts the booster on the decoupler (no collision-mesh rule any more).
-                Check(text.Contains("surface") && text.Contains("copies=2"), "the booster must lie on a hull with two copies: " + text);
+                Check(text.Contains("surface") && text.Contains("copies=1"), "the booster must lie on a hull with one twin: " + text);
                 var parentId = Editor.Placement.Candidate?.ParentEntryId;
                 var parentPart = parentId is not null && Editor.Draft.TryGetEntry(parentId, out var parent) ? parent.PartName : null;
                 _report["boosterParentPart"] = parentPart;

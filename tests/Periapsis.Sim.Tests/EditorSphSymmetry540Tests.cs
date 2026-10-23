@@ -199,7 +199,19 @@ public class EditorSphSymmetry540Tests
                 if (n.SqrMagnitude < 1e-6)
                     continue;
                 total++;
-                var predicted = EditorSymmetry.ReflectedRotation(p.Rotation, n.Normalized, Vec3.UnitY, Vec3.UnitX, null, EditorPlacement.MirrorNegatedAxis(def));
+                // The bare rule (plan 561 adds a guard for a part rolled so the negated axis lies along the fuselage, which this corpus fit must not see): the reflected frame with the part's axis negated.
+                var negatedByRule = EditorPlacement.MirrorNegatedAxis(def);
+                var nn = n.Normalized;
+                var axesOf = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ };
+                var cols = new Vec3[3];
+                for (var a = 0; a < 3; a++)
+                {
+                    var image = p.Rotation.Rotate(axesOf[a]);
+                    if (a == negatedByRule)
+                        image = -image;
+                    cols[a] = Reflect(image, nn);
+                }
+                var predicted = EditorSymmetry.FromBasis(cols[0], cols[1], cols[2]);
                 var dot = System.Math.Abs(predicted.X * q.Rotation.X + predicted.Y * q.Rotation.Y + predicted.Z * q.Rotation.Z + predicted.W * q.Rotation.W);
                 if (dot > 0.999)
                     hit++;

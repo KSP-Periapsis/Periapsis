@@ -74,9 +74,9 @@ public sealed partial class EditorAssemblyDraft
     private int _stageCount;
     private readonly EditorFacility _facility;
 
-    /// <summary>Get the default symmetry method for this facility: Mirror for VAB, Radial for SPH.</summary>
+    /// <summary>Get the default symmetry method for this facility: Radial for SPH, Mirror for VAB (owner decision 2026-10-23, plan 561).</summary>
     private EditorSymmetryMethod DefaultSymmetryMethod =>
-        _facility == EditorFacility.SPH ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial;
+        _facility == EditorFacility.SPH ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror;
 
     private EditorSymmetryMethod _toolMethod;
 
@@ -123,7 +123,8 @@ public sealed partial class EditorAssemblyDraft
         set
         {
             _toolMethod = value;
-            if (_toolMethod == EditorSymmetryMethod.Mirror && _radialCount > 2)
+            // Plan 561 (owner): Radial is the plane mirror now, 1x or 2x only; switching onto either method drops a larger count to 2x.
+            if (_toolMethod != EditorSymmetryMethod.Off && _radialCount > 2)
                 _radialCount = 2;
         }
     }
@@ -651,25 +652,12 @@ public sealed partial class EditorAssemblyDraft
     /// <summary>X: on Mirror, 1 → 2 → 3 → 4 → 6 → 8 → 1; on Radial, 1 ↔ 2.</summary>
     public void CycleCount(bool reverse = false)
     {
-        if (ToolMethod == EditorSymmetryMethod.Mirror)
-        {
-            RadialCount = RadialCount == 2 ? 1 : 2;
-            return;
-        }
-
-        var counts = EditorSymmetry.CopyCounts;
-        var idx = 0;
-        for (var i = 0; i < counts.Length; i++)
-        {
-            if (counts[i] == RadialCount)
-            {
-                idx = i;
-                break;
-            }
-        }
-
-        RadialCount = counts[(idx + (reverse ? counts.Length - 1 : 1)) % counts.Length]; // plan 514: Shift+X steps down
+        // Plan 561 (owner): both methods are 1x or 2x only, so X and Shift+X toggle between them.
+        RadialCount = RadialCount == 2 ? 1 : 2;
     }
+
+    /// <summary>The counts the bar offers (plan 561): 1x and 2x only, in either method.</summary>
+    public const int MaxSymmetryCount = 2;
 
     /// <summary>R: Mirror ↔ Radial. Switching onto Radial clamps a count above 2 down to 2.</summary>
     public void ToggleMethod()

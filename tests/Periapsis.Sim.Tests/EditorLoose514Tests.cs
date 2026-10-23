@@ -33,8 +33,9 @@ public class EditorLoose514Tests
             draft.CycleCount(reverse: true);
             back.Add(draft.RadialCount);
         }
-        Assert.Equal(new[] { 2, 3, 4, 6, 8, 1, 2 }, counts);
-        Assert.Equal(new[] { 1, 8, 6, 4, 3, 2, 1 }, back);
+        // Plan 561: Radial is the plane mirror, 1x and 2x only, both directions.
+        Assert.Equal(new[] { 2, 1, 2, 1, 2, 1, 2 }, counts);
+        Assert.Equal(new[] { 1, 2, 1, 2, 1, 2, 1 }, back);
         draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.RadialCount = 1;
         draft.CycleCount(reverse: true);
