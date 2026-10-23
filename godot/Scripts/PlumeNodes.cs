@@ -343,6 +343,9 @@ public sealed class PlumeNodes
             plume.Material.SetShaderParameter("expand", (float)p.Expansion);
             plume.Material.SetShaderParameter("intensity", (float)(p.Intensity * flicker));
             plume.Material.SetShaderParameter("diamonds", (float)p.DiamondStrength);
+            // Plan 566: the white-hot spot at the exit spans about two bell widths, whatever the plume's length.
+            plume.Material.SetShaderParameter("near_gain", plume.IsRing ? 0.0f : 1.0f);
+            plume.Material.SetShaderParameter("near_len", (float)Math.Clamp(1.5 * plume.NozzleRadiusMetres / Math.Max(length, 1e-3), 0.02, 0.3));
             if (plume.IsRing)
             {
                 var shape = plume.RingShape;

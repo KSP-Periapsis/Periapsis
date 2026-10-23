@@ -330,7 +330,7 @@ internal sealed partial class PlumeCensus
             if (q.GetAngle() > 1e-3)
                 _galleryTurnAxis = q.GetAxis().Normalized();
         }
-        _galleryPlumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, _galleryTime, secondary);
+        _galleryPlumes.Apply(true, 1.0, double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_AMBIENT_ATM"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var atm) ? atm : 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, _galleryTime, secondary);
         var nozzle = _galleryPlumes.Nozzles[0];
         var focus = nozzle.ThrustNode.GlobalPosition + -(_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized() * 1.2f;
         var distance = part == "liquidEngine3_v2" ? 10f : GalleryMode is "bells" or "poodle" ? 6f : 5f;
@@ -346,8 +346,27 @@ internal sealed partial class PlumeCensus
             return;
         var path = System.IO.Path.Combine(_outDir, $"{GalleryPrefix}{label}.png");
         _saveShot(path);
+        // Plan 566: the rendered brightness along the plume's axis, from the bell exit (0) to the tail (1): the largest channel, 3x3 mean, of the frame.
+        var profile = new List<double>();
+        var image = _camera.GetViewport().GetTexture().GetImage();
+        var tailWorld = nozzle.ExitWorld + nozzle.ExhaustWorld * (float)nozzle.LengthMetres;
+        foreach (var f in new[] { 0.0, 0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.45, 0.6, 0.8 })
+        {
+            var s = _camera.UnprojectPosition(nozzle.ExitWorld.Lerp(tailWorld, (float)f));
+            double sum = 0;
+            for (var dx = -1; dx <= 1; dx++)
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var x = Math.Clamp((int)s.X + dx, 0, image.GetWidth() - 1);
+                    var y = Math.Clamp((int)s.Y + dy, 0, image.GetHeight() - 1);
+                    var c = image.GetPixel(x, y);
+                    sum += Math.Max(c.R, Math.Max(c.G, c.B));
+                }
+            profile.Add(Math.Round(sum / 9.0, 3));
+        }
         _galleryRows.Add(new
         {
+            brightnessAlongAxis = profile,
             label,
             part,
             secondary,

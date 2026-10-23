@@ -27,6 +27,10 @@ uniform float expand = 0.0;
 // Plan 436 (owner, by eye): how fast the vacuum fan thins toward its rim, and the pale white its edges fade to.
 const float FAN_RIM_EXPONENT = 4.2;
 const vec3 FAN_EDGE_WHITE = vec3(0.92, 0.95, 1.0);
+// Plan 566: a white-hot spot at the bell exit.
+const vec3 NEAR_WHITE = vec3(1.0, 0.96, 0.88);
+uniform float near_gain = 0.0;
+uniform float near_len = 0.1;
 // Plan 377: a plug nozzle's silhouette (AerospikeRules.RadiusFactor): eased in to a waist, then a column.
 uniform float ring_shape = 0.0;
 uniform float waist_t = 0.15;
@@ -86,7 +90,10 @@ void fragment() {
     vec3 colour = mix(edge_color, core_color, clamp(core + hot, 0.0, 1.0));
     colour = mix(colour, FAN_EDGE_WHITE, expand * smoothstep(0.0, 0.4, along) * sqrt(1.0 - clamp(v_facing, 0.0, 1.0)) * (1.0 - hot));
     float edge = smoothstep(0.0, 0.45, clamp(v_facing, 0.0, 1.0));
-    float brightness = intensity * edge * (fade * (0.35 + 0.65 * core) * rim * n * dia + hot * 1.5 * core);
+    // Plan 566: the brightest part is the bell exit, white-hot, and it fades smoothly over about one to two bell widths (near_len, as a fraction of the length).
+    float near = near_gain * exp(-along / max(near_len, 0.005));
+    colour = mix(colour, NEAR_WHITE, clamp(near, 0.0, 1.0) * core);
+    float brightness = intensity * edge * (fade * (0.35 + 0.65 * core) * rim * n * dia + hot * 1.5 * core + near * core * 2.2);
     ALBEDO = max(colour * brightness, vec3(0.0));
 }
 ";
