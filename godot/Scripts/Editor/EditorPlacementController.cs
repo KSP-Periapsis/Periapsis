@@ -663,7 +663,7 @@ public sealed partial class EditorPlacementController : Node
         {
             if (FairingBuild.IsInterstageNode(node.Key))
                 continue; // plan 485: a base's interstage nodes inside its shell are not offered
-            var compatible = AttachmentNode.IsSurfaceKey(node.Key) ? canLie : matingKeys.Contains(node.Key);
+            var compatible = AttachmentNode.IsSurfaceKey(node.Key) ? canLie : EditorPlacement.MatesLikeAny(node, hand.GetAttachmentNodes(), matingKeys);
             markers.Add(new NodeMarker(_ghostPose.TransformPoint(EditorPlacement.Position(node)), Held: true, compatible));
         }
         _scene.SetNodeMarkers(markers);

@@ -109,7 +109,10 @@ public static class EditorPlacement
                     continue;
                 var heldDir = heldRotation is { } hr ? hr.Rotate(Direction(n)).Normalized : Direction(n).Normalized;
                 var dot = Vec3.Dot(heldDir, parentDir);
-                if (dot < best)
+                // Plan 525: nodes that point the same way tie (a bay's inner bottom node and its outer top node both face up): the outer one, farthest along its
+                // direction from the part's centre, mates. Config order used to decide, so a held bay mated by its inner node.
+                var tie = found && System.Math.Abs(dot - best) < 1e-6 && Vec3.Dot(Position(n), Direction(n).Normalized) > Vec3.Dot(Position(childNode), Direction(childNode).Normalized) + 1e-9;
+                if (dot < best - 1e-6 || tie)
                 {
                     best = dot;
                     childNode = n;
@@ -126,6 +129,23 @@ public static class EditorPlacement
                 return true;
             }
         }
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 525: whether the held stack node <paramref name="node"/> is shown as able to mate: it is one of the mating nodes (<paramref name="matingKeys"/>) or points the same
+    /// way as one (a bay's outer top and inner bottom node both face up, and either would join the same free node).
+    /// </summary>
+    public static bool MatesLikeAny(AttachmentNode node, IReadOnlyList<AttachmentNode> heldNodes, ISet<string> matingKeys)
+    {
+        if (matingKeys.Contains(node.Key))
+            return true;
+        if (!AttachmentNode.IsStackKey(node.Key))
+            return false;
+        var dir = Direction(node).Normalized;
+        foreach (var other in heldNodes)
+            if (matingKeys.Contains(other.Key) && Vec3.Dot(dir, Direction(other).Normalized) > 0.999)
+                return true;
         return false;
     }
 

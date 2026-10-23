@@ -225,7 +225,7 @@ public sealed partial class EditorCheck
         var canLie = EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _)
             && Editor.Draft.Entries.Any(e => EditorSurfaceAttach.EvaluateMount(hand, Editor.Models.Definition(e.PartName)!, out _, out _, out _));
         foreach (var node in hand.GetAttachmentNodes())
-            expected.Add(new NodeMarker(Editor.Placement.GhostPose.TransformPoint(EditorPlacement.Position(node)), true, AttachmentNode.IsSurfaceKey(node.Key) ? canLie : heldCompatible.Contains(node.Key)));
+            expected.Add(new NodeMarker(Editor.Placement.GhostPose.TransformPoint(EditorPlacement.Position(node)), true, AttachmentNode.IsSurfaceKey(node.Key) ? canLie : EditorPlacement.MatesLikeAny(node, hand.GetAttachmentNodes(), heldCompatible)));
 
         var shown = scene.NodeMarkers;
         Check(shown.Count == expected.Count, $"{label}: {expected.Count} markers expected (free placed nodes and the held part's nodes), {shown.Count} shown");
