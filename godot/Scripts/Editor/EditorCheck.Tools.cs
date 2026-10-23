@@ -290,7 +290,9 @@ public sealed partial class EditorCheck
             var error = (pixel - placement.Cursor).Length();
             var moved = (placement.HeldRootPosition!.Value - _toolsSnapshot[0].AssemblyPose.Position).Magnitude;
             _tools["move"] = new { gripPixelError = error, movedMetres = moved };
-            Check(error < 2f, $"the grip point of the craft must stay under the pointer, it is {error:F2} px away");
+            var (aLow, aHigh) = Allowed();
+            var gBox = Editor.Scene.GhostBounds()!.Value;
+            Check(error < 2f, $"the grip point of the craft must stay under the pointer, it is {error:F2} px away (box {gBox.Position}..{gBox.End}, first box {_toolsBox0.Position}..{_toolsBox0.End}, allowed {aLow}..{aHigh}, hall {Editor.Scene.HallBounds()})");
             Check(moved > 0.3, $"the craft must follow the pointer, it moved {moved:F3} m");
             Shot("editor-tools-moved.png");
             _toolsHeld = placement.HeldRootPosition!.Value;

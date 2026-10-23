@@ -151,7 +151,9 @@ public static class EditorInteriorLayout
         var centreZ = (minZ + maxZ) * 0.5;
 
         // The floor: the highest upward-facing triangle straight under the interior frame's origin.
-        var surface = FloorSurface(walk, 0.0, 0.0, out var surfaceY);
+        // Plan 555: with a build volume, only a surface below its centre can be the floor. The level-3 assembly building has a platform 86 m above its floor under the origin, which the
+        // "highest surface" rule took for the floor: the room's top came out 4 m above it and a craft at the anchor was outside the hall.
+        var surface = FloorSurface(walk, 0.0, 0.0, result.BuildVolume?.CentreY ?? double.PositiveInfinity, out var surfaceY);
         var floor = surface ? surfaceY : minY;
         var offsetX = -centreX;
         var offsetY = -floor;
@@ -305,7 +307,7 @@ public static class EditorInteriorLayout
     // ---- the floor ----------------------------------------------------------------------------------------------------------------
 
     /// <summary>The highest upward-facing triangle of the non-backdrop meshes hit by a ray straight down at (x, z) in the interior frame.</summary>
-    private static bool FloorSurface(List<Placed> walk, double x, double z, out double surfaceY)
+    private static bool FloorSurface(List<Placed> walk, double x, double z, double ceilingY, out double surfaceY)
     {
         surfaceY = 0;
         var found = false;
@@ -344,7 +346,7 @@ public static class EditorInteriorLayout
                     var idx = sub.Indices;
                     for (var t = 0; t + 2 < idx.Length; t += 3)
                     {
-                        if (TriangleHeight(world[idx[t]], world[idx[t + 1]], world[idx[t + 2]], x, z) is { } y && (!found || y > surfaceY))
+                        if (TriangleHeight(world[idx[t]], world[idx[t + 1]], world[idx[t + 2]], x, z) is { } y && y <= ceilingY && (!found || y > surfaceY))
                         {
                             surfaceY = y;
                             found = true;
