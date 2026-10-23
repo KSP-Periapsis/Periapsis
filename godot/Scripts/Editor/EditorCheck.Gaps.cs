@@ -84,9 +84,10 @@ public sealed partial class EditorCheck
             // The pixel at the marker (a unshaded sphere, 0.2 m): its colour, searched in a small box in case the sphere is a pixel off.
             var best = 0.0;
             var at = (Vector2I)(markerScreen * imageScale);
-            for (var dy = -2; dy <= 2; dy++)
+            // Plan 577: +-4 px, not 2: the centre-of-thrust arrow (plan 573) runs through the centre-of-mass sphere on this craft and covers its middle.
+            for (var dy = -4; dy <= 4; dy++)
             {
-                for (var dx = -2; dx <= 2; dx++)
+                for (var dx = -4; dx <= 4; dx++)
                 {
                     var x = at.X + dx;
                     var y = at.Y + dy;
@@ -133,7 +134,7 @@ public sealed partial class EditorCheck
             strip.ThrustButton!.EmitSignal(BaseButton.SignalName.Pressed);
             Check(Editor.ThrustShown && !Editor.CentresShown && Editor.Scene.CentreOfThrustMarker.Visible && Editor.Scene.CentreOfThrustArrow.Visible && !Editor.Scene.CentreOfMassMarker.Visible, "CoT alone must show the thrust marker and its arrow, not the CoM marker");
             var cot = Editor.Centres!.Value;
-            _report["cotAlone"] = new { Centre = cot.CentreOfThrust, Direction = cot.ThrustDirection, Arrow = Editor.Scene.CentreOfThrustArrow.GlobalPosition.ToString(), ArrowUp = (Editor.Scene.CentreOfThrustArrow.GlobalTransform.Basis.Y).ToString() };
+            _report["cotAlone"] = new { Centre = cot.CentreOfThrust?.ToString(), Direction = cot.ThrustDirection?.ToString(), Arrow = Editor.Scene.CentreOfThrustArrow.GlobalPosition.ToString(), ArrowUp = (Editor.Scene.CentreOfThrustArrow.GlobalTransform.Basis.Y).ToString() };
             // Plan 573: a loose (ghost) part moves no centre.
             var comBefore = cot.CentreOfMass;
             Editor.Draft.PlaceFree("fuelTank", new Pose(new Vec3(30, -5, 0), Quat.Identity), 40.0);
