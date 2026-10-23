@@ -617,7 +617,7 @@ void fragment() {
     }
 
     /// <summary>Shows the ghost: one holder per entry of <paramref name="parts"/>, posed in the assembly frame (the first is the part in hand).</summary>
-    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts)
+    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts, IReadOnlyList<double?>? deploy = null)
     {
         _rigidKey = null;
         _ghostPivot.Transform = Transform3D.Identity;
@@ -638,6 +638,11 @@ void fragment() {
             var holder = _models.Instance(parts[i].Part, bottomOccupied: false);
             SetTransparency(holder, GhostTransparency);
             holder.Transform = Frames.PartTransform(parts[i].Pose);
+            // Plan 557: a picked-up part keeps its launch choice: an open service bay stays open in the hand and what is inside it is seen.
+            if (deploy is not null && i < deploy.Count && deploy[i] is { } fraction && _models.Definition(parts[i].Part) is { } ghostDefinition
+                && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D ghostClone
+                && DeployNodes.Capture(ghostClone, ghostDefinition, _models.Extract(parts[i].Part), 0.0) is { } ghostNodes)
+                ghostNodes.Apply(fraction, null, 0.0);
             if (i < _ghosts.Count)
             {
                 _ghostPivot.RemoveChild(_ghosts[i]);
@@ -664,9 +669,9 @@ void fragment() {
     /// Plan 409: shows the ghost as <see cref="SetGhost"/> does and remembers it as a rigid body under <paramref name="key"/> with its root at <paramref name="root"/>: later <see cref="MoveRigidGhost"/> calls
     /// move the pivot only, and the box of the ghost (the hall clamp, the floor) is worked out from the corners of every mesh box taken once, not from every mesh each frame (600 parts: 50 ms a frame).
     /// </summary>
-    public void SetGhostRigid(IReadOnlyList<(string Part, Pose Pose)> parts, object key, Pose root)
+    public void SetGhostRigid(IReadOnlyList<(string Part, Pose Pose)> parts, object key, Pose root, IReadOnlyList<double?>? deploy = null)
     {
-        SetGhost(parts);
+        SetGhost(parts, deploy);
         _rigidBase = Frames.PartTransform(root);
         var corners = new List<Vector3>();
         foreach (var ghost in _ghosts)

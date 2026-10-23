@@ -530,6 +530,38 @@ public sealed partial class EditorPlacementController : Node
         return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
     }
 
+    /// <summary>
+    /// Plan 557: the index of a placed cargo bay whose hollow holds <paramref name="point"/> when the hit (on another part) faces along the bay's axis, else null. The hollow is the bay's length
+    /// between its end nodes and the radius of its hull (half its middle mesh dimension). The hit part is the one stacked on an inner node, whose end face is the bay's roof or floor.
+    /// </summary>
+    private int? FindEnclosingBay(EditorAssemblyDraft draft, int hitIndex, Vec3 point, Vec3 normal)
+    {
+        for (var i = 0; i < draft.Entries.Count; i++)
+        {
+            if (i == hitIndex || !IsConnectedIndex(i) || _models.Definition(draft.Entries[i].PartName) is not { } definition || !EditorPlacement.IsCargoBay(definition))
+                continue;
+            if (_scene.HolderAt(i) is not { } holder || EditorPartModels.MeshBoundsLocal(holder) is not { } box)
+                continue;
+            var pose = draft.Entries[i].AssemblyPose;
+            var axis = pose.Rotation.Rotate(Vec3.UnitY);
+            if (System.Math.Abs(Vec3.Dot(normal, axis)) < 0.9)
+                continue;
+            var local = pose.Inverse.TransformPoint(point);
+            var half = 0.0;
+            foreach (var node in definition.GetAttachmentNodes())
+            {
+                if (AttachmentNode.IsStackKey(node.Key))
+                    half = System.Math.Max(half, System.Math.Abs(node.PosY));
+            }
+            var sizes = new[] { System.Math.Abs(box.Size.X), System.Math.Abs(box.Size.Y), System.Math.Abs(box.Size.Z) };
+            System.Array.Sort(sizes);
+            var radius = sizes[1] / 2.0;
+            if (System.Math.Abs(local.Y) <= half + 0.01 && System.Math.Sqrt(local.X * local.X + local.Z * local.Z) <= radius)
+                return i;
+        }
+        return null;
+    }
+
     private void EvaluateSurface(EditorAssemblyDraft draft, PartDefinition hand)
     {
         if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
@@ -540,6 +572,13 @@ public sealed partial class EditorPlacementController : Node
         if (hit.Index >= entries.Count)
             return;
         var parentEntry = entries[hit.Index];
+        // Plan 557: the roof and floor of a service bay are the faces of the parts stacked on its inner nodes (the bay has no cap of its own there): a hit on one belongs to the bay.
+        var creditedToBay = false;
+        if (FindEnclosingBay(draft, hit.Index, hit.Point, hit.Normal) is { } bayIndex)
+        {
+            parentEntry = entries[bayIndex];
+            creditedToBay = true;
+        }
         if (_models.Definition(parentEntry.PartName) is not { } parentPart)
             return;
         if (!EditorSurfaceAttach.EvaluateMount(hand, parentPart, out var childNode, out var parentNode, out var reason))
@@ -552,7 +591,7 @@ public sealed partial class EditorPlacementController : Node
         var camera = _scene.Camera;
         var rayOrigin = frames.ToAssembly(camera.ProjectRayOrigin(_cursor));
         var rayDirection = frames.DirectionToAssembly(camera.ProjectRayNormal(_cursor)).Normalized;
-        var parentMeshes = _scene.MeshesOf(hit.Index);
+        var parentMeshes = creditedToBay ? Array.Empty<MeshInstance3D>() : _scene.MeshesOf(hit.Index);
         // The drawn mesh of the parent answers the rule's probes (the same ray, and again inward along a snapped normal).
         bool Probe(Vec3 origin, Vec3 direction, out Vec3 point, out Vec3 normal)
         {
@@ -623,10 +662,11 @@ public sealed partial class EditorPlacementController : Node
             parts.Add((hand.Name, copy.Pose));
             AppendBranch(parts, copy.Pose);
         }
+        var deploy = GhostDeploy(parts.Count);
         if (_grip is { } whole && _copies.Count == 0)
-            _scene.SetGhostRigid(parts, whole, _ghostPose);
+            _scene.SetGhostRigid(parts, whole, _ghostPose, deploy);
         else
-            _scene.SetGhost(parts);
+            _scene.SetGhost(parts, deploy);
         if (_grip is null)
             ShowNodeMarkers(hand);
         else
@@ -678,6 +718,22 @@ public sealed partial class EditorPlacementController : Node
     }
 
     /// <summary>The picked-up branch's descendants keep their pose relative to the held part, under the root pose <paramref name="root"/>.</summary>
+    /// <summary>Plan 557: the deploy fraction each ghost part shows (the picked-up entries' own launch choice, repeated for each symmetry copy), or null when nothing was picked up.</summary>
+    private double?[]? GhostDeploy(int count)
+    {
+        if (_subtree is not { Count: > 0 } subtree)
+            return null;
+        var result = new double?[count];
+        var perSet = subtree.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var entry = subtree[i % perSet];
+            if (_models.Definition(entry.PartName) is { } definition && Periapsis.Sim.Presentation.PartWindowModel.IsEditorDeployable(definition))
+                result[i] = Periapsis.Sim.Presentation.PartWindowModel.EditorStartsExtended(definition, entry.LaunchSettings ?? default) ? 1.0 : 0.0;
+        }
+        return result;
+    }
+
     private void AppendBranch(List<(string, Pose)> parts, Pose root)
     {
         if (_subtree is not { Count: > 1 } subtree)

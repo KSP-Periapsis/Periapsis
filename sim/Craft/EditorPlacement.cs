@@ -176,6 +176,17 @@ public static class EditorPlacement
     /// <summary>Plan 528: a stack snap farther than this, in metres, loses to a surface mount under the cursor for a part whose stack nodes all sit on its surface node. [H] our choice (about the radius of a size-0 pod).</summary>
     public const double SurfaceBeatsFarStackMetres = 0.25;
 
+    /// <summary>Plan 557: whether the part carries a cargo-bay module (a service bay).</summary>
+    public static bool IsCargoBay(PartDefinition part)
+    {
+        foreach (var n in part.SourceNode.Nodes)
+        {
+            if (n.Name == "MODULE" && n.GetValues("name") is { Count: > 0 } v && v[0].Trim() == "ModuleCargoBay")
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Plan 528: whether every stack node of <paramref name="part"/> lies on its surface node (an antenna's <c>node_stack_bottom</c> and <c>node_attach</c> are one point): such a part is a
     /// radial part first. With a free node anywhere near on screen it stack-snapped there before it ever lay on the hull under the cursor, so the Communotron 88-88 could hardly be surface mounted.

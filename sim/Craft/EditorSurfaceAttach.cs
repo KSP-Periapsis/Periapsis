@@ -38,6 +38,9 @@ public static class EditorSurfaceAttach
     /// <summary>How far above the snapped point the re-probe starts, in metres.</summary>
     public const double ReprobeLiftMetres = 5.0;
 
+    /// <summary>The farthest a re-probe may move the snapped point, in metres (plan 557). [H] our choice: a slope's change under a snap is millimetres.</summary>
+    public const double ReprobeMaxShiftMetres = 0.1;
+
     /// <summary>
     /// Whether <paramref name="held"/> may mount on <paramref name="parent"/>'s surface, and the nodes the mount uses. The parent accepts surface mounts when its
     /// attach rule position 3 is set; with its own <c>node_attach</c> the full compatibility rule runs, without one only the held part's surface gate (position 1) does
@@ -113,7 +116,10 @@ public static class EditorSurfaceAttach
         if (snap && IsOnRoundHull(parentPose, point, normal))
         {
             (point, normal) = SnapToMeridian(parentPose, point, normal);
-            if (probe is not null && probe(point + normal * ReprobeLiftMetres, -normal, out var snapPoint, out var snapNormal))
+            // Plan 557: the re-probe only refines the slope under the snapped point; a hit far from it is another face (a cap's outside seen from above the hollow of a service
+            // bay: the inner floor and roof, whose normals lie along the axis, were thrown onto the shell's outer face) and is ignored.
+            if (probe is not null && probe(point + normal * ReprobeLiftMetres, -normal, out var snapPoint, out var snapNormal)
+                && (snapPoint - point).Magnitude <= ReprobeMaxShiftMetres)
             {
                 point = snapPoint;
                 normal = snapNormal;
