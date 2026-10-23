@@ -309,6 +309,21 @@ intent and not licence.
 - [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
       gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
 - [ ] Fix the 9-bundle edge case in the directory reader.
+- [x] **Editor-interior ambient crew and vehicles (2026-10-23)**,
+      `observations/OBS-2026-10-23-editor-ambient-crew-and-vehicles.md`, for a Periapsis research request.
+      - The interiors are `level12`–`14` (hangar) and `level15`–`17` (assembly building).
+      - The figures are inline scene objects: 41 per hangar scene, 40 per assembly-building scene. There are 9
+        kinds, each with its own clip set (stored names listed).
+      - They use the full-size figure rig at net scale 1.000 in all 6 scenes.
+      - Each actor's behaviour component is exactly `float, n, n × PPtr<waypoint>, int32 0`: **243 of 243** actors
+        consumed exactly.
+      - There are 35 waypoint nodes per scene. Walk clips are in place; the movement law is runtime (negative
+        result).
+      - Vehicles exist only in the tier-3 scenes: baked looping 30 s / 62 s clips on the prop groups (keys
+        dumped). `level17`'s clip carries a curve for a truck that isn't in the scene.
+      - There are 0 `AudioSource`s in all 6 scenes.
+
+      New modes: `assetprobe ambientcrew`, `clipkeys`. Not yet promoted into `17`.
 
 ### 2.4 Validation harness
 

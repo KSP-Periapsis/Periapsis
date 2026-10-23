@@ -7,7 +7,8 @@
 // (mode `animbind`).
 using System.Text;
 
-class ClipCurve { public string Kind = ""; public string Path = ""; public string Attr = ""; public int Keys; public float T0, T1; }
+class ClipCurve { public string Kind = ""; public string Path = ""; public string Attr = ""; public int Keys; public float T0, T1;
+    public List<(float t, float[] v)> KeyVals = new(); }   // (time, value) per key; filled for the dense curve kinds (ambientcrew clipkeys)
 
 class ClipInfo
 {
@@ -55,15 +56,21 @@ static class ClipParser
 
     // AnimationCurve<T>: vector<Keyframe<T>>, preInf, postInf, rotationOrder.
     // Keyframe<T>: time, value T, inSlope T, outSlope T, weightedMode int, inWeight T, outWeight T.
+    [ThreadStatic] static List<(float t, float[] v)>? lastKeys;
+
     static (int keys, float t0, float t1) Curve(R r, int tFloats)
     {
         int n = r.Count();
         int stride = 4 + 3 * 4 * tFloats + 4 + 2 * 4 * tFloats;
         float t0 = 0, t1 = 0;
+        lastKeys = new();
         for (int i = 0; i < n; i++)
         {
             float t = BitConverter.ToSingle(r.B, r.P);
             if (i == 0) t0 = t; t1 = t;
+            var v = new float[tFloats];
+            for (int j = 0; j < tFloats; j++) v[j] = BitConverter.ToSingle(r.B, r.P + 4 + 4 * j);
+            lastKeys.Add((t, v));
             r.Skip(stride);
         }
         r.I32(); r.I32(); r.I32();
@@ -91,7 +98,7 @@ static class ClipParser
             c.Name = r.Str();
             c.Legacy = r.U8(); c.Compressed = r.U8(); c.HQ = r.U8(); r.Align();
             int n = r.Count();
-            for (int i = 0; i < n; i++) { var (k, t0, t1) = Curve(r, 4); c.Curves.Add(new ClipCurve { Kind = "rot", Path = r.Str(), Keys = k, T0 = t0, T1 = t1 }); }
+            for (int i = 0; i < n; i++) { var (k, t0, t1) = Curve(r, 4); c.Curves.Add(new ClipCurve { Kind = "rot", Path = r.Str(), Keys = k, T0 = t0, T1 = t1, KeyVals = lastKeys! }); }
             n = r.Count();   // compressed rotation curves
             for (int i = 0; i < n; i++)
             {
@@ -105,14 +112,14 @@ static class ClipParser
             foreach (var kind in new[] { "euler", "pos", "scale" })
             {
                 n = r.Count();
-                for (int i = 0; i < n; i++) { var (k, t0, t1) = Curve(r, 3); c.Curves.Add(new ClipCurve { Kind = kind, Path = r.Str(), Keys = k, T0 = t0, T1 = t1 }); }
+                for (int i = 0; i < n; i++) { var (k, t0, t1) = Curve(r, 3); c.Curves.Add(new ClipCurve { Kind = kind, Path = r.Str(), Keys = k, T0 = t0, T1 = t1, KeyVals = lastKeys! }); }
             }
             n = r.Count();   // float curves
             for (int i = 0; i < n; i++)
             {
                 var (k, t0, t1) = Curve(r, 1);
                 string attr = r.Str(), path = r.Str(); r.Skip(12); r.I32();
-                c.Curves.Add(new ClipCurve { Kind = "float", Path = path, Attr = attr, Keys = k, T0 = t0, T1 = t1 });
+                c.Curves.Add(new ClipCurve { Kind = "float", Path = path, Attr = attr, Keys = k, T0 = t0, T1 = t1, KeyVals = lastKeys! });
             }
             n = r.Count();   // PPtr curves
             for (int i = 0; i < n; i++)

@@ -234,6 +234,8 @@ static class Program
         if (mode == "animbind") { AnimBindMode.Run(files, args[2], long.Parse(args[3]), args.Length > 4 && args[4] == "v"); return; }
         if (mode == "mecbind") { MecBindMode.Run(files, args[2], args.Length > 3 && args[3] == "v"); return; }
         if (mode == "mecvalues") { MecValuesMode.Run(files, args.Length > 2 && args[2] == "v"); return; }
+        if (mode == "clipkeys") { AmbientCrew.ClipKeys(files, args[2], long.Parse(args[3])); return; }
+        if (mode == "ambientcrew") { AmbientCrew.Run(files, args[2], args[3]); return; }
         if (mode == "animatorscan") { AnimatorScanMode.Run(files, args[2]); return; }
         if (mode == "animcomp") { CrewFigure.RunAnimComp(files, args.Length > 2 ? args[2] : null); return; }
         if (mode == "audioclip") { AudioClipMode.Run(files); return; }
