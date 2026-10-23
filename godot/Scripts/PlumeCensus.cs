@@ -285,7 +285,7 @@ internal sealed partial class PlumeCensus
     private Basis? _galleryRestBasis;
     private Vector3? _galleryTurnAxis;
 
-    private int _galleryIndex, _galleryFrame;
+    private int _galleryIndex, _galleryFrame, _gallerySeq;
     private PlumeNodes? _galleryPlumes;
     private Node3D? _galleryParent;
     private double _galleryTime;
@@ -344,6 +344,16 @@ internal sealed partial class PlumeCensus
         _camera.SetFreeView(focus + side * distance - up * (0.2f * distance), focus, up);
         if (++_galleryFrame < 6)
             return;
+        // Plan 570: PERIAPSIS_PLUME_SEQUENCE=1 takes three shots 0.5 s apart (<label>-s0..s2) to show the soot streaks changing.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_SEQUENCE") == "1" && _gallerySeq < 3)
+        {
+            _saveShot(System.IO.Path.Combine(_outDir, $"{GalleryPrefix}{label}-s{_gallerySeq}.png"));
+            _gallerySeq++;
+            _galleryTime += 0.5;
+            _galleryFrame = 0;
+            return;
+        }
+        _gallerySeq = 0;
         var path = System.IO.Path.Combine(_outDir, $"{GalleryPrefix}{label}.png");
         _saveShot(path);
         // Plan 566: the rendered brightness along the plume's axis, from the bell exit (0) to the tail (1): the largest channel, 3x3 mean, of the frame.
@@ -367,6 +377,9 @@ internal sealed partial class PlumeCensus
         _galleryRows.Add(new
         {
             brightnessAlongAxis = profile,
+            // Plan 570: the blended kerosene look; its alpha at the exit is near_gain * exp(0) * facing term = 1 (the shader's opaque term).
+            liquidLook = nozzle.Material.Shader is { } sh && sh.Code.Contains("blend_mix"),
+            exitAlpha = nozzle.Material.Shader is { } sh2 && sh2.Code.Contains("blend_mix") ? Math.Min(1.0, (double)nozzle.Material.GetShaderParameter("near_gain")) : 0.0,
             label,
             part,
             secondary,

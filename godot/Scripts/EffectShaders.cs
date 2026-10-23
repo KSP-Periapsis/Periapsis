@@ -98,6 +98,47 @@ void fragment() {
 }
 ";
 
+    /// <summary>
+    /// Plan 570 (owner design choice, 2026-10-23, an improvement on the original): the kerosene plume. The same tube and brightness as <see cref="Plume"/>, but blended
+    /// (not added) so it can be opaque and can carry dark streaks: alpha 1 and white at the bell exit, turning translucent and warm along the plume; sooty streaks,
+    /// low-frequency noise scrolling downstream and drifting in and out, mostly in the outer layer, fewer in vacuum (the <c>expand</c> uniform). Built from the
+    /// additive source so the shape and the brightness stay one code.
+    /// </summary>
+    public static readonly string PlumeLiquid = Plume
+        .Replace("render_mode blend_add,", "render_mode blend_mix,")
+        .Replace("float value_noise(vec2 p) {", @"float soot_noise(vec2 p) {
+    // Periodic in x (8 cells around the tube) so the streaks have no seam.
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 a = vec2(mod(i.x, 8.0), i.y);
+    vec2 b = vec2(mod(i.x + 1.0, 8.0), i.y);
+    return mix(mix(hash(a), hash(b), u.x), mix(hash(a + vec2(0.0, 1.0)), hash(b + vec2(0.0, 1.0)), u.x), u.y);
+}
+
+float value_noise(vec2 p) {")
+        .Replace("    ALBEDO = max(colour * brightness, vec3(0.0));", @"    // Warmer along the plume: white at the exit, yellow then orange downstream.
+    colour = mix(colour, mix(edge_color, vec3(1.0, 0.62, 0.2), 0.6), smoothstep(0.02, 0.25, along) * 0.9);
+    vec3 emit = max(colour * brightness * 0.8, vec3(0.0));
+    float m = max(emit.r, max(emit.g, emit.b));
+    float face = smoothstep(0.0, 0.35, clamp(v_facing, 0.0, 1.0));
+    // Opaque and white at the exit, fading over the same one to two bell widths as the hot spot.
+    float opaque = clamp(near_gain * exp(-along / max(0.6 * near_len, 0.005)), 0.0, 1.0) * face;
+    // Soot: two low-frequency fields, one scrolling downstream and one drifting, so streaks form and fade; mostly the outer layer, fewer in vacuum.
+    float s1 = soot_noise(vec2(v_uv.x * 8.0, along * 7.0 - TIME * 2.2));
+    float s2 = soot_noise(vec2(v_uv.x * 8.0 + 3.1, along * 4.0 - TIME * 0.9 + 5.3 + 0.8 * sin(TIME * 0.9)));
+    float streak = smoothstep(0.38, 0.6, 0.55 * s1 + 0.45 * s2);
+    float outer = 0.6 + 0.4 * (1.0 - clamp(v_facing, 0.0, 1.0));
+    float zone = smoothstep(0.03, 0.12, along) * (1.0 - smoothstep(0.6, 0.97, along));
+    float soot = streak * outer * zone * face * mix(1.0, 0.3, expand) * near_gain;
+    float base_alpha = min(m * 0.85, 0.85);
+    vec3 hue = colour * min(1.0, 0.7 + m);
+    hue = mix(min(hue, vec3(1.0)), NEAR_WHITE, opaque);
+    hue = mix(hue, vec3(0.03, 0.025, 0.02), clamp(soot * 1.8, 0.0, 0.92));
+    float alpha = max(base_alpha, max(opaque, soot * 0.85));
+    ALBEDO = hue;
+    ALPHA = clamp(alpha, 0.0, 1.0);");
+
     /// <summary>Smoke puff: a camera-facing quad per multimesh instance (size in the instance basis, rotation in custom data x, colour per instance).</summary>
     public const string Puff = @"
 shader_type spatial;

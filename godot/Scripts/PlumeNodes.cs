@@ -246,6 +246,7 @@ public sealed class PlumeNodes
             }
             var (gimbalNode, gimbalLinked) = FindGimbalNode(clone, definition, thrust);
             var material = new ShaderMaterial { Shader = SharedShader };
+            SelectLook(material, flames[0].Style ?? style, ring);
             SetColours(material, flames[0].Style ?? style);
             if (ring)
                 SetRingColours(material);
@@ -285,6 +286,7 @@ public sealed class PlumeNodes
                 plume.FlameStyle = flame.Style;
                 if (flame.Style is { } changed)
                 {
+                    SelectLook(plume.Material, changed, plume.IsRing);
                     SetColours(plume.Material, changed);
                     if (plume.IsRing)
                         SetRingColours(plume.Material);
@@ -404,6 +406,17 @@ public sealed class PlumeNodes
             }
         }
         return (first, false);
+    }
+
+    /// <summary>Plan 570 diagnostic: <c>PERIAPSIS_PLUME_LIQUID_OFF=1</c> draws kerosene plumes with the additive look (for the frame-cost baseline).</summary>
+    private static readonly bool LiquidOff = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_LIQUID_OFF") == "1";
+
+    /// <summary>Plan 570: a liquid fuel and oxidizer (kerosene-class) flame uses the blended plume (opaque white exit, soot streaks); every other style and the ring plume keep the additive one.</summary>
+    private static void SelectLook(ShaderMaterial material, PlumeStyle style, bool ring)
+    {
+        var want = style == PlumeStyle.LiquidFuelOxidizer && !ring && !LiquidOff ? LiquidShader : SharedShader;
+        if (!ReferenceEquals(material.Shader, want))
+            material.Shader = want;
     }
 
     private static void SetColours(ShaderMaterial material, PlumeStyle style)
@@ -584,6 +597,9 @@ public sealed class PlumeNodes
     }
 
     // ---- shared resources ------------------------------------------------------------------------------------
+
+    private static Shader? _liquidShader;
+    private static Shader LiquidShader => _liquidShader ??= new Shader { Code = EffectShaders.PlumeLiquid };
 
     private static Shader SharedShader => _sharedShader ??= new Shader { Code = EffectShaders.Plume };
 
