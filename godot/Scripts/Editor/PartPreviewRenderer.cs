@@ -25,6 +25,7 @@ public sealed partial class PartPreviewRenderer : Node
     private const double StrayMetres = 30.0;
     private const int PoolSize = 1;
     private const double BudgetMilliseconds = 5.0;
+    private const float ThreeQuarterYaw = 0.7f;
     private static readonly Vector3 ViewDirection = new Vector3(0.8f, 0.55f, 1.0f).Normalized();
 
     private sealed class Slot
@@ -200,17 +201,43 @@ public sealed partial class PartPreviewRenderer : Node
     /// </summary>
     public static Transform3D TurnedToFaceCamera(Transform3D upright, Periapsis.Data.Parts.PartDefinition? part, Node3D holder)
     {
-        if (part is null || Periapsis.Sim.Presentation.PartPreviewRules.LiesNoseForward(part) || EditorPartModels.MeshBoundsLocal(holder) is not { } bounds
-            || Periapsis.Sim.Presentation.PartPreviewRules.OutwardDirection(part, bounds.Centre, bounds.Size) is not { } outward)
+        if (part is null || Periapsis.Sim.Presentation.PartPreviewRules.LiesNoseForward(part) || EditorPartModels.MeshBoundsLocal(holder) is not { } bounds)
             return upright;
+        if (Periapsis.Sim.Presentation.PartPreviewRules.OutwardDirection(part, bounds.Centre, bounds.Size) is not { } outward)
+            return TurnedOffFlatFace(upright, bounds.Size);
         var stageOutward = upright.Basis * GodotFrames.ModelBasis * new Vector3((float)outward.X, (float)outward.Y, (float)outward.Z);
         var flat = new Vector3(stageOutward.X, 0f, stageOutward.Z);
         if (flat.Length() < 0.5f)
-            return upright;
+            return TurnedOffFlatFace(upright, bounds.Size);
         var toCamera = new Vector3(ViewDirection.X, 0f, ViewDirection.Z).Normalized();
         flat = flat.Normalized();
-        var yaw = Mathf.Atan2(flat.Cross(toCamera).Y, flat.Dot(toCamera));
+        // Plan 530: not square on. Facing the camera exactly drew a wheel (a disc whose outward side is its face) as a flat circle; a quarter turn short of that is the three-quarter view.
+        var yaw = Mathf.Atan2(flat.Cross(toCamera).Y, flat.Dot(toCamera)) + ThreeQuarterYaw;
         return new Transform3D(new Basis(Vector3.Up, yaw) * upright.Basis, upright.Origin);
+    }
+
+    /// <summary>
+    /// Plan 530: a part with no outer side (a flat panel, a plate-like or boxy part) stands with its flat face toward the camera when the box round its meshes is much thinner along one horizontal
+    /// axis than the other (under 0.5 times): it is turned about the vertical so that face is 45 degrees off the view, whichever way is the shorter turn. Parts that already read well are left alone.
+    /// </summary>
+    private static Transform3D TurnedOffFlatFace(Transform3D upright, Periapsis.Sim.Math.Vec3 size)
+    {
+        var basis = upright.Basis * GodotFrames.ModelBasis;
+        var ex = Math.Abs(basis.X.X) * size.X + Math.Abs(basis.Y.X) * size.Y + Math.Abs(basis.Z.X) * size.Z;
+        var ez = Math.Abs(basis.X.Z) * size.X + Math.Abs(basis.Y.Z) * size.Y + Math.Abs(basis.Z.Z) * size.Z;
+        if (Math.Min(ex, ez) > 0.6 * Math.Max(ex, ez))
+            return upright;
+        var normal = ex < ez ? new Vector3(1f, 0f, 0f) : new Vector3(0f, 0f, 1f);
+        var toCamera = new Vector3(ViewDirection.X, 0f, ViewDirection.Z).Normalized();
+        // The signed angle from the face's normal to the camera, either way round (a face has two sides): the nearest of the two.
+        var angle = Mathf.Atan2(normal.Cross(toCamera).Y, normal.Dot(toCamera));
+        if (angle > Mathf.Pi / 2) angle -= Mathf.Pi;
+        if (angle < -Mathf.Pi / 2) angle += Mathf.Pi;
+        if (Math.Abs(angle) > 1.0f)
+            return upright;
+        // 1.1 rad (63 degrees) between the face's normal and the view: the face is seen at a clear slant, its thickness showing.
+        var turn = angle >= 0 ? angle - 1.1f : angle + 1.1f;
+        return new Transform3D(new Basis(Vector3.Up, turn) * upright.Basis, upright.Origin);
     }
 
     private bool SetUp(Slot slot, string name)

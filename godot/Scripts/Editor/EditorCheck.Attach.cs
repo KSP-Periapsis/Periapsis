@@ -140,7 +140,8 @@ public sealed partial class EditorCheck
                 var facing = flat.Length() < 0.01f ? 1f : flat.Normalized().Dot(toCamera);
                 _report["facing-" + name] = Math.Round(facing, 3);
                 _log.Add($"{name}: outer side {o.X:F2},{o.Y:F2},{o.Z:F2}; facing the camera {facing:F3}");
-                Check(Math.Abs(stageOutward.Y) > 0.9f || facing > 0.99f, $"{name}: its outer side must face the camera ({facing:F3})");
+                // Plan 530: a three-quarter view, 0.7 rad short of square on (cos 0.765), not face-on.
+                Check(Math.Abs(stageOutward.Y) > 0.9f || (facing > 0.7f && facing < 0.85f), $"{name}: its outer side must face the camera at a three-quarter angle ({facing:F3})");
                 holder.QueueFree();
                 var image = Editor.Previews.Get(name)?.GetImage();
                 if (image is null)
@@ -148,6 +149,43 @@ public sealed partial class EditorCheck
                 image.Resize(image.GetWidth() * 3, image.GetHeight() * 3, Image.Interpolation.Lanczos);
                 image.SavePng(Path.Combine(_outDir, "editor-attach-preview-" + name + ".png"));
             }
+        });
+
+        // 4. Plan 530: wheels and a spread of other parts, drawn in the three-quarter view, as a contact sheet and with the share of the tile each silhouette fills.
+        var sheetNames = new[] { "roverWheel1", "roverWheel2", "roverWheel3", "wheelMed", "GearSmall", "parachuteRadial", "radialDrogue", "RCSBlock_v2", "radialDecoupler", "fuelTank", "liquidEngine", "Decoupler_1", "Decoupler_2", "Separator_1", "radialDecoupler2", "HeatShield1", "HeatShield2", "dockingPort2", "dockingPortLarge", "solarPanels1", "solarPanels2", "solarPanels3", "solarPanels4", "solarPanels5", "navLight1", "telescopicLadder", "parachuteSingle", "MiniDrill", "RadialDrill", "spotLight1" };
+        Do(() => Editor.Previews.Request(sheetNames));
+        Add(() => sheetNames.All(n => Editor.Models.Definition(n) is null || Editor.Previews.Get(n) is not null) || (_stepSeconds > 40 && FailOnce("sheet previews not ready")));
+        Do(() =>
+        {
+            const int tile = PartPreviewRenderer.Size;
+            var sheet = Image.CreateEmpty(tile * 6, tile * 6, false, Image.Format.Rgba8);
+            sheet.Fill(new Color(0.18f, 0.2f, 0.24f));
+            var index = 0;
+            foreach (var name in sheetNames)
+            {
+                var image = Editor.Previews.Get(name)?.GetImage();
+                if (image is null)
+                {
+                    _log.Add($"{name}: no picture (not in this install)");
+                    continue;
+                }
+                image.Convert(Image.Format.Rgba8);
+                int x0 = tile, y0 = tile, x1 = -1, y1 = -1;
+                for (var y = 0; y < image.GetHeight(); y++)
+                    for (var x = 0; x < image.GetWidth(); x++)
+                        if (image.GetPixel(x, y).A > 0.1f)
+                        {
+                            x0 = Math.Min(x0, x); x1 = Math.Max(x1, x);
+                            y0 = Math.Min(y0, y); y1 = Math.Max(y1, y);
+                        }
+                var fill = x1 < 0 ? 0.0 : Math.Max(x1 - x0 + 1, y1 - y0 + 1) / (double)tile;
+                _report["fill-" + name] = Math.Round(fill, 3);
+                _log.Add($"{name}: silhouette spans {fill:P0} of the tile");
+                Check(fill > 0.5, $"{name}: silhouette fills only {fill:P0} of its tile");
+                sheet.BlitRect(image, new Rect2I(0, 0, image.GetWidth(), image.GetHeight()), new Vector2I(index % 6 * tile, index / 6 * tile));
+                index++;
+            }
+            sheet.SavePng(Path.Combine(_outDir, "editor-attach-contact-sheet.png"));
         });
     }
 }
