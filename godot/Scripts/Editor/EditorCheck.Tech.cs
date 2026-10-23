@@ -127,6 +127,31 @@ public sealed partial class EditorCheck
             w.Canvas.ShowStart();
         });
         Add(() => _stepSeconds > 0.3);
+        // Plan 553: a hard flick carries the view only a short way, inside the limits, and it stops within half a second.
+        Do(() =>
+        {
+            var c = TechWindow!.Canvas;
+            var before = c.Pan;
+            c.Fling(new Vector2(-30000, 0));
+            _report["flingStartPan"] = new[] { before.X, before.Y };
+        });
+        Add(() => _stepSeconds > 0.5);
+        Do(() =>
+        {
+            var c = TechWindow!.Canvas;
+            var p = c.Pan;
+            _report["flingEndPan"] = new[] { p.X, p.Y };
+            Check(!c.Animating, "the glide has stopped within 0.5 s of a hard flick");
+            Check(p.X > -TechTreeCanvas.FlingMaxSpeed * TechTreeCanvas.FlingSeconds - 200, $"a hard flick moved the view only a short way: pan x {p.X}");
+            c.Fling(new Vector2(-300, 0));
+            Check(!c.Animating, "a slow release does not glide");
+            for (var i = 0; i < 20; i++)
+                c.Fling(new Vector2(-30000, 0));
+            c.PanBy(new Vector2(-100000, 0));
+            Check(c.Pan.X > -c.Size.X * 3 && c.Pan.X < c.Size.X, $"pan stays within the limits after repeated flings and a huge pan: {c.Pan.X}");
+            c.ShowStart();
+        });
+        Add(() => _stepSeconds > 0.3);
 
         // 3. A click on a tile selects it.
         Do(() =>

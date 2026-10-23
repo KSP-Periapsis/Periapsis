@@ -394,11 +394,9 @@ public sealed partial class TechTreeCanvas : Control
                         Select(id);
                         NodeClicked?.Invoke(id);
                     }
-                    else if (_pressing && _dragging && Time.GetTicksMsec() - _lastMotionMs < 90 && _velocity.Length() > 200)
+                    else if (_pressing && _dragging && Time.GetTicksMsec() - _lastMotionMs < 90)
                     {
-                        // Let go while moving: glide on for a moment.
-                        _panTarget = ClampPan(_pan + _velocity * 0.22f, _zoom);
-                        SetProcess(true);
+                        Fling(_velocity);
                     }
                     _pressing = false;
                     _dragging = false;
@@ -427,10 +425,30 @@ public sealed partial class TechTreeCanvas : Control
         }
     }
 
+    /// <summary>Slowest release speed (px/s) that still glides; a slower drag stops where it was let go (plan 553).</summary>
+    public const double FlingMinSpeed = 700;
+
+    /// <summary>Fastest glide speed (px/s) taken from a release.</summary>
+    public const double FlingMaxSpeed = 1200;
+
+    /// <summary>Seconds of the release speed carried over as glide distance (a fast flick travels at most about 70 px).</summary>
+    public const double FlingSeconds = 0.06;
+
+    /// <summary>Lets go while moving at <paramref name="velocity"/> (px/s): a slow release does not glide, a fast one glides a short, capped distance, and the end point is kept inside the pan limits.</summary>
+    public void Fling(Vector2 velocity)
+    {
+        var speed = velocity.Length();
+        if (speed < FlingMinSpeed)
+            return;
+        var capped = velocity * (float)(Math.Min(speed, FlingMaxSpeed) / speed);
+        _panTarget = ClampPan(_pan + capped * (float)FlingSeconds, _zoom);
+        SetProcess(true);
+    }
+
     /// <summary>Keeps some of the tree in view: a pan never carries the whole tree off the canvas.</summary>
     private Vector2 ClampPan(Vector2 pan, double zoom)
     {
-        var keep = UiTheme.Px(80);
+        var keep = Mathf.Min(Mathf.Max(UiTheme.Px(120), Size.Length() * 0.12f), Mathf.Min(Size.X, Size.Y) * 0.4f);
         var w = TreeWidth * zoom;
         var h = TreeHeight * zoom;
         var half = new Vector2(TileWidth, TileHeight) * 0.5f * zoom;
@@ -451,7 +469,7 @@ public sealed partial class TechTreeCanvas : Control
     /// <summary>Moves the view by a pixel offset (the harness pans without a mouse).</summary>
     public void PanBy(Vector2 offset)
     {
-        _pan += offset;
+        _pan = ClampPan(_pan + offset, _zoom);
         _panTarget = _pan;
         QueueRedraw();
     }
