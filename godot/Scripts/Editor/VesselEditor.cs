@@ -801,6 +801,12 @@ public sealed partial class VesselEditor : Node
             Note("Nothing to save: the craft is empty.");
             return null;
         }
+        if (EditorCraftFiles.IsUntitled(shipName))
+        {
+            Note("Name the craft before saving it.");
+            _topBar.NameField?.GrabFocus();
+            return null;
+        }
         if (_shipsDirectory() is not { } directory)
         {
             Note("Nothing saved: no game is active, so there is no Ships folder to write to.");

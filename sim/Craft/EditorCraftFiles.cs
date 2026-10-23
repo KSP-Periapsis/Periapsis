@@ -17,6 +17,19 @@ public static class EditorCraftFiles
     /// <summary>The ship name given to the file a launch writes.</summary>
     public const string LaunchShipName = "Launch Vehicle";
 
+    /// <summary>The placeholder the editor shows for a craft nobody named.</summary>
+    public const string UntitledShipName = "Untitled Ship";
+
+    /// <summary>True when a save must be refused for this name (plan 563): empty, blank, or still a placeholder.</summary>
+    public static bool IsUntitled(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return true;
+        var trimmed = name.Trim();
+        return string.Equals(trimmed, UntitledShipName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "Untitled Space Craft", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The file a launch writes into the game's editor folder.</summary>
     public const string LaunchFileName = "launch.craft";
 
