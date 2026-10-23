@@ -381,8 +381,11 @@ public static class EditorPlacement
                 }
                 // Plan 521: a service or cargo bay has an inner node (top2) 5 cm from its outer one (top) pointing the other way. A node whose direction already opposes the held
                 // node's wins over one that would turn the part round when the two are nearly as close, so the outer node is not lost to the inner one 2 cm nearer the cursor.
-                if (Vec3.Dot(ghostRotation.Rotate(Direction(childNode)).Normalized, parentPose.Rotation.Rotate(Direction(parentNode)).Normalized) > 0.0)
-                    measure += project is not null ? SameFacingBiasPixels : SameFacingBiasMetres;
+                // Plan 549: not when the held node already lies on the side the parent node points to (a part held inside the bay, past the inner node): there the inner node is the one meant.
+                var parentDirWorld = parentPose.Rotation.Rotate(Direction(parentNode)).Normalized;
+                var heldInsideOfNode = Vec3.Dot(childNodeGuess - parentNodeWorld, parentDirWorld) > 0.0;
+                if (!heldInsideOfNode && Vec3.Dot(ghostRotation.Rotate(Direction(childNode)).Normalized, parentDirWorld) > 0.0)
+                    measure +=project is not null ? SameFacingBiasPixels : SameFacingBiasMetres;
                 if (measure < nearestMeasure)
                 {
                     nearestMeasure = measure;

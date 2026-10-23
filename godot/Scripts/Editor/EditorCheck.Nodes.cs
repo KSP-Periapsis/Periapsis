@@ -8,6 +8,7 @@ using Periapsis.Data.Parts;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
@@ -27,6 +28,11 @@ public sealed partial class EditorCheck
 
     private void AddNodesScript()
     {
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_NODES_BAY") == "1")
+        {
+            AddBayScript();
+            return;
+        }
         var catalogue = () => Editor.PartCatalogue;
         Do(() => PickFromCatalogue("mk1pod_v2"));
         Place("fuelTank", "fuelTank",
@@ -224,6 +230,60 @@ public sealed partial class EditorCheck
             });
             Add(() => _stepSeconds > 0.4);
             Do(() => CheckSurfaceMountMarkers(partName));
+        }
+    }
+
+    /// <summary>
+    /// Plan 549: an open service bay as the root, parts held while the camera looks into it from every side: the hover must lie on the bay's inner wall or its inner node when the
+    /// cursor ray's first hit is inside, and the ghost's distance from the bay's axis is reported (the bay's inner radius is under 0.6 m, its hull 0.625).
+    /// </summary>
+    private void AddBayScript()
+    {
+        Do(() =>
+        {
+            PickFromCatalogue("ServiceBay_125_v2");
+            var bay = Editor.Models.Definition("ServiceBay_125_v2")!;
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_BAY_CLOSED") != "1")
+            {
+                PartWindowModel.ApplyEditor(Editor.Draft, Editor.Draft.Entries[0].EntryId, bay, PartWindowModel.EditorActionDeploy);
+                Editor.Scene.RefreshDeploy(Editor.Draft);
+            }
+        });
+        Add(() => _stepSeconds > 2.0);
+        foreach (var held in new[] { "sensorThermometer", "batteryPack" })
+        {
+            foreach (var azimuth in new[] { 0, 60 })
+            {
+                var part = held;
+                var az = azimuth;
+                foreach (var side in new[] { -0.55, -0.4, -0.2, 0.2, 0.4, 0.55 })
+                {
+                    var up = side;
+                    Do(() => PickFromCatalogue(part));
+                    // The camera looks along the az direction at a point offset sideways (across the bay) from its centre.
+                    Do(() => Aim(Entry(0).AssemblyPose.Position + new Vec3(-Math.Sin(az * Math.PI / 180.0), 0, Math.Cos(az * Math.PI / 180.0)) * up, new Vec3(Math.Cos(az * Math.PI / 180.0), 0.05, Math.Sin(az * Math.PI / 180.0))));
+                    Add(() =>
+                    {
+                        var bay = Entry(0).AssemblyPose;
+                        var axis = bay.Rotation.Rotate(Vec3.UnitY);
+                        var rel = Editor.Placement.GhostPose.Position - bay.Position;
+                        var radial = (rel - axis * Vec3.Dot(rel, axis)).Magnitude;
+                        var cam = Editor.Scene.Camera;
+                        var frames = Editor.Scene.Frames;
+                        var rayText = "ray=miss";
+                        if (new MeshRayCast().TryCast(Editor.Scene.PlacedMeshes(), cam.ProjectRayOrigin(Editor.Placement.Cursor), cam.ProjectRayNormal(Editor.Placement.Cursor), out var hit, out _, out var normal))
+                        {
+                            var p = frames.ToAssembly(hit) - bay.Position;
+                            var n = frames.DirectionToAssembly(normal).Normalized;
+                            var r = p - axis * Vec3.Dot(p, axis);
+                            rayText = $"rayHitRadial={r.Magnitude:F2} normalDotOut={Vec3.Dot(n, r.SqrMagnitude > 1e-8 ? r.Normalized : axis):F2}";
+                        }
+                        _log.Add($"bay {part} az={az} side={up}: {Describe(Editor.Draft, Editor.Placement)} ghostRadial={radial:F2} axial={Vec3.Dot(rel, axis):F2} {rayText}");
+                        return true;
+                    });
+                    Do(() => Editor.Placement.Cancel());
+                }
+            }
         }
     }
 
