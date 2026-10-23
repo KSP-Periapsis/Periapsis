@@ -771,8 +771,8 @@ public sealed partial class StartMenu : Control
     }
 
     /// <summary>Plan 402: the mode beside a game's name in the list, nothing for a sandbox game.</summary>
-    private static string ModeTag(string? mode) => GameModeRules.IsSandbox(mode) ? "" : "   [" + GameModeRules.DisplayName(mode) + "]";
+    private static string ModeTag(string? mode) => "   [" + GameModeRules.DisplayName(mode) + "]";
 
     private static string Describe(SavePointEntry point) =>
-        string.Format(CultureInfo.InvariantCulture, "{0}   UT {1:F0} s   {2} vessel(s)", point.Name, point.Meta.UniversalTime, point.Meta.VesselCount);
+        string.Format(CultureInfo.InvariantCulture, "{0}   {1}   {2} vessel(s)", point.Name, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(point.Meta.UniversalTime), point.Meta.VesselCount);
 }

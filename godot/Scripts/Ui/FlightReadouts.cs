@@ -176,7 +176,7 @@ public sealed partial class FlightReadouts : Control
         // Status (top left).
         var status = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var (stageRow, stage) = UiKit.Row("STAGE", "0");
-        var (utRow, ut) = UiKit.Row("UT", "0 s");
+        var (utRow, ut) = UiKit.Row("Date", "Year 1, Day 1, 00:00:00");
         var (warpRow, warp) = UiKit.Row("WARP", "1x");
         _stage = stage;
         _ut = ut;
@@ -277,7 +277,7 @@ public sealed partial class FlightReadouts : Control
         Put(_seaValue, HudText.FormatDistance(snapshot.SeaLevelAltitudeMetres));
         Put(_situation, HudText.SituationLine(snapshot.Situation, snapshot.BiomeDisplayName));
         Put(_stage, stage.ToString(CultureInfo.InvariantCulture));
-        Put(_ut, universalTime.ToString("#,##0.0", CultureInfo.InvariantCulture) + " s");
+        Put(_ut, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(universalTime));
         Put(_warp, warp.ToString("0", CultureInfo.InvariantCulture) + "x");
         Put(_apoapsis, HudText.ApoapsisValue(snapshot));
         Put(_periapsis, HudText.PeriapsisValue(snapshot));

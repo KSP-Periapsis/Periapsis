@@ -26,6 +26,7 @@ public sealed partial class HubView : CanvasLayer
     private readonly Button _settings;
     private readonly Button _flag;
     private readonly Label _clock;
+    private readonly Label _date;
     private readonly Button _sun;
     private readonly TimeWarpBar _warpBar;
     private readonly PanelContainer _hover;
@@ -96,6 +97,10 @@ public sealed partial class HubView : CanvasLayer
         _clock = UiKit.Text("--:--", UiTheme.FontHeading);
         _clock.Name = "LocalTime";
         clockText.AddChild(_clock);
+        // Plan 562: the date (year, day, time of the home planet) under the local time; it follows the clock live.
+        _date = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _date.Name = "DateLine";
+        clockText.AddChild(_date);
         clockRow.AddChild(clockText);
         _sun = UiKit.IconButton(ToolIcons.Get(ToolIcons.Sun), "", "Warp to the next morning");
         _sun.Name = "WarpToDay";
@@ -190,6 +195,9 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>Shows the local solar time.</summary>
     public void SetClock(string text) => _clock.Text = text;
+
+    /// <summary>Plan 562: the date line under the local time ("Year 1, Day 3, 04:12:07").</summary>
+    public void SetDate(string text) => _date.Text = text;
 
     /// <summary>Raised when Settings is pressed.</summary>
     public event Action? SettingsRequested;

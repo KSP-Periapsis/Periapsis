@@ -1044,6 +1044,7 @@ public partial class Boot
         if (_hubRefusedRate is not null && _hubRefusedAge >= UiTheme.WarpRefusedShownSeconds)
             _hubRefusedRate = null;
         _hub!.View.SetClock(session.PadSolarTimeText);
+        _hub.View.SetDate(Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(session.UniversalTime));
         _hub.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
     }
 
