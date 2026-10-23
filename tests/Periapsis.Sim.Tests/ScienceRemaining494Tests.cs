@@ -12,10 +12,10 @@ public class ScienceRemaining494Tests
 {
     [Theory]
     [InlineData(null, "")]
-    [InlineData(0.0, " · +0")]
-    [InlineData(5.0, " · +5")]
-    [InlineData(2.46, " · +2.5")]
-    [InlineData(-0.3, " · +0")]
+    [InlineData(0.0, " · 0")]
+    [InlineData(5.0, " · 5")]
+    [InlineData(2.46, " · 2.5")]
+    [InlineData(-0.3, " · 0")]
     public void The_badge_is_a_middle_dot_and_a_plus_never_a_bracket(double? remaining, string badge)
     {
         Assert.Equal(badge, DemoFreePlaySession.ScienceRemainingBadge(remaining));
@@ -40,6 +40,22 @@ public class ScienceRemaining494Tests
 
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
+
+    [Fact]
+    public void Install_the_crew_window_report_label_carries_the_science_value_plan_552()
+    {
+        var s = Pad("Science");
+        if (s == null)
+            return;
+        var name = s.World.Vessels[0].Crew?.SelectMany(kv => kv.Value).FirstOrDefault();
+        if (name == null || !s.CrewReportAvailable(name))
+            return;
+        var remaining = s.CrewReportScienceRemaining(name);
+        Assert.NotNull(remaining);
+        Assert.Equal("Report" + DemoFreePlaySession.ScienceRemainingBadge(remaining), s.CrewReportButtonLabel(name));
+        Assert.Contains(" · ", s.CrewReportButtonLabel(name));
+        Assert.DoesNotContain("+", s.CrewReportButtonLabel(name));
+    }
 
     [Fact]
     public void Install_sandbox_shows_no_figure()
@@ -79,6 +95,6 @@ public class ScienceRemaining494Tests
         Assert.Null(s.RunExperiment(0, pod, 0));
         Assert.Equal(0.0, s.ExperimentScienceRemaining(0, pod, 0)!.Value, 9);
         var held = s.GetAvailableActions(0, pod).First(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal));
-        Assert.EndsWith(" · +0", held.Label);
+        Assert.EndsWith(" · 0", held.Label);
     }
 }

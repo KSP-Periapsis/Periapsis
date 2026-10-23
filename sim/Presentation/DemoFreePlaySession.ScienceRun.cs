@@ -417,11 +417,11 @@ public sealed partial class DemoFreePlaySession
         EvaExperimentTarget(experimentId) is { } t ? ExperimentScienceRemaining(t.Vessel, t.PartId, t.Module) : null;
 
     /// <summary>
-    /// Plan 494: the badge a button carries for <paramref name="remaining"/> science: <c> · +5</c> (one decimal when there is a fraction, <c> · +0</c> when none is left), empty for null.
+    /// Plan 494: the badge a button carries for <paramref name="remaining"/> science: <c> · 5</c> (no sign: science is never negative; one decimal when there is a fraction, <c> · 0</c> when none is left), empty for null.
     /// It is a middle dot and a plus sign so it never reads as a hotkey, which a button shows in brackets.
     /// </summary>
     public static string ScienceRemainingBadge(double? remaining) =>
-        remaining is { } r ? " · +" + (System.Math.Round(System.Math.Max(0.0, r), 1)).ToString("0.#", CultureInfo.InvariantCulture) : "";
+        remaining is { } r ? " · " + (System.Math.Round(System.Math.Max(0.0, r), 1)).ToString("0.#", CultureInfo.InvariantCulture) : "";
 
     /// <summary>
     /// Runs experiment module <paramref name="module"/> of a part (plan 405): the result is held in the module, the event reaches the ledger, and the dialog is queued.

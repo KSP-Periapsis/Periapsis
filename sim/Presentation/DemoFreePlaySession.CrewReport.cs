@@ -49,6 +49,10 @@ public sealed partial class DemoFreePlaySession
     public double? CrewReportScienceRemaining(string crewName) =>
         CrewReportTargetFor(crewName) is { } t ? ExperimentScienceRemaining(t.Vessel, t.PartId, t.Module) : null;
 
+    /// <summary>Plan 552: the short label of the Crew window's report button: "Review" for a held result, else "Report" and the science still to gain (the part window's badge).</summary>
+    public string CrewReportButtonLabel(string crewName) =>
+        CrewReportRefusal(crewName) == "holds a result" ? "Review" : "Report" + ScienceRemainingBadge(CrewReportScienceRemaining(crewName));
+
     /// <summary>
     /// Runs the crew report of the part the person sits in (the science dialog opens with its result). A part that already holds its report opens the dialog on it instead, so the person can keep,
     /// transmit or reset it. Returns null, or why not.

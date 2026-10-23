@@ -450,7 +450,9 @@ public sealed partial class CrewPanel : DraggablePanel
         {
             var refusal = _session.CrewReportRefusal(name);
             // Plan 438: short labels that fit the half-width button; the detail is in the tooltip.
-            _detailReport.Text = refusal == "holds a result" ? "Review" : "Report";
+            var reportLabel = _session.CrewReportButtonLabel(name);
+            if (_detailReport.Text != reportLabel)
+                _detailReport.Text = reportLabel;
             _detailReport.ClipText = true;
             _detailReport.Disabled = refusal is not (null or "holds a result");
             _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal
