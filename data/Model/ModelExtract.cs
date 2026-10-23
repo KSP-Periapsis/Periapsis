@@ -231,7 +231,7 @@ public sealed class ObjectNode
     /// <summary>A copy of this object with another local rotation (plan 527).</summary>
     public ObjectNode WithRotation(float[] rotation) =>
         new(Name, Position, rotation, Scale, Meshes, Children, IsActive, StaticBatchWindow, Light, HasMeshCollider, BoxCollider, SphereCollider, CapsuleCollider,
-            MaterialIndices, GameObjectTag, GameObjectLayer, RawChunks) { Animation = Animation };
+            MaterialIndices, GameObjectTag, GameObjectLayer, RawChunks) { Animation = Animation, MaterialEntries = MaterialEntries };
 
     /// <summary>Object name from the .mu file.</summary>
     public string Name { get; }
@@ -260,6 +260,8 @@ public sealed class ObjectNode
     /// <summary>The <c>Animation</c> component this object carries, with its clips resolved (plan 398); null when it has none or the reader was not asked to look. A scene object only; a part model's clips are <see cref="ModelAnimation"/>.</summary>
     public Periapsis.Data.Scene.FacilityNodeAnimation? Animation { get; init; }
 
+    /// <summary>Plan 559: the materials of this scene object's own renderer, one per slot in the renderer's order (a slot repeated keeps its place); null when it has none or it is not a scene object.</summary>
+    public IReadOnlyList<Periapsis.Data.Scene.SceneMaterialEntry>? MaterialEntries { get; init; }
     /// <summary>Child objects in the hierarchy.</summary>
     public IReadOnlyList<ObjectNode> Children { get; }
 

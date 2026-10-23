@@ -157,7 +157,10 @@ public sealed class FacilityTreeBuild
         _built[node] = holder;
         Objects++;
 
-        _result.MaterialsByGoName.TryGetValue(node.Name, out var entries);
+        // Plan 559: the object's own materials; the by-name map merges the objects that share a name (a route guide called Mesh1 took the first Mesh1's materials).
+        SceneMaterialEntry[]? entries = node.MaterialEntries is { Count: > 0 } own ? own.ToArray() : null;
+        if (entries is null)
+            _result.MaterialsByGoName.TryGetValue(node.Name, out entries);
         var mesh = new ArrayMesh();
         var cursor = 0;
         foreach (var md in node.Meshes)

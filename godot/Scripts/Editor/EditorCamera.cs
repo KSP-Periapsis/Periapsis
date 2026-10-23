@@ -181,7 +181,58 @@ public sealed partial class EditorCamera : Camera3D
         var lo = box.Position;
         var hi = box.End;
         _target = new Vector3(Math.Clamp(_target.X, lo.X, hi.X), Math.Clamp(_target.Y, lo.Y, hi.Y), Math.Clamp(_target.Z, lo.Z, hi.Z));
+        KeepUnderRoof(box);
     }
+
+    private Vector3? _lastCovered;
+
+    /// <summary>True when something of the shell is above <paramref name="point"/>: the point is under the building's roof (a ray straight up meets the shell collider).</summary>
+    private bool UnderRoof(Vector3 point)
+    {
+        var query = PhysicsRayQueryParameters3D.Create(point, point + new Vector3(0f, 600f, 0f), EditorInterior.WallLayer);
+        return GetWorld3D().DirectSpaceState.IntersectRay(query).Count > 0;
+    }
+
+    /// <summary>
+    /// Plan 559: the hall's box is the box round the shell, and a building is not a box: the corner of the box lies outside the walls of the level-3 assembly building (a notch) and of the hangar (under
+    /// the arch's springing), where the target stood in the yard and the camera showed the grass, the shafts and the backdrop ground. The target stays under the roof: one that is not is moved back toward
+    /// the last place that was, to the last metre or so (a bisection), so it slides along the outline rather than stopping.
+    /// </summary>
+    private void KeepUnderRoof(Aabb box)
+    {
+        if (!UseWalls || !IsInsideTree())
+            return;
+        if (UnderRoof(_target))
+        {
+            _lastCovered = _target;
+            return;
+        }
+        var start = _lastCovered ?? new Vector3(box.GetCenter().X, _target.Y, box.GetCenter().Z);
+        if (!UnderRoof(start))
+            return;
+        var good = start;
+        var bad = _target;
+        for (var i = 0; i < 12; i++)
+        {
+            var middle = (good + bad) * 0.5f;
+            if (UnderRoof(middle))
+                good = middle;
+            else
+                bad = middle;
+        }
+        // The edge of the roof is a wall or its doorway: stand a target margin inside it, so the camera's sphere cast starts clear of the wall (a cast that starts in contact moves freely through it).
+        var back = start - good;
+        if (back.Length() > 1e-4f)
+            good += back.Normalized() * (float)Math.Min(TargetMargin, back.Length());
+        _target = good;
+        _lastCovered = good;
+    }
+
+    /// <summary>True when the orbit target is under the building's roof (plan 559; the harness checks it).</summary>
+    public bool TargetUnderRoof => !UseWalls || !IsInsideTree() || UnderRoof(_target);
+
+    /// <summary>True when <paramref name="point"/> is under the building's roof (plan 559; the harness checks the camera's place).</summary>
+    public bool IsUnderRoof(Vector3 point) => !UseWalls || !IsInsideTree() || UnderRoof(point);
 
     /// <summary>
     /// The distance along <paramref name="dir"/> (unit, from the target) at which the ray leaves the inner hall box, at most <paramref name="wanted"/>. The target is inside the box and the box is convex,
@@ -203,7 +254,25 @@ public sealed partial class EditorCamera : Camera3D
             var limit = d > 0 ? (hi[axis] - _target[axis]) / d : (lo[axis] - _target[axis]) / d;
             t = Math.Min(t, Math.Max(limit, 0.0));
         }
-        return t;
+        return UseWalls && IsInsideTree() && !UnderRoof(_target + dir * t) ? Math.Max(KeepCameraUnderRoof(dir, t) - WallMargin, 0.0) : t;
+    }
+
+    /// <summary>
+    /// Plan 559: the farthest the camera may be along <paramref name="dir"/> (at most <paramref name="wanted"/>) and still be under the roof, by bisection. The sphere cast stops the camera at a wall, but
+    /// at the arch's springing or a notch the hall's box reaches past the wall and a cast that starts in contact with it lets the camera through.
+    /// </summary>
+    private double KeepCameraUnderRoof(Vector3 dir, double wanted)
+    {
+        double good = 0.0, bad = wanted;
+        for (var i = 0; i < 12; i++)
+        {
+            var middle = (good + bad) * 0.5;
+            if (UnderRoof(_target + dir * (float)middle))
+                good = middle;
+            else
+                bad = middle;
+        }
+        return good;
     }
 
     /// <summary>Moves the target to <paramref name="point"/> (kept inside the room's height range).</summary>
@@ -298,6 +367,28 @@ public sealed partial class EditorCamera : Camera3D
         if (delta > 0.0 && _previous is { } before && (held || _held))
         {
             place = before.Lerp(wanted, 1.0 - Math.Exp(-delta * WallEase));
+            // Plan 559: the hall is convex, the building's outline is not: between two places under the roof the easing can pass a notch, outside. It then goes straight to where it is wanted.
+            if (UseWalls && IsInsideTree() && !UnderRoof(place))
+            {
+                // It stops at the last place under the roof on its way (a bisection from where it was), so it slides along the outline and does not jump.
+                if (UnderRoof(before))
+                {
+                    Vector3 good = before, bad = place;
+                    for (var i = 0; i < 10; i++)
+                    {
+                        var middle = (good + bad) * 0.5f;
+                        if (UnderRoof(middle))
+                            good = middle;
+                        else
+                            bad = middle;
+                    }
+                    place = good;
+                }
+                else
+                {
+                    place = wanted;
+                }
+            }
             held = held || place.DistanceTo(wanted) > 1e-3;
         }
         _held = held;

@@ -54,6 +54,13 @@ public sealed partial class FacilityAnimator : Node
     /// <summary>How many built nodes the clip's transform curves drive.</summary>
     public int DrivenNodes => _driven.Length;
 
+    /// <summary>The built nodes the clip's transform curves drive (the harness reads their places).</summary>
+    public IEnumerable<Node3D> DrivenNodeList()
+    {
+        foreach (var i in _driven)
+            yield return _nodes[i]!;
+    }
+
     /// <summary>How many of the clip's transform curves name a node that was not built and so are ignored.</summary>
     public int UnboundCurves { get; }
 
@@ -104,8 +111,7 @@ public sealed partial class FacilityAnimator : Node
                 unbound++;
         }
         _driven = new int[driven.Count];
-        driven.CopyTo(_driven);
-        UnboundCurves = unbound;
+        driven.CopyTo(_driven);        UnboundCurves = unbound;
 
         foreach (var floatCurve in _clip.FloatCurves)
         {

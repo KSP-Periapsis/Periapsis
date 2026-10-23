@@ -236,7 +236,8 @@ public class EditorInteriorCatalogueTests
             (EditorFacility.SPH, 3, 107, 25, 0, 25, 0, 0, 25, 18, 0),
             (EditorFacility.VAB, 1, 94, 7, 2, 5, 0, 0, 6, 6, 2),
             (EditorFacility.VAB, 2, 428, 27, 8, 19, 0, 0, 8, 8, 8),
-            (EditorFacility.VAB, 3, 330, 75, 2, 73, 0, 0, 67, 46, 2),
+            // Plan 559: the mesh cache's key named the path id but not the file, so seven of VAB 3's external meshes took the mesh of an earlier file's same path id (67 distinct -> 74, 46 names -> 47; the elevator truck drew a 58 by 72 m strip pattern).
+            (EditorFacility.VAB, 3, 330, 75, 2, 73, 0, 0, 74, 47, 2),
         };
 
         int totalFilters = 0;

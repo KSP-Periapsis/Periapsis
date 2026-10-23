@@ -269,6 +269,7 @@ public sealed class FacilityModelExtractor
         _skinSources.Clear();
         _distinctMeshNames.Clear();
         _goMaterials.Clear();
+        _entryCache.Clear();
         _uniqueTexRefs.Clear();
         _resolvedTexRefs.Clear();
         _texFileIds.Clear();
@@ -395,6 +396,8 @@ public sealed class FacilityModelExtractor
 
         // Collect meshes from MeshFilter and SkinnedMeshRenderer components on this GameObject.
         var meshes = new List<MeshData>();
+        // Plan 559: this object's own materials, in its renderer's slot order (the by-name map cannot tell apart the objects of one name: many are called Mesh1).
+        List<SceneMaterialEntry>? ownMaterials = null;
         if (go != null)
         {
             foreach (var (fileId, componentPathId) in go.Components)
@@ -428,14 +431,16 @@ public sealed class FacilityModelExtractor
                             meshData = WithSkin(meshData, smr);
                         if (meshData != null) meshes.Add(meshData);
                         // Plan 287: a skinned renderer's materials sit behind the same 64-byte prefix as a mesh renderer's.
-                        ParseMaterialsFromRenderer(name, smrBytes);
+                        if (ParseMaterialsFromRenderer(name, smrBytes) is { } smrMaterials)
+                            (ownMaterials ??= new List<SceneMaterialEntry>()).AddRange(smrMaterials);
                     }
                 }
                 // MeshRenderer (classId 23) — collect materials for this GameObject.
                 else if (TryGetClassId(componentPathId, out classId) && classId == 23)
                 {
                     var mrBytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
-                    ParseMaterialsFromRenderer(name, mrBytes);
+                    if (ParseMaterialsFromRenderer(name, mrBytes) is { } mrMaterials)
+                        (ownMaterials ??= new List<SceneMaterialEntry>()).AddRange(mrMaterials);
                 }
             }
         }
@@ -523,6 +528,7 @@ public sealed class FacilityModelExtractor
             capsuleCollider)
         {
             Animation = animation,
+            MaterialEntries = ownMaterials?.ToArray(),
         };
     }
 
@@ -630,7 +636,10 @@ public sealed class FacilityModelExtractor
             }
 
             _externalCount++;
-            return DecodeMeshObject(targetFile, targetObj, "ext");
+            // Plan 559: the cache key names the file the mesh is in as well as its path id: two files have a mesh of the same path id (the hangar's elevator truck and another file's strip mesh), and one key for
+            // both gave the second the first's mesh.
+            var fileKey = _filePathTracker.TryGetValue(targetFile, out var targetPath) ? "ext:" + Path.GetFileName(targetPath) : "ext:" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(targetFile);
+            return DecodeMeshObject(targetFile, targetObj, fileKey);
         }
 
         // Internal reference: look up in the source file.
@@ -834,22 +843,27 @@ public sealed class FacilityModelExtractor
     /// Parses SceneMeshRenderer → reads Material PPtrs → resolves each via workspace/source file
     /// → parses with SceneMaterial.Parse() → stores MaterialData + collects texture refs.
     /// </summary>
-    private void ParseMaterialsFromRenderer(string goName, byte[] mrBytes)
+    private List<SceneMaterialEntry>? ParseMaterialsFromRenderer(string goName, byte[] mrBytes)
     {
         var mr = SceneMeshRenderer.Parse(mrBytes);
-        if (mr == null || mr.Materials.Count == 0) return;
+        if (mr == null || mr.Materials.Count == 0) return null;
 
-        // Track which materials we've already parsed (a GO might have multiple renderers).
-        var seenPathIds = new HashSet<long>();
-
+        // Plan 559: a renderer's material list is indexed by submesh, and the same material may stand in several slots (the level-3 hangar's batch: nine submeshes, six materials). A repeated slot
+        // is the entry already read, added again at its own place, so a later slot keeps its index (dropping the repeat moved every later submesh onto the wrong material: the hangar's walls
+        // were drawn with the railings' cut-out one and were see-through).
+        // The entry of a material is read once per object name (the Godot head draws one material per entry).
         var materialList = new List<SceneMaterialEntry>();
 
         foreach (var matRef in mr.Materials)
         {
             if (matRef.FileId == 0 && matRef.PathId == 0) continue; // null ref
 
-            // Skip duplicates within this renderer
-            if (!seenPathIds.Add(matRef.PathId)) continue;
+            // A material already read for an earlier slot (of this renderer, or of another with the object's name) stands in this slot too.
+            if (_entryCache.TryGetValue((goName, matRef.FileId, matRef.PathId), out var repeated))
+            {
+                materialList.Add(repeated);
+                continue;
+            }
 
             byte[]? matBytes = null;
             // The file the material object actually lives in. A material's own texture PPtrs are
@@ -921,21 +935,25 @@ public sealed class FacilityModelExtractor
                 ShaderSource = ResolveShaderSource(matOwner, sceneMat.Shader),
             };
             materialList.Add(entry);
+            _entryCache[(goName, matRef.FileId, matRef.PathId)] = entry;
         }
 
         if (materialList.Count > 0)
         {
-            // Merge with existing entries for this GO name (multiple renderers possible).
+            // Merge with existing entries for this GO name (multiple renderers possible): the by-name map, which an object that shares its name with others cannot be told apart in.
             if (!_goMaterials.TryGetValue(goName, out var existing))
             {
-                _goMaterials[goName] = materialList;
+                _goMaterials[goName] = new List<SceneMaterialEntry>(materialList);
             }
             else
             {
                 existing.AddRange(materialList);
             }
         }
+        return materialList;
     }
+
+    private readonly Dictionary<(string Name, int FileId, long PathId), SceneMaterialEntry> _entryCache = new();
 
     private readonly Dictionary<(string File, long PathId), string?> _shaderNames = new();
 

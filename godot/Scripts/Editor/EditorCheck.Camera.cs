@@ -36,10 +36,12 @@ public sealed partial class EditorCheck
                 Do(() => CameraExtremes(tag, report));
                 if (tier == 3 || t == tiers[^1])
                 {
-                    Do(() => FrameTightCorner());
+                    Do(() => FrameTightCorner(tag));
                     Wait(1.0);
                     Do(() => Shot($"editor-camera-{tag.ToLowerInvariant()}.png"));
                 }
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_ROOM_SHOTS") is { Length: > 0 } && tier == 3)
+                    AddRoomShots(tag);
                 Do(() => Editor.Scene.Camera.ClearFreeView());
                 Do(() => Flight!.CloseEditor());
                 Do(() => Flight!.ForgetEditors());
@@ -60,6 +62,7 @@ public sealed partial class EditorCheck
             if (b.Size.X > 25 || b.Size.Y > 25 || b.Size.Z > 25)
                 big.Add($"{m.Name}|{m.GetParent()?.Name}|{m.GetParent()?.GetParent()?.Name}|c({b.GetCenter().X:F0},{b.GetCenter().Y:F0},{b.GetCenter().Z:F0})|s({b.Size.X:F0},{b.Size.Y:F0},{b.Size.Z:F0})|tri{m.Mesh.GetFaces().Length / 3}");
         }
+        RoomDiagnostics(tag, report);
         var pl = Editor.Interior.Plan!;
         report["plan"] = $"offset({pl.OffsetX:F1},{pl.OffsetY:F1},{pl.OffsetZ:F1}) anchorY {pl.AnchorY:F1} floor {pl.FloorHeight:F1} roomMin({pl.RoomMin.X:F1},{pl.RoomMin.Y:F1},{pl.RoomMin.Z:F1}) roomMax({pl.RoomMax.X:F1},{pl.RoomMax.Y:F1},{pl.RoomMax.Z:F1}) volume " + (pl.Volume is { } v ? $"c({v.CentreX:F1},{v.CentreY:F1},{v.CentreZ:F1}) e({v.ExtentX:F1},{v.ExtentY:F1},{v.ExtentZ:F1})" : "none");
         var hall = cam.Hall;
@@ -79,6 +82,8 @@ public sealed partial class EditorCheck
         var samples = 0;
         var worst = double.MaxValue; // the smallest gap between the camera and a wall
         var pulled = 0;
+        var outside = 0;
+        var cameraOutside = 0;
         void Probe(string what, double delta = 0.0)
         {
             cam.Pose(delta);
@@ -90,6 +95,10 @@ public sealed partial class EditorCheck
                 pulled++;
             if (gap < EditorCamera.WallMargin - eps)
                 Check(false, $"{tag}: camera outside the hall ({what}) at {p}, gap {gap:F3} m to a wall");
+            if (!cam.IsUnderRoof(p) && ++cameraOutside <= 3)
+                Check(false, $"{tag}: the camera is outside the building ({what}) at {p}");
+            if (!cam.TargetUnderRoof && ++outside <= 3)
+                Check(false, $"{tag}: the orbit target is outside the building ({what}) at {cam.Target}");
         }
         var corners = new List<Vector3>();
         foreach (var x in new[] { lo.X - 50.0, (lo.X + hi.X) / 2, hi.X + 50.0 })
@@ -153,6 +162,8 @@ public sealed partial class EditorCheck
         }
         report["samples"] = samples;
         report["pulledIn"] = pulled;
+        report["targetOutsideBuilding"] = outside;
+        report["cameraOutsideBuilding"] = cameraOutside;
         report["smallestWallGapMetres"] = Math.Round(worst, 3);
         report["sweepMaxJumpMetres"] = Math.Round(maxJump, 3);
         Check(pulled > 0, $"{tag}: the extreme views must have been pulled in at least once");
@@ -163,7 +174,7 @@ public sealed partial class EditorCheck
         Check(maxJump < limit, $"{tag}: a half-degree orbit step (one 60 Hz frame) moved the camera {maxJump:F2} m, limit {limit:F1}");
     }
 
-    private void FrameTightCorner()
+    private void FrameTightCorner(string tag)
     {
         var cam = Editor.Scene.Camera;
         var box = Editor.Scene.HallBounds()!.Value;
@@ -176,9 +187,14 @@ public sealed partial class EditorCheck
         cam.PitchDegrees = 10;
         cam.Pose();
         var shell = Editor.Interior.ShellBounds!.Value;
-        _report["cornerShot"] = new
+        var space = Editor.Interior.GetWorld3D().DirectSpaceState;
+        var roofHit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(cam.Target, cam.Target + new Vector3(0, 400, 0), EditorInterior.WallLayer));
+        var camRoofHit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(cam.GlobalPosition, cam.GlobalPosition + new Vector3(0, 400, 0), EditorInterior.WallLayer));
+        _report["cornerShot-" + tag] = new
         {
             camera = cam.GlobalPosition.ToString(),
+            roofAboveTarget = roofHit.Count > 0 ? ((Vector3)roofHit["position"]).Y.ToString("F1") : "none",
+            roofAboveCamera = camRoofHit.Count > 0 ? ((Vector3)camRoofHit["position"]).Y.ToString("F1") : "none",
             target = cam.Target.ToString(),
             effectiveDistance = cam.EffectiveDistance,
             hall = $"{cam.Hall!.Value.Position} .. {cam.Hall!.Value.End}",
