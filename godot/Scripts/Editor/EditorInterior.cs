@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Periapsis.Data.Model;
@@ -184,6 +185,7 @@ public sealed partial class EditorInterior : Node3D
         if (Ambient is not null && _rootHolder is not null)
             _rootHolder.AddChild(Ambient);
         AddChild(_holder);
+        BuildWalls();
         // Plan 318: every authored positional light (up to the rule's cap) with its own type, colour, range and angle, and the build volume's key rig when they leave the craft dark.
         // The earlier four kept lights with a brightening (plan 276, the Unity editor's rule) left the hall dark; the clustered renderer takes them all.
         Chosen = EditorLightRules.Select(Plan.AllLights);
@@ -375,6 +377,64 @@ public sealed partial class EditorInterior : Node3D
             DisableReceivingShadows(ground);
         foreach (var child in node.GetChildren())
             SetLayer(child);
+    }
+
+    /// <summary>The physics layer of the room's shell, which only the editor camera's cast looks at (plan 556).</summary>
+    public const uint WallLayer = 1u << 19;
+
+    /// <summary>How many triangles the shell collision holds (0 before the room is up).</summary>
+    public int WallTriangles { get; private set; }
+
+    /// <summary>The Godot-world box round the shell's meshes (plan 556), or null before the room is up.</summary>
+    public Aabb? ShellBounds { get; private set; }
+
+    /// <summary>
+    /// Plan 556: the room's shell (its walls, floor and roof) as a trimesh collider the camera is kept inside by. The shell is the room's big pieces: every mesh whose bounds hold at least a quarter of the
+    /// volume the largest one holds, leaving out the outside ground and the decals (a ground plane spans 400 m against a building of 80). The props, the cranes and the trucks are not walls and are left
+    /// out, so the camera moves through the gantries as it did.
+    /// </summary>
+    private void BuildWalls()
+    {
+        if (_holder is null)
+            return;
+        var shell = new List<(MeshInstance3D Mesh, double Volume)>();
+        foreach (var m in Meshes())
+        {
+            if (m.Mesh is null || IsExteriorGround(m) || m.Name.ToString().Contains("ground", StringComparison.OrdinalIgnoreCase) || m.Name.ToString().Contains("decal", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var size = (m.GlobalTransform * m.Mesh.GetAabb()).Size;
+            // A flat plate (an apron, a yard, a slab) is not a wall: it is lower than a tenth of its width.
+            if (size.Y < 0.1f * Math.Max(size.X, size.Z))
+                continue;
+            shell.Add((m, (double)size.X * size.Y * size.Z));
+        }
+        if (shell.Count == 0)
+            return;
+        var largest = shell.Max(s => s.Volume);
+        foreach (var (mesh, volume) in shell)
+        {
+            if (volume < largest * 0.25)
+                continue;
+            var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+            ShellBounds = ShellBounds is { } so ? so.Merge(box) : box;
+            mesh.CreateTrimeshCollision();
+            foreach (var child in mesh.GetChildren())
+            {
+                if (child is StaticBody3D body)
+                {
+                    body.CollisionLayer = WallLayer;
+                    body.CollisionMask = 0;
+                    foreach (var shape in body.GetChildren())
+                    {
+                        if (shape is CollisionShape3D { Shape: ConcavePolygonShape3D concave } holder)
+                        {
+                            concave.BackfaceCollision = true;
+                            WallTriangles += concave.GetFaces().Length / 3;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>Every drawn mesh of the room (a ray can hit; the harness casts down to the floor through them).</summary>

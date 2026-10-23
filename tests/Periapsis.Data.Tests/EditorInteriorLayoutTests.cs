@@ -50,7 +50,7 @@ public class EditorInteriorLayoutTests
         return new FacilityModelResult
         {
             RootNode = root,
-            BuildVolume = withVolume ? new BuildVolume { CentreY = 8, ExtentY = 8, ExtentX = 10, ExtentZ = 10 } : null,
+            BuildVolume = withVolume ? new BuildVolume { CentreX = 2, CentreY = 8, ExtentY = 8, ExtentX = 10, ExtentZ = 10 } : null,
         };
     }
 
@@ -79,6 +79,16 @@ public class EditorInteriorLayoutTests
         Near(28.8, plan.RoomSize.Y);
         Near(20, plan.RoomSize.Z);
         Near(-2.0, plan.OffsetX);
+        Near(0.0, plan.OffsetZ);
+    }
+
+    [Fact]
+    public void The_room_is_centred_on_the_build_volume_not_on_the_bounds_when_there_is_one_plan_556()
+    {
+        // A volume under the interior frame's origin keeps the origin as the room's middle even when outbuildings stretch the bounds to one side.
+        var room = Room();
+        var plan = EditorInteriorLayout.Plan(new FacilityModelResult { RootNode = room.RootNode, BuildVolume = new BuildVolume { CentreX = 0, CentreY = 8, CentreZ = 0, ExtentX = 10, ExtentY = 8, ExtentZ = 10 } }, EditorFacility.VAB);
+        Near(0.0, plan.OffsetX);
         Near(0.0, plan.OffsetZ);
     }
 

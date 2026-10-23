@@ -647,6 +647,22 @@ public sealed partial class VesselEditor : Node
 
     private void ApplyShadows() => _interior.ApplyShadows(ShadowQuality?.Invoke() ?? 0);
 
+    /// <summary>Plan 556: the box the camera may be in: the shell's bounds cut to the hall's and kept above the floor (the shell reaches down into the foundations).</summary>
+    public static Aabb? CameraHall(Aabb? hall, Aabb? shell, double floorY)
+    {
+        if (shell is not { } s)
+            return hall;
+        var lo = s.Position;
+        var hi = s.End;
+        if (hall is { } h)
+        {
+            lo = new Vector3(Math.Max(lo.X, h.Position.X), Math.Max(lo.Y, h.Position.Y), Math.Max(lo.Z, h.Position.Z));
+            hi = new Vector3(Math.Min(hi.X, h.End.X), Math.Min(hi.Y, h.End.Y), Math.Min(hi.Z, h.End.Z));
+        }
+        lo.Y = (float)Math.Max(lo.Y, floorY);
+        return hi.X > lo.X && hi.Y > lo.Y && hi.Z > lo.Z ? new Aabb(lo, hi - lo) : hall;
+    }
+
     private void OnInteriorReady(EditorInteriorPlan plan)
     {
         _scene.UseInterior(_interior, plan, _draft);
@@ -654,6 +670,9 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
         if (plan.Camera is { } frame)
             _scene.Camera.FrameRoom(frame);
+        // Plan 556: the camera stays inside the walls: the shell's box (above the floor) where the room has one, else the hall's, and a sphere cast against the shell's triangles inside it.
+        _scene.Camera.Hall = CameraHall(_scene.HallBounds(), _interior.ShellBounds, _scene.GroundHeight);
+        _scene.Camera.UseWalls = _interior.WallTriangles > 0;
         FrameDraft();
         UpdateStatus();
     }

@@ -155,9 +155,11 @@ public static class EditorInteriorLayout
         // "highest surface" rule took for the floor: the room's top came out 4 m above it and a craft at the anchor was outside the hall.
         var surface = FloorSurface(walk, 0.0, 0.0, result.BuildVolume?.CentreY ?? double.PositiveInfinity, out var surfaceY);
         var floor = surface ? surfaceY : minY;
-        var offsetX = -centreX;
+        // Plan 556: the assembly origin stands over the build volume's centre, so that is the room's middle on the vertical axis. The bounds' middle is only the fallback with no volume: at level 3 of the
+        // assembly building the outbuildings and a tank 80 m away stretched the bounds, and centring on them put the building 55 m off the build axis (the craft and the camera outside its walls).
+        var offsetX = result.BuildVolume is { } bv ? -(double)bv.CentreX : -centreX;
         var offsetY = -floor;
-        var offsetZ = -centreZ;
+        var offsetZ = result.BuildVolume is { } bz ? -(double)bz.CentreZ : -centreZ;
 
         var volume = result.BuildVolume;
         var anchorY = volume?.CentreY ?? 0.0;

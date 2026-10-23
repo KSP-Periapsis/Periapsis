@@ -86,7 +86,125 @@ public sealed partial class EditorCamera : Camera3D
         ClampTarget();
     }
 
-    private void ClampTarget() => _target = new Vector3(_target.X, Math.Clamp(_target.Y, _minHeight, _maxHeight), _target.Z);
+    /// <summary>How far inside the hall's walls, floor and ceiling the camera and its target stay (plan 556), in metres.</summary>
+    public const double WallMargin = 0.35;
+
+    private Aabb? _hall;
+
+    /// <summary>The Godot-world box of the hall the camera stays inside (plan 556); null leaves it free (before the room is up).</summary>
+    public Aabb? Hall
+    {
+        get => _hall;
+        set
+        {
+            _hall = value;
+            ClampTarget();
+        }
+    }
+
+    /// <summary>The distance the camera is actually at this frame: the orbit distance, pulled in so the camera is inside the hall (plan 556).</summary>
+    public double EffectiveDistance { get; private set; } = 14.0;
+
+    /// <summary>How far inside the hall the orbit target stays (plan 556): more than the camera's margin, so the camera always has room between the target and the nearest wall.</summary>
+    public const double TargetMargin = 1.0;
+
+    private Aabb? Inner(double margin = WallMargin)
+    {
+        if (_hall is not { } hall)
+            return null;
+        var m = (float)margin;
+        var size = hall.Size - new Vector3(2f * m, 2f * m, 2f * m);
+        // A hall too small to keep a margin keeps its middle.
+        if (size.X <= 0f || size.Y <= 0f || size.Z <= 0f)
+            return new Aabb(hall.GetCenter(), Vector3.Zero);
+        return new Aabb(hall.Position + new Vector3(m, m, m), size);
+    }
+
+    /// <summary>True when the room has a shell collider (plan 556, <see cref="EditorInterior.WallLayer"/>) to cast a sphere against.</summary>
+    public bool UseWalls { get; set; }
+
+    /// <summary>The camera is never nearer its target than this because of a wall, in metres.</summary>
+    public const double MinWallDistance = 0.3;
+
+    private SphereShape3D? _probe;
+
+    /// <summary>
+    /// How far a sphere of <paramref name="radius"/> moves from <paramref name="from"/> along <paramref name="motion"/> before it meets the shell, as a distance (the motion's length when it does not), at
+    /// least <paramref name="floor"/>; null with no shell collider to ask. The shell is the room's triangles (<see cref="EditorInterior"/>), so a roof that slopes or a bay that juts is a wall too.
+    /// </summary>
+    private double? WallCast(Vector3 from, Vector3 motion, double radius, double floor)
+    {
+        if (!UseWalls || !IsInsideTree() || motion.LengthSquared() < 1e-12)
+            return null;
+        var length = motion.Length();
+        _probe ??= new SphereShape3D();
+        _probe.Radius = (float)radius;
+        var query = new PhysicsShapeQueryParameters3D
+        {
+            Shape = _probe,
+            Transform = new Transform3D(Basis.Identity, from),
+            Motion = motion,
+            CollisionMask = EditorInterior.WallLayer,
+        };
+        var result = GetWorld3D().DirectSpaceState.CastMotion(query);
+        if (result.Length < 1)
+            return null;
+        return Math.Min(length, Math.Max(result[0] * length, floor));
+    }
+
+    /// <summary>Moves the target by <paramref name="step"/>, no farther than the shell lets a sphere of the target's margin go (plan 556), and inside the hall.</summary>
+    private void MoveTarget(Vector3 step)
+    {
+        var length = step.Length();
+        if (length > 1e-9 && WallCast(_target, step, WallMargin + 0.1, 0.0) is { } allowed && allowed < length)
+            step *= allowed / length;
+        _target += step;
+        ClampTarget();
+    }
+
+    /// <summary>A pan by a mouse movement in pixels (the input's own step).</summary>
+    public void PanBy(Vector2 relative)
+    {
+        var step = _distance * PanPerPixelPerMetre;
+        MoveTarget((-GlobalBasis.X * relative.X + GlobalBasis.Y * relative.Y) * step);
+    }
+
+    /// <summary>The target one height step up (<c>true</c>) or down.</summary>
+    public void StepHeight(bool up) => MoveTarget(Vector3.Up * (up ? HeightStepMetres : -HeightStepMetres));
+
+    private void ClampTarget()
+    {
+        var y = Math.Clamp(_target.Y, _minHeight, _maxHeight);
+        _target = new Vector3(_target.X, y, _target.Z);
+        if (Inner(TargetMargin) is not { } box)
+            return;
+        var lo = box.Position;
+        var hi = box.End;
+        _target = new Vector3(Math.Clamp(_target.X, lo.X, hi.X), Math.Clamp(_target.Y, lo.Y, hi.Y), Math.Clamp(_target.Z, lo.Z, hi.Z));
+    }
+
+    /// <summary>
+    /// The distance along <paramref name="dir"/> (unit, from the target) at which the ray leaves the inner hall box, at most <paramref name="wanted"/>. The target is inside the box and the box is convex,
+    /// so the ray leaves it once; the result changes continuously with the direction, so an orbit along a wall slides without jitter.
+    /// </summary>
+    private double ClearDistance(Vector3 dir, double wanted)
+    {
+        wanted = WallCast(_target, dir * wanted, WallMargin, MinWallDistance) is { } cast ? cast : wanted;
+        if (Inner() is not { } box)
+            return wanted;
+        var lo = box.Position;
+        var hi = box.End;
+        var t = wanted;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var d = dir[axis];
+            if (Math.Abs(d) < 1e-9)
+                continue;
+            var limit = d > 0 ? (hi[axis] - _target[axis]) / d : (lo[axis] - _target[axis]) / d;
+            t = Math.Min(t, Math.Max(limit, 0.0));
+        }
+        return t;
+    }
 
     /// <summary>Moves the target to <paramref name="point"/> (kept inside the room's height range).</summary>
     public void CentreOn(Vector3 point)
@@ -146,24 +264,48 @@ public sealed partial class EditorCamera : Camera3D
     public override void _Process(double delta)
     {
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.camera");
-        Pose();
+        Pose(delta);
     }
 
-    /// <summary>Places the camera for this frame.</summary>
-    public void Pose()
+    /// <summary>How fast (per second) the camera eases to where the walls allow it while a wall is holding it in (plan 556).</summary>
+    public const double WallEase = 6.0;
+
+    private Vector3? _previous;
+    private bool _held;
+
+    /// <summary>
+    /// Places the camera for this frame. With a <paramref name="delta"/> (seconds) the camera eases between the places a wall lets it be while the hall holds it in, so an orbit along a wall does not make
+    /// it leap (both places are inside the convex hall, and so is every point between them); with none it goes straight there. Free of any wall the orbit is followed exactly.
+    /// </summary>
+    public void Pose(double delta = 0.0)
     {
         if (_free is { } free)
         {
+            _previous = null;
             GlobalPosition = free.Position;
             LookAt(free.Target, Vector3.Up);
             return;
         }
-        var offset = new Vector3(
+        var dir = new Vector3(
             Math.Cos(_pitch) * Math.Sin(_yaw),
             Math.Sin(_pitch),
-            Math.Cos(_pitch) * Math.Cos(_yaw)) * _distance;
-        GlobalPosition = _target + offset;
-        LookAt(_target, Vector3.Up);
+            Math.Cos(_pitch) * Math.Cos(_yaw));
+        // Plan 556: the camera never leaves the hall; the orbit distance is the most it takes.
+        var clear = ClearDistance(dir, _distance);
+        var wanted = _target + dir * clear;
+        var held = clear < _distance - 1e-6;
+        var place = wanted;
+        if (delta > 0.0 && _previous is { } before && (held || _held))
+        {
+            place = before.Lerp(wanted, 1.0 - Math.Exp(-delta * WallEase));
+            held = held || place.DistanceTo(wanted) > 1e-3;
+        }
+        _held = held;
+        _previous = place;
+        EffectiveDistance = place.DistanceTo(_target);
+        GlobalPosition = place;
+        if (EffectiveDistance > 1e-4)
+            LookAt(_target, Vector3.Up);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -195,17 +337,13 @@ public sealed partial class EditorCamera : Camera3D
                 _pitch = Math.Clamp(_pitch + motion.Relative.Y * RadiansPerPixel, -1.5, 1.5);
                 break;
             case InputEventMouseMotion motion when _panning:
-                var step = _distance * PanPerPixelPerMetre;
-                _target += (-GlobalBasis.X * motion.Relative.X + GlobalBasis.Y * motion.Relative.Y) * step;
-                ClampTarget();
+                PanBy(motion.Relative);
                 break;
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Pageup }:
-                _target += Vector3.Up * HeightStepMetres;
-                ClampTarget();
+                StepHeight(true);
                 break;
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Pagedown }:
-                _target -= Vector3.Up * HeightStepMetres;
-                ClampTarget();
+                StepHeight(false);
                 break;
         }
     }
