@@ -363,6 +363,13 @@ public sealed partial class EditorPlacementController : Node
         if (!_wasRoot)
         {
             var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation, ProjectToScreen);
+            // Plan 528: a radial-first part (its stack node is its surface node) lies on the hull under the cursor unless a free node is really close.
+            if (found is { } far && far.DistanceMetres > EditorPlacement.SurfaceBeatsFarStackMetres && EditorPlacement.IsRadialFirst(hand))
+            {
+                EvaluateSurface(draft, hand);
+                if (_candidate is not null)
+                    found = null;
+            }
             if (found is { } stack)
             {
                 _candidate = new EditorCandidate(stack.ParentEntryId, stack.ParentNode, stack.ChildNode, Surface: false);
@@ -650,7 +657,8 @@ public sealed partial class EditorPlacementController : Node
                 canLie = true;
             foreach (var node in parent.GetAttachmentNodes())
             {
-                if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key))
+                if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key)
+                    || EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, node))
                     continue;
                 var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, FreeRotation, entry.AssemblyPose.Rotation);
                 var compatible = !_wasRoot && verdict.IsLegal;

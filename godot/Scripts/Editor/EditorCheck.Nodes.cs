@@ -37,6 +37,11 @@ public sealed partial class EditorCheck
             PressSegment(Editor.Symmetry.MethodRow, 0);
             PressSegment(Editor.Symmetry.CountRow, 0);
         });
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_NODES_SURFACE") == "1")
+        {
+            AddSurfaceMountScript();
+            return;
+        }
         Place("radialDecoupler", "radialDecoupler",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(-45),
             text => Check(text.Contains("surface") && text.Contains("copies=0"), "the decoupler must lie on the tank hull: " + text));
@@ -194,6 +199,55 @@ public sealed partial class EditorCheck
                 image.SavePng(System.IO.Path.Combine(_outDir, "editor-skin-" + name + ".png"));
             });
         }
+
+    }
+
+    /// <summary>
+    /// Plan 528: the relay dish and the small antenna lie on the pod's hull, and a surface-mounted part shows no free marker on the node it mounted by. Runs as the whole scenario after the
+    /// pod and tank when <c>PERIAPSIS_NODES_SURFACE=1</c> (the full scenario's later parts hold a booster whose free node a hover near it would stack onto first).
+    /// </summary>
+    private void AddSurfaceMountScript()
+    {
+        foreach (var antenna in new[] { "commDish", "longAntenna" })
+        {
+            var partName = antenna;
+            Place("surface " + partName, partName,
+                () => Entry(0).AssemblyPose.Position, () => Az(partName == "commDish" ? -45 : 135),
+                text => Check(text.Contains("surface"), partName + " must lie on the hull: " + text));
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                var placed = Editor.Draft.Entries[^1];
+                Check(placed.PartName == partName && AttachmentNode.IsSurfaceKey(placed.ChildNodeKey ?? ""), $"{partName} must be surface mounted, is {placed.PartName} by {placed.ChildNodeKey}");
+                PickFromCatalogue("fuelTankSmall");
+                FlowCheckInput.Motion(View, new Vector2(View.GetVisibleRect().Size.X * 0.9f, View.GetVisibleRect().Size.Y * 0.1f));
+            });
+            Add(() => _stepSeconds > 0.4);
+            Do(() => CheckSurfaceMountMarkers(partName));
+        }
+    }
+
+    /// <summary>Plan 528: with nothing held, the last placed part (surface mounted) shows no free marker on any stack node that sits on the node it mounted by.</summary>
+    private void CheckSurfaceMountMarkers(string partName)
+    {
+        var entry = Editor.Draft.Entries[^1];
+        var part = Editor.Models.Definition(entry.PartName)!;
+        var used = part.GetAttachmentNodes().Where(n => !AttachmentNode.IsSurfaceKey(n.Key) && EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, part, n)).ToList();
+        Check(used.Count > 0, $"{partName} must have a stack node on its surface node (it is the case this checks)");
+        var onUsed = 0;
+        foreach (var marker in Editor.Scene.NodeMarkers)
+        {
+            if (marker.Held)
+                continue;
+            foreach (var node in used)
+            {
+                if ((entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node)) - marker.Position).Magnitude < 1e-3)
+                    onUsed++;
+            }
+        }
+        _report["surfaceMount-" + partName] = new Dictionary<string, object?> { ["usedStackNodes"] = used.Count, ["markersOnUsed"] = onUsed };
+        Check(onUsed == 0, $"{partName}: {onUsed} marker(s) sit on a stack node its surface mount uses");
+        Editor.Placement.Cancel();
     }
 
     /// <summary>
@@ -213,7 +267,7 @@ public sealed partial class EditorCheck
             var parent = Editor.Models.Definition(entry.PartName)!;
             foreach (var node in parent.GetAttachmentNodes())
             {
-                if (AttachmentNode.IsSurfaceKey(node.Key) || Editor.Draft.IsNodeOccupied(entry.EntryId, node.Key))
+                if (AttachmentNode.IsSurfaceKey(node.Key) || Editor.Draft.IsNodeOccupied(entry.EntryId, node.Key) || EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, node))
                     continue;
                 var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, Editor.Placement.FreeRotation, entry.AssemblyPose.Rotation);
                 if (verdict.IsLegal)
@@ -370,7 +424,7 @@ public sealed partial class EditorCheck
             if (!Editor.Draft.IsConnectedToRoot(entry.EntryId))
                 continue;
             var parent = Editor.Models.Definition(entry.PartName)!;
-            expected += parent.GetAttachmentNodes().Count(n => !AttachmentNode.IsSurfaceKey(n.Key) && !Editor.Draft.IsNodeOccupied(entry.EntryId, n.Key));
+            expected += parent.GetAttachmentNodes().Count(n => !AttachmentNode.IsSurfaceKey(n.Key) && !Editor.Draft.IsNodeOccupied(entry.EntryId, n.Key) && !EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, n));
         }
         var parked = Editor.Draft.Entries.Where(e => !Editor.Draft.IsConnectedToRoot(e.EntryId)).ToList();
         var onParked = 0;

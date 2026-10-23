@@ -149,6 +149,47 @@ public static class EditorPlacement
         return false;
     }
 
+    /// <summary>The distance, in metres, within which a stack node counts as sitting on the surface node of the same part. [H] our choice.</summary>
+    public const double SameNodePointMetres = 0.01;
+
+    /// <summary>
+    /// Plan 528: whether the stack node <paramref name="node"/> of a placed part is taken by the part's own surface mount: the part hangs on its parent by its <c>node_attach</c>
+    /// and the stack node lies on that same point (an antenna's <c>node_stack_bottom</c> and <c>node_attach</c> are one point, the one pressed against the hull). Such a node is
+    /// not free and shows no marker; a stack node elsewhere on a surface-mounted part is shown as usual.
+    /// </summary>
+    public static bool IsStackNodeUsedBySurfaceMount(EditorAssemblyDraftEntry entry, PartDefinition part, AttachmentNode node)
+    {
+        if (!AttachmentNode.IsStackKey(node.Key) || entry.ChildNodeKey is not { } child || !AttachmentNode.IsSurfaceKey(child))
+            return false;
+        if (!TryGetSurfaceNode(part.GetAttachmentNodes(), out var surface))
+            return false;
+        return (Position(node) - Position(surface)).Magnitude < SameNodePointMetres;
+    }
+
+    /// <summary>Plan 528: a stack snap farther than this, in metres, loses to a surface mount under the cursor for a part whose stack nodes all sit on its surface node. [H] our choice (about the radius of a size-0 pod).</summary>
+    public const double SurfaceBeatsFarStackMetres = 0.25;
+
+    /// <summary>
+    /// Plan 528: whether every stack node of <paramref name="part"/> lies on its surface node (an antenna's <c>node_stack_bottom</c> and <c>node_attach</c> are one point): such a part is a
+    /// radial part first. With a free node anywhere near on screen it stack-snapped there before it ever lay on the hull under the cursor, so the Communotron 88-88 could hardly be surface mounted.
+    /// </summary>
+    public static bool IsRadialFirst(PartDefinition part)
+    {
+        var nodes = part.GetAttachmentNodes();
+        if (!TryGetSurfaceNode(nodes, out var surface))
+            return false;
+        var stacks = 0;
+        foreach (var n in nodes)
+        {
+            if (!AttachmentNode.IsStackKey(n.Key) || Periapsis.Data.Craft.FairingBuild.IsInterstageNode(n.Key))
+                continue;
+            stacks++;
+            if ((Position(n) - Position(surface)).Magnitude >= SameNodePointMetres)
+                return false;
+        }
+        return stacks > 0;
+    }
+
     /// <summary>The part's surface node (<c>node_attach</c>), if it has one.</summary>
     public static bool TryGetSurfaceNode(IReadOnlyList<AttachmentNode> nodes, out AttachmentNode node)
     {
@@ -308,7 +349,7 @@ public static class EditorPlacement
             var nearestMetres = 0.0;
             foreach (var parentNode in parentNodes)
             {
-                if (AttachmentNode.IsSurfaceKey(parentNode.Key) || draft.IsNodeOccupied(entry.EntryId, parentNode.Key))
+                if (AttachmentNode.IsSurfaceKey(parentNode.Key) || draft.IsNodeOccupied(entry.EntryId, parentNode.Key) || IsStackNodeUsedBySurfaceMount(entry, parent, parentNode))
                     continue;
                 if (!TryGetMatingNode(heldNodes, parentNode, out var childNode, ghostRotation, parentPose.Rotation))
                     continue;
