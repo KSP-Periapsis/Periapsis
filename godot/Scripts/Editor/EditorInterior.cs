@@ -206,6 +206,14 @@ public sealed partial class EditorInterior : Node3D
         RoomReady?.Invoke(Plan);
     }
 
+    /// <summary>
+    /// Plan 538: the key lights' shadow bias (m of depth in the light's view). The assembly building's floor is several layers of coplanar slabs, decals and rails within a few centimetres of
+    /// one another, and at the earlier 0.04 they shadowed one another in broad stripes across the whole floor, the look of a row of fixtures' shadows under a lamp that should light it; 0.5 is where
+    /// those stripes are gone (0.04 with a normal bias of 3 did not remove them), and what stays is the craft's, the towers' and the props' shadows. The craft's own self-shadow is of parts a
+    /// metre or more apart, kept.
+    /// </summary>
+    public const float KeyShadowBias = 0.5f;
+
     private int _shadowLevel;
     private (int Size, Viewport.PositionalShadowAtlasQuadrantSubdiv[] Quads)? _savedAtlas;
 
@@ -233,7 +241,7 @@ public sealed partial class EditorInterior : Node3D
         {
             var light = _keyLights[i];
             light.ShadowEnabled = i < profile.Casters;
-            light.ShadowBias = 0.04f;
+            light.ShadowBias = KeyShadowBias;
             light.ShadowNormalBias = 1.0f;
             light.ShadowBlur = profile.Soft ? 2.0f : 1.0f;
         }

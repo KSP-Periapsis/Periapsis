@@ -26,7 +26,8 @@ public sealed partial class EditorCheck
     // Stated bounds (mean relative luminance of the rendered sRGB picture, 0 to 1).
     private const double HallMin = 0.15, HallMax = 0.55;
     private const double CraftMin = 0.25, CraftMax = 0.70;
-    private const double ContrastMin = 0.38, ShadowPixelsMin = 0.01;
+    // Plan 538: ShadowPixelsMin was 0.01 and the hall's floor-stripe artefact (a shadow-bias fault) counted toward it; without the stripes the assembly building's side view differs by 0.6 to 0.9 %.
+    private const double ContrastMin = 0.38, ShadowPixelsMin = 0.005;
     private const double SideMin = 0.22;
     private const double SideRatio = 0.5;
     private const double BlownFraction = 0.08;
@@ -111,7 +112,9 @@ public sealed partial class EditorCheck
                 Check(chosen.Count > EditorInteriorPlan.KeyLightCount, $"{tag}: the assembly building must use more than the earlier {EditorInteriorPlan.KeyLightCount} lights");
             var shadowProfile = EditorLightRules.ShadowProfile(_flow!.Settings.Graphics.ShadowQuality);
             report["shadowLevel"] = _flow!.Settings.Graphics.ShadowQuality;
-            report["keyLights"] = Editor.Interior.KeyLights.Select(l => $"{l.Name} energy {l.LightEnergy:F2} shadow {l.ShadowEnabled}").ToArray();
+            report["keyShadowBias"] = Editor.Interior.KeyLights.Select(l => Math.Round(l.ShadowBias, 3)).ToArray();
+            Check(Editor.Interior.KeyLights.All(l => Math.Abs(l.ShadowBias - EditorInterior.KeyShadowBias) < 1e-4), $"{tag}: every key light must have the plan 538 shadow bias");
+            report["keyLights"] =Editor.Interior.KeyLights.Select(l => $"{l.Name} energy {l.LightEnergy:F2} shadow {l.ShadowEnabled}").ToArray();
             Check(Editor.Interior.KeyLights.Count >= 1, $"{tag}: the interior must have a key light");
             Check(Editor.Interior.Lights.Count(l => l.ShadowEnabled) == Math.Min(shadowProfile.Casters, Editor.Interior.KeyLights.Count), $"{tag}: exactly the profile's key lights must cast shadows ({shadowProfile.Casters})");
             Check(Editor.Interior.Lights.Where(l => l.ShadowEnabled).All(l => Editor.Interior.KeyLights.Contains(l)), $"{tag}: only key lights may cast");
@@ -168,6 +171,22 @@ public sealed partial class EditorCheck
             Check(_sideMeans.Min() >= SideRatio * _sideMeans.Max(), $"{tag}: the darkest side must be at least {SideRatio} of the brightest: {string.Join(", ", _sideMeans.Select(v => v.ToString("F3")))}");
             Check(_sideContrast.Average() >= ContrastMin, $"{tag}: the craft's lit-to-shaded contrast (p90 minus p10 of its luminance) {_sideContrast.Average():F3} must be at least {ContrastMin}");
             Check(_blown / Math.Max(1.0, _craftPixels) <= BlownFraction, $"{tag}: at most {BlownFraction:P0} of the craft's pixels may be blown out");
+        });
+        // Plan 538: the floor around the build seen from above, the shadows on it (the lamps' own housings must not be in them).
+        Do(() => Editor.Scene.Camera.SetFreeView(new Vector3(_lightCentre.X + 16f, 24f, _lightCentre.Z + 16f), new Vector3(_lightCentre.X, 0f, _lightCentre.Z)));
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var floor = GrabRgba(View);
+            floor.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-floor.png"));
+            foreach (var l in Editor.Interior.KeyLights)
+                l.ShadowEnabled = false;
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            GrabRgba(View).SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-floor-noshadow.png"));
+            Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
         });
         // Plan 383: side 1 again with the key lights' shadows on and off: the shadows are what differs (self-shadowing, the floor and walls), nothing when the level is Off.
         Do(() => PointLightCamera(1));
