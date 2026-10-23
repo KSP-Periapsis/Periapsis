@@ -21,6 +21,7 @@ namespace Periapsis.Data.Science;
 /// <param name="AllowRepeatedSubjects"><c>allowRepeatedSubjects</c>: the container may hold two results of one subject.</param>
 /// <param name="CanBeTransferredToInVessel"><c>canBeTransferredToInVessel</c>: another part of the vessel may send data here.</param>
 /// <param name="CanTransferInVessel"><c>canTransferInVessel</c>: this container may send its data to another part of the vessel.</param>
+/// <param name="ShowStatus"><c>showStatus</c>: only the experiment storage unit states it (1 of 16 containers of the install); plan 569 offers "Collect All" on it alone.</param>
 public sealed record ScienceContainerModule(
     int ModuleIndex,
     string? ReviewActionName,
@@ -30,7 +31,8 @@ public sealed record ScienceContainerModule(
     double StorageRange,
     bool AllowRepeatedSubjects,
     bool CanBeTransferredToInVessel,
-    bool CanTransferInVessel);
+    bool CanTransferInVessel,
+    bool ShowStatus = false);
 
 /// <summary>
 /// The part-side config of one <c>ModuleDataTransmitter</c> (plan 405, <c>docs/33</c> section 10): an antenna's packet size, interval and
@@ -134,7 +136,7 @@ public static class ScienceStorageModules
             list.Add(new ScienceContainerModule(
                 list.Count, r.Str("reviewActionName"), r.Str("storeActionName"), r.Str("collectActionName"),
                 r.Flag("evaOnlyStorage"), r.Num("storageRange"), r.Flag("allowRepeatedSubjects"),
-                r.Flag("canBeTransferredToInVessel"), r.Flag("canTransferInVessel")));
+                r.Flag("canBeTransferredToInVessel"), r.Flag("canTransferInVessel"), r.Flag("showStatus")));
         }
         return list;
     }

@@ -729,7 +729,7 @@ public sealed partial class DemoFreePlaySession
             return "not controlled";
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
-        if (ContainerModulesOf(part.PartName).Count == 0)
+        if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
             return "no container";
         return CollectAllCandidates(vesselIndex, partId).Count == 0 ? "no data elsewhere on the craft" : null;
     }
@@ -875,7 +875,8 @@ public sealed partial class DemoFreePlaySession
                 actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, "Take data"), collectWhy is null, collectWhy));
             }
         }
-        if (containers.Count > 0 && actor == ScienceActor.Inside)
+        // Plan 569: only the experiment storage unit (the container that states showStatus) offers it; a pod does not. No crew is needed.
+        if (containers.Count > 0 && containers[0].ShowStatus && actor == ScienceActor.Inside)
         {
             var gatherWhy = CollectAllRefusal(vesselIndex, partInstanceId);
             actions.Add(new PartAction(ActionScienceCollectAll, "Collect All", gatherWhy is null, gatherWhy));
