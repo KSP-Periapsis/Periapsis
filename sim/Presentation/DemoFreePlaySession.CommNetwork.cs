@@ -103,8 +103,12 @@ public sealed partial class DemoFreePlaySession
             if (body.EquatorialRadius is not { } radius || !World.BodyPositions.TryGetValue(body.Id, out var centre))
                 continue;
             // Plan 429: the difficulty's occlusion multipliers scale the radius a body blocks with (one for a body with an atmosphere, one for a vacuum body).
-            var multiplier = body.AtmosphereTopAltitude is > 0 ? options.OcclusionAtmosphere : options.OcclusionVacuum;
-            list.Add(new CommOccluder(body.Id, string.IsNullOrEmpty(body.Name) ? "body " + body.Id.ToString(CultureInfo.InvariantCulture) : body.Name, centre, radius * System.Math.Max(0.0, multiplier)));
+            // Plan 565: a body with an atmosphere always blocks at least its own surface (radius) and the multiplier scales the air above it (radius + top x multiplier, [H]); scaling the whole
+            // radius by 0.75 let a link run through the planet between a pad craft and a ground station on the far side.
+            var blocking = body.AtmosphereTopAltitude is > 0 and var top
+                ? radius + top * System.Math.Max(0.0, options.OcclusionAtmosphere)
+                : radius * System.Math.Max(0.0, options.OcclusionVacuum);
+            list.Add(new CommOccluder(body.Id, string.IsNullOrEmpty(body.Name) ? "body " + body.Id.ToString(CultureInfo.InvariantCulture) : body.Name, centre, blocking));
         }
         return list;
     }

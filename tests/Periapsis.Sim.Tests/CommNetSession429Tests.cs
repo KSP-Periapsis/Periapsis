@@ -336,12 +336,35 @@ public class CommNetSession429Tests
         var withAir = s.World.Bodies.First(b => b.AtmosphereTopAltitude is > 0 && b.EquatorialRadius is > 0);
         var airless = s.World.Bodies.First(b => b.AtmosphereTopAltitude is null or 0 && b.EquatorialRadius is > 0 && b.ParentId is not null);
         double RadiusOf(int id) => s.CommNetOccluders.Single(o => o.Id == id).RadiusMetres;
-        // The shipped blocks' modal values: 0.75 for a body with an atmosphere, 0.9 for one without.
-        Assert.Equal(withAir.EquatorialRadius!.Value * 0.75, RadiusOf(withAir.Id), 3);
+        // The shipped blocks' modal values: 0.75 for a body with an atmosphere (plan 565: it scales the air above the surface, never the surface itself), 0.9 for one without.
+        Assert.Equal(withAir.EquatorialRadius!.Value + withAir.AtmosphereTopAltitude!.Value * 0.75, RadiusOf(withAir.Id), 3);
         Assert.Equal(airless.EquatorialRadius!.Value * 0.9, RadiusOf(airless.Id), 3);
-        s.Difficulty = On(tune: o => { o.OcclusionAtmosphere = 1.0; o.OcclusionVacuum = 0.0; });
+        s.Difficulty = On(tune: o => { o.OcclusionAtmosphere = 0.0; o.OcclusionVacuum = 0.0; });
         Assert.Equal(withAir.EquatorialRadius.Value, RadiusOf(withAir.Id), 3);
         Assert.Equal(0.0, RadiusOf(airless.Id), 6);
+    }
+
+    [Fact]
+    public void Install_a_pad_craft_has_no_link_through_the_home_planet()
+    {
+        var s = Pad("Viewmatic Survey Satellite.craft");
+        if (s == null)
+            return;
+        Dsn(s, true);
+        s.Difficulty = On();
+        Run(s, 3);
+        var solution = s.CommNetNow();
+        var bodies = s.CommNetOccluders;
+        var homeBody = s.World.Bodies.Single(x => x.Id == s.World.Vessels[0].Vessel.DominantBodyId);
+        var home = bodies.Single(b => b.Id == homeBody.Id);
+        Assert.True(home.RadiusMetres >= homeBody.EquatorialRadius!.Value);
+        var positions = solution.Nodes.ToDictionary(n => n.Id, n => n.Position);
+        Assert.Equal(6, solution.Nodes.Count(n => n.IsStation));
+        foreach (var link in solution.Links)
+            Assert.False(Occlusion.Blocked(positions[link.A], positions[link.B], bodies), link.A + " -> " + link.B + " passes through a body");
+        // Some station is on the far side or below the pad's horizon: it is blocked, never linked.
+        Assert.NotEmpty(solution.Blocked);
+        Assert.All(solution.Blocked, b => Assert.Equal(home.Id, b.BodyId));
     }
 
     [Fact]
