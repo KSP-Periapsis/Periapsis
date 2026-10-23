@@ -66,8 +66,8 @@ public readonly record struct PartWindowVariantRow(IReadOnlyList<PartWindowVaria
 /// <summary>A plain action button; <see cref="Id"/> is what the session executes.</summary>
 public readonly record struct PartWindowActionRow(string Id, string Label, bool Enabled, string? DisabledReason)
 {
-    /// <summary>The button text: the label, with the reason in brackets while disabled.</summary>
-    public string Text => Enabled ? Label : Label + " (" + DisabledReason + ")";
+    /// <summary>The button text: the label alone (plan 539). The reason a disabled action is refused goes in the tooltip, never in the button.</summary>
+    public string Text => Label;
 }
 
 /// <summary>

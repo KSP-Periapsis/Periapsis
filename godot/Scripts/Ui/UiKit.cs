@@ -619,6 +619,7 @@ public static class UiKit
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             FocusMode = Control.FocusModeEnum.None,
             ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, // plan 539: a label too long for the button ends in an ellipsis
         };
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         button.Pressed += () => Clicked?.Invoke();

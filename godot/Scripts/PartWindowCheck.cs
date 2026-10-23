@@ -412,6 +412,27 @@ public sealed class PartWindowCheck
             Check("pod alone: the window lies inside the screen", rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.X + 1 && rect.End.Y <= view.Y + 1, $"{rect} in {view}");
             Check("pod alone: no action-group text row", window.InfoLines.All(l => l.Key != "Groups"), string.Join(" | ", window.InfoLines.Select(l => l.Key)));
             Check("pod alone: the crew group is folded by default", window.SectionHeader("Crew") is { } crew && crew.Text.StartsWith("+", StringComparison.Ordinal), $"sections {string.Join(",", window.SectionIds)}");
+            // Plan 539: no action button is wider than its rect; a refused action keeps its short label (the reason is the tooltip, as a second science part's "already held" is); a too-long label is clipped with an ellipsis.
+            var podModel = PartWindowModel.Build(_session, _session.GetPartInfo(0, _podId)!.Value);
+            Check("pod alone: an action's text is its label, never label plus reason (plan 539)", podModel.Actions.All(a => a.Text == a.Label), string.Join(" | ", podModel.Actions.Select(a => a.Text)));
+            var fitted = 0;
+            foreach (var id in window.ButtonIds)
+            {
+                var button = window.ButtonFor(id);
+                if (button is null)
+                    continue;
+                var width = button.GetThemeFont("font").GetStringSize(button.Text, HorizontalAlignment.Left, -1, button.GetThemeFontSize("font_size")).X;
+                Check("pod alone: button '" + button.Text + "' fits its rect", width <= button.Size.X, $"text {width:0.#} px, rect {button.Size.X:0.#} px");
+                fitted++;
+                if (fitted > 1)
+                    continue;
+                var original = button.Text;
+                button.Text = "Data already held on another part, a very long reason that would not fit a button of this width at all, however wide";
+                Check("pod alone: a long label is clipped with an ellipsis, not widening the button", button.ClipText && button.TextOverrunBehavior == TextServer.OverrunBehavior.TrimEllipsis && button.GetMinimumSize().X <= button.Size.X + 1f,
+                    $"min {button.GetMinimumSize().X:0.#}, rect {button.Size.X:0.#}");
+                button.Text = original;
+            }
+            Check("pod alone: at least one action button was measured", fitted > 0, $"{fitted}");
             _saveShot(System.IO.Path.Combine(_outDir, $"partwindow-pod-{view.X:0}.png"));
             // Unfold every folded group with a real click: the window grows to the screen and scrolls instead of leaving it.
             foreach (var id in window.SectionIds.ToArray())

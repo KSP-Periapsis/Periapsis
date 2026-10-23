@@ -60,7 +60,8 @@ public class PartWindowModelTests
     [Fact]
     public void Button_texts_name_the_reason_when_disabled()
     {
-        Assert.Equal("Cut parachute (not deployed)", new PartWindowActionRow("ParachuteCut", "Cut parachute", false, "not deployed").Text);
+        // Plan 539: a refused action keeps its label; the reason is the tooltip.
+        Assert.Equal("Cut parachute", new PartWindowActionRow("ParachuteCut", "Cut parachute", false, "not deployed").Text);
         Assert.Equal("Activate engine", new PartWindowActionRow("ActivatePart", "Activate engine", true, null).Text);
         Assert.Equal("Retract leg (carrying load)", new PartWindowDeployRow(true, "Retract leg", false, "carrying load", "RetractLeg").Text);
         Assert.Equal("Deploy leg", new PartWindowDeployRow(false, "Deploy leg", true, null, "DeployLeg").Text);
