@@ -20,7 +20,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     public const float ScreenShare = 0.8f, MinWidth = 900f, MaxWidth = 1500f, MinHeight = 480f, MaxHeight = 1000f;
 
     /// <summary>Unscaled width of the list and of the reward panel; the detail takes the rest. [H] our choice.</summary>
-    private const float ListWidth = 330f, RewardWidth = 290f;
+    private const float ListWidth = 290f, RewardWidth = 260f, DetailMinWidth = 240f;
 
     /// <summary>Unscaled size of an agency logo in a list row (the widest it may be) and in the detail header. [H] our choice.</summary>
     private const float LogoRowPixels = 56f, LogoDetailWidth = 128f, LogoDetailHeight = 64f;
@@ -144,7 +144,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         var detailScroll = UiKit.Scroll(_detail);
         detailScroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         detailScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
-        detailScroll.CustomMinimumSize = new Vector2(UiTheme.Px(300f), UiTheme.Px(300f));
+        detailScroll.CustomMinimumSize = new Vector2(UiTheme.Px(DetailMinWidth), UiTheme.Px(300f));
         panes.AddChild(detailScroll);
 
         var right = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };

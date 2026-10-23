@@ -160,7 +160,11 @@ public sealed partial class ContractsWindow : DraggablePanel
             }
         }
         // A line is about 26 unscaled pixels once wrapped; the list grows to its content and then scrolls.
-        _scroll.CustomMinimumSize = new Vector2(UiTheme.Px(Width - 30f), UiTheme.Px(System.Math.Min(MaxListHeight, 26f * (_lines.Count + tracker.Count))));
+        // Plan 551: and never past the bottom of the screen (a small screen under a window placed low): the header and the margin take about 90 unscaled pixels.
+        var wanted = UiTheme.Px(System.Math.Min(MaxListHeight, 26f * (_lines.Count + tracker.Count)));
+        if (IsInsideTree())
+            wanted = (float)Mathf.Min(wanted, Mathf.Max(UiTheme.Px(100f), GetViewportRect().Size.Y - GlobalPosition.Y - UiTheme.Px(90f + UiTheme.Margin)));
+        _scroll.CustomMinimumSize = new Vector2(UiTheme.Px(Width - 30f), wanted);
         CallDeferred(Control.MethodName.ResetSize);
     }
 

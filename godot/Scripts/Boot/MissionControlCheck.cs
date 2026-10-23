@@ -209,7 +209,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             _report["limit"] = window.LimitText;
             Check(window.RowTexts.Count >= 3, $"the first offers must fill the list (read {window.RowTexts.Count})");
             Check(window.LimitText.Contains("Active contracts: 0", StringComparison.Ordinal), $"the limit line must say none are active (read '{window.LimitText}')");
-            Check(Fits(window), "the window must fit on screen");
+            Check(Fits(window), $"the window must fit on screen (rect {window.GetGlobalRect()}, view {window.GetViewportRect().Size}, min {window.GetCombinedMinimumSize()})");
             Check(window.RowTexts.All(t => !t.Contains("<<", StringComparison.Ordinal) && !t.Contains("#autoLOC", StringComparison.Ordinal)), "row texts must be the install's words with no placeholder left");
             // Plan 426: the issuing agencies' logos from the install.
             _report["rowLogos"] = window.RowLogoCount;

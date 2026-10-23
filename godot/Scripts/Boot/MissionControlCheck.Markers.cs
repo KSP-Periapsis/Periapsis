@@ -218,7 +218,11 @@ public sealed partial class MissionControlCheck
             Check(angle < 1.0, $"the camera must point at the middle of the waypoints (off by {angle:F1} degrees)");
             Check(radii < 3.0, $"the camera must be close to the body (at {radii:F2} radii)");
             Shot("mc-station-view.png");
+            // Plan 551: plan 548's step left the station open and its survey active; the steps after it start in the hub with only their own contracts.
+            Flight.LeaveTrackingStation();
+            Check(Session.CancelContract(_viewId) is null, "the far survey must be given up again (the later steps count their own active contracts)");
         });
+        WaitSeconds(0.5);
     }
 
     private int _viewId;

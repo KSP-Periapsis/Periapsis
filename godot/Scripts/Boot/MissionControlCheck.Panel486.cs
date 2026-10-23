@@ -84,7 +84,7 @@ public sealed partial class MissionControlCheck
             {
                 _report["editorPanelLines"] = panel.Lines.ToArray();
                 Check(panel.Lines.Any(l => l.Contains("Situation: at the launch site", StringComparison.Ordinal)), "the situation must be a row of its own");
-                Check(Fits(panel), "the editor's panel must fit on screen");
+                Check(Fits(panel), $"the editor's panel must fit on screen (rect {panel.GetGlobalRect()}, view {panel.GetViewportRect().Size})");
             }
             var part = editor.Catalogue.ListedPartNames.First();
             var tile = editor.Catalogue.ButtonFor(part);
