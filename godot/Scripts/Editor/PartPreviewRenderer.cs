@@ -213,7 +213,8 @@ public sealed partial class PartPreviewRenderer : Node
         flat = flat.Normalized();
         // Plan 530: not square on. Facing the camera exactly drew a wheel (a disc whose outward side is its face) as a flat circle; a quarter turn short of that is the three-quarter view.
         var yaw = Mathf.Atan2(flat.Cross(toCamera).Y, flat.Dot(toCamera)) + ThreeQuarterYaw;
-        return new Transform3D(new Basis(Vector3.Up, yaw) * upright.Basis, upright.Origin);
+        // The outer side faces the camera at a slant now, but the part's broad face can be another one (a radial parachute's slab, a drill's plate): that face is checked too.
+        return TurnedOffFlatFace(new Transform3D(new Basis(Vector3.Up, yaw) * upright.Basis, upright.Origin), bounds.Size);
     }
 
     /// <summary>
@@ -223,20 +224,31 @@ public sealed partial class PartPreviewRenderer : Node
     private static Transform3D TurnedOffFlatFace(Transform3D upright, Periapsis.Sim.Math.Vec3 size)
     {
         var basis = upright.Basis * GodotFrames.ModelBasis;
-        var ex = Math.Abs(basis.X.X) * size.X + Math.Abs(basis.Y.X) * size.Y + Math.Abs(basis.Z.X) * size.Z;
-        var ez = Math.Abs(basis.X.Z) * size.X + Math.Abs(basis.Y.Z) * size.Y + Math.Abs(basis.Z.Z) * size.Z;
-        if (Math.Min(ex, ez) > 0.6 * Math.Max(ex, ez))
+        // The box round the meshes has three axes; two of them lie along the ground (a turn about the vertical keeps that), and the thinner of those is the normal of the broad face.
+        var axes = new (Vector3 Direction, double Extent)[] { (basis.X, size.X), (basis.Y, size.Y), (basis.Z, size.Z) };
+        var ground = axes.Where(a => Math.Abs(a.Direction.Y) < 0.5f).ToArray();
+        if (ground.Length != 2)
             return upright;
-        var normal = ex < ez ? new Vector3(1f, 0f, 0f) : new Vector3(0f, 0f, 1f);
+        var thin = ground[0].Extent <= ground[1].Extent ? ground[0] : ground[1];
+        var wide = ground[0].Extent <= ground[1].Extent ? ground[1] : ground[0];
+        var flatPart = thin.Extent <= 0.6 * wide.Extent;
         var toCamera = new Vector3(ViewDirection.X, 0f, ViewDirection.Z).Normalized();
-        // The signed angle from the face's normal to the camera, either way round (a face has two sides): the nearest of the two.
-        var angle = Mathf.Atan2(normal.Cross(toCamera).Y, normal.Dot(toCamera));
-        if (angle > Mathf.Pi / 2) angle -= Mathf.Pi;
-        if (angle < -Mathf.Pi / 2) angle += Mathf.Pi;
-        if (Math.Abs(angle) > 1.0f)
+        // The broad face's normal; for a footprint that is nearly square, whichever of the two faces is nearer the camera.
+        float AngleOf(Vector3 n)
+        {
+            var a = (float)Mathf.Atan2(n.Cross(toCamera).Y, n.Dot(toCamera));
+            if (a > MathF.PI / 2) a -= MathF.PI;
+            if (a < -MathF.PI / 2) a += MathF.PI;
+            return a;
+        }
+        var angleThin = AngleOf(new Vector3((float)thin.Direction.X, 0f, (float)thin.Direction.Z).Normalized());
+        var angleWide = AngleOf(new Vector3((float)wide.Direction.X, 0f, (float)wide.Direction.Z).Normalized());
+        var angle = flatPart || Math.Abs(angleThin) < Math.Abs(angleWide) ? angleThin : angleWide;
+        // A flat part is turned when within 57 degrees of square on and ends 63 degrees off; a boxy one only when within 20 degrees of square on, and ends 45 degrees off (a corner view).
+        if (Math.Abs(angle) > (flatPart ? 1.0f : 0.35f))
             return upright;
-        // 1.1 rad (63 degrees) between the face's normal and the view: the face is seen at a clear slant, its thickness showing.
-        var turn = angle >= 0 ? angle - 1.1f : angle + 1.1f;
+        var target = flatPart ? 1.1f : 0.785f;
+        var turn = angle >= 0 ? angle - target : angle + target;
         return new Transform3D(new Basis(Vector3.Up, turn) * upright.Basis, upright.Origin);
     }
 

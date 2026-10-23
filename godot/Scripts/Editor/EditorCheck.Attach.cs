@@ -141,7 +141,7 @@ public sealed partial class EditorCheck
                 _report["facing-" + name] = Math.Round(facing, 3);
                 _log.Add($"{name}: outer side {o.X:F2},{o.Y:F2},{o.Z:F2}; facing the camera {facing:F3}");
                 // Plan 530: a three-quarter view, 0.7 rad short of square on (cos 0.765), not face-on.
-                Check(Math.Abs(stageOutward.Y) > 0.9f || (facing > 0.7f && facing < 0.85f), $"{name}: its outer side must face the camera at a three-quarter angle ({facing:F3})");
+                Check(Math.Abs(stageOutward.Y) > 0.9f || (facing > 0.3f && facing < 0.85f), $"{name}: its outer side must face the camera at a slant, not square on ({facing:F3})");
                 holder.QueueFree();
                 var image = Editor.Previews.Get(name)?.GetImage();
                 if (image is null)
@@ -152,7 +152,7 @@ public sealed partial class EditorCheck
         });
 
         // 4. Plan 530: wheels and a spread of other parts, drawn in the three-quarter view, as a contact sheet and with the share of the tile each silhouette fills.
-        var sheetNames = new[] { "roverWheel1", "roverWheel2", "roverWheel3", "wheelMed", "GearSmall", "parachuteRadial", "radialDrogue", "RCSBlock_v2", "radialDecoupler", "fuelTank", "liquidEngine", "Decoupler_1", "Decoupler_2", "Separator_1", "radialDecoupler2", "HeatShield1", "HeatShield2", "dockingPort2", "dockingPortLarge", "solarPanels1", "solarPanels2", "solarPanels3", "solarPanels4", "solarPanels5", "navLight1", "telescopicLadder", "parachuteSingle", "MiniDrill", "RadialDrill", "spotLight1" };
+        var sheetNames = new[] { "roverWheel1", "roverWheel2", "roverWheel3", "wheelMed", "GearSmall", "parachuteRadial", "radialDrogue", "RCSBlock_v2", "radialDecoupler", "fuelTank", "liquidEngine", "Decoupler_1", "Decoupler_2", "Separator_1", "radialDecoupler2", "HeatShield1", "HeatShield2", "dockingPort2", "dockingPortLarge", "solarPanels1", "solarPanels2", "solarPanels3", "solarPanels4", "solarPanels5", "navLight1", "telescopicLadder", "parachuteSingle", "MiniDrill", "RadialDrill", "ladder1", "telescopicLadderBay", "spotLight1" };
         Do(() => Editor.Previews.Request(sheetNames));
         Add(() => sheetNames.All(n => Editor.Models.Definition(n) is null || Editor.Previews.Get(n) is not null) || (_stepSeconds > 40 && FailOnce("sheet previews not ready")));
         Do(() =>
