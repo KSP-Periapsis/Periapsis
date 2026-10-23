@@ -796,6 +796,7 @@ public partial class Boot : Node3D
         _input.SwapRollYaw = () => PlaneLayoutActive();
         _input.ForceOverlayToggle = ToggleForceOverlay;
         _input.CameraKeysBlocked = () => _map is { Active: true };
+        _input.CameraUp = () => _camera is { } camUp ? new Periapsis.Sim.Math.Vec3(camUp.GlobalBasis.Y.X, -camUp.GlobalBasis.Y.Z, camUp.GlobalBasis.Y.Y) : null;
         // Plan 575: a person going outside faces where the camera looks. Godot world axes are the sim's inertial axes under the plain map (docs/23 §1), so the way back is (x, -z, y).
         _input.CameraForward = () => _camera is { } cam ? new Periapsis.Sim.Math.Vec3(-cam.GlobalBasis.Z.X, cam.GlobalBasis.Z.Z, -cam.GlobalBasis.Z.Y) : null;
         // Plan 403: the first-person view (C): built only when first stepped into, the interiors freed on stepping out.
@@ -832,7 +833,8 @@ public partial class Boot : Node3D
         // Plan 416: a right click on another craft's part opens the vessel's popup (Set as target, Switch to vessel); a left click is the part window as before.
         _picker.OtherClicked += (vessel, partId, position, right) =>
         {
-            if (right)
+            // Plan 575 (owner): with a person outside controlled, a right click on a craft's part opens that part's window too, with the EVA actions (take data, run, reset, repair).
+            if (right && _session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
             {
                 _hud?.Windows?.HandleWorldClick(vessel, null, position);
                 _hud?.OpenVesselMenu(vessel, position);

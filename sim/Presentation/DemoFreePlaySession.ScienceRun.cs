@@ -478,8 +478,14 @@ public sealed partial class DemoFreePlaySession
                 if (!m.ResettableOnEva)
                     return "cannot be reset from outside";
                 // Plan 418 (owner): only resetting a non-rerunnable experiment needs a scientist; taking data and rerunnable experiments need none.
-                if (!m.Rerunnable && !(World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).Any(n => World.Roster.Find(n)?.Role == Crew.CrewRole.Scientist) ?? false))
-                    return "needs a scientist";
+                // Plan 575: and at the level the install's ScienceResetSkill names (the acting person's own level, a scientist outside).
+                if (!m.Rerunnable)
+                {
+                    if (ActingPerson() is not { } who)
+                        return "needs a scientist";
+                    if (Crew.CrewTraits.ScienceResetRefusal(CrewTraitCatalogue, who.Member.Role, who.Level) is { } levelWhy)
+                        return levelWhy;
+                }
                 return ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres);
         }
         return null;

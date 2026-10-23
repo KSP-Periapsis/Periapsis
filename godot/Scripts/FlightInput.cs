@@ -221,6 +221,9 @@ public sealed class FlightInput
     /// <summary>Plan 575: the camera's view direction in the sim's inertial frame, or null; read each frame for a person going outside. The boot node sets it.</summary>
     public Func<Periapsis.Sim.Math.Vec3?>? CameraForward { get; set; }
 
+    /// <summary>Plan 575: the camera's up in the sim's inertial frame, or null.</summary>
+    public Func<Periapsis.Sim.Math.Vec3?>? CameraUp { get; set; }
+
     /// <summary>The zoom the keys ask for this frame: -1 in (PageUp), +1 out (PageDown), 0 neither or both. The boot node turns it into a distance change.</summary>
     public double ZoomDirection { get; private set; }
 
@@ -402,6 +405,7 @@ public sealed class FlightInput
         // are then not applied (a person has no throttle or staging); only the warp keys still count.
         // Plan 575: the camera's heading for a person stepping out (the forward is -Z of the camera, so sim = (x, -z, y) of that: (-bx, bz, -by) with b = basis Z).
         _session.EvaCameraForward = CameraForward?.Invoke();
+        _session.EvaCameraUp = CameraUp?.Invoke();
         var crew = CrewInputRules.Apply(_session, new CrewKeyFrame
         {
             GoOutsidePressed = keys.GoOutside,

@@ -102,6 +102,14 @@ public sealed partial class EvaCheck
 
     private Vector3 DrawnFacing() => (_vessel.Root.GlobalBasis * CrewFigureNodes.FacingLocal).Normalized();
 
+    /// <summary>Plan 575: the angle between two directions after both lose their part along <paramref name="up"/>.</summary>
+    private static double FlatAngle(Vector3 a, Vector3 b, Vector3 up)
+    {
+        var fa = (a - up * a.Dot(up)).Normalized();
+        var fb = (b - up * b.Dot(up)).Normalized();
+        return fa.AngleTo(fb);
+    }
+
     private Vector3 DrawnUp() => (_vessel.Root.GlobalBasis * CrewFigureNodes.UpLocal).Normalized();
 
     private Vector3 DrawnSide() => (_vessel.Root.GlobalBasis * Vector3.Right).Normalized();
@@ -703,6 +711,9 @@ public sealed partial class EvaCheck
             ["airlockOutwardCosine"] = double.IsNaN(_hatchOutDotAfterKey) ? null : Math.Round(_hatchOutDotAfterKey, 3),
             ["panelNow"] = _hud.Crew?.HeaderText,
             ["drawnFacingVsSimDegrees"] = Math.Round(Mathf.RadToDeg(DrawnFacing().AngleTo(SimFacing())), 3),
+            // Plan 575: the person's back is to the camera (heading along the view direction about their up) and their head is up on screen (off the ground: the camera's up).
+            ["facingVsCameraHeadingDegrees"] = Math.Round(Mathf.RadToDeg(FlatAngle(DrawnFacing(), -_camera.GlobalBasis.Z, DrawnUp())), 3),
+            ["drawnUpVsCameraUpDegrees"] = Math.Round(Mathf.RadToDeg(DrawnUp().AngleTo(_camera.GlobalBasis.Y)), 3),
         },
             _session.PrimaryKind == VesselKind.Eva && Persons() == 1 && _session.World.Vessels.Count == _vesselsBefore + 1 && CrewAboardOfCraft() == _aboardBefore - 1
             && drawn >= 4 && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6

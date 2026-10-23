@@ -39,6 +39,29 @@ public class EvaFacingRamp575Tests
         Assert.InRange(Vec3.Dot(facing, want), 1 - 1e-6, 1 + 1e-6);
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(90.0)]
+    [InlineData(180.0)]
+    public void GoEva_InOrbit_HeadIsAlongTheCameraUp_HoweverTheCraftIsRolled(double rollDegrees)
+    {
+        var session = EvaSessionTests.CreatePodOnTheGround();
+        var name = session.PrimaryCrew.Values.Single().Single();
+        Assert.True(session.DebugSetCircularOrbit(2, 100_000, out var message), message);
+        for (var i = 0; i < 50; i++) session.Step(0.02);
+        Assert.False(session.IsLanded);
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitZ, rollDegrees * System.Math.PI / 180.0));
+        session.EvaStartsOnLadder = false;
+        var camForward = new Vec3(0.3, 0.8, 0.1).Normalized;
+        var camUp = (new Vec3(0.2, -0.1, 1.0) - camForward * Vec3.Dot(new Vec3(0.2, -0.1, 1.0), camForward)).Normalized;
+        session.EvaCameraForward = camForward;
+        session.EvaCameraUp = camUp;
+        Assert.Null(session.GoEva(name));
+        var att = session.EffectiveAttitude;
+        Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitY), camUp) > System.Math.Cos(3 * System.Math.PI / 180.0));
+        Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitZ), camForward) > System.Math.Cos(3 * System.Math.PI / 180.0));
+    }
+
     [Fact]
     public void Ramp_TapIsSmall_HoldReachesFull_ReleaseDropsAtOnce()
     {

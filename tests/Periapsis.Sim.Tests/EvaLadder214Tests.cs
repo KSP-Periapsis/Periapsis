@@ -306,6 +306,23 @@ public class EvaLadder214Tests
     }
 
     [Fact]
+    public void Release_TakesTheCamerasHeading_FeetDownOverTheGround_Plan575()
+    {
+        var (session, _) = Create(new[] { Box(1.0, 0.0) });
+        Assert.Null(session.PlaceEvaNearLadder(standOffMetres: 0.4));
+        Assert.Null(session.GrabLadder());
+        var camForward = new Vec3(0.2, -0.9, -0.3).Normalized;
+        session.EvaCameraForward = camForward;
+        session.EvaCameraUp = new Vec3(0.5, 0.5, 0.7).Normalized; // not the ground's up: over ground the feet go down regardless
+        Assert.Null(session.ReleaseLadder());
+        var up = Person(session).Position.Normalized;
+        var att = session.EffectiveAttitude;
+        Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitY), up) > System.Math.Cos(1 * System.Math.PI / 180.0));
+        var want = (camForward - up * Vec3.Dot(camForward, up)).Normalized;
+        Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitZ), want) > System.Math.Cos(2 * System.Math.PI / 180.0));
+    }
+
+    [Fact]
     public void Grab_RefusesWhenFarAway_AndWhenMovingTooFast()
     {
         var (session, _) = Create(new[] { Box(1.0, 0.0) });

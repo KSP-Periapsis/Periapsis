@@ -306,8 +306,21 @@ public sealed partial class DemoFreePlaySession
             }
         }
         World.SetEvaHold(PrimaryVesselIndex, null);
+        // Plan 575 (owner): letting go, the person takes the camera's orientation (head along the camera's up, back to the camera; over ground feet down, only the heading follows).
+        // Instant, not smoothed. Without a camera direction (headless) the attitude is kept.
+        var releasedAttitude = EffectiveAttitude;
+        if (EvaCameraForward is { } camForward)
+        {
+            var overGround = host >= 0 && World.Vessels[host].LandedBodyFixed is not null;
+            if (overGround || EvaCameraUp is not { } camUp)
+                releasedAttitude = FacingAttitude(phys.Position.Normalized, camForward);
+            else
+                releasedAttitude = FacingAttitudeAbout(camUp, camForward, releasedAttitude);
+        }
         _flight = FlightSession.FromPhysics(phys with { Position = position, Velocity = velocity }, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
-            .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
+            .WithAttitude(new AttitudeState(releasedAttitude.Normalized, Vec3.Zero));
+        _attitude = new AttitudeState(releasedAttitude.Normalized, Vec3.Zero);
+        _controls = _controls with { Attitude = _attitude.Value.Orientation };
         CommitFlightToWorld();
         LastCrewEvent = (UniversalTime, jump ? "jumped off a ladder" : "let go of the ladder");
         return null;

@@ -513,6 +513,10 @@ public sealed partial class DemoFreePlaySession
 
         // Standing up beside the vessel, facing it (on a ladder: up along its axis, facing the rungs).
         var evaAttitude = ladderStart is { } held ? held.Attitude : FacingAttitude(up, faceAway);
+        // Plan 575 (owner: "the head is up and the feet down"): off the ground the person takes the camera's whole orientation, head along the camera's up and back to the camera,
+        // so they look upright on screen however the craft is turned. On the ground they stand on the ground normal and only the heading follows the camera.
+        if (ladderStart is null && !IsLanded && EvaCameraForward is { } camForward && EvaCameraUp is { } camUp)
+            evaAttitude = FacingAttitudeAbout(camUp, camForward, evaAttitude);
         var partId = EvaPartName + "_" + System.Math.Abs(crewName.GetHashCode()).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var propellant = new ResourceDefinition(EvaPropellantName, EvaMotion.PropellantKgPerUnit);
         var inventory = new ResourceInventory(EvaMotion.DryMassKg, new[]
@@ -562,6 +566,17 @@ public sealed partial class DemoFreePlaySession
     /// along the tangent plane in space). Null (headless, tests) keeps the hatch's outward direction.
     /// </summary>
     public Vec3? EvaCameraForward { get; set; }
+
+    /// <summary>Plan 575: the camera's up in the inertial frame (set with <see cref="EvaCameraForward"/>); a person stepping out off the ground has their head along it.</summary>
+    public Vec3? EvaCameraUp { get; set; }
+
+    /// <summary>Plan 575: the attitude with +Y along <paramref name="up"/> and +Z along <paramref name="forward"/> (made perpendicular to up); <paramref name="fallback"/> when they are parallel.</summary>
+    public static Quat FacingAttitudeAbout(Vec3 up, Vec3 forward, Quat fallback)
+    {
+        var u = up.Normalized;
+        var flat = forward - u * Vec3.Dot(forward, u);
+        return flat.SqrMagnitude < 1e-9 ? fallback : FacingAttitude(u, flat);
+    }
 
     /// <summary>
     /// Plan 575: the way a person stepping out faces: <paramref name="cameraForward"/> without its part along <paramref name="up"/>, or <paramref name="fallback"/> when there is no

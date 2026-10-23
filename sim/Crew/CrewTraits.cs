@@ -55,6 +55,20 @@ public static class CrewTraits
         return role == CrewRole.Pilot ? 0 : 1;
     }
 
+    /// <summary>The effect name of a scientist's skill at resetting a spent experiment (Mystery Goo, the materials bay) from outside.</summary>
+    public const string ScienceResetSkill = "ScienceResetSkill";
+
+    /// <summary>The level a scientist needs to reset a spent single-use experiment (plan 575): the install's <c>ScienceResetSkill</c> level of the Scientist trait; 1 when no catalogue is loaded.</summary>
+    public static int ScienceResetLevel(TraitCatalogue? catalogue) =>
+        catalogue?.Find(TraitName(CrewRole.Scientist))?.Find(ScienceResetSkill) is { Level: int level } ? level : 1;
+
+    /// <summary>Why a person cannot reset a spent experiment, or null when they can (a scientist of the install's level); the text names the level.</summary>
+    public static string? ScienceResetRefusal(TraitCatalogue? catalogue, CrewRole role, int level)
+    {
+        var need = ScienceResetLevel(catalogue);
+        return role == CrewRole.Scientist && level >= need ? null : $"Needs a level {need} scientist";
+    }
+
     /// <summary>
     /// The modifier of an effect at a level: the entry <c>level - 1</c> of the effect's list (level 0 and an effect with no list give 1, no bonus). The mapping of five values to six levels is
     /// ours <c>[H]</c> (see <see cref="CrewExperienceRules.Sources"/>); a level above the list takes its last value.
