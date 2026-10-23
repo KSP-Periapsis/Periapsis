@@ -207,8 +207,8 @@ public class EditorPlacementTests
         var primary = new Pose(new Vec3(0.5, -1, 0.2), Quat.Identity);
         var copies = EditorSymmetryCopies.Collect(draft, tankId, surfaceAttach: true, primary, Vec3.UnitY);
         var twin = Assert.Single(copies);
-        // Plan 390: in the VAB the twin is exactly opposite the aim, across the plane through the parent's axis: X and Z both flip, height stays.
-        Near(new Vec3(-0.5, -1, -0.2), twin.Pose.Position);
+        // Plan 558: in the VAB the twin is the reflection across the fixed plane through the parent's axis: only X flips, forward (Z) and height stay.
+        Near(new Vec3(-0.5, -1, 0.2), twin.Pose.Position);
         Near(1.0, System.Math.Abs(twin.Pose.Rotation.Y));
         Near(0.0, twin.Pose.Rotation.W);
     }

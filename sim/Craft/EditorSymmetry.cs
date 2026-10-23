@@ -173,11 +173,12 @@ public static class EditorSymmetry
     /// <param name="nodeDirLocal">The part's own surface-node direction in its own numbers (its mount axis); with it the reflection above is exact for a part mounted at any angle (a fin on the upper hull). Without it, or on a standing tube (which has no fore/aft), the copy is the turn of 180 degrees about the tube's own axis (or the vertical).</param>
     public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false, int? negatedAxis = null)
     {
-        if (aimOpposite && AimOppositeTwin(parent, primary, nodeDirLocal, negatedAxis) is { } aimed)
-            return aimed;
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
 
-        var cyl = parent.Rotation.Rotate(Vec3.UnitY);
+        // Plan 558: Mirror is a reflection across one fixed plane through the vessel's axis, never a half turn about it (that is Radial 2x). In the SPH the axis is the parent's own (the
+        // nose-tail line) and the plane is the vertical one along it (left/right, like a plane's wings); in the VAB (aimOpposite true) the axis is the hangar's vertical and the plane is the
+        // vertical one facing the default view (normal = vertical x Z). A twin's offset along the plane is the primary's, only the component across it flips.
+        var cyl = aimOpposite ? up : parent.Rotation.Rotate(Vec3.UnitY);
         if (cyl.SqrMagnitude < 1e-16)
             cyl = Vec3.UnitY;
         cyl = cyl.Normalized;
@@ -209,7 +210,7 @@ public static class EditorSymmetry
         // Plan 540: the original's twin is the reflection of the primary's frame with one of the part's own axes negated (the same one for every copy of a part, see NegatedAxis).
         if (negatedAxis is { } forced)
             return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? Vec3.UnitX, null, forced));
-        if (lying && nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
+        if ((lying || aimOpposite) && nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
             return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDir, keepForward ? null : up));
 
         var turnAxis = up;

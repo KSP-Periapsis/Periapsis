@@ -71,12 +71,11 @@ public class EditorSphSymmetry540Tests
             return null;
         }
 
+        // Plan 558: the reflection plane is fixed: the SPH's vertical plane along the craft (normal across the fuselage's lateral axis), the VAB's vertical plane through the rocket's axis (normal X).
+        var plane = facility == EditorFacility.SPH ? Vec3.Cross(Vec3.UnitY, up).Normalized : Vec3.UnitX;
         if (copies.Count == 0)
-            return Vec3.Dot(normal, new Vec3(1, 0, 0)) < 0.5 && facility == EditorFacility.SPH ? null : "no copy";
+            return System.Math.Abs(Vec3.Dot(primary.Position, plane)) < 1e-4 ? null : "no copy";
         var twin = copies[0].Pose;
-        // The reflection plane: the hangar's centre plane (normal across the fuselage's lateral axis) or, in the assembly building, opposite the aim.
-        var girth = new Vec3(primary.Position.X, 0, primary.Position.Z).Normalized;
-        var plane = facility == EditorFacility.SPH ? Vec3.Cross(Vec3.UnitY, up).Normalized : girth;
         var wantPos = new Vec3(primary.Position.X, primary.Position.Y, primary.Position.Z);
         wantPos = wantPos - plane * (2.0 * Vec3.Dot(wantPos, plane));
         if ((twin.Position - wantPos).Magnitude > 1e-6)

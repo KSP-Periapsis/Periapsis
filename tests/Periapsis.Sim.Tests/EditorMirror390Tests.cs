@@ -35,19 +35,59 @@ public class EditorMirror390Tests
     [InlineData(90)]
     [InlineData(150)]
     [InlineData(251)]
-    public void Vab_mirror_twin_is_exactly_opposite_the_aim_and_reflected(double azimuth)
+    public void Vab_mirror_twin_is_the_reflection_across_the_plane_through_the_axis(double azimuth)
     {
+        // Plan 558 replaces plan 390's "opposite the aim" (which was the half turn, i.e. Radial 2x): the plane is fixed (normal X), only the offset across it flips, forward (Z) and height stay.
         var (draft, tank) = Standing(EditorFacility.VAB, EditorSymmetryMethod.Mirror, 2);
         var primary = Wing(azimuth, 20);
-        var twin = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, primary, Vec3.UnitY, null, true, new Vec3(1, 0, 0))).Pose;
-        Near(new Vec3(-primary.Position.X, primary.Position.Y, -primary.Position.Z), twin.Position);
-        // The mount axis points outward at the twin; the fore/aft (the parent's axis) is kept.
-        var outward = new Vec3(twin.Position.X, 0, twin.Position.Z).Normalized;
-        Near(outward, twin.Rotation.Rotate(Vec3.UnitX));
-        // Reflected, not rotated: the part's other axes are the mirror image across the plane (normal = the aim direction).
-        var n = new Vec3(primary.Position.X, 0, primary.Position.Z).Normalized;
-        Vec3 Refl(Vec3 v) => v - n * (2 * Vec3.Dot(v, n));
-        Near(Refl(primary.Rotation.Rotate(Vec3.UnitY)), twin.Rotation.Rotate(Vec3.UnitY));
+        var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, Vec3.UnitY, null, true, new Vec3(1, 0, 0));
+        if (System.Math.Abs(primary.Position.X) < 1e-4)
+        {
+            Assert.Empty(copies);
+            return;
+        }
+        var twin = Assert.Single(copies).Pose;
+        Near(new Vec3(-primary.Position.X, primary.Position.Y, primary.Position.Z), twin.Position);
+        // The twin's mount axis points outward from the vessel axis on its own side.
+        Assert.True(twin.Rotation.Rotate(Vec3.UnitX).X * twin.Position.X > 0);
+        // Reflected, not rotated: a part moved forward on one side has its twin moved forward too.
+        var forward = new Pose(primary.Position + new Vec3(0, 0, 0.3), primary.Rotation);
+        var forwardTwin = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, forward, Vec3.UnitY, null, true, new Vec3(1, 0, 0))).Pose;
+        Near(new Vec3(0, 0, 0.3), forwardTwin.Position - twin.Position);
+        var up = new Pose(primary.Position + new Vec3(0, 0.3, 0), primary.Rotation);
+        var upTwin = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, up, Vec3.UnitY, null, true, new Vec3(1, 0, 0))).Pose;
+        Near(new Vec3(0, 0.3, 0), upTwin.Position - twin.Position);
+        // Under Radial 2x the same move sends the twin the other way.
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        var r0 = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, primary, Vec3.UnitY, null, true, new Vec3(1, 0, 0))).Pose;
+        var r1 = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, forward, Vec3.UnitY, null, true, new Vec3(1, 0, 0))).Pose;
+        Near(new Vec3(0, 0, -0.3), r1.Position - r0.Position);
+    }
+
+    [Fact]
+    public void Sph_mirror_keeps_forward_moves_forward_and_flips_only_the_lateral_offset()
+    {
+        // Plan 558: the SPH's Mirror button is the vertical plane along the craft (the fuselage's axis is assembly Y, up is the hangar's vertical): along the axis and up stay, only the lateral offset flips.
+        var up = EditorFacilityFrame.SphRoot.Inverse.Rotate(Vec3.UnitY);
+        var lateral = Vec3.Cross(Vec3.UnitY, up).Normalized;
+        var primary = new Pose(Vec3.UnitY * -1 + lateral * 0.6 + up * 0.1, Quat.Identity);
+        Pose Twin(EditorSymmetryMethod m, Vec3 move)
+        {
+            var (draft, tank) = Standing(EditorFacility.SPH, m, 2);
+            var p = new Pose(primary.Position + move, primary.Rotation);
+            return Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, p, up, null, true, new Vec3(1, 0, 0))).Pose;
+        }
+        foreach (var move in new[] { Vec3.UnitY * 0.3, up * 0.3 })
+        {
+            var mirror = Twin(EditorSymmetryMethod.Mirror, move) .Position - Twin(EditorSymmetryMethod.Mirror, Vec3.Zero).Position;
+            Near(move, mirror);
+        }
+        var mirrorBase = Twin(EditorSymmetryMethod.Mirror, Vec3.Zero).Position;
+        Near(primary.Position - lateral * (2 * Vec3.Dot(primary.Position, lateral)), mirrorBase);
+        // Radial 2x is the half turn about the axis: up flips as well as the lateral offset, along the axis stays.
+        var r0 = Twin(EditorSymmetryMethod.Radial, Vec3.Zero).Position;
+        Near(Vec3.UnitY * 0.3,Twin(EditorSymmetryMethod.Radial, Vec3.UnitY * 0.3).Position - r0);
+        Near(up * -0.3, Twin(EditorSymmetryMethod.Radial, up * 0.3).Position - r0);
     }
 
     [Theory]
