@@ -263,7 +263,7 @@ public static class CrewFigureLibrary
     /// <summary>Plan 362: builds the walking figure of a sex ahead of time (once; <see cref="Create"/> takes it). Returns it, or null when it cannot be read; it is not in the tree.</summary>
     public static CrewFigureActor? Prebuild(string dataDirectory, bool female, Action<string> log)
     {
-        if (WalkPool.TryGetValue(female, out var held))
+        if (Held(female) is { } held)
             return held;
         var actor = CreateNew(dataDirectory, female, log);
         if (actor is not null)
@@ -272,7 +272,18 @@ public static class CrewFigureLibrary
     }
 
     /// <summary>The prebuilt walking figure of a sex, if one is held (the warm-up draws it once to compile its shaders).</summary>
-    public static CrewFigureActor? Held(bool female) => WalkPool.TryGetValue(female, out var a) ? a : null;
+    public static CrewFigureActor? Held(bool female)
+    {
+        if (!WalkPool.TryGetValue(female, out var a))
+            return null;
+        // Plan 534: a figure that was inside a scene that went away is freed with it; forget it so it is built again.
+        if (!GodotObject.IsInstanceValid(a))
+        {
+            WalkPool.Remove(female);
+            return null;
+        }
+        return a;
+    }
 
     /// <summary>The material entries of the nodes <see cref="CrewFigureActor"/> draws (those not hidden by <see cref="CrewFigureVisibility"/>).</summary>
     private static IEnumerable<SceneMaterialEntry> DrawnMaterials(CrewFigureModel model)

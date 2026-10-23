@@ -55,6 +55,13 @@ public sealed partial class CrewWarmup : Node
 
     public override void _ExitTree()
     {
+        // Plan 534: the scene is going away while the figure is in the warm-up viewport: take it out first so it is not freed with the viewport.
+        if (_warmed is { } held && GodotObject.IsInstanceValid(held) && held.GetParent() is { } holder)
+            holder.RemoveChild(held);
+        _warmed = null;
+        if (_warmView is { } view && GodotObject.IsInstanceValid(view))
+            view.QueueFree();
+        _warmView = null;
         if (!_finished)
         {
             _finished = true;
