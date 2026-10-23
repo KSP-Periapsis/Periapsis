@@ -352,18 +352,21 @@ public static class VesselAeroSampler
         VesselDragOcclusion? dragOcclusion,
         double[] exposedArea,
         double[] totalArea,
-        bool[] has)
+        bool[] has,
+        double[]? windwardArea = null)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
         var hasFlow = velocityRelativeToAtmosphere.SqrMagnitude > 0;
         for (var k = 0; k < comRelativeParts.Count; k++)
         {
-            has[k] = TryPartExposure(comRelativeParts[k], orientation, velocityRelativeToAtmosphere, hasFlow, dragCubesByPartName, dragCubeLabel, dragOcclusion, out var exposed, out var total);
+            has[k] = TryPartExposure(comRelativeParts[k], orientation, velocityRelativeToAtmosphere, hasFlow, dragCubesByPartName, dragCubeLabel, dragOcclusion, out var exposed, out var total, out var windward);
             if (has[k])
             {
                 exposedArea[k] = exposed;
                 totalArea[k] = total;
+                if (windwardArea is not null)
+                    windwardArea[k] = windward;
             }
         }
     }
@@ -371,9 +374,15 @@ public static class VesselAeroSampler
     private static bool TryPartExposure(CraftAssemblyPart part, Quat orientation, Vec3 velocityRelativeToAtmosphere, bool hasFlow,
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, string dragCubeLabel, VesselDragOcclusion? dragOcclusion,
         out double exposed, out double total)
+        => TryPartExposure(part, orientation, velocityRelativeToAtmosphere, hasFlow, dragCubesByPartName, dragCubeLabel, dragOcclusion, out exposed, out total, out _);
+
+    private static bool TryPartExposure(CraftAssemblyPart part, Quat orientation, Vec3 velocityRelativeToAtmosphere, bool hasFlow,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, string dragCubeLabel, VesselDragOcclusion? dragOcclusion,
+        out double exposed, out double total, out double windward)
     {
         exposed = 0;
         total = 0;
+        windward = 0;
         if (ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion) is not { } cube)
             return false;
         double[]? reductions = null;
@@ -391,6 +400,8 @@ public static class VesselAeroSampler
             if (reductions is not null && i < reductions.Length)
                 area -= reductions[i];
             var cos = Vec3.Dot(DragCubeSampler.FaceNormals[i], vHat);
+            if (cos > 0)
+                windward += System.Math.Max(cube.Faces[i].Area, 0) * cos;
             if (area > 0 && cos > 0 && !shielded)
                 exposed += area * cos;
         }

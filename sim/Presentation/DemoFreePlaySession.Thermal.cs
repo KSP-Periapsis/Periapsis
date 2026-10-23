@@ -233,6 +233,12 @@ public sealed partial class DemoFreePlaySession
         public VesselDragOcclusion? OcclusionBase;
         public IReadOnlyDictionary<string, DragCube>? OcclusionCubes;
         public VesselDragOcclusion? OcclusionWith;
+
+        /// <summary>Plan 576: the windward silhouette areas, the wake shares (1 = in the open), and what the shares were computed for.</summary>
+        public double[] Windward = Array.Empty<double>();
+        public double[] Shadow = Array.Empty<double>();
+        public object? ShadowParts;
+        public Vec3 ShadowDirection;
     }
 
     private ThermalWork _thermalWork = new();
@@ -260,6 +266,9 @@ public sealed partial class DemoFreePlaySession
             ws.Exposed = new double[n];
             ws.Total = new double[n];
             ws.Has = new bool[n];
+            ws.Windward = new double[n];
+            ws.Shadow = new double[n];
+            ws.ShadowParts = null;
             ws.AblatorTank = new int[n];
             ws.StaticRoot = null;
             ws.TempsRoot = null;
@@ -391,7 +400,22 @@ public sealed partial class DemoFreePlaySession
             }
             velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
             VesselAeroSampler.SampleExposureInto(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
-                VesselAeroSampler.DefaultDragCubeLabel, occlusion, ws.Exposed, ws.Total, ws.Has);
+                VesselAeroSampler.DefaultDragCubeLabel, occlusion, ws.Exposed, ws.Total, ws.Has, ws.Windward);
+            // Plan 576: the parts in the wake of a wider part ahead of them (the shield behind a stack's nose, along the flow) are not
+            // hit by it. The shares depend on the part list and the flow direction alone: recomputed when either changed by over a degree.
+            if (speed > 0 && flow.ConvectiveCoefficient > 0)
+            {
+                var dirNow = velocityBody.Normalized;
+                if (!ReferenceEquals(ws.ShadowParts, bodyParts) || Vec3.Dot(dirNow, ws.ShadowDirection) < 0.99985)
+                {
+                    WakeShadow.Compute(bodyParts, dirNow, ws.Windward, ws.Has, ws.Shadow);
+                    ws.ShadowParts = bodyParts;
+                    ws.ShadowDirection = dirNow;
+                }
+                for (var k = 0; k < n; k++)
+                    if (ws.Has[k])
+                        ws.Exposed[k] *= ws.Shadow[k];
+            }
         }
 
         var stored = entry.PartTemperatures;
