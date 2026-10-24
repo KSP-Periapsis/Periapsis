@@ -223,9 +223,25 @@ public static class BodyCatalogueConfig
                 atmosphereVisual = atmosphereVisual with { DensityScale = BodyAtmosphereVisual.DensityScaleFor(pressureKPa, visualTop) };
         }
 
+        // Plan 602: the install's time-warp altitude limits (key written by StockBodyConfigGenerator.WarpAltitudeLimitsKey).
+        double[]? warpLimits = null;
+        var limitValues = node.GetValues("warpAltitudeLimits");
+        if (limitValues.Count > 0)
+        {
+            var parts = limitValues[0].Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var parsed = new double[parts.Length];
+            var allOk = parts.Length > 0;
+            for (int i = 0; i < parts.Length && allOk; i++)
+                allOk = double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out parsed[i]);
+            if (!allOk)
+                throw new InvalidOperationException($"BODY id={id}: warpAltitudeLimits must be space-separated numbers.");
+            warpLimits = parsed;
+        }
+
         var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase)
         {
             Name = name,
+            WarpAltitudeLimits = warpLimits,
             AtmosphereTopAltitude = atmosphereTop,
             AtmosphereVisual = atmosphereVisual,
         };

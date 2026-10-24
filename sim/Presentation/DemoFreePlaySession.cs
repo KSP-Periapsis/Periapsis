@@ -5179,11 +5179,23 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (IsStandingStill(state, body))
             return requestedRate;
 
+        // Plan 602: the body's own limits (the install's altitude per rails rate); a body without them keeps the space-boundary rule.
         var altitude = state.Position.Magnitude - radius;
-        if (altitude <= SpaceBoundary.AltitudeMetres(body))
+        if (SpaceBoundary.WarpAllowedAt(body, requestedRate, altitude))
+            return requestedRate;
+        if (body.WarpAltitudeLimits is not { Length: > 0 })
             return 1.0;
 
-        return requestedRate;
+        // Highest ladder rate this altitude allows, at most the requested one (the physics rates are always allowed).
+        var granted = 1.0;
+        foreach (var step in TimeWarp.Steps)
+        {
+            if (step > requestedRate + 1e-9)
+                break;
+            if (TimeWarp.AllowsPhysics(step) || SpaceBoundary.WarpAllowedAt(body, step, altitude))
+                granted = step;
+        }
+        return granted;
     }
 
     /// <summary>Plan 384: how long before a chosen warp time the warp stops (s), so the player is just before the point.</summary>

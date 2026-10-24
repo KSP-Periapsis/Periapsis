@@ -41,6 +41,27 @@ public static class SpaceBoundary
     }
 
     /// <summary>
+    /// Plan 602: the altitude (m above sea level) from which a rails rate is allowed on <paramref name="body"/>, from the body's own
+    /// install limits (<see cref="BodyRecord.WarpAltitudeLimits"/>, one per rate of the ladder 1, 5, 10, 50, 100, 1000, 10000, 100000);
+    /// a ladder rate takes the limit of the smallest of those rates that is at least as large. A body without limits (a synthetic one)
+    /// uses its <see cref="AltitudeMetres"/> for every rails rate.
+    /// </summary>
+    public static double WarpAltitudeLimitMetres(BodyRecord body, double rate)
+    {
+        if (body.WarpAltitudeLimits is not { Length: > 0 } limits)
+            return AltitudeMetres(body);
+        int index = rate <= 5.0 ? 1 : rate <= 10.0 ? 2 : rate <= 50.0 ? 3 : rate <= 100.0 ? 4 : rate <= 1000.0 ? 5 : rate <= 10000.0 ? 6 : 7;
+        return limits[System.Math.Min(index, limits.Length - 1)];
+    }
+
+    /// <summary>Plan 602: true when <paramref name="rate"/> (a rails rate) is allowed at <paramref name="altitudeMetres"/> above sea level on <paramref name="body"/>.</summary>
+    public static bool WarpAllowedAt(BodyRecord body, double rate, double altitudeMetres)
+    {
+        var limit = WarpAltitudeLimitMetres(body, rate);
+        return body.WarpAltitudeLimits is { Length: > 0 } ? altitudeMetres >= limit : altitudeMetres > limit;
+    }
+
+    /// <summary>
     /// Plan 416: how many space lines high the surface frame can still be chosen. Above that the vessel is in space whatever its periapsis says.
     /// </summary>
     public const double SurfaceFrameCeilingFactor = 4.0;

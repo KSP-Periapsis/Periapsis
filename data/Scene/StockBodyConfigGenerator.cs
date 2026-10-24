@@ -115,6 +115,20 @@ public static class StockBodyConfigGenerator
         return mu > 0 && a > 0 ? 2.0 * Math.PI * Math.Sqrt(a * a * a / mu) : null;
     }
 
+    /// <summary>Plan 602: config key holding a body's eight time-warp altitude limits (metres, space separated). A data literal shared with <c>BodyCatalogueConfig</c>.</summary>
+    public const string WarpAltitudeLimitsKey = "warpAltitudeLimits";
+
+    private static IReadOnlyDictionary<string, double[]> LoadWarpLimits(string? kspDataDirectory)
+    {
+        var empty = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(kspDataDirectory))
+            return empty;
+        var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
+        if (!File.Exists(assetsPath))
+            return empty;
+        return BodyWarpLimitsReader.ReadLimits(SerializedFile.Parse(SharedAssetBytes.Read(assetsPath)));
+    }
+
     private static IReadOnlyDictionary<string, double> LoadStoredRotations(string? kspDataDirectory)
     {
         var empty = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -154,6 +168,7 @@ public static class StockBodyConfigGenerator
 
         var (atmospheresByName, visualsByName) = LoadAtmospheres(kspDataDirectory);
         var storedRotations = LoadStoredRotations(kspDataDirectory);
+        var warpLimits = LoadWarpLimits(kspDataDirectory);
 
         var sb = new StringBuilder();
         sb.AppendLine("// Auto-generated from reference install via BodyCatalogue (docs/15).");
@@ -181,7 +196,7 @@ public static class StockBodyConfigGenerator
 
         foreach (var (body, id) in bodies)
         {
-            WriteBody(sb, body, id, atmospheresByName, visualsByName, storedRotations);
+            WriteBody(sb, body, id, atmospheresByName, visualsByName, storedRotations, warpLimits);
             sb.AppendLine();
         }
 
@@ -248,7 +263,8 @@ public static class StockBodyConfigGenerator
         StringBuilder sb, FullBodyData body, int id,
         IReadOnlyDictionary<string, AtmosphereData> atmospheresByName,
         IReadOnlyDictionary<string, AtmosphereShellVisual> visualsByName,
-        IReadOnlyDictionary<string, double> storedRotations)
+        IReadOnlyDictionary<string, double> storedRotations,
+        IReadOnlyDictionary<string, double[]> warpLimits)
     {
         var physical = body.Physical;
         var orbit = body.Orbit;
@@ -269,6 +285,10 @@ public static class StockBodyConfigGenerator
         // object (docs/15 section 11), or synchronously when it holds the placeholder.
         if (ResolveRotationPeriod(body, storedRotations) is double rotationPeriod)
             sb.AppendLine($"	rotPeriod = {FormatDouble(rotationPeriod)}");
+
+        // Plan 602: the install's time-warp altitude limits for this body (eight altitudes, docs/16 section 9.4).
+        if (warpLimits.TryGetValue(body.Name, out var limits))
+            sb.AppendLine($"	{WarpAltitudeLimitsKey} = {string.Join(" ", limits.Select(FormatDouble))}");
 
         if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))
         {

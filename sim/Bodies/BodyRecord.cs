@@ -45,6 +45,13 @@ public readonly record struct BodyRecord(
     public double? AtmosphereTopAltitude { get; init; }
 
     /// <summary>
+    /// Plan 602: the install's time-warp altitude limits for this body (m above sea level), one per rate of the rails ladder
+    /// (1, 5, 10, 50, 100, 1000, 10000, 100000): the rate is allowed from that altitude up. Null for a body that carries none
+    /// (a synthetic test body), which then falls back to <see cref="SpaceBoundary"/>.
+    /// </summary>
+    public double[]? WarpAltitudeLimits { get; init; }
+
+    /// <summary>
     /// Visual atmosphere parameters (plan 240, docs/16 §9). Present only for a body that has both an atmosphere
     /// shell in the install and an <see cref="AtmosphereTopAltitude"/>. Null for every other body, including the star.
     /// </summary>
