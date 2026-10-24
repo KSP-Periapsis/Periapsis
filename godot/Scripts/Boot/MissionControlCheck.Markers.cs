@@ -226,6 +226,7 @@ public sealed partial class MissionControlCheck
     }
 
     private int _viewId;
+    private int _airWaypointId;
 
     /// <summary>Block F2: in flight, an accepted survey waypoint under the vessel and an accepted orbit target, over the ground and in the map.</summary>
     private void BuildFlightMarkerSteps()
@@ -249,6 +250,34 @@ public sealed partial class MissionControlCheck
             Check(waypoints.Markers.Count == 1, $"the waypoint under the vessel must show in the flight view (read {waypoints.Markers.Count})");
             Check(waypoints.Markers.Any(m => m.Text.Contains("Site", StringComparison.Ordinal) && m.InRange), "the flight marker must carry the name and be in range");
             Shot("mc-flight-waypoint.png");
+        });
+        // Plan 587: a waypoint that asks for an altitude hangs at that altitude.
+        Do(() =>
+        {
+            var home = HomeBody().Name ?? "";
+            var here = Session.BuildContractObservations()[DemoFreePlaySession.PrimaryVesselIndex];
+            var (latitude, longitude, _) = BodyFixedFrame.ToSpherical(here.BodyFixed!.Value);
+            var air = NewSurveyContract(home, latitude * 180.0 / Math.PI, longitude * 180.0 / Math.PI);
+            air.Parameters[0].Band = WaypointBand.High;
+            air.Parameters[0].BandThreshold = 90;
+            _airWaypointId = Offer(air);
+            Check(Session.AcceptContract(_airWaypointId) is null, "the altitude survey must be accepted");
+            Flight.FlightHud!.Waypoints!.RefreshNow();
+        });
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            var target = Session.ContractWaypointFor(_airWaypointId, 1)!;
+            var ground = Session.ContractWaypointSurfaceRadius(target)!.Value;
+            var marker = Session.ContractWaypointMarkerRadius(target)!.Value;
+            var sea = HomeBody().EquatorialRadius!.Value;
+            var texts = Flight.FlightHud!.Waypoints!.Markers.Select(m => m.Text).ToArray();
+            _report["airWaypoint"] = new { markerAltitudeAboveSea = marker - sea, groundAltitudeAboveSea = ground - sea, markerAboveGround = marker - ground, texts, place = Session.SurveyPlaceText(Session.Contracts!.Book.Find(_airWaypointId)!.Parameters[0]) };
+            Check(Math.Abs((marker - sea) - 90.0) < 1e-6 && marker > ground, "the altitude waypoint must be above the ground");
+            Check(texts.Any(t => t.Contains("altitude", StringComparison.Ordinal)), "the flight marker text must carry the altitude");
+            Shot("mc-flight-waypoint-altitude.png");
+            Check(Session.CancelContract(_airWaypointId) is null, "the altitude survey must be given up again");
+            Flight.FlightHud!.Waypoints!.RefreshNow();
         });
         DoThenWait(() =>
         {
