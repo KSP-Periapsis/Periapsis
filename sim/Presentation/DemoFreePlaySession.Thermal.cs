@@ -37,6 +37,15 @@ public readonly record struct PartThermalReadout(
     /// <summary>True when the part has a skin temperature of its own (plan 578): <see cref="Kelvin"/> is then the interior.</summary>
     public bool HasSkin => SkinLimitKelvin > 0;
 
+    /// <summary>True when the skin is the node <see cref="Ratio"/> comes from (plan 582).</summary>
+    public bool CriticalIsSkin => HasSkin && SkinKelvin / SkinLimitKelvin > (LimitKelvin > 0 ? Kelvin / LimitKelvin : 0);
+
+    /// <summary>The temperature <see cref="Ratio"/> comes from: the skin's or the interior's (plan 582).</summary>
+    public double CriticalKelvin => CriticalIsSkin ? SkinKelvin : Kelvin;
+
+    /// <summary>The limit <see cref="Ratio"/> is taken against (plan 582).</summary>
+    public double CriticalLimitKelvin => CriticalIsSkin ? SkinLimitKelvin : LimitKelvin;
+
     /// <summary>Temperature as a fraction of the limit: the hotter of the interior and (when the part has one) the skin.</summary>
     public double Ratio
     {
@@ -942,6 +951,17 @@ public sealed partial class DemoFreePlaySession
         AppendCanopyReadouts(list, parts);
         list.Sort(ReadoutHottestFirst);
         _thermalReadouts = list;
+    }
+
+    /// <summary>The last thermal readout of a part of the primary vessel, or null (plan 582).</summary>
+    public PartThermalReadout? FindThermalReadout(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex != PrimaryVesselIndex)
+            return null;
+        foreach (var r in _thermalReadouts)
+            if (string.Equals(r.InstanceId, partInstanceId, StringComparison.Ordinal))
+                return r;
+        return null;
     }
 
     /// <summary>Plan 119 §4: an open canopy is its own line.</summary>

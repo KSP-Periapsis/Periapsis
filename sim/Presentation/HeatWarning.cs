@@ -40,6 +40,14 @@ public static class HeatWarning
         string.Format(CultureInfo.InvariantCulture, "Heat {0:F0} %  {1} {2:F0} K", ratio * 100, partTitle, kelvin);
 
     /// <summary>
+    /// The line's text for a readout (plan 582): the temperature the percentage comes from, with its limit, and for a part with a skin
+    /// the node's name: "Heat 78 %  Barometer skin 1560 K / 2000 K".
+    /// </summary>
+    public static string Text(PartThermalReadout r) =>
+        string.Format(CultureInfo.InvariantCulture, "Heat {0:F0} %  {1}{2} {3:F0} K / {4:F0} K", r.Ratio * 100, r.Title,
+            r.HasSkin ? (r.CriticalIsSkin ? " skin" : " interior") : "", r.CriticalKelvin, r.CriticalLimitKelvin);
+
+    /// <summary>
     /// What the line shows for a vessel's readouts (hottest first, as <c>ThermalReadouts</c> delivers them): the level and the
     /// text, with no text when hidden. A crashed vessel shows nothing.
     /// </summary>
@@ -49,6 +57,6 @@ public static class HeatWarning
             return (HeatWarningLevel.Hidden, null);
         var hottest = readouts[0];
         var level = Level(hottest.Ratio);
-        return level == HeatWarningLevel.Hidden ? (level, null) : (level, Text(hottest.Title, hottest.Kelvin, hottest.Ratio));
+        return level == HeatWarningLevel.Hidden ? (level, null) : (level, Text(hottest));
     }
 }

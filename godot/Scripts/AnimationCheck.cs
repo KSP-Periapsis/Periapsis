@@ -511,7 +511,7 @@ public sealed class AnimationCheck
             return (false, new { ratio, within = false, note = "no indicator sample" });
         string? expectedText = null;
         if (expectedLevel != HeatWarningLevel.Hidden)
-            expectedText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Heat {ratio * 100:F0} %  {part.Title} {ratio * part.Limit:F0} K");
+            expectedText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Heat {ratio * 100:F0} %  {part.Title} {ratio * part.Limit:F0} K / {part.Limit:F0} K");
         var expectedTint = expectedLevel == HeatWarningLevel.Danger ? UiTheme.Danger : UiTheme.Warning;
         var barOk = expectedLevel == HeatWarningLevel.Hidden || Math.Abs(shown.Bar - ratio) < 0.01;
         var tintOk = expectedLevel == HeatWarningLevel.Hidden || (Math.Abs(shown.Tint.R - expectedTint.R) < 1e-3 && Math.Abs(shown.Tint.G - expectedTint.G) < 1e-3 && Math.Abs(shown.Tint.B - expectedTint.B) < 1e-3);

@@ -30,6 +30,17 @@ public class HeatWarningTests
     }
 
     [Fact]
+    public void Text_names_the_skin_when_it_is_the_critical_node()
+    {
+        // Plan 582: interior 413 / 1200 = 34 %, skin 1560 / 2000 = 78 %: the line states the skin's numbers, the ones the percentage is.
+        var skinHot = new PartThermalReadout("a", "Barometer", 413.0, 1200.0, 1.0, 1.0, 0, 0, 1560.0, 2000.0);
+        Assert.True(skinHot.CriticalIsSkin);
+        Assert.Equal("Heat 78 %  Barometer skin 1560 K / 2000 K", HeatWarning.Text(skinHot));
+        var interiorHot = new PartThermalReadout("b", "Pod", 1100.0, 1200.0, 1.0, 1.0, 0, 0, 500.0, 2000.0);
+        Assert.Equal("Heat 92 %  Pod interior 1100 K / 1200 K", HeatWarning.Text(interiorHot));
+    }
+
+    [Fact]
     public void Describe_shows_the_hottest_part_and_hides_a_crashed_vessel()
     {
         var hot = new PartThermalReadout("a", "Engine", 1700.0, 2000.0, 1.0, 1.0);
@@ -38,7 +49,7 @@ public class HeatWarningTests
 
         var (level, text) = HeatWarning.Describe(readouts, crashed: false);
         Assert.Equal(HeatWarningLevel.Danger, level);
-        Assert.Equal("Heat 85 %  Engine 1700 K", text);
+        Assert.Equal("Heat 85 %  Engine 1700 K / 2000 K", text);
 
         Assert.Equal((HeatWarningLevel.Hidden, (string?)null), HeatWarning.Describe(readouts, crashed: true));
         Assert.Equal((HeatWarningLevel.Hidden, (string?)null), HeatWarning.Describe(System.Array.Empty<PartThermalReadout>(), crashed: false));

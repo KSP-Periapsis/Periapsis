@@ -161,7 +161,8 @@ public static class CargoBayAero
                 if (i == b || specs[i] is not null || parts[i].Fairing is not null
                     || outer.Contains(parts[i].PartInstanceId))
                     continue;
-                if (BoxInside(parts[i], cubes[i], bay, toBay, centre, half, spec.LookupRadius))
+                if (BoxInside(parts[i], cubes[i], bay, toBay, centre, half, spec.LookupRadius)
+                    || MountedInside(parts[i], bay, toBay, centre, half, spec.LookupRadius))
                     enclosed.Add(parts[i].PartInstanceId);
             }
             result.Add(new BayEnclosure(bay.PartInstanceId, spec.ClosedPosition, enclosed));
@@ -190,6 +191,30 @@ public static class CargoBayAero
                 return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Plan 582: a part surface-attached to the bay (either side of the link) whose origin, its attach point, lies inside the closed box
+    /// counts as inside even when its mesh pokes through the wall, as a sensor mounted on the curved inner wall does [H].
+    /// </summary>
+    private static bool MountedInside(CraftAssemblyPart part, CraftAssemblyPart bay, Quat toBay, Vec3 boxCentre, Vec3 boxHalf, double lookupRadius)
+    {
+        var linked = false;
+        if (part.AttachLinks is { } own)
+            foreach (var l in own)
+                if (l.IsSurface && string.Equals(l.OtherInstanceId, bay.PartInstanceId, StringComparison.Ordinal))
+                    linked = true;
+        if (!linked && bay.AttachLinks is { } bayLinks)
+            foreach (var l in bayLinks)
+                if (l.IsSurface && string.Equals(l.OtherInstanceId, part.PartInstanceId, StringComparison.Ordinal))
+                    linked = true;
+        if (!linked)
+            return false;
+        var d = toBay.Rotate(part.LocalPose.Position - bay.LocalPose.Position) - boxCentre;
+        return System.Math.Abs(d.X) <= boxHalf.X - SideInsetMetres
+            && System.Math.Abs(d.Y) <= boxHalf.Y + EnclosureMarginMetres
+            && System.Math.Abs(d.Z) <= boxHalf.Z - SideInsetMetres
+            && d.Magnitude <= lookupRadius;
     }
 
     private static bool BoxInside(CraftAssemblyPart part, DragCube? cube, CraftAssemblyPart bay, Quat toBay,

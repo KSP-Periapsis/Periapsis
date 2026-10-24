@@ -175,6 +175,14 @@ public sealed partial class PartWindowModel
     public static string PercentText(double fraction) =>
         ((int)System.Math.Round(fraction * 100.0, System.MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture) + "%";
 
+    /// <summary>"Skin: 1560 K / 2000 K" (plan 582).</summary>
+    public static string SkinText(double kelvin, double limitKelvin) =>
+        string.Format(CultureInfo.InvariantCulture, "Skin: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+
+    /// <summary>"Interior: 413 K / 1200 K" (plan 582).</summary>
+    public static string InteriorText(double kelvin, double limitKelvin) =>
+        string.Format(CultureInfo.InvariantCulture, "Interior: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+
     /// <summary>"Temp: 300 K / 2000 K".</summary>
     public static string TempText(double kelvin, double limitKelvin) =>
         string.Format(CultureInfo.InvariantCulture, "Temp: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
@@ -284,7 +292,17 @@ public sealed partial class PartWindowModel
             m.Resources.Add(new PartWindowResourceRow(tank.ResourceName, tank.Amount, tank.MaxAmount));
 
         if (info.TemperatureKelvin.HasValue)
-            m.Info.Add(new PartWindowInfoRow("Temp", TempText(info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0)));
+        {
+            var readout = session?.FindThermalReadout(info.VesselIndex, info.PartInstanceId);
+            if (readout is { HasSkin: true } r)
+            {
+                // Plan 582: both nodes with their own limits, so the heat line's numbers always appear here.
+                m.Info.Add(new PartWindowInfoRow("Skin", SkinText(r.SkinKelvin, r.SkinLimitKelvin)));
+                m.Info.Add(new PartWindowInfoRow("Interior", InteriorText(r.Kelvin, r.LimitKelvin)));
+            }
+            else
+                m.Info.Add(new PartWindowInfoRow("Temp", TempText(info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0)));
+        }
         if (info.Engine.HasValue)
             m.Info.Add(new PartWindowInfoRow("Engine", EngineText(info.Engine.Value)));
         if (info.ParachutePhase.HasValue)
