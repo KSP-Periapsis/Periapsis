@@ -261,7 +261,8 @@ public sealed partial class MapCheck
         if (stopsBefore < 0.0) Fail($"the warp passed the point by {-stopsBefore:F1} s");
         if (stopsBefore > DemoFreePlaySession.WarpStopLeadSeconds + 10.0) Fail($"the warp stopped {stopsBefore:F1} s before the point (expected within the lead of {DemoFreePlaySession.WarpStopLeadSeconds:F0} s plus 10 s)");
         if (ut - _warpStartUt < 0.9 * (_warpPointUt - _warpStartUt)) Fail("the warp covered less than 90 % of the way");
-        if (_warpMaxStep < 1.0) Fail($"the clock never ran faster than {_warpMaxStep:F1} s a frame: no warp");
+        // Plan 605: 0.5 s, not 1 s: at 100 km Kerbin's install limits (plan 602) allow 100x, not 1000x, and a fast harness frame is about 9 ms.
+        if (_warpMaxStep < 0.5) Fail($"the clock never ran faster than {_warpMaxStep:F1} s a frame: no warp");
         // Add manoeuvre node through the menu at a later point.
         if (!TryPathPoint(0.85, out var position, out _addPointUt))
         {

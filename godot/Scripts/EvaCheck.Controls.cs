@@ -355,7 +355,8 @@ public sealed partial class EvaCheck
                 if (InStage >= 1.2)
                 {
                     var dv = (PersonVelocity() - _kVelocity0).Magnitude;
-                    var expected = EvaMotion.JetpackLinearPower * InStage;
+                    // Plan 605: the push ramps up from StartFraction to full over RampSeconds (plan 575), which costs RampSeconds * (1 - StartFraction) / 2 of full thrust.
+                    var expected = EvaMotion.JetpackLinearPower * (InStage - EvaJetpackRamp.RampSeconds * (1.0 - EvaJetpackRamp.StartFraction) / 2.0);
                     Step("packBurn", new Dictionary<string, object?>
                     {
                         ["deltaV"] = Math.Round(dv, 3),
