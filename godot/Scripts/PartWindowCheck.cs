@@ -48,8 +48,9 @@ public sealed class PartWindowCheck
     public bool Failed { get; private set; }
 
     public PartWindowCheck(DemoFreePlaySession session, Hud hud, PartPicker picker, OrbitCamera camera, VesselNodes vessel, Func<Vector3> up,
-        Action finish, Action<string> saveShot, string outDir, Action<string> log)
+        Action finish, Action<string> saveShot, string outDir, Action<string> log, FlightInput input)
     {
+        _input = input;
         _session = session;
         _hud = hud;
         _picker = picker;
@@ -497,6 +498,7 @@ public sealed class PartWindowCheck
         AddEvaSteps();
     }
 
+    private readonly FlightInput _input;
     private Vector2 _evaPosA, _evaPosB;
     private string _evaCrew = "";
 
@@ -519,6 +521,9 @@ public sealed class PartWindowCheck
             _evaPosA = windows.Find(0, _podId)?.Position ?? Vector2.Zero;
             _evaPosB = windows.Find(0, _engineId)?.Position ?? Vector2.Zero;
             _evaCrew = _session.World.Vessels[0].Crew?.SelectMany(kv => kv.Value).FirstOrDefault() ?? "";
+            // Plan 583: the craft's switches as the player left them.
+            _session.BrakeLatched = true;
+            _session.StabilityAssistEnabled = false;
             var error = _evaCrew.Length == 0 ? "no crew" : _session.GoEva(_evaCrew);
             Check("eva: the person goes out", error is null, error ?? _evaCrew);
             return 4;
@@ -528,12 +533,22 @@ public sealed class PartWindowCheck
             var windows = _hud.Windows!;
             Check("eva: both windows are kept but hidden while control is elsewhere", windows.Windows.Count == 2 && windows.Windows.All(w => !w.Visible && w.VesselIndex != 0),
                 string.Join(", ", windows.Windows.Select(w => $"{w.PartId} v{w.VesselIndex} visible {w.Visible}")));
-            var error = _session.Board();
-            Check("eva: boards again", error is null, error ?? "ok");
+            // Plan 583: the player boards with B, which is also the brake key; the press is still down on the frames after the boarding one and its release must not toggle the latch.
+            var boardKey = new FlightKeyState { Board = true, Brake = true };
+            _input.Apply(boardKey, 0.02);
+            var heldKey = new FlightKeyState { Brake = true };
+            _input.Apply(heldKey, 0.02);
+            _input.Apply(heldKey, 0.02);
+            _input.Apply(new FlightKeyState(), 0.02);
+            Check("eva: boards again by the B key", _session.PrimaryKind == Periapsis.Sim.World.VesselKind.Craft, _session.PrimaryKind.ToString());
             return 4;
         }));
         _script.Add(("eva: back", () =>
         {
+            var hudBrake = _session.BuildFlightHudSnapshot()?.BrakesOn;
+            Check("eva: the brake latch and the HUD brake state are on again after boarding, assist still off",
+                _session.BrakeLatched && _session.BrakesApplied && hudBrake == true && !_session.StabilityAssistEnabled,
+                $"latched {_session.BrakeLatched}; applied {_session.BrakesApplied}; hud {hudBrake}; controls.Brake {_session.CurrentControls.Brake}; assist {_session.StabilityAssistEnabled}");
             var windows = _hud.Windows!;
             var a = windows.Find(0, _podId);
             var b = windows.Find(0, _engineId);

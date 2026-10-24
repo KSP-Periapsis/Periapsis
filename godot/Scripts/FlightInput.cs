@@ -446,6 +446,9 @@ public sealed class FlightInput
         if (crew.BlockCraftControls)
         {
             _brakeDown = false;
+            // Plan 583: B boards (crew.board) and brakes (flight.brake). The press that boarded is still down on the next frame, now a craft frame, and its release within
+            // BrakeTapSeconds read as a tap that toggled the latch off. A key down while the craft's controls are blocked belongs to the crew action until it is released.
+            _brakeSwallowed = keys.Brake;
             StepWarpKeys(keys);
             return;
         }
@@ -564,6 +567,7 @@ public sealed class FlightInput
     public const double BrakeTapSeconds = 0.3;
 
     private bool _brakeDown;
+    private bool _brakeSwallowed;
     private ulong _brakeDownMs;
 
     /// <summary>
@@ -572,6 +576,12 @@ public sealed class FlightInput
     /// </summary>
     private bool BrakeCommand(bool down, double dt)
     {
+        if (_brakeSwallowed)
+        {
+            if (down)
+                return _session.BrakeLatched;
+            _brakeSwallowed = false;
+        }
         // Wall-clock time of the press, not a sum of frame times: a slow frame must not turn a hold into a tap.
         var now = Time.GetTicksMsec();
         if (down && !_brakeDown)

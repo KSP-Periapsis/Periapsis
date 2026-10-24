@@ -913,7 +913,7 @@ public partial class Boot : Node3D
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
             _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir, _hud);
         if (harnessScenario == Harness.PartWindowScenario)
-            _partWindowCheck = new PartWindowCheck(_session, _hud, _picker, _camera, _vessel, () => _radialUp, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            _partWindowCheck = new PartWindowCheck(_session, _hud, _picker, _camera, _vessel, () => _radialUp, () => _harness!.FinishNow(), SaveShot, outDir, Log, _input);
         if (harnessScenario == Harness.MessagesScenario)
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.HudLayoutScenario)
