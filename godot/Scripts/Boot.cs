@@ -1576,7 +1576,8 @@ public partial class Boot : Node3D
         var p = _siteNodes!.Frame.LocalToBodyFixed((x, y, z));
         var (lat, lon) = Periapsis.Sim.Frames.SurfaceObjectFrames.ElevationLatLon(p);
         var sampler = _boot!.ElevationCatalog?.Sampler;
-        var ground = sampler is not null && sampler.TryGetElevationMetres(_boot.BodyId, lat, lon, out var h) ? h : double.NaN;
+        // Plan 630: the DRAWN ground (the site's render drop included: it reaches the monolith 2 km out), not the levelled elevation that sits 1 m above it.
+        var ground = sampler is not null && sampler.TryGetRenderElevationMetres(_boot.BodyId, lat, lon, out var h) ? h : double.NaN;
         return (Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z) - BodyRadiusMetres(_boot.BodyId), ground);
     }
 
@@ -1588,14 +1589,14 @@ public partial class Boot : Node3D
     {
         // Seated on its own base (owner, 2026-10-24: the 3.08 m lift left it floating): the lowest ground under the footprint's points (the ground may slope), the lowest vertex 0.1 m into it.
         var q = prop.LocalRotation;
-        var yaw = 2.0 * Math.Atan2(q.Y, q.W);
-        double cos = Math.Cos(yaw), sin = Math.Sin(yaw);
+        GD.Print($"[Periapsis.Godot] site prop '{prop.Name}' rotation ({q.X:F3}, {q.Y:F3}, {q.Z:F3}, {q.W:F3}), scale ({prop.LocalScale.X:F2}, {prop.LocalScale.Y:F2}, {prop.LocalScale.Z:F2})");
+        // Plan 630: the footprint comes in the site's axes with the prop's whole rotation applied (the slab is authored lying down and stood up by a 90 degree turn about x).
         var lowest = double.PositiveInfinity;
         var highest = double.NegativeInfinity;
         foreach (var (px, pz) in footprint)
         {
-            var x = prop.LocalPosition.X + px * cos + pz * sin;
-            var z = prop.LocalPosition.Z - px * sin + pz * cos;
+            var x = prop.LocalPosition.X + px;
+            var z = prop.LocalPosition.Z + pz;
             var (above, ground) = SitePointHeights(x, prop.LocalPosition.Y, z);
             if (double.IsNaN(ground))
                 return null;
@@ -1984,6 +1985,7 @@ public partial class Boot : Node3D
                         _bodies!, _camera!, id => _surfaceNodes.GetValueOrDefault(id), ForceSurfaceObjects, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), GoToSiteForHarness)
                     {
                         SiteFrame = () => _siteNodes is { } site ? (site.Frame, site.PropsDone) : null,
+                        SiteMeshes = name => _siteNodes?.Meshes(name) ?? Enumerable.Empty<MeshInstance3D>(),
                     };
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();

@@ -18,7 +18,7 @@ namespace Periapsis.GodotHead;
 public sealed class SurfaceObjectsCheck
 {
     /// <summary>One object to visit: the body, the object's unique node name and where the camera stands, in the object's authored axes (metres).</summary>
-    public sealed record View(string Name, int BodyId, string ObjectName, (double X, double Y, double Z) Camera, (double X, double Y, double Z) Target, (double X, double Z) RayAt, (double X, double Y, double Z)? UpLocal = null);
+    public sealed record View(string Name, int BodyId, string ObjectName, (double X, double Y, double Z) Camera, (double X, double Y, double Z) Target, (double X, double Z) RayAt, (double X, double Y, double Z)? UpLocal = null, (double X, double Y, double Z)? LodAt = null);
 
     /// <summary>The views the scenario visits: the island airfield (along its strip, then from over the tower), two anomalies on the home body and two on the Mun.</summary>
     public static readonly IReadOnlyList<View> Views = new[]
@@ -42,6 +42,8 @@ public sealed class SurfaceObjectsCheck
         new View("ksc-monolith", 5, SiteMonolith, (300.0, 28.0, 2030.0), (320.4, 28.0, 2088.9), (320.4, 2088.9)),
         // Plan 591: eye level, 12 m from the base, to see the base against the grass.
         new View("ksc-monolith-base", 5, SiteMonolith, (312.0, 26.5, 2076.0), (320.4, 25.0, 2088.9), (320.4, 2088.9)),
+        // Plan 630: the same slab with the terrain's detail centred on the runway end (what a craft driving there sees, 2 km away), the picture from 150 m.
+        new View("ksc-monolith-far", 5, SiteMonolith, (240.0, 40.0, 1950.0), (320.4, 25.0, 2088.9), (320.4, 2088.9), null, (0.0, 30.0, 0.0)),
         new View("second-centre", 5, "KSC2", (-700.0, 50.0, -760.0), (-798.0, 5.0, -931.0), (-798.0, -931.0)),
     };
 
@@ -116,6 +118,73 @@ public sealed class SurfaceObjectsCheck
         return SiteFrame?.Invoke() is { PropsDone: true } site ? site.Frame : null;
     }
 
+    private static Vector3 LodPosition(SpaceCentreSiteFrame frame, (double X, double Y, double Z) site)
+    {
+        var b = frame.LocalToBodyFixed(site);
+        return ToGodot(new Vec3(b.X, b.Y, b.Z));
+    }
+
+    /// <summary>The drawn meshes of the named site prop (set by the head).</summary>
+    public Func<string, IEnumerable<MeshInstance3D>>? SiteMeshes { get; set; }
+
+    /// <summary>
+    /// Plan 630: the slab's lowest drawn vertex against the drawn terrain's triangles straight under the points of its base (a ray down from 30 m above each point, along the local up):
+    /// the gap is the vertex's height over the terrain there. The owner's limit is the base meeting the ground or sinking by at most 0.5 m (gap in -0.5 to +0.05 m at every point).
+    /// </summary>
+    private void MeasureSlab(View view, Node3D root, Vector3 up, TerrainNodes? terrain)
+    {
+        up = up.Normalized();
+        var verts = new List<Vector3>();
+        foreach (var mesh in SiteMeshes?.Invoke(SiteMonolith) ?? Enumerable.Empty<MeshInstance3D>())
+        {
+            var faces = mesh.Mesh.GetFaces();
+            var toRoot = root.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
+            foreach (var f in faces)
+                verts.Add(toRoot * f);
+        }
+        if (verts.Count == 0 || terrain is null)
+        {
+            _log($"[Periapsis.Godot] surface view {view.Name}: slab gap not measurable ({verts.Count} vertices, terrain {(terrain is null ? "missing" : "present")})");
+            _anyFailure = true;
+            return;
+        }
+        var h = verts.Select(v => v.Dot(up)).ToArray();
+        var low = h.Min();
+        var bottom = verts.Where((v, i) => h[i] < low + 0.05).ToList();
+        double worst = double.NegativeInfinity, best = double.PositiveInfinity;
+        var misses = 0;
+        // Corners and edge middles of the base: the extreme vertices along the two ground axes, and the centre.
+        var axisA = up.Cross(Vector3.Up).Normalized();
+        if (axisA.LengthSquared() < 0.5f)
+            axisA = up.Cross(Vector3.Right).Normalized();
+        var axisB = up.Cross(axisA).Normalized();
+        double a0 = bottom.Min(v => v.Dot(axisA)), a1 = bottom.Max(v => v.Dot(axisA)), b0 = bottom.Min(v => v.Dot(axisB)), b1 = bottom.Max(v => v.Dot(axisB));
+        var cA = (a0 + a1) / 2;
+        var cB = (b0 + b1) / 2;
+        foreach (var (ta, tb) in new[] { (a0, b0), (a0, b1), (a1, b0), (a1, b1), (cA, cB), (cA, b0), (cA, b1), (a0, cB), (a1, cB) })
+        {
+            var p = axisA * (float)ta + axisB * (float)tb + up * (float)low;
+            if (!terrain.TryRayCast(p + up * 30f, -up, out var hit, out var hitLevel))
+            {
+                misses++;
+                continue;
+            }
+            _log($"[Periapsis.Godot]   {view.Name} base point: vertex radius {p.Length():F2}, drawn terrain radius {hit.Length():F2} (level {hitLevel}), hit-minus-vertex along up {(hit - p).Dot(up):F2}");
+            var gap = (hit - p).Dot(up);
+            // gap is the terrain's height over the vertex: positive means the base sinks into the ground.
+            worst = Math.Max(worst, gap);
+            best = Math.Min(best, gap);
+        }
+        // Reported as the vertex over the terrain: negative = floating, positive = sunk.
+        var floating = -best;
+        var sunk = worst;
+        var ok = misses == 0 && floating <= 0.05 && sunk <= 0.5;
+        _log($"[Periapsis.Godot] surface view {view.Name}: slab base {(floating > 0 ? $"FLOATS up to {floating:F2} m" : "touches or sinks")}, sinks up to {Math.Max(0, sunk):F2} m, over {9 - misses} of 9 points under the base ({(ok ? "ok" : "OUT OF LIMITS")}; limit: floats 0.05 m, sinks 0.5 m)");
+        _results.Add(new Dictionary<string, object?> { ["view"] = view.Name, ["slabFloatMetres"] = Math.Round(Math.Max(0, floating), 3), ["slabSinkMetres"] = Math.Round(Math.Max(0, sunk), 3), ["slabRayMisses"] = misses, ["ok"] = ok });
+        if (!ok)
+            _anyFailure = true;
+    }
+
     private (Vector3 Position, Vector3 Target, Vector3 Up, Node3D Root, SpaceCentreSiteFrame Frame)? Place(View view)
     {
         if (_nodes(view.BodyId) is not { } nodes || FrameOfView(view, nodes) is not { } frame || _bodies.NodeFor(view.BodyId) is not { } root)
@@ -174,7 +243,7 @@ public sealed class SurfaceObjectsCheck
         }
         var placed = Place(view)!.Value;
         // The pose is body-local (the root's frame): the terrain wants it so, the camera wants world numbers.
-        _bodies.TerrainCameraOverrideBodyLocal = placed.Position;
+        _bodies.TerrainCameraOverrideBodyLocal = view.LodAt is { } lod ? LodPosition(placed.Frame, lod) : placed.Position;
         var cameraWorld = placed.Root.ToGlobal(placed.Position);
         var targetWorld = placed.Root.ToGlobal(placed.Target);
         var upWorld = (placed.Root.GlobalBasis * placed.Up).Normalized();
@@ -190,6 +259,8 @@ public sealed class SurfaceObjectsCheck
             return;
         if (view.ObjectName != SiteMonolith)
             Measure(view, nodes, placed.Frame);
+        else
+            MeasureSlab(view, placed.Root, placed.Up, terrain);
         _saveShot(Path.Combine(_outDir, $"surface-{view.Name}.png"));
         _view++;
         _frames = 0;

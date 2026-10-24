@@ -619,25 +619,45 @@ public sealed class SpaceCentreNodes
     public Func<FacilitySiteSource.SiteProp, double, IReadOnlyList<(double X, double Z)>, float?>? PropLocalY { get; set; }
 
     /// <summary>The lowest vertex height of a prop's tree and the footprint points (the lowest vertices' extent corners and middle), in the prop's axes with its own scale applied, origin at 0.</summary>
-    private static (double LowY, List<(double X, double Z)> Footprint) BaseOf(Periapsis.Data.Model.ObjectNode root, (float X, float Y, float Z) rootScale)
+    private static (double LowY, List<(double X, double Z)> Footprint) BaseOf(Periapsis.Data.Model.ObjectNode root, (float X, float Y, float Z) rootScale, (float X, float Y, float Z, float W) rootRotation)
     {
+        // Plan 630: the DRAWN geometry only, with every object's own rotation, as FacilityTreeBuild builds it: collision-only meshes (a slab's collider reaches 1.6 m under its drawn base),
+        // inactive objects and the occlusion copies are not drawn, and left-out geometry put the origin 1.6 m too low (the slab floated by that much).
         var verts = new List<(double X, double Y, double Z)>();
-        void Walk(Periapsis.Data.Model.ObjectNode n, double ox, double oy, double oz, double sx, double sy, double sz, bool isRoot)
+        var chain = new List<Periapsis.Data.Model.ObjectNode>();
+        void Walk(Periapsis.Data.Model.ObjectNode n, bool isRoot)
         {
+            if (!isRoot && (!n.IsActive || n.Name.Contains("_occlusion", StringComparison.OrdinalIgnoreCase)))
+                return;
             if (!isRoot)
-            {
-                ox += n.Position[0] * sx; oy += n.Position[1] * sy; oz += n.Position[2] * sz;
-                sx *= n.Scale[0]; sy *= n.Scale[1]; sz *= n.Scale[2];
-            }
+                chain.Add(n);
             foreach (var m in n.Meshes)
             {
+                if (m.IsCollision || m.VertexCount == 0 || m.Submeshes.Count == 0)
+                    continue;
                 for (var i = 0; i + 2 < m.Positions.Length; i += 3)
-                    verts.Add((ox + m.Positions[i] * sx, oy + m.Positions[i + 1] * sy, oz + m.Positions[i + 2] * sz));
+                {
+                    var v = new System.Numerics.Vector3(m.Positions[i], m.Positions[i + 1], m.Positions[i + 2]);
+                    // Innermost object first: scale, rotate, move, then the parent's.
+                    for (var k = chain.Count - 1; k >= 0; k--)
+                    {
+                        var o = chain[k];
+                        v = new System.Numerics.Vector3(v.X * o.Scale[0], v.Y * o.Scale[1], v.Z * o.Scale[2]);
+                        v = System.Numerics.Vector3.Transform(v, new System.Numerics.Quaternion(o.Rotation[0], o.Rotation[1], o.Rotation[2], o.Rotation[3]));
+                        v += new System.Numerics.Vector3(o.Position[0], o.Position[1], o.Position[2]);
+                    }
+                    // The root object's own transform is the prop's placement: scale, then its rotation (the monolith is authored lying down, rotated 90 degrees about x to stand).
+                    v = new System.Numerics.Vector3(v.X * rootScale.X, v.Y * rootScale.Y, v.Z * rootScale.Z);
+                    v = System.Numerics.Vector3.Transform(v, new System.Numerics.Quaternion(rootRotation.X, rootRotation.Y, rootRotation.Z, rootRotation.W));
+                    verts.Add((v.X, v.Y, v.Z));
+                }
             }
             foreach (var c in n.Children)
-                Walk(c, ox, oy, oz, sx, sy, sz, false);
+                Walk(c, false);
+            if (!isRoot)
+                chain.RemoveAt(chain.Count - 1);
         }
-        Walk(root, 0, 0, 0, rootScale.X, rootScale.Y, rootScale.Z, true);
+        Walk(root, true);
         if (verts.Count == 0)
             return (0, new List<(double, double)> { (0, 0) });
         var low = verts.Min(v => v.Y);
@@ -697,7 +717,7 @@ public sealed class SpaceCentreNodes
             }
             // The prop's authored height is in the plateau's numbers (the site's ground plane is y = 24.8); 2 km away the ground is the terrain's, so the head says where the origin goes
             // from the mesh's own base: its lowest vertex and the points of its footprint, in site axes relative to the origin (scaled).
-            var (lowY, footprint) = BaseOf(result.RootNode, prop.LocalScale);
+            var (lowY, footprint) = BaseOf(result.RootNode, prop.LocalScale, (prop.LocalRotation.X, prop.LocalRotation.Y, prop.LocalRotation.Z, prop.LocalRotation.W));
             if (PropLocalY?.Invoke(prop, lowY, footprint) is { } y)
                 prop = prop with { LocalPosition = (prop.LocalPosition.X, y, prop.LocalPosition.Z) };
             var holder = new Node3D
