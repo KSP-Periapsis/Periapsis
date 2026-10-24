@@ -947,7 +947,7 @@ public partial class Boot : Node3D
         if (harnessScenario == Harness.StagingScenario)
             _stagingCheck = new StagingCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.WarpScenario)
-            _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir);
+            _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir, descent: ReadArg(args, "-warp-descent") is not null);
         if (harnessScenario == Harness.ResourcesScenario)
             _resourcesCheck = new ResourcesCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
         // Plan 277: engine plumes read the throttle, the air and the ground; smoke and RCS puffs have nodes of their own.

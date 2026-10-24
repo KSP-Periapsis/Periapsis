@@ -57,6 +57,9 @@ public static class SpaceBoundary
     /// <summary>Plan 602: true when <paramref name="rate"/> (a rails rate) is allowed at <paramref name="altitudeMetres"/> above sea level on <paramref name="body"/>.</summary>
     public static bool WarpAllowedAt(BodyRecord body, double rate, double altitudeMetres)
     {
+        // Plan 631: on-rails warp is never allowed inside an atmosphere (below its top), whatever the per-body list says (plan 602 had dropped this rule).
+        if (body.AtmosphereTopAltitude is > 0 and var atmosphereTop && altitudeMetres < atmosphereTop)
+            return false;
         var limit = WarpAltitudeLimitMetres(body, rate);
         return body.WarpAltitudeLimits is { Length: > 0 } ? altitudeMetres >= limit : altitudeMetres > limit;
     }

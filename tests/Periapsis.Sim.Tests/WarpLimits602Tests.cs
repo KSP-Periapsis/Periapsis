@@ -63,7 +63,9 @@ public sealed class WarpLimits602Tests
         // Before: the 20 km (moon) and 70 km (home) space lines refused every rails rate below them.
         Assert.True(SpaceBoundary.WarpAllowedAt(mun, 10.0, 13_000));
         Assert.False(SpaceBoundary.WarpAllowedAt(mun, 10.0, 4_000));
-        Assert.True(SpaceBoundary.WarpAllowedAt(home, 10.0, 35_000));
+        // Plan 631: the home planet's list says 10x from 30 km, but on-rails warp is never allowed inside the atmosphere (to 70 km).
+        Assert.False(SpaceBoundary.WarpAllowedAt(home, 10.0, 35_000));
+        Assert.True(SpaceBoundary.WarpAllowedAt(home, 10.0, 75_000));
         Assert.False(SpaceBoundary.WarpAllowedAt(home, 10.0, 25_000));
         Assert.False(SpaceBoundary.WarpAllowedAt(home, 100.0, 100_000));
         Assert.True(SpaceBoundary.WarpAllowedAt(home, 100.0, 130_000));

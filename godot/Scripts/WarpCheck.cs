@@ -54,6 +54,26 @@ public sealed class WarpCheck
     /// <summary>True once every phase has been measured.</summary>
     public bool Done => _done;
 
+    // Plan 631 (-warp-descent, at -site orbit): 10x from 75 km on a descent toward the top of the atmosphere; warp must fall to 1x at the line, not below 69.5 km.
+    private readonly bool _descent;
+    private bool _descentPlaced;
+    private bool _descentDone;
+    private double _descentStart;
+    private double _atmosphereTop;
+    private double _minAltitude = double.MaxValue;
+    private double? _altitudeWhenDropped;
+    private double? _utWhenDropped;
+    private double _maxWarpSeen = 1.0;
+    private double _startAltitude;
+    private double? _railsGrantedInAir;
+    private double? _physicsGrantedInAir;
+
+    public WarpCheck(DemoFreePlaySession session, Hud hud, FlightInput input, string site, Action finish, Action<string> saveShot, string outDir, bool descent = false)
+        : this(session, hud, input, site, finish, saveShot, outDir)
+    {
+        _descent = descent;
+    }
+
     public WarpCheck(DemoFreePlaySession session, Hud hud, FlightInput input, string site, Action finish, Action<string> saveShot, string outDir)
     {
         _session = session;
@@ -82,6 +102,11 @@ public sealed class WarpCheck
     /// <summary>Drives the session before a step: on the pad the throttle is up (rails warp is refused while it is).</summary>
     public void DriveBeforeStep(double t)
     {
+        if (_descent)
+        {
+            DriveDescent(t);
+            return;
+        }
         if (_site == "pad")
             _session.SetControls(new FlightControls(0.5, _session.CurrentControls.Attitude));
         if (_phase < 0 && !_done)
@@ -119,6 +144,11 @@ public sealed class WarpCheck
     /// <summary>Samples after the HUD was refreshed for this step.</summary>
     public void Sample(double t)
     {
+        if (_descent)
+        {
+            SampleDescent(t);
+            return;
+        }
         if (_done || !_measuring || _hud.WarpBar is not { } bar)
             return;
         var phase = _phases[_phase];
@@ -178,11 +208,87 @@ public sealed class WarpCheck
         return n;
     }
 
-    /// <summary>The report object for the JSON.</summary>
-    public object Report() => new Dictionary<string, object?>
+    private void DriveDescent(double t)
     {
-        ["site"] = _site,
-        ["clicks"] = _results,
-        ["pass"] = !Failed && _done,
-    };
+        if (_descentDone)
+            return;
+        if (!_descentPlaced)
+        {
+            if (!_session.TryGetPrimaryRelativeState(out var state, out var body) || body.EquatorialRadius is not double radius)
+                return;
+            _atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
+            var up = state.Position.Normalized;
+            var along = Periapsis.Sim.Math.Vec3.Cross(Periapsis.Sim.Math.Vec3.Cross(state.Position, state.Velocity), state.Position).Normalized;
+            var position = up * (radius + 75_000.0);
+            var velocity = up * -300.0 + along * (System.Math.Sqrt(body.Mu / (radius + 75_000.0)) * 0.2);
+            var mass = _session.TryPrimaryPhys(out var phys, out _) ? phys.Mass : 1000.0;
+            _session.SetPrimaryPhysics(new PhysicsState(body.Id, position, velocity, _session.UniversalTime, mass));
+            _descentPlaced = true;
+            _descentStart = t;
+            _startAltitude = 75_000.0;
+            _input.RequestWarp(10.0);
+            _maxWarpSeen = _input.Warp;
+        }
+        else
+        {
+            // The player's loop clamps the held rate every frame (FlightInput.Apply); the harness step does not call it, so this does.
+            _input.Apply(Harness.FixedStepSeconds);
+        }
+    }
+
+    private void SampleDescent(double t)
+    {
+        if (!_descentPlaced || _descentDone || !_session.TryGetPrimaryRelativeState(out var state, out var body) || body.EquatorialRadius is not double radius)
+            return;
+        var altitude = state.Position.Magnitude - radius;
+        _minAltitude = System.Math.Min(_minAltitude, altitude);
+        _maxWarpSeen = System.Math.Max(_maxWarpSeen, _input.Warp);
+        var dropped = _maxWarpSeen >= 10.0 - 1e-9 && _input.Warp <= 1.0 + 1e-9;
+        if (dropped && _altitudeWhenDropped is null)
+        {
+            _altitudeWhenDropped = altitude;
+            _utWhenDropped = _session.UniversalTime;
+            // In the air now: ask again for a rails rate (refused) and for the physics rate (allowed).
+            _railsGrantedInAir = _session.ClampWarpRate(10.0);
+            _physicsGrantedInAir = _session.ClampWarpRate(4.0);
+        }
+        if (_altitudeWhenDropped is not null || t - _descentStart > 600.0)
+        {
+            _descentDone = true;
+            _finish();
+        }
+    }
+
+    private bool DescentPass => _descentDone && _maxWarpSeen >= 10.0 - 1e-9 && _altitudeWhenDropped is double a && a >= _atmosphereTop - 500.0 && _minAltitude >= 69_500.0
+        && _railsGrantedInAir is double rails && rails <= 1.0 + 1e-9 && _physicsGrantedInAir is double physics && physics >= 4.0 - 1e-9;
+
+    /// <summary>The report object for the JSON.</summary>
+    public object Report()
+    {
+        if (_descent)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["site"] = _site,
+                ["descent"] = new Dictionary<string, object?>
+                {
+                    ["startAltitudeMetres"] = _startAltitude,
+                    ["atmosphereTopMetres"] = _atmosphereTop,
+                    ["maxWarpSeen"] = _maxWarpSeen,
+                    ["warpNow"] = _input.Warp,
+                    ["altitudeWhenWarpDroppedMetres"] = _altitudeWhenDropped is double d ? Math.Round(d, 1) : null,
+                    ["lowestAltitudeMetres"] = Math.Round(_minAltitude, 1),
+                    ["railsRateGrantedInAir"] = _railsGrantedInAir,
+                    ["physicsRateGrantedInAir"] = _physicsGrantedInAir,
+                },
+                ["pass"] = DescentPass,
+            };
+        }
+        return new Dictionary<string, object?>
+        {
+            ["site"] = _site,
+            ["clicks"] = _results,
+            ["pass"] = !Failed && _done,
+        };
+    }
 }

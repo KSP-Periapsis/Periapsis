@@ -5188,9 +5188,21 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 602: the body's own limits (the install's altitude per rails rate); a body without them keeps the space-boundary rule.
         var altitude = state.Position.Magnitude - radius;
+
+        // Plan 631: a descent toward the top of an atmosphere stops at the line: the rate is cut so one step (AtmosphereWarpLookaheadSeconds of wall time) cannot carry the craft below it.
+        if (body.AtmosphereTopAltitude is > 0 and var atmosphereTop && altitude >= atmosphereTop)
+        {
+            var radialSpeed = Vec3.Dot(state.Position, state.Velocity) / System.Math.Max(1.0, state.Position.Magnitude);
+            if (radialSpeed < 0.0 && (altitude - atmosphereTop) < -radialSpeed * requestedRate * AtmosphereWarpLookaheadSeconds)
+                return 1.0;
+        }
+
         if (SpaceBoundary.WarpAllowedAt(body, requestedRate, altitude))
             return requestedRate;
         if (body.WarpAltitudeLimits is not { Length: > 0 })
+            return 1.0;
+        // Plan 631: inside an atmosphere a refused on-rails request drops to 1x (physics warp is asked for by its own rate and passed above).
+        if (body.AtmosphereTopAltitude is > 0 and var atmosphereTopNow && altitude < atmosphereTopNow)
             return 1.0;
 
         // Highest ladder rate this altitude allows, at most the requested one (the physics rates are always allowed).
@@ -5204,6 +5216,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
         return granted;
     }
+
+    /// <summary>Plan 631: wall-clock seconds of one warp step the atmosphere-top lookahead allows for (a long frame).</summary>
+    public const double AtmosphereWarpLookaheadSeconds = 0.25;
 
     /// <summary>Plan 384: how long before a chosen warp time the warp stops (s), so the player is just before the point.</summary>
     public const double WarpStopLeadSeconds = 5.0;
