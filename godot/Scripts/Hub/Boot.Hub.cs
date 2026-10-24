@@ -237,7 +237,7 @@ public partial class Boot
         _camera.ClearFreeView();
         _hub!.Enter(GameDisplayName(), ModeLine(), _session.GameMode);
         _music?.Play(SoundRules.HubMusicClip);
-        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
+        _music?.PlayAmbience(HubAmbienceClip());
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
@@ -486,7 +486,7 @@ public partial class Boot
         _hub!.View.Visible = true;
         _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
         _music?.Play(SoundRules.HubMusicClip);
-        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub));
+        _music?.PlayAmbience(HubAmbienceClip());
         GD.Print("[Periapsis.Godot] vessel editor closed: back at the hub");
     }
 
@@ -941,8 +941,25 @@ public partial class Boot
     // ---- the hub's frame --------------------------------------------------------------------------------------------------------
 
     /// <summary>One frame of the hub: the session stays frozen, the frame is captured about the pad, the scene is posed and the overlay is counted.</summary>
+    /// <summary>
+    /// Plan 617: the hub's ambience bed, the day track while the sun is above the pad's horizon and the night track below it (the sun's direction as the sky is lit, the pad's up from the camera).
+    /// </summary>
+    private string? HubAmbienceClip()
+    {
+        var elevation = double.NaN;
+        if (_sun is not null && _camera is not null)
+            elevation = Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(_sun.DirectionToSun.Dot(_camera.Up.Normalized()), -1f, 1f)));
+        HubSunElevationDegrees = elevation;
+        return SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub, SoundRules.IsNightAtHub(elevation));
+    }
+
+    /// <summary>The sun elevation the hub's ambience last used, degrees (NaN before it was read; harness).</summary>
+    public double HubSunElevationDegrees { get; private set; } = double.NaN;
+
     private void RunHubFrame(double delta)
     {
+        if (_editor is null)
+            _music?.PlayAmbience(HubAmbienceClip());
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _elapsed += delta;
         _session!.Frozen = true;

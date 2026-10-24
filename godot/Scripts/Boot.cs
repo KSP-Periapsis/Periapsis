@@ -111,6 +111,9 @@ public partial class Boot : Node3D
     private int _lookBodyId = 6;
     private (double Lat, double Lon)? _lookAt;
     private double _lookSun = 40.0;
+    // Plan 617: which of the four space ambience tracks the current (or last) flight in vacuum plays; -1 so the first flight takes the first.
+    private int _spaceAmbienceVariant = -1;
+    private bool _spaceAmbienceActive;
     private bool _lookBiomes = true;
     private string _lookTag = "";
     private double[]? _lookHeights;
@@ -1155,7 +1158,13 @@ public partial class Boot : Node3D
         using (PerfLog.Begin("sound"))
             _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
         // Plan 504: the install's space ambience bed in a flight in vacuum (none in the air, where the wind plays).
-        _music?.PlayAmbience(SoundRules.AmbienceClip(SoundRules.FlightAmbience(_session.PrimaryAmbientPressureAtm)));
+        // Plan 617: each time the craft enters vacuum the next of the four space tracks plays.
+        var flightAmbience = SoundRules.FlightAmbience(_session.PrimaryAmbientPressureAtm);
+        var inSpace = flightAmbience == SoundRules.AmbienceContext.Space;
+        if (inSpace && !_spaceAmbienceActive)
+            _spaceAmbienceVariant++;
+        _spaceAmbienceActive = inSpace;
+        _music?.PlayAmbience(SoundRules.AmbienceClip(flightAmbience, spaceVariant: _spaceAmbienceVariant));
         using (PerfLog.Begin("hud-update"))
             UpdateHud(warp, delta);
 

@@ -6,6 +6,7 @@ using Godot;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -188,6 +189,8 @@ public partial class BootFlow : Node
             _boot.QueueFree();
         }
         FinishLoading(keepBackdrop: staged);
+        // Plan 617: the menu's ambience bed fades out as a game starts to load.
+        _menuMusic?.PlayAmbience(null);
         if (request is not null)
         {
             var title = LoadTitle(request);
@@ -439,9 +442,28 @@ public partial class BootFlow : Node
         return _careerTexts;
     }
 
+    private MusicPlayer? _menuMusic;
+
+    /// <summary>The start menu's ambience clip while the menu plays it (null when it does not; harness).</summary>
+    public string? MenuAmbienceWanted => _menuMusic?.AmbienceWanted;
+
+    /// <summary>The menu's music player (harness), or null before the menu was shown with an install.</summary>
+    public MusicPlayer? MenuMusic => _menuMusic;
+
     private void ShowMenu(string? message)
     {
         PerfLog.Scene = "menu";
+        // Plan 617: the install's menu ambience bed under the music volume while the start menu is up (it needs the install, which the menu is only shown with).
+        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
+        {
+            if (_menuMusic is null || _menuMusic.InstallRoot != _installRoot)
+            {
+                _menuMusic?.QueueFree();
+                _menuMusic = new MusicPlayer(_installRoot, _settings, GD.Print);
+                AddChild(_menuMusic);
+            }
+            _menuMusic.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Menu));
+        }
         // Plan 367: the crew figures are read and their textures decoded from here on, in the background, while the player picks a game: by the time a craft is launched they are done.
         if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
             CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);

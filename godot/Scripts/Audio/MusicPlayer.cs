@@ -37,6 +37,9 @@ public sealed partial class MusicPlayer : Node
         Name = "MusicPlayer";
     }
 
+    /// <summary>The install folder the clips are read from.</summary>
+    public string InstallRoot => _installRoot;
+
     /// <summary>The track that is playing (or fading), or null.</summary>
     public string? PlayingClip => _playing;
 

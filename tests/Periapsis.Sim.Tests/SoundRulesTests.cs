@@ -316,6 +316,19 @@ public sealed class SoundRulesTests
     }
 
     [Fact]
+    public void MenuNightAndSpaceVariantBedsFollowTheirRules()
+    {
+        Assert.Equal("KSP_MenuAmbience", SoundRules.AmbienceClip(SoundRules.AmbienceContext.Menu));
+        Assert.True(SoundRules.IsNightAtHub(-0.1));
+        Assert.False(SoundRules.IsNightAtHub(0.1));
+        Assert.False(SoundRules.IsNightAtHub(double.NaN));
+        var expected = new[] { "KSP_SpaceAmbience01", "KSP_SpaceAmbience02", "KSP_SpaceAmbience03", "KSP_SpaceAmbience04", "KSP_SpaceAmbience01", "KSP_SpaceAmbience04" };
+        var variants = new[] { 0, 1, 2, 3, 4, -1 };
+        for (var i = 0; i < variants.Length; i++)
+            Assert.Equal(expected[i], SoundRules.AmbienceClip(SoundRules.AmbienceContext.Space, spaceVariant: variants[i]));
+    }
+
+    [Fact]
     public void AnotherVesselsEngineIsHeardByDistanceAndNotBeyondRange()
     {
         var source = EngineSoundSource.From(PartDefinition.Parse(LegacyEngine))!;

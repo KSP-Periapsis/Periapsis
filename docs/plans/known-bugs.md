@@ -48,7 +48,7 @@ outside the craft. Open question left: the live head only (what the ghost's coll
 
 ### Sound that is still missing - [data or sim missing]
 
-Other vessels never burn in the sim (only the controlled vessel thrusts), so a stage left behind is silent. No data file names a clip for crew and EVA (jetpack, footsteps), docking, or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2). Not played: the night space-centre bed, the menu bed, `KSP_SpaceAmbience02..04`; no listener effects (cockpit versus outside, vacuum low-pass) or occlusion. Plan 504 did the ambience beds and Doppler.
+Other vessels never burn in the sim (only the controlled vessel thrusts), so a stage left behind is silent. No data file names a clip for crew and EVA (jetpack, footsteps), docking, or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2); those stay undone because the install holds no data to take them from. No listener effects (cockpit versus outside, vacuum low-pass) or occlusion. Plans 504 and 617 did the ambience beds (hub day and night, editors, menu, four space tracks) and Doppler.
 
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 

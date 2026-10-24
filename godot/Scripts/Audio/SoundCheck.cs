@@ -28,7 +28,27 @@ public sealed class SoundCheck
     public const double FullUntil = 11.0;
     public const double HalfUntil = 21.0;
     public const double SecondStageAt = 31.0;
-    public const double ScenarioSeconds = 41.0;
+    public const double ScenarioSeconds = 66.0;
+
+    /// <summary>The editor's ambience is read at this time; the plan 617 beds follow in <see cref="ExtraBeds"/> from 41 s, each asked for 4 s before it is read.</summary>
+    private const double EditorReadAt = 40.5;
+
+    /// <summary>Plan 617: the beds the first four checks left out, asked for in turn from 41 s (four seconds each): the hub's night bed, the menu bed and the four space tracks.</summary>
+    private static readonly string?[] ExtraBeds =
+    {
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Hub, night: true),
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Menu),
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Space, spaceVariant: 0),
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Space, spaceVariant: 1),
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Space, spaceVariant: 2),
+        SoundRules.AmbienceClip(SoundRules.AmbienceContext.Space, spaceVariant: 3),
+    };
+
+    private const double ExtraBedsFrom = 41.0, ExtraBedSeconds = 4.0;
+    private sealed record ExtraBedRead(string? wanted, string? clip, bool playing, double fade, double volumeDb);
+    private readonly List<ExtraBedRead> _extraBedReads = new();
+    private int _extraBedsAsked, _extraBedsRead;
+    private bool _editorRead;
 
     /// <summary>From 33 s to 39 s every other vessel's engine counts as burning (the frame does not say), to hear the fallen stage from a distance (plan 399).</summary>
     public const double RemoteBurnFrom = 33.0, RemoteBurnUntil = 39.0;
@@ -422,8 +442,22 @@ public sealed class SoundCheck
             _music.Play(SoundRules.EditorMusicClip);
             _music.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Vab));
         }
-        if (_editorAsked && t >= ScenarioSeconds - 0.5)
+        // Plan 617: one bed after another; each is read just before the next is asked for, and must hold the asked clip, playing, at the rule's volume once faded in.
+        var slot = (int)Math.Floor((t - ExtraBedsFrom) / ExtraBedSeconds);
+        if (t >= ExtraBedsFrom && slot >= 0 && slot < ExtraBeds.Length && _extraBedsAsked == slot)
         {
+            _music.PlayAmbience(ExtraBeds[slot]);
+            _extraBedsAsked++;
+        }
+        var readSlot = (int)Math.Floor((t - ExtraBedsFrom + 0.4) / ExtraBedSeconds) - 1;
+        if (readSlot >= 0 && readSlot < ExtraBeds.Length && _extraBedsRead == readSlot && _extraBedsAsked > readSlot)
+        {
+            _extraBedReads.Add(new ExtraBedRead(ExtraBeds[readSlot], _music.AmbienceClip, _music.AmbienceIsPlaying, _music.AmbienceFade, _music.AmbienceVolumeDb));
+            _extraBedsRead++;
+        }
+        if (_editorAsked && t >= EditorReadAt && !_editorRead)
+        {
+            _editorRead = true;
             _musicAtEditor = _music.PlayingClip;
             _musicEditorDb = _music.VolumeDb;
             _musicEditorFade = _music.Fade;
@@ -460,6 +494,15 @@ public sealed class SoundCheck
             var ambWant = FlightSound.LinearToDb(musicWant * SoundRules.AmbienceLevel);
             if (_ambAtHub != hubAmb || !_ambHubPlaying) _problems.Add($"the hub ambience is not playing at 25 s ({_ambAtHub ?? "none"})");
             if (_ambAtEditor != vabAmb || !_ambEditorPlaying) _problems.Add($"the editor ambience is not playing at the end ({_ambAtEditor ?? "none"})");
+            if (_extraBedReads.Count != ExtraBeds.Length) _problems.Add($"{_extraBedReads.Count} of {ExtraBeds.Length} extra ambience beds were read");
+            for (var i = 0; i < _extraBedReads.Count; i++)
+            {
+                var read = _extraBedReads[i];
+                if (!string.Equals(read.clip, ExtraBeds[i], StringComparison.Ordinal) || !read.playing)
+                    _problems.Add($"extra ambience bed {i} ({ExtraBeds[i]}) is not playing ({read.clip ?? "none"})");
+                else if (read.fade >= 1.0 && Math.Abs(read.volumeDb - ambWant) > 0.05)
+                    _problems.Add($"extra ambience bed {ExtraBeds[i]} volume {read.volumeDb} dB, the rule says {ambWant}");
+            }
             if (_ambHubFade >= 1.0 && Math.Abs(_ambHubDb - ambWant) > 0.05) _problems.Add($"hub ambience volume {_ambHubDb} dB, the rule says {ambWant}");
             if (_ambEditorFade >= 1.0 && Math.Abs(_ambEditorDb - ambWant) > 0.05) _problems.Add($"editor ambience volume {_ambEditorDb} dB, the rule says {ambWant}");
         }
@@ -476,7 +519,8 @@ public sealed class SoundCheck
                 expectedDb = FlightSound.LinearToDb(musicWant),
                 ambienceHub = _ambAtHub, ambienceHubPlaying = _ambHubPlaying, ambienceHubFade = _ambHubFade, ambienceHubVolumeDb = _ambHubDb,
                 ambienceEditor = _ambAtEditor, ambienceEditorPlaying = _ambEditorPlaying, ambienceEditorFade = _ambEditorFade, ambienceEditorVolumeDb = _ambEditorDb,
-                ambienceExpectedDb = FlightSound.LinearToDb(musicWant * SoundRules.AmbienceLevel),
+                extraBeds = _extraBedReads,
+                ambienceExpectedDb =FlightSound.LinearToDb(musicWant * SoundRules.AmbienceLevel),
             },
             maxDopplerShiftRemote = _sound.MaxDopplerShift,
             ownLoopsDopplerFree = _ownDopplerFree,

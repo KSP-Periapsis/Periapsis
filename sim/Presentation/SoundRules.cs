@@ -76,19 +76,34 @@ public static class SoundRules
         Sph,
         /// <summary>A flight in vacuum.</summary>
         Space,
+        /// <summary>The start menu (plan 617).</summary>
+        Menu,
     }
+
+    /// <summary>The install's four space ambience clips, in the order a flight in vacuum takes them (plan 617; embedded clip names, <c>docs/08</c> section 2.2.9).</summary>
+    public static readonly string[] SpaceAmbienceClips = { "KSP_SpaceAmbience01", "KSP_SpaceAmbience02", "KSP_SpaceAmbience03", "KSP_SpaceAmbience04" };
+
+    /// <summary>The space ambience clip for the <paramref name="variant"/>th flight in vacuum (wraps; negative counts wrap too). Project choice (plan 617): each flight takes the next.</summary>
+    public static string SpaceAmbienceClip(int variant) => SpaceAmbienceClips[((variant % SpaceAmbienceClips.Length) + SpaceAmbienceClips.Length) % SpaceAmbienceClips.Length];
+
+    /// <summary>Sun elevation, degrees at the space centre's pad, below which the hub plays the night bed instead of the day bed (plan 617; the horizon, project choice).</summary>
+    public const double NightSunElevationDegrees = 0.0;
+
+    /// <summary>True when the sun at the hub is below <see cref="NightSunElevationDegrees"/> (NaN counts as day).</summary>
+    public static bool IsNightAtHub(double sunElevationDegrees) => sunElevationDegrees < NightSunElevationDegrees;
 
     /// <summary>
     /// The install's own ambience clip (a bare embedded clip name) for <paramref name="context"/>, or null for none (plan 504). The names are the install's
     /// (<c>docs/08</c> section 2.2.9 decodes them); which one plays where is a project choice: the original's own mapping is not in the data. The hub plays the day
     /// track by day and the night track by night.
     /// </summary>
-    public static string? AmbienceClip(AmbienceContext context, bool night = false) => context switch
+    public static string? AmbienceClip(AmbienceContext context, bool night = false, int spaceVariant = 0) => context switch
     {
         AmbienceContext.Hub => night ? "KSP_SpaceCenterAmbienceNight" : "KSP_SpaceCenterAmbienceDay",
         AmbienceContext.Vab => "KSP_VABAmbience",
         AmbienceContext.Sph => "KSP_SPHAmbience",
-        AmbienceContext.Space => "KSP_SpaceAmbience01",
+        AmbienceContext.Space => SpaceAmbienceClip(spaceVariant),
+        AmbienceContext.Menu => "KSP_MenuAmbience",
         _ => null,
     };
 
