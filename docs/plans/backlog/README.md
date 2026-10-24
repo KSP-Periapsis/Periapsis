@@ -8,6 +8,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
+| [`mach-effects`](mach-effects.md) | Mach streaks and re-entry plasma around fast craft, plus part glow from skin temperature |
 | [`pod-collect-all`](pod-collect-all.md) | Idea (owner): a crewed pod gathers the craft's science, unlocked by a building level |
 | [`grapple-capture`](grapple-capture.md) | Armed grabbing units latch onto what they touch (plan 531 added only the arm toggle) |
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two (plan 395 built run, lamp, helmet, traits shown; experience and g blackout remain, no data) |
