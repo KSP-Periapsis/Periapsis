@@ -53,6 +53,17 @@ float value_noise(vec2 p) {
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// Plan 590: periodic in x (cells wrap every per), so the noise joins where UV.x runs from 1 back to 0 around the tube (no seam).
+float tube_noise(vec2 p, float per) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float x0 = mod(i.x, per);
+    float x1 = mod(i.x + 1.0, per);
+    return mix(mix(hash(vec2(x0, i.y)), hash(vec2(x1, i.y)), u.x),
+               mix(hash(vec2(x0, i.y + 1.0)), hash(vec2(x1, i.y + 1.0)), u.x), u.y);
+}
+
 void vertex() {
     float along = clamp(UV.y, 0.0, 1.0);
     float flare = mix(1.0, spread, sqrt(along));
@@ -84,7 +95,8 @@ void fragment() {
     float rim = mix(1.0, pow(clamp(v_facing, 0.0, 1.0), FAN_RIM_EXPONENT), expand * smoothstep(0.0, 0.4, along));
     float hot = exp(-along * 10.0);
     vec2 p = vec2(v_uv.x * 6.0, along * 4.0 - TIME * noise_speed);
-    float n = 0.65 + 0.35 * (0.6 * value_noise(p) + 0.4 * value_noise(p * 2.3 + 7.1));
+    // Plan 590: octave one has 6 cells around the tube, octave two 12 (a whole multiple), both periodic.
+    float n = 0.65 + 0.35 * (0.6 * tube_noise(p, 6.0) + 0.4 * tube_noise(vec2(p.x * 2.0, p.y * 2.3) + vec2(7.1, 7.1), 12.0));
     float bands = 0.5 + 0.5 * cos(along * diamond_count * 6.2831853);
     float dia = 1.0 + diamonds * pow(clamp(bands, 0.0, 1.0), 6.0) * (1.0 - along);
     vec3 colour = mix(edge_color, core_color, clamp(core + hot, 0.0, 1.0));
@@ -316,6 +328,16 @@ float value_noise(vec2 p) {
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+float tube_noise(vec2 p, float per) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float x0 = mod(i.x, per);
+    float x1 = mod(i.x + 1.0, per);
+    return mix(mix(hash(vec2(x0, i.y)), hash(vec2(x1, i.y)), u.x),
+               mix(hash(vec2(x0, i.y + 1.0)), hash(vec2(x1, i.y + 1.0)), u.x), u.y);
+}
+
 void vertex() {
     float along = clamp(UV.y, 0.0, 1.0);
     VERTEX.xz *= 1.0 + flare * sqrt(along);
@@ -331,7 +353,8 @@ void fragment() {
     mask *= smoothstep(0.0, 0.05, along) * pow(1.0 - along, 1.4);
     // Streaks stretched along the exhaust, two octaves, scrolling away from the nozzle.
     vec2 p = vec2(v_uv.x * 5.0, along * 7.0 - TIME * scroll_speed);
-    float n = 0.6 * value_noise(p) + 0.4 * value_noise(p * vec2(2.3, 2.1) + vec2(7.1, 3.3));
+    // Plan 590: periodic around the tube (5 and 10 cells), so the streaks have no seam.
+    float n = 0.6 * tube_noise(p, 5.0) + 0.4 * tube_noise(p * vec2(2.0, 2.1) + vec2(7.1, 3.3), 10.0);
     float streak = smoothstep(0.35, 0.85, n);
     ALBEDO = light_color;
     ALPHA = clamp(mask * streak * strength * 0.40, 0.0, 1.0);
