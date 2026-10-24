@@ -227,7 +227,12 @@ public partial class Boot : Node3D
                 && source.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, padLevel, "LaunchPad_spawn", null, out var pad)
                 && source.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End09", out var e09)
                 && source.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End27", out var e27))
-                return new RunwaySiteMarkers((pad.X, pad.Y, pad.Z), (e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
+            {
+                // Plan 584: the site frame is anchored on the level-3 marker at the stock pad point (plan 517), and the session's pad is still that stock point here, so the anchor marker is the level-3 one;
+                // this level's marker put the strip as far off as the markers differ (2.7 m up). The head moves the pad later, and from then on its own markers (BuildSiteFrame) are consistent.
+                var anchor = source.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, FacilityBuildings.MaxLevel, "LaunchPad_spawn", null, out var top) ? top : pad;
+                return new RunwaySiteMarkers((anchor.X, anchor.Y, anchor.Z), (e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
+            }
         }
         catch (Exception ex)
         {
@@ -1508,7 +1513,9 @@ public partial class Boot : Node3D
         if ((wanted - _session.PadBodyFixedPosition).Magnitude > 1e-6)
         {
             _session.RelocatePad(wanted);
-            if (_session.SpawnedOnPad)
+            // Plan 584: a runway start (its spawn counts as "on the pad" for the deck rules) stays on its strip; repinning it moved it to the pad 500 m away at levels below 3.
+            var onRunway = _session.PrimaryLaunchSite == "Runway" || (_boot?.LaunchedFromRunway == true && _session.PrimaryLaunchSite is null);
+            if (_session.SpawnedOnPad && !onRunway)
                 _session.RepinPrimaryToPad();
         }
         var pad = _session.PadBodyFixedPosition;

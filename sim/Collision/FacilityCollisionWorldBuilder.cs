@@ -100,7 +100,7 @@ public sealed class FacilityCollisionWorldBuilder
                 node.Rotation.Length >= 4 ? new SceneQuaternion(node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]) : SceneQuaternion.Identity,
                 (node.Scale[0], node.Scale[1], node.Scale[2]));
 
-        var collision = FacilityCollisionClassification.Classify(node);
+        var collision = FacilityCollisionClassification.Classify(node, facilityName);
         if (collision.ColliderCount > 0)
         {
             var pose = world.Pose();

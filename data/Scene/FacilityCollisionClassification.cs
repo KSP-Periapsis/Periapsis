@@ -47,7 +47,7 @@ public static class FacilityCollisionClassification
     }
 
     /// <summary>Classifies one node (not its children).</summary>
-    public static NodeCollision Classify(ObjectNode node)
+    public static NodeCollision Classify(ObjectNode node, string? facilityName = null)
     {
         var meshes = new List<MeshData>();
         foreach (var mesh in node.Meshes)
@@ -55,6 +55,12 @@ public static class FacilityCollisionClassification
             if (mesh.IsCollision)
                 meshes.Add(mesh);
         }
+
+        // Plan 584: the level-2 runway's drawn side slope (its 190 m wide <c>groundPlane</c>, from the strip's height down to -25 m, as the level-3 strip's slab meshes carry it) has no
+        // mesh collider of its own in the install (the level-2 strip's collision names a mesh the extractor does not read), so a wheel rolling off the paving met a 1 m drop where the
+        // drawn surface slopes. The drawn slope is the collider, only on that building.
+        if (meshes.Count == 0 && facilityName == "Runway" && node.Name == "groundPlane" && node.Meshes.Count > 0)
+            meshes.AddRange(node.Meshes);
 
         // No authored collision mesh, but the node's own scene object carried a mesh collider (the assembly building's main
         // body): its rendered mesh is the collider.

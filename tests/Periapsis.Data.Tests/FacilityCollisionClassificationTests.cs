@@ -48,6 +48,18 @@ public class FacilityCollisionClassificationTests
         Assert.Equal(ground, FacilityCollisionClassification.IsGroundSurfaceNode(name));
 
     [Fact]
+    public void Level2RunwaySideSlope_IsCollisionOnTheRunwayOnly()
+    {
+        // Plan 584: the drawn slope beside the level-2 strip is the collider there, and nowhere else.
+        var slope = Node("groundPlane", new[] { Mesh(collision: false) });
+        var onRunway = FacilityCollisionClassification.Classify(slope, "Runway");
+        Assert.Single(onRunway.Meshes);
+        Assert.True(onRunway.GroundByName);
+        Assert.Empty(FacilityCollisionClassification.Classify(slope, "VAB").Meshes);
+        Assert.Empty(FacilityCollisionClassification.Classify(slope).Meshes);
+    }
+
+    [Fact]
     public void GroundNodeName_NullIsNotGround() =>
         Assert.False(FacilityCollisionClassification.IsGroundSurfaceNode(null));
 
