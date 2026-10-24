@@ -56,7 +56,7 @@ public sealed class ModelBuilder
         var skins = new List<SkinNodes.Pending>();
         if ((rootObject ?? model.RootObject) is { } root)
         {
-            AddMeshes(clone, root.Name, root.Meshes, root.MaterialIndices, model, modelDirectory, materials, skins);
+            AddMeshes(clone, root.Name, root.Meshes, root.MaterialIndices, model, modelDirectory, materials, skins, root.HasMeshCollider);
             AddLight(clone, root);
             foreach (var child in root.Children)
                 AddNode(clone, child, model, modelDirectory, materials, buildInactive, skins);
@@ -84,7 +84,7 @@ public sealed class ModelBuilder
             new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
         parent.AddChild(n);
 
-        AddMeshes(n, node.Name, node.Meshes, node.MaterialIndices, model, dir, materials, skins);
+        AddMeshes(n, node.Name, node.Meshes, node.MaterialIndices, model, dir, materials, skins, node.HasMeshCollider);
         AddLight(n, node);
         foreach (var child in node.Children)
             AddNode(n, child, model, dir, materials, buildInactive, skins);
@@ -114,14 +114,33 @@ public sealed class ModelBuilder
     /// <summary>The metadata key holding an object's name as the model file gave it (Godot renames siblings that share a name).</summary>
     public const string ModelNodeNameMeta = "mu_name";
 
+    /// <summary>Plan 593: true keeps each collision mesh of the model as a hidden <see cref="ColliderMeta"/> node (the vessel editor's part models); flight leaves them out.</summary>
+    public bool BuildColliders { get; set; }
+
+    /// <summary>Metadata key of the hidden collision-mesh nodes (plan 593).</summary>
+    public const string ColliderMeta = "mu_collider";
+
+    private const string ColliderNodeName = "collider";
+
+    private static readonly Material ColliderMaterial = new StandardMaterial3D();
+
     private void AddMeshes(Node3D parent, string? objectName, IReadOnlyList<MeshData> meshes, IReadOnlyList<int>? materialIndices,
-        ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials, List<SkinNodes.Pending> skins)
+        ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials, List<SkinNodes.Pending> skins, bool hasMeshCollider = false)
     {
         var submeshCursor = 0;
         foreach (var md in meshes)
         {
             if (!PartMaterialRules.IsRendered(objectName, materialIndices, meshes, md))
             {
+                // Plan 593: a collision mesh (tag 25, or the mesh of an object that carries a mesh collider and no renderer) is kept as a hidden node the editor's surface mount casts against.
+                if (BuildColliders && md.VertexCount > 0 && md.Submeshes.Count > 0 && (md.IsCollision || hasMeshCollider))
+                {
+                    var collider = new ArrayMesh();
+                    AppendSurfaces(collider, md, _ => ColliderMaterial);
+                    var holder = new MeshInstance3D { Name = ColliderNodeName, Mesh = collider, Visible = false };
+                    holder.SetMeta(ColliderMeta, true);
+                    parent.AddChild(holder);
+                }
                 submeshCursor += md.Submeshes.Count;
                 continue;
             }

@@ -35,7 +35,7 @@ public sealed class EditorPartModels
         _catalogue = catalogue;
         _gameData = gameDataDirectory;
         _log = log;
-        _builder = new ModelBuilder(new TextureCache(log));
+        _builder = new ModelBuilder(new TextureCache(log)) { BuildColliders = true };
         _skin = new PartVariantSkin(_builder.Textures, gameDataDirectory);
     }
 
@@ -170,6 +170,27 @@ public sealed class EditorPartModels
             foreach (var deeper in Meshes(child))
                 yield return deeper;
         }
+    }
+
+    /// <summary>Plan 593: the collision meshes of a part holder (hidden nodes; a mesh under a hidden object is left out): what a surface mount lies on. Empty for a part with none.</summary>
+    public static List<MeshInstance3D> Colliders(Node node)
+    {
+        var found = new List<MeshInstance3D>();
+        void Walk(Node n)
+        {
+            foreach (var child in n.GetChildren())
+            {
+                if (child is MeshInstance3D { Mesh: not null } mesh && mesh.HasMeta(ModelBuilder.ColliderMeta))
+                {
+                    if (n is not Node3D carrier || carrier.IsVisibleInTree())
+                        found.Add(mesh);
+                    continue;
+                }
+                Walk(child);
+            }
+        }
+        Walk(node);
+        return found;
     }
 
     private static void SetLayer(Node node)

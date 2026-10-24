@@ -563,6 +563,22 @@ public sealed partial class EditorPlacementController : Node
         return null;
     }
 
+    /// <summary>
+    /// Plan 593: a collision-mesh hit is taken over the drawn one when it lies at or beyond it along the ray (a tank's dome stands over its flat-ended collider, so the ray meets the dome first).
+    /// A collider in front of the drawn skin is an invisible wall (plan 541's complaint) or a closed hull over an open bay: the drawn hit stays.
+    /// </summary>
+    private static bool ColliderHitCounts(double colliderDistance, double drawnDistance, double apart, double normalDot) =>
+        colliderDistance >= drawnDistance - 0.01 && apart <= MaxColliderGap && normalDot >= MinColliderNormalDot;
+
+    /// <summary>Plan 593: the least dot of the collider's and the drawn skin's normals for the collider to stand for it (about 53 degrees: a dome's slope near its rim, not a wing hull's bevel).</summary>
+    private const double MinColliderNormalDot = 0.6;
+
+    /// <summary>
+    /// Plan 593: the farthest (metres) a collision-mesh hit may lie from the drawn hit and still be the one a part mounts on. A tank's dome stands 0.03 m over its flat end; a wing's collider is a
+    /// simplified hull 0.19 m inside the drawn edges, so an elevon would stand off the visible edge (plan 353): there the drawn skin stays.
+    /// </summary>
+    private const double MaxColliderGap = 0.12;
+
     private void EvaluateSurface(EditorAssemblyDraft draft, PartDefinition hand)
     {
         if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
@@ -593,10 +609,22 @@ public sealed partial class EditorPlacementController : Node
         var rayOrigin = frames.ToAssembly(camera.ProjectRayOrigin(_cursor));
         var rayDirection = frames.DirectionToAssembly(camera.ProjectRayNormal(_cursor)).Normalized;
         var parentMeshes = creditedToBay ? Array.Empty<MeshInstance3D>() : _scene.MeshesOf(hit.Index);
-        // The drawn mesh of the parent answers the rule's probes (the same ray, and again inward along a snapped normal).
+        // Plan 593: the part's collision meshes (a tank's flat-ended cylinder), not its drawn dome, are what a part lies on.
+        var colliders = creditedToBay || _scene.HolderAt(hit.Index) is not { } colliderHolder ? new List<MeshInstance3D>() : EditorPartModels.Colliders(colliderHolder);
+        // The part's mesh answers the rule's probes (the same ray, and again inward along a snapped normal).
         bool Probe(Vec3 origin, Vec3 direction, out Vec3 point, out Vec3 normal)
         {
-            if (_rays.TryCast(parentMeshes, frames.ToGodot(origin), frames.DirectionToGodot(direction), out var p, out var m, out var n) && m is not null)
+            var originGodot = frames.ToGodot(origin);
+            var directionGodot = frames.DirectionToGodot(direction);
+            var drawnHit = _rays.TryCast(parentMeshes, originGodot, directionGodot, out var p, out var m, out var n) && m is not null;
+            if (colliders.Count > 0 && _rays.TryCast(colliders, originGodot, directionGodot, out var cp, out _, out var cn)
+                && (!drawnHit || ColliderHitCounts((cp - originGodot).Length(), (p - originGodot).Length(), (cp - p).Length(), cn.Dot(n))))
+            {
+                point = frames.ToAssembly(cp);
+                normal = frames.DirectionToAssembly(cn).Normalized;
+                return true;
+            }
+            if (drawnHit)
             {
                 point = frames.ToAssembly(p);
                 normal = frames.DirectionToAssembly(n).Normalized;
@@ -607,7 +635,14 @@ public sealed partial class EditorPlacementController : Node
             return false;
         }
 
-        _surfaceHit = EditorSurfaceAttach.Resolve(parentEntry.AssemblyPose, hit.Point, hit.Normal, rayOrigin, rayDirection, draft.SurfaceSnap && !Input.IsKeyPressed(Key.Alt), Probe);
+        var surfacePoint = hit.Point;
+        var surfaceNormal = hit.Normal;
+        if (colliders.Count > 0 && Probe(rayOrigin, rayDirection, out var colliderPoint, out var colliderNormal))
+        {
+            surfacePoint = colliderPoint;
+            surfaceNormal = colliderNormal;
+        }
+        _surfaceHit = EditorSurfaceAttach.Resolve(parentEntry.AssemblyPose, surfacePoint, surfaceNormal, rayOrigin, rayDirection, draft.SurfaceSnap && !Input.IsKeyPressed(Key.Alt), Probe);
         if (_scene.HolderAt(hit.Index) is { } parentHolder && EditorPartModels.MeshBoundsLocal(parentHolder) is { } parentBox && EditorSurfaceAttach.FlatAxisOf(parentBox.Size) is var plate and >= 0)
         {
             // Plan 353: on a flat plate (a wing) an edge hit lies out of the edge, not along the bevel's slope.

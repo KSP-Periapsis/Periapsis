@@ -65,6 +65,9 @@ public sealed class MeshRayCast
             return false;
         }
         var visible = instance.IsVisibleInTree();
+        // Plan 593: a hidden collision-mesh node (ModelBuilder.ColliderMeta) counts as there when what it hangs from is shown.
+        if (!visible && instance.HasMeta(ModelBuilder.ColliderMeta) && instance.GetParent() is Node3D carrier)
+            visible = carrier.IsVisibleInTree();
         var world = instance.GlobalTransform;
         state = new Cached(mesh, world, world.AffineInverse(), world * mesh.GetAabb(), visible);
         if (epoch is not null)

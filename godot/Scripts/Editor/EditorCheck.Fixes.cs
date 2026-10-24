@@ -233,6 +233,7 @@ public sealed partial class EditorCheck
         AddSelectionOutline();
         AddWingChildren();
         AddCentreOfLift();
+        AddColliderMountScript();
         Do(Finish);
     }
 
@@ -269,7 +270,7 @@ public sealed partial class EditorCheck
         Do(() =>
         {
             var wing = BoundsOf(2);
-            _fixes["wingBounds"] = new { min = V(wing.Min), max = V(wing.Max), part = Entry(2).PartName };
+            _fixes["wingBounds"] = new { min = V(wing.Min), max = V(wing.Max), part = Entry(2).PartName, colliders = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ }.Select(a => ColliderRange(2, a) is { } r ? new[] { r.Min, r.Max } : null).ToArray(), colliderCount = Editor.Scene.HolderAt(2) is { } wh2 ? EditorPartModels.Colliders(wh2).Count : -1 };
             PickFromCatalogue("sensorThermometer");
         });
         // A grid of cursor points over the wing's flat face: the mount's point must be the drawn face under the cursor and its normal the face's.
