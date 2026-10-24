@@ -204,6 +204,82 @@ public sealed partial class ScienceCheck
             Shot("kits-repaired");
             return 1;
         }));
+        // Plan 581: every part window of the craft, opened beside the part by the person outside, offers the person's actions: no button says "not controlled", and the science buttons work.
+        _script.Add(("windows: every part", () =>
+        {
+            var craft = CraftIndex();
+            var parts = _session.World.Vessels[craft].AssemblyParts!;
+            var buttons = 0;
+            var disabled = 0;
+            var notControlled = new List<string>();
+            var reasons = new SortedSet<string>();
+            foreach (var part in parts)
+            {
+                if (_session.PlaceEvaNearPart(craft, part.PartInstanceId) is not null)
+                    continue;
+                var window = OpenWindow(craft, part.PartInstanceId);
+                foreach (var id in window?.ButtonIds ?? Array.Empty<string>())
+                {
+                    var button = window!.ButtonFor(id);
+                    buttons++;
+                    if (button is not { Disabled: true })
+                        continue;
+                    disabled++;
+                    reasons.Add(button.TooltipText);
+                    if (button.TooltipText.Contains("not controlled", StringComparison.Ordinal))
+                        notControlled.Add(part.PartName + ":" + id);
+                }
+            }
+            Check("no part window of the craft says \"not controlled\" to the person outside", notControlled.Count == 0 && buttons > 0,
+                $"{parts.Count} parts, {buttons} buttons, {disabled} greyed; not controlled: [{string.Join(",", notControlled)}]; reasons [{string.Join(" | ", reasons)}]");
+            return 1;
+        }));
+        _script.Add(("windows: experiment through the window", () =>
+        {
+            var craft = CraftIndex();
+            var part = _session.World.Vessels[craft].AssemblyParts!.FirstOrDefault(p => _session.GetAvailableActions(craft, p.PartInstanceId).Any(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal)));
+            if (part.PartInstanceId is null)
+            {
+                Check("the craft has an experiment part to open", false, "none");
+                return 0;
+            }
+            _pod = part.PartInstanceId;
+            _session.PlaceEvaNearPart(craft, _pod);
+            var window = OpenWindow(craft, _pod);
+            var run = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal));
+            var button = run is null ? null : window!.ButtonFor(run);
+            Check("the window of " + part.PartName + " offers its experiment with a reason when greyed, never 'not controlled'", button is not null && !button.TooltipText.Contains("not controlled", StringComparison.Ordinal),
+                $"'{button?.Text}' disabled {button?.Disabled} tooltip '{button?.TooltipText}'");
+            Press(button is { Disabled: false } ? button : null);
+            return 4;
+        }));
+        _script.Add(("windows: close the result dialog", () =>
+        {
+            if (Dialog.IsOpen)
+                Dialog.Dismiss();
+            return 3;
+        }));
+        _script.Add(("windows: take through the window", () =>
+        {
+            var craft = CraftIndex();
+            var shown = string.Join(",", _session.GetAvailableActions(craft, _pod).Select(a => a.ActionId + (a.Enabled ? "" : "(off:" + a.DisabledReason + ")")));
+            var data = _session.ScienceStateOf(craft, _pod).Experiments.Any(m => m.Data is not null);
+            // The crew report is not collectable from outside (no Take data on the cockpit); Review and Reset are the person's actions on it, both enabled in reach.
+            var window = OpenWindow(craft, _pod);
+            var review = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceReviewPrefix, StringComparison.Ordinal));
+            var reset = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceResetPrefix, StringComparison.Ordinal));
+            Check("a result is held and the window offers Review data and Reset, both enabled", data && review is not null && reset is not null && window!.ButtonFor(review) is { Disabled: false } && window.ButtonFor(reset) is { Disabled: false },
+                $"data {data}, review '{review}', reset '{reset}', actions [{shown}]");
+            Press(reset is null ? null : window!.ButtonFor(reset));
+            return 3;
+        }));
+        _script.Add(("windows: reset", () =>
+        {
+            var craft = CraftIndex();
+            var held = _session.ScienceStateOf(craft, _pod).Experiments.Count(m => m.Data is not null);
+            Check("pressing Reset in the window threw the result away", held == 0, $"left in part {held}");
+            return 0;
+        }));
     }
 
     private bool PersonSlotsEmptyOf(string item) => _session.CarriedRow() is { } row && row.Cells.All(c => c.PartName != item);

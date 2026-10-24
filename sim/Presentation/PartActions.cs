@@ -295,15 +295,18 @@ public sealed partial class DemoFreePlaySession
         // One toggle per deployable (plan 072c): Deploy while retracted or retracting, Retract
         // while extended or extending (reverses mid-move). A panel with no stow state gets no
         // button once it is deploying: it can only expand.
+        // Plan 581: a person outside another craft's part: deployables are reach-gated instead of refused as "not controlled".
+        var evaOutside = !isControlled && PrimaryKind == VesselKind.Eva && entry.Kind == VesselKind.Craft;
+        var evaReach = evaOutside ? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres) : null;
         if (isDeployablePanel)
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "panel",
-                ActionDeployPanel, ActionRetractPanel, IsRetractablePanelName(partName));
+                ActionDeployPanel, ActionRetractPanel, IsRetractablePanelName(partName), evaOutside: evaOutside, evaReach: evaReach);
         if (IsAntennaName(partName))
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "antenna",
-                ActionDeployAntenna, ActionRetractAntenna, canRetract: true);
+                ActionDeployAntenna, ActionRetractAntenna, canRetract: true, evaOutside: evaOutside, evaReach: evaReach);
         if (IsRadiatorName(partName))
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "radiator",
-                ActionDeployRadiator, ActionRetractRadiator, canRetract: true);
+                ActionDeployRadiator, ActionRetractRadiator, canRetract: true, evaOutside: evaOutside, evaReach: evaReach);
         if (isLeg)
             AddDeployToggle(actions, entry, partInstanceId, isControlled,
                 _wheelsByPartName![partName].Kind == WheelKind.Leg ? "leg" : "gear",
@@ -338,8 +341,8 @@ public sealed partial class DemoFreePlaySession
             actions.Add(new PartAction(
                 ActionToggleAnimation,
                 animLabel,
-                isControlled && !spent,
-                !isControlled ? "not controlled" : spent ? "already played" : null));
+                (isControlled || evaOutside && evaReach is null) && !spent,
+                !isControlled && !evaOutside ? "not controlled" : spent ? "already played" : isControlled ? null : evaReach));
         }
 
         // Lights (plan 121): one toggle per light part. Switching on needs charge; an empty pool turns lights off.
@@ -380,14 +383,14 @@ public sealed partial class DemoFreePlaySession
             actions.Add(new PartAction(
                 ladderOut ? ActionRetractLadder : ActionExtendLadder,
                 ladderOut ? "Retract ladder" : "Extend ladder",
-                isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled || evaOutside && evaReach is null,
+                isControlled ? null : evaOutside ? evaReach : "not controlled"));
         }
 
         // Surface drills (plan 208): Deploy / Retract the animation group, and Start / Stop the harvester.
         if (IsAnimationGroupDeployPart(partName))
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "drill",
-                ActionDeployDrill, ActionRetractDrill, canRetract: true);
+                ActionDeployDrill, ActionRetractDrill, canRetract: true, evaOutside: evaOutside, evaReach: evaReach);
         if (IsDrillPart(partName))
         {
             var drillOn = IsDrillOn(vesselIndex, partInstanceId);
@@ -427,6 +430,12 @@ public sealed partial class DemoFreePlaySession
         if (RunTestAction(vesselIndex, partName, isControlled) is { } runTest)
             actions.Add(runTest);
 
+        // Plan 581: what needs the craft itself under control (staging, engines, lights, converters, ...) says so plainly to a person outside.
+        if (evaOutside)
+            for (var i = 0; i < actions.Count; i++)
+                if (actions[i].DisabledReason == "not controlled")
+                    actions[i] = actions[i] with { DisabledReason = "board the craft to use this" };
+
         return actions;
     }
 
@@ -438,8 +447,11 @@ public sealed partial class DemoFreePlaySession
 
     private void AddDeployToggle(List<PartAction> actions, WorldVessel entry, string partInstanceId,
         bool isControlled, string noun, string deployId, string retractId, bool canRetract,
-        string? retractBlockedReason = null)
+        string? retractBlockedReason = null, bool evaOutside = false, string? evaReach = null)
     {
+        // Plan 581: a person outside works the deployables of another craft within reach (the original's EVA-reachable events).
+        var can = isControlled || evaOutside && evaReach is null;
+        var why = isControlled ? null : evaOutside ? evaReach : "not controlled";
         // Plan 430: a broken part cannot be moved until it is repaired.
         if (IsBroken(entry, partInstanceId))
         {
@@ -450,16 +462,21 @@ public sealed partial class DemoFreePlaySession
         var deploying = state.Phase is DeployPhase.Extended or DeployPhase.Extending;
         if (!deploying)
         {
-            actions.Add(new PartAction(deployId, "Deploy " + noun, isControlled,
-                isControlled ? null : "not controlled"));
+            actions.Add(new PartAction(deployId, "Deploy " + noun, can, why));
         }
         else if (canRetract)
         {
             actions.Add(new PartAction(retractId, "Retract " + noun,
-                isControlled && retractBlockedReason is null,
-                !isControlled ? "not controlled" : retractBlockedReason));
+                can && retractBlockedReason is null,
+                !can ? why : retractBlockedReason));
         }
     }
+
+    /// <summary>Plan 581: the deploy-type actions a person outside may use on another craft's part (reach-gated).</summary>
+    private static bool IsEvaReachableDeployAction(string actionId) =>
+        actionId is ActionDeployPanel or ActionRetractPanel or ActionDeployAntenna or ActionRetractAntenna
+            or ActionDeployRadiator or ActionRetractRadiator or ActionToggleAnimation or ActionExtendLadder or ActionRetractLadder
+            or ActionDeployDrill or ActionRetractDrill;
 
     // ── Command execution ────────────────────────────────────────────────────────────────
 
@@ -500,7 +517,14 @@ public sealed partial class DemoFreePlaySession
             && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteCrewSkillAction(vesselIndex, partInstanceId, actionId);
         if (vesselIndex != PrimaryVesselIndex)
-            return "actions only on controlled vessel";
+        {
+            // Plan 581: a person outside deploys what the original lets an EVA reach, within reach of the part.
+            if (PrimaryKind != VesselKind.Eva || !IsEvaReachableDeployAction(actionId) || vesselIndex < 0 || vesselIndex >= World.Vessels.Count
+                || World.Vessels[vesselIndex].Kind != VesselKind.Craft)
+                return "actions only on controlled vessel";
+            if (ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres) is { } far)
+                return far;
+        }
         if (string.IsNullOrEmpty(actionId))
             return "no action";
 
