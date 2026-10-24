@@ -27,6 +27,9 @@ public sealed partial class EditorCheck
     /// <summary><c>-mods-parts &lt;n&gt;</c>: cycle through the first n third-party parts only (0: none, for a picture at full graphics quality; the cycle itself is checked at low quality).</summary>
     private int _partModsLimit = int.MaxValue;
 
+    /// <summary><c>-mods-stack a,b,c</c> (plan 637): the parts of the launched stack, root first, each snapped below the one before (default: five FuelTanksPlus parts).</summary>
+    private string? _partModsStack;
+
     private sealed class FolderCount
     {
         public int Parts { get; set; }
@@ -118,7 +121,8 @@ public sealed partial class EditorCheck
         if (!counts.ContainsKey("FuelTanksPlus"))
             return;
         // A stack of the pack's own parts, built through the same catalogue picks and snaps as a player's, then launched.
-        string[] stack = { "TPcone1m1", "TPtank1mL05625", "TPdecoupler1m", "TPtank1mL03750-Nuke", "TPtank1m0mA" };
+        var stack = _partModsStack?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            ?? new[] { "TPcone1m1", "TPtank1mL05625", "TPdecoupler1m", "TPtank1mL03750-Nuke", "TPtank1m0mA" };
         Do(() =>
         {
             Editor.Clear();
@@ -148,13 +152,26 @@ public sealed partial class EditorCheck
             var placeholders = nodes.Count(n => n.FindChild("placeholder", true, false) is not null);
             _report["launchedParts"] = nodes.Count;
             _report["launchedPlaceholders"] = placeholders;
+            // Plan 637: a part under the cursor is drawn with the hover highlight (a cyan overlay), which the first picture of plan 629 mistook for a texture fault.
+            _report["launchedMeshesWithOverlay"] = nodes.Sum(n => n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Count(m => m.MaterialOverlay is not null));
+            _report["launchedVisibleMeshes"] = nodes.Select(n => n.Name + ": " + string.Join(",", n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Where(m => m.IsVisibleInTree()).Select(m => m.Name + "/" + (m.GetSurfaceOverrideMaterial(0) ?? m.Mesh?.SurfaceGetMaterial(0))?.ResourceName))).ToArray();
             _report["launchedLanded"] = session.IsLanded;
             _report["launchedMassKg"] = session.PrimaryPhysics?.Mass ?? double.NaN;
             Check(session.VesselCount == 1 && session.IsLanded, "the stack must stand on the pad");
             Check(nodes.Count == stack.Length, $"the launch must stand {stack.Length} parts, got {nodes.Count}");
             Check(placeholders == 0, $"{placeholders} launched parts drew the placeholder");
         });
-        Do(() => Shot("editor-part-mods-pad.png"));
+        // The cursor still sits where the stack is on screen after the editor's last click: move it off the vessel so no part is highlighted in the picture.
+        Do(() => FlowCheckInput.Motion(View, new Vector2(40, 600)));
+        Add(() => _stepSeconds > 1.0);
+        Do(() =>
+        {
+            IReadOnlyList<Node3D> nodes = Flight!.Vessel?.PartNodes ?? new List<Node3D>();
+            var over = nodes.Sum(n => n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Count(m => m.MaterialOverlay is not null));
+            _report["meshesWithOverlayAtPicture"] = over;
+            Check(over == 0, $"{over} meshes still carry an overlay (hover highlight) at the picture");
+            Shot("editor-part-mods-pad.png");
+        });
     }
 
     private bool ListedUnderItsCategory(PartDefinition part)

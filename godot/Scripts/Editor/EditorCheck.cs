@@ -116,6 +116,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _ambientMode = ambient,
             _cameraMode = camera,
             _partModsMode = partMods,
+            _partModsStack = FlowCheckInput.Arg(args, "-mods-stack"),
             _partModsLimit = int.TryParse(FlowCheckInput.Arg(args, "-mods-parts"), out var modsParts) ? modsParts : int.MaxValue,
             _toolsMode = tools,
             _techMode = tech,

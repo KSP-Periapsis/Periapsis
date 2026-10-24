@@ -52,7 +52,7 @@ Modded copy (`KSP-modtest`, read-only, `-install` / `PERIAPSIS_KSP_INSTALL`):
 | parts with a B9 switch module (inert) | 0 | 19 |
 
 `harness-editor-part-mods.json`: 139 parts cycled, `missingAssets` 0, the five-part stack launched landed with 5 nodes and no placeholder (12,432 kg). Run at low
-quality (72 s) and at full quality (65 s). Picture: a FuelTanksPlus stack on the pad (`editor-part-mods-pad.png`, kept out of the repo).
+quality (72 s) and at full quality (65 s). (Correction, plan 637: the light-blue tank in that first picture was the hover highlight on the part under the cursor, not a texture fault.) Picture: a FuelTanksPlus stack on the pad (`editor-part-mods-pad.png`, kept out of the repo).
 
 Computed cubes against the stock cubes (293 parts, 820 axis pairs): area ratio median 1.001, within 10 % on 761; coefficient mean error 0.085 (the stock
 mean 0.804, computed 0.799). The coefficients are a rough match; the areas are close.
