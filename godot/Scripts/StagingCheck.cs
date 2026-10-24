@@ -84,6 +84,8 @@ public sealed class StagingCheck
             _firstMismatch ??= $"t={t:F2}: {problem}";
         }
 
+        SampleDebris(t);
+
         if (!_shotTaken && t >= ShotBeforeSeconds)
         {
             _shotTaken = true;
@@ -122,6 +124,40 @@ public sealed class StagingCheck
         {
             _done = true;
             _finish();
+        }
+    }
+
+    // Plan 608: what the debris does after separation: its attitude turns away from the one it left with (the aerodynamic torque and the decoupler's push), and its rate.
+    private sealed class DebrisTrack
+    {
+        public string Name = "";
+        public Periapsis.Sim.Math.Quat First;
+        public double FirstSeenSeconds;
+        public double MaxOmega, LastOmega, MaxTurnDegrees, LastTurnDegrees;
+        public int Parts;
+    }
+
+    private readonly Dictionary<string, DebrisTrack> _debris = new();
+
+    private void SampleDebris(double t)
+    {
+        var vessels = _session.World.Vessels;
+        for (var i = DemoFreePlaySession.PrimaryVesselIndex + 1; i < vessels.Count; i++)
+        {
+            var v = vessels[i];
+            if (v.AssemblyParts is not { Count: > 0 } parts)
+                continue;
+            var key = parts[0].PartInstanceId + "|" + (v.Vessel.Name ?? "");
+            var attitude = v.Attitude ?? Periapsis.Sim.Math.Quat.Identity;
+            if (!_debris.TryGetValue(key, out var track))
+                _debris[key] = track = new DebrisTrack { Name = v.Vessel.Name ?? "", First = attitude, FirstSeenSeconds = t, Parts = parts.Count };
+            var omega = v.AngularVelocity?.Magnitude ?? 0.0;
+            var delta = (attitude * track.First.Inverse).Normalized;
+            var turn = 2.0 * Math.Acos(Math.Clamp(Math.Abs(delta.W), 0.0, 1.0)) * 180.0 / Math.PI;
+            track.MaxOmega = Math.Max(track.MaxOmega, omega);
+            track.LastOmega = omega;
+            track.MaxTurnDegrees = Math.Max(track.MaxTurnDegrees, turn);
+            track.LastTurnDegrees = turn;
         }
     }
 
@@ -182,6 +218,12 @@ public sealed class StagingCheck
             ["stageRequests"] = _events.Count,
             ["events"] = _events,
             ["final"] = Describe(),
+            ["debris"] = _debris.Values.Select(d => new Dictionary<string, object?>
+            {
+                ["name"] = d.Name, ["parts"] = d.Parts, ["firstSeenSeconds"] = Math.Round(d.FirstSeenSeconds, 3),
+                ["maxOmegaRadPerSecond"] = Math.Round(d.MaxOmega, 4), ["lastOmegaRadPerSecond"] = Math.Round(d.LastOmega, 4),
+                ["maxTurnDegrees"] = Math.Round(d.MaxTurnDegrees, 2), ["lastTurnDegrees"] = Math.Round(d.LastTurnDegrees, 2),
+            }).ToList(),
             ["pass"] = pass,
         };
     }

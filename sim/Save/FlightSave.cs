@@ -156,7 +156,8 @@ public static class FlightSave
             servoStates: Periapsis.Sim.Robotics.RoboticModuleCodec.ReadStates(
                 vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))),
             inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)),
-            partSkinTemperatures: ExtractPartSkinTemperatures(vessel));
+            partSkinTemperatures: ExtractPartSkinTemperatures(vessel),
+            angularVelocity: TryParseVec3(FirstPair(vessel, "PERIAPSIS_ANG_VEL") ?? ""));
         return true;
     }
 

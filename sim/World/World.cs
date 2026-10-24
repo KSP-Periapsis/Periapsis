@@ -178,6 +178,17 @@ public sealed class World
     }
 
     /// <summary>
+    /// Plan 608: store a non-primary vessel's attitude and its turning rate (rad/s, body frame; null or zero is not turning), which the
+    /// debris physics, the rails step and the save carry.
+    /// </summary>
+    public void SetAttitudeState(int index, Quat attitude, Vec3? angularVelocity)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { Attitude = attitude, AngularVelocity = angularVelocity };
+    }
+
+    /// <summary>
     /// Set the activated part ids on a vessel (plan 046 Phase A).
     /// These are the engine parts that have been fired and produce thrust.
     /// </summary>
@@ -780,6 +791,7 @@ public sealed class World
                 Sit: snap.Sit,
                 AssemblyParts: snap.AssemblyParts,
                 Attitude: snap.Attitude,
+                AngularVelocity: snap.AngularVelocity,
                 OnRails: snap.OnRails,
                 ActivatedPartIds: snap.ActivatedPartIds,
                 ParachuteStates: snap.ParachuteStates,
@@ -1488,7 +1500,8 @@ public sealed class World
         double separationDistance = 0.0,
         IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null,
         IReadOnlyDictionary<string, double>? dryMassByPartId = null,
-        IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null)
+        IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null,
+        Vec3? angularVelocityBody = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -1646,6 +1659,10 @@ public sealed class World
 
         var newVessels = new List<(List<int> Indices, StateVector State, IReadOnlyList<CraftAssemblyPart> Parts)>();
         var parentComShared = ComputeComLocal(parts);
+        // Plan 608: a piece keeps the turning rate (rad/s, body frame; every piece shares the parent's body axes) the whole craft had at
+        // separation, and a piece away from the centre of mass also moves with it (v = v_cm + omega x r), so a stage let go by a spinning craft flies on spinning.
+        var parentOmega = angularVelocityBody ?? parent.AngularVelocity ?? Vec3.Zero;
+        var pieceOmega = new List<Vec3>();
         foreach (var component in components)
         {
             var compParts = new List<CraftAssemblyPart>(component.Count);
@@ -1657,9 +1674,13 @@ public sealed class World
             var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
             var offsetInertial = attitude.Rotate(offsetBody);
             var pos = stateA.Position + offsetInertial;
-            var state = new StateVector(pos, stateA.Velocity);
+            var velocity = newVessels.Count > 0 && parentOmega.SqrMagnitude > 0
+                ? stateA.Velocity + attitude.Rotate(Vec3.Cross(parentOmega, offsetBody))
+                : stateA.Velocity;
+            var state = new StateVector(pos, velocity);
 
             newVessels.Add((component, state, compParts));
+            pieceOmega.Add(parentOmega);
         }
 
         // Apply separation to debris components
@@ -1717,6 +1738,24 @@ public sealed class World
 
                 newVessels[i] = (indices, new StateVector(state.Position, state.Velocity + dir * (impulse / debrisMassKg)), compParts);
                 primaryDv -= dir * (impulse / primaryMassKg);
+
+                // Plan 608 [H]: the push acts at the decoupler, so it turns the piece by lever x impulse over its scalar inertia (the original applies
+                // the force at the decoupler's own point; the scalar inertia is this project's simplification). A decoupler on the piece's axis gives none.
+                var pieceCom = ComputeComLocal(compParts);
+                var inertia = MomentOfInertia.Compute(compParts, pieceCom);
+                if (inertia > 1e-6)
+                {
+                    var dirBody = attitude.Inverse.Rotate(dir);
+                    var angularImpulse = Vec3.Zero;
+                    foreach (var p in compParts)
+                    {
+                        if (!ejectionImpulseByDecouplerId.TryGetValue(p.PartInstanceId, out var jd) || jd <= 0)
+                            continue;
+                        var lever = CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position - pieceCom);
+                        angularImpulse += Vec3.Cross(lever, dirBody * jd);
+                    }
+                    pieceOmega[i] += angularImpulse / inertia;
+                }
             }
 
             var (pIdx, pState, pParts) = newVessels[0];
@@ -1935,7 +1974,8 @@ public sealed class World
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
-            PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts));
+            PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts),
+            AngularVelocity: parent.AngularVelocity);
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.primary-vessel", ref lapDs);
         // Create debris vessels
@@ -1983,7 +2023,8 @@ public sealed class World
                 GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
-                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
+                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts),
+                AngularVelocity: pieceOmega[i].SqrMagnitude > 0 ? pieceOmega[i] : null));
             debrisCount++;
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.debris-vessels", ref lapDs);
@@ -2620,6 +2661,9 @@ public sealed class World
         // Serialize attitude if present
         if (entry.Attitude.HasValue)
             kids.Add(new ConfigPair("attitude", BuildQuatString(entry.Attitude.Value)));
+        // Plan 608: a piece of debris that is turning keeps its rate (body frame, rad/s) through a save.
+        if (entry.AngularVelocity is { } savedOmega && savedOmega.SqrMagnitude > 0)
+            kids.Add(new ConfigPair("PERIAPSIS_ANG_VEL", BuildVec3String(savedOmega)));
 
         // Serialize staging index if present
         if (entry.Inventory != null)
@@ -3207,7 +3251,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? BrokenParts = null,
     IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null,
     IReadOnlyDictionary<string, string>? InventoryStates = null,
-    IReadOnlyDictionary<string, double>? PartSkinTemperatures = null);
+    IReadOnlyDictionary<string, double>? PartSkinTemperatures = null,
+    Vec3? AngularVelocity = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

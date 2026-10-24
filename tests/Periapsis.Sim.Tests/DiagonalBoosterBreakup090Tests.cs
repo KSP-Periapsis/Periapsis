@@ -62,7 +62,7 @@ public class DiagonalBoosterBreakup090Tests
             MODULE
             {
                 name = ModuleDecouple
-                ejectionForce = 200
+                ejectionForce = 0 // plan 608: a push at the decoupler now spins the booster, which then lands on its nose; this fixture is about where the pieces break, so it drops straight
             }
         }
         PART

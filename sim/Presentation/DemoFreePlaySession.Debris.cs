@@ -32,6 +32,8 @@ public sealed partial class DemoFreePlaySession
     private readonly Dictionary<int, (IReadOnlyList<CraftAssemblyPart> Parts, Aero.VesselDragOcclusion? Occlusion)>
         _debrisOcclusion = new();
 
+    private readonly Dictionary<int, (IReadOnlyList<CraftAssemblyPart> Parts, double Inertia)> _debrisInertia = new();
+
     /// <summary>Debris vessels destroyed by the ground since the session started (plan 067).</summary>
     public int DebrisDestroyedCount { get; private set; }
 
@@ -82,16 +84,23 @@ public sealed partial class DemoFreePlaySession
         }
 
         var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+        // Plan 608: the piece turns. It keeps the rate it had at separation (a stored body-frame rate, plus whatever the push of a decoupler gave),
+        // and in air the aerodynamic torque turns it (the heavy end leads, as in the original), damped by the config's angular drag.
+        var omega0 = entry.AngularVelocity ?? Vec3.Zero;
+        var turning = omega0.SqrMagnitude > 0 || aeroReady;
+        var att = new AttitudeState(attitude, omega0);
+        var inertia = turning ? DebrisInertia(index, parts) : 1.0;
+        var angularDrag = _physicsConfig?.AngularDragMultiplier ?? 0.0;
         var remaining = deltaTime;
         while (remaining > 0)
         {
             var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
             if (aeroReady)
             {
-                (phys, _, _) = PhysicsIntegrator.StepWithAttitude(
-                    phys, new AttitudeState(attitude, Vec3.Zero), body.Mu, dt, mass,
+                (phys, att, _) = PhysicsIntegrator.StepWithAttitude(
+                    phys, att, body.Mu, dt, mass,
                     thrustAcceleration: Vec3.Zero, controlTorque: Vec3.Zero,
-                    momentOfInertia: 1.0, angularDragMultiplier: 0.0,
+                    momentOfInertia: inertia, angularDragMultiplier: angularDrag,
                     atmosphere: atmosphere, bodyFrameParts: bodyParts,
                     dragCubesByPartName: _dragCubesByPartName, physics: _physicsConfig,
                     rotationPeriodSeconds: body.RotationPeriod,
@@ -101,6 +110,8 @@ public sealed partial class DemoFreePlaySession
             else
             {
                 phys = PhysicsIntegrator.Step(phys, body.Mu, dt);
+                if (turning)
+                    att = AttitudeState.Integrate(att, Vec3.Zero, inertia, dt); // free turning, nothing to slow it
             }
             remaining -= dt;
 
@@ -112,7 +123,46 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        if (turning && index < World.Vessels.Count)
+        {
+            var omegaOut = att.AngularVelocity.SqrMagnitude > 1e-12 ? att.AngularVelocity : (Vec3?)null;
+            World.SetAttitudeState(index, att.Orientation, omegaOut);
+        }
         return phys;
+    }
+
+    /// <summary>Plan 608: the scalar moment of inertia of debris <paramref name="index"/> (floored so a light piece cannot take an infinite turning rate), kept for the part list.</summary>
+    private double DebrisInertia(int index, IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (parts is not { Count: > 0 })
+            return 1.0;
+        if (_debrisInertia.TryGetValue(index, out var cached) && ReferenceEquals(cached.Parts, parts))
+            return cached.Inertia;
+        var inertia = System.Math.Max(0.1, MomentOfInertia.Compute(parts, CraftAssembly.ComputeCom(parts), _partExtentsByPartName));
+        _debrisInertia[index] = (parts, inertia);
+        return inertia;
+    }
+
+    /// <summary>
+    /// Plan 608: after a rails step, a vessel that is not the primary and has a turning rate (debris in vacuum or out of range) carries on turning:
+    /// its stored attitude moves on at its stored rate, so unpacking it later, or saving and resuming, finds it where a physics step would have left it.
+    /// Air drag on the rate is not applied on rails (a piece above the flying pack range is out of the air in practice).
+    /// </summary>
+    private void AdvanceDebrisAttitudeOnRails(HashSet<int>? skip, double deltaTime)
+    {
+        if (deltaTime <= 0)
+            return;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i == PrimaryVesselIndex || (skip?.Contains(i) ?? false))
+                continue;
+            var entry = World.Vessels[i];
+            if (entry.AngularVelocity is not { } omega || omega.SqrMagnitude <= 0 || entry.LandedBodyFixed is not null)
+                continue;
+            // A free turn of the fixed body-frame rate over the whole step, in one go: exact for a constant rate.
+            var next = AttitudeState.Integrate(new AttitudeState(entry.Attitude ?? Quat.Identity, omega), Vec3.Zero, 1.0, deltaTime);
+            World.SetAttitudeState(i, next.Orientation, omega);
+        }
     }
 
     /// <summary>
@@ -131,6 +181,11 @@ public sealed partial class DemoFreePlaySession
             : PhysicsState.FromRails(entry.Vessel, body.Mu, entry.Inventory?.TotalMassKg ?? 1.0);
         _unpacked.Remove(index);
         _debrisOcclusion.Remove(index);
+        if (entry.AngularVelocity is not null)
+        {
+            World.SetAttitudeState(index, entry.Attitude ?? Quat.Identity, null); // plan 608: what lands stops turning
+            entry = World.Vessels[index];
+        }
 
         var parts = entry.AssemblyParts;
         if (parts is not { Count: > 0 } || _crashToleranceByPartId is null)
@@ -248,6 +303,7 @@ public sealed partial class DemoFreePlaySession
             World.AdvanceRails(deltaTime, maxStep);
         else
             World.AdvanceRailsSkipping(skip, deltaTime, maxStep);
+        AdvanceDebrisAttitudeOnRails(skip, deltaTime);
         DestroyRailsDebrisBelowSurface(candidates);
     }
 

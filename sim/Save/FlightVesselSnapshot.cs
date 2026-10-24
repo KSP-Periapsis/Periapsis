@@ -64,8 +64,10 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null,
         IReadOnlyDictionary<string, string>? inventoryStates = null,
         IReadOnlyDictionary<string, double>? partSkinTemperatures = null,
-        IReadOnlyDictionary<string, bool>? grappleFreePivot = null)
+        IReadOnlyDictionary<string, bool>? grappleFreePivot = null,
+        Periapsis.Sim.Math.Vec3? angularVelocity = null)
     {
+        AngularVelocity = angularVelocity;
         GrappleFreePivot = grappleFreePivot;
         PartSkinTemperatures = partSkinTemperatures;
         InventoryStates = inventoryStates;
@@ -113,6 +115,9 @@ public sealed class FlightVesselSnapshot
         ActionGroups = actionGroups;
         Target = target;
     }
+
+    /// <summary>Plan 608: the turning rate (rad/s, body frame) a piece of debris had when saved, or null.</summary>
+    public Periapsis.Sim.Math.Vec3? AngularVelocity { get; }
 
     /// <summary>Plan 579: skin temperatures in kelvin by part instance id (the PART node's <c>tempExt</c>), or null when the save has none.</summary>
     public IReadOnlyDictionary<string, double>? PartSkinTemperatures { get; }

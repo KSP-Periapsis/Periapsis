@@ -27,13 +27,6 @@ runway and it fell hard. Not reproduced; revert reads nothing from the craft (pl
 ### Three stock planes tip back onto their tail on the runway - [found 2026-10-23, plan 541, not diagnosed further]
 Ravenspear Mk1, Ravenspear Mk3 and Thunderbird spawn level, then pitch up 17, 2.5 and 11 degrees within 5 s and stay: nose wheel load 0, one hull point (the engine's tail tip) in contact. Their centre of mass is at or behind the main gear line in the sim (Thunderbird: CoM z -4.69 against main gear -4.67). Check the sim's CoM (dry masses, fuel masses, part `physicsSignificance`) against the original's on these three, and the gear's reach, before touching the hull.
 
-### Debris keeps its attitude and never tumbles - [found 2026-10-22, plan 522, deferred]
-
-A separated piece of debris keeps its stored attitude, while the controlled vessel pitches over in the air (the lone pod
-in plan 522 turned after about 3.5 s and its drag swung 5.9 to 7.2 to 2.5 kN). Debris has no attitude dynamics, so a
-dropped stage flies nose-first and keeps a low drag. `[H]` Part of why a dropped stage seems to fly on after plan 522's
-fix (owner report: the pod stops, the stage flies on far). Needs attitude dynamics for unpacked debris (a feature).
-
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
 Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held

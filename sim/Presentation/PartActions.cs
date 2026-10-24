@@ -1013,7 +1013,8 @@ public sealed partial class DemoFreePlaySession
         var pieces = World.DecouplerSplit(vesselIndex, cutPartIds,
             ejectionImpulseByDecouplerId: ejection,
             dryMassByPartId: stagingDryMass,
-            pieceNameByCutPartId: pieceNameByCutPartId);
+            pieceNameByCutPartId: pieceNameByCutPartId,
+            angularVelocityBody: vesselIndex == PrimaryVesselIndex ? AngularVelocity : null); // plan 608: the debris keeps the turning rate
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
         if (pieces == 0)
             return "nothing separated";
