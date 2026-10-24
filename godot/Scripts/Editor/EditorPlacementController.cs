@@ -389,7 +389,8 @@ public sealed partial class EditorPlacementController : Node
             }
             else if (c.Surface)
             {
-                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt, FlushAxes(draft, parent));
+                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt, FlushAxes(draft, parent),
+                    EditorPlacement.GearLean(hand, _surfaceHit.Normal, frames.Up, draft.Facility == Periapsis.Data.Scene.EditorFacility.SPH));
             }
             else
             {

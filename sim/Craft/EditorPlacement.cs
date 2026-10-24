@@ -755,6 +755,27 @@ public static class EditorPlacement
     /// the primary's frame and keep the fore/aft direction wherever the part's shape allows it (<see cref="EditorSymmetry.MirrorTwin"/>); plan 327 turned every wheel and leg about the
     /// vertical, which flipped them front to back. Decided from the part's name ([H]: the definition carries no module list here): wheel, gear, leg.
     /// </summary>
+    /// <summary>
+    /// Plan 585 (owner choice): the turn that leans a landing gear or leg, held on a hull in the spaceplane hangar, toward the floor: its strut, which lies along the surface normal, turns about
+    /// the horizontal axis across it toward straight down, up to <paramref name="maxDegrees"/>, so a gear on the side of a fuselage hangs wheels down and one on the belly is not moved.
+    /// Identity for any other part, a normal that is already down (or up), and outside the spaceplane hangar.
+    /// </summary>
+    public static Quat GearLean(PartDefinition part, Vec3 normal, Vec3 hangarUp, bool spaceplaneHangar, double maxDegrees = 45.0)
+    {
+        var name = part.Name;
+        var gear = (name.Contains("gear", StringComparison.OrdinalIgnoreCase) || name.Contains("leg", StringComparison.OrdinalIgnoreCase))
+            && !name.Contains("wheel", StringComparison.OrdinalIgnoreCase);
+        if (!spaceplaneHangar || !gear || normal.SqrMagnitude < 1e-12)
+            return Quat.Identity;
+        var n = normal.Normalized;
+        var down = -hangarUp.Normalized;
+        var axis = Vec3.Cross(n, down);
+        if (axis.SqrMagnitude < 1e-8)
+            return Quat.Identity;
+        var angle = System.Math.Min(System.Math.Acos(System.Math.Clamp(Vec3.Dot(n, down), -1.0, 1.0)), maxDegrees * System.Math.PI / 180.0);
+        return Quat.FromAxisAngle(axis.Normalized, angle);
+    }
+
     public static bool KeepsForwardWhenMirrored(PartDefinition part) =>
         !(part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) || part.Name.Contains("gear", StringComparison.OrdinalIgnoreCase)
           || part.Name.Contains("leg", StringComparison.OrdinalIgnoreCase));

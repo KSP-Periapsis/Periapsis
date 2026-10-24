@@ -200,7 +200,7 @@ public static class EditorSurfaceAttach
     /// <param name="rollDegrees">Roll about the normal.</param>
     /// <param name="tilt">Tilt in the surface frame (identity for none).</param>
     /// <param name="flush">Plan 353: set when both parts are flat plates (a control surface on a wing's edge, a panel on a wing): the part's thin axis (its own local axis, positive sense) and the parent's thin axis in the assembly frame. The roll about the node axis is then chosen so the two thin axes agree, which lays the part flush with the parent's plane instead of turned across it.</param>
-    public static Pose GhostPose(Pose parentPose, EditorSurfaceHit hit, AttachmentNode childNode, Vec3? meshCentreLocal, double rollDegrees, Quat tilt, (Vec3 ChildThinLocal, Vec3 ParentThinWorld)? flush = null)
+    public static Pose GhostPose(Pose parentPose, EditorSurfaceHit hit, AttachmentNode childNode, Vec3? meshCentreLocal, double rollDegrees, Quat tilt, (Vec3 ChildThinLocal, Vec3 ParentThinWorld)? flush = null, Quat? worldTurn = null)
     {
         var normal = hit.Normal.SqrMagnitude > 1e-8 ? hit.Normal.Normalized : Vec3.UnitY;
         var childLocal = new Vec3(childNode.PosX, childNode.PosY, childNode.PosZ);
@@ -237,6 +237,9 @@ public static class EditorSurfaceAttach
         var surfaceFrame = LookRotation(normal, frameUp);
         var tilted = surfaceFrame * tilt * surfaceFrame.Inverse;
         var rotation = (Quat.FromAxisAngle(normal, rollDegrees * System.Math.PI / 180.0) * tilted * baseRot).Normalized;
+        // Plan 585: a turn about the hit point in world axes (a gear's default lean toward the floor), applied after everything else so the player's keys still work from it.
+        if (worldTurn is { } turn)
+            rotation = (turn * rotation).Normalized;
         return new Pose(hit.Point - rotation.Rotate(childLocal), rotation);
     }
 

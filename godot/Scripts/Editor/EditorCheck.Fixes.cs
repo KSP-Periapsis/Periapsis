@@ -92,10 +92,137 @@ public sealed partial class EditorCheck
         return (frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
     }
 
+    /// <summary>Plan 585: <c>-gear-only 1</c> runs only the gear mirror check.</summary>
+    private bool _gearOnly;
+
+    private string _shotSuffix = "";
+
+    /// <summary>The symmetry bar's method button the gear check presses: 0 Radial (the plane mirror), 1 Mirror (the opposite side).</summary>
+    private int _gearMethod;
+
+    /// <summary>
+    /// Plan 585, the owner's report: a landing gear on the side of a fuselage with Radial 2x gets a twin that does not hang like the primary. Placed through the real hover and click path
+    /// in the spaceplane hangar, then read off the DRAWN nodes (the holders' global transforms): the twin's axes must be the primary's reflected across the plane through the
+    /// fuselage's axis (with exactly the part's negated axis flipped), and a screenshot from behind the tail shows both.
+    /// </summary>
+    private void AddGearMirror()
+    {
+        foreach (var part in new[] { "GearFixed" })
+        foreach (var azimuth in new[] { 20.0, -20.0, -50.0 })
+        foreach (var rolls in new[] { 0, 1, 3 })
+        foreach (var tiltX in new[] { 0, 3 })
+        foreach (var tiltZ in new[] { 0, 3 })
+        {
+            var p = part;
+            var az = azimuth;
+            var turns = rolls;
+            var tx = tiltX;
+            var tz = tiltZ;
+            var key = $"{p}-az{az:0}-roll{turns}-tx{tx}-tz{tz}";
+            ResetHangar("Mark1Cockpit");
+            Place("tube-" + key, "Mk1FuselageStructural",
+                () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "Mk1FuselageStructural", "node_stack_top"), () => Front);
+            Do(() =>
+            {
+                PressSegment(Editor.Symmetry.MethodRow, _gearMethod);
+                PressSegment(Editor.Symmetry.CountRow, 1);
+            });
+            Place("gear-" + key, p, () => Centre(BoundsOf(1)),
+                () => BelowSide() * Math.Cos(az * Math.PI / 180.0) + Editor.Scene.Frames.Up * Math.Sin(az * Math.PI / 180.0),
+                text =>
+                {
+                    // The player's roll keys (Q/E about the surface normal), one hover per press.
+                    for (var r = 0; r < turns; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.YPositive, true);
+                    for (var r = 0; r < tx; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.XPositive, true);
+                    for (var r = 0; r < tz; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.ZPositive, true);
+                });
+            Do(() => MeasureDrawnMirror(p, key, turns == 0 && tx == 0 && tz == 0 ? az : null));
+            // The owner's view: from behind the tail, a little above.
+            Do(() =>
+            {
+                var tail = (Centre(BoundsOf(1)) - Centre(BoundsOf(0))).Normalized;
+                Editor.Placement.Cancel();
+                Aim(Centre(BoundsOf(1)), tail + Editor.Scene.Frames.Up * 0.2);
+            });
+            Add(() => _stepSeconds > 0.4);
+            Do(() => Shot($"editor-gear-{key}{_shotSuffix}.png"));
+        }
+    }
+
+    private void MeasureDrawnMirror(string part, string key, double? untouchedAzimuth = null)
+    {
+        if (untouchedAzimuth is { } azDeg && _gearMethod == 0)
+        {
+            // Plan 585: held with no key pressed, the gear leans toward the floor by up to 45 degrees from the surface normal, so on the side it points down and out, on the belly straight down.
+            var nodeDir = EditorPlacement.SurfaceNodeDirection(Editor.Models.Definition(part)!)!.Value.Normalized;
+            azDeg = Math.Round(azDeg / 45.0) * 45.0; // a round hull snaps the mount to its eight meridians
+            var want = -azDeg +Math.Min(45.0, 90.0 + azDeg);
+            foreach (var i in Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == part))
+            {
+                var strut = Entry(i).AssemblyPose.Rotation.Rotate(-nodeDir).Normalized;
+                var below = Math.Asin(Math.Clamp(-Vec3.Dot(strut, Editor.Scene.Frames.Up), -1, 1)) * 180.0 / Math.PI;
+                _fixes[$"gear-{key}-strut{i}"] = below;
+                Check(Math.Abs(below - want) < 4.0, $"{key}: a gear held with no key pressed must lean its strut {want:F0} degrees below the horizontal, entry {i} leans {below:F0}");
+            }
+        }
+        var frames = Editor.Scene.Frames;
+        var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == part).ToList();
+        if (indices.Count != 2)
+        {
+            Check(false, $"{key}: radial x2 must leave 2 gears, the draft holds {indices.Count}");
+            return;
+        }
+        var tube = Entry(1).AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+        var across = Vec3.Cross(tube, frames.Up).Normalized;
+        Vec3[] Axes(int index)
+        {
+            var basis = Editor.Scene.HolderAt(index)!.GlobalTransform.Basis;
+            return new[] { frames.DirectionToAssembly(basis.Column0).Normalized, frames.DirectionToAssembly(basis.Column1).Normalized, frames.DirectionToAssembly(basis.Column2).Normalized };
+        }
+        var a = Axes(indices[0]);
+        var b = Axes(indices[1]);
+        var negated = new List<int>();
+        var detail = new List<string>();
+        var draftNegated = -1;
+        for (var i = 0; i < 3; i++)
+        {
+            var pa = Entry(indices[0]).AssemblyPose.Rotation.Rotate(Axis(i));
+            var pb = Entry(indices[1]).AssemblyPose.Rotation.Rotate(Axis(i));
+            var reflected = pa - across * (2.0 * Vec3.Dot(pa, across));
+            if ((pb + reflected).Magnitude < 0.02 && (pb - reflected).Magnitude >= 0.02)
+                draftNegated = i;
+        }
+        detail.Add($"draft negates axis {draftNegated}");
+        for (var i = 0; i < 3; i++)
+        {
+            var reflected = a[i] - across * (2.0 * Vec3.Dot(a[i], across));
+            var same = (b[i] - reflected).Magnitude < 0.02;
+            var flipped = (b[i] + reflected).Magnitude < 0.02;
+            detail.Add($"axis {i}: primary ({a[i].X:F2},{a[i].Y:F2},{a[i].Z:F2}) twin ({b[i].X:F2},{b[i].Y:F2},{b[i].Z:F2}) {(same ? "mirror" : flipped ? "mirror negated" : "NOT a mirror")}");
+            if (flipped && !same)
+                negated.Add(i);
+            else if (!same)
+                negated.Add(-1);
+        }
+        _fixes["gear-" + key] = new { drawnAxes = detail, negated };
+        var expected = EditorPlacement.MirrorNegatedAxis(Editor.Models.Definition(part)!);
+        // The drawn holder carries the model's own turn, so its negated axis index is the pose's seen through that turn; what must agree is the draft's (the part's own axis) and that the drawing is one reflection.
+        Check(negated.Count == 1 && negated[0] >= 0 && draftNegated == expected, $"{key}: the twin must be the mirror image with the part's axis {expected} negated: {string.Join(" | ", detail)}");
+    }
+
     private void AddFixesScript()
     {
         OpenAndWait(CraftFacility.Sph);
         Do(() => _report["fixes"] = _fixes);
+        if (_gearOnly)
+        {
+            AddGearMirror();
+            Do(Finish);
+            return;
+        }
         AddFuselageOnFuselage();
         AddWingFaceAndElevon();
         AddSideTankStack();
