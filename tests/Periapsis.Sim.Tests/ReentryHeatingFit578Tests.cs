@@ -139,6 +139,13 @@ public class ReentryHeatingFit578Tests
 
     private List<Sample> RunOurs()
     {
+        var session = MakeSession();
+        Assert.True(session.TryPrimaryPhys(out var phys, out _));
+        return RunOursFrom(session, phys);
+    }
+
+    private static DemoFreePlaySession MakeSession()
+    {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
         var craftPath = Path.Combine(Path.GetTempPath(), "capsule578.craft");
         File.WriteAllText(craftPath, CraftText);
@@ -149,12 +156,15 @@ public class ReentryHeatingFit578Tests
         var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
         var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var session = DemoFreePlaySession.Create(
+        return DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 80_000,
             bodiesConfigText: bodiesText, externalCraftPath: craftPath, externalPartCatalogue: catalogue,
             externalResourceDensities: densities, physicsConfig: PhysicsConfig.ParseFile(physicsCfg),
             dragCubes: DragCubeSet.ParseFile(partDatabase));
-        Assert.True(session.TryPrimaryPhys(out var phys, out _));
+    }
+
+    private List<Sample> RunOursFrom(DemoFreePlaySession session, PhysicsState phys)
+    {
         var up = phys.Position.Normalized;
         var east = Vec3.Cross(Vec3.UnitZ, up).Normalized;
         session.SetPrimaryPhysics(new PhysicsState(phys.DominantBodyId, phys.Position, east * 2235.0, session.UniversalTime, phys.Mass));
@@ -206,6 +216,39 @@ public class ReentryHeatingFit578Tests
 
     private static Sample At(IEnumerable<Sample> s, double altitude) =>
         s.Where(x => x.Alt <= altitude && x.Speed > 100).OrderBy(x => x.T).FirstOrDefault() ?? s.Last();
+
+    [Fact]
+    public void Mid_reentry_skin_and_interior_survive_a_save_and_resume_and_start_the_next_step_there()
+    {
+        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }
+        var session = MakeSession();
+        var parts = session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
+        var pod = parts.First(p => p.PartName.StartsWith("mk1pod", StringComparison.Ordinal));
+        // Hot skin over a cooler interior, as mid re-entry.
+        Assert.True(session.SetPartTemperature(pod.PartInstanceId, 400.0));
+        session.World.SetPartSkinTemperatures(DemoFreePlaySession.PrimaryVesselIndex,
+            new Dictionary<string, double>(StringComparer.Ordinal) { [pod.PartInstanceId] = 1000.25 });
+        var text = session.World.ToFlightSaveText();
+        Assert.Contains("tempExt", text);
+
+        var resumed = MakeSession();
+        FlightResume.Apply(resumed, text);
+        var entry = resumed.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
+        Assert.Equal(400.0, entry.PartTemperatures![pod.PartInstanceId], 9);
+        Assert.Equal(1000.25, entry.PartSkinTemperatures![pod.PartInstanceId], 9);
+
+        // The next step starts from the saved skin (a little radiated away in 0.1 s), not from the interior.
+        var pre = resumed.ThermalBudget("").First(x => x.PartName.StartsWith("mk1pod", StringComparison.Ordinal));
+        Assert.Equal(1000.25, pre.SkinKelvin, 9);
+        Assert.Equal(400.0, pre.Kelvin, 9);
+        // A physics step (what a flight mid re-entry runs; the rails path resets the skin to the interior by design).
+        Assert.True(resumed.TryPrimaryPhys(out var phys, out _));
+        resumed.SetPrimaryPhysics(phys);
+        resumed.Step(0.1);
+        var row = resumed.ThermalBudget("").First(x => x.PartName.StartsWith("mk1pod", StringComparison.Ordinal));
+        Assert.InRange(row.SkinKelvin, 950.0, 1001.0);
+        Assert.InRange(row.Kelvin, 399.0, 410.0);
+    }
 
     [Fact]
     public void Pod_thermal_keys_split_the_interior_and_skin_limits_and_read_the_conduction_multiplier()

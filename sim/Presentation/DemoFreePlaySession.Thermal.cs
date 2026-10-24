@@ -96,6 +96,12 @@ public sealed partial class DemoFreePlaySession
         map[partInstanceId] = kelvin;
         World.SetPartTemperatures(PrimaryVesselIndex, map);
         _thermalWork.SkinMap?.Remove(partInstanceId); // the skin follows the set temperature (plan 578)
+        if (entry.PartSkinTemperatures is { } savedSkins && !ReferenceEquals(savedSkins, _thermalWork.SkinMap) && savedSkins.ContainsKey(partInstanceId))
+        {
+            var without = new Dictionary<string, double>(savedSkins, StringComparer.Ordinal);
+            without.Remove(partInstanceId);
+            World.SetPartSkinTemperatures(PrimaryVesselIndex, without);
+        }
         RefreshThermalReadouts(map, null);
         return true;
     }
@@ -182,6 +188,8 @@ public sealed partial class DemoFreePlaySession
             skinMap = ws.SkinMap = new Dictionary<string, double>(n, StringComparer.Ordinal);
         for (var i = 0; i < n; i++)
             skinMap[parts[i].PartInstanceId] = ws.Skin[i];
+        if (!ReferenceEquals(World.Vessels[PrimaryVesselIndex].PartSkinTemperatures, skinMap))
+            World.SetPartSkinTemperatures(PrimaryVesselIndex, skinMap); // plan 579: saved as each PART's tempExt
         ws.TempsRoot = PartListLineage.RootOf(parts);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.map", ref lap);
         DrainAblator(inventory, ablatorTankIndex, ws.Lost);
@@ -537,9 +545,10 @@ public sealed partial class DemoFreePlaySession
         }
         if (!tempsReused)
         {
-            // The skin of a part the last step knew carries over; any other part (a new list from a save, a seam that set a temperature)
-            // starts at its stored temperature.
-            var skinMap = ws.SkinMap;
+            // Plan 579: the skin comes from the vessel's stored skin temperatures (kept up to date by every step, split with the parts on a
+            // staging, and saved as each PART's tempExt); a part with none (an old save, a seam that set a temperature, a new part) starts
+            // at its stored temperature.
+            var skinMap = entry.PartSkinTemperatures;
             for (var i = 0; i < n; i++)
                 ws.Skin[i] = skinMap is not null && skinMap.TryGetValue(parts[i].PartInstanceId, out var sk) ? sk : temps[i];
         }
@@ -855,6 +864,7 @@ public sealed partial class DemoFreePlaySession
                 map[p.PartInstanceId] = PartThermalModel.RelaxOnRails(t, ambient, deltaTime, rate, ThermalKeys(p.PartName).LimitKelvin);
         }
         World.SetPartTemperatures(PrimaryVesselIndex, map);
+        World.SetPartSkinTemperatures(PrimaryVesselIndex, null); // plan 579: nothing to save, the skin is the interior
         _thermalWork.SkinMap = null; // on rails the part is one temperature again; the skin starts from it (plan 578)
         if (_canopyKelvin.Count > 0 && _parachuteDataByPartName is not null)
         {

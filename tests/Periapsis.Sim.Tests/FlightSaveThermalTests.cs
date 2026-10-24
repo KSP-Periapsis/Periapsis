@@ -97,6 +97,55 @@ public class FlightSaveThermalTests
     }
 
     [Fact]
+    public void Skin_temperatures_round_trip_exactly_beside_the_interior_ones_as_each_parts_tempExt_plan_579()
+    {
+        var world = WorldWithStack();
+        var interior = new Dictionary<string, double>(StringComparer.Ordinal) { ["pod_1"] = 412.3456789012345, ["eng_5"] = 650.5 };
+        var skin = new Dictionary<string, double>(StringComparer.Ordinal) { ["pod_1"] = 1387.123456789012, ["tankLow_4"] = 301.5 };
+        world.SetPartTemperatures(0, interior);
+        world.SetPartSkinTemperatures(0, skin);
+
+        var text = world.ToFlightSaveText();
+        Assert.Contains("tempExt", text);
+        var loaded = SimWorld.FromFlightSave(text, new[] { Body }).Vessels[0];
+
+        Assert.Equal(412.3456789012345, loaded.PartTemperatures!["pod_1"]);
+        Assert.Equal(1387.123456789012, loaded.PartSkinTemperatures!["pod_1"]);
+        Assert.Equal(301.5, loaded.PartSkinTemperatures["tankLow_4"]);
+        Assert.Equal(2, loaded.PartSkinTemperatures.Count);
+    }
+
+    [Fact]
+    public void Save_without_skin_temperatures_writes_no_tempExt_and_loads_with_null_plan_579()
+    {
+        var world = WorldWithStack();
+        world.SetPartTemperatures(0, new Dictionary<string, double>(StringComparer.Ordinal) { ["pod_1"] = 500.0 });
+
+        var text = world.ToFlightSaveText();
+        Assert.DoesNotContain("tempExt", text);
+        var loaded = SimWorld.FromFlightSave(text, new[] { Body }).Vessels[0];
+
+        Assert.Null(loaded.PartSkinTemperatures);
+        Assert.Equal(500.0, loaded.PartTemperatures!["pod_1"]);
+    }
+
+    [Fact]
+    public void Staging_split_gives_each_piece_its_own_skin_temperatures_plan_579()
+    {
+        var world = WorldWithStack();
+        world.SetPartSkinTemperatures(0, new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["pod_1"] = 900.0, ["tankLow_4"] = 800.0,
+        });
+
+        world.DecouplerSplit(0, new HashSet<string> { "dec_3" });
+
+        Assert.Equal(900.0, world.Vessels[0].PartSkinTemperatures!["pod_1"]);
+        Assert.Single(world.Vessels[0].PartSkinTemperatures!);
+        Assert.Equal(800.0, world.Vessels[1].PartSkinTemperatures!["tankLow_4"]);
+    }
+
+    [Fact]
     public void Staging_split_gives_each_piece_its_own_temperatures()
     {
         var world = WorldWithStack();

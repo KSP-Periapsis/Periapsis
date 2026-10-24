@@ -154,8 +154,29 @@ public static class FlightSave
             brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"),
             servoStates: Periapsis.Sim.Robotics.RoboticModuleCodec.ReadStates(
                 vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))),
-            inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)));
+            inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)),
+            partSkinTemperatures: ExtractPartSkinTemperatures(vessel));
         return true;
+    }
+
+    /// <summary>Plan 579: each PART node's <c>tempExt</c> (the original's key for the skin temperature) by part instance id, or null when none has one (an old save).</summary>
+    private static IReadOnlyDictionary<string, double>? ExtractPartSkinTemperatures(ConfigNode vessel)
+    {
+        Dictionary<string, double>? result = null;
+        foreach (var child in vessel.Nodes)
+        {
+            if (!string.Equals(child.Name, PartNodeName, StringComparison.Ordinal))
+                continue;
+            var id = FirstPair(child, "partInstanceId");
+            var text = FirstPair(child, "tempExt");
+            if (string.IsNullOrWhiteSpace(id) || text is null)
+                continue;
+            if (!double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k)
+                || double.IsNaN(k) || double.IsInfinity(k) || k <= 0)
+                continue;
+            (result ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = k;
+        }
+        return result;
     }
 
     /// <summary>Plan 375: the <c>PERIAPSIS_ACTION_GROUPS</c> key, escaped <c>partId=text</c> pairs, or null.</summary>

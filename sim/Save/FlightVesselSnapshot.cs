@@ -62,8 +62,10 @@ public sealed class FlightVesselSnapshot
         string? target = null,
         IReadOnlyDictionary<string, bool>? brokenParts = null,
         IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null,
-        IReadOnlyDictionary<string, string>? inventoryStates = null)
+        IReadOnlyDictionary<string, string>? inventoryStates = null,
+        IReadOnlyDictionary<string, double>? partSkinTemperatures = null)
     {
+        PartSkinTemperatures = partSkinTemperatures;
         InventoryStates = inventoryStates;
         ServoStates = servoStates;
         BrokenParts = brokenParts;
@@ -109,6 +111,9 @@ public sealed class FlightVesselSnapshot
         ActionGroups = actionGroups;
         Target = target;
     }
+
+    /// <summary>Plan 579: skin temperatures in kelvin by part instance id (the PART node's <c>tempExt</c>), or null when the save has none.</summary>
+    public IReadOnlyDictionary<string, double>? PartSkinTemperatures { get; }
 
     /// <summary>Plan 446: each part's inventory as the text of its <c>ModuleInventoryPart</c> node (<c>InventoryStateCodec</c>), by part instance id, or null.</summary>
     public IReadOnlyDictionary<string, string>? InventoryStates { get; }

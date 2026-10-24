@@ -405,6 +405,14 @@ public sealed class World
         _vessels[index] = entry with { PartTemperatures = temperatures };
     }
 
+    /// <summary>Set the part skin temperatures on a vessel (plan 579; saved as each PART's <c>tempExt</c>). Null or empty clears them.</summary>
+    public void SetPartSkinTemperatures(int index, IReadOnlyDictionary<string, double>? skinTemperatures)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { PartSkinTemperatures = skinTemperatures is { Count: > 0 } ? skinTemperatures : null };
+    }
+
     /// <summary>Replace the crew roster (plan 071a).</summary>
     public void SetRoster(CrewRoster roster)
     {
@@ -750,6 +758,7 @@ public sealed class World
                 ActivatedPartIds: snap.ActivatedPartIds,
                 ParachuteStates: snap.ParachuteStates,
                 PartTemperatures: snap.PartTemperatures,
+                PartSkinTemperatures: snap.PartSkinTemperatures,
                 ManoeuvreNodes: snap.ManoeuvreNodes,
                 ManoeuvreSelectedIndex: snap.ManoeuvreSelectedIndex,
                 Throttle: snap.Throttle,
@@ -1893,7 +1902,8 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
-            DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups);
+            DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
+            PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts));
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.primary-vessel", ref lapDs);
         // Create debris vessels
@@ -1939,7 +1949,8 @@ public sealed class World
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
-                DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups));
+                DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
+                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
             debrisCount++;
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.debris-vessels", ref lapDs);
@@ -2466,7 +2477,8 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
-            DockedNames: KeepForParts(parent.DockedNames, primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups);
+            DockedNames: KeepForParts(parent.DockedNames, primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
+            PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts));
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -2499,7 +2511,8 @@ public sealed class World
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
-                DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups));
+                DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
+                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
             debrisCount++;
         }
 
@@ -2734,7 +2747,16 @@ public sealed class World
         if (asmParts != null && asmParts.Count > 0)
         {
             foreach (var part in asmParts)
-                kids.Add(BuildAssemblyPartNode(part, entry.Crew));
+            {
+                var partNode = BuildAssemblyPartNode(part, entry.Crew);
+                // Plan 579: the skin temperature, the original's PART key.
+                if (entry.PartSkinTemperatures is { } skins && skins.TryGetValue(part.PartInstanceId, out var skinK))
+                {
+                    var withSkin = new List<ConfigElement>(partNode.Children) { new ConfigPair("tempExt", ConfigWriter.FormatFloat(skinK)) };
+                    partNode = new ConfigNode("PART", withSkin);
+                }
+                kids.Add(partNode);
+            }
         }
         else
         {
@@ -3145,7 +3167,8 @@ public readonly record struct WorldVessel(
     string? Target = null,
     IReadOnlyDictionary<string, bool>? BrokenParts = null,
     IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null,
-    IReadOnlyDictionary<string, string>? InventoryStates = null);
+    IReadOnlyDictionary<string, string>? InventoryStates = null,
+    IReadOnlyDictionary<string, double>? PartSkinTemperatures = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)
