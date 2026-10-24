@@ -1049,6 +1049,7 @@ public sealed partial class VesselEditor : Node
         _scene.Rebuild(_draft);
         RefreshCentres();
         CommitHistory();
+        _toolStrip.Choose(EditorHangarTool.Place); // plan 628: the job is done, back to placing parts
         Note($"Re-rooted: {name} is now the root.");
         return true;
     }

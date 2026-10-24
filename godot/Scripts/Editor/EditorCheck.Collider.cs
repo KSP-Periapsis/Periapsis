@@ -3,6 +3,7 @@
 using System;
 using System.Linq;
 using Godot;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.GodotHead;
@@ -29,6 +30,66 @@ public sealed partial class EditorCheck
             }
         }
         return lo is null ? null : (lo.Value, hi!.Value);
+    }
+
+    private readonly MeshRayCast _podRays = new();
+
+    /// <summary>Plan 628: a science part on each stock pod sits flush on the drawn surface (the collider rule is for propellant tanks only).</summary>
+    private void AddPodMountScript()
+    {
+        foreach (var (pod, part) in new[] { ("mk1pod_v2", "sensorThermometer"), ("landerCabinSmall", "sensorThermometer"), ("mk2LanderCabin_v2", "sensorThermometer"), ("mk1-3pod", "sensorThermometer"), ("mk1-3pod", "GooExperiment"), ("mk1pod_v2", "science_module") })
+        {
+            var podName = pod;
+            var partName = part;
+            ResetHangar(podName);
+            Do(() =>
+            {
+                Editor.Scene.Camera.ClearFreeView();
+                Editor.Draft.SurfaceSnap = false; // the snap turns a normal toward the nearest axis (plan 274): the check is of the surface, not of the snap
+                if (Editor.Models.Definition(partName) is null)
+                {
+                    Fail($"{partName} is not in the catalogue");
+                    return;
+                }
+                PickFromCatalogue(partName);
+                var axis = Entry(0).AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+                var box = BoundsOf(0);
+                var side = Vec3.Cross(axis, Vec3.UnitX).Normalized;
+                Aim((box.Min + box.Max) * 0.5, side + axis * 0.1);
+            });
+            Add(() =>
+            {
+                var axis = Entry(0).AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+                var side = Vec3.Cross(axis, Vec3.UnitX).Normalized;
+                var box = BoundsOf(0);
+                var target = (box.Min + box.Max) * 0.5;
+                var frames = Editor.Scene.Frames;
+                var origin = frames.ToGodot(target + (side + axis * 0.1).Normalized * AimDistance);
+                var direction = frames.DirectionToGodot(-(side + axis * 0.1).Normalized);
+                var hit = Editor.Placement.SurfaceHit;
+                var c = Editor.Placement.Candidate;
+                var drawn = _podRays.TryCast(Editor.Scene.MeshesOf(0), origin, direction, out var p, out _, out var n);
+                // The drawn normal as the mount rule leaves it (squared to the part's axis, as before plan 593); a collider normal would differ from it.
+                var drawnNormal = EditorSurfaceAttach.Resolve(Entry(0).AssemblyPose, frames.ToAssembly(p), frames.DirectionToAssembly(n).Normalized, frames.ToAssembly(origin), frames.DirectionToAssembly(direction).Normalized, false, null).Normal;
+                var dot = Vec3.Dot(hit.Normal, drawnNormal);
+                var off = hit.Point - frames.ToAssembly(p);
+                var gap = Math.Sqrt(Vec3.Dot(off, off));
+                _fixes["podMount_" + podName + "_" + partName] = new { drawn, normalDot = dot, gap, surface = c is { Surface: true } };
+                Check(drawn, $"the ray must meet the drawn {podName}");
+                Check(Editor.Draft.SurfaceSnap == false, "the pod check runs without the angle snap, so the normal is the drawn one");
+                Check(c is { Surface: true }, $"{partName} must mount on the {podName}'s surface");
+                Check(dot > 0.9999, $"{partName} on {podName}: the mount normal must equal the drawn surface normal, the dot is {dot:F5}");
+                Check(gap < 0.005, $"{partName} on {podName}: the mount point must lie on the drawn surface, it is {gap:F4} m off");
+                if (podName == "mk1pod_v2" && partName == "sensorThermometer")
+                    Shot("editor-pod-sensor-628.png");
+                return true;
+            });
+            Do(() =>
+            {
+                Editor.Placement.Cancel();
+                Editor.Draft.SurfaceSnap = true;
+            });
+        }
     }
 
     private void AddColliderMountScript()

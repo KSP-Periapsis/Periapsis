@@ -234,6 +234,7 @@ public sealed partial class EditorCheck
         AddWingChildren();
         AddCentreOfLift();
         AddColliderMountScript();
+        AddPodMountScript();
         Do(Finish);
     }
 

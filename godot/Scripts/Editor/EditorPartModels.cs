@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
@@ -170,6 +171,31 @@ public sealed class EditorPartModels
             foreach (var deeper in Meshes(child))
                 yield return deeper;
         }
+    }
+
+    private static readonly HashSet<string> PropellantNames = new(StringComparer.OrdinalIgnoreCase) { "LiquidFuel", "Oxidizer", "MonoPropellant", "XenonGas" };
+    private static readonly HashSet<string> TankModuleNames = new(StringComparer.OrdinalIgnoreCase) { "ModuleFuelTanks", "ModulePartVariants", "ModuleCargoPart", "ModuleInventoryPart" };
+
+    /// <summary>
+    /// Plan 628: whether a part is a propellant tank, the only kind a surface mount lies on the collision mesh of (plan 593; pods and science parts take the drawn mesh).
+    /// The rule from config data: it holds resources, every one a propellant (liquid fuel, oxidiser, monopropellant, xenon; so no battery or solid-fuel booster), and it has no module
+    /// but the tank's own (fuel tanks, part variants, the inert cargo and inventory flags): a pod, an engine, a science bay or a decoupler all carry others.
+    /// </summary>
+    public static bool IsTank(PartDefinition definition)
+    {
+        var resources = 0;
+        foreach (var node in definition.SourceNode.Nodes)
+        {
+            if (node.Name == "RESOURCE")
+            {
+                resources++;
+                if (node.GetValues("name").FirstOrDefault()?.Trim() is not { } name || !PropellantNames.Contains(name))
+                    return false;
+            }
+            else if (node.Name == "MODULE" && (node.GetValues("name").FirstOrDefault()?.Trim() is not { } module || !TankModuleNames.Contains(module)))
+                return false;
+        }
+        return resources > 0;
     }
 
     /// <summary>Plan 593: the collision meshes of a part holder (hidden nodes; a mesh under a hidden object is left out): what a surface mount lies on. Empty for a part with none.</summary>

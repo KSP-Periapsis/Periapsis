@@ -428,6 +428,7 @@ public sealed partial class EditorCheck
                 Check(draft.IsConnectedToRoot(before.EntryId), $"{before.PartName} must stay connected");
             }
             Check(Editor.Scene.PlacedCount == draft.Entries.Count, "the scene must be drawn again");
+            Check(draft.HangarTool == EditorHangarTool.Place, $"after re-rooting the editor must be back in place mode, the tool is {draft.HangarTool} (plan 628)");
             Check(Editor.TopBar.StatusText.Contains("Re-rooted", StringComparison.Ordinal), $"the status line must say so: {Editor.TopBar.StatusText}");
             _tools["reroot"] = new { root = draft.Entries[0].PartName, podParent = podNow.ParentEntryId, podNodes = podNow.ParentNodeKey + "/" + podNow.ChildNodeKey };
             Shot("editor-tools-rerooted.png");
@@ -436,6 +437,7 @@ public sealed partial class EditorCheck
         Wait(0.25);
         Do(() =>
         {
+            PressSegment(Editor.ToolStrip.Row, 3); // plan 628: re-rooting left the Re-root tool
             Editor.RefreshHoverNow();
             Check(Editor.Scene.Hovered.Count == 1 && Close(Editor.Scene.HoverColour, EditorScene.HoverRootColour), "the new root must be outlined green");
             _toolsState = Editor.Draft.CaptureState();

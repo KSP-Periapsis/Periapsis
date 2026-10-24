@@ -610,7 +610,8 @@ public sealed partial class EditorPlacementController : Node
         var rayDirection = frames.DirectionToAssembly(camera.ProjectRayNormal(_cursor)).Normalized;
         var parentMeshes = creditedToBay ? Array.Empty<MeshInstance3D>() : _scene.MeshesOf(hit.Index);
         // Plan 593: the part's collision meshes (a tank's flat-ended cylinder), not its drawn dome, are what a part lies on.
-        var colliders = creditedToBay || _scene.HolderAt(hit.Index) is not { } colliderHolder ? new List<MeshInstance3D>() : EditorPartModels.Colliders(colliderHolder);
+        // Plan 628: only a propellant tank; every other part (a pod, a wing, a science part) lies on its drawn mesh.
+        var colliders = creditedToBay || !EditorPartModels.IsTank(parentPart) || _scene.HolderAt(hit.Index) is not { } colliderHolder ? new List<MeshInstance3D>() : EditorPartModels.Colliders(colliderHolder);
         // The part's mesh answers the rule's probes (the same ray, and again inward along a snapped normal).
         bool Probe(Vec3 origin, Vec3 direction, out Vec3 point, out Vec3 normal)
         {
