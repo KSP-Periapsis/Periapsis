@@ -25,6 +25,24 @@ public class DecouplerCrossfeed634Tests
         {
             name = decOn
             mass = 0.1
+            fuelCrossFeed = False
+            MODULE
+            {
+                name = ModuleDecouple
+                ejectionForce = 100
+            }
+            MODULE
+            {
+                name = ModuleToggleCrossfeed
+                crossfeedStatus = true
+                toggleEditor = true
+                toggleFlight = true
+            }
+        }
+        PART
+        {
+            name = decOff
+            mass = 0.1
             fuelCrossFeed = True
             MODULE
             {
@@ -37,24 +55,6 @@ public class DecouplerCrossfeed634Tests
                 crossfeedStatus = false
                 toggleEditor = true
                 toggleFlight = true
-            }
-        }
-        PART
-        {
-            name = decOff
-            mass = 0.1
-            fuelCrossFeed = False
-            MODULE
-            {
-                name = ModuleDecouple
-                ejectionForce = 100
-            }
-            MODULE
-            {
-                name = ModuleToggleCrossfeed
-                crossfeedStatus = false
-                toggleEditor = true
-                toggleFlight = false
             }
         }
         PART
@@ -87,8 +87,8 @@ public class DecouplerCrossfeed634Tests
     public void A_file_that_says_nothing_takes_the_part_configs_default_and_a_stated_value_wins()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
-        Assert.True(DecouplerOf(catalogue, "decOn", null).CrossFeed);     // silent file, config fuelCrossFeed = True
-        Assert.False(DecouplerOf(catalogue, "decOff", null).CrossFeed);   // silent file, config False
+        Assert.True(DecouplerOf(catalogue, "decOn", null).CrossFeed);     // silent file, module crossfeedStatus = true (the part's fuelCrossFeed is not the default)
+        Assert.False(DecouplerOf(catalogue, "decOff", null).CrossFeed);   // silent file, module false although fuelCrossFeed = True
         Assert.False(DecouplerOf(catalogue, "decOn", "False").CrossFeed); // the file says off
         Assert.True(DecouplerOf(catalogue, "decOff", "True").CrossFeed);  // the file says on
         Assert.Null(DecouplerOf(catalogue, "decPlain", null).CrossFeed);  // no toggle at all: the plain rule
@@ -155,6 +155,44 @@ public class DecouplerCrossfeed634Tests
         Assert.Contains(model.Actions, a => a.Id ==PartWindowModel.EditorActionCrossfeed && a.Label == "Crossfeed: On");
         Assert.True(load.Draft.Snapshot(catalogue.ByName).Parts.Single(p => p.PartName == "decOff").CrossFeed);
     }
+
+    [Fact]
+    public void Toggling_crossfeed_in_flight_changes_the_feed_and_the_stage_dv()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var dataDir = Path.Combine(root, "KSP_x64_Data");
+        var gameData = Path.Combine(root, "GameData");
+        var bodiesText = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        var session = DemoFreePlaySession.Create(
+            bodyId: Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId("Kerbin"),
+            bodiesConfigText: bodiesText,
+            spawnOnPad: true,
+            externalCraftPath: Path.Combine(root, "Ships", "SPH", "Stratolauncher.craft"),
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: densities,
+            physicsConfig: Periapsis.Data.Physics.PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg")),
+            dragCubes: Periapsis.Data.Parts.DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
+        double Total() => session.BuildFlightHudSnapshot()!.Value.StageStack!.Sum(r => r.DeltaVMetresPerSecond);
+
+        var on = World_Primary(session).Where(p => session.CrossfeedOf(DemoFreePlaySession.PrimaryVesselIndex, p.PartInstanceId) == true).ToList();
+        Assert.NotEmpty(on);
+        var before = Total();
+        foreach (var p in on)
+            Assert.Null(session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, p.PartInstanceId, DemoFreePlaySession.ActionToggleCrossfeed));
+        Assert.All(on, p => Assert.False(session.CrossfeedOf(DemoFreePlaySession.PrimaryVesselIndex, p.PartInstanceId)));
+        var off = Total();
+        foreach (var p in on)
+            Assert.Null(session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, p.PartInstanceId, DemoFreePlaySession.ActionToggleCrossfeed));
+        var again = Total();
+        _out.WriteLine($"flight total dv: as loaded {before:F0}, every crossfeed toggled off {off:F0}, toggled back {again:F0}");
+        Assert.True(before > off + 100);
+        Assert.Equal(before, again, 1);
+    }
+
+    private static IReadOnlyList<CraftAssemblyPart> World_Primary(DemoFreePlaySession s) => s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
 
     [Fact]
     public void The_stock_Stratolauncher_shows_its_real_delta_v_through_the_pylon()

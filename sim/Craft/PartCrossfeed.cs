@@ -7,8 +7,7 @@ namespace Periapsis.Sim.Craft;
 /// <summary>
 /// Crossfeed through a part (plan 634): a part with a <c>ModuleToggleCrossfeed</c> module (decouplers, structural pylons) lets fuel flow through it when its
 /// crossfeed is on, so the engines on one side can draw the tanks on the other. The state is the craft's or the save's <c>crossfeedStatus</c>; when the file
-/// says nothing it is the part config's <c>fuelCrossFeed</c> (stock stack decouplers true, pylons and radial decouplers false; a part with no such key flows,
-/// as the original's default is true). <c>[P]</c>: the toggle's two config flags, <c>toggleEditor</c> and <c>toggleFlight</c>, say where the player may change it.
+/// says nothing it is the module's own config <c>crossfeedStatus</c> (false on every stock part with the toggle, so a newly placed decoupler blocks fuel as in the original).<c>[P]</c>: the toggle's two config flags, <c>toggleEditor</c> and <c>toggleFlight</c>, say where the player may change it.
 /// </summary>
 public static class PartCrossfeed
 {
@@ -36,11 +35,11 @@ public static class PartCrossfeed
         return values.Count == 0 || !bool.TryParse(values[0].Trim(), out var on) || on;
     }
 
-    /// <summary>The part config's default: its <c>fuelCrossFeed</c>, true when the key is absent.</summary>
+    /// <summary>The part config's default: the toggle module's own <c>crossfeedStatus</c> (every stock part with the toggle says false), false when the key is absent.</summary>
     public static bool DefaultOf(PartDefinition definition)
     {
-        var values = definition.SourceNode.GetValues("fuelCrossFeed");
-        return values.Count == 0 || !bool.TryParse(values[0].Trim(), out var on) || on;
+        var values = ModuleOf(definition)?.GetValues("crossfeedStatus");
+        return values is { Count: > 0 } && bool.TryParse(values[0].Trim(), out var on) && on;
     }
 
     /// <summary>

@@ -69,6 +69,9 @@ public sealed partial class DemoFreePlaySession
             CommitFreshPrimaryParts(old, fresh);
         else
             World.ReplaceAssemblyParts(vesselIndex, fresh);
+        // The flight stage analysis is keyed by stage, part count, lit set and propellant, none of which the flow changed: ask for it again (and drop an answer a worker is making).
+        _cacheLastRecomputeUt = double.NegativeInfinity;
+        _analysisTask = null;
         return null;
     }
 }

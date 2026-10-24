@@ -1409,8 +1409,8 @@ joint stiffness, not as a separate physics theory.
    section into its target's, transitively; an engine burns its own section and every section that feeds into
    it, and within that set drains the tanks with the higher stage (dropped soonest) first. The flow direction
    is **[H]**. *Implemented (plan 634):* a decoupler or pylon with a `ModuleToggleCrossfeed` lets fuel flow
-   through it when its `crossfeedStatus` is on (the craft's or save's value, else the part config's `fuelCrossFeed`,
-   default true), so the feed section is not cut there (it still separates when staged); off cuts it as before. The
+   through it when its `crossfeedStatus` is on (the craft's or save's value, else the module's own config `crossfeedStatus`,
+   false on every stock part, so a placed decoupler blocks fuel), so the feed section is not cut there (it still separates when staged); off cuts it as before. The
    toggle is in the editor and flight part windows (`toggleEditor`/`toggleFlight`). The stock Stratolauncher goes from
    5,909 to 12,739 m/s total dv with the file's crossfeed read. Still open: `fuelCrossFeed = False` on ordinary tanks,
    docking-port cross-feed, and any priority rule beyond stage order.
