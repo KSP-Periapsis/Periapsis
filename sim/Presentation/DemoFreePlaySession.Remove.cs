@@ -179,6 +179,8 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in shifted)
             _unpacked[kv.Key] = kv.Value;
+        _rolling.Remove(index);
+        RemapRolling(i => i > index ? i - 1 : i);
         _heldAttitudeBodyFixed.Remove(index);
         var shiftedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => kv.Key > index ? kv.Key - 1 : kv.Key, kv => kv.Value);
         _heldAttitudeBodyFixed.Clear();

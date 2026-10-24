@@ -5699,7 +5699,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
             else if (dist >= packRange)
             {
-                _unpacked.Remove(i);
+                if (_rolling.Contains(i))
+                    HoldRollingCraft(i, body); // plan 586: rails would drop it through the ground; it stops where it is
+                else
+                    _unpacked.Remove(i);
             }
         }
 
@@ -5725,6 +5728,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     _unpacked[index] = limpPhys;
                     skip.Add(index);
                 }
+                continue;
+            }
+
+            // Plan 586: a craft left rolling on the ground moves on its momentum and slows by rolling resistance or its brakes.
+            if (_rolling.Contains(index))
+            {
+                var rolled = StepRollingCraft(index, _unpacked[index], body, deltaTime, out var rolledStopped);
+                _unpacked[index] = rolled;
+                if (rolledStopped)
+                    HoldRollingCraft(index, body);
+                else
+                    skip.Add(index);
                 continue;
             }
 

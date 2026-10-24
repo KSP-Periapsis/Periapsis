@@ -222,6 +222,11 @@ public sealed partial class DemoFreePlaySession
         // point, it keeps its depth and its attitude, and reads as splashed (the held vessel over deep water).
         var outgoingFloating = outgoingKind == VesselKind.Craft && _inWater && _waterSubmergedVolume > 0;
         var outgoingLanded = (IsLanded || _evaOnGround || outgoingFloating) && outgoingLimp is null;
+        // Plan 586: a craft that is rolling over the ground keeps moving in the bubble (momentum, rolling resistance, brakes) instead of being frozen where it stood.
+        var outgoingRolling = outgoingLanded && !outgoingFloating && outgoingKind == VesselKind.Craft && outgoingStaysInBubble
+            && GroundSpeed(phys, body) > RollingStopSpeedMetresPerSecond;
+        if (outgoingRolling)
+            outgoingLanded = false;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
         var incomingHeld = World.Vessels[index].LandedBodyFixed is not null;
@@ -229,6 +234,7 @@ public sealed partial class DemoFreePlaySession
         World.MoveToFront(index, out var remap);
         RemapVesselIndices(remap);
         _separating.Clear();
+        _rolling.Remove(PrimaryVesselIndex); // the craft control goes to is flown again
         var outgoing = remap(PrimaryVesselIndex);
         _unpacked.Remove(PrimaryVesselIndex);
         _limpPersons.Remove(PrimaryVesselIndex);
@@ -248,7 +254,11 @@ public sealed partial class DemoFreePlaySession
                 (Quat.FromAxisAngle(Vec3.UnitZ, -body.RotationAngleAt(phys.UniversalTime)) * outgoingAttitude).Normalized;
         }
         else if (outgoingStaysInBubble)
+        {
             _unpacked[outgoing] = phys;
+            if (outgoingRolling)
+                _rolling.Add(outgoing);
+        }
         else
             World.SetOnRails(outgoing, true); // its record is already the rails form (CommitFlightToWorld above)
 
@@ -322,6 +332,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Every per-vessel-index reference the session keeps, moved by <paramref name="remap"/>.</summary>
     private void RemapVesselIndices(Func<int, int> remap)
     {
+        RemapRolling(remap);
         var moved = _unpacked.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
         _unpacked.Clear();
         foreach (var kv in moved)
@@ -390,6 +401,7 @@ public sealed partial class DemoFreePlaySession
             return;
         World.RemoveVessel(index);
         _unpacked.Remove(index);
+        _rolling.Remove(index);
         _heldAttitudeBodyFixed.Remove(index);
         RemapVesselIndices(i => i > index ? i - 1 : i);
         if (TargetVesselIndex == index)
