@@ -350,6 +350,8 @@ public sealed class SpaceCentreNodes
                 BeginCollisionRebuild();
                 return;
             }
+            foreach (var (prop, root) in _propRoots)
+                AddPropCollision(_collisionNextBuilder!, prop, root);
             CollisionWorld = _collisionNext!;
             _collisionBuilder = _collisionNextBuilder!;
             _collisionNext = null;
@@ -614,7 +616,35 @@ public sealed class SpaceCentreNodes
     }
 
     /// <summary>Plan 591: the site-local height a prop's origin is put at (null keeps the authored one); set by the head, which knows the ground.</summary>
-    public Func<FacilitySiteSource.SiteProp, float?>? PropLocalY { get; set; }
+    public Func<FacilitySiteSource.SiteProp, double, IReadOnlyList<(double X, double Z)>, float?>? PropLocalY { get; set; }
+
+    /// <summary>The lowest vertex height of a prop's tree and the footprint points (the lowest vertices' extent corners and middle), in the prop's axes with its own scale applied, origin at 0.</summary>
+    private static (double LowY, List<(double X, double Z)> Footprint) BaseOf(Periapsis.Data.Model.ObjectNode root, (float X, float Y, float Z) rootScale)
+    {
+        var verts = new List<(double X, double Y, double Z)>();
+        void Walk(Periapsis.Data.Model.ObjectNode n, double ox, double oy, double oz, double sx, double sy, double sz, bool isRoot)
+        {
+            if (!isRoot)
+            {
+                ox += n.Position[0] * sx; oy += n.Position[1] * sy; oz += n.Position[2] * sz;
+                sx *= n.Scale[0]; sy *= n.Scale[1]; sz *= n.Scale[2];
+            }
+            foreach (var m in n.Meshes)
+            {
+                for (var i = 0; i + 2 < m.Positions.Length; i += 3)
+                    verts.Add((ox + m.Positions[i] * sx, oy + m.Positions[i + 1] * sy, oz + m.Positions[i + 2] * sz));
+            }
+            foreach (var c in n.Children)
+                Walk(c, ox, oy, oz, sx, sy, sz, false);
+        }
+        Walk(root, 0, 0, 0, rootScale.X, rootScale.Y, rootScale.Z, true);
+        if (verts.Count == 0)
+            return (0, new List<(double, double)> { (0, 0) });
+        var low = verts.Min(v => v.Y);
+        var bottom = verts.Where(v => v.Y < low + 0.05).ToList();
+        double x0 = bottom.Min(v => v.X), x1 = bottom.Max(v => v.X), z0 = bottom.Min(v => v.Z), z1 = bottom.Max(v => v.Z);
+        return (low, new List<(double, double)> { (x0, z0), (x0, z1), (x1, z0), (x1, z1), ((x0 + x1) / 2, (z0 + z1) / 2), ((x0 + x1) / 2, z0), ((x0 + x1) / 2, z1), (x0, (z0 + z1) / 2), (x1, (z0 + z1) / 2) });
+    }
 
     private Queue<FacilitySiteSource.SiteProp>? _propQueue;
     private FacilityTreeBuild? _propTree;
@@ -623,6 +653,13 @@ public sealed class SpaceCentreNodes
     public IReadOnlyCollection<string> PropNames => _propNames;
 
     private readonly List<string> _propNames = new();
+    private readonly List<(FacilitySiteSource.SiteProp Prop, Periapsis.Data.Model.ObjectNode Root)> _propRoots = new();
+
+    private void AddPropCollision(FacilityCollisionWorldBuilder builder, FacilitySiteSource.SiteProp prop, Periapsis.Data.Model.ObjectNode root)
+    {
+        var counts = builder.AddFacility(null, -1, root, prop.LocalPosition, prop.LocalRotation, prop.LocalScale);
+        _log($"[Periapsis.Godot] collision for site prop '{prop.Name}': {counts.Authored} authored, {counts.Triangles} triangles");
+    }
 
     /// <summary>Each built prop as placed (its site-local position after <see cref="PropLocalY"/>).</summary>
     public Dictionary<string, FacilitySiteSource.SiteProp> PlacedProps { get; } = new();
@@ -652,15 +689,17 @@ public sealed class SpaceCentreNodes
         var prop = _propQueue.Dequeue();
         try
         {
-            // The prop's authored height is in the plateau's numbers (the site's ground plane is y = 24.8); 2 km away the ground is the terrain's, so the head says where the origin goes.
-            if (PropLocalY?.Invoke(prop) is { } y)
-                prop = prop with { LocalPosition = (prop.LocalPosition.X, y, prop.LocalPosition.Z) };
             var result = _source.Extract(prop.Ref);
             if (result.RootNode is null)
             {
                 _log($"[Periapsis.Godot] site prop '{prop.Name}' did not resolve; skipped");
                 return;
             }
+            // The prop's authored height is in the plateau's numbers (the site's ground plane is y = 24.8); 2 km away the ground is the terrain's, so the head says where the origin goes
+            // from the mesh's own base: its lowest vertex and the points of its footprint, in site axes relative to the origin (scaled).
+            var (lowY, footprint) = BaseOf(result.RootNode, prop.LocalScale);
+            if (PropLocalY?.Invoke(prop, lowY, footprint) is { } y)
+                prop = prop with { LocalPosition = (prop.LocalPosition.X, y, prop.LocalPosition.Z) };
             var holder = new Node3D
             {
                 Name = prop.Name,
@@ -673,6 +712,9 @@ public sealed class SpaceCentreNodes
             _holders[prop.Name] = holder;
             _propNames.Add(prop.Name);
             PlacedProps[prop.Name] = prop;
+            // Solid like the roster's objects (plan 591): its colliders go into the facility world at the same placement; a rebuilt world gets them again.
+            _propRoots.Add((prop, result.RootNode));
+            AddPropCollision(_collisionBuilder, prop, result.RootNode);
             _log($"[Periapsis.Godot] site prop '{prop.Name}' at ({prop.LocalPosition.X:F1}, {prop.LocalPosition.Y:F1}, {prop.LocalPosition.Z:F1}) scale {prop.LocalScale.X:F1}");
             _propTree = new FacilityTreeBuild(holder, result, _textures);
         }

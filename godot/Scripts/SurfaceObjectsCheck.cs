@@ -40,6 +40,8 @@ public sealed class SurfaceObjectsCheck
         new View("mobile-pad", 5, "Cove_Launch_Site", (0.0, 12.0, -45.0), (0.0, 2.0, 0.0), (0.0, 0.0)),
         // The monolith 2 km north of the space centre (plan 591): in the site's axes, from 60 m south-west of it, looking at its middle.
         new View("ksc-monolith", 5, SiteMonolith, (300.0, 28.0, 2030.0), (320.4, 28.0, 2088.9), (320.4, 2088.9)),
+        // Plan 591: eye level, 12 m from the base, to see the base against the grass.
+        new View("ksc-monolith-base", 5, SiteMonolith, (312.0, 26.5, 2076.0), (320.4, 25.0, 2088.9), (320.4, 2088.9)),
         new View("second-centre", 5, "KSC2", (-700.0, 50.0, -760.0), (-798.0, 5.0, -931.0), (-798.0, -931.0)),
     };
 

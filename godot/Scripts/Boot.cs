@@ -1544,6 +1544,12 @@ public partial class Boot : Node3D
         {
             var placed = _siteNodes.PlacedProps.GetValueOrDefault(prop.Name, prop);
             var (above, ground) = SitePointHeights(placed.LocalPosition.X, placed.LocalPosition.Y, placed.LocalPosition.Z);
+            // Solid: a ray straight down from 300 m above the origin, in the facility world the session probes, must hit it.
+            var from = _siteNodes.Frame.LocalToBodyFixed((placed.LocalPosition.X, placed.LocalPosition.Y + 300.0, placed.LocalPosition.Z));
+            var dn = _siteNodes.Frame.Up;
+            var hitText = _siteNodes.CollisionWorld.TryRaycast(new Periapsis.Sim.Math.Vec3(from.X, from.Y, from.Z), new Periapsis.Sim.Math.Vec3(-dn.X, -dn.Y, -dn.Z), 600.0, out var hit)
+                ? $"ray hits '{_siteNodes.CollisionWorld.Shapes[hit.ShapeIndex].Name}' {300.0 - hit.Distance:F2} m over the origin" : "RAY MISSES";
+            GD.Print($"[Periapsis.Godot] site prop '{prop.Name}' {hitText}");
             GD.Print($"[Periapsis.Godot] site prop '{prop.Name}': origin {above:F2} m above the datum, ground there {ground:F2} m, origin {above - ground:F2} m over the ground");
         }
     }
@@ -1562,13 +1568,30 @@ public partial class Boot : Node3D
     /// Plan 591: the site-local height of a prop's origin so that it stands on the ground it is drawn over, lifted by the space centre's own record length (docs/17 §13.4: the objects' geometry lies
     /// that far under the origin). The authored y is in the plateau's numbers and only holds on the plateau: the monolith 2 km north stood 9.6 m into the ground there.
     /// </summary>
-    private float? SitePropLocalY(FacilitySiteSource.SiteProp prop)
+    private float? SitePropLocalY(FacilitySiteSource.SiteProp prop, double lowY, IReadOnlyList<(double X, double Z)> footprint)
     {
-        var (above, ground) = SitePointHeights(prop.LocalPosition.X, prop.LocalPosition.Y, prop.LocalPosition.Z);
-        if (double.IsNaN(ground))
-            return null;
+        // Seated on its own base (owner, 2026-10-24: the 3.08 m lift left it floating): the lowest ground under the footprint's points (the ground may slope), the lowest vertex 0.1 m into it.
+        var q = prop.LocalRotation;
+        var yaw = 2.0 * Math.Atan2(q.Y, q.W);
+        double cos = Math.Cos(yaw), sin = Math.Sin(yaw);
+        var lowest = double.PositiveInfinity;
+        var highest = double.NegativeInfinity;
+        foreach (var (px, pz) in footprint)
+        {
+            var x = prop.LocalPosition.X + px * cos + pz * sin;
+            var z = prop.LocalPosition.Z - px * sin + pz * cos;
+            var (above, ground) = SitePointHeights(x, prop.LocalPosition.Y, z);
+            if (double.IsNaN(ground))
+                return null;
+            var groundLocal = prop.LocalPosition.Y + (ground - above);
+            lowest = Math.Min(lowest, groundLocal);
+            highest = Math.Max(highest, groundLocal);
+        }
         var lift = _surfaceSource?.Records.FirstOrDefault(r => r.Name == "KSC" && r.BodyId == _boot!.BodyId)?.RadialOffsetMetres ?? 0f;
-        return (float)(prop.LocalPosition.Y + (ground + lift - above));
+        var origin = lowest - lowY - 0.1;
+        var oldBase = (double)prop.LocalPosition.Y + (SitePointHeights(prop.LocalPosition.X, prop.LocalPosition.Y, prop.LocalPosition.Z) is var (a0, g0) ? g0 - a0 + lift : 0) + lowY;
+        GD.Print($"[Periapsis.Godot] site prop '{prop.Name}' seating: lowest vertex {lowY:F2} m under its origin, ground under the base {lowest:F2} to {highest:F2} (site-local y); gap before (origin + {lift:F2} m) {oldBase - lowest:F2} m, after {origin + lowY - lowest:F2} m");
+        return (float)origin;
     }
 
     /// <summary>
@@ -1639,7 +1662,7 @@ public partial class Boot : Node3D
         // Plan 417: a building was upgraded since the collision world was built: once the drawn buildings are done, the world is built again at the levels now.
         if (_siteNodes.Done && _siteNodes.CollisionStale && !_siteNodes.CollisionRebuilding)
             _siteNodes.BeginCollisionRebuild();
-        if (_siteNodes.Done && !_siteNodes.CollisionStale && !_collisionAttached)
+        if (_siteNodes.Done && _siteNodes.PropsDone && !_siteNodes.CollisionStale && !_collisionAttached)
         {
             // Plan 263: the collision world is complete; from the next step the session runs the facility probe against it.
             _collisionAttached = true;
