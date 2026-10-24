@@ -25,6 +25,31 @@ public sealed class FacilitySiteSource
     /// <summary>The facility roster.</summary>
     public FacilityCatalogue Catalogue { get; }
 
+    /// <summary>
+    /// The plain props that hang directly under the space centre's scene object next to the roster's buildings (plan 591, docs/17 §5.3): the monolith (<c>monolith00</c>, at
+    /// (320.407, 15.21554, 2088.94), scale 8). They are no roster node (no facility component), so the roster never drew them.
+    /// </summary>
+    public IReadOnlyList<SiteProp> Props { get; }
+
+    /// <summary>A prop under the space centre's scene object: its object and its own transform in the site's axes.</summary>
+    public sealed record SiteProp(
+        string Name, (int FileId, long PathId) Ref, (float X, float Y, float Z) LocalPosition, SceneQuaternion LocalRotation, (float X, float Y, float Z) LocalScale);
+
+    private static IReadOnlyList<SiteProp> FindProps(SceneHierarchy hierarchy)
+    {
+        var props = new List<SiteProp>();
+        foreach (var (pathId, go) in hierarchy.FindGameObjectsByName(n => n == "monolith00"))
+        {
+            var t = hierarchy.GetTransformOfGameObject(pathId);
+            if (t is null || t.Father.PathId == 0 || !hierarchy.TransformsByPathId.TryGetValue(t.Father.PathId, out var parent))
+                continue;
+            if (!hierarchy.GameObjectsByPathId.TryGetValue(parent.GameObject.PathId, out var parentGo) || parentGo.Name != "KSC")
+                continue;
+            props.Add(new SiteProp(go.Name, (0, pathId), t.LocalPosition, t.LocalRotation, t.LocalScale));
+        }
+        return props;
+    }
+
     private FacilitySiteSource(string dataDirectory, string sharedAssetsPath, SerializedFile file)
     {
         DataDirectory = dataDirectory;
@@ -33,8 +58,10 @@ public sealed class FacilitySiteSource
         _tierPrefabs = FacilityCatalogue.FindTierPrefabsByName(file);
         foreach (var (pathId, name) in _tierPrefabs)
             _tierPrefabNameByGoPathId[pathId] = name;
-        foreach (var data in FacilitySpawnMarkers.FindAll(SceneHierarchy.Build(file), _tierPrefabs))
+        var hierarchy = SceneHierarchy.Build(file);
+        foreach (var data in FacilitySpawnMarkers.FindAll(hierarchy, _tierPrefabs))
             _spawnDataByPrefabName[data.PrefabName] = data;
+        Props = FindProps(hierarchy);
         _extractor = new FacilityModelExtractor(dataDirectory, sharedAssetsPath, file, new AssetWorkspace(dataDirectory)) { IncludeSkin = true, IncludeAnimation = true };
     }
 

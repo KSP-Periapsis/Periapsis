@@ -613,6 +613,75 @@ public sealed class SpaceCentreNodes
         return true;
     }
 
+    /// <summary>Plan 591: the site-local height a prop's origin is put at (null keeps the authored one); set by the head, which knows the ground.</summary>
+    public Func<FacilitySiteSource.SiteProp, float?>? PropLocalY { get; set; }
+
+    private Queue<FacilitySiteSource.SiteProp>? _propQueue;
+    private FacilityTreeBuild? _propTree;
+
+    /// <summary>The props built under the site node so far (plan 591), by name.</summary>
+    public IReadOnlyCollection<string> PropNames => _propNames;
+
+    private readonly List<string> _propNames = new();
+
+    /// <summary>Each built prop as placed (its site-local position after <see cref="PropLocalY"/>).</summary>
+    public Dictionary<string, FacilitySiteSource.SiteProp> PlacedProps { get; } = new();
+
+    /// <summary>True once the site's props (the monolith) are built or skipped. Call <see cref="StepProps"/> each frame once <see cref="Done"/>.</summary>
+    public bool PropsDone => _propQueue is { Count: 0 } && _propTree is null;
+
+    /// <summary>
+    /// Plan 591: builds the plain props that hang under the space centre's scene object but are no roster node (the monolith 2 km north, docs/17 §5.3), one per call, under the site node
+    /// at their own transform in the site's axes. They stay put when the site is re-anchored (the site node carries them).
+    /// </summary>
+    public void StepProps()
+    {
+        if (PropsDone)
+            return;
+        _propQueue ??= new Queue<FacilitySiteSource.SiteProp>(_source.Props);
+        var deadline = Time.GetTicksUsec() + (ulong)(BudgetMs * 1000.0);
+        if (_propTree is not null)
+        {
+            _propTree.Step(deadline);
+            if (_propTree.Done)
+                _propTree = null;
+            return;
+        }
+        if (_propQueue.Count == 0)
+            return;
+        var prop = _propQueue.Dequeue();
+        try
+        {
+            // The prop's authored height is in the plateau's numbers (the site's ground plane is y = 24.8); 2 km away the ground is the terrain's, so the head says where the origin goes.
+            if (PropLocalY?.Invoke(prop) is { } y)
+                prop = prop with { LocalPosition = (prop.LocalPosition.X, y, prop.LocalPosition.Z) };
+            var result = _source.Extract(prop.Ref);
+            if (result.RootNode is null)
+            {
+                _log($"[Periapsis.Godot] site prop '{prop.Name}' did not resolve; skipped");
+                return;
+            }
+            var holder = new Node3D
+            {
+                Name = prop.Name,
+                Transform = GodotFrames.ModelNodeTransform(
+                    new Vector3(prop.LocalPosition.X, prop.LocalPosition.Y, prop.LocalPosition.Z),
+                    new Quaternion(prop.LocalRotation.X, prop.LocalRotation.Y, prop.LocalRotation.Z, prop.LocalRotation.W),
+                    new Vector3(prop.LocalScale.X, prop.LocalScale.Y, prop.LocalScale.Z)),
+            };
+            SiteRoot.AddChild(holder);
+            _holders[prop.Name] = holder;
+            _propNames.Add(prop.Name);
+            PlacedProps[prop.Name] = prop;
+            _log($"[Periapsis.Godot] site prop '{prop.Name}' at ({prop.LocalPosition.X:F1}, {prop.LocalPosition.Y:F1}, {prop.LocalPosition.Z:F1}) scale {prop.LocalScale.X:F1}");
+            _propTree = new FacilityTreeBuild(holder, result, _textures);
+        }
+        catch (Exception ex)
+        {
+            _log($"[Periapsis.Godot] site prop '{prop.Name}' failed to build ({ex.GetType().Name}: {ex.Message}); skipped");
+        }
+    }
+
     /// <summary>The animators of the built facilities (plan 398: the flag poles' cloth and rope), under the named facility or the whole site when <paramref name="facility"/> is null.</summary>
     public List<FacilityAnimator> Animators(string? facility = null) =>
         facility is null ? FacilityAnimator.Under(SiteRoot) : _holders.TryGetValue(facility, out var holder) ? FacilityAnimator.Under(holder) : new List<FacilityAnimator>();

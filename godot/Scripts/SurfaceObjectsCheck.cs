@@ -38,6 +38,8 @@ public sealed class SurfaceObjectsCheck
         new View("memorial", 6, "ArmstrongMemorial", (14.0, 6.0, -34.0), (0.0, 9.0, 0.0), (0.0, 0.0)),
         new View("arch", 6, "RockArch00", (-20.0, 50.0, -340.0), (-20.0, 50.0, 0.0), (-150.0, 20.0)),
         new View("mobile-pad", 5, "Cove_Launch_Site", (0.0, 12.0, -45.0), (0.0, 2.0, 0.0), (0.0, 0.0)),
+        // The monolith 2 km north of the space centre (plan 591): in the site's axes, from 60 m south-west of it, looking at its middle.
+        new View("ksc-monolith", 5, SiteMonolith, (300.0, 28.0, 2030.0), (320.4, 28.0, 2088.9), (320.4, 2088.9)),
         new View("second-centre", 5, "KSC2", (-700.0, 50.0, -760.0), (-798.0, 5.0, -931.0), (-798.0, -931.0)),
     };
 
@@ -99,9 +101,22 @@ public sealed class SurfaceObjectsCheck
 
     private static Vector3 ToGodot(Vec3 bodyFixed) => new((float)bodyFixed.X, (float)bodyFixed.Z, (float)-bodyFixed.Y);
 
+    /// <summary>Plan 591: the view of the monolith under the space centre's scene object; its frame is the space centre's, and it is ready once the site's props are built.</summary>
+    public const string SiteMonolith = "monolith00";
+
+    /// <summary>The space centre's frame and whether its props are built (set by the head).</summary>
+    public Func<(SpaceCentreSiteFrame Frame, bool PropsDone)?>? SiteFrame { get; set; }
+
+    private SpaceCentreSiteFrame? FrameOfView(View view, SurfaceObjectNodes nodes)
+    {
+        if (view.ObjectName != SiteMonolith)
+            return nodes.FrameOf(view.ObjectName);
+        return SiteFrame?.Invoke() is { PropsDone: true } site ? site.Frame : null;
+    }
+
     private (Vector3 Position, Vector3 Target, Vector3 Up, Node3D Root, SpaceCentreSiteFrame Frame)? Place(View view)
     {
-        if (_nodes(view.BodyId) is not { } nodes || nodes.FrameOf(view.ObjectName) is not { } frame || _bodies.NodeFor(view.BodyId) is not { } root)
+        if (_nodes(view.BodyId) is not { } nodes || FrameOfView(view, nodes) is not { } frame || _bodies.NodeFor(view.BodyId) is not { } root)
             return null;
         Vector3 Local((double X, double Y, double Z) p)
         {
@@ -148,7 +163,7 @@ public sealed class SurfaceObjectsCheck
             return;
         }
         var nodes = _nodes(view.BodyId);
-        if (nodes is null || nodes.FrameOf(view.ObjectName) is null)
+        if (nodes is null || FrameOfView(view, nodes) is null)
         {
             // Not built yet: ask for the body's objects (the camera is not near them before they exist).
             _ensureBuilt(view.BodyId);
@@ -171,7 +186,8 @@ public sealed class SurfaceObjectsCheck
         var settled = nodes.Done && (terrain is null || terrain.IsSettled);
         if (!settled || _frames < MinSettleFrames)
             return;
-        Measure(view, nodes, placed.Frame);
+        if (view.ObjectName != SiteMonolith)
+            Measure(view, nodes, placed.Frame);
         _saveShot(Path.Combine(_outDir, $"surface-{view.Name}.png"));
         _view++;
         _frames = 0;

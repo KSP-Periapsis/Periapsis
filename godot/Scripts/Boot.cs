@@ -1533,6 +1533,43 @@ public partial class Boot : Node3D
     }
 
     private SpaceCentreSiteFrame? _siteFrame;
+    private bool _propsReported;
+
+    /// <summary>Plan 591: logs each site prop's place: its body-fixed radius above the datum, the drawn ground's height there and the difference.</summary>
+    private void ReportSiteProps()
+    {
+        if (_siteNodes is null || _facilitySource is null || _boot is null)
+            return;
+        foreach (var prop in _facilitySource.Props)
+        {
+            var placed = _siteNodes.PlacedProps.GetValueOrDefault(prop.Name, prop);
+            var (above, ground) = SitePointHeights(placed.LocalPosition.X, placed.LocalPosition.Y, placed.LocalPosition.Z);
+            GD.Print($"[Periapsis.Godot] site prop '{prop.Name}': origin {above:F2} m above the datum, ground there {ground:F2} m, origin {above - ground:F2} m over the ground");
+        }
+    }
+
+    /// <summary>A site-local point's height above the datum and the drawn ground's there (NaN without an elevation map).</summary>
+    private (double Above, double Ground) SitePointHeights(double x, double y, double z)
+    {
+        var p = _siteNodes!.Frame.LocalToBodyFixed((x, y, z));
+        var (lat, lon) = Periapsis.Sim.Frames.SurfaceObjectFrames.ElevationLatLon(p);
+        var sampler = _boot!.ElevationCatalog?.Sampler;
+        var ground = sampler is not null && sampler.TryGetElevationMetres(_boot.BodyId, lat, lon, out var h) ? h : double.NaN;
+        return (Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z) - BodyRadiusMetres(_boot.BodyId), ground);
+    }
+
+    /// <summary>
+    /// Plan 591: the site-local height of a prop's origin so that it stands on the ground it is drawn over, lifted by the space centre's own record length (docs/17 §13.4: the objects' geometry lies
+    /// that far under the origin). The authored y is in the plateau's numbers and only holds on the plateau: the monolith 2 km north stood 9.6 m into the ground there.
+    /// </summary>
+    private float? SitePropLocalY(FacilitySiteSource.SiteProp prop)
+    {
+        var (above, ground) = SitePointHeights(prop.LocalPosition.X, prop.LocalPosition.Y, prop.LocalPosition.Z);
+        if (double.IsNaN(ground))
+            return null;
+        var lift = _surfaceSource?.Records.FirstOrDefault(r => r.Name == "KSC" && r.BodyId == _boot!.BodyId)?.RadialOffsetMetres ?? 0f;
+        return (float)(prop.LocalPosition.Y + (ground + lift - above));
+    }
 
     /// <summary>
     /// Plan 417: a building was upgraded (or its level set): the drawn building is rebuilt at its new level, the buildings that follow it too (the crawlerway and the flag pole follow the pad,
@@ -1573,7 +1610,7 @@ public partial class Boot : Node3D
             {
                 var siteFrame = BuildSiteFrame()
                     ?? throw new InvalidOperationException("no LaunchPad_spawn marker at the chosen level");
-                _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, LevelOfNode, msg => GD.Print(msg));
+                _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, LevelOfNode, msg => GD.Print(msg)) { PropLocalY = SitePropLocalY };
                 // Plan 417: the runway's ends at the runway's own level (the strip a runway launch starts on).
                 if (RunwayEndsSiteOffset is { } ends && _harness is not null)
                     _harness.ConfigureRunway(siteFrame, ends.End09, ends.End27);
@@ -1588,6 +1625,15 @@ public partial class Boot : Node3D
         // Plan 420: behind the loading screen nothing else needs the frame, so the site builds on a large budget; in play it keeps the small one.
         _siteNodes.BudgetMs = _loadingHold ? LoadBudgetMilliseconds : SpaceCentreNodes.BudgetMilliseconds;
         _siteNodes.Step();
+        if (_siteNodes.Done)
+        {
+            _siteNodes.StepProps();
+            if (_siteNodes.PropsDone && !_propsReported)
+            {
+                _propsReported = true;
+                ReportSiteProps();
+            }
+        }
         if (_siteNodes.PadBuilt)
             _ground?.Hide();
         // Plan 417: a building was upgraded since the collision world was built: once the drawn buildings are done, the world is built again at the levels now.
@@ -1896,7 +1942,10 @@ public partial class Boot : Node3D
                     BeginBodyLookCheck();
                 else if (_harness.Scenario == Harness.SurfaceObjectsScenario)
                     _surfaceObjectsCheck = new SurfaceObjectsCheck(
-                        _bodies!, _camera!, id => _surfaceNodes.GetValueOrDefault(id), ForceSurfaceObjects, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), GoToSiteForHarness);
+                        _bodies!, _camera!, id => _surfaceNodes.GetValueOrDefault(id), ForceSurfaceObjects, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), GoToSiteForHarness)
+                    {
+                        SiteFrame = () => _siteNodes is { } site ? (site.Frame, site.PropsDone) : null,
+                    };
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();
                 else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GrassColourScenario or Harness.GearLightsScenario or Harness.DecalFightScenario or Harness.FacilityAnimationScenario)
