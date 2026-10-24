@@ -472,6 +472,7 @@ public sealed partial class DemoFreePlaySession
                     ws.ShadowParts = bodyParts;
                     ws.ShadowDirection = dirNow;
                 }
+                var chuteStatesForLeak = entry.ParachuteStates;
                 for (var k = 0; k < n; k++)
                 {
                     if (!ws.Has[k])
@@ -481,7 +482,14 @@ public sealed partial class DemoFreePlaySession
                     var open = ws.Exposed[k] > 1e-12;
                     ws.Exposed[k] *= ws.Shadow[k];
                     if (open && ws.Shadow[k] < 1.0)
-                        ws.Exposed[k] += System.Math.Min(WakeShadow.LeakAreaSquareMetres, ws.Windward[k]) * (1.0 - ws.Shadow[k]);
+                    {
+                        // Plan 621: the fitted absolute leak is the packed chute's alone; any other part in a wake keeps a small share of its
+                        // own silhouette (a tiny reaction wheel above a shielded pod got the whole 0.13 m2 and glowed).
+                        var isChute = chuteStatesForLeak is { Count: > 0 } && chuteStatesForLeak.ContainsKey(parts[k].PartInstanceId);
+                        var leak = isChute ? System.Math.Min(WakeShadow.LeakAreaSquareMetres, ws.Windward[k])
+                            : System.Math.Min(WakeShadow.LeakAreaSquareMetres, WakeShadow.OtherLeakShare * ws.Windward[k]);
+                        ws.Exposed[k] += leak * (1.0 - ws.Shadow[k]);
+                    }
                 }
             }
         }

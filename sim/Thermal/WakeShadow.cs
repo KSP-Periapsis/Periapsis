@@ -31,6 +31,12 @@ public static class WakeShadow
     public const double LeakAreaSquareMetres = 0.13;
 
     /// <summary>
+    /// Plan 621 [P]: the share of its own silhouette a part other than a chute keeps in a wake (at most <see cref="LeakAreaSquareMetres"/>).
+    /// The absolute leak gave a 0.6 m reaction wheel behind a shielded pod 0.13 m2, its whole silhouette, and it reached 0.80 of its skin limit.
+    /// </summary>
+    public const double OtherLeakShare = 0.05;
+
+    /// <summary>
     /// Writes into <paramref name="factor"/>[k] the share of part k's exposed area that stays (1 = in the open, 0 = wholly in a wake).
     /// <paramref name="windward"/>[k] is its unoccluded area seen along the flow; <paramref name="eligible"/>[k] is false for a part with
     /// no cube (its factor is 1). Positions and <paramref name="flowDirection"/> (the vessel's motion through the air) share one frame.
