@@ -37,11 +37,32 @@ public sealed partial class RoverTerrainCheck
     private bool _boardedLeft;
     private double _boardPeakVertical, _boardHeightMin = double.MaxValue, _boardHeightMax = double.MinValue;
     private bool _leftDone;
+    // Plan 632: the wheels as drawn (compression by part id) while controlled, and the largest change from that once the person has left the craft.
+    private System.Collections.Generic.Dictionary<string, double> _drawnBefore = new();
+    private double _drawnWorstChange, _nearPeakVertical;
+    private readonly System.Collections.Generic.List<string> _nearTrace = new();
+
+    private System.Collections.Generic.Dictionary<string, double> DrawnWheels(int vessel)
+    {
+        var frame = _session.CaptureFrame();
+        var result = new System.Collections.Generic.Dictionary<string, double>();
+        if (vessel < frame.Vessels.Count && frame.Vessels[vessel].Parts is { } parts)
+            foreach (var p in parts)
+                if (p.PartInstanceId is not null && (p.PartName.Contains("ear", StringComparison.OrdinalIgnoreCase) || p.PartName.Contains("heel", StringComparison.OrdinalIgnoreCase)))
+                    result[p.PartInstanceId] = p.WheelCompressionMetres;
+        return result;
+    }
 
     private void PlaceOnBody()
     {
         var home = _session.PadBodyId;
         var id = home;
+        if (string.Equals(_bodyKind, "site", StringComparison.OrdinalIgnoreCase))
+        {
+            // Plan 632: the craft stays where the site put it (-site runway: on the strip, seated by the spawn), nothing is debug-landed.
+            _bodyId = home;
+            return;
+        }
         if (int.TryParse(_bodyKind, out var explicitId))
         {
             id = explicitId;
@@ -123,14 +144,19 @@ public sealed partial class RoverTerrainCheck
             {
                 _session.EvaStartsOnLadder = false;
                 if (ReadHeight() is { } h)
+                {
                     _leftHeightBefore = h.Height;
+                    _nearTrace.Add($"controlled just before the person leaves: height {h.Height:F4} m, vertical {h.Vertical:F4} m/s, t {t:F2} s");
+                }
                 _session.BrakeLatched = _left == "brake";
+                _drawnBefore = DrawnWheels(0);
                 var crew = _session.PrimaryCrew.Values.SelectMany(n => n).FirstOrDefault();
                 _leftEvaRefusal = crew is null ? "no crew aboard" : _session.GoEva(crew);
                 if (_leftEvaRefusal is not null)
                     return;
                 _leftCraft = Enumerable.Range(0, _session.World.Vessels.Count).First(i => _session.World.Vessels[i].Kind == VesselKind.Craft);
                 _leftStart = CraftBodyFixed();
+                _nearTrace.Add("ground: " + _session.LeftCraftGroundNote(_leftCraft));
                 _session.TryPrimaryPhys(out var person, out var body);
                 _leftOffset = BodyFixedFrame.FromInertial(person.Position, body.RotationAngleAt(person.UniversalTime)) - _leftStart;
                 _leftHeightBefore = CraftHeight();
@@ -150,6 +176,22 @@ public sealed partial class RoverTerrainCheck
                 _nearHeightMin = Math.Min(_nearHeightMin, height);
                 _nearHeightMax = Math.Max(_nearHeightMax, height);
                 _nearTopSpeed = Math.Max(_nearTopSpeed, CraftSpeed());
+                if (_left == "free" || _left == "brake")
+                {
+                    var drawn = DrawnWheels(_leftCraft);
+                    foreach (var kv in _drawnBefore)
+                        _drawnWorstChange = Math.Max(_drawnWorstChange, Math.Abs(kv.Value - (drawn.TryGetValue(kv.Key, out var now) ? now : 0.0)));
+                    var rel = _session.World.Vessels[_leftCraft].Vessel;
+                    var body = _session.World.Bodies.First(b => b.Id == _bodyId);
+                    var state = rel.RelativeState(body.Mu);
+                    var vertical = Vec3.Dot(state.Velocity - BodyFixedFrame.SurfaceVelocity(state.Position, body.RotationPeriod), state.Position.Normalized);
+                    _nearPeakVertical = Math.Max(_nearPeakVertical, Math.Abs(vertical));
+                    if (_nearFrames <= 30 || _nearFrames is 40 or 80 or 160 or 320 or 640)
+                    {
+                        var personDistance = _session.TryPrimaryPhys(out var personNow, out _) ? (personNow.Position - state.Position).Magnitude : -1.0;
+                        _nearTrace.Add($"frame {_nearFrames}: height {height:F4} m, vertical {vertical:F4} m/s, wheels in contact {contacts}, loads [{string.Join(" ", _session.LeftCraftContacts(_leftCraft).Select(c => c.LoadNewtons.ToString("F0")))}], person {personDistance:F2} m from the craft's centre, contact elements built {_session.LeftCraftBuildInfo(_leftCraft).Builds} times (last for {_session.LeftCraftBuildInfo(_leftCraft).LastMassKg:F0} kg), craft mass {_session.World.Vessels[_leftCraft].Inventory?.TotalMassKg:F0} kg, spin [{_session.LeftCraftMotion(_leftCraft).Angular.X:F3} {_session.LeftCraftMotion(_leftCraft).Angular.Y:F3} {_session.LeftCraftMotion(_leftCraft).Angular.Z:F3}] rad/s, hull points down {_session.LeftCraftMotion(_leftCraft).HullInContact}, compression [{string.Join(" ", _session.LeftCraftContacts(_leftCraft).Select(c => c.CompressionMetres.ToString("F3")))}] slip [{string.Join(" ", _session.LeftCraftContacts(_leftCraft).Select(c => c.SlipSpeedMetresPerSecond.ToString("F3")))}] bottomed [{string.Join(" ", _session.LeftCraftContacts(_leftCraft).Select(c => c.BottomedOut ? 1 : 0))}]");
+                    }
+                }
                 if (inPhase >= LeftNearSeconds)
                 {
                     _handOverSpeedBefore = CraftSpeed();
@@ -216,6 +258,7 @@ public sealed partial class RoverTerrainCheck
         near = new
         {
             frames = _nearFrames, framesOnWheels = _nearOnWheels, fewestWheelsInContact = _nearMinContacts == double.MaxValue ? -1 : (int)_nearMinContacts,
+            peakVerticalSpeed = Safe(_nearPeakVertical), drawnWheelCompressionChangeMetres = Safe(_drawnWorstChange), wheelsDrawnWhileControlled = _drawnBefore.Count, trace = _nearTrace.ToArray(),
             maxMovedMetres = Safe(_nearMaxMoved), topSpeed = Safe(_nearTopSpeed), heightMinMetres = Safe(_nearHeightMin), heightMaxMetres = Safe(_nearHeightMax),
         },
         past230m = new

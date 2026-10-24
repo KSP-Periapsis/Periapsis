@@ -4189,7 +4189,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _controlSurfaces.DeflectionsRadians,
             ControlFrame,
             ServoParts.HasServos || ServoParts.HasRotors ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null,
-            ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null);
+            ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null,
+            LeftWheelSnapshot);
     }
 
     /// <summary>
@@ -6054,6 +6055,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 StrikeControlledPerson(snapshot, other, velocityA, body);
             primaryPosition += positionA;
             primaryVelocity += velocityA;
+            // Plan 632: a craft standing on its wheels is pushed along the ground; a push into the ground is the wheels' to carry, not a shove of the hull through them.
+            if (IsLeftCraftOnWheels(index) && other.Position.SqrMagnitude > 0)
+            {
+                var up = other.Position.Normalized;
+                var down = Vec3.Dot(positionB, up);
+                if (down < 0)
+                    positionB -= up * down;
+                var sink = Vec3.Dot(velocityB, up);
+                if (sink < 0)
+                    velocityB -= up * sink;
+            }
             _unpacked[index] = other with
             {
                 Position = other.Position + positionB,
@@ -8404,11 +8416,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>Terrain, plus the pad deck plane when the site has one (nearest hit wins).</summary>
-    private IGroundProbe ContactProbe(BodyRecord body, bool allowPavingAssumption = true)
+    private IGroundProbe ContactProbe(BodyRecord body, bool allowPavingAssumption = true, bool? assumePavingOverride = null)
     {
         // Plan 220: no current report inside a levelled site = paving assumed, so the wheels' fallback is the levelled plane.
-        var assumePaving = allowPavingAssumption && !SiteReportCurrent() && TryPrimaryPhys(out var pp, out var pb) && pb.Id == body.Id
-                           && InsideLevelledSite(pp, pb);
+        // Plan 632: a craft left behind decides it for itself (its own position): the head's reports are about the controlled vessel.
+        var assumePaving = assumePavingOverride
+                           ?? (allowPavingAssumption && !SiteReportCurrent() && TryPrimaryPhys(out var pp, out var pb) && pb.Id == body.Id
+                               && InsideLevelledSite(pp, pb));
         var terrain = new TerrainGroundProbe(body, ElevationSampler, assumePaving);
         if (!SpawnedOnPad || body.Id != PadBodyId || PadBodyFixedPosition.SqrMagnitude == 0)
             return terrain;
@@ -8455,9 +8469,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// Measured reference: a wheel whose local X points along -(axis x forward) already rolled the
     /// right way on screen.
     /// </summary>
-    private double SpinSign(int index, ContactElement e)
+    private double SpinSign(int index, ContactElement e) => SpinSignOf(_wheelParts, index, e);
+
+    private static double SpinSignOf(IReadOnlyList<CraftAssemblyPart>? wheelParts, int index, ContactElement e)
     {
-        if (_wheelParts is not { } parts || index >= parts.Count)
+        if (wheelParts is not { } parts || index >= parts.Count)
             return 1.0;
         var axle = CraftAssembly.AssemblyToBodyPosition(parts[index].LocalPose.Rotation.Rotate(Vec3.UnitX));
         var lateral = Vec3.Cross(e.AxisVesselFrame, e.ForwardVesselFrame);

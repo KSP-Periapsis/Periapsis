@@ -243,7 +243,10 @@ public sealed partial class DemoFreePlaySession
         _rolling.Remove(PrimaryVesselIndex); // the craft control goes to is flown again
         _leftBodies.Remove(PrimaryVesselIndex);
         _leftHeight.Remove(PrimaryVesselIndex);
+        _leftWheelSnapshots.Remove(PrimaryVesselIndex);
         var outgoing = remap(PrimaryVesselIndex);
+        if (outgoingKind == VesselKind.Craft)
+            NoteOutgoingWheelStates(outgoing); // plan 632: its wheels as drawn, for as long as it is not the controlled one
         _unpacked.Remove(PrimaryVesselIndex);
         _limpPersons.Remove(PrimaryVesselIndex);
         if (outgoingLimp is { } carriedLimp && outgoingStaysInBubble)

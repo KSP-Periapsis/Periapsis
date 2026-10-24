@@ -38,7 +38,8 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, double>? primaryControlSurfaceDeflections = null,
         Quat? primaryControlFrame = null,
         Func<int, IReadOnlyDictionary<string, Pose>?>? servoJointPosesOfVessel = null,
-        Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null)
+        Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null,
+        Func<int, IReadOnlyDictionary<string, WheelState>?>? wheelStatesOfVessel = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -86,7 +87,8 @@ public static class SimPresentationAdapter
             var gimbalPitch = i == primaryVesselIndex ? primaryGimbalPitchRadians : 0.0;
             var gimbalYaw = i == primaryVesselIndex ? primaryGimbalYawRadians : 0.0;
             var forceSnapshot = i == primaryVesselIndex ? primaryForceSnapshot : null;
-            var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
+            // Plan 632: a craft control has left keeps its wheels as they were drawn (compressed on the ground), not at the model's rest pose.
+            var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : wheelStatesOfVessel?.Invoke(i);
             var airflow = SurfaceAirflow(world, entry.Vessel, origin, out var airspeed);
             var sunDir = CameraLocalSunDirection(world, inertial, origin);
             // plan 458: the parts as they are drawn: a spinning rotor's blades turned by its spin angle (the sim keeps them where they were built).

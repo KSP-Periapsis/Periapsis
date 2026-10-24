@@ -1,0 +1,24 @@
+# Plan 632 — A plane whose crew steps out does not jump
+
+**Branch:** `632-eva-plane-jump`. Owner reports (2026-10-24, on the runway): EVA from a small plane with LY-01 rear gear makes it jump; the Aeris 4A and 3A also jump (the 3A enough to leave its front wheel off the ground); a kerbal bumping the small plane pushed an LY-01 through the ground on one side.
+
+## Diagnosis
+
+Measured first (sim tests: Aeris 4A, 3A and the owner's small plane on the runway, EVA at 6 s, then 6 s read at 60 Hz): the craft's vertical speed and height are **zero** (peak below 0.0005 m/s) and every wheel stays loaded, with or without the ladder start, brake off. The sim contact solver on its own does not jump. Two things the head sees do:
+
+1. **The wheels were drawn at the model's rest pose.** Only the controlled vessel had wheel states in the render frame (`SimPresentationAdapter.Capture` gave `primaryWheelStatesByInstanceId` to the primary only), so a craft control left was drawn with compression 0 the moment the person stepped out: every wheel of the 4A/3A/small plane popped by 1 to 3 cm (a gear leg at 0.031 m compression drawn at 0), the nose and main gear by different amounts, so the plane looked like it jumped and the nose wheel looked lifted.
+2. **The ground under the left craft was not the ground it stood on.** The controlled vessel's wheels rest on what the head reports each frame (`ReportContactSurfaceHits`: the runway slab under each wheel). A left craft (plan 607) used the bare terrain probe, and for the first 0.25 s (`SiteSurfaceHitMaxAgeSeconds`, while the stale report still counted as current) not even the levelled plane. Harness `-harness rover-terrain -site runway -rt-body site -rt-left free` (Aeris 4A, runway): the wheels lost the paving (0 wheels in contact for 16 frames, the craft fell 0.35 m), landed at 1.55 m/s, bounced up to 0.3 m above its seat: **peak vertical speed 2.60 m/s, height range 0.61 m**. The report ages out at frame 17 and the fallback (the levelled plane) lifts it again.
+
+The bump (4) could not be reproduced as a sim fault: a person walking into every wheel of the small plane (1.5, 3 and 6 m/s) moves the craft by millimetres (see Outcome). What the owner saw is most likely the same ground step as above landing on the moment of the bump (the wheels falling through the slab for a quarter of a second after the person left), drawn with wheels at the rest pose. As a guard the person's push on a craft on its wheels is taken along the ground only (below).
+
+## Fix
+
+- `DemoFreePlaySession.LeftCraft.cs`: a left craft keeps the drawn wheel state (`_leftWheelSnapshots`: compression, spin, steering by part id): taken from the controlled vessel when control leaves (`NoteOutgoingWheelStates`, every outgoing craft, so a parked craft kept held draws its wheels as they were too), advanced each substep from the contact solve while it is on wheels (`AdvanceLeftWheels`, the controlled vessel's spin rule). `SimPresentationAdapter.Capture` takes `wheelStatesOfVessel` for non-controlled vessels.
+- The ground carries over: at the hand-over `LeftCraftBody` copies the head's wheel hits and roof plane (`SiteHits`, `Roof`), and decides the fallback by what the wheels were standing on (`AssumePaving`: the levelled plane only where it lay within 5 cm of the reported paving, or where nothing was reporting inside a site; else the terrain). The step builds the same per-wheel bounded planes the controlled step does (`LeftSiteProbes`), so the report expiring changes nothing.
+- A person's push on a craft standing on its wheels is taken along the ground only: the part of the position and velocity change that points into the ground is dropped (the wheels carry the weight).
+
+## Outcome
+
+`LeftPlane632Tests` (new): the 4A, 3A (ladder start and plain hatch exit) and the small plane stay still after the crew leaves (peak vertical speed below 0.0005 m/s, all three wheels loaded); the drawn wheel compression after EVA equals what was drawn before (change 0.0000 to 0.0001 m, was 0.014 to 0.031 m); a person walking into every wheel of the small plane at 1.5, 3 and 6 m/s (reaching 0.7 m from the anchor) loses at most 0.0001 m of height and 0.002 m of compression, all wheels loaded. `BoardingJump341Tests`, `LeftCraftWheels607Tests`, `RunwaySeating611Tests` and `EvaRollingCraft586Tests` stay green (41 of 41 in the run). Harness runway numbers, before and after, in the JSON's `leftCraft.near`: peak vertical speed 2.6019 -> 0.0000 m/s, height range 2.213..2.8208 -> 2.5623..2.5623 m, fewest wheels in contact 0 -> 3, drawn compression change 0.1125 -> 0.0001 m.
+
+Not covered: the boarding step on the runway still shows 0.53 m/s and about 5 cm (the controlled craft's first step after boarding takes the levelled plane, 5 cm above the slab the head reports); it was the same before this plan.
