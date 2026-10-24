@@ -26,7 +26,10 @@ namespace Periapsis.GodotHead;
 public sealed class LandingCheck
 {
     public const string Scenario = "landing";
-    public const double ScenarioSeconds = 8.0;
+    /// <summary>Plan 601: <c>PERIAPSIS_LANDING_DESCENT=1</c> runs a hitch measurement instead: the craft starts 50 km over the moon and is thrown straight down at 1 km/s, so the moon's terrain is built while it falls (the run ends at 40 s).</summary>
+    public static readonly bool DescentMode = System.Environment.GetEnvironmentVariable("PERIAPSIS_LANDING_DESCENT") == "1";
+
+    public static readonly double ScenarioSeconds = DescentMode ? 40.0 : 8.0;
 
     private readonly DemoFreePlaySession _session;
     private readonly MapView _map;
@@ -66,7 +69,7 @@ public sealed class LandingCheck
 
     private const int LastStep = 9;
 
-    private static double Next(int step) => step switch
+    private static double Next(int step) => DescentMode ? (step == 0 ? 0.3 : step == 1 ? 0.6 : 39.0) : step switch
     {
         0 => 0.3, 1 => 0.6, 2 => 1.6, 3 => 1.9, 4 => 2.4, 5 => 2.9, 6 => 3.4, 7 => 4.4, 8 => 5.2, _ => 6.4,
     };
@@ -86,6 +89,15 @@ public sealed class LandingCheck
         var step = _step++;
         try
         {
+            if (DescentMode)
+            {
+                RunDescent(step);
+                if (step == 2)
+                    _step = LastStep + 1;
+                if (_step > LastStep)
+                    Complete();
+                return;
+            }
             Run(step);
         }
         catch (Exception e)
@@ -94,6 +106,22 @@ public sealed class LandingCheck
         }
         if (_step > LastStep)
             Complete();
+    }
+
+    private void RunDescent(int step)
+    {
+        switch (step)
+        {
+            case 0:
+                _moonId = Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId("Mun");
+                if (!_session.DebugSetCircularOrbit(_moonId, 50_000, out var message))
+                    Fail("could not place the craft in orbit: " + message);
+                return;
+            case 1:
+                if (_session.TryPrimaryPhys(out var phys, out _))
+                    _session.SetPrimaryPhysics(phys with { Velocity = phys.Position * (-1000.0 / phys.Position.Magnitude) });
+                return;
+        }
     }
 
     private void Run(int step)

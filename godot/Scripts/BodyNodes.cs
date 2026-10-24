@@ -43,7 +43,17 @@ public sealed class BodyNodes
         public bool ReliefRequested;
         public ulong ReliefAppliedMs;
         public ReliefLibrary.Maps? ReliefMaps;
+        /// <summary>Plan 601: the camera came within <see cref="PrefetchRadii"/> before the terrain was wanted, so its assets are made ahead and the switch waits for them.</summary>
+        public bool PrefetchBegun;
     }
+
+    /// <summary>
+    /// Plan 601: the camera distance (as a multiple of what the terrain's own rule uses, <see cref="TerrainDisplayRule.DefaultDistanceMultiplier"/>) from which a body's terrain assets
+    /// (biome images, detail textures) are made, a little at a time, so the switch to the terrain finds them ready. 1.6 is about 120 km over a moon of 200 km radius.
+    /// </summary>
+    public const double PrefetchRadii = 1.6;
+
+    private readonly Dictionary<int, System.Threading.Tasks.Task<BiomeSurfaceImages?>> _biomeTasks = new();
 
     private readonly Node3D _parent;
     private readonly string? _kspDataDirectory;
@@ -305,6 +315,19 @@ public sealed class BodyNodes
         {
             entry.UnwantedSinceMs = 0;
         }
+        if (entry.Terrain is null)
+        {
+            // Plan 601: well before the switch, the biome images are baked on a worker and the detail textures read one a frame; the terrain waits for them (the globe stays) when this began ahead of time.
+            var nearEnough = want || TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id), TerrainDisplayRule.DefaultDistanceMultiplier * PrefetchRadii);
+            if (nearEnough)
+            {
+                var ready = PrefetchTerrainAssets(body.Id, entry);
+                if (!want)
+                    entry.PrefetchBegun = true;
+                else if (!ready && entry.PrefetchBegun)
+                    return;
+            }
+        }
         if (want && entry.Terrain is null)
         {
             var id = body.Id;
@@ -385,15 +408,52 @@ public sealed class BodyNodes
             return null;
         if (_biomeImages.TryGetValue(bodyId, out var cached))
             return cached;
-        BiomeSurfaceImages? images = null;
-        if (_biomes.TryGetMap(bodyId, out var map))
-        {
-            var started = System.Diagnostics.Stopwatch.StartNew();
-            images = BiomeSurfaceImages.Bake(map, bodyId, overrides: BiomeSurfaceRules.OverridesFor(bodyId));
-            _log($"[Periapsis.Godot] biome images for body {bodyId}: {images.Width}x{images.Height} baked in {started.ElapsedMilliseconds} ms");
-        }
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        StartBiomeBake(bodyId);
+        // Plan 601: normally finished long before (PrefetchTerrainAssets); a body the camera appears at (a jump, the first frame) waits for the worker here, as the bake always ran.
+        var images = _biomeTasks.Remove(bodyId, out var task) ? task.Result : null;
+        if (images is not null)
+            _log($"[Periapsis.Godot] biome images for body {bodyId}: {images.Width}x{images.Height} baked, waited {started.ElapsedMilliseconds} ms on the main thread");
         _biomeImages[bodyId] = images;
         return images;
+    }
+
+    /// <summary>Plan 601: starts the biome image bake of a body on a worker (once; nothing for a body without a biome map).</summary>
+    private void StartBiomeBake(int bodyId)
+    {
+        if (_biomes is null || _biomeImages.ContainsKey(bodyId) || _biomeTasks.ContainsKey(bodyId))
+            return;
+        if (_biomes.TryGetMap(bodyId, out var map))
+            _biomeTasks[bodyId] = System.Threading.Tasks.Task.Run<BiomeSurfaceImages?>(() => BiomeSurfaceImages.Bake(map, bodyId, overrides: BiomeSurfaceRules.OverridesFor(bodyId)));
+        else
+            _biomeTasks[bodyId] = System.Threading.Tasks.Task.FromResult<BiomeSurfaceImages?>(null);
+    }
+
+    /// <summary>
+    /// Plan 601: makes what a body's terrain needs before it is built, off the frame that builds it: the biome images on a worker, and the detail textures not yet read (one per call, each a
+    /// decode and a high-pass pass). True once everything is ready.
+    /// </summary>
+    private bool PrefetchTerrainAssets(int bodyId, BodyEntry entry)
+    {
+        StartBiomeBake(bodyId);
+        var biomeReady = _biomeImages.ContainsKey(bodyId) || !_biomeTasks.TryGetValue(bodyId, out var task) || task.IsCompleted;
+        if (entry.Material.AlbedoTexture is null)
+            return biomeReady;
+        foreach (DetailFamily family in Enum.GetValues(typeof(DetailFamily)))
+        {
+            foreach (var name in TerrainShadingRules.TextureNames(bodyId, family))
+            {
+                if (!_detailTextures.TryGetValue(name, out var loaded))
+                {
+                    using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.prefetch-detail");
+                    _detailTextures[name] = LoadDetail(name);
+                    return false;
+                }
+                if (loaded.Texture is not null)
+                    break;
+            }
+        }
+        return biomeReady;
     }
 
     private BodyEntry Create(RenderBodySnapshot body)

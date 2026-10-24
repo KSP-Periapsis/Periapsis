@@ -48,7 +48,12 @@ public sealed class SurfaceObjectSource
     }
 
     /// <summary>Extracts one object's tree (meshes, colliders, materials, textures).</summary>
-    public FacilityModelResult Extract(SurfaceObjectRecord record) => _extractor.Extract(record.GameObjectPathId);
+    public FacilityModelResult Extract(SurfaceObjectRecord record)
+    {
+        // Plan 601: the extractor keeps caches, and a head extracts on a worker (the next object of a body) while the main thread may resolve a launch site: one at a time.
+        lock (_extractor)
+            return _extractor.Extract(record.GameObjectPathId);
+    }
 
     /// <summary>
     /// Finds the first node named <paramref name="markerName"/> in an extracted tree, with its pose composed down from the root (rotation and

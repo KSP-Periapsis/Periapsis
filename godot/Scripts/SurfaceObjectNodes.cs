@@ -134,15 +134,28 @@ public sealed class SurfaceObjectNodes
         {
             if (_tree is null)
             {
-                if (_pending.Count == 0)
+                if (_job is null)
                 {
-                    Done = true;
-                    _log($"[Periapsis.Godot] surface objects of body {BodyId} built: {Built} of {Total}, {ShapeCount} collision shapes, "
-                        + $"{TriangleCount} triangles in {_worlds.Count} worlds");
+                    if (_pending.Count == 0)
+                    {
+                        Done = true;
+                        _log($"[Periapsis.Godot] surface objects of body {BodyId} built: {Built} of {Total}, {ShapeCount} collision shapes, "
+                            + $"{TriangleCount} triangles in {_worlds.Count} worlds");
+                        break;
+                    }
+                    // Plan 601: the extraction, the collision world and the texture decodes of the next object are one job on a worker; the main thread only builds nodes from the result.
+                    var next = _pending.Dequeue();
+                    var uniqueName = UniqueName(next);
+                    var index = _index++;
+                    _job = System.Threading.Tasks.Task.Run(() => Prepare(next, uniqueName, index));
                     break;
                 }
-                StartNext();
-                break; // extraction cannot be split: a frame that did one is over
+                if (!_job.IsCompleted)
+                    break;
+                var prepared = _job.Result;
+                _job = null;
+                Finish(prepared);
+                break; // the nodes of one object are one frame's work
             }
             _tree.Step(deadline);
             if (_tree.Done)
@@ -155,29 +168,25 @@ public sealed class SurfaceObjectNodes
         }
     }
 
-    private void StartNext()
+    /// <summary>What a worker made of one object: its place, extracted model, collision world and a message (a skip or a failure) when it has no model.</summary>
+    private sealed record Prepared(SurfaceObjectRecord Record, string Name, SpaceCentreSiteFrame? Frame, FacilityModelResult? Result, FacilityCollisionWorld? World, string CollisionText, string? Problem);
+
+    private readonly HashSet<string> _prepared = new(StringComparer.Ordinal);
+    private System.Threading.Tasks.Task<Prepared>? _job;
+
+    /// <summary>Plan 601: worker thread. Place, extraction, collision world and the decode of every texture the model names (so the main thread's texture step only uploads); no engine object is touched.</summary>
+    private Prepared Prepare(SurfaceObjectRecord record, string name, int index)
     {
-        var record = _pending.Dequeue();
         try
         {
             if (SurfaceSites.FrameOf(record, _radius, _sampler) is not { } frame)
-            {
-                _log($"[Periapsis.Godot] surface object '{record.Name}' has no place; skipped");
-                Built++;
-                return;
-            }
+                return new Prepared(record, name, null, null, null, "", $"surface object '{record.Name}' has no place; skipped");
             var result = _source.Extract(record);
             if (result.RootNode is null)
-            {
-                _log($"[Periapsis.Godot] surface object '{record.Name}' did not resolve; skipped");
-                Built++;
-                return;
-            }
-            var name = UniqueName(record);
+                return new Prepared(record, name, frame, null, null, "", $"surface object '{record.Name}' did not resolve; skipped");
             var world = new FacilityCollisionWorld();
-            _worlds[name] = world;
             var counts = new FacilityCollisionWorldBuilder(world, frame, skipInactive: true).AddFacility(
-                name, _index++, result.RootNode, (0f, 0f, 0f), SceneQuaternion.Identity, record.LocalScale);
+                name, index, result.RootNode, (0f, 0f, 0f), SceneQuaternion.Identity, record.LocalScale);
             if (SurfaceSites.IsMobilePad(record.Name))
             {
                 // No collider covers the deck (SurfaceSites.MobilePadDeckCentreLocal): a ground slab at its drawn top.
@@ -188,9 +197,39 @@ public sealed class SurfaceObjectNodes
                 }
                 var centre = frame.LocalToBodyFixed(SurfaceSites.MobilePadDeckCentreLocal);
                 var half = SurfaceSites.MobilePadDeckHalfExtents;
-                world.AddBox("col_deck_" + name, true, _index - 1, name, new Vec3(centre.X, centre.Y, centre.Z),
+                world.AddBox("col_deck_" + name, true, index, name, new Vec3(centre.X, centre.Y, centre.Z),
                     Dir(1, 0, 0), Dir(0, 1, 0), Dir(0, 0, 1), new Vec3(half.X, half.Y, half.Z));
             }
+            foreach (var reference in result.TextureReferences.Values)
+            {
+                bool first;
+                lock (_prepared)
+                    first = _prepared.Add(reference.SourceFilePath + "#" + reference.PPtr.PathId);
+                if (first)
+                    _textures.Prepare(reference);
+            }
+            return new Prepared(record, name, frame, result, world, $"{counts.Authored} colliders, {counts.Triangles} collision triangles", null);
+        }
+        catch (Exception ex)
+        {
+            return new Prepared(record, name, null, null, null, "", $"surface object '{record.Name}' failed to build ({ex.GetType().Name}: {ex.Message}); skipped");
+        }
+    }
+
+    /// <summary>Main thread: the nodes of a prepared object (or its skip), and the start of its tree build.</summary>
+    private void Finish(Prepared prepared)
+    {
+        var record = prepared.Record;
+        if (prepared.Problem is not null || prepared.Frame is not { } frame || prepared.Result is not { } result || prepared.World is not { } world)
+        {
+            _log("[Periapsis.Godot] " + (prepared.Problem ?? $"surface object '{record.Name}' failed to build; skipped"));
+            Built++;
+            return;
+        }
+        var name = prepared.Name;
+        try
+        {
+            _worlds[name] = world;
             var origin = frame.OriginBodyFixed;
             var holder = new Node3D { Name = name };
             holder.Position = new Vector3((float)origin.X, (float)origin.Z, (float)-origin.Y);
@@ -205,7 +244,7 @@ public sealed class SurfaceObjectNodes
             holder.AddChild(model);
             _holders[name] = holder;
             _frames[name] = frame;
-            _log($"[Periapsis.Godot] surface object '{name}' on body {BodyId}: {counts.Authored} colliders, {counts.Triangles} collision triangles");
+            _log($"[Periapsis.Godot] surface object '{name}' on body {BodyId}: {prepared.CollisionText}");
             _tree = new FacilityTreeBuild(model, result, _textures);
         }
         catch (Exception ex)
