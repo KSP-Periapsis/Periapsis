@@ -175,7 +175,7 @@ public sealed partial class ScienceCheck
         {
             Check("the kit lies on the ground and none is carried", _session.WorldItemCount == 1 && Carried(DemoFreePlaySession.EvaRepairKitItem) == 0, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
             var button = RepairButton(_broken[1]);
-            Check("the second part's Repair says why it cannot", button is not null && button.Text == "Repair (needs 1 repair kit, carrying 0)", $"text '{button?.Text}'");
+            Check("the second part's Repair says why it cannot", button is { Text: "Repair", Disabled: true } && button.TooltipText == "needs 1 repair kit, carrying 0", $"text '{button?.Text}', disabled {button?.Disabled}, tooltip '{button?.TooltipText}'");
             Press(button);
             return 3;
         }));
