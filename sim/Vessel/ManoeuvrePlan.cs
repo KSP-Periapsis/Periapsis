@@ -621,7 +621,7 @@ public sealed class ManoeuvrePlan
             && sampleResult.NextBodyId.Value == parentId.Value
             && sampleResult.Current.Count >= 2;
 
-        if (!isInterplanetary)
+        if (!isInterplanetary || LeavesIntoPlanetSphere(bodies, parentId!.Value, sampleResult))
             return sampleResult;
 
         // Compute the heliocentric transfer arc from the SOI exit point.
@@ -706,7 +706,7 @@ public sealed class ManoeuvrePlan
             && sampleResult.NextBodyId.Value == parentId.Value
             && sampleResult.Current.Count >= 2;
 
-        if (!isInterplanetary)
+        if (!isInterplanetary || LeavesIntoPlanetSphere(bodies, parentId!.Value, sampleResult))
             return sampleResult;
 
         // Compute the heliocentric transfer arc from the SOI exit point.
@@ -725,6 +725,17 @@ public sealed class ManoeuvrePlan
             loop: false,
             transfer: transferPoints,
             transferAttractorId: parentId ?? 0);
+    }
+
+    /// <summary>
+    /// Plan 603: a moon's escape into its planet's sphere is a patch of the chain (drawn whole, up to its periapsis, with its Pe and Ap markers), not the half-period
+    /// transfer arc that only a departure from a planet into the star's frame uses. True when the parent has a parent of its own and the chain holds that patch.
+    /// </summary>
+    private static bool LeavesIntoPlanetSphere(IReadOnlyList<BodyRecord> bodies, int parentId, ForwardOrbitPath.Result result)
+    {
+        if (result.Patches.Count == 0 || result.Patches[0].BodyId != parentId)
+            return false;
+        return FindBody(bodies, parentId).ParentId is int grand && grand != 0;
     }
 
     /// <summary>

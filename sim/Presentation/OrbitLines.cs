@@ -1084,7 +1084,7 @@ public sealed class OrbitLines
             }
             if (PatchGeometry.TryPeriapsis(body.Mu, patch, out var peRadius, out var peUt, out var pePosition))
                 set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Periapsis, shift + pePosition, peRadius - radius,
-                    MarkerLabel(OrbitMarkerKind.Periapsis, peRadius - radius), nodeIndex, nodeIndex < 0 ? owner : -1, k, peUt));
+                    peRadius < radius ? "Impact (Pe " + HudText.FormatDistance(peRadius - radius) + ")" : MarkerLabel(OrbitMarkerKind.Periapsis, peRadius - radius), nodeIndex, nodeIndex < 0 ? owner : -1, k, peUt));
             if (patch.Elements.Eccentricity < 1.0 - 1e-10 && PatchGeometry.TryApoapsis(body.Mu, patch, out var apRadius, out var apUt, out var apPosition))
                 set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apRadius - radius,
                     MarkerLabel(OrbitMarkerKind.Apoapsis, apRadius - radius), nodeIndex, nodeIndex < 0 ? owner : -1, k, apUt));
