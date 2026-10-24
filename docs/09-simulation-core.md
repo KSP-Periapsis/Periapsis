@@ -1045,6 +1045,23 @@ identity) plus the vertex centroid. `dragcubecensus.py` is the text-only stage â
 vocabulary, and the internal pair invariants. `dragcubegeom.py` is the cross-reference and
 produces every number in this section.
 
+#### Computed cubes for third-party parts (plan 629) **[H]**
+
+`PartDatabase.cfg` is written by the original game and holds only the parts it has seen, so a part of a
+third-party folder under `GameData` has no entry. For those parts (any folder but `Squad/` and
+`SquadExpansion/`, with no inline `DRAG_CUBE` node either) `ComputedDragCube` fills the same fields from the
+model: the render meshes are drawn orthographically along each axis into a grid of 96 pixels on the longer
+side; a face's **area** is the covered pixels (the silhouette, the same on both sides of an axis); its
+**coefficient** is the mean over those pixels of the squared cosine between the axis and the normal of the
+nearest triangle on that side (Newtonian impact: 1 for a flat end, less for a cone), mapped by
+`0.29 + 0.72 x` (a fit against the stock cubes); its **length** is the extent along the axis. Centre and
+extent are the mesh bounds, as `PartMeshBounds` measures them.
+Calibration on the stock install (293 parts whose stored extent agrees with the mesh within 10 %, the
+variant parts left out): silhouette area computed over stored, median 1.001 (10th to 90th percentile 0.987 to
+1.031), within 10 % on 761 of 820 axis pairs; coefficient, stored mean 0.804 against computed 0.799, mean
+absolute error 0.085 over 1640 faces (the unmapped Newtonian value fits at R^2 0.66). The areas are close; the
+coefficients are a rough match, and nothing here claims the original's numbers for a part it never measured.
+
 ---
 
 ### 1.6 Resource system contract

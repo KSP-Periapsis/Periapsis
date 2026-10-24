@@ -77,6 +77,8 @@ public sealed class ExperimentCatalogue
     {
         "id", "title", "baseValue", "scienceCap", "dataScale", "situationMask", "biomeMask",
         "requireAtmosphere", "requireNoAtmosphere", "requiredExperimentLevel",
+        // Plan 629: the expansion's deployed-science definitions carry it (false). Nothing offers those experiments yet, so it is known and not read.
+        "applyScienceScale",
     };
 
     private readonly List<ExperimentDefinition> _all;

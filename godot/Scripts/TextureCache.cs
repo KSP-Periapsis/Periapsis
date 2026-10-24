@@ -27,6 +27,7 @@ public sealed class TextureCache
 {
     private readonly Dictionary<string, ImageTexture?> _byPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unresolved = new(StringComparer.Ordinal);
     private readonly Action<string> _log;
 
     public TextureCache(Action<string> log) => _log = log;
@@ -34,23 +35,23 @@ public sealed class TextureCache
     /// <summary>Resolves <paramref name="reference"/> beside <paramref name="directory"/> (TextureResolver rules), then loads it.</summary>
     public ImageTexture? Get(string directory, string reference)
     {
-        var resolved = TextureResolver.Resolve(directory, reference);
-        if (!resolved.Success || resolved.ResolvedPath is null)
-        {
-            WarnOnce("unresolved|" + directory + "|" + reference, $"texture '{reference}' not found beside '{directory}'; untextured");
-            return null;
-        }
-        return Load(resolved.ResolvedPath);
+        return Get(directory, reference, null);
     }
 
-    /// <summary>Resolves <paramref name="reference"/> as <see cref="PartTextureMap.Resolve"/> does (the part's <c>MODEL</c> texture replacements first, plan 353), then loads it.</summary>
+    /// <summary>The number of texture references no rule resolved (plan 629: the mods scenario reports it; a stock run has none that matter).</summary>
+    public int UnresolvedCount { get; private set; }
+
+    /// <summary>
+    /// Resolves <paramref name="reference"/> as <see cref="PartAssetResolver.ResolveTexture"/> does (beside the model through the part's <c>MODEL</c> texture replacements, plan 353; then, for a model outside
+    /// the stock folders, as a <c>GameData</c> URL and by file name, plan 629), then loads it.
+    /// </summary>
     public ImageTexture? Get(string directory, string reference, IReadOnlyDictionary<string, string>? textureMap)
     {
-        if (textureMap is not { Count: > 0 })
-            return Get(directory, reference);
-        var resolved = PartTextureMap.Resolve(directory, reference, textureMap);
+        var resolved = PartAssetResolver.ResolveTexture(directory, reference, textureMap);
         if (!resolved.Success || resolved.ResolvedPath is null)
         {
+            if (_unresolved.Add(directory + "|" + reference))
+                UnresolvedCount++;
             WarnOnce("unresolved|" + directory + "|" + reference, $"texture '{reference}' not found beside '{directory}'; untextured");
             return null;
         }
@@ -105,6 +106,10 @@ public sealed class TextureCache
                 return LoadWith(bytes, (image, b) => image.LoadDdsFromBuffer(b), flipToUnityOrder: false);
             case ".tga":
                 return LoadWith(bytes, (image, b) => image.LoadTgaFromBuffer(b), flipToUnityOrder: true);
+            case ".jpg":
+            case ".jpeg":
+                // Plan 629: a pack may ship a JPEG; the Unity image loader flips it to bottom-first like a PNG.
+                return LoadWith(bytes, (image, b) => image.LoadJpgFromBuffer(b), flipToUnityOrder: true);
             case ".mbm":
                 return DecodeMbm(bytes);
             default:

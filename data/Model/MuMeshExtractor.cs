@@ -1130,6 +1130,16 @@ public static class MuMeshExtractor
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
             new OldLayoutEntry(OldBlock.Color, "_Color"),
         }),
+        // Index 14 (plan 629): absent from the stock install, used by the lift-fan and propeller models of one part pack (a translucent rotor disc with a PNG texture).
+        // Measured on those files: 40 bytes (slot C s) is the only payload length at which all three models parse with zero unconsumed bytes and the material
+        // table, object and mesh counts agree (lengths 5 to 40 words tried; 26 words parsed one of three by coincidence). The slot is the disc texture; the name
+        // (the alpha-blended particle shader, between index 13 and the additive one, same payload as 15) is a guess [H]; only its family (transparent) is used.
+        [14] = new OldFormatLayout(40, new[]
+        {
+            new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
+            new OldLayoutEntry(OldBlock.Color, "_TintColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_InvFade"),
+        }),
         // Index 15: slot C s → KSP/Particles/Additive [P, strong]
         [15] = new OldFormatLayout(40, new[]
         {

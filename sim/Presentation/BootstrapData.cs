@@ -107,7 +107,7 @@ public sealed class BootstrapData
             ? Read<IReadOnlyDictionary<string, double>>((_, _) => ResourceDefinitionConfig.UnitCosts(db))
             : new BootstrapRead<IReadOnlyDictionary<string, double>>(null, Array.Empty<string>(), Array.Empty<string>(), null));
         _physics = Run("Physics.cfg", () => ReadPhysics(root));
-        _dragCubes = Run("drag cubes", () => ReadDragCubes(root));
+        _dragCubes = Run("drag cubes", () => AddComputedCubes(ReadDragCubes(root), _parts, root));
         _localization = Run("localization", () => ReadLocalization(_configs));
         _definitions = Run("science, crew and tech definitions", () => ReadDefinitions(_configs, dataDirectory, _localization));
         _abundance = Run("resource abundance", () => _configs.GetAwaiter().GetResult() is { } db
@@ -298,6 +298,29 @@ public sealed class BootstrapData
         {
             warnings.Add($"[Periapsis] PartDatabase.cfg not loaded from {path} ({ex.GetType().Name}: {ex.Message}) — most parts will have no drag data.");
             return new BootstrapRead<DragCubeSet>(null, infos, warnings, null);
+        }
+    }
+
+    /// <summary>
+    /// Plan 629 [H]: the install's table has no cube for a part of a third-party folder (the original game writes the file and has not seen it), so each such part gets one computed from its model
+    /// (<see cref="ComputedDragCube"/>). Stock parts and the table itself are untouched; with no table nothing is added.
+    /// </summary>
+    private static BootstrapRead<DragCubeSet> AddComputedCubes(BootstrapRead<DragCubeSet> read, Task<BootstrapRead<PartCatalogue>> partsTask, string root)
+    {
+        if (read.Value is not { } stored || partsTask.GetAwaiter().GetResult().Value is not { } catalogue || !catalogue.Parts.Any(ComputedDragCube.IsModPart))
+            return read;
+        var added = new List<string>();
+        var infos = new List<string>(read.Infos);
+        try
+        {
+            var all = ComputedDragCube.AddForModParts(stored, catalogue.Parts, root, added);
+            infos.Add($"[Periapsis] Drag cubes computed for {added.Count} parts of third-party folders (no entry in PartDatabase.cfg)");
+            return new BootstrapRead<DragCubeSet>(all, infos, read.Warnings, read.Error);
+        }
+        catch (Exception ex)
+        {
+            var warnings = new List<string>(read.Warnings) { $"[Periapsis] Computed drag cubes failed ({ex.GetType().Name}: {ex.Message}); those parts keep the mesh box and no drag" };
+            return new BootstrapRead<DragCubeSet>(stored, infos, warnings, read.Error);
         }
     }
 

@@ -43,10 +43,11 @@ public class OldFormatShaders400Tests
     }
 
     [Fact]
-    public void The_fourteen_indices_of_the_layout_table_all_have_a_name_and_14_does_not_exist()
+    public void The_indices_of_the_layout_table_all_have_a_name_and_14_is_only_a_mod_pack_index()
     {
-        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15 }, OldFormatShaders.Indices.OrderBy(i => i).ToArray());
-        Assert.Null(OldFormatShaders.NameOf(14));
+        // Plan 629: 14 never occurs in the stock install; one part pack's models use it (payload 40 bytes), so it has a name [H] and a layout.
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }, OldFormatShaders.Indices.OrderBy(i => i).ToArray());
+        Assert.Equal(MaterialFamily.Transparent, MuMeshExtractor.FamilyFromShaderName(OldFormatShaders.NameOf(14)));
     }
 
     /// <summary>Every old-format material's payload properties are declared by the named shader's own property sheet, in the install's compiled shaders.</summary>

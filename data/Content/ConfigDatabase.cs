@@ -83,8 +83,8 @@ public sealed class ConfigDatabase
     /// <summary>The files that parsed, in path order.</summary>
     public IEnumerable<ConfigDbFile> ParsedFiles => Files.Where(f => f.Parsed);
 
-    /// <summary>The parsed files the single-file catalogues read: everything but the stock expansions.</summary>
-    public IEnumerable<ConfigDbFile> CatalogueFiles => Files.Where(f => f.Parsed && !f.IsExpansion);
+    /// <summary>The parsed files the single-file catalogues read: every folder, the stock expansions included (plan 629, owner 2026-10-24).</summary>
+    public IEnumerable<ConfigDbFile> CatalogueFiles => Files.Where(f => f.Parsed);
 
     /// <summary>The top-level nodes called <paramref name="name"/> in <see cref="CatalogueFiles"/>, in file then document order.</summary>
     public IEnumerable<ConfigDbNode> TopLevel(string name)

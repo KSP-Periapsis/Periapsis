@@ -33,6 +33,7 @@ The single-file catalogues (experiments, tech tree, traits, contracts, agencies,
 `SquadExpansion/` (`ConfigDatabase.CatalogueFiles`). Before this plan they read only the base `Squad` file, so the expansion's own
 `ScienceDefs.cfg`, `Traits.cfg`, `contracts.cfg` and `dictionary.cfg` were never read; reading them would change the stock counts. Opening the
 expansions is a separate decision (one line: `CatalogueFiles`). Parts and resources always read every folder, as before.
+**Decided and done in plan 629 (owner, 2026-10-24): the expansion is read too; the counts above are the base file's, the new ones are in that plan.**
 
 ### Not moved onto the database
 

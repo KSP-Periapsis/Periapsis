@@ -337,7 +337,11 @@ Payload size is **single-valued per index** across the corpus, which confirms th
 | 13 | 36 B | 9 | 4 | `light`, `PlaceholderIVA`, `glow` |
 | 15 | 40 B | 10 | 10 | `rocketplume`, `shockDiamond`, `fireball` |
 
-Index 14 does not occur.
+Index 14 does not occur in the stock install. **Plan 629 [P]:** it occurs in 3 materials of 3 models (the rotor and fan discs) of one third-party part pack (185 third-party models read), with a **40-byte payload (slot, colour, scalar: the layout of index 15)**.
+Measured by trying every payload length from 5 to 40 words on the one model whose parse depends on it (`Fuselage.mu`; the other two parse at several lengths because the stream tolerates a short
+read): only 10 words (40 bytes) and, by coincidence, 26 parse it; and at 10 words all three materials decode to a valid texture slot (the disc's PNG), a colour of exactly (0.5, 0.5, 0.5, 0.5) and a
+scalar of exactly 1, which are the defaults of the particle shaders' `_TintColor` and `_InvFade`. The shader name is a guess [H] (`KSP/Particles/Alpha Blended`, which the loader draws as a transparent
+surface; the discs are translucent PNGs); nothing but the family depends on it. `ModAssets629Tests` holds the check.
 
 **All 14 indices decoded [P] (plan 055).** Each payload is a sequence of three building blocks:
 

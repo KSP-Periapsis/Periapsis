@@ -20,8 +20,8 @@ public class Science404Tests
 
     private static LocalizationDictionary? Dictionary(string root)
     {
-        var path = Path.Combine(root, "GameData", "Squad", "Localization", "dictionary.cfg");
-        return File.Exists(path) ? LocalizationDictionary.Load(File.ReadAllText(path)) : null;
+        // Plan 629: every dictionary of GameData (the expansion's titles too).
+        return Directory.Exists(Path.Combine(root, "GameData")) ? LocalizationDictionary.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)) : null;
     }
 
     private const string Sample = """
@@ -83,8 +83,8 @@ public class Science404Tests
             return;
         var catalogue = ExperimentCatalogue.FromInstall(root, Dictionary(root));
         Assert.Empty(catalogue.Problems);
-        Assert.Equal(18, catalogue.All.Count);
-        Assert.Equal(18, catalogue.All.Select(e => e.Id).Distinct().Count());
+        Assert.Equal(56, catalogue.All.Count); // plan 629: 18 base + 38 from the expansion's ScienceDefs.cfg
+        Assert.Equal(56, catalogue.All.Select(e => e.Id).Distinct().Count());
         Assert.All(catalogue.All, e => Assert.Empty(e.UnreadKeys));
         // Every title resolved to text (the stored value is a localization key).
         Assert.All(catalogue.All, e =>
@@ -99,19 +99,22 @@ public class Science404Tests
         foreach (var bit in new[] { 1, 2, 4, 8, 16, 32 })
         {
             var mask = (ScienceSituationMask)bit;
-            _out.WriteLine($"situation bit {bit}: runs in {catalogue.All.Count(e => e.RunsIn(mask))} of 18, biome-bound in {catalogue.All.Count(e => e.BiomeBoundIn(mask))} of 18");
+            _out.WriteLine($"situation bit {bit}: runs in {catalogue.All.Count(e => e.RunsIn(mask))} of 18, biome-bound in {catalogue.All.Count(e => e.BiomeBoundIn(mask))} of {catalogue.All.Count}");
         }
-        _out.WriteLine($"requireAtmosphere {catalogue.All.Count(e => e.RequireAtmosphere)} of 18, requireNoAtmosphere {catalogue.All.Count(e => e.RequireNoAtmosphere)} of 18, requiredExperimentLevel {catalogue.All.Count(e => e.RequiredExperimentLevel != null)} of 18");
-        _out.WriteLine($"with biome-bound situations {catalogue.All.Count(e => e.BiomeMask != ScienceSituationMask.None)} of 18; with RESULTS keys {catalogue.All.Count(e => e.ResultTexts.Count > 0)} of 18");
+        _out.WriteLine($"requireAtmosphere {catalogue.All.Count(e => e.RequireAtmosphere)} of 56, requireNoAtmosphere {catalogue.All.Count(e => e.RequireNoAtmosphere)} of 56, requiredExperimentLevel {catalogue.All.Count(e => e.RequiredExperimentLevel != null)} of 56");
+        _out.WriteLine($"with biome-bound situations {catalogue.All.Count(e => e.BiomeMask != ScienceSituationMask.None)} of 56; with RESULTS keys {catalogue.All.Count(e => e.ResultTexts.Count > 0)} of 56");
 
         // A biome-bound situation is always one the experiment can run in.
         Assert.All(catalogue.All, e => Assert.Equal(ScienceSituationMask.None, e.BiomeMask & ~e.SituationMask));
         // Both masks are within the six bits.
         Assert.All(catalogue.All, e => Assert.Equal(ScienceSituationMask.None, (e.SituationMask | e.BiomeMask) & ~ScienceSituationMask.All));
         // The one definition that needs an atmosphere, and the ones that need none, as the data says.
-        Assert.Equal(new[] { "atmosphereAnalysis" }, catalogue.All.Where(e => e.RequireAtmosphere).Select(e => e.Id).ToArray());
+        // Plan 629: the expansion's definitions are read too (18 base + 38 = 56); of those only the deployed weather report needs an atmosphere as well.
+        Assert.Equal(new[] { "atmosphereAnalysis", "deployedWeatherReport" }, catalogue.All.Where(e => e.RequireAtmosphere).Select(e => e.Id).ToArray());
         // requireNoAtmosphere appears on 6 definitions, False on each.
-        Assert.Equal(0, catalogue.All.Count(e => e.RequireNoAtmosphere));
+        // Plan 629: the expansion's definitions are read too; one of them (the deployed seismic sensor's neighbour) needs no atmosphere.
+        Assert.Equal(1, catalogue.All.Count(e => e.RequireNoAtmosphere));
+        Assert.Equal(0, catalogue.All.Take(18).Count(e => e.RequireNoAtmosphere)); // the base file's 18: False on each
     }
 
     [Fact]
@@ -210,7 +213,7 @@ public class Science404Tests
         // The five with no carrying part are the asteroid and four comet samples (no asteroids or comets exist yet).
         Assert.Equal(
             new[] { "asteroidSample", "cometSample_intermediate", "cometSample_interstellar", "cometSample_long", "cometSample_short" },
-            catalogue.All.Select(e => e.Id).Where(id => !carriers.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray());
+            ExperimentCatalogue.FromText(File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Resources", "ScienceDefs.cfg"))).All.Select(e => e.Id).Where(id => !carriers.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray());
         Assert.All(modules, m => Assert.True(m.ExperimentId.Length > 0 && catalogue.Find(m.ExperimentId) != null, "unknown experiment " + m.ExperimentId));
         // The goo canister: a collectable experiment that a person takes from outside.
         var goo = modules.First(m => m.ExperimentId == "mysteryGoo");

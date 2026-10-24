@@ -146,10 +146,25 @@ public sealed class ConfigDatabase625Tests
         string Text(params string[] parts) => File.ReadAllText(Path.Combine(new[] { gameData }.Concat(parts).ToArray()));
         var database = ConfigDatabase.ForInstall(root);
 
+        // Plan 629: the single-file catalogues now also read SquadExpansion/ (owner, 2026-10-24). The base file's entries come first, unchanged;
+        // what the expansion adds is listed and counted.
+        var additions = new List<string>();
+        void Prefix<T>(string what, IReadOnlyList<T> old, IReadOnlyList<T> now, int expectedAdded, Func<T, string> label)
+        {
+            Assert.True(now.Count >= old.Count, what);
+            for (var i = 0; i < old.Count; i++)
+                Assert.Equal(label(old[i]), label(now[i]));
+            Assert.Equal(expectedAdded, now.Count - old.Count);
+            additions.Add($"{what}: {old.Count} + {now.Count - old.Count} = {now.Count} [{string.Join(", ", now.Skip(old.Count).Select(label))}]");
+        }
+        int ExpansionNodes(string nodeName) => database.Files.Where(f => f.Parsed && f.IsExpansion).SelectMany(f => f.File!.Nodes).Count(n => n.Name.Trim() == nodeName);
+
         var experimentsOld = Periapsis.Data.Science.ExperimentCatalogue.FromText(Text("Squad", "Resources", "ScienceDefs.cfg"));
         var experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database);
-        Assert.Equal(experimentsOld.All.Select(e => e.Id + "|" + e.Title), experiments.All.Select(e => e.Id + "|" + e.Title));
-        Assert.Equal(experimentsOld.Problems, experiments.Problems);
+        Assert.Equal(18, experimentsOld.All.Count);
+        Prefix("experiments", experimentsOld.All, experiments.All, ExpansionNodes("EXPERIMENT_DEFINITION"), e => e.Id + "|" + e.Title);
+        Assert.Equal(experimentsOld.Problems, experiments.Problems.Take(experimentsOld.Problems.Count).ToList());
+        Assert.Empty(experiments.Problems);
 
         var treeOld = Periapsis.Data.Science.TechTreeCatalogue.FromText(Text("Squad", "Resources", "TechTree.cfg"));
         var tree = Periapsis.Data.Science.TechTreeCatalogue.FromDatabase(database);
@@ -160,13 +175,23 @@ public sealed class ConfigDatabase625Tests
 
         var traitsOld = Periapsis.Data.Crew.TraitCatalogue.FromText(Text("Squad", "Experience", "Traits.cfg"));
         var traits = Periapsis.Data.Crew.TraitCatalogue.FromDatabase(database);
-        Assert.Equal(traitsOld.All.Select(t => t.Name + "|" + t.Effects.Count), traits.All.Select(t => t.Name + "|" + t.Effects.Count));
+        // The expansion names Engineer and Scientist again: the second definition adds its effects to the first, no new trait.
+        Prefix("traits", traitsOld.All, traits.All, 0, t => t.Name);
+        Assert.Equal(2, ExpansionNodes("EXPERIENCE_TRAIT"));
+        Assert.Equal(traitsOld.Find("Engineer")!.Effects.Count + 1, traits.Find("Engineer")!.Effects.Count);
+        Assert.Equal(traitsOld.Find("Scientist")!.Effects.Count + 1, traits.Find("Scientist")!.Effects.Count);
+        Assert.Equal(traitsOld.Find("Pilot")!.Effects.Count, traits.Find("Pilot")!.Effects.Count);
 
         var contractsOld = Periapsis.Data.Contracts.ContractsCatalogue.FromText(Text("Squad", "Contracts", "Contracts.cfg"), Text("Squad", "Agencies", "Agents.cfg"), Text("Squad", "Contracts", "constructionContractParts.cfg"));
         var contracts = Periapsis.Data.Contracts.ContractsCatalogue.FromDatabase(database);
-        Assert.Equal(contractsOld.Types.Select(t => t.Name), contracts.Types.Select(t => t.Name));
-        Assert.Equal(contractsOld.Settings.OrderBy(kv => kv.Key), contracts.Settings.OrderBy(kv => kv.Key));
-        Assert.Equal(contractsOld.Agents.Select(a => a.Name + "|" + a.Mentalities.Count), contracts.Agents.Select(a => a.Name + "|" + a.Mentalities.Count));
+        var expansionContractTypes = database.Files.Where(f => f.Parsed && f.IsExpansion).SelectMany(f => f.File!.Nodes).Where(n => n.Name.Trim() == "Contracts").SelectMany(n => n.Nodes).Count();
+        _output.WriteLine($"expansion contract-type nodes: {expansionContractTypes}");
+        Assert.True(contracts.Types.Count >= contractsOld.Types.Count);
+        Assert.Equal(contractsOld.Types.Select(t => t.Name), contracts.Types.Take(contractsOld.Types.Count).Select(t => t.Name));
+        additions.Add($"contract types: {contractsOld.Types.Count} + {contracts.Types.Count - contractsOld.Types.Count} [{string.Join(", ", contracts.Types.Skip(contractsOld.Types.Count).Select(t => t.Name))}]");
+        foreach (var (key, value) in contractsOld.Settings)
+            Assert.Equal(value, contracts.Settings[key]);
+        Assert.Equal(contractsOld.Agents.Select(a => a.Name + "|" + a.Mentalities.Count), contracts.Agents.Take(contractsOld.Agents.Count).Select(a => a.Name + "|" + a.Mentalities.Count));
         Assert.Equal(contractsOld.ConstructionParts, contracts.ConstructionParts);
         Assert.Equal(contractsOld.Problems, contracts.Problems);
 
@@ -180,18 +205,58 @@ public sealed class ConfigDatabase625Tests
         var dictionaryOld = LocalizationDictionary.Load(dictionaryText);
         var dictionary = LocalizationDictionary.FromDatabase(database);
         Assert.Equal(dictionaryOld.Languages.OrderBy(l => l), dictionary.Languages.OrderBy(l => l));
-        foreach (var language in dictionaryOld.Languages)
-            Assert.Equal(dictionaryOld.KeyCount(language), dictionary.KeyCount(language));
         var root0 = ConfigParser.Parse(dictionaryText).File!.Nodes.First(n => n.Name == "Localization");
+        var expansionKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in database.Files.Where(f => f.Parsed && f.IsExpansion))
+            foreach (var loc in file.File!.Nodes.Where(n => n.Name == "Localization"))
+                foreach (var language in loc.Nodes)
+                    foreach (var pair in language.Pairs)
+                        expansionKeys.Add(language.Name + "|" + pair.Key);
+        var addedKeys = 0;
+        foreach (var language in dictionaryOld.Languages)
+        {
+            Assert.True(dictionary.KeyCount(language) >= dictionaryOld.KeyCount(language));
+            addedKeys += dictionary.KeyCount(language) - dictionaryOld.KeyCount(language);
+        }
         var checkedKeys = 0;
+        var overridden = 0;
         foreach (var language in root0.Nodes)
             foreach (var pair in language.Pairs)
             {
-                Assert.Equal(dictionaryOld.Lookup(language.Name, pair.Key), dictionary.Lookup(language.Name, pair.Key));
+                if (expansionKeys.Contains(language.Name + "|" + pair.Key))
+                    overridden++;
+                else
+                    Assert.Equal(dictionaryOld.Lookup(language.Name, pair.Key), dictionary.Lookup(language.Name, pair.Key));
                 checkedKeys++;
             }
+        additions.Add($"localization: {checkedKeys} base keys ({overridden} redefined by the expansion), {addedKeys} keys added, {expansionKeys.Count} expansion keys");
+        foreach (var line in additions)
+            _output.WriteLine("expansion adds " + line);
 
         _output.WriteLine($"stock: {experiments.All.Count} experiments, {tree.All.Count} tech nodes / {tree.EdgeCount} links, {traits.All.Count} traits, {contracts.Types.Count} contract types, {contracts.Agents.Count} agents, {contracts.ConstructionParts.Count} construction parts, {strategies.Strategies.Count} strategies, {strategies.Departments.Count} departments, {checkedKeys} localization keys");
+    }
+
+    /// <summary>Plan 629 task A: the expansion's experiments are read; a part runs one only through a ModuleScienceExperiment that names it, everything else stays unoffered.</summary>
+    [Fact]
+    public void Expansion_experiments_are_read_and_stay_inert_without_a_carrying_module()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var database = ConfigDatabase.ForInstall(root);
+        var experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database);
+        var parts = PartCatalogue.FromDatabase(database).Catalogue.Parts.ToList();
+        var byPart = Periapsis.Data.Science.ScienceExperimentModules.BuildByPartName(parts);
+        var modules = byPart.Values.SelectMany(m => m).ToList();
+        var carriers = Periapsis.Data.Science.ScienceExperimentModules.CarriersByExperiment(byPart);
+        var unresolved = modules.Where(m => experiments.Find(m.ExperimentId) is null).Select(m => m.ExperimentId).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList();
+        var expansionIds = database.Files.Where(f => f.Parsed && f.IsExpansion).SelectMany(f => f.File!.Nodes)
+            .Where(n => n.Name.Trim() == "EXPERIMENT_DEFINITION").Select(n => n.GetValues("id")[0].Trim()).ToList();
+        var carried = expansionIds.Count(carriers.ContainsKey);
+        _output.WriteLine($"{modules.Count} ModuleScienceExperiment modules over {byPart.Count} parts; experiments {experiments.All.Count}; expansion experiments {expansionIds.Count}, {carried} with a carrying part, {expansionIds.Count - carried} unoffered; module ids with no definition: [{string.Join(", ", unresolved)}]");
+        // The robot-arm scanners and the EVA suits name one id the file does not define (the rock samples have ids of their own): that module is hidden, the part still loads.
+        Assert.All(unresolved, id => Assert.True(id == "ROCScience", id));
+        Assert.Equal(56, experiments.All.Count);
     }
 
     [Fact]

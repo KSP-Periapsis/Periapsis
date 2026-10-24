@@ -127,7 +127,7 @@ public class Contracts421Tests
             _out.WriteLine(t.Name + ": scalars " + t.Scalars.Count + ", blocks " + string.Join("/", t.Blocks.Keys) + ", requests " + t.Requests.Count + ", tiers " + t.Tiers.Count);
         Assert.Empty(c.Problems);
         Assert.Equal(20, c.Settings.Count);
-        Assert.Equal(19, c.Types.Count);
+        Assert.Equal(22, c.Types.Count); // plan 629: 19 base types + ROCScienceArm, ROCScienceRetrieval, DeployedScience from the expansion
         Assert.Equal(13, c.Types.Sum(t => t.RequestsOf("PART_REQUEST").Count()));
         Assert.Equal(11, c.Types.Sum(t => t.RequestsOf("RESOURCE_REQUEST").Count()));
         Assert.Equal(8, c.Types.Sum(t => t.RequestsOf("CREW_REQUEST").Count()));

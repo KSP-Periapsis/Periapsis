@@ -113,7 +113,13 @@ public sealed class TraitCatalogue
                 }
                 effects.Add(new TraitEffect(effectName!, level, modifiers));
             }
-            all.Add(new TraitDefinition(name!, titleKey, title, effects));
+            // Plan 629: the expansion's file names Engineer and Scientist again with effects of its own. A second definition of a name adds its
+            // effects to the first (an effect nobody reads stays inert), so a trait is one entry and the base definition keeps its place.
+            var existing = all.FindIndex(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+            if (existing >= 0)
+                all[existing] = all[existing] with { Effects = all[existing].Effects.Concat(effects).ToList() };
+            else
+                all.Add(new TraitDefinition(name!, titleKey, title, effects));
         }
         return new TraitCatalogue(all, problems);
     }

@@ -118,6 +118,50 @@ public static class PartMeshBounds
     /// <summary>Calls <paramref name="visit"/> with every vertex of the model's render meshes in the model frame (unscaled by the part's rescale factor), by the walk <see cref="FromModel"/> takes its box from.</summary>
     public static void ForEachVertex(ModelExtract extract, Func<string, bool>? objectActive, Action<double, double, double> visit)
     {
+        WalkRenderMeshes(extract, objectActive, (mesh, rot, pos, scale) =>
+        {
+            var p = mesh.Positions;
+            for (var i = 0; i + 2 < p.Length; i += 3)
+            {
+                var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
+                visit(w.x, w.y, w.z);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Plan 629: calls <paramref name="visit"/> with every triangle of the model's render meshes in the model frame (the same walk and transforms as <see cref="ForEachVertex"/>, so the
+    /// triangles lie in the box <see cref="FromModel"/> measures). Triangle lists of every submesh are read three indices at a time.
+    /// </summary>
+    public static void ForEachTriangle(ModelExtract extract, Func<string, bool>? objectActive, Action<(double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z)> visit)
+    {
+        WalkRenderMeshes(extract, objectActive, (mesh, rot, pos, scale) =>
+        {
+            var p = mesh.Positions;
+            (double X, double Y, double Z) At3(int v)
+            {
+                var w = Add(pos, Rotate(rot, (p[v * 3] * scale.x, p[v * 3 + 1] * scale.y, p[v * 3 + 2] * scale.z)));
+                return (w.x, w.y, w.z);
+            }
+            var vertexCount = p.Length / 3;
+            foreach (var submesh in mesh.Submeshes)
+            {
+                var ix = submesh.Indices;
+                for (var i = 0; i + 2 < ix.Length; i += 3)
+                {
+                    if (ix[i] < 0 || ix[i + 1] < 0 || ix[i + 2] < 0 || ix[i] >= vertexCount || ix[i + 1] >= vertexCount || ix[i + 2] >= vertexCount)
+                        continue;
+                    visit(At3(ix[i]), At3(ix[i + 1]), At3(ix[i + 2]));
+                }
+            }
+        });
+    }
+
+    private static void WalkRenderMeshes(
+        ModelExtract extract,
+        Func<string, bool>? objectActive,
+        Action<MeshData, (double x, double y, double z, double w), (double x, double y, double z), (double x, double y, double z)> onMesh)
+    {
         if (extract.RootObject is not { } root)
             return;
         Walk(root, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), true);
@@ -136,12 +180,7 @@ public static class PartMeshBounds
             {
                 if (mesh.IsCollision)
                     continue;
-                var p = mesh.Positions;
-                for (var i = 0; i + 2 < p.Length; i += 3)
-                {
-                    var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
-                    visit(w.x, w.y, w.z);
-                }
+                onMesh(mesh, rot, pos, scale);
             }
             foreach (var child in node.Children)
                 Walk(child, rot, pos, scale, false);

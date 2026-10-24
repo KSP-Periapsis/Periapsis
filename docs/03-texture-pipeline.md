@@ -144,6 +144,16 @@ placeholder** (the HECS2 probe core: `hecsDiffuse.dds` 16 x 16, 496 bytes beside
 body and two Serenity nose cones with rotor blades), so resolving beside the model alone draws the placeholder. The reader is `data/Parts/PartTextureMap` (the `MODEL` block that names
 the part's model; a part-level `model` key has none). `PartTextureMap353Tests` holds the counts and the HECS2 sizes.
 
+### 3.1.2 Textures of a part in a third-party folder (plan 629) **[H]**
+
+The rules above find a texture beside its model; a pack that keeps its pictures elsewhere (a shared folder, another pack's, the stock folders') names them by a `GameData`-rooted URL or by
+bare name. `data/Parts/PartAssetResolver` is the one entry the heads use for a model's texture: (1) beside the model, through the part's `texture = old, new` lines (above); (2) as a
+`GameData`-rooted URL, any of `.dds .png .tga .jpg .jpeg .mbm` (extension on the reference ignored, case of the path ignored, `.dds` tried first); (3) by file name alone over every picture of
+`GameData`: a file in the model's own top-level folder first, else the one file of that name when there is only one (two files of one name in two other folders stay unresolved, not guessed).
+Rules 2 and 3 apply only to a model outside `Squad/` and `SquadExpansion/`, so the stock folders' results do not depend on what else is installed. Model paths stay with
+`PartModelPathResolver` (every reader that wants a part's model file asks it; `LadderData.ModelPathOf` falls back to it). Census on the modded copy of the install (two packs, 139 parts):
+356 texture references, 0 unresolved by rule 1 alone, so rules 2 and 3 are not yet exercised by a real pack; they are exercised by hand-made folders in `ModAssets629Tests`.
+
 ### 3.2 Ambiguity is negligible but real
 
 Across 1694 distinct (directory, stem) pairs, only **1** has more than one candidate extension present —

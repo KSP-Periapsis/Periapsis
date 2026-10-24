@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>editor-part-mods</c> scenario (plan 629, phase 3 of plan 623): every part of a third-party folder of the install's <c>GameData</c> (any folder but <c>Squad</c> and <c>SquadExpansion</c>), one after
+/// another, through the real editor. Each is picked in the catalogue (it must be listed under its category and a pick must place it as the root of an empty draft), its model is built the way the editor
+/// builds one (not the placeholder box, at least one mesh) and the texture references it could not resolve are counted. The JSON carries the counts per folder: parts, listed, placed, models built, placeholders,
+/// unresolved textures. Then a stack of the pack's own tanks (<c>FuelTanksPlus</c>) is built, launched onto the pad and photographed, and its nodes are checked for placeholders. Run it with
+/// <c>-install</c> pointing at the modded copy; with no mod folder it checks nothing and passes. Arguments as for <c>editor</c>. Writes <c>harness-editor-part-mods.json</c>, <c>editor-part-mods-*.png</c>.
+/// </summary>
+public sealed partial class EditorCheck
+{
+    /// <summary>The third-party part pack scenario (plan 629, <c>EditorCheck.PartMods.cs</c>).</summary>
+    public const string PartModsScenario = "editor-part-mods";
+
+    private bool _partModsMode;
+
+    /// <summary><c>-mods-parts &lt;n&gt;</c>: cycle through the first n third-party parts only (0: none, for a picture at full graphics quality; the cycle itself is checked at low quality).</summary>
+    private int _partModsLimit = int.MaxValue;
+
+    private sealed class FolderCount
+    {
+        public int Parts { get; set; }
+        public int Listed { get; set; }
+        public int Hidden { get; set; }
+        public int Placed { get; set; }
+        public int ModelsBuilt { get; set; }
+        public int Placeholders { get; set; }
+        public int UnresolvedTextures { get; set; }
+        /// <summary>Parts that carry a B9 part-switch module: the module stays inert (phase 7), the part's model and textures load all the same.</summary>
+        public int PartsWithB9SwitchModule { get; set; }
+        public List<string> Problems { get; } = new();
+    }
+
+    private void AddPartModsScript()
+    {
+        var parts = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(_installPath)).Catalogue.Parts
+            .Where(p => p.SourceNode.SourceFile is { } s && s.IndexOf('/') > 0
+                        && !s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        _report["modParts"] = parts.Count;
+        if (parts.Count == 0)
+            return;
+        var counts = parts.Select(p => p.SourceNode.SourceFile!.Split('/')[0]).Distinct().ToDictionary(f => f, _ => new FolderCount(), StringComparer.Ordinal);
+        _report["partsCycled"] = Math.Min(parts.Count, _partModsLimit);
+        parts = parts.Take(_partModsLimit).ToList();
+        _report["perFolder"] = counts;
+        OpenAndWait(CraftFacility.Vab);
+        foreach (var part in parts)
+        {
+            var folder = part.SourceNode.SourceFile!.Split('/')[0];
+            var count = counts[folder];
+            var name = part.Name;
+            var before = 0;
+            Do(() =>
+            {
+                count.Parts++;
+                if (part.SourceNode.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name") is { Count: > 0 } v && v[0].Trim().StartsWith("ModuleB9", StringComparison.Ordinal)))
+                    count.PartsWithB9SwitchModule++;
+                Editor.Clear();
+                before = Editor.Models.Textures.UnresolvedCount;
+                if (part.HiddenFromCatalogue)
+                    count.Hidden++; // category none: the catalogue does not list it (as for the stock parts of that kind)
+                else if (ListedUnderItsCategory(part))
+                    count.Listed++;
+                else
+                    count.Problems.Add(name + ": not listed in the catalogue");
+                Editor.Placement.Pick(part);
+            });
+            Do(() =>
+            {
+                var placed = Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == name && !Editor.Placement.Placing;
+                if (placed)
+                    count.Placed++;
+                else
+                    count.Problems.Add(name + ": a pick did not place it as the root");
+                var holder = Editor.Models.Instance(name, false);
+                var placeholder = holder.FindChild("placeholder", true, false) is not null;
+                var meshes = EditorPartModels.Meshes(holder).Count();
+                if (placeholder || meshes == 0)
+                {
+                    count.Placeholders++;
+                    count.Problems.Add(name + ": " + (placeholder ? "the model is the placeholder box" : "the model has no mesh"));
+                }
+                else
+                {
+                    count.ModelsBuilt++;
+                }
+                holder.QueueFree();
+                var unresolved = Editor.Models.Textures.UnresolvedCount - before;
+                count.UnresolvedTextures += unresolved;
+                if (unresolved > 0)
+                    count.Problems.Add(name + ": " + unresolved + " texture reference(s) not resolved");
+            });
+        }
+        Do(() =>
+        {
+            foreach (var (folder, count) in counts)
+            {
+                Check(count.Placed == count.Parts, $"{folder}: {count.Placed} of {count.Parts} parts placed");
+                Check(count.Placeholders == 0, $"{folder}: {count.Placeholders} parts drew the placeholder");
+                Check(count.UnresolvedTextures == 0, $"{folder}: {count.UnresolvedTextures} texture references unresolved");
+                Check(count.Listed + count.Hidden == count.Parts, $"{folder}: {count.Listed} listed and {count.Hidden} unlisted (category none) of {count.Parts} parts");
+            }
+            _report["missingAssets"] = counts.Values.Sum(c => c.Placeholders + c.UnresolvedTextures);
+            Editor.Clear();
+        });
+
+        if (!counts.ContainsKey("FuelTanksPlus"))
+            return;
+        // A stack of the pack's own parts, built through the same catalogue picks and snaps as a player's, then launched.
+        string[] stack = { "TPcone1m1", "TPtank1mL05625", "TPdecoupler1m", "TPtank1mL03750-Nuke", "TPtank1m0mA" };
+        Do(() =>
+        {
+            Editor.Clear();
+            PickFromCatalogue(stack[0]);
+            Check(Editor.Draft.Entries.Count == 1, "the cone must go on as the root");
+        });
+        for (var i = 1; i < stack.Length; i++)
+        {
+            var index = i;
+            Place("stack " + stack[i], stack[i],
+                () => NodeWorld(index - 1, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, stack[index], "node_stack_top"), () => Front,
+                text => Check(text.StartsWith($"candidate={Editor.Draft.Entries[index - 1].EntryId}/node_stack_bottom<-node_stack_top"), "the part must snap to the bottom node above it: " + text));
+        }
+        Do(() =>
+        {
+            _report["stackParts"] = Editor.Draft.Entries.Count;
+            Check(Editor.Draft.Entries.Count == stack.Length, $"the stack must hold {stack.Length} parts, holds {Editor.Draft.Entries.Count}");
+            Shot("editor-part-mods-stack.png");
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.TopBar.LaunchButton!.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        Add(() => Flight is { HubActive: false } && Flight.Session!.VesselCount == 1 && _stepSeconds > 6.0);
+        Do(() =>
+        {
+            var session = Flight!.Session!;
+            IReadOnlyList<Node3D> nodes = Flight.Vessel?.PartNodes ?? new List<Node3D>();
+            var placeholders = nodes.Count(n => n.FindChild("placeholder", true, false) is not null);
+            _report["launchedParts"] = nodes.Count;
+            _report["launchedPlaceholders"] = placeholders;
+            _report["launchedLanded"] = session.IsLanded;
+            _report["launchedMassKg"] = session.PrimaryPhysics?.Mass ?? double.NaN;
+            Check(session.VesselCount == 1 && session.IsLanded, "the stack must stand on the pad");
+            Check(nodes.Count == stack.Length, $"the launch must stand {stack.Length} parts, got {nodes.Count}");
+            Check(placeholders == 0, $"{placeholders} launched parts drew the placeholder");
+        });
+        Do(() => Shot("editor-part-mods-pad.png"));
+    }
+
+    private bool ListedUnderItsCategory(PartDefinition part)
+    {
+        Editor.Catalogue.SelectCategory(PartCatalogueQuery.CategoryOf(part));
+        return Editor.Catalogue.ListedPartNames.Contains(part.Name);
+    }
+}

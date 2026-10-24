@@ -131,9 +131,10 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
    and without a mod folder present (test with a hand-made dummy folder in a temp copy layout / env var).
 2. **Config database (done: plan 625).** All catalogues read from one parsed `GameData` tree with file URLs; `Squad/` constants go.
    *Accept:* stock catalogues byte-identical in counts and values to today (parts, resources, tech nodes 63/81, experiments).
-3. **Tier a end to end.** Model/texture URL resolver unified; computed drag cube for parts absent from `PartDatabase.cfg`;
+3. **Tier a end to end (done: plan 629).** Model/texture URL resolver unified; computed drag cube for parts absent from `PartDatabase.cfg`;
    mod resources and tech nodes. *Accept:* corpus pack 2 (below): every part listed, placed, flown on the pad, 0 missing
-   assets.
+   assets. *Result:* FuelTanksPlus 48 of 48 listed, placed, spawned and held on the pad, 0 missing assets; Mk2Expansion 91 of 91 models and
+   textures load (B9 modules inert, phase 7); the stock results unchanged; the stock expansions' definition files are read too.
 4. **Patch dialect spec (`docs/`) + parser.** From public docs and a census of every patch line in the corpus. *Accept:*
    100% of corpus patch files parse; every construct classified supported/unsupported with counts.
 5. **Patch apply + passes.** *Accept:* fixtures per operator and pass; corpus packs patched with 0 unexplained skips; if an
