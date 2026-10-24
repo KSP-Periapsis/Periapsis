@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Contracts;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Contracts;
@@ -14,6 +15,7 @@ using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.Science;
+using Periapsis.Sim.Units;
 using Periapsis.Sim.Vessel;
 using Periapsis.Sim.World;
 
@@ -411,7 +413,9 @@ public sealed partial class DemoFreePlaySession
             var home = b.Id == PadBodyId;
             // Only the home body's air is breathable: nothing in the data says otherwise (docs/36 section 4.4).
             bodies.Add(new ContractBodyInfo(name, home, b.ParentId is null, top > 0.0, home && top > 0.0, b.EquatorialRadius ?? 0.0, top, b.SphereOfInfluenceRadius, ScienceBodies?.Find(name)?.Recovery ?? 1.0,
-                home ? (StockPadLatitudeDegrees, StockPadLongitudeDegrees) : null));
+                home ? (StockPadLatitudeDegrees, StockPadLongitudeDegrees) : null,
+                // Plan 609: a body the surface model knows nothing of (a gas giant) has no ground to land or leave a part on. [H]: the install names no flag for it.
+                ElevationSampler is null || ElevationSampler.HasTerrain(b.Id)));
         }
         var parts = ContractTestPartsOf();
         return new ContractWorldInfo(
@@ -423,7 +427,32 @@ public sealed partial class DemoFreePlaySession
             IsLandPoint,
             (part, module) => PartDefinitionByName(part) is { } d && ContractModules.Has(d, module),
             UnlockedPartHasModule,
-            ContractPartCanWork);
+            ContractPartCanWork,
+            StrandableParts());
+    }
+
+    private IReadOnlyList<ContractPartOption>? _strandableParts;
+    private PartCatalogue? _strandableFor;
+
+    /// <summary>
+    /// Plan 609: the parts a recovery contract can leave stranded: a part the catalogue lists, between 50 kg and 2.5 t (a small piece a crew could take home), whatever the player has unlocked (it is found, not built).
+    /// <c>[H]</c>: the install gives no list.
+    /// </summary>
+    private IReadOnlyList<ContractPartOption>? StrandableParts()
+    {
+        if (TechParts is not { } catalogue)
+            return null;
+        if (_strandableParts is not null && ReferenceEquals(_strandableFor, catalogue))
+            return _strandableParts;
+        var list = new List<ContractPartOption>();
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.HiddenFromCatalogue && MassUnits.PartMassKg(part) is { } kg && kg >= 50.0 && kg <= 2500.0)
+                list.Add(new ContractPartOption(part.Name, PartDisplayName(part)));
+        }
+        _strandableFor = catalogue;
+        _strandableParts = list;
+        return list;
     }
 
     /// <summary>
@@ -604,14 +633,16 @@ public sealed partial class DemoFreePlaySession
             Contracts!.OnPersonLost(lost, World.UniversalTime);
     }
 
-    private void ContractsVesselRecovered(string vessel, IReadOnlyList<string> crew)
+    private void ContractsVesselRecovered(string vessel, IReadOnlyList<string> crew, IReadOnlyList<string> partIds)
     {
-        if (ContractsActive && crew.Count > 0)
-            Contracts!.OnRecovered(crew, vessel, World.UniversalTime);
+        if (ContractsActive && (crew.Count > 0 || partIds.Count > 0))
+            Contracts!.OnRecovered(crew, vessel, World.UniversalTime, partIds);
     }
 
-    private void ContractsVesselTerminated(IReadOnlyList<string> crew)
+    private void ContractsVesselTerminated(IReadOnlyList<string> crew, IReadOnlyList<string> partIds)
     {
+        if (ContractsActive && partIds.Count > 0)
+            Contracts!.OnPartsLost(partIds, World.UniversalTime);
         if (ContractsActive && crew.Count > 0)
             Contracts!.OnPersonLost(crew, World.UniversalTime);
     }
@@ -677,6 +708,11 @@ public sealed partial class DemoFreePlaySession
         public bool SpawnStranded(string person, string body, double altitudeMetres) => _session.SpawnStrandedPerson(person, body, altitudeMetres);
 
         public void RemoveStranded(string person) => _session.RemoveStrandedPerson(person);
+
+        public string? SpawnStrandedPart(string vesselName, string partName, string body, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees) =>
+            _session.SpawnStrandedPart(vesselName, partName, body, altitudeMetres, latitudeDegrees, longitudeDegrees);
+
+        public void RemoveStrandedPart(string partId) => _session.RemoveStrandedPart(partId);
 
         public bool AddTourists(IReadOnlyList<string> names) => _session.AddTourists(names);
 
@@ -784,6 +820,92 @@ public sealed partial class DemoFreePlaySession
             Crew: new Dictionary<string, IReadOnlyList<string>> { [partId] = new[] { person } },
             Kind: VesselKind.Eva));
         return true;
+    }
+
+    /// <summary>
+    /// Plan 609: strands a one-part craft of <paramref name="partName"/> called <paramref name="vesselName"/>, on rails: in a circular orbit of <paramref name="bodyName"/> at <paramref name="altitudeMetres"/> (at an angle
+    /// that follows from its name, so two stranded things do not share a point), or, when <paramref name="latitudeDegrees"/> is given, resting on the ground there. Returns the part's instance id, or null when the body or the part is
+    /// unknown. The craft is a probe (not debris: it can be recovered, docked with or grabbed).
+    /// </summary>
+    public string? SpawnStrandedPart(string vesselName, string partName, string bodyName, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees)
+    {
+        if (BodyNamed(bodyName) is not { } body || body.Mu <= 0.0 || (body.EquatorialRadius ?? 0.0) <= 0.0 || PartDefinitionByName(partName) is not { } def)
+            return null;
+        var massKg = MassUnits.PartMassKg(def) ?? 1.0;
+        var ut = World.UniversalTime;
+        var partId = partName + "_stranded_" + World.Vessels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" + ((long)ut).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var parts = new[] { new CraftAssemblyPart(partId, partName, new Pose(Vec3.Zero, Quat.Identity), massKg) };
+        var inventory = new ResourceInventory(massKg);
+        if (latitudeDegrees is double lat && longitudeDegrees is double lon)
+        {
+            var unit = BodyFixedFrame.ToCartesian(lat * System.Math.PI / 180.0, lon * System.Math.PI / 180.0, 1.0);
+            var (elevationLatitude, elevationLongitude, _) = BodyFixedFrame.ToElevationSpherical(unit);
+            var contact = SurfaceQuery.ContactRadius(body, ElevationSampler, elevationLatitude, elevationLongitude);
+            var theta = body.RotationAngleAt(ut);
+            var up = BodyFixedFrame.ToInertial(unit, theta);
+            var facing = Vec3.Cross(up, Vec3.UnitZ);
+            facing = facing.SqrMagnitude < 1e-12 ? Vec3.UnitX : facing.Normalized;
+            var attitude = FacingAttitude(up, facing);
+            var clearance = System.Math.Min(MaxItemClearanceMetres, PieceClearance(parts, attitude, up * contact));
+            var bodyFixed = unit * (contact + clearance);
+            var position = BodyFixedFrame.ToInertial(bodyFixed, theta);
+            var phys = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), ut, massKg);
+            World.AddVessel(new WorldVessel(
+                RailsFromPhysics(phys, body, vesselName),
+                Inventory: inventory,
+                PartNames: new[] { partName },
+                Sit: "LANDED",
+                AssemblyParts: parts,
+                Attitude: attitude,
+                OnRails: true,
+                Kind: VesselKind.Craft,
+                TypeName: VesselTypes.Probe));
+            World.SetLandedBodyFixed(World.Vessels.Count - 1, bodyFixed);
+            return partId;
+        }
+        var radius = (body.EquatorialRadius ?? 0.0) + System.Math.Max(0.0, altitudeMetres);
+        var speed = System.Math.Sqrt(body.Mu / radius);
+        var hash = 0;
+        foreach (var ch in vesselName)
+            hash = unchecked(hash * 31 + ch);
+        var angle = (System.Math.Abs(hash % 360)) * System.Math.PI / 180.0;
+        OrbitalElements elements;
+        try
+        {
+            elements = TwoBody.ElementsFromState(body.Mu,
+                new StateVector(new Vec3(radius * System.Math.Cos(angle), radius * System.Math.Sin(angle), 0.0), new Vec3(-speed * System.Math.Sin(angle), speed * System.Math.Cos(angle), 0.0)), ut, body.Id);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        World.AddVessel(new WorldVessel(
+            new RailsVessel(body.Id, elements, ut, vesselName),
+            Inventory: inventory,
+            PartNames: new[] { partName },
+            Sit: null,
+            AssemblyParts: parts,
+            Attitude: Quat.Identity,
+            OnRails: true,
+            Kind: VesselKind.Craft,
+            TypeName: VesselTypes.Probe));
+        return partId;
+    }
+
+    /// <summary>Plan 609: takes a stranded craft away when its contract did not finish: only a separate craft whose single part is <paramref name="partId"/> (a part joined to another vessel stays with it). The controlled vessel is never removed.</summary>
+    public void RemoveStrandedPart(string partId)
+    {
+        for (var i = World.Vessels.Count - 1; i >= 0; i--)
+        {
+            var entry = World.Vessels[i];
+            if (entry.Kind != VesselKind.Craft || i == PrimaryVesselIndex || entry.AssemblyParts is not { } assembly)
+                continue;
+            if (assembly.Count() == 1 && string.Equals(assembly.First().PartInstanceId, partId, StringComparison.Ordinal))
+            {
+                RemoveVesselCore(i);
+                return;
+            }
+        }
     }
 
     /// <summary>Takes a stranded person's vessel away when its contract did not finish, if the person is still out there (a person already aboard another vessel stays). The controlled vessel is never removed.</summary>

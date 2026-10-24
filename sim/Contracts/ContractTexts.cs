@@ -115,6 +115,29 @@ public static class ContractTextKeys
     public const string RescueLost = "#autoLOC_274433";
     public const string RescueExpired = "#autoLOC_274459";
 
+    // ---- plan 609: part and compound recovery -----------------------------------------------------------------------------------------
+
+    /// <summary>"Recover &lt;&lt;1&gt;&gt; from the surface of &lt;&lt;2&gt;&gt;."</summary>
+    public const string RecoverSurfaceTitle = "#autoLOC_6100056";
+
+    /// <summary>"Recover &lt;&lt;1&gt;&gt; from orbit of &lt;&lt;2&gt;&gt;."</summary>
+    public const string RecoverOrbitTitle = "#autoLOC_6100057";
+
+    /// <summary>"&lt;&lt;1&gt;&gt; left &lt;&lt;2&gt;&gt; on the surface of &lt;&lt;3&gt;&gt;. Recover it on &lt;&lt;4&gt;&gt; without damaging it too much."</summary>
+    public const string RecoverSurfaceSynopsis = "#autoLOC_6100064";
+
+    /// <summary>"&lt;&lt;1&gt;&gt; left &lt;&lt;2&gt;&gt; in orbit around &lt;&lt;3&gt;&gt;. Recover it on &lt;&lt;4&gt;&gt; without damaging it too much."</summary>
+    public const string RecoverOrbitSynopsis = "#autoLOC_6100065";
+
+    /// <summary>"Rescue &lt;&lt;1&gt;&gt;, who is stranded in orbit around... with valuable data. Return them and what is left of their vessel" (the compound line; <c>[H]</c>: orbit only).</summary>
+    public const string CompoundOrbitSynopsis = "#autoLOC_6100068";
+
+    /// <summary>"Recover &lt;&lt;1&gt;&gt; on &lt;&lt;2&gt;&gt;": the parameter line of the part.</summary>
+    public const string RecoverParameter = "#autoLOC_274236";
+
+    /// <summary>"Good job! &lt;&lt;1&gt;&gt; has been recovered in one piece and is being analyzed as we speak."</summary>
+    public const string RecoverComplete = "#autoLOC_274401";
+
     // ---- plan 426: survey, station, base and tour -------------------------------------------------------------------------------------
 
     public const string SurveyTitleOne = "#autoLOC_281262";

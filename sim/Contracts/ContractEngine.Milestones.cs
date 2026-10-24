@@ -146,7 +146,11 @@ public sealed partial class ContractEngine
             return Milestone.Orbit(home.Name);
         foreach (var body in world.Bodies.Where(b => !b.IsHome && !b.IsSun))
         {
-            foreach (var key in new[] { Milestone.Flyby(body.Name), Milestone.Orbit(body.Name), Milestone.Land(body.Name) })
+            // Plan 609: a body with no surface to stand on (a gas giant) has no landing step; the chain goes on to the next body once its fly-by and orbit are done.
+            var steps = body.HasSurface
+                ? new[] { Milestone.Flyby(body.Name), Milestone.Orbit(body.Name), Milestone.Land(body.Name) }
+                : new[] { Milestone.Flyby(body.Name), Milestone.Orbit(body.Name) };
+            foreach (var key in steps)
             {
                 if (!book.Has(key))
                     return key;

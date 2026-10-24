@@ -318,6 +318,12 @@ public sealed class MissionControlModel
                 foreach (var capability in p.Capabilities)
                     lines.Add(Texts.Render(CapabilityKey(capability)));
                 break;
+            case ParameterKind.RecoverPart:
+                // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).
+                lines.Add(p.TestSituation == ContractSituation.Landed && p.Latitude is double strandedLat && p.Longitude is double strandedLon
+                    ? "Left on the ground at (" + strandedLat.ToString("0.000", Inv) + ", " + strandedLon.ToString("0.000", Inv) + ")"
+                    : "Left in orbit");
+                break;
             case ParameterKind.ReachSituation when p.People.Count > 0:
             case ParameterKind.ReturnPeople:
                 lines.Add("Aboard: " + string.Join(", ", p.People));

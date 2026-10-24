@@ -65,7 +65,8 @@ public sealed record ContractBodyInfo(
     double AtmosphereTop,
     double SphereOfInfluence,
     double RewardFactor,
-    (double LatitudeDegrees, double LongitudeDegrees)? Site = null);
+    (double LatitudeDegrees, double LongitudeDegrees)? Site = null,
+    bool HasSurface = true);
 
 /// <summary>A part that a test contract can ask for.</summary>
 public sealed record ContractTestPart(string PartName, string Title, TestSubjectModule Module);
@@ -83,10 +84,14 @@ public sealed record ContractWorldInfo(
     Func<string, double, double, bool>? IsLand = null,
     Func<string, string, bool>? PartHasModule = null,
     Func<string, bool>? UnlockedPartHasModule = null,
-    Func<string, bool>? PartCanWork = null)
+    Func<string, bool>? PartCanWork = null,
+    IReadOnlyList<ContractPartOption>? StrandableParts = null)
 {
     /// <summary>True when the game can put a stranded person in space (it can name one).</summary>
     public bool CanSpawnRescue => NewPersonName is not null;
+
+    /// <summary>Plan 609: true when the game can strand a part or a craft (it has parts to strand).</summary>
+    public bool CanSpawnPart => StrandableParts is { Count: > 0 };
 
     public ContractBodyInfo? Home => Bodies.FirstOrDefault(b => b.IsHome);
 
@@ -101,6 +106,18 @@ public interface IContractHost
 
     /// <summary>Removes the stranded person's vessel (the rescue did not finish).</summary>
     void RemoveStranded(string person);
+
+    /// <summary>
+    /// Plan 609: strands a one-part craft called <paramref name="vesselName"/> built of <paramref name="partName"/>: in a circular orbit of <paramref name="body"/> at <paramref name="altitudeMetres"/> when
+    /// <paramref name="latitudeDegrees"/> is null, else resting on the ground at that latitude and <paramref name="longitudeDegrees"/>. Returns the part's instance id (the engine follows the part through docking
+    /// and grabbing by it), or null when it cannot.
+    /// </summary>
+    string? SpawnStrandedPart(string vesselName, string partName, string body, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees) => null;
+
+    /// <summary>Plan 609: removes the stranded craft that still holds <paramref name="partId"/> as its only part (the contract did not finish); a part that is part of another vessel stays.</summary>
+    void RemoveStrandedPart(string partId)
+    {
+    }
 
     /// <summary>Plan 426: puts tourists in the roster, available for a seat (a tour); false when it cannot.</summary>
     bool AddTourists(IReadOnlyList<string> names) => false;

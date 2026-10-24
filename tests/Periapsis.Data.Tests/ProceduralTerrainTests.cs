@@ -246,6 +246,20 @@ public class ProceduralTerrainTests
     }
 
     [Fact]
+    public void Plan609_Install_OnlyTheStarAndTheGasGiantHaveNoTerrain()
+    {
+        // Plan 609: a body with neither a height map nor procedural terrain has no ground to land on; the contract chain uses that to skip a landing step. Ids 1..17 are the install's bodies.
+        var sf = LoadAssets();
+        if (sf == null) return;
+        var withTerrain = new HashSet<int>(BodyElevationSampler.BodyMapNames.Keys);
+        foreach (var id in MaplessBodyIds)
+            withTerrain.Add(id);
+        var without = Enumerable.Range(1, 17).Where(id => !withTerrain.Contains(id)).ToList();
+        Assert.Equal(2, without.Count);
+        Assert.Contains(1, without);
+    }
+
+    [Fact]
     public void Install_StoredRotationPeriods_AllSeventeenBodies()
     {
         var sf = LoadAssets();

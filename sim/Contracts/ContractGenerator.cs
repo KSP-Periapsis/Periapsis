@@ -581,8 +581,106 @@ public sealed partial class ContractGenerator
 
     private Contract? MakeRescue(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
     {
-        if (!world.CanSpawnRescue || !def.Flag("AllowKerbalRescue", true))
+        // Plan 609: the type's three variants (the install's AllowKerbalRescue, AllowPartRecovery, AllowCompoundRecovery). With only the rescue possible nothing is drawn, so a game without parts to strand offers what it did.
+        var person = world.CanSpawnRescue && def.Flag("AllowKerbalRescue", true);
+        var part = world.CanSpawnPart && def.Flag("AllowPartRecovery", true);
+        var compound = world.CanSpawnPart && world.CanSpawnRescue && def.Flag("AllowCompoundRecovery", true);
+        var kinds = new List<int>();
+        if (person)
+            kinds.Add(0);
+        if (part)
+            kinds.Add(1);
+        if (compound)
+            kinds.Add(2);
+        if (kinds.Count == 0)
             return null;
+        var kind = kinds.Count == 1 ? kinds[0] : rng.Pick(kinds);
+        var made = kind == 0 ? null : MakePartRecovery(book, world, def, allowed, rng, rep, kind == 2);
+        if (kind != 0 && made is not null)
+            return made;
+        return person ? MakePersonRescue(book, world, def, allowed, rng, rep) : null;
+    }
+
+    /// <summary>
+    /// Plan 609: a stranded part (or, for the compound variant, a part and a person) to bring home. The part is put in orbit or on the ground when the contract is accepted (<c>docs/36</c>): in orbit of a body the
+    /// player has orbited, on the surface of the home body or one landed on (the install's <c>AllowLandedVacuum</c> and <c>AllowLandedAtmosphere</c> say which kinds of body). The compound variant is orbit only (<c>[H]</c>:
+    /// the install's text asks for the person's vessel, which Periapsis stands in for with a part beside the person). The pay is the rescue's; a compound pays half as much again (<c>[H]</c>).
+    /// </summary>
+    private Contract? MakePartRecovery(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep, bool compound)
+    {
+        var home = world.Home!.Name;
+        bool Landable(ContractBodyInfo b) => !b.IsSun && b.HasSurface && (b.IsHome || book.Has("Land:" + b.Name))
+            && (b.HasAtmosphere ? def.Flag("AllowLandedAtmosphere", true) : def.Flag("AllowLandedVacuum", true));
+        bool Free(ContractBodyInfo b) => !Duplicate(book, def.Name, c => c.Body == b.Name);
+        var orbitBodies = world.Bodies.Where(b => !b.IsSun && book.Has("Orbit:" + b.Name) && Free(b)).ToList();
+        var surfaceBodies = compound ? new List<ContractBodyInfo>() : world.Bodies.Where(b => Landable(b) && Free(b)).ToList();
+        if (orbitBodies.Count == 0 && surfaceBodies.Count == 0)
+            return null;
+        var onSurface = surfaceBodies.Count > 0 && (orbitBodies.Count == 0 || rng.Next(2) == 1);
+        var body = rng.Pick(onSurface ? surfaceBodies : orbitBodies);
+        double? latitude = null, longitude = null;
+        if (onSurface)
+        {
+            // A spot on dry ground: near the launch site on the home body, anywhere else. [H]
+            for (var attempt = 0; attempt < 24 && latitude is null; attempt++)
+            {
+                var lat = System.Math.Round(rng.Range(-30.0, 30.0), 3);
+                var lon = System.Math.Round(rng.Range(-180.0, 180.0), 3);
+                if (world.IsLand is null || world.IsLand(body.Name, lat, lon))
+                {
+                    latitude = lat;
+                    longitude = lon;
+                }
+            }
+            if (latitude is null)
+                return null;
+        }
+        var option = rng.Pick(world.StrandableParts!);
+        var prestige = body.IsHome ? ContractPrestige.Trivial : PickPrestige(allowed, rep, rng, ContractPrestige.Significant);
+        var who = world.NewPersonName is { } name ? name(rng.Next(1_000_000)) : "A crew member";
+        var thing = compound ? who + " and " + option.Title : option.Title;
+        var contract = new Contract
+        {
+            Body = body.Name,
+            Prestige = prestige,
+            TitleKey = onSurface ? ContractTextKeys.RecoverSurfaceTitle : ContractTextKeys.RecoverOrbitTitle,
+            TitleArgs = new List<string> { thing, body.Name },
+            SynopsisKey = compound ? ContractTextKeys.CompoundOrbitSynopsis : onSurface ? ContractTextKeys.RecoverSurfaceSynopsis : ContractTextKeys.RecoverOrbitSynopsis,
+            SynopsisArgs = compound ? new List<string> { who, body.Name, home } : new List<string> { who, option.Title, body.Name, home },
+            CompleteKey = ContractTextKeys.RecoverComplete,
+            CompleteArgs = new List<string> { thing },
+        };
+        contract.Parameters.Add(new ContractParameter
+        {
+            Id = 1,
+            Kind = ParameterKind.RecoverPart,
+            Body = body.Name,
+            PartName = option.PartName,
+            TestSituation = onSurface ? ContractSituation.Landed : ContractSituation.Orbiting,
+            Latitude = latitude,
+            Longitude = longitude,
+            TitleKey = ContractTextKeys.RecoverParameter,
+            TitleArgs = new List<string> { option.Title, home },
+        });
+        if (compound)
+        {
+            contract.Parameters.Add(new ContractParameter
+            {
+                Id = 2,
+                Kind = ParameterKind.RescuePerson,
+                Body = body.Name,
+                PersonName = who,
+                TitleKey = ContractTextKeys.RescueParameter,
+                TitleArgs = new List<string> { who },
+            });
+        }
+        var factor = compound ? 1.5 : 1.0;
+        contract.Rewards = Rewards(def, prestige, body.RewardFactor, factor, 1.0, factor);
+        return contract;
+    }
+
+    private Contract? MakePersonRescue(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
         var bodies = world.Bodies.Where(b => !b.IsSun && book.Has("Orbit:" + b.Name) && !Duplicate(book, def.Name, c => c.Body == b.Name)).ToList();
         if (bodies.Count == 0)
             return null;

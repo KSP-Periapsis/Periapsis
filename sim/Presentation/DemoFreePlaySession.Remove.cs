@@ -65,6 +65,8 @@ public sealed partial class DemoFreePlaySession
         var crew = entry.Crew is { } aboard
             ? aboard.Values.SelectMany(n => n).Distinct(StringComparer.Ordinal).ToList()
             : new List<string>();
+        // Plan 609: the parts that go with it, for a stranded-part contract (a part joined to this vessel is recovered or lost with it).
+        var partIds = entry.AssemblyParts?.Select(p => p.PartInstanceId).ToList() ?? new List<string>();
 
         if (index == PrimaryVesselIndex)
         {
@@ -86,14 +88,14 @@ public sealed partial class DemoFreePlaySession
                 if (how == VesselRemoval.Recover)
                     PrepareRecovery(index, name);
                 RemoveControlledVessel();
-                FinishRemoval(name, how, crew);
+                FinishRemoval(name, how, crew, partIds);
                 return null;
             }
         }
         if (how == VesselRemoval.Recover)
             PrepareRecovery(index, name);
         RemoveVesselCore(index);
-        FinishRemoval(name, how, crew);
+        FinishRemoval(name, how, crew, partIds);
         return null;
     }
 
@@ -112,7 +114,7 @@ public sealed partial class DemoFreePlaySession
         return "no vessel to recover";
     }
 
-    private void FinishRemoval(string name, VesselRemoval how, List<string> crew)
+    private void FinishRemoval(string name, VesselRemoval how, List<string> crew, IReadOnlyList<string> partIds)
     {
         var returnUt = World.MissingReturnUt;
         // Plan 408: a recovered flight goes into each person's career log.
@@ -120,11 +122,11 @@ public sealed partial class DemoFreePlaySession
         if (how == VesselRemoval.Recover)
         {
             FinishRecovery(name, CreditRecoveredCrew(crew));
-            ContractsVesselRecovered(name, crew);
+            ContractsVesselRecovered(name, crew, partIds);
         }
         else
         {
-            ContractsVesselTerminated(crew);
+            ContractsVesselTerminated(crew, partIds);
         }
         foreach (var person in crew)
         {

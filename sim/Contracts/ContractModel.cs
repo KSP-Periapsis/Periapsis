@@ -96,6 +96,9 @@ public enum ParameterKind
 
     /// <summary>Plan 426: bring named people (a tour's tourists) home alive.</summary>
     ReturnPeople,
+
+    /// <summary>Plan 609: bring a stranded part or craft (put in orbit, or on the ground, when the contract is accepted) home: recovered on the home body, with whatever it was joined to.</summary>
+    RecoverPart,
 }
 
 /// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
@@ -454,6 +457,14 @@ public sealed class Contract
     /// <summary>A person put in space for a rescue (the host removes it again if the contract does not finish).</summary>
     [JsonProperty("spawned", NullValueHandling = NullValueHandling.Ignore)]
     public string? SpawnedPerson { get; set; }
+
+    /// <summary>Plan 609: the instance id of the part a part recovery stranded (the host removes it again if the contract does not finish); recovery and loss are matched by it.</summary>
+    [JsonProperty("spawnedPart", NullValueHandling = NullValueHandling.Ignore)]
+    public string? SpawnedPartId { get; set; }
+
+    /// <summary>Plan 609: the name the stranded craft was given (a recovery of that vessel by name counts too).</summary>
+    [JsonProperty("spawnedPartVessel", NullValueHandling = NullValueHandling.Ignore)]
+    public string? SpawnedPartVessel { get; set; }
 
     /// <summary>Plan 426: the tourists a tour put in the roster (the host takes them out again when the contract ends).</summary>
     [JsonProperty("spawnedPeople")]

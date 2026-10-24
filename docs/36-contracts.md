@@ -127,7 +127,7 @@ Derived the same way (`Contracts.cfg`, the dictionary), read through `ContractsC
 | Grand | rarity 5, rewards | an itinerary: none in the data | not built `[OBS]` |
 | ARM, Sentinel, CometDetection, CometSample | asteroid counts, prestige tables | asteroids and comets (the game has none) | not built |
 | RoverConstruction, VesselRepair, OrbitalConstruction | 48 prebuilt craft, 17 parts, tech gates, 50 m trigger | a host that spawns a prebuilt craft, a repair model, docking detection | not built |
-| Recovery (part, compound) | `AllowPartRecovery`, `AllowCompoundRecovery` | a spawned part or craft to recover | not built (the rescue variant exists) |
+| Recovery (part, compound) | `AllowPartRecovery`, `AllowCompoundRecovery` | a spawned part or craft to recover | built (plan 609): a one-part craft is put in orbit or on the ground when the contract is accepted; `AllowLandedVacuum` and `AllowLandedAtmosphere` say which bodies may hold a ground one; compound = part plus person, orbit only `[H]` |
 
 ### 9.2 Survey
 

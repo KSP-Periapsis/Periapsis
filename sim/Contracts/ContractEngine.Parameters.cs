@@ -523,10 +523,14 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>A vessel was recovered with <paramref name="crew"/> aboard: a rescue whose person is among them is complete, and so is a tour whose tourists all are.</summary>
-    public void OnRecovered(IReadOnlyList<string> crew, string vessel, double ut)
+    public void OnRecovered(IReadOnlyList<string> crew, string vessel, double ut, IReadOnlyList<string>? partIds = null)
     {
         foreach (var c in _book.ActiveContracts.ToList())
         {
+            // Plan 609: a stranded part is home when the vessel recovered holds its part (it may have been docked or grabbed on the way) or is its own craft.
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RecoverPart && p.State == ParameterState.Incomplete
+                && ((c.SpawnedPartId is { } id && partIds is not null && partIds.Contains(id)) || (c.SpawnedPartVessel is { } own && string.Equals(own, vessel, StringComparison.Ordinal)))).ToList())
+                MarkComplete(c, p, vessel, ut);
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RescuePerson && p.State == ParameterState.Incomplete && p.PersonName is { } who && crew.Contains(who)).ToList())
                 MarkComplete(c, p, vessel, ut);
             // The tour comes home last: every visit has to be done first.
@@ -566,6 +570,23 @@ public sealed partial class ContractEngine
         }
         if (changed)
             _save?.Invoke();
+    }
+
+    /// <summary>
+    /// Plan 609: a vessel was thrown away or lost with <paramref name="partIds"/> aboard: a stranded part recovery whose part was among them fails. Called before the contract's own clean-up, so the part's craft is not
+    /// removed a second time.
+    /// </summary>
+    public void OnPartsLost(IReadOnlyList<string> partIds, double ut)
+    {
+        foreach (var c in _book.ActiveContracts.ToList())
+        {
+            if (c.SpawnedPartId is not { } id || !partIds.Contains(id))
+                continue;
+            c.SpawnedPartId = null;
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RecoverPart && p.State == ParameterState.Incomplete).ToList())
+                MarkFailed(c, p, ut, (p.PartName ?? "The part") + " was lost");
+        }
+        _save?.Invoke();
     }
 
     /// <summary>People were lost (died with their vessel, or their vessel was terminated): a rescue of one of them fails.</summary>

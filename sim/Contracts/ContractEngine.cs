@@ -127,6 +127,8 @@ public sealed partial class ContractEngine
             return "Mission Control runs " + max.ToString(Inv) + (max == 1 ? " contract" : " contracts") + " at a time; finish or cancel one, or upgrade Mission Control.";
         if (c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson) && Host is null)
             return "A stranded person cannot be placed in this game.";
+        if (c.Parameters.Any(p => p.Kind == ParameterKind.RecoverPart) && Host is null)
+            return "A stranded part cannot be placed in this game.";
         if (c.Parameters.Any(p => p.Kind == ParameterKind.ReturnPeople) && Host is null)
             return "Tourists cannot join the roster in this game.";
         return null;
@@ -167,12 +169,31 @@ public sealed partial class ContractEngine
             return "No such contract.";
         if (AcceptRefusal(c) is { } refusal)
             return refusal;
+        // Plan 609: the stranded part goes first, so a person who cannot be placed takes it away again.
+        if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.RecoverPart) is { } strand)
+        {
+            var info = World();
+            var body = info?.Find(strand.Body ?? "");
+            var title = info is null ? strand.PartName ?? "" : info.PartTitle(strand.PartName ?? "");
+            var vesselName = title + " (stranded)";
+            var onGround = strand.TestSituation == ContractSituation.Landed;
+            var strandedId = info is null || body is null
+                ? null
+                : Host!.SpawnStrandedPart(vesselName, strand.PartName ?? "", body.Name, _generator.RescueAltitude(body), onGround ? strand.Latitude : null, onGround ? strand.Longitude : null);
+            if (strandedId is null)
+                return "The stranded part cannot be placed.";
+            c.SpawnedPartId = strandedId;
+            c.SpawnedPartVessel = vesselName;
+        }
         if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.RescuePerson) is { } rescue)
         {
             var info = World();
             var body = info?.Find(rescue.Body ?? "");
             if (info is null || body is null || !Host!.SpawnStranded(rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)))
+            {
+                RemoveStrandedPart(c);
                 return "The stranded person cannot be placed.";
+            }
             c.SpawnedPerson = rescue.PersonName;
         }
         if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.ReturnPeople) is { } tour)
@@ -233,7 +254,17 @@ public sealed partial class ContractEngine
             Host?.RemoveStranded(person);
             c.SpawnedPerson = null;
         }
+        RemoveStrandedPart(c);
         RemoveTourists(c);
+    }
+
+    /// <summary>Plan 609: takes the stranded part's craft away when the contract did not finish (a part that was joined to another vessel stays with it).</summary>
+    private void RemoveStrandedPart(Contract c)
+    {
+        if (c.SpawnedPartId is { } id)
+            Host?.RemoveStrandedPart(id);
+        c.SpawnedPartId = null;
+        c.SpawnedPartVessel = null;
     }
 
     /// <summary>Takes the tour's tourists out of the roster (the tour ended, whichever way).</summary>
@@ -286,6 +317,8 @@ public sealed partial class ContractEngine
         var r = c.Rewards;
         var reward = _rewards.Apply(new CareerReward(RewardReason.ContractReward, c.TitleKey, r.RewardFunds, r.RewardScience, r.RewardReputation));
         c.SpawnedPerson = null;
+        c.SpawnedPartId = null;
+        c.SpawnedPartVessel = null;
         RemoveTourists(c);
         Trim();
         _save?.Invoke();
