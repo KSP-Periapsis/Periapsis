@@ -180,6 +180,8 @@ public sealed partial class DemoFreePlaySession
         foreach (var kv in shifted)
             _unpacked[kv.Key] = kv.Value;
         _rolling.Remove(index);
+        _leftBodies.Remove(index);
+        _leftHeight.Remove(index);
         RemapRolling(i => i > index ? i - 1 : i);
         _heldAttitudeBodyFixed.Remove(index);
         var shiftedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => kv.Key > index ? kv.Key - 1 : kv.Key, kv => kv.Value);

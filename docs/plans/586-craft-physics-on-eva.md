@@ -14,7 +14,7 @@ A landed craft moving over the ground faster than `RollingStopSpeedMetresPerSeco
 in the bubble and is listed in `_rolling`. `StepRollingCraft` moves it along the surface on its momentum (centre kept at the surface plus the piece's clearance, attitude
 following the body's turn and the ground's curvature), and slows it by rolling resistance (0.4 m/s2 [H]) or, with the brake latch set when control left (plan 542's
 saved switch), by the brakes (3.0 m/s2 [H]). Below the stop speed (or past the pack range) it is held on the surface (`HoldRollingCraft`). Control returning to it
-(boarding) takes it out of `_rolling`. Indices are remapped with the other per-index state. Slopes and wheel physics are not modelled: it is a ground-following slide with friction.
+(boarding) takes it out of `_rolling`. Indices are remapped with the other per-index state. Slopes and wheel physics are not modelled: it is a ground-following slide with friction. (Plan 607: a wheeled craft gets its full wheel physics within 200 m of the person; this slide remains beyond that and for craft without wheels.)
 
 ## Outcome
 

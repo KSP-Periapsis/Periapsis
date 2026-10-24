@@ -1022,7 +1022,7 @@ public partial class Boot : Node3D
         if (RoverTerrainCheck.IsScenario(harnessScenario))
             _roverTerrainCheck = new RoverTerrainCheck(_session, () => _bodies, _boot.ElevationCatalog?.Sampler, _input, () => _camera?.GlobalPosition ?? Vector3.Zero,
                 (body, latitude, longitude) => AfterDebugPlacement(_session.DebugLandOnSurface(body, latitude, longitude, out var placeMessage), placeMessage).Ok,
-                ReadArg(args, "-rt-body") ?? "moon", ParseDouble(ReadArg(args, "-rt-lat"), 10.0), ParseDouble(ReadArg(args, "-rt-lon"), 20.0), ReadArg(args, "-rt-board") == "1");
+                ReadArg(args, "-rt-body") ?? "moon", ParseDouble(ReadArg(args, "-rt-lat"), 10.0), ParseDouble(ReadArg(args, "-rt-lon"), 20.0), ReadArg(args, "-rt-board") == "1", ReadArg(args, "-rt-left"));
         if (SurfaceCheck.IsScenario(harnessScenario))
             _surfaceCheck = new SurfaceCheck(_session, _vessel, _camera, SaveShot, outDir, ReadArg(args, "-surfaces-fault"));
         if (GimbalSenseCheck.IsScenario(harnessScenario))

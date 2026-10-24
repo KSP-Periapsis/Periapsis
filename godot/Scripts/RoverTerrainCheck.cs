@@ -19,7 +19,7 @@ namespace Periapsis.GodotHead;
 /// wheels rest on) and a ray cast straight down through the triangles the head has uploaded for that spot (what is drawn). The report holds the gap (median, 95th
 /// percentile, largest), the shallowest quadtree level a point was drawn at, the frames the terrain was still building and the rover's top speed, for the rest and for the drive.
 /// </summary>
-public sealed class RoverTerrainCheck
+public sealed partial class RoverTerrainCheck
 {
     public const string Scenario = "rover-terrain";
     public const double PlaceAtSeconds = 0.05;
@@ -71,9 +71,10 @@ public sealed class RoverTerrainCheck
     private double _boardedAt = -1;
 
     public RoverTerrainCheck(DemoFreePlaySession session, Func<BodyNodes?> bodies, BodyElevationSampler? sampler, FlightInput input, Func<Vector3> camera,
-        Func<int, double, double, bool> place, string bodyKind, double lat, double lon, bool board = false)
+        Func<int, double, double, bool> place, string bodyKind, double lat, double lon, bool board = false, string? left = null)
     {
         _board = board;
+        _left = string.IsNullOrEmpty(left) ? null : left;
         _session = session;
         _bodies = bodies;
         _sampler = sampler;
@@ -85,11 +86,18 @@ public sealed class RoverTerrainCheck
         _lon = lon;
     }
 
-    public bool Failed => _error is not null || (_board && (!_boarded || Math.Abs(_radiusMax - _radiusBefore) > 0.1 || Math.Abs(_radiusMin - _radiusBefore) > 0.1 || _peakVertical > 0.3)) || (!_board && _drive.Gaps.Count == 0 || _drive.Misses > 0 || Percentile(_drive.Gaps, 1.0) > HeldGapMetres || Percentile(_rest.Gaps, 1.0) > HeldGapMetres);
+    public bool Failed => _error is not null || (_left is not null
+        ? LeftFailed
+        : (_board && (!_boarded || Math.Abs(_radiusMax - _radiusBefore) > 0.1 || Math.Abs(_radiusMin - _radiusBefore) > 0.1 || _peakVertical > 0.3)) || (!_board && _drive.Gaps.Count == 0 || _drive.Misses > 0 || Percentile(_drive.Gaps, 1.0) > HeldGapMetres || Percentile(_rest.Gaps, 1.0) > HeldGapMetres));
 
     /// <summary>The keys of this frame: the placement once, then full throttle.</summary>
     public void DriveBeforeStep(double t)
     {
+        if (_left is not null)
+        {
+            DriveLeft(t);
+            return;
+        }
         if (_board)
         {
             DriveBoarding(t);
@@ -178,7 +186,7 @@ public sealed class RoverTerrainCheck
 
     public void Sample(double t)
     {
-        if (_board || !_placed || _error is not null || _sampler is null || t < PlaceAtSeconds + 1.5)
+        if (_left is not null || _board || !_placed || _error is not null || _sampler is null || t < PlaceAtSeconds + 1.5)
             return;
         if (!_session.TryPrimaryPhys(out var phys, out var body) || body.Id != _bodyId || body.EquatorialRadius is not double radius)
             return;
@@ -264,6 +272,7 @@ public sealed class RoverTerrainCheck
         longitude = _lon,
         heldGapMetres = HeldGapMetres,
         boarding = _board ? new { evaRefusal = _evaRefusal, boardRefusal = _boardRefusal, boarded = _boarded, boardedAtSeconds = _boardedAt, frames = _boardFrames, heightBeforeMetres = Safe(_heightBefore), heightMinMetres = Safe(_heightMin), heightMaxMetres = Safe(_heightMax), radiusChangeMinMetres = Safe(_radiusMin - _radiusBefore), radiusChangeMaxMetres = Safe(_radiusMax - _radiusBefore), peakVerticalSpeed = Math.Round(_peakVertical, 4), firstFrames = _trace.ToArray() } : null,
+        leftCraft = _left is not null ? LeftReport() : null,
         atRest = Describe(_rest),
         driving = Describe(_drive),
         allHeld = !Failed,

@@ -5688,6 +5688,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (entry.LandedBodyFixed is not null)
             {
                 // Held on the surface by World's rails step; integrating it would drop it (plan 064).
+                // Plan 607: a wheeled craft its crew left wakes with its wheel physics when the person comes back within range.
+                if (_craftSwitches.Count > 0 && TryResumeLeftCraft(i, body, self.Position))
+                    continue;
                 _unpacked.Remove(i);
                 continue;
             }
@@ -7656,27 +7659,64 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var com = MassOf(assemblyParts).Com;
         var mass = _flight?.ActivePhysics?.Mass is double m && m > 0 ? m : PrimaryInventory?.TotalMassKg ?? 1.0;
+
+        var elements = BuildContactElements(wheelParts, com, mass, _contactAxes, out var fallbacks);
+
+        var noseBody = ControlFrame.Rotate(Vec3.UnitZ);
+        // Plan 228: the sign resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
+        var feet = new List<double>(elements.Length);
+        foreach (var el in elements)
+            if (el.Kind != Data.Parts.WheelKind.Leg)
+                feet.Add(Vec3.Dot(el.AnchorVesselFrame, noseBody));
+        var steerReference = WheelSteering.Reference(feet);
+        var steerVessel = World.Vessels[PrimaryVesselIndex];
+        for (var i = 0; i < elements.Length; i++)
+        {
+            var wheelSpec = _wheelsByPartName![wheelParts[i].PartName];
+            var wheelId = wheelParts[i].PartInstanceId;
+            elements[i] = elements[i] with
+            {
+                SteerSign = WheelSteering.Resolve(
+                    WheelSteering.Flag(steerVessel.WheelSteerEnabled, wheelId, true),
+                    WheelSteering.Flag(steerVessel.WheelSteerInvert, wheelId, false),
+                    Vec3.Dot(elements[i].AnchorVesselFrame, noseBody),
+                    WheelSteering.Flag(steerVessel.WheelSteerAutoAdjust, wheelId, wheelSpec.AutoSteeringAdjust), steerReference),
+            };
+        }
+
+        if (_contactElements is null || _contactElements.Length != elements.Length || _contactStates is null)
+            _contactStates = new ContactElementState[elements.Length];
+        _contactElements = elements;
+        _contactAxisFallbacks = fallbacks;
+    }
+
+    /// <summary>
+    /// The contact elements of <paramref name="wheelParts"/> (anchors, axes, rolling directions) for a craft of <paramref name="mass"/> kg with its centre of mass at
+    /// <paramref name="com"/> (assembly frame). Shared by the controlled vessel and a craft left behind that keeps its wheel physics (plan 607);
+    /// <paramref name="axes"/> holds each part's suspension axis, decided once.
+    /// </summary>
+    private ContactElement[] BuildContactElements(IReadOnlyList<CraftAssemblyPart> wheelParts, Vec3 com, double mass, Dictionary<string, Vec3> axes, out int fallbacks)
+    {
         var share = mass / wheelParts.Count;
 
         // Risk 8 consensus: the normalised mean of every element's part-local down.
         var consensusDown = WheelConsensusDown(wheelParts);
 
-        var noseBody = ControlFrame.Rotate(Vec3.UnitZ);
         var elements = new ContactElement[wheelParts.Count];
-        var fallbacks = 0;
+        fallbacks = 0;
         var cosLimit = System.Math.Cos(SuspensionAxisFallbackDegrees * System.Math.PI / 180.0);
         for (var i = 0; i < wheelParts.Count; i++)
         {
             var part = wheelParts[i];
-            var spec = _wheelsByPartName[part.PartName];
+            var spec = _wheelsByPartName![part.PartName];
             var origin = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - com);
-            if (!_contactAxes.TryGetValue(part.PartInstanceId, out var axis))
+            if (!axes.TryGetValue(part.PartInstanceId, out var axis))
             {
                 // [H] the suspension runs along the part's own local down.
                 axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
                 if (consensusDown is { } down && Vec3.Dot(axis, down) < cosLimit)
                     axis = down.Normalized;
-                _contactAxes[part.PartInstanceId] = axis;
+                axes[part.PartInstanceId] = axis;
             }
 
             var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
@@ -7707,31 +7747,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share);
         }
 
-        // Plan 228: the sign resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
-        var feet = new List<double>(elements.Length);
-        foreach (var el in elements)
-            if (el.Kind != Data.Parts.WheelKind.Leg)
-                feet.Add(Vec3.Dot(el.AnchorVesselFrame, noseBody));
-        var steerReference = WheelSteering.Reference(feet);
-        var steerVessel = World.Vessels[PrimaryVesselIndex];
-        for (var i = 0; i < elements.Length; i++)
-        {
-            var wheelSpec = _wheelsByPartName[wheelParts[i].PartName];
-            var wheelId = wheelParts[i].PartInstanceId;
-            elements[i] = elements[i] with
-            {
-                SteerSign = WheelSteering.Resolve(
-                    WheelSteering.Flag(steerVessel.WheelSteerEnabled, wheelId, true),
-                    WheelSteering.Flag(steerVessel.WheelSteerInvert, wheelId, false),
-                    Vec3.Dot(elements[i].AnchorVesselFrame, noseBody),
-                    WheelSteering.Flag(steerVessel.WheelSteerAutoAdjust, wheelId, wheelSpec.AutoSteeringAdjust), steerReference),
-            };
-        }
-
-        if (_contactElements is null || _contactElements.Length != elements.Length || _contactStates is null)
-            _contactStates = new ContactElementState[elements.Length];
-        _contactElements = elements;
-        _contactAxisFallbacks = fallbacks;
+        return elements;
     }
 
     /// <summary>

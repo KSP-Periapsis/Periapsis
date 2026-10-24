@@ -225,6 +225,12 @@ public sealed partial class DemoFreePlaySession
         // Plan 586: a craft that is rolling over the ground keeps moving in the bubble (momentum, rolling resistance, brakes) instead of being frozen where it stood.
         var outgoingRolling = outgoingLanded && !outgoingFloating && outgoingKind == VesselKind.Craft && outgoingStaysInBubble
             && GroundSpeed(phys, body) > RollingStartSpeedMetresPerSecond;
+        // Plan 607: a wheeled craft its crew steps out of keeps its wheel physics while the person is near (a rover on a slope rolls or stays by its brakes).
+        var outgoingOnWheels = outgoingLanded && !outgoingFloating && outgoingKind == VesselKind.Craft && outgoingStaysInBubble
+            && World.Vessels[index].Kind == VesselKind.Eva && HasWheelsForContact(World.Vessels[PrimaryVesselIndex])
+            && PositionOf(index, body) is { } nearby && (nearby.Position - phys.Position).Magnitude < LeftCraftFullPhysicsMetres;
+        if (outgoingOnWheels)
+            outgoingRolling = true;
         if (outgoingRolling)
             outgoingLanded = false;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
@@ -235,6 +241,8 @@ public sealed partial class DemoFreePlaySession
         RemapVesselIndices(remap);
         _separating.Clear();
         _rolling.Remove(PrimaryVesselIndex); // the craft control goes to is flown again
+        _leftBodies.Remove(PrimaryVesselIndex);
+        _leftHeight.Remove(PrimaryVesselIndex);
         var outgoing = remap(PrimaryVesselIndex);
         _unpacked.Remove(PrimaryVesselIndex);
         _limpPersons.Remove(PrimaryVesselIndex);
@@ -257,7 +265,11 @@ public sealed partial class DemoFreePlaySession
         {
             _unpacked[outgoing] = phys;
             if (outgoingRolling)
+            {
                 _rolling.Add(outgoing);
+                if (outgoingOnWheels)
+                    BeginLeftCraft(outgoing);
+            }
         }
         else
             World.SetOnRails(outgoing, true); // its record is already the rails form (CommitFlightToWorld above)
@@ -402,6 +414,8 @@ public sealed partial class DemoFreePlaySession
         World.RemoveVessel(index);
         _unpacked.Remove(index);
         _rolling.Remove(index);
+        _leftBodies.Remove(index);
+        _leftHeight.Remove(index);
         _heldAttitudeBodyFixed.Remove(index);
         RemapVesselIndices(i => i > index ? i - 1 : i);
         if (TargetVesselIndex == index)

@@ -46,6 +46,7 @@ public sealed partial class DemoFreePlaySession
 
     private void RemapRolling(Func<int, int> remap)
     {
+        RemapLeftCrafts(remap);
         if (_rolling.Count == 0)
             return;
         var moved = _rolling.Select(remap).ToList();
@@ -66,6 +67,9 @@ public sealed partial class DemoFreePlaySession
     private Periapsis.Sim.Physics.PhysicsState StepRollingCraft(int index, Periapsis.Sim.Physics.PhysicsState phys, BodyRecord body, double deltaTime, out bool stopped)
     {
         stopped = false;
+        // Plan 607: a wheeled craft left by its crew keeps its wheel physics while the person is near.
+        if (UseLeftCraftContact(index, phys, body, deltaTime, out var leftCraft))
+            return StepLeftCraftContact(index, leftCraft, phys, body, deltaTime);
         var entry = World.Vessels[index];
         var braked = _craftSwitches.TryGetValue(index, out var sw) && sw.Brake;
         var decel = braked ? RollingBrakeDecelMetresPerSecondSquared : RollingResistanceDecelMetresPerSecondSquared;
@@ -96,7 +100,8 @@ public sealed partial class DemoFreePlaySession
             var up = moved.Normalized;
             var inertialGuess = BodyFixedFrame.ToInertial(moved, theta1);
             var surface = SurfaceRadiusUnder(inertialGuess, body, ut1) ?? posBf.Magnitude;
-            var radius = surface + PieceClearance(entry.AssemblyParts, attitude, inertialGuess);
+            // Plan 607: a craft that was on its wheels stays at the height it had (its wheels carry it), not re-seated on its lowest box.
+            var radius = surface + (_leftHeight.TryGetValue(index, out var keptHeight) ? keptHeight : PieceClearance(entry.AssemblyParts, attitude, inertialGuess));
             var newPosBf = up * radius;
             var newVelBf = dir - up * Vec3.Dot(dir, up);
             newVelBf = newVelBf.SqrMagnitude > 1e-12 ? newVelBf.Normalized * newSpeed : Vec3.Zero;
@@ -128,10 +133,20 @@ public sealed partial class DemoFreePlaySession
         _rolling.Remove(index);
         if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
             return;
+        if (_leftBodies.TryGetValue(index, out var wheelState) && wheelState.Full && _unpacked.TryGetValue(index, out var onWheels))
+            NoteLeftHeight(index, onWheels, body); // plan 607: it was on its wheels a step ago
         if (_unpacked.TryGetValue(index, out var phys))
             World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
         _unpacked.Remove(index);
         HoldPieceOnSurface(index, body, 0);
+        _leftBodies.Remove(index);
+        if (_leftHeight.Remove(index, out var keptHeight) && World.Vessels[index].LandedBodyFixed is { } heldPoint)
+        {
+            // Plan 607: held at the height its wheels carried it at, so boarding it again does not make it jump.
+            var vessel = World.Vessels[index].Vessel;
+            if (SurfaceRadiusUnder(vessel.RelativeState(body.Mu).Position, body, vessel.UniversalTime) is double surface)
+                World.SetLandedBodyFixed(index, heldPoint.Normalized * (surface + keptHeight));
+        }
         var theta = body.RotationAngleAt(World.Vessels[index].Vessel.UniversalTime);
         _heldAttitudeBodyFixed[index] = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * (World.Vessels[index].Attitude ?? Quat.Identity)).Normalized;
     }
