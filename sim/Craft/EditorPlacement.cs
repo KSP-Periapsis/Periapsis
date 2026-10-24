@@ -414,10 +414,14 @@ public static class EditorPlacement
                 // node's wins over one that would turn the part round when the two are nearly as close, so the outer node is not lost to the inner one 2 cm nearer the cursor.
                 // Plan 549: not when the held node already lies on the side the parent node points to (a part held inside the bay, past the inner node): there the inner node is the one meant.
                 var parentDirWorld = parentPose.Rotation.Rotate(Direction(parentNode)).Normalized;
-                var heldInsideOfNode = Vec3.Dot(childNodeGuess - parentNodeWorld, parentDirWorld) > 0.0;
+                // Plan 612: "on the side the node points to" needs a margin (a held node exactly on the node, or a float's width past it, is not inside), or the inner node won the tie.
+                var heldInsideOfNode = Vec3.Dot(childNodeGuess - parentNodeWorld, parentDirWorld) > SameNodePointMetres;
                 if (!heldInsideOfNode && Vec3.Dot(ghostRotation.Rotate(Direction(childNode)).Normalized, parentDirWorld) > 0.0)
                     measure +=project is not null ? SameFacingBiasPixels : SameFacingBiasMetres;
-                if (measure < nearestMeasure)
+                // Plan 612: two nodes at one point (the Mk3 cargo ramp's top and top2) tie; the outer one (farthest along its own direction from the part's centre) takes the part, not the one the config lists first.
+                var tied = nearest is { } current && System.Math.Abs(measure - nearestMeasure) < 1e-6
+                    && Vec3.Dot(Position(parentNode), Direction(parentNode).Normalized) > Vec3.Dot(Position(current), Direction(current).Normalized) + 1e-9;
+                if (measure < nearestMeasure - 1e-6 || tied)
                 {
                     nearestMeasure = measure;
                     nearestMetres = (parentNodeWorld - childNodeGuess).Magnitude;
