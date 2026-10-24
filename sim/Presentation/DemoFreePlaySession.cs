@@ -3124,7 +3124,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (spawnOnPad && onPadDeck)
             session.RepinSpawnToPadRest();
         else if (spawnOnPad)
+        {
+            session.SeatOnGear(spawnPosition);
             session.CommitFlightToWorld();
+        }
 
         // Plan 076: build EC pool snapshot and panel tracking state from the primary vessel.
         session.RebuildEcSnapshot();
@@ -3245,7 +3248,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (onPadDeck)
             RepinSpawnToPadRest();
         else
+        {
+            SeatOnGear(spawnPosition);
             CommitFlightToWorld();
+        }
 
         // Plan 076: rebuild EC snapshot after respawn.
         RebuildEcSnapshot();
@@ -6819,6 +6825,55 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return aftClearance;
         var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: partExtentsByPartName);
         return VesselCollisionShape.ClearanceBelowCentre(spheres, attitude, up) ?? aftClearance;
+    }
+
+    /// <summary>Plan 611: the gap left under the lowest wheel of a craft stood on its gear at spawn.</summary>
+    public const double GearSeatGapMetres = 0.005;
+
+    /// <summary>Plan 611: the largest pitch a spawn will turn a craft by to bring its wheels to the ground together.</summary>
+    public const double GearSeatMaxPitchDegrees = 6.0;
+
+    /// <summary>
+    /// Plan 611: stands a wheeled craft spawned on a surface (the runway) on its gear, as the original's planes sit: pitched until the two wheels
+    /// that carry it touch together, with the lowest wheel a few millimetres above the ground (<paramref name="surfaceBodyFixed"/> is the ground
+    /// point plus <see cref="RunwaySpawnClearanceMetres"/>, as <see cref="ResolveRunwayBodyFixedPosition"/> gives it). Dropped level, the lowest wheel
+    /// hit alone and its impact swung the craft past the tipping angle (Ravenspear Mk1, Mk3, Thunderbird). Leaves a craft with fewer than two wheels,
+    /// or whose wheels do not span the centre of mass, as the spawn made it.
+    /// </summary>
+    private void SeatOnGear(Vec3 surfaceBodyFixed)
+    {
+        if (_flight?.ActivePhysics is not { } phys || World.Vessels.Count <= PrimaryVesselIndex
+            || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts || _wheelsByPartName is null)
+            return;
+        // The elements are built on the side: the session's own contact state is left for its first step.
+        var wheelParts = BuildWheelPartsForVessel(parts);
+        if (wheelParts.Count < 2)
+            return;
+        var elements = BuildContactElements(wheelParts, MassOf(parts).Com, phys.Mass, new Dictionary<string, Vec3>(StringComparer.Ordinal), out _);
+        var attitude = EffectiveAttitude;
+        var up = phys.Position.Normalized;
+        var noseWorld = attitude.Rotate(ControlFrame.Rotate(Vec3.UnitZ));
+        var nose = noseWorld - up * Vec3.Dot(noseWorld, up);
+        if (nose.SqrMagnitude < 1e-12)
+            return;
+        nose = nose.Normalized;
+        var points = new List<(double Along, double Depth)>(elements.Length);
+        foreach (var e in elements)
+        {
+            if (e.Kind == Data.Parts.WheelKind.Leg)
+                continue;
+            var contact = attitude.Rotate(e.AnchorVesselFrame + e.AxisVesselFrame * (e.TravelMetres + e.RadiusMetres));
+            points.Add((Vec3.Dot(contact, nose), -Vec3.Dot(contact, up)));
+        }
+        if (points.Count < 2 || GearSeating.Solve(points, GearSeatMaxPitchDegrees * System.Math.PI / 180.0) is not { } seat)
+            return;
+
+        var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
+        var radius = surfaceBodyFixed.Magnitude - RunwaySpawnClearanceMetres + seat.DepthBelowCentreMetres + GearSeatGapMetres;
+        var pitch = Quat.FromAxisAngle(Vec3.Cross(nose, up).Normalized, seat.PitchRadians);
+        var placed = CraftSpawn.SurfacePhysicsState(body, UniversalTime, phys.Mass, bodyFixedPosition: surfaceBodyFixed.Normalized * radius);
+        _flight = FlightSession.FromPhysics(placed, name: World.Vessels[PrimaryVesselIndex].Vessel.Name);
+        SetPrimaryAttitude((pitch * attitude).Normalized);
     }
 
     /// <summary>

@@ -23,9 +23,11 @@ Entries are marked with how much confidence to place in them:
 
 After getting stuck on the level-2 runway's edge (since fixed, plan 584), "Revert to launch" put the craft high above the
 runway and it fell hard. Not reproduced; revert reads nothing from the craft (plan 584). Repro idea: revert while wedged.
-
-### Three stock planes tip back onto their tail on the runway - [found 2026-10-23, plan 541, not diagnosed further]
-Ravenspear Mk1, Ravenspear Mk3 and Thunderbird spawn level, then pitch up 17, 2.5 and 11 degrees within 5 s and stay: nose wheel load 0, one hull point (the engine's tail tip) in contact. Their centre of mass is at or behind the main gear line in the sim (Thunderbird: CoM z -4.69 against main gear -4.67). Check the sim's CoM (dry masses, fuel masses, part `physicsSignificance`) against the original's on these three, and the gear's reach, before touching the hull.
+Plan 611 tried, in the sim (Aeris 4A and Thunderbird, `TrySpawnCraftAtSite` runway, `RunwaySeating611Tests`): a revert right after a
+launch, after 40 s of flight at 5 km and 300 m/s, after 20 s rolling down the strip at 60 m/s, and twice in a row. Every spawn
+starts at the same radius as a fresh launch (to the millimetre), falls at the same 1.3 m/s and rests at the same radius: the sim
+spawn reads only the strip point and the craft. Not tried, needs the head: the level-2 runway in a live game (`RunwayMarkers`, the
+plan 510 pad relocation and the cached `ResolveSurfaceSite` are not in the sim's fixed-strip path), and a revert under time warp.
 
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
