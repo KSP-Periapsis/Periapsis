@@ -123,13 +123,14 @@ float value_noise(vec2 p) {")
     float m = max(emit.r, max(emit.g, emit.b));
     float face = smoothstep(0.0, 0.35, clamp(v_facing, 0.0, 1.0));
     // Opaque and white at the exit, fading over the same one to two bell widths as the hot spot.
-    float opaque = clamp(near_gain * exp(-along / max(0.6 * near_len, 0.005)), 0.0, 1.0) * face;
+    // Plan 580: a full plateau over the first ~2 bell widths (near_len is 0.75 widths), across the whole width (only the very silhouette thins), then a smooth fade.
+    float opaque = near_gain * (1.0 - smoothstep(1.6 * near_len, 3.6 * near_len, along)) * smoothstep(0.0, 0.06, clamp(v_facing, 0.0, 1.0));
     // Soot: two low-frequency fields, one scrolling downstream and one drifting, so streaks form and fade; mostly the outer layer, fewer in vacuum.
-    float s1 = soot_noise(vec2(v_uv.x * 8.0, along * 7.0 - TIME * 2.2));
-    float s2 = soot_noise(vec2(v_uv.x * 8.0 + 3.1, along * 4.0 - TIME * 0.9 + 5.3 + 0.8 * sin(TIME * 0.9)));
+    float s1 = soot_noise(vec2(v_uv.x * 8.0, along * 7.0 - TIME * 16.0));
+    float s2 = soot_noise(vec2(v_uv.x * 8.0 + 3.1, along * 4.0 - TIME * 7.0 + 5.3 + 0.8 * sin(TIME * 0.9)));
     float streak = smoothstep(0.38, 0.6, 0.55 * s1 + 0.45 * s2);
     float outer = 0.6 + 0.4 * (1.0 - clamp(v_facing, 0.0, 1.0));
-    float zone = smoothstep(0.03, 0.12, along) * (1.0 - smoothstep(0.6, 0.97, along));
+    float zone = smoothstep(1.8 * near_len, 3.8 * near_len, along) *(1.0 - smoothstep(0.6, 0.97, along));
     float soot = streak * outer * zone * face * mix(1.0, 0.3, expand) * near_gain;
     float base_alpha = min(m * 0.85, 0.85);
     vec3 hue = colour * min(1.0, 0.7 + m);

@@ -341,7 +341,16 @@ internal sealed partial class PlumeCensus
             side = up.Cross(Vector3.Forward).Normalized();
         if (GalleryMode == "gimbal" && _galleryTurnAxis is { } axis)
             side = axis;
-        _camera.SetFreeView(focus + side * distance - up * (0.2f * distance), focus, up);
+        var below = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_VIEW") == "below";
+        if (below)
+        {
+            // Plan 580: looking up into the bell from under and a little to the side, along the exhaust direction.
+            var exit = nozzle.ExitWorld;
+            var back = nozzle.ExhaustWorld.Normalized();
+            _camera.SetFreeView(exit + back * (0.9f * distance) + side * (0.35f * distance), exit, up);
+        }
+        else
+            _camera.SetFreeView(focus + side * distance - up * (0.2f * distance), focus, up);
         if (++_galleryFrame < 6)
             return;
         // Plan 570: PERIAPSIS_PLUME_SEQUENCE=1 takes three shots 0.5 s apart (<label>-s0..s2) to show the soot streaks changing.
@@ -374,8 +383,29 @@ internal sealed partial class PlumeCensus
                 }
             profile.Add(Math.Round(sum / 9.0, 3));
         }
+        // Plan 580: pixels over the bell's mouth (a disc of 0.7 bell radius around the exit centre): the fraction that is bright (plume colour, not the dark bell interior).
+        int discTotal = 0, discBright = 0;
+        {
+            var centre = _camera.UnprojectPosition(nozzle.ExitWorld);
+            var edgeScreen = _camera.UnprojectPosition(nozzle.ExitWorld + _camera.GlobalBasis.X * (float)(0.7 * nozzle.NozzleRadiusMetres));
+            var rad = Math.Max(2.0, Math.Abs(edgeScreen.X - centre.X));
+            for (var dx = -(int)rad; dx <= (int)rad; dx += 2)
+                for (var dy = -(int)rad; dy <= (int)rad; dy += 2)
+                {
+                    if (dx * dx + dy * dy > rad * rad)
+                        continue;
+                    var x = Math.Clamp((int)centre.X + dx, 0, image.GetWidth() - 1);
+                    var y = Math.Clamp((int)centre.Y + dy, 0, image.GetHeight() - 1);
+                    var c = image.GetPixel(x, y);
+                    discTotal++;
+                    if (Math.Max(c.R, Math.Max(c.G, c.B)) > 0.6f)
+                        discBright++;
+                }
+        }
         _galleryRows.Add(new
         {
+            mouthBrightFraction = discTotal == 0 ? 0.0 : Math.Round((double)discBright / discTotal, 3),
+            mouthSamples = discTotal,
             brightnessAlongAxis = profile,
             // Plan 570: the blended kerosene look; its alpha at the exit is near_gain * exp(0) * facing term = 1 (the shader's opaque term).
             liquidLook = nozzle.Material.Shader is { } sh && sh.Code.Contains("blend_mix"),
