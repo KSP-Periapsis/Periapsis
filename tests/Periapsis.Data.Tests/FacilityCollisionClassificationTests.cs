@@ -29,6 +29,13 @@ public class FacilityCollisionClassificationTests
     [InlineData("End27_Mesh", true)]
     [InlineData("Section1_Mesh", true)]
     [InlineData("Section4_Mesh", true)]
+    // Plan 584: the lower runway levels' slab nodes.
+    [InlineData("runway1", true)]
+    [InlineData("runway7", true)]
+    [InlineData("grass_dirt_transition", true)]
+    [InlineData("transition", true)]
+    [InlineData("runway_lev1_v2", true)]
+    [InlineData("runway_lights", false)]
     // The families plan 042b left out on purpose: they are structures a craft can hit.
     [InlineData("PadFXReceiver", false)]
     [InlineData("launchpad_tower", false)]

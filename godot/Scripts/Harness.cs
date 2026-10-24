@@ -153,6 +153,8 @@ public sealed class Harness
     private double _altitudeStart = double.NaN;
     private double _utStartWorld;
     private double? _utStartPhysics;
+    // Plan 584: trace lines per simulated second of the contacts scenario (PERIAPSIS_CONTACTS_TRACE_RATE, default 1).
+    private readonly double _traceRate = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_TRACE_RATE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) && r >= 1 ? System.Math.Round(r) : 1.0;
     private int _stageStart;
     private int _partCountStart;
 
@@ -214,7 +216,15 @@ public sealed class Harness
             // Full throttle down the strip after the settle, one stage request to light the engines; no steering.
             var lightEngines = !_stageRequested;
             _stageRequested = true;
-            _session.SetControls(new FlightControls(1.0, _session.CurrentControls.Attitude, StageRequested: lightEngines));
+            if (!_sidewaysDone && _simSeconds >= _settleSeconds + 0.5 && System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_SIDEWAYS") is { } sideways)
+            {
+                _sidewaysDone = true;
+                SendSideways(sideways);
+            }
+            // Plan 584: PERIAPSIS_CONTACTS_THROTTLE and PERIAPSIS_CONTACTS_YAW (steer, -1..1) drive the craft slowly off the strip's side.
+            var throttle = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_THROTTLE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var envThrottle) ? envThrottle : 1.0;
+            var yaw = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_YAW"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var envYaw) ? envYaw : 0.0;
+            _session.SetControls(new FlightControls(throttle, _session.CurrentControls.Attitude, 0.0, yaw, 0.0, StageRequested: lightEngines));
             return;
         }
         if (_scenario == GimbalScenario || _scenario == WheelsScenario)
@@ -261,6 +271,12 @@ public sealed class Harness
             _settleTaken = true;
             _settle = ContactsReading();
         }
+        if (_simSeconds >= _profileDue && System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_PROFILE") == "1")
+        {
+            _profileDue = double.MaxValue;
+            _settle ??= new Dictionary<string, object?>();
+            _settle["crossSection"] = CrossSection();
+        }
         if (_scenario == ContactsScenario && _site == "runway" && _simSeconds >= _settleSeconds + 1.0 && ContactsReading() is { } step)
         {
             _rollSteps++;
@@ -290,10 +306,12 @@ public sealed class Harness
             });
         }
         // One line per simulated second of the contacts scenario: where the craft is, and what its wheels stand on.
-        if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds - System.Math.Round(_simSeconds)) < FixedStepSeconds * 0.5
+        if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds * _traceRate - System.Math.Round(_simSeconds * _traceRate)) < FixedStepSeconds * 0.5 * _traceRate
             && ContactsReading() is { } line)
         {
             line.Remove("describe");
+            // Plan 584: each wheel's source, compression and load, to see one leave the paving and keep its support.
+            line["wheelDetail"] = string.Join(" | ", _session.ContactReadouts.Select(e => $"{e.PartId}:{e.SurfaceSource}:{(e.InContact ? "c" : "-")}:{e.CompressionMetres:F3}/{e.TravelMetres:F2}:{e.LoadNewtons:F0}"));
             line.Remove("wheelLoadsNewtons");
             line["wheelSources"] = string.Join(",", _session.ContactReadouts.Select(e => e.SurfaceSource));
             line["siteAboveTerrainMetres"] = _session.SiteSurfaceAboveTerrainMetres() is { } above ? Round(above, 3) : null;
@@ -357,6 +375,79 @@ public sealed class Harness
             }
         }
         return reading;
+    }
+
+    private bool _sidewaysDone;
+    private double _profileDue = double.MaxValue;
+
+    /// <summary>Plan 584: PERIAPSIS_CONTACTS_SIDEWAYS="speed,lateral": puts the craft that many metres left of where it settled, nose to the left, rolling at that speed, so it drives off the strip's side.</summary>
+    private void SendSideways(string spec)
+    {
+        var parts = spec.Split(',');
+        var speed = double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
+        var lateral = double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+        if (!_session.TryPrimaryPhys(out var phys, out var body))
+            return;
+        var theta = body.RotationAngleAt(_session.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var up = com.Normalized;
+        var a = _runwayFrame!.LocalToBodyFixed(_end09);
+        var b = _runwayFrame!.LocalToBodyFixed(_end27);
+        var along = new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        along = (along - up * Vec3.Dot(along, up)).Normalized;
+        var left = Vec3.Cross(up, along);
+        // Stand mid-strip (400 m from the west end), `lateral` m to the left of the centreline, 3 m above the paving's top at the threshold; it drops onto whatever is there.
+        var threshold = new Vec3(a.X, a.Y, a.Z);
+        var target = (threshold + along * 400.0 + left * lateral).Normalized * (threshold.Magnitude + (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_CONTACTS_DROP"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var drop) ? drop : 3.0));
+        _profileDue = _simSeconds + 1.0;
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * _session.EffectiveAttitude).Normalized;
+        var nose = attitude.Rotate(Vec3.UnitZ);
+        Quat best = attitude;
+        var bestDot = double.MinValue;
+        foreach (var sign in new[] { -1.0, 1.0 })
+        {
+            var turned = (Quat.FromAxisAngle(up, sign * System.Math.PI / 2) * attitude).Normalized;
+            var d = Vec3.Dot(turned.Rotate(Vec3.UnitZ), left);
+            if (d > bestDot) { bestDot = d; best = turned; }
+        }
+        var noseNow = best.Rotate(Vec3.UnitZ);
+        var inertialPos = BodyFixedFrame.ToInertial(target, theta);
+        var velocityBody = noseNow * speed;
+        var inertialVel = BodyFixedFrame.ToInertial(velocityBody, theta) + BodyFixedFrame.SurfaceVelocity(inertialPos, body.RotationPeriod);
+        _session.SetPrimaryPhysics(phys with { Position = inertialPos, Velocity = inertialVel });
+        _session.SetPrimaryAttitude((Quat.FromAxisAngle(Vec3.UnitZ, theta) * best).Normalized);
+    }
+
+    /// <summary>Plan 584: the facility surfaces straight down across the craft's lateral line (one per metre): height over the drawn terrain, normal tilt, shape, ground tag.</summary>
+    private List<string> CrossSection()
+    {
+        var lines = new List<string>();
+        if (_session.FacilityProbe is not { } probe || !_session.TryPrimaryPhys(out var phys, out var body) || _runwayFrame is not { } frame)
+            return lines;
+        var theta = body.RotationAngleAt(_session.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var up = com.Normalized;
+        var a = frame.LocalToBodyFixed(_end09);
+        var b = frame.LocalToBodyFixed(_end27);
+        var along = new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        along = (along - up * Vec3.Dot(along, up)).Normalized;
+        var left = Vec3.Cross(up, along);
+        for (var lateral = -60; lateral <= 60; lateral++)
+        {
+            var from = com + left * lateral + up * 6.0;
+            var terrainRadius = double.NaN;
+            var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(from);
+            if (body.EquatorialRadius is > 0)
+                terrainRadius = Periapsis.Sim.Bodies.SurfaceQuery.ContactRadius(body, _session.ElevationSampler, lat, lon);
+            if (probe.World.TryRaycast(from, -up, 20.0, out var hit, 0.0))
+            {
+                var shape = probe.World.Shapes[hit.ShapeIndex];
+                lines.Add($"lat {lateral,4}: hit {hit.Point.Magnitude - terrainRadius:F2} above terrain, up.n {Vec3.Dot(hit.Normal.Normalized, up):F2}, {shape.Name}{(shape.IsGround ? " [ground]" : "")}");
+            }
+            else
+                lines.Add($"lat {lateral,4}: no facility surface; terrain at {terrainRadius - com.Magnitude:F2} rel to com");
+        }
+        return lines;
     }
 
     private double? RunwayLengthMetres()
