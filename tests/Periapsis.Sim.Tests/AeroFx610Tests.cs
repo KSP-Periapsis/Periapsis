@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Presentation;
+using Xunit;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 610: the look of the condensation and plasma sheath (<see cref="AeroFxRules"/>), on the shipped config values.</summary>
+public class AeroFx610Tests
+{
+    [Fact]
+    public void Nothing_below_mach_07_or_without_air()
+    {
+        Assert.True(AeroFxRules.Levels(null, 1.2, 200, 0.6).IsNone);
+        Assert.True(AeroFxRules.Levels(null, 0, 3000, 9).IsNone);
+        Assert.True(AeroFxRules.Levels(null, 1.2, 0, 0).IsNone);
+    }
+
+    [Fact]
+    public void Transonic_in_thick_air_is_white_condensation_peaking_at_mach_one()
+    {
+        var at1 = AeroFxRules.Levels(null, 0.9, 340, 1.0);
+        var at14 = AeroFxRules.Levels(null, 0.9, 480, 1.4);
+        var at08 = AeroFxRules.Levels(null, 0.9, 270, 0.8);
+        Assert.True(at1.Condensation > 0.7);
+        Assert.Equal(0.0, at1.Plasma, 6);
+        Assert.Equal(0.0, at1.Orange, 6);
+        Assert.True(at1.Condensation > at14.Condensation);
+        Assert.True(at1.Condensation > at08.Condensation);
+    }
+
+    [Fact]
+    public void Condensation_fades_with_the_density_the_config_names()
+    {
+        var thick = AeroFxRules.Levels(null, 0.30, 340, 1.0).Condensation;
+        var mid = AeroFxRules.Levels(null, 0.15, 340, 1.0).Condensation;
+        var thin = AeroFxRules.Levels(null, 0.0875, 340, 1.0).Condensation;
+        Assert.True(thick > mid && mid > thin);
+        Assert.Equal(0.0, thin, 6);
+    }
+
+    [Fact]
+    public void Reentry_is_orange_plasma_that_does_not_fade_with_thin_air()
+    {
+        var steep = AeroFxRules.Levels(null, 0.01, 5000, 16);
+        Assert.Equal(1.0, steep.Orange, 6);
+        Assert.True(steep.Plasma > 0.5);
+        Assert.Equal(0.0, steep.Condensation, 6);
+        // Near the edge of the atmosphere the whole effect thins out, with no jump at the fade start.
+        var edge = AeroFxRules.Levels(null, 0.0001, 7000, 22);
+        Assert.True(edge.Plasma < steep.Plasma);
+    }
+
+    [Fact]
+    public void White_turns_orange_between_the_two_config_machs()
+    {
+        var a = AeroFxRules.Levels(null, 0.05, 3000, 2.5).Orange;
+        var b = AeroFxRules.Levels(null, 0.05, 3000, 3.1).Orange;
+        var c = AeroFxRules.Levels(null, 0.05, 3000, 3.75).Orange;
+        Assert.Equal(0.0, a, 6);
+        Assert.True(b > 0.2 && b < 0.9);
+        Assert.Equal(1.0, c, 6);
+    }
+
+    [Fact]
+    public void Strength_grows_with_speed_and_density()
+    {
+        Assert.True(AeroFxRules.Strength(null, 4000, 0.01) > AeroFxRules.Strength(null, 2000, 0.01));
+        Assert.True(AeroFxRules.Strength(null, 3000, 0.05) > AeroFxRules.Strength(null, 3000, 0.01));
+    }
+}

@@ -316,6 +316,36 @@ public sealed class PhysicsConfig
     /// <summary><c>skinInternalConductionFactor</c> (0.005): multiplier to skin-to-interior conduction.</summary>
     public double SkinInternalConductionFactor { get; init; } = 0.005;
 
+    /// <summary>Plan 610: <c>aeroFXStartThermalFX</c>, the Mach number where the air effect starts turning from white to orange.</summary>
+    public double AeroFxStartThermalMach { get; init; } = 2.5;
+
+    /// <summary><c>aeroFXFullThermalFX</c>: the Mach number where the air effect is fully orange.</summary>
+    public double AeroFxFullThermalMach { get; init; } = 3.75;
+
+    /// <summary><c>aeroFXVelocityExponent</c>: the exponent on speed in the effect's strength.</summary>
+    public double AeroFxVelocityExponent { get; init; } = 3.5;
+
+    /// <summary><c>aeroFXDensityScalar1</c> (s1 of the density term s1 * d^e1 + s2 * d^e2).</summary>
+    public double AeroFxDensityScalar1 { get; init; } = 0.0091;
+
+    /// <summary><c>aeroFXDensityExponent1</c> (e1).</summary>
+    public double AeroFxDensityExponent1 { get; init; } = 0.5;
+
+    /// <summary><c>aeroFXDensityScalar2</c> (s2).</summary>
+    public double AeroFxDensityScalar2 { get; init; } = 0.09;
+
+    /// <summary><c>aeroFXDensityExponent2</c> (e2).</summary>
+    public double AeroFxDensityExponent2 { get; init; } = 2.0;
+
+    /// <summary><c>aeroFXMachFXFadeStart</c>: the density (kg/m3) where the white condensation starts to fade out.</summary>
+    public double AeroFxCondensationFadeStartDensity { get; init; } = 0.25;
+
+    /// <summary><c>aeroFXMachFXFadeEnd</c>: the density where the white condensation is gone.</summary>
+    public double AeroFxCondensationFadeEndDensity { get; init; } = 0.0875;
+
+    /// <summary><c>aeroFXDensityFadeStart</c>: the density below which the whole effect fades faster, near the edge of the atmosphere.</summary>
+    public double AeroFxDensityFadeStart { get; init; } = 0.0015;
+
     /// <summary>Relaxation rate for radiative cooling in vacuum (rails warp mode). A part's temperature
     /// exponentially approaches the ambient temperature with this rate constant (plan 070 §F).
     /// Labelled [C] — read from <c>Physics.cfg</c> as <c>analyticLerpRateSkin</c>.</summary>
@@ -424,6 +454,16 @@ public sealed class PhysicsConfig
             FullToCrossSectionLerpEnd = ReadDouble(file, "fullToCrossSectionLerpEnd", 1.5),
             ConductionFactor = ReadDouble(file, "conductionFactor", 120.0),
             SkinInternalConductionFactor = ReadDouble(file, "skinInternalConductionFactor", 0.005),
+            AeroFxStartThermalMach = ReadDouble(file, "aeroFXStartThermalFX", 2.5),
+            AeroFxFullThermalMach = ReadDouble(file, "aeroFXFullThermalFX", 3.75),
+            AeroFxVelocityExponent = ReadDouble(file, "aeroFXVelocityExponent", 3.5),
+            AeroFxDensityScalar1 = ReadDouble(file, "aeroFXDensityScalar1", 0.0091),
+            AeroFxDensityExponent1 = ReadDouble(file, "aeroFXDensityExponent1", 0.5),
+            AeroFxDensityScalar2 = ReadDouble(file, "aeroFXDensityScalar2", 0.09),
+            AeroFxDensityExponent2 = ReadDouble(file, "aeroFXDensityExponent2", 2.0),
+            AeroFxCondensationFadeStartDensity = ReadDouble(file, "aeroFXMachFXFadeStart", 0.25),
+            AeroFxCondensationFadeEndDensity = ReadDouble(file, "aeroFXMachFXFadeEnd", 0.0875),
+            AeroFxDensityFadeStart = ReadDouble(file, "aeroFXDensityFadeStart", 0.0015),
         };
     }
 

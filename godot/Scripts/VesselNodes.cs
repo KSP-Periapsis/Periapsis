@@ -698,6 +698,9 @@ public sealed class VesselNodes
     /// <summary>Plan 361: the surface-relative speed of the last pose, m/s (the jet trail's stretch).</summary>
     public double AirspeedMetresPerSecond { get; private set; }
 
+    /// <summary>Plan 610: the direction the air moves past the craft in the last pose (world frame), null when unknown; the air effects' axis.</summary>
+    public Vector3? AirflowWorld { get; private set; }
+
     /// <summary>Ambient static pressure at the vessel, atm (<c>PrimaryAmbientPressureAtm</c>). Set by <see cref="Boot"/>.</summary>
     public Func<double>? AmbientPressureProvider { get; set; }
 
@@ -1015,6 +1018,7 @@ public sealed class VesselNodes
         }
 
         AirspeedMetresPerSecond = vessel.AirspeedMetresPerSecond;
+        AirflowWorld = AirflowOverride ?? (vessel.CameraLocalAirflow is { } airflowNow ? GodotFrames.Direction(airflowNow) : null);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.root-transform", ref lap);
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
         _ablatorFractions = ForcedAblatorFraction is null ? AblatorFractions?.Invoke() : null;

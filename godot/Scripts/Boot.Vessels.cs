@@ -314,6 +314,7 @@ public partial class Boot
         _vessel!.Invalidate();
         _smoke?.Clear();
         _jetTrails?.Clear();
+        _machFx?.Clear();
         _rcsPuffs?.Clear();
         _input?.Reset();
         if (_input is not null)

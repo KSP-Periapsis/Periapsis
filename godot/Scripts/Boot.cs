@@ -166,6 +166,7 @@ public partial class Boot : Node3D
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
     private JetTrailNodes? _jetTrails;
+    private MachFxNodes? _machFx;
     private RcsPuffNodes? _rcsPuffs;
     private DestructionEffects? _destruction;
     private bool _fxExploded;
@@ -993,6 +994,7 @@ public partial class Boot : Node3D
         }
         _smoke = new SmokeNodes();
         _jetTrails = new JetTrailNodes();
+        _machFx = new MachFxNodes();
         _rcsPuffs = new RcsPuffNodes();
         _rcsPuffs.AttachTo(this);
         _destruction = new DestructionEffects(Log);
@@ -1478,6 +1480,7 @@ public partial class Boot : Node3D
         _sun.Tint = AtmosphereRules.LightTint(_atmosphere.Sunlight);
         _smoke?.SetLight((float)_atmosphere.SunLevel);
         _jetTrails?.SetLight((float)_atmosphere.SunLevel);
+        _machFx?.SetLight((float)_atmosphere.SunLevel);
         _rcsPuffs?.SetLight((float)_atmosphere.SunLevel);
         _bodies.SetStarTint(_atmosphere.Sunlight);
     }
@@ -2034,6 +2037,18 @@ public partial class Boot : Node3D
             // Plan 361: a jet's continuous shimmer and vapour trail.
             _jetTrails?.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient,
                 _session.TryGetPrimaryAltitudes(out _, out var asl) ? asl : 0.0, _vessel.AirspeedMetresPerSecond);
+        }
+        // Plan 610: the condensation and plasma sheath (PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange" forces the levels, the harness's pictures).
+        if (_machFx is not null)
+        {
+            var fxLevels = default(AeroFxLevels);
+            if (_session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
+            {
+                fxLevels = MachFxNodes.Forced ?? _session.PrimaryAeroFx(out _);
+            }
+            var fxLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+            _machFx.Step(_vessel, _vessel.AirflowWorld, fxLevels, paused ? 0.0 : realDelta);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fx.mach", ref fxLap);
         }
         // Plan 358: a person outside puffs from their jetpack's nozzles (the sim's EvaPackThrusters, duty from the keys held), not from the craft's last RCS step.
         if (_session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)

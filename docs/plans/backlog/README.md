@@ -8,7 +8,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
-| [`mach-effects`](mach-effects.md) | Mach streaks and re-entry plasma around fast craft, plus part glow from skin temperature |
 | [`pod-collect-all`](pod-collect-all.md) | Idea (owner): a crewed pod gathers the craft's science, unlocked by a building level |
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two (plan 395 built run, lamp, helmet, traits shown; experience and g blackout remain, no data) |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, a seeded abundance field and scanner, the rest of core heat (plan 394 did the rest) |

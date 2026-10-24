@@ -709,6 +709,11 @@ speed, and a craft that shrugs the airflow off is evidence one of the two inputs
 | `machTemperatureScalar` | `21` | high-mach shock temperature scale |
 | `machTemperatureVelocityExponent` | `0.75` | exponent on speed (m/s) in that law |
 | `newtonianMachTempLerpStartMach` / `EndMach` | `2` / `5` | blend band between low- and high-mach convection / shock models |
+| `aeroFXStartThermalFX` / `aeroFXFullThermalFX` | `2.5` / `3.75` | Mach where the air effect turns from white to fully orange (plan 610) |
+| `aeroFXVelocityExponent` | `3.5` | exponent on speed in the air effect's strength |
+| `aeroFXDensityScalar1` / `Exponent1` / `Scalar2` / `Exponent2` | `0.0091` / `0.5` / `0.09` / `2` | the density term `s1*d^e1 + s2*d^e2` |
+| `aeroFXMachFXFadeStart` / `End` | `0.25` / `0.0875` | density (kg/m3) where the white condensation fades out; the plasma never does |
+| `aeroFXDensityFadeStart` | `0.0015` | density below which the whole effect thins faster, near the atmosphere's edge |
 
 Full key list is the file itself; a loader must not drop unknown keys (forward compatibility with
 mods).
