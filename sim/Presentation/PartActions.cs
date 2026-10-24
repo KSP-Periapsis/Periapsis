@@ -211,6 +211,9 @@ public sealed partial class DemoFreePlaySession
                 !isControlled ? "not controlled" : DockedCutId(entry, part) is null ? "not docked" : null));
         }
 
+        // Grabbing unit (plan 606): Release, Decouple node, Free / Lock pivot.
+        AddGrappleActions(actions, vesselIndex, entry, partInstanceId, isControlled);
+
         // GoEva: one per crew member in the part
         var crew = BuildPartCrew(entry.Crew, partInstanceId);
         foreach (var name in crew)
@@ -627,6 +630,10 @@ public sealed partial class DemoFreePlaySession
         {
             return UndockAtPart(vesselIndex, partInstanceId);
         }
+
+        // Grabbing unit (plan 606)
+        if (actionId is ActionGrappleRelease or ActionGrappleDecouple or ActionGrappleFreePivot)
+            return ExecuteGrappleAction(vesselIndex, partInstanceId, actionId);
 
         var partName = PartNameOf(entry, partInstanceId);
         var isChute = _parachuteDataByPartName is not null && _parachuteDataByPartName.ContainsKey(partName);

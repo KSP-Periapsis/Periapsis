@@ -140,7 +140,7 @@ and `harness-<scenario>.png`:
 |---|---|---|
 | Kerbal X | pad | `staging`, `forces`, `gimbal`, `gimbal-sense`, `fuel-flow`, `chute`, `linked`, `variants`, `heat`, `glow`, `sound`, `resources`, `partwindow`, `hud-layout`, `ascent`, `plumes`, `smoke`, `input` |
 | Kerbal X | orbit | `report`, `vessels`, `burnbands`, `navballarc`, `navball`, `warp`, `map`, `manoeuvre`, `deploy`, `eva` |
-| Space Station Core | orbit | `docking`, `targeting` |
+| Space Station Core | orbit | `docking`, `targeting`, `grapple` (plan 606: only the start craft; it writes its own probe with a grabbing unit, arms it, closes on a copy, latches, saves, releases; `harness-grapple.json` holds the touch's closing speed and facing and the capture limits read from the part) |
 | Aeris 4A | runway | `surfaces`, `wheels`, `gearlights`, `mirror-parity` |
 | Aeris 4A | orbit | `turns` |
 | Kerbal 2 | orbit | `rcs` |

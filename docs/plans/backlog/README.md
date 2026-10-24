@@ -10,7 +10,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 |---|---|
 | [`mach-effects`](mach-effects.md) | Mach streaks and re-entry plasma around fast craft, plus part glow from skin temperature |
 | [`pod-collect-all`](pod-collect-all.md) | Idea (owner): a crewed pod gathers the craft's science, unlocked by a building level |
-| [`grapple-capture`](grapple-capture.md) | Armed grabbing units latch onto what they touch (plan 531 added only the arm toggle) |
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two (plan 395 built run, lamp, helmet, traits shown; experience and g blackout remain, no data) |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, a seeded abundance field and scanner, the rest of core heat (plan 394 did the rest) |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (only comet/asteroid `TypeA`..`TypeI` left, waits for asteroid vessels) |

@@ -54,6 +54,7 @@ public static class HarnessDefaults
         // A docking port, in orbit.
         ["docking"] = new(StationCore, "orbit"),
         ["targeting"] = new(StationCore, "orbit"),
+        ["grapple"] = new(StationCore, "orbit"), // plan 606: the scenario writes its own craft (a probe with a grabbing unit); this is only the start craft
         // The spaceplane.
         ["surfaces"] = new(Aeris, "runway"),
         ["wheels"] = new(Aeris, "runway"),

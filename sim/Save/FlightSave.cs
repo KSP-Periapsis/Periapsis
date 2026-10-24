@@ -152,6 +152,7 @@ public static class FlightSave
             scienceStates: DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SCIENCE")),
             target: FirstPair(vessel, "PERIAPSIS_TARGET"),
             brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"),
+            grappleFreePivot: ExtractPartBools(vessel, "PERIAPSIS_GRAPPLE_FREE_PIVOT"),
             servoStates: Periapsis.Sim.Robotics.RoboticModuleCodec.ReadStates(
                 vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))),
             inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)),

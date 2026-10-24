@@ -63,8 +63,10 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? brokenParts = null,
         IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null,
         IReadOnlyDictionary<string, string>? inventoryStates = null,
-        IReadOnlyDictionary<string, double>? partSkinTemperatures = null)
+        IReadOnlyDictionary<string, double>? partSkinTemperatures = null,
+        IReadOnlyDictionary<string, bool>? grappleFreePivot = null)
     {
+        GrappleFreePivot = grappleFreePivot;
         PartSkinTemperatures = partSkinTemperatures;
         InventoryStates = inventoryStates;
         ServoStates = servoStates;
@@ -235,6 +237,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Plan 228: part instance id to <c>autoSteeringAdjust</c> for wheels whose craft stated it; null when none.</summary>
     public IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust { get; }
+
+    /// <summary>Plan 606: part id to Free Pivot, for the grabbing units that were set free (sparse).</summary>
+    public IReadOnlyDictionary<string, bool>? GrappleFreePivot { get; }
 
     /// <summary>The ladder a person outside holds (plan 214), or null.</summary>
     public Periapsis.Sim.Physics.EvaLadderHold? EvaHold { get; }

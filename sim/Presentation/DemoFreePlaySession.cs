@@ -4744,6 +4744,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ViewMode = FlightViewMode.Auto;
         _unpacked.Clear();
         _separating.Clear();
+        _primaryInventoryMerged = true; // plan 606
         LastDockFailureReason = null;
         SyncPhysicsAfterDock();
         return true;
@@ -5627,6 +5628,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.burning-set", ref lap);
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
+        // Plan 606: a dock or a grab in that call merged another vessel's tanks into the primary's inventory; the local copy of this step is the pre-merge one,
+        // and the electrical step below would read tank indices of the merged parts list off it (an out-of-range index) and write it back over the merge.
+        if (_primaryInventoryMerged)
+        {
+            _primaryInventoryMerged = false;
+            if (World.Vessels[PrimaryVesselIndex].Inventory is { } mergedInventory)
+                inventory = mergedInventory;
+        }
         skipRails.Add(PrimaryVesselIndex);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.nearby", ref lap);
         AdvanceRailsWithGround(skipRails, deltaTime, RailsMaxStep);
@@ -5810,6 +5819,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TargetVesselIndex = capture;
             TryDockWithTarget();
         }
+        ProcessPendingGrapple(); // plan 606
 
         return skip;
     }
@@ -5920,7 +5930,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
 
         if (VesselPartCollision.DeepestContact(a, b, boxesA, boxesB, radiusA, radiusB, skipA, skipB) is { } contact)
+        {
             LastVesselPartContact = contact;
+            _grappleContact = contact;
+        }
         return VesselPartCollision.TryCompute(
             a, b, boxesA, boxesB, radiusA, radiusB, skipA, skipB,
             out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
@@ -6002,11 +6015,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (IsExemptFromPrimaryCollision(index, (other.Position - snapshot.Position).Magnitude,
                     primaryRadius + otherRadius))
                 continue;
+            _grappleContact = null;
             if (!TryComputeVesselCollision(
                     snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
                     other, World.Vessels[index].Attitude ?? Quat.Identity, World.Vessels[index].AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out var positionB, out var velocityB))
                 continue;
+            // Plan 606: an armed grabbing unit that touches latches (queued; done at the end of the step).
+            if (_grappleContact is { } grappleContact)
+                NoteGrappleContact(index, grappleContact, primaryAttitude, snapshot, World.Vessels[index].Attitude ?? Quat.Identity, other);
             // Plan 454: the controlled person run into by a vessel at speed goes limp (or is killed).
             if (PrimaryKind == VesselKind.Eva)
                 StrikeControlledPerson(snapshot, other, velocityA, body);
@@ -6961,6 +6978,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         if (!TryPrimaryPhys(out var phys, out var body))
             return false;
+
+        // Plan 606: a landed craft whose armed grabbing unit rests on the ground latches onto it, and a craft whose unit holds the ground stays exactly
+        // where it is (pinned to the ground as it turns), at any throttle, ahead of the wheel and hull contact paths, until the unit is released.
+        if (IsLanded && !IsClampHeld)
+        {
+            TryGrappleSurface(phys, body);
+            if (PrimaryHoldsSurface())
+            {
+                PinToRadius(phys, body, phys.Position.Magnitude, previousUniversalTime);
+                return true;
+            }
+        }
 
         // Plan 078, decision 2: a craft held by launch clamps is pinned at any throttle, ahead of the wheel path
         // and the throttle branch below. Its engines still run, and their thrust moves nothing.

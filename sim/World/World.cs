@@ -317,6 +317,32 @@ public sealed class World
         _vessels[index] = _vessels[index] with { WheelSteerEnabled = enabled, WheelSteerInvert = invert, WheelSteerAutoAdjust = autoAdjust };
     }
 
+    /// <summary>Set each grabbing unit's Free Pivot choice (plan 606): part instance id to the value, sparse (only a pivot set free is present). Null clears it.</summary>
+    public void SetGrappleFreePivot(int index, IReadOnlyDictionary<string, bool>? freePivot)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { GrappleFreePivot = freePivot is { Count: > 0 } ? freePivot : null };
+    }
+
+    /// <summary>
+    /// Set or clear one docked-name record (plan 606): the surface marker of a grabbing unit that holds the ground is kept here beside
+    /// the names the docked ports arrived with, so a split keeps it with the part it belongs to. A null <paramref name="name"/> removes it.
+    /// </summary>
+    public void SetDockedName(int index, string partInstanceId, string? name)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var map = _vessels[index].DockedNames is { } d
+            ? new Dictionary<string, string>(d, StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+        if (name is null)
+            map.Remove(partInstanceId);
+        else
+            map[partInstanceId] = name;
+        _vessels[index] = _vessels[index] with { DockedNames = map.Count > 0 ? map : null };
+    }
+
     /// <summary>Set the ladder a person outside is holding (plan 214), or null when they let go.</summary>
     public void SetEvaHold(int index, Physics.EvaLadderHold? hold)
     {
@@ -783,6 +809,7 @@ public sealed class World
                 WheelSteerEnabled: snap.WheelSteerEnabled,
                 WheelSteerInvert: snap.WheelSteerInvert,
                 WheelSteerAutoAdjust: snap.WheelSteerAutoAdjust,
+                GrappleFreePivot: snap.GrappleFreePivot,
                 TypeName: snap.TypeName,
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
@@ -965,7 +992,9 @@ public sealed class World
         int vesselIndexA,
         int vesselIndexB,
         double maxDistance,
-        double maxRelSpeed)
+        double maxRelSpeed,
+        string? grappleHostPartId = null,
+        string? grappleTargetPartId = null)
     {
         if (vesselIndexA < 0 || vesselIndexA >= _vessels.Count)
             return DockResult.Fail("vesselIndexA out of range");
@@ -1001,7 +1030,8 @@ public sealed class World
         var asmParts = DockingMagnet.MergeTargetIntoHost(
             a.AssemblyParts, attA, stateA.Position,
             b.AssemblyParts, attB, stateB.Position,
-            out var joinedHostPort, out var joinedTargetPort);
+            out var joinedHostPort, out var joinedTargetPort,
+            grappleHostPartId, grappleTargetPartId); // plan 606: a grapple names the two parts it joins
 
         // Plan 094: the merge renames a target part whose id the host already uses ("#dock"). Everything the
         // target keeps per part id must follow the rename, or its tanks name host parts as their owners and a
@@ -1070,6 +1100,7 @@ public sealed class World
             WheelSteerEnabled: KeepForParts(MergeById(a.WheelSteerEnabled, RenameKeys(b.WheelSteerEnabled, renamed)), asmParts),
             WheelSteerInvert: KeepForParts(MergeById(a.WheelSteerInvert, RenameKeys(b.WheelSteerInvert, renamed)), asmParts),
             WheelSteerAutoAdjust: KeepForParts(MergeById(a.WheelSteerAutoAdjust, RenameKeys(b.WheelSteerAutoAdjust, renamed)), asmParts),
+            GrappleFreePivot: KeepForParts(MergeById(a.GrappleFreePivot, RenameKeys(b.GrappleFreePivot, renamed)), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts), ActionAssignmentsByPart: KeepForParts(MergeById(a.ActionAssignmentsByPart, RenameKeys(b.ActionAssignmentsByPart, renamed)), asmParts), ActionGroups: a.ActionGroups ?? b.ActionGroups);
@@ -1900,6 +1931,7 @@ public sealed class World
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
+            GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
@@ -1948,6 +1980,7 @@ public sealed class World
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
+                GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
                 PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
@@ -2475,6 +2508,7 @@ public sealed class World
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
+            GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
@@ -2510,6 +2544,7 @@ public sealed class World
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
+                GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
                 PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
@@ -2696,6 +2731,9 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_WHEEL_STEER_INVERT", FormatPartBools(entry.WheelSteerInvert)));
         if (entry.WheelSteerAutoAdjust is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_WHEEL_STEER_AUTO", FormatPartBools(entry.WheelSteerAutoAdjust)));
+        // Plan 606: each grabbing unit's Free Pivot choice, where it is set.
+        if (entry.GrappleFreePivot is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_GRAPPLE_FREE_PIVOT", FormatPartBools(entry.GrappleFreePivot)));
         // Plan 214: the ladder a person outside is holding.
         if (entry.EvaHold is { } evaHold)
             kids.Add(new ConfigPair("PERIAPSIS_EVA_HOLD", EvaLadderHoldCodec.Format(evaHold)));
@@ -3160,6 +3198,7 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? WheelSteerEnabled = null,
     IReadOnlyDictionary<string, bool>? WheelSteerInvert = null,
     IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust = null,
+    IReadOnlyDictionary<string, bool>? GrappleFreePivot = null,
     string? TypeName = null,
     string? PlaqueText = null,
     IReadOnlyDictionary<string, Craft.ActionAssignments>? ActionAssignmentsByPart = null,

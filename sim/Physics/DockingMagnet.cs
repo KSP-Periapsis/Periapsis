@@ -157,7 +157,9 @@ public static class DockingMagnet
         Quat targetAttitude,
         Vec3 targetWorldCom,
         out string? hostPortId,
-        out string? targetPortId)
+        out string? targetPortId,
+        string? grappleHostPartId = null,
+        string? grappleTargetPartId = null)
     {
         hostPortId = null;
         targetPortId = null;
@@ -166,15 +168,26 @@ public static class DockingMagnet
         if (target is null || target.Count == 0)
             return host;
 
+        // Plan 606: a grapple joins two named parts where they touch. Nothing is re-posed (the claw holds the
+        // target where it is); only the tree is re-rooted, so the joint is an edge a release can cut.
+        var grapple = grappleHostPartId is not null && grappleTargetPartId is not null;
+
         // Snap any facing pair inside the dock proximity gate (20 m), not just magnet
         // acquire range. Otherwise a successful Enter/auto-capture with stale rails
         // leaves the ships 10+ m apart, the combined CoM jumps to the midpoint, and
         // the chase camera hides the host craft behind the viewer.
-        var snap = TryBestPair(
+        var portA = default(Port);
+        var portB = default(Port);
+        var snap = !grapple && TryBestPair(
             PortsOn(host), hostAttitude, hostWorldCom,
             PortsOn(target), targetAttitude, targetWorldCom,
-            out _, out _, out var portA, out var portB,
+            out _, out _, out portA, out portB,
             maxRange: 50.0);
+        if (grapple)
+        {
+            portA = new Port(Vec3.Zero, Vec3.UnitZ, grappleHostPartId);
+            portB = new Port(Vec3.Zero, Vec3.UnitZ, grappleTargetPartId);
+        }
 
         Quat snapR;
         Vec3 pivotFrom;
@@ -230,7 +243,7 @@ public static class DockingMagnet
             var newId = newIdByOld[part.PartInstanceId];
             parentByNewId[newId] = part.ParentInstanceId is { } pid && newIdByOld.TryGetValue(pid, out var np) ? np : null;
         }
-        if (snap && portA.PartInstanceId is { } joinedHostPort
+        if ((snap || grapple) && portA.PartInstanceId is { } joinedHostPort
             && portB.PartInstanceId is { } targetPortOld
             && newIdByOld.TryGetValue(targetPortOld, out var cur))
         {
