@@ -185,10 +185,12 @@ public class PartWindowModelTests
         if (found is not { } f) return;
         var model = PartWindowModel.Build(f.Session, f.Info);
 
+        // Plan 634: a decoupler with a crossfeed toggle also lists "Crossfeed: On/Off".
+        var actions = model.Actions.Where(a => a.Id != DemoFreePlaySession.ActionToggleCrossfeed).ToList();
         Assert.Equal(
             new[] { DemoFreePlaySession.ActionActivatePart, DemoFreePlaySession.ActionDecoupleHere },
-            model.Actions.Select(a => a.Id));
-        Assert.Equal(new[] { "Stage decoupler", "Decouple here" }, model.Actions.Select(a => a.Label));
+            actions.Select(a => a.Id));
+        Assert.Equal(new[] { "Stage decoupler", "Decouple here" }, actions.Select(a => a.Label));
         Assert.All(model.Actions, a => Assert.True(a.Enabled));
         Assert.Null(model.Thrust);
         Assert.Null(model.Deploy);

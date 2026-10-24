@@ -936,6 +936,9 @@ public static class ActiveEngines
         {
             if (!decouplerPartNames.Contains(parts[i].PartName ?? ""))
                 continue;
+            // Plan 634: a decoupler (or pylon) with crossfeed on lets fuel flow through it, so the edge is not cut (it still separates when staged).
+            if (PartCrossfeed.FlowsThrough(parts[i], decouplerPartNames))
+                continue;
             var parentId = parts[i].ParentInstanceId;
             if (string.IsNullOrEmpty(parentId) || !idToIndex.TryGetValue(parentId, out var parentIdx))
                 continue;

@@ -57,6 +57,9 @@ public readonly record struct PartLaunchSettings
     /// <summary>A flag decal part's <c>isMirrored</c> (plan 350). Null is the default, False.</summary>
     public bool? FlagMirrored { get; init; }
 
+    /// <summary>A decoupler's or pylon's <c>ModuleToggleCrossfeed</c> <c>crossfeedStatus</c> (plan 634). Null is the part config's default (<see cref="PartCrossfeed.DefaultOf"/>).</summary>
+    public bool? CrossFeed { get; init; }
+
     /// <summary>The part's action-group assignments as overrides over the defaults (plan 375). Null (or empty) keeps every default.</summary>
     public ActionAssignments? Actions { get; init; }
 
@@ -97,6 +100,7 @@ public readonly record struct PartLaunchSettings
                            && AutoSteeringAdjust is null
                            && FlagShown is null
                            && FlagMirrored is null
+                           && CrossFeed is null
                            && Fairing is null;
 
     /// <summary>Deploy choice for launch settings.</summary>
@@ -142,6 +146,9 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the flag decal's shown and mirrored switches changed (plan 350; null = the default).</summary>
     public PartLaunchSettings WithFlagDecal(bool? shown, bool? mirrored) => this with { FlagShown = shown, FlagMirrored = mirrored };
 
+    /// <summary>Return settings with the crossfeed switch changed (plan 634; null = the part config's default).</summary>
+    public PartLaunchSettings WithCrossFeed(bool? on) => this with { CrossFeed = on };
+
     /// <summary>Return settings with the action assignments replaced (plan 375).</summary>
     public PartLaunchSettings WithActions(ActionAssignments? actions) => this with { Actions = actions is { IsEmpty: true } ? null : actions };
 
@@ -175,7 +182,7 @@ public readonly record struct PartLaunchSettings
     public bool Equals(PartLaunchSettings other)
     {
         if (Deploy != other.Deploy || SteeringEnabled != other.SteeringEnabled || SteeringInvert != other.SteeringInvert
-            || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
+            || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || CrossFeed != other.CrossFeed || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal) || !SameShell(Fairing, other.Fairing)
             || !string.Equals(InventoryModule, other.InventoryModule, StringComparison.Ordinal)
@@ -200,6 +207,7 @@ public readonly record struct PartLaunchSettings
     {
         var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
         hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0, Fairing?.Profile.Count);
+        hash ^= CrossFeed.GetHashCode();
         hash ^= Robotics is { IsDefault: false } ? Robotics.GetHashCode() : 0;
         hash ^= InventoryModule?.GetHashCode() ?? 0;
         hash ^= Kal is { IsDefault: false } ? Kal.GetHashCode() : 0;

@@ -296,7 +296,8 @@ public static class DockingMagnet
                 StrutTargetInstanceId: part.StrutTargetInstanceId is { } st && newIdByOld.TryGetValue(st, out var nst)
                     ? nst
                     : null,
-                CrewMassKg: part.CrewMassKg));
+                CrewMassKg: part.CrewMassKg,
+                CrossFeed: part.CrossFeed));
         }
 
         return merged;

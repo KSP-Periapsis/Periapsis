@@ -72,6 +72,31 @@ public sealed class CraftPart
     }
 
     /// <summary>
+    /// The <c>crossfeedStatus</c> of this part's <c>ModuleToggleCrossfeed</c> module (plan 634): true when fuel flows through the part (a decoupler or pylon with crossfeed
+    /// on). Null when the file has no such module or the module says nothing (the part config's default then applies).
+    /// </summary>
+    public bool? CrossfeedStatus
+    {
+        get
+        {
+            foreach (var node in ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || !string.Equals(names[0].Trim(), "ModuleToggleCrossfeed", StringComparison.Ordinal))
+                    continue;
+                var values = node.GetValues("crossfeedStatus");
+                if (values.Count > 0 && bool.TryParse(values[0].Trim(), out var on))
+                    return on;
+                return null;
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
     /// <c>PARTDATA pos</c>: the point a compound part (fuel line, strut) reaches, three doubles in the part's own
     /// local frame (plan 237, docs/01 §12.6.5). Null when absent or malformed.
     /// </summary>

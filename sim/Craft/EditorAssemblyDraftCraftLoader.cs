@@ -903,6 +903,15 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Crossfeed (plan 634): ModuleToggleCrossfeed crossfeedStatus, kept where it differs from the part config's default (a file that says nothing keeps the default)
+                if (string.Equals(moduleName, PartCrossfeed.ModuleName, StringComparison.Ordinal)
+                    && CraftDeployStates.TryReadBool(node, "crossfeedStatus") is { } statedCrossfeed
+                    && !(catalogue.TryGet(part.GetPartName(), out var crossfeedDef) && crossfeedDef is not null && PartCrossfeed.DefaultOf(crossfeedDef) == statedCrossfeed))
+                {
+                    settings = settings with { CrossFeed = statedCrossfeed };
+                    hasAny = true;
+                }
+
                 // Payload fairing (plan 378): the shell's XSECTION profile, nArcs and ejectionForce, kept so the editor draws the file's shape and a save writes it back.
                 if (string.Equals(moduleName, Periapsis.Data.Craft.FairingShell.ModuleName, StringComparison.Ordinal)
                     && Periapsis.Data.Craft.FairingShell.FromModule(node) is { } shell)

@@ -28,6 +28,9 @@ public sealed partial class PartWindowModel
     /// <summary>The wheel steering direction toggle's action id.</summary>
     public const string EditorActionSteerDirection = "ToggleWheelSteerDirection";
 
+    /// <summary>The crossfeed toggle of a decoupler or pylon (plan 634, <c>ModuleToggleCrossfeed</c>); the flight menu's action has the same id.</summary>
+    public const string EditorActionCrossfeed = "ToggleCrossfeed";
+
     /// <summary>The flag decal's show and hide toggle (plan 350, the original's <c>flagDisplayed</c>).</summary>
     public const string EditorActionFlagShown = "ToggleFlagDecal";
 
@@ -157,6 +160,10 @@ public sealed partial class PartWindowModel
             m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal", true, null));
         }
 
+        // Plan 634: a decoupler or pylon whose crossfeed the editor may toggle.
+        if (PartCrossfeed.CanToggleInEditor(part))
+            m.Actions.Add(new PartWindowActionRow(EditorActionCrossfeed, (settings.CrossFeed ?? PartCrossfeed.DefaultOf(part)) ? "Crossfeed: On" : "Crossfeed: Off", true, null));
+
         if (FlagDecalData.ReadPart(part) is not null)
         {
             m.Actions.Add(new PartWindowActionRow(EditorActionFlagShown, (settings.FlagShown ?? true) ? "Flag: Shown" : "Flag: Hidden", true, null));
@@ -231,6 +238,15 @@ public sealed partial class PartWindowModel
         if (actionId == EditorActionSteerDirection)
         {
             draft.SetLaunchSettings(entryId, settings.WithSteering(settings.SteeringEnabled, !(settings.SteeringInvert ?? false)));
+            return null;
+        }
+        if (actionId == EditorActionCrossfeed)
+        {
+            if (!PartCrossfeed.CanToggleInEditor(part))
+                return "the part has no crossfeed toggle";
+            var wasOn = settings.CrossFeed ?? PartCrossfeed.DefaultOf(part);
+            // Back at the config's default it is stored as unset, as the craft file would read it.
+            draft.SetLaunchSettings(entryId, settings.WithCrossFeed(!wasOn == PartCrossfeed.DefaultOf(part) ? null : !wasOn));
             return null;
         }
         if (actionId == EditorActionFlagShown || actionId == EditorActionFlagMirrored)

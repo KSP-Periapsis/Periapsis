@@ -568,6 +568,18 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Crossfeed (plan 634): every part with the toggle saves its status, the player's choice else the part config's default ---
+            if (PartCrossfeed.HasToggle(def))
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", PartCrossfeed.ModuleName),
+                    new ConfigPair("crossfeedStatus", (settings?.CrossFeed ?? PartCrossfeed.DefaultOf(def)) ? "True" : "False"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Wheel steering (plan 228): every steerable wheel saves its three fields, as the reference does ---
             if (WheelPartData.TryParseWheel(def, out var steerWheel) && WheelSteering.IsSteerable(steerWheel))
             {

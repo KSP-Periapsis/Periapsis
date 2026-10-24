@@ -2938,12 +2938,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             activeRadiatorsByPartName = Data.Parts.ActiveRadiatorEcData.BuildByPartName(catalogue.Parts);
 
             // Decoupler/clamp part names (plan 045 Phase B).
-            var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var def in catalogue.Parts)
-            {
-                if (PartStagingEligibility.IsDecouplerOrClamp(def))
-                    decouplerNames.Add(def.JoinKey);
-            }
+            // Plan 634: the set also knows which of them let fuel through by the config's default (a saved vessel that says nothing about crossfeed).
+            var decouplerNames = new PartCrossfeed.DecouplerNameSet(catalogue.Parts.Where(PartStagingEligibility.IsDecouplerOrClamp));
             decouplerPartNames = decouplerNames.Count > 0 ? decouplerNames : null;
 
             // Plan 078: the launch clamp subset of the above, by its own module (decouplers do not count).

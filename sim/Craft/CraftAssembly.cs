@@ -31,7 +31,8 @@ public readonly record struct CraftAssemblyPart(
     bool? FlagShown = null,
     bool? FlagMirrored = null,
     double CrewMassKg = 0.0,
-    string? Variant = null) // plan 514: the saved variant name (null: the default), for the variant's own extent box
+    string? Variant = null, // plan 514: the saved variant name (null: the default), for the variant's own extent box
+    bool? CrossFeed = null) // plan 634: crossfeed through a decoupler or pylon (<c>ModuleToggleCrossfeed</c>): true lets fuel flow through it; null = the part has no toggle
 {
     /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
@@ -241,7 +242,8 @@ public sealed class CraftAssembly
                 Flag: cp.Flag ?? craft.MissionFlag,
                 FlagShown: ReadDecalSwitch(cp, "flagDisplayed") is false ? false : null,
                 FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null,
-                Variant: PartVariantsData.SavedSelection(cp)));
+                Variant: PartVariantsData.SavedSelection(cp),
+                CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus)));
 
             foreach (var link in cp.Links)
             {

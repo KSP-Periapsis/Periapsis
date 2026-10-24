@@ -201,6 +201,9 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Plan 634: crossfeed through the part
+        AddCrossfeedAction(actions, vesselIndex, partInstanceId, partName, isControlled);
+
         // UndockHere
         if (isDockingPort)
         {
@@ -612,6 +615,10 @@ public sealed partial class DemoFreePlaySession
 
         if (string.Equals(actionId, ActionShutdownEngine, StringComparison.Ordinal))
             return ShutdownEngine(vesselIndex, partInstanceId);
+
+        // Plan 634: crossfeed through a decoupler or pylon
+        if (string.Equals(actionId, ActionToggleCrossfeed, StringComparison.Ordinal))
+            return ToggleCrossfeed(vesselIndex, partInstanceId);
 
         // ActivatePart
         if (string.Equals(actionId, ActionActivatePart, StringComparison.Ordinal))

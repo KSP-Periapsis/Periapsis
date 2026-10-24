@@ -389,7 +389,9 @@ public static class FlightSave
             var flagUrl = FirstPair(child, "flag");
             var flagShown = FirstPair(child, "flagShown");
             var flagMirrored = FirstPair(child, "flagMirrored");
+            var crossFeedStr = FirstPair(child, "crossFeed");
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
+                CrossFeed: bool.TryParse(crossFeedStr?.Trim(), out var crossFeedOn) ? crossFeedOn : null,
                 CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
                 AttachLinks: attachLinks,

@@ -2939,6 +2939,9 @@ public sealed class World
         // Plan 350: the part's flag url, the original's per-PART `flag` key.
         if (!string.IsNullOrEmpty(part.Flag))
             kids.Add(new ConfigPair("flag", part.Flag!));
+        // Plan 634: crossfeed through a decoupler or pylon, so a toggled state survives a save and load.
+        if (part.CrossFeed is { } crossFeed)
+            kids.Add(new ConfigPair("crossFeed", crossFeed ? "True" : "False"));
         if (part.FlagShown is false)
             kids.Add(new ConfigPair("flagShown", "False"));
         if (part.FlagMirrored is true)

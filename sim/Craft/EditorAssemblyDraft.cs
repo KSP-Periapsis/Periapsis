@@ -1373,6 +1373,10 @@ public sealed partial class EditorAssemblyDraft
     {
         var parts = new List<CraftAssemblyPart>(_entries.Count);
         foreach (var e in _entries)
+        {
+            PartDefinition? crossDef = null;
+            if (partCatalogue is not null)
+                _ = partCatalogue.TryGetValue(e.PartName, out crossDef) || partCatalogue.TryGetValue(e.PartName.Replace('.', '_'), out crossDef);
             // Carry the parent link: feed-section code (ActiveEngines.BuildFeedSections) walks
             // it, and without it every part became its own section, so engines saw no tanks.
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
@@ -1385,7 +1389,10 @@ public sealed partial class EditorAssemblyDraft
                 // Plan 303: the same mass-point rule as flight (CraftAssemblyPart.CoMOffsetOf). Without a catalogue the offset is absent, i.e. mass at origins.
                 CoMOffset: partCatalogue is not null
                     && (partCatalogue.TryGetValue(e.PartName, out var def) || partCatalogue.TryGetValue(e.PartName.Replace('.', '_'), out def))
-                    ? CraftAssemblyPart.CoMOffsetOf(def) : null));
+                    ? CraftAssemblyPart.CoMOffsetOf(def) : null,
+                // Plan 634: crossfeed through a decoupler or pylon (the entry's setting, else the part config's default).
+                CrossFeed: PartCrossfeed.EffectiveOf(crossDef, e.LaunchSettings?.CrossFeed)));
+        }
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);
