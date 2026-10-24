@@ -257,7 +257,7 @@ public static class EditorSymmetry
                     if (i != mountAxis)
                         secondary = System.Math.Max(secondary, comps[i]);
                 }
-                exactMount = secondary > 0.05 && comps[fixedAxis] < 0.05;
+                exactMount = secondary > 0.005 && comps[fixedAxis] < secondary * 0.5;
             }
             if (!exactMount && (fixedAxis == alongFuselage || fixedAxis == mountAxis))
             {

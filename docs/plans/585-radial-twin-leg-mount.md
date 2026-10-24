@@ -12,5 +12,8 @@ Owner report 2026-10-24: in the SPH with Radial 2x, a landing leg on the side of
 - `EditorSymmetry.ReflectedRotation` (forced-axis branch): when the mount direction has a secondary component above 0.05 and none along the negated axis, that axis stays negated (it is the axis the part is symmetric about), even when a roll puts it along the fuselage.
 - `EditorMirrorImage561Tests`: the sweep adds belly, diagonal and off-cardinal normals and three player tilts (identity, 25 degrees about X, 40 degrees about Z), and checks the exact (not only dominant-axis) reflection of the mount direction. The original checks run on the original cases.
 
+## Follow-up (owner: the part was the LY-01 `GearFixed`, not a leg)
+`GearFixed` has `mirrorRefAxis = 0,0,1` and node direction (0.011, 1, 0); the 0.011 is below the first fix's 0.05 threshold, so when its Z lay along the fuselage plan 561's guard still swapped the negated axis to X (the gear's travel axis), turning the twin end for end. The threshold is now 0.005 and the negated axis must have under half the secondary component. The sweep's exact-mount check uses it (tolerance 0.03 for a stock rounding of 0.01). Before: GearFixed failed 56 sweep cases; after: 0. Not done: the live-editor harness comparison and screenshots, and the owner's "wheels down by default" gear orientation (needs the wheel axis of the model and a tilt, not only a roll).
+
 ## Outcome
 Without the fix the extended sweep fails 156 of 247,680 cases (landingLeg1 x60, landingLeg1-2 x96, e.g. SPH Mirror, belly-side normal, roll 180/270); with it 0 of 247,680 fail. In-engine screenshot not taken (no editor harness scenario places a rolled leg; the sweep is the check).
