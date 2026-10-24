@@ -721,7 +721,9 @@ public sealed partial class DemoFreePlaySession
             for (var k = 0; k < experiments.Count; k++)
                 if (experiments[k].DataIsCollectable && state.Module(k).Data is { } d)
                     list.Add((p.PartInstanceId, k, 0, d, !seen.Add(d.SubjectId)));
-            if (TransferAllowed(vesselIndex, p.PartInstanceId, partId))
+            // Plan 598 (owner): the collect action takes what any other container holds (an EVA report stored in a pod); the in-vessel transfer keys
+            // only gate the one-result transfer, not this gathering.
+            if (ContainerModulesOf(p.PartName).Count > 0)
                 for (var i = 0; i < state.Stored.Count; i++)
                     list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !seen.Add(state.Stored[i].SubjectId)));
         }
@@ -737,7 +739,16 @@ public sealed partial class DemoFreePlaySession
             return "no such part";
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
             return "no container";
-        return CollectAllCandidates(vesselIndex, partId).Count == 0 ? "no data elsewhere on the craft" : null;
+        if (CollectAllCandidates(vesselIndex, partId).Count > 0)
+            return null;
+        var kept = 0;
+        if (World.Vessels[vesselIndex].AssemblyParts is { } all)
+            foreach (var p in all)
+                if (p.PartInstanceId != partId && ExperimentModulesOf(p.PartName).Count > 0)
+                    for (var k = 0; k < ExperimentModulesOf(p.PartName).Count; k++)
+                        if (!ExperimentModulesOf(p.PartName)[k].DataIsCollectable && ScienceStateOf(vesselIndex, p.PartInstanceId).Module(k).Data is not null)
+                            kept++;
+        return kept > 0 ? "no data elsewhere on the craft to collect (" + kept + " result" + (kept == 1 ? "" : "s") + " stay in their instrument)" : "no data elsewhere on the craft";
     }
 
     /// <summary>

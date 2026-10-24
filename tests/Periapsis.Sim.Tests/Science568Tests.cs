@@ -88,6 +88,46 @@ public class Science568Tests
         Assert.NotNull(s.CollectAllRefusal(0, box));
     }
 
+    /// <summary>Plan 598: a crewed craft; the pod (no transfer keys) holds a stored result, and the thermometer carries one.</summary>
+    [Fact]
+    public void Install_collect_all_takes_a_result_stored_in_a_pod_without_transfer_keys()
+    {
+        var text = "ship = Pod598\nversion = 1.6.0\ntype = VAB\nsize = 1,1,1\nrot = 0,0,0,1\nvesselType = Ship\n"
+            + Part("mk1pod_v2", 100, "0,1,0", "\tlink = ScienceBox_101\n\tlink = sensorThermometer_102\n\tlink = sensorBarometer_103\n", "\tattN = bottom,ScienceBox_101_0|-0.1|0\n")
+            + Part("ScienceBox", 101, "0,0.5,0", "", "\tattN = top,mk1pod_v2_100_0|0.4|0\n")
+            + Part("sensorThermometer", 102, "0.3,1,0", "", "\tattN = srfAttach,mk1pod_v2_100_0|0|0\n")
+            + Part("sensorBarometer", 103, "-0.3,1,0", "", "\tattN = srfAttach,mk1pod_v2_100_0|0|0\n");
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-598-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "Pod598.craft");
+        File.WriteAllText(path, text);
+        var s = Pad(path);
+        if (s == null)
+            return;
+        for (var i = 0; i < 100; i++)
+            s.Step(0.02);
+        var box = PartOf(s, "ScienceBox");
+        var pod = PartOf(s, "mk1pod_v2");
+        var thermo = PartOf(s, "sensorThermometer");
+        var baro = PartOf(s, "sensorBarometer");
+        Assert.Null(s.RunExperiment(0, thermo, 0));
+        Assert.Null(s.RunExperiment(0, baro, 0));
+        // The barometer result stands for an EVA report stored in the pod.
+        var stored = s.ScienceStateOf(0, baro).Module(0).Data!;
+        var map = new Dictionary<string, string>(s.World.Vessels[0].ScienceStates ?? new Dictionary<string, string>())
+        {
+            [pod] = ScienceStateCodec.Format(s.ScienceStateOf(0, pod).WithStored(new List<ScienceData> { stored })),
+        };
+        s.World.SetScienceStates(0, map);
+        var thermoSubject = s.ScienceStateOf(0, thermo).Module(0).Data!.SubjectId;
+        Assert.Null(s.CollectAllRefusal(0, box));
+        Assert.Null(s.ExecuteAction(0, box, DemoFreePlaySession.ActionScienceCollectAll));
+        Assert.Empty(s.ScienceStateOf(0, pod).Stored);
+        var held = s.ScienceStateOf(0, box).Stored.Select(d => d.SubjectId).ToList();
+        Assert.Contains(stored.SubjectId, held);
+        Assert.Contains(thermoSubject, held);
+    }
+
     [Fact]
     public void Install_a_pod_does_not_offer_collect_all()
     {
