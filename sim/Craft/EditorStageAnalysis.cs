@@ -202,8 +202,9 @@ public static class EditorStageAnalysis
 
             // Compute TWR from walk's mass at ignition (already accounts for decoupling)
             double twr = 0, vacTwr = 0;
-            var engineParts = stageParts.Where(p => p.IsEngine).ToList();
-            if (engineParts.Count > 0 && wr.MassAtIgnitionKg > 0 && g > 0)
+            // Plan 596: any burning engine counts, including ones lit in an earlier stage and still aboard (the walk carries them), so a stage
+            // of only decouplers still shows the TWR of the core that keeps burning. No thrust at all: no TWR.
+            if (thrustN > 0 && wr.MassAtIgnitionKg > 0 && g > 0)
             {
                 vacTwr = thrustN / (wr.MassAtIgnitionKg * g);
                 twr = vacuumThrust ? vacTwr : wr.SeaLevelThrustNewtons / (wr.MassAtIgnitionKg * g);

@@ -303,6 +303,46 @@ public class EditorStageAnalysisTests
     }
 
     [Fact]
+    public void Stage_analysis_decoupler_only_stage_shows_twr_of_carried_core_engine()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+
+        var gameData = Path.Combine(root, "GameData");
+        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        double? M(string n) => catalogue.ByName[n].MassTonnes;
+
+        // pod -> tank -> core engine (stage 2, with the side engine); side decoupler (stage 1) holds a tank and an engine.
+        var draft = new EditorAssemblyDraft();
+        var pod = draft.PlaceRoot("mk1pod_v2", M("mk1pod_v2"));
+        draft.AddStage(); draft.AddStage(); draft.AddStage();
+        var tank = draft.Attach(pod, StackBottom, "fuelTank", StackTop, childMassTonnes: M("fuelTank"));
+        var core = draft.Attach(tank, StackBottom, "liquidEngine3_v2", StackTop, childMassTonnes: M("liquidEngine3_v2"));
+        draft.AssignStage(core, 2);
+        var sideNode = Node("node_stack_side", 1, 0, 0, 1, 0, 0);
+        var sideDec = draft.Attach(tank, sideNode, "Decoupler_1", sideNode, childMassTonnes: M("Decoupler_1"));
+        draft.AssignStage(sideDec, 1);
+        var sideTank = draft.Attach(sideDec, StackBottom, "fuelTankSmall", StackTop, childMassTonnes: M("fuelTankSmall"));
+        var sideEng = draft.Attach(sideTank, StackBottom, "liquidEngine3_v2", StackTop, childMassTonnes: M("liquidEngine3_v2"));
+        draft.AssignStage(sideEng, 2);
+
+        var decouplerNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var def in catalogue.Parts)
+            if (PartStagingEligibility.IsDecouplerOrClamp(def))
+                decouplerNames.Add(def.Name);
+
+        var rows = EditorStageAnalysis.Analyse(draft, catalogue.ByName, densities, HomeBodyMu, HomeBodyRadius, decouplerNames, null);
+        foreach (var r in rows)
+            _out.WriteLine($"  S{r.Stage}: dV={r.DeltaVMetresPerSecond:F0} TWR={r.ThrustToWeightRatio:F2} vac={r.VacuumThrustToWeightRatio:F2}");
+
+        var dropStage = rows.Single(r => r.Stage == 1);
+        Assert.True(dropStage.VacuumThrustToWeightRatio > 0, "decoupler-only stage carries the core engine's TWR");
+        Assert.True(dropStage.ThrustToWeightRatio > 0);
+        Assert.True(dropStage.DeltaVMetresPerSecond > 0);
+    }
+
+    [Fact]
     public void Stage_analysis_synthetic_single_stage_no_install()
     {
         // Build a minimal craft from synthetic PartDefinitions — no KSP install needed.
