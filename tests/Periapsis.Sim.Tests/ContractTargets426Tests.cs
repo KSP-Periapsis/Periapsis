@@ -94,7 +94,34 @@ public class ContractTargets426Tests
         var inclination = Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.Inclination);
         Assert.Equal(30.0, System.Math.Asin(inclination.Position.Z / inclination.Position.Magnitude) * 180.0 / System.Math.PI, 3);
         Assert.Contains("Inclination: 30 degrees", inclination.Label);
-        Assert.Equal(3, set.ContractMarkers.Count);
+        Assert.Equal(3 + 2 + OrbitLines.ContractDirectionChevrons, set.ContractMarkers.Count);
+    }
+
+    [Theory]
+    [InlineData(30.0, 1.0)]
+    [InlineData(150.0, -1.0)]
+    public void Plan636_a_satellite_contracts_orbit_is_drawn_with_its_direction_and_nodes(double inclination, double expectedSense)
+    {
+        var (s, state) = Session();
+        Add(state, ContractState.Active, Orbit(250_000, 400_000, inclination));
+        var set = Sample(s, s.ContractTargets(false));
+        var chevrons = set.ContractMarkers.Where(m => m.Kind == ContractMarkerKind.Direction).ToList();
+        Assert.Equal(OrbitLines.ContractDirectionChevrons, chevrons.Count);
+        foreach (var chevron in chevrons)
+        {
+            // The sense of travel about the pole: positive going the way the planet turns (prograde), negative against it.
+            var sense = Vec3.Cross(chevron.Position, chevron.Direction).Z;
+            Assert.True(sense * expectedSense > 0.0, "chevron points the wrong way round the pole");
+        }
+        // The nodes are on the equator, opposite each other; the ascending one goes north.
+        var an = Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.AscendingNode);
+        var dn = Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.DescendingNode);
+        Assert.Equal(0.0, an.Position.Z, 3);
+        Assert.Equal(0.0, dn.Position.Z, 3);
+        Assert.True(Vec3.Dot(an.Position, dn.Position) < 0.0);
+        // The target's orbit has the contract's inclination (the sign of the plane's tilt tells the direction).
+        var target = Assert.Single(s.ContractTargets(false).Orbits);
+        Assert.Equal(inclination, target.Elements.InclinationDegrees, 6);
     }
 
     [Fact]

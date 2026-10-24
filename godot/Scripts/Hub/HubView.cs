@@ -396,7 +396,8 @@ public sealed partial class HubView : CanvasLayer
     {
         if (_contractsPanel is null)
         {
-            _contractsPanel = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "hub-contracts" };
+            _contractsPanel = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "hub-contracts", CanViewInStation = true };
+            _contractsPanel.ViewInTrackingStationRequested += id => ViewContractInStationRequested?.Invoke(id); // plan 636
             _root.AddChild(_contractsPanel);
         }
         _contractsPanel.Visible = open ?? !_contractsPanel.Visible;

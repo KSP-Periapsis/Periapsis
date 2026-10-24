@@ -179,7 +179,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _cancel.Pressed += () => Act(() => _model.Cancel(_selected));
         right.AddChild(_cancel);
         // Plan 484: a contract with survey waypoints can be looked at in the tracking station (they stand out there).
-        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's waypoints");
+        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit or waypoints");
         _viewInStation.Name = "ViewInStation";
         _viewInStation.Visible = false;
         _viewInStation.Pressed += () =>
@@ -552,10 +552,12 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _detailLines.Add(agent.Text);
         header.AddChild(titles);
         _detail.AddChild(header);
+        _detail.AddChild(UiKit.HorizontalDivider()); // plan 636: lines between the summary's categories
         Line(_detail, _session.ContractTexts.Render(ContractTextKeys.Briefing), UiTheme.FontCaption, UiTheme.TextDim, null);
         Line(_detail, detail.Briefing, UiTheme.FontBody, UiTheme.Text, "Briefing");
         if (detail.Outcome is { Length: > 0 } outcome)
             Line(_detail, outcome, UiTheme.FontBody, UiTheme.TextDim, "Outcome");
+        _detail.AddChild(UiKit.HorizontalDivider());
         Line(_detail, _session.ContractTexts.Render(ContractTextKeys.Objectives), UiTheme.FontCaption, UiTheme.TextDim, null);
         foreach (var p in detail.Parameters)
         {
@@ -569,6 +571,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
             if (p.IsWaypoint)
                 AddWaypointTarget(p);
         }
+        if (detail.Deadlines.Count > 0)
+            _detail.AddChild(UiKit.HorizontalDivider());
         foreach (var d in detail.Deadlines)
             Line(_detail, d, UiTheme.FontCaption, UiTheme.TextDim, "Deadline");
         foreach (var r in detail.Rewards)
@@ -580,12 +584,18 @@ public sealed partial class MissionControlWindow : DraggablePanel
                 parts.Add(r.Science + " science");
             if (r.Reputation != "-")
                 parts.Add(r.Reputation + " reputation");
+            if (r != detail.Rewards[0])
+                _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: a line between the groups (advance, completion, failure ...)
             Line(_rewards, r.Label, UiTheme.FontCaption, UiTheme.TextDim, "RewardLabel", track: false);
             // Plan 427: a gain in the gain colour, a loss in the loss colour, one line per currency (the same colours as the career bar's changes).
             if (parts.Count == 0)
                 Line(_rewards, "nothing", UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
-            foreach (var part in parts)
-                Line(_rewards, part, UiTheme.FontBody, part.StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
+            for (var i = 0; i < parts.Count; i++)
+            {
+                if (i > 0)
+                    _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: and between funds, science and reputation
+                Line(_rewards, parts[i], UiTheme.FontBody, parts[i].StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
+            }
             _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? "nothing" : string.Join(", ", parts)));
         }
         _viewInStation.Visible = detail.HasWaypoints;

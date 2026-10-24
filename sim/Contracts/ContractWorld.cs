@@ -85,8 +85,16 @@ public sealed record ContractWorldInfo(
     Func<string, string, bool>? PartHasModule = null,
     Func<string, bool>? UnlockedPartHasModule = null,
     Func<string, bool>? PartCanWork = null,
-    IReadOnlyList<ContractPartOption>? StrandableParts = null)
+    IReadOnlyList<ContractPartOption>? StrandableParts = null,
+    Func<bool>? HasUnlockedProbeCore = null,
+    Func<string, bool>? HasUnlockedCapability = null)
 {
+    /// <summary>Plan 636: true when a part giving <paramref name="capability"/> (<see cref="ContractCapabilities"/>) is unlocked; true when the game is not asked (a fixture).</summary>
+    public bool CapabilityUnlocked(string capability) => HasUnlockedCapability?.Invoke(capability) ?? true;
+
+    /// <summary>Plan 636: false when the game says the player has no probe core unlocked (null: not asked, as in a fixture). A satellite is offered only when this is not false. [H]: the install's contract config states no requirement; the original gates it in code.</summary>
+    public bool ProbeCoreAvailable => HasUnlockedProbeCore?.Invoke() ?? true;
+
     /// <summary>True when the game can put a stranded person in space (it can name one).</summary>
     public bool CanSpawnRescue => NewPersonName is not null;
 

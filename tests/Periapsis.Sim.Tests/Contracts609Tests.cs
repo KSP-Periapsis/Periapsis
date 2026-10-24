@@ -107,6 +107,23 @@ public class Contracts609Tests
     }
 
     [Fact]
+    public void Plan636_without_a_grappling_unit_unlocked_only_the_rescue_is_offered_and_with_one_the_part_recoveries_come_back()
+    {
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var fx = new ContractFixture(seed, tune: t => t.OfferTarget = 40);
+            fx.Engine.Host = new PartHost();
+            fx.Engine.World = () => WorldWithParts(fx) with { UnlockedPartHasModule = module => module != "ModuleGrappleNode" };
+            fx.WithProgress(Orbited);
+            fx.Engine.RefreshOffers(fx.Ut, true);
+            foreach (var o in fx.Engine.Offered.Where(c => c.TypeName == ContractTypes.Recovery))
+                Assert.Equal(ParameterKind.RescuePerson, Assert.Single(o.Parameters).Kind);
+        }
+        // With the grappling unit unlocked the same game offers part recoveries (Find throws when none is).
+        Find(c => c.Parameters.Any(p => p.Kind == ParameterKind.RecoverPart), Orbited);
+    }
+
+    [Fact]
     public void Accepting_an_orbit_recovery_puts_the_part_in_orbit_and_recovering_it_completes_the_contract()
     {
         var (fx, host, offer) = Find(OrbitPart, Orbited);

@@ -296,7 +296,8 @@ public sealed partial class ContractGenerator
         // A station needs an orbit of its body; an outpost a landing there (home needs none) and, like everything that costs this much, an orbit of the home body first (<c>[H]</c>).
         var orbitedHome = world.Home is { } homeBody && book.Has("Orbit:" + homeBody.Name);
         var bodies = world.Bodies
-            .Where(b => !b.IsSun && (station ? book.Has("Orbit:" + b.Name) : orbitedHome && (b.IsHome || book.Has("Land:" + b.Name))) && !Duplicate(book, def.Name, c => c.Body == b.Name))
+            // Plan 636: an outpost is never built on the home body (owner's rule, [H]: the install's Base block names no exclusion).
+            .Where(b => !b.IsSun && (station ? book.Has("Orbit:" + b.Name) : orbitedHome && !b.IsHome && book.Has("Land:" + b.Name)) && !Duplicate(book, def.Name, c => c.Body == b.Name))
             .ToList();
         if (bodies.Count == 0)
             return null;
@@ -304,7 +305,10 @@ public sealed partial class ContractGenerator
         var prestige = PickPrestige(allowed, rep, rng);
         var crew = _tuning.BuildCrew.TryGetValue(prestige, out var wantedCrew) ? wantedCrew : 2;
         var capabilityCount = System.Math.Clamp(_tuning.BuildCapabilities.TryGetValue(prestige, out var wantedCaps) ? wantedCaps : 1, 0, ContractCapabilities.All.Length);
-        var pool = ContractCapabilities.All.ToList();
+        // Plan 636: only capabilities the player has a part for; a build that asks for more than that is not offered yet.
+        var pool = ContractCapabilities.All.Where(world.CapabilityUnlocked).ToList();
+        if (pool.Count < capabilityCount)
+            return null;
         var capabilities = new List<string>();
         while (capabilities.Count < capabilityCount && pool.Count > 0)
         {
@@ -433,6 +437,9 @@ public sealed partial class ContractGenerator
         var stops = new List<TourStop>();
         foreach (var body in world.Bodies.Where(b => !b.IsSun))
         {
+            // Plan 636: the original's tourists also ask for a short hop to space (suborbital) over the home body; only orbits were drawn before. [H]: the install's Tour block names no destination list.
+            if (body.IsHome && book.Has("Space"))
+                stops.Add(new TourStop(body, SituationGoal.Space));
             if (book.Has("Orbit:" + body.Name))
                 stops.Add(new TourStop(body, SituationGoal.Orbit));
             if (book.Has("Flyby:" + body.Name) && !body.IsHome)
@@ -445,13 +452,14 @@ public sealed partial class ContractGenerator
         {
             ContractPrestige.Trivial => stops.Where(s => s.Goal != SituationGoal.Landed).ToList(),
             ContractPrestige.Significant => stops.Where(s => s.Goal != SituationGoal.Flyby).ToList(),
-            _ => stops.Where(s => s.Goal == SituationGoal.Landed || !s.Body.IsHome).ToList(),
+            _ => stops.Where(s => s.Goal == SituationGoal.Landed || (!s.Body.IsHome && s.Goal != SituationGoal.Space)).ToList(),
         };
         if (preferred.Count == 0)
             preferred = stops;
         if (preferred.Count == 0)
             return null;
-        var destinationCount = System.Math.Min(_tuning.TourDestinations.TryGetValue(prestige, out var wantedStops) ? wantedStops : 1, preferred.Select(s => s.Body.Name).Distinct().Count());
+        // Plan 636, owner design choice (departs from the original, whose tourists of one contract could have different destinations): every tourist of a contract takes the same trip, one destination and one kind of visit.
+        var destinationCount = 1;
         var chosen = new List<TourStop>();
         var pool = preferred.ToList();
         while (chosen.Count < destinationCount && pool.Count > 0)
@@ -502,7 +510,7 @@ public sealed partial class ContractGenerator
                 Body = stop.Body.Name,
                 Goal = stop.Goal,
                 People = new List<string>(names),
-                TitleKey = stop.Goal switch { SituationGoal.Landed => ContractTextKeys.LandOn, SituationGoal.Orbit => ContractTextKeys.OrbitOf, _ => ContractTextKeys.FlybyOf },
+                TitleKey = stop.Goal switch { SituationGoal.Landed => ContractTextKeys.LandOn, SituationGoal.Orbit => ContractTextKeys.OrbitOf, SituationGoal.Space => ContractTextKeys.SuborbitalOf, _ => ContractTextKeys.FlybyOf },
                 TitleArgs = new List<string> { stop.Body.Name },
             });
         }

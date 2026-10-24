@@ -60,6 +60,9 @@ public sealed partial class MapMarkers : Control
     {
         foreach (var item in _items.Values)
             item.Used = false;
+        foreach (var chevron in _chevrons.Values)
+            chevron.Used = false;
+        ChevronScreen.Clear();
         Screen.Clear();
         Texts.Clear();
         Outlines.Clear();
@@ -94,6 +97,72 @@ public sealed partial class MapMarkers : Control
             item.Label.Modulate = new Color(1f, 1f, 1f, labelAlpha);
             item.AlphaSet = labelAlpha;
         }
+    }
+
+    /// <summary>Plan 636: a triangle pointing along a screen direction (a contract orbit's direction of travel), drawn by <see cref="Chevron"/>.</summary>
+    private sealed partial class Chevron : Control
+    {
+        public Color Colour;
+        public float Angle;
+        public float Radius;
+        public bool Used;
+
+        public Chevron()
+        {
+            MouseFilter = MouseFilterEnum.Ignore;
+        }
+
+        public override void _Draw()
+        {
+            var forward = new Vector2(Mathf.Cos(Angle), Mathf.Sin(Angle));
+            var side = new Vector2(-forward.Y, forward.X);
+            var tip = forward * Radius;
+            var back = -forward * Radius * 0.7f;
+            var middle = Size * 0.5f;
+            var points = new[] { middle + tip, middle + back + (side * Radius * 0.8f), middle + (back * 0.35f), middle + back - (side * Radius * 0.8f) };
+            DrawColoredPolygon(points, Colour);
+            DrawPolyline(new[] { points[0], points[1], points[2], points[3], points[0] }, UiTheme.BezelBg, 1.5f, true);
+        }
+    }
+
+    private readonly Dictionary<string, Chevron> _chevrons = new();
+
+    /// <summary>The screen position and angle (radians, screen axes) of every chevron placed this frame, by key (for the harness).</summary>
+    public Dictionary<string, (Vector2 Screen, float Angle)> ChevronScreen { get; } = new();
+
+    /// <summary>Plan 636: places a direction chevron at a world position pointing along <paramref name="direction"/> (a world vector), the way the orbit is travelled on screen.</summary>
+    public void PlaceChevron(string key, Vector3 world, Vector3 direction, Camera3D camera, Color color, float radiusPixels)
+    {
+        if (camera.IsPositionBehind(world))
+            return;
+        var screen = camera.UnprojectPosition(world);
+        var size = GetViewportRect().Size;
+        if (screen.X < -50 || screen.Y < -50 || screen.X > size.X + 50 || screen.Y > size.Y + 50)
+            return;
+        var ahead = world + (direction.Normalized() * 0.001f * (camera.GlobalPosition - world).Length());
+        if (camera.IsPositionBehind(ahead))
+            return;
+        var delta = camera.UnprojectPosition(ahead) - screen;
+        if (delta.LengthSquared() < 1e-9f)
+            return;
+        if (!_chevrons.TryGetValue(key, out var chevron))
+        {
+            chevron = new Chevron { Visible = false };
+            AddChild(chevron);
+            _chevrons[key] = chevron;
+        }
+        var radius = UiTheme.Px(radiusPixels);
+        chevron.Used = true;
+        chevron.Colour = color;
+        chevron.Radius = (float)radius;
+        chevron.Angle = (float)Mathf.Atan2(delta.Y, delta.X);
+        chevron.Size = new Vector2(chevron.Radius * 2.4f, chevron.Radius * 2.4f);
+        chevron.Position = screen - (chevron.Size * 0.5f);
+        // The shape is drawn about the control's middle.
+        chevron.PivotOffset = chevron.Size * 0.5f;
+        chevron.Visible = true;
+        chevron.QueueRedraw();
+        ChevronScreen[key] = (screen, chevron.Angle);
     }
 
     /// <summary>Places a dot alone at a screen position (the preview of where a click would put a node).</summary>
@@ -198,6 +267,11 @@ public sealed partial class MapMarkers : Control
     public void End()
     {
         Declutter();
+        foreach (var chevron in _chevrons.Values)
+        {
+            if (!chevron.Used && chevron.Visible)
+                chevron.Visible = false;
+        }
         foreach (var item in _items.Values)
         {
             if (item.Used)

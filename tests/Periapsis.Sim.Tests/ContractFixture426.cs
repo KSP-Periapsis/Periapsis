@@ -324,7 +324,11 @@ internal sealed class ContractFixture426
         CanName ? seed => "Tourist" + seed.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
         IsLand: (body, lat, lon) => body != "Home" || lon <= -74.5,
         PartHasModule: (part, module) => false,
-        UnlockedPartHasModule: module => module == "ModuleCommand");
+        UnlockedPartHasModule: module => module == "ModuleCommand",
+        HasUnlockedCapability: Capabilities is { } have ? c => have.Contains(c) : null);
+
+    /// <summary>Plan 636: the capabilities the player has a part for; null leaves it unasked (builds are then not gated).</summary>
+    public HashSet<string>? Capabilities { get; set; }
 
     public ContractFixture426 WithProgress(params string[] milestones)
     {

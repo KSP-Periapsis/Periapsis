@@ -117,6 +117,7 @@ public sealed partial class TrackingStationController : Node
         _view.TypeChosen += Retype;
         _view.WaypointFilterChosen += SetWaypointFilter;
         _view.HighlightClearPressed += () => HighlightContract(0);
+        _view.MissionPicked += OnMissionPicked; // plan 636
         _view.OpenContractPressed += OpenSelectedContract;
         _view.WaypointTargetPressed += ToggleWaypointTarget;
         _map.Selected += OnMapSelected;
@@ -262,6 +263,7 @@ public sealed partial class TrackingStationController : Node
 
     private void UpdateInfo()
     {
+        UpdateMissions();
         UpdateWaypointPanel();
         if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || _session.TrackingInfoFor(row.Index) is not { } info)
         {
@@ -347,6 +349,8 @@ public sealed partial class TrackingStationController : Node
     /// </summary>
     public bool ViewContract(int contractId)
     {
+        // Plan 636: a contract with a target orbit shows the orbit (the waypoints, when it has them too, are outlined with it).
+        var orbit = _session.ContractTargets(true).Orbits.FirstOrDefault(o => o.ContractId == contractId);
         var sites = new List<ContractWaypointTarget>();
         if (_session.Contracts?.Book.Find(contractId) is { IsAlive: true } contract)
         {
@@ -357,11 +361,75 @@ public sealed partial class TrackingStationController : Node
             }
         }
         if (sites.Count == 0)
-            return false;
+        {
+            if (orbit is null)
+                return false;
+            ShowOrbit(orbit);
+            return true;
+        }
         HighlightContract(contractId);
         _map.AimAtWaypoints(sites[0].BodyId, sites.Select(s => s.BodyFixedUnit).ToList());
         SelectWaypoint(contractId, sites[0].ParameterId);
         return true;
+    }
+
+    // ---- missions (plan 636) --------------------------------------------------------------------------------------------------------
+
+    private (int Contract, int Parameter)? _selectedOrbit;
+
+    /// <summary>The contract orbit the Missions list has chosen, or null.</summary>
+    public (int Contract, int Parameter)? SelectedOrbit => _selectedOrbit;
+
+    /// <summary>Focuses the orbit's body, frames the whole orbit and outlines its contract.</summary>
+    private void ShowOrbit(ContractOrbitTarget orbit)
+    {
+        _selectedWaypoint = null;
+        _selectedOrbit = (orbit.ContractId, orbit.ParameterId);
+        HighlightContract(orbit.ContractId);
+        _map.AimAtOrbit(orbit);
+        _focusedBody = _map.FocusBodyId;
+        _view.SetFocusedBody(_focusedBody);
+        UpdateInfo();
+    }
+
+    private void OnMissionPicked(TrackingStationView.MissionRow row)
+    {
+        if (!_active)
+            return;
+        if (row.Orbit)
+        {
+            if (_session.ContractTargets(true).Orbits.FirstOrDefault(o => o.ContractId == row.ContractId && o.ParameterId == row.ParameterId) is { } orbit)
+                ShowOrbit(orbit);
+            return;
+        }
+        _selectedOrbit = null;
+        if (_session.ContractWaypointFor(row.ContractId, row.ParameterId) is { } waypoint)
+        {
+            _map.AimAtWaypoints(waypoint.BodyId, new[] { waypoint.BodyFixedUnit });
+            SelectWaypoint(row.ContractId, row.ParameterId);
+        }
+    }
+
+    private void UpdateMissions()
+    {
+        var targets = _session.ContractTargets(true);
+        var rows = new List<TrackingStationView.MissionRow>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var orbit in targets.Orbits)
+        {
+            if (!TrackingWaypointRules.Visible(_waypointFilter, orbit.Offered, _map.HighlightedContractId == orbit.ContractId))
+                continue;
+            var text = orbit.Title + ": " + orbit.Body + " orbit " + (orbit.PeriapsisAltitude / 1000.0).ToString("0.#", inv) + "-" + (orbit.ApoapsisAltitude / 1000.0).ToString("0.#", inv) + " km, " + orbit.InclinationDegrees.ToString("0.#", inv) + " deg";
+            rows.Add(new TrackingStationView.MissionRow(text, true, orbit.ContractId, orbit.ParameterId, _selectedOrbit is { } o && o.Contract == orbit.ContractId && o.Parameter == orbit.ParameterId));
+        }
+        foreach (var waypoint in targets.Waypoints)
+        {
+            if (!TrackingWaypointRules.Visible(_waypointFilter, waypoint.Offered, _map.HighlightedContractId == waypoint.ContractId))
+                continue;
+            rows.Add(new TrackingStationView.MissionRow(waypoint.NumberedTitle + " (" + waypoint.Label + ")", false, waypoint.ContractId, waypoint.ParameterId,
+                _selectedWaypoint is { } w && w.Contract == waypoint.ContractId && w.Parameter == waypoint.ParameterId));
+        }
+        _view.SetMissions(rows);
     }
 
     /// <summary>A click on a waypoint (or the first of a viewed contract): its panel is shown and its contract's waypoints are outlined with it.</summary>
@@ -435,6 +503,7 @@ public sealed partial class TrackingStationController : Node
         if (!_rowsByKey.TryGetValue(key, out var row))
             return false;
         _selectedWaypoint = null;
+        _selectedOrbit = null;
         _selectedKey = key;
         _focusedBody = -1;
         _view.SetFocusedBody(-1);

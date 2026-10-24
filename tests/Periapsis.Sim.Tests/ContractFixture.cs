@@ -270,7 +270,15 @@ internal sealed class ContractFixture
         new[] { new ContractTestPart("engineX", "Engine X", Engine1Module(Limit("ALTITUDE", "GT", 1000), Limit("ALTITUDE", "LT", 5000, "Trivial"))) },
         name => Unlocked.Contains(name),
         name => name,
-        CanRescue ? seed => "Person" + seed.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+        CanRescue ? seed => "Person" + seed.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+        HasUnlockedProbeCore: ProbeCore is { } probe ? () => probe : null,
+        HasUnlockedCapability: Capabilities is { } have ? c => have.Contains(c) : null);
+
+    /// <summary>Plan 636: the capabilities the player has a part for; null leaves it unasked (builds are then not gated).</summary>
+    public HashSet<string>? Capabilities { get; set; }
+
+    /// <summary>Plan 636: whether the player has a probe core unlocked; null leaves it unasked (a satellite is then not gated).</summary>
+    public bool? ProbeCore { get; set; }
 
     /// <summary>The player has done these things (each is a milestone: <c>Space</c>, <c>Orbit:Home</c>, <c>Flyby:Moon</c>, ...), without paying for them.</summary>
     public ContractFixture WithProgress(params string[] milestones)

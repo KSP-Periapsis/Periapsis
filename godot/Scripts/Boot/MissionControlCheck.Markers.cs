@@ -146,6 +146,7 @@ public sealed partial class MissionControlCheck
         });
         WaitSeconds(0.5);
         BuildViewInStationSteps();
+        BuildOrbitViewSteps(); // plan 636
     }
 
     /// <summary>Plan 548: "View in tracking station" of a survey contract far from the pad: the station opens on the waypoints' body, turned to them and close enough to read them.</summary>

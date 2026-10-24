@@ -134,10 +134,13 @@ public sealed partial class ContractEngine
         };
     }
 
+    /// <summary>Plan 636: <see cref="CompanionMet"/>, for a test.</summary>
+    public static bool CompanionMetFor(ContractParameter p, VesselObservation v) => CompanionMet(p, v);
+
     /// <summary>True when the vessel meets a part, resource or crew-trait parameter that rides with a vessel-bound parameter.</summary>
     private static bool CompanionMet(ContractParameter p, VesselObservation v) => p.Kind switch
     {
-        ParameterKind.HasPart => v.Parts.Any(r => r.Name == p.PartName),
+        ParameterKind.HasPart => v.Parts.Any(r => ContractPartNames.Same(r.Name, p.PartName)),
         ParameterKind.HasResource => p.ResourceName is { } resource && v.ResourceAmount(resource) >= (p.Amount ?? 0.0),
         ParameterKind.HasCrewTrait => v.TraitsAboard.Count(t => string.Equals(t, p.Trait, StringComparison.OrdinalIgnoreCase)) >= (p.Count ?? 1),
         _ => false,
@@ -267,11 +270,11 @@ public sealed partial class ContractEngine
         var rank = 0;
         foreach (var v in vessels)
         {
-            if (!v.Parts.Any(a => a.Name == p.PartName) && !v.ActivatedParts.Any(a => a.Name == p.PartName))
+            if (!v.Parts.Any(a => ContractPartNames.Same(a.Name, p.PartName)) && !v.ActivatedParts.Any(a => ContractPartNames.Same(a.Name, p.PartName)))
                 continue;
             var placeOk = TestPlaceMet(p, v);
             var limitsOk = ConstraintsMet(p.Constraints, v, out var why);
-            var fresh = v.ActivatedParts.Where(a => a.Name == p.PartName && !p.Excluded.Contains(v.Name + "|" + a.Id)).ToList();
+            var fresh = v.ActivatedParts.Where(a => ContractPartNames.Same(a.Name, p.PartName) && !p.Excluded.Contains(v.Name + "|" + a.Id)).ToList();
             if (fresh.Count > 0 && placeOk && limitsOk)
             {
                 MarkComplete(c, p, v.Name, ut);
@@ -294,7 +297,7 @@ public sealed partial class ContractEngine
                 note = TestPlaceNote(p, v);
                 noteRank = 1;
             }
-            else if (v.ActivatedParts.Any(a => a.Name == p.PartName))
+            else if (v.ActivatedParts.Any(a => ContractPartNames.Same(a.Name, p.PartName)))
             {
                 note = "already active; it has to be activated again inside the limits";
                 noteRank = 3;
@@ -376,7 +379,7 @@ public sealed partial class ContractEngine
 
     /// <summary>The accepted contract's unfinished test of <paramref name="partName"/>, or null when none asks for it.</summary>
     public ContractParameter? ActiveTestFor(string partName) =>
-        _book.ActiveContracts.SelectMany(c => c.Parameters).FirstOrDefault(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName);
+        _book.ActiveContracts.SelectMany(c => c.Parameters).FirstOrDefault(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, partName));
 
     /// <summary>
     /// The player ran the test of <paramref name="part"/> by hand on <paramref name="v"/> (the part's "Run test" action). Completes the accepted contract that tests the part when the vessel meets the parameters now;
@@ -387,7 +390,7 @@ public sealed partial class ContractEngine
         string? refusal = "no contract tests this part";
         foreach (var c in _book.ActiveContracts.ToList())
         {
-            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == part.Name).ToList())
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, part.Name)).ToList())
             {
                 var why = TestRefusal(p, v);
                 if (why is null)
@@ -413,7 +416,7 @@ public sealed partial class ContractEngine
         {
             foreach (var c in _book.ActiveContracts.ToList())
             {
-                foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == part.Name).ToList())
+                foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, part.Name)).ToList())
                 {
                     if (TestRefusal(p, v) is { } why)
                     {

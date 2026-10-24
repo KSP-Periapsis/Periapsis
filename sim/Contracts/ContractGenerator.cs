@@ -209,7 +209,7 @@ public sealed partial class ContractGenerator
             // A part that cannot work with the parts available (a jet with no intake to be had) is not asked for.
             if (world.PartCanWork is { } canWork && !canWork(part.PartName))
                 continue;
-            if (world.PartUnlocked(part.PartName) || Duplicate(book, def.Name, c => c.Parameters.Any(p => p.PartName == part.PartName)))
+            if (world.PartUnlocked(part.PartName) || Duplicate(book, def.Name, c => c.Parameters.Any(p => ContractPartNames.Same(p.PartName, part.PartName))))
                 continue;
             foreach (var body in world.Bodies.Where(b => !b.IsSun && Reached(book, world, b.Name)))
             {
@@ -439,7 +439,7 @@ public sealed partial class ContractGenerator
             .FirstOrDefault()?.Value ?? "ALWAYS";
 
     /// <summary>How a completed test is remembered: the part, the body and the situation.</summary>
-    public static string SubjectKey(string part, string body, ContractSituation situation) => part + "|" + body + "|" + situation;
+    public static string SubjectKey(string part, string body, ContractSituation situation) => ContractPartNames.Normal(part) + "|" + body + "|" + situation;
 
     /// <summary>
     /// True when a test may not be offered again yet (<c>docs/36</c> section 4.5): a part that is <c>ONCEPERPART</c> for the prestige is done for good once any test of it is; <c>BODYANDSITUATION</c> blocks the same
@@ -469,6 +469,8 @@ public sealed partial class ContractGenerator
 
     private Contract? MakeSatellite(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
     {
+        if (!world.ProbeCoreAvailable)
+            return null; // plan 636: a satellite needs a probe core to be built from
         var bodies = world.Bodies.Where(b => !b.IsSun && book.Has("Orbit:" + b.Name) && !Duplicate(book, def.Name, c => c.Body == b.Name)).ToList();
         if (bodies.Count == 0)
             return null;
@@ -583,8 +585,10 @@ public sealed partial class ContractGenerator
     {
         // Plan 609: the type's three variants (the install's AllowKerbalRescue, AllowPartRecovery, AllowCompoundRecovery). With only the rescue possible nothing is drawn, so a game without parts to strand offers what it did.
         var person = world.CanSpawnRescue && def.Flag("AllowKerbalRescue", true);
-        var part = world.CanSpawnPart && def.Flag("AllowPartRecovery", true);
-        var compound = world.CanSpawnPart && world.CanSpawnRescue && def.Flag("AllowCompoundRecovery", true);
+        // Plan 636: recovering a part needs a grappling unit to take hold of it. Owner's rule (2026-10-24, [H]): the install's Contracts.cfg states no such requirement. A game that is not asked (a fixture) is not gated.
+        var grapple = world.UnlockedPartHasModule?.Invoke("ModuleGrappleNode") ?? true;
+        var part = world.CanSpawnPart && grapple && def.Flag("AllowPartRecovery", true);
+        var compound = world.CanSpawnPart && grapple && world.CanSpawnRescue && def.Flag("AllowCompoundRecovery", true);
         var kinds = new List<int>();
         if (person)
             kinds.Add(0);

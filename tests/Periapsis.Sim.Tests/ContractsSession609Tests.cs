@@ -23,6 +23,18 @@ public class ContractsSession609Tests
             title = Test Pod
             category = Pods
         }
+        PART
+        {
+            name = test.claw
+            mass = 0.01
+            cost = 500
+            title = Test Claw
+            category = Utility
+            MODULE
+            {
+                name = ModuleGrappleNode
+            }
+        }
         """;
 
     private static DemoFreePlaySession Session(int seed)

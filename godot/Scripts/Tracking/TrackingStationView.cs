@@ -139,7 +139,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         listColumn.AddChild(_scroll);
         // Plan 484: which survey waypoints the map draws, and a way to drop the outline of the chosen contract.
         listColumn.AddChild(UiKit.HorizontalDivider());
-        listColumn.AddChild(UiKit.Section("Survey waypoints"));
+        listColumn.AddChild(UiKit.Section("Missions"));
         _waypointFilter = UiKit.Segmented(new[] { TrackingWaypointRules.Label(WaypointFilter.All), TrackingWaypointRules.Label(WaypointFilter.Accepted), TrackingWaypointRules.Label(WaypointFilter.Off) },
             (int)WaypointFilter.Accepted, index => WaypointFilterChosen?.Invoke((WaypointFilter)index));
         _waypointFilter.Name = "WaypointFilter";
@@ -150,6 +150,14 @@ public sealed partial class TrackingStationView : CanvasLayer
                 b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         }
         listColumn.AddChild(_waypointFilter);
+        // Plan 636: the contracts' places and orbits, one row each; a click focuses it.
+        _missionRows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Name = "MissionRows" };
+        _missionRows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        var missionScroll = UiKit.Scroll(_missionRows);
+        missionScroll.Name = "MissionList";
+        missionScroll.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        missionScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(110f));
+        listColumn.AddChild(missionScroll);
         _clearHighlight = UiKit.ActionButton("Clear highlight", "Stop outlining the chosen contract's waypoints");
         _clearHighlight.Name = "ClearHighlight";
         _clearHighlight.Visible = false;
@@ -379,6 +387,51 @@ public sealed partial class TrackingStationView : CanvasLayer
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
         return label;
+    }
+
+    private VBoxContainer _missionRows = null!;
+    private string _missionSignature = "\0";
+    private readonly List<Button> _missionButtons = new();
+
+    /// <summary>Plan 636: a row of the Missions list: a survey waypoint or a target orbit of a contract.</summary>
+    public sealed record MissionRow(string Text, bool Orbit, int ContractId, int ParameterId, bool Selected);
+
+    /// <summary>Plan 636: raised with the row a click chose.</summary>
+    public event Action<MissionRow>? MissionPicked;
+
+    /// <summary>The buttons of the Missions list as drawn (for the harness).</summary>
+    public IReadOnlyList<Button> MissionButtons => _missionButtons;
+
+    /// <summary>Plan 636: shows the Missions list (rebuilt only when what it says changed).</summary>
+    public void SetMissions(IReadOnlyList<MissionRow> rows)
+    {
+        var signature = string.Join("\n", rows.Select(r => (r.Selected ? "*" : "") + r.Text + "|" + r.ContractId + "|" + r.ParameterId));
+        if (signature == _missionSignature)
+            return;
+        _missionSignature = signature;
+        foreach (var child in _missionRows.GetChildren())
+        {
+            _missionRows.RemoveChild(child);
+            child.QueueFree();
+        }
+        _missionButtons.Clear();
+        if (rows.Count == 0)
+        {
+            _missionRows.AddChild(UiKit.Text("No contract places or orbits", UiTheme.FontCaption, UiTheme.TextDim));
+            return;
+        }
+        foreach (var row in rows)
+        {
+            var button = UiKit.ActionButton((row.Selected ? "> " : "") + row.Text, row.Orbit ? "Show this contract's target orbit" : "Show this contract's waypoint");
+            button.ClipText = true;
+            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            button.Alignment = HorizontalAlignment.Left;
+            button.Name = (row.Orbit ? "MissionOrbit_" : "MissionWaypoint_") + row.ContractId + "_" + row.ParameterId;
+            var captured = row;
+            button.Pressed += () => MissionPicked?.Invoke(captured);
+            _missionRows.AddChild(button);
+            _missionButtons.Add(button);
+        }
     }
 
     /// <summary>Plan 484: marks <paramref name="filter"/> chosen and shows Clear highlight while a contract is outlined.</summary>

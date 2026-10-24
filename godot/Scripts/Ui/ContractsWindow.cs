@@ -98,7 +98,7 @@ public sealed partial class ContractsWindow : DraggablePanel
         _lastLiveMs = now;
         var tracker = _model.Tracker(Live);
         _header.Text = tracker.Count == 0 ? "No active contracts" : tracker.Count.ToString(CultureInfo.InvariantCulture) + (tracker.Count == 1 ? " active contract" : " active contracts");
-        var signature = MissionControlModel.TrackerSignature(tracker) + "|" + _session.TargetKey;
+        var signature = MissionControlModel.TrackerSignature(tracker) + "|" + _session.TargetKey + "|" + CanViewInStation;
         if (signature == _shown)
             return;
         _shown = signature;
@@ -110,6 +110,7 @@ public sealed partial class ContractsWindow : DraggablePanel
         _lines.Clear();
         _greenLines.Clear();
         _targetButtons.Clear();
+        _viewButtons.Clear();
         _starCounts.Clear();
         foreach (var contract in tracker)
         {
@@ -158,6 +159,8 @@ public sealed partial class ContractsWindow : DraggablePanel
                 if (p.IsWaypoint)
                     AddTargetButton(p);
             }
+            if (CanViewInStation && _session.Contracts?.Book.Find(contract.Id) is { } tracked && MissionControlModel.HasWaypoints(tracked))
+                AddViewInStationButton(contract.Id);
         }
         // A line is about 26 unscaled pixels once wrapped; the list grows to its content and then scrolls.
         // Plan 551: and never past the bottom of the screen (a small screen under a window placed low): the header and the margin take about 90 unscaled pixels.
@@ -166,6 +169,28 @@ public sealed partial class ContractsWindow : DraggablePanel
             wanted = (float)Mathf.Min(wanted, Mathf.Max(UiTheme.Px(100f), GetViewportRect().Size.Y - GlobalPosition.Y - UiTheme.Px(90f + UiTheme.Margin)));
         _scroll.CustomMinimumSize = new Vector2(UiTheme.Px(Width - 30f), wanted);
         CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    /// <summary>Plan 636: true where the tracking station can be opened from the panel (the space centre); the panel then offers "View in tracking station" for a contract with a place or an orbit to see.</summary>
+    public bool CanViewInStation { get; set; }
+
+    /// <summary>Plan 636: raised with the contract's id when "View in tracking station" is pressed.</summary>
+    public event System.Action<int>? ViewInTrackingStationRequested;
+
+    private readonly Dictionary<int, Button> _viewButtons = new();
+
+    /// <summary>The "View in tracking station" button of a contract (for the harness), or null.</summary>
+    public Button? ViewInStationButton(int contractId) => _viewButtons.TryGetValue(contractId, out var b) ? b : null;
+
+    private void AddViewInStationButton(int contractId)
+    {
+        var button = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit or waypoints");
+        button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        button.CustomMinimumSize = new Vector2(UiTheme.Px(200f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        button.Name = "ViewInStation_" + contractId.ToString(CultureInfo.InvariantCulture);
+        button.Pressed += () => ViewInTrackingStationRequested?.Invoke(contractId);
+        _rows.AddChild(button);
+        _viewButtons[contractId] = button;
     }
 
     /// <summary>Plan 484: a survey waypoint row's "Set as target" (or "Clear target" while it is the target).</summary>

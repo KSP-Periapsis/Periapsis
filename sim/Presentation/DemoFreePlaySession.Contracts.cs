@@ -222,7 +222,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (!ContractsActive)
             return null;
-        var holders = Contracts!.Active.Where(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName)).ToList();
+        var holders = Contracts!.Active.Where(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, partName))).ToList();
         if (holders.Count == 0)
             return null;
         return "Test for " + (holders.All(c => c.Number == 0) ? "a contract" : string.Join(", ", holders.Where(c => c.Number > 0).Select(c => c.NumberText)));
@@ -428,7 +428,35 @@ public sealed partial class DemoFreePlaySession
             (part, module) => PartDefinitionByName(part) is { } d && ContractModules.Has(d, module),
             UnlockedPartHasModule,
             ContractPartCanWork,
-            StrandableParts());
+            StrandableParts(),
+            UnlockedProbeCore,
+            UnlockedCapability);
+    }
+
+    /// <summary>Plan 636: true when a part the player has unlocked gives the capability (antenna, docking port, power).</summary>
+    private bool UnlockedCapability(string capability)
+    {
+        if (TechParts is not { } catalogue)
+            return true; // no part catalogue to judge by (a bare session): not gated
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.HiddenFromCatalogue && PartAvailability.IsAvailable(part) && ContractModules.CapabilitiesOf(part).Contains(capability))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Plan 636: true when a part the player has unlocked is a probe core (a command part that needs no crew).</summary>
+    private bool UnlockedProbeCore()
+    {
+        if (TechParts is not { } catalogue)
+            return true; // no part catalogue to judge by (a bare session): not gated
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.HiddenFromCatalogue && PartAvailability.IsAvailable(part) && ContractModules.Has(part, "ModuleCommand") && CommandModuleData.MinimumCrew(part) is { } crew && crew <= 0)
+                return true;
+        }
+        return false;
     }
 
     private IReadOnlyList<ContractPartOption>? _strandableParts;
@@ -591,7 +619,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>True when an accepted, unfinished test contract asks for this part: it can be built into a craft whatever the tree says (plan 421; the original hands such parts out with the contract, <c>[H]</c>).</summary>
     private bool ContractProvidesPart(string partName) =>
-        ContractsActive && Contracts!.Active.Any(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName));
+        ContractsActive && Contracts!.Active.Any(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, partName)));
 
     // ---- events ---------------------------------------------------------------------------------------------------------------------------
 

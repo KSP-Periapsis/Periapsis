@@ -175,6 +175,9 @@ public static class ContractTextKeys
     public const string TourLost = "#autoLOC_7000007";
     public const string TourExpired = "#autoLOC_7000008";
     public const string LandOn = "#autoLOC_269752";
+
+    /// <summary>Plan 636: "Suborbital spaceflight on &lt;&lt;1&gt;&gt;", the tour stop that only has to reach space.</summary>
+    public const string SuborbitalOf = "#autoLOC_283272";
     public const string FlybyOf = "#autoLOC_284217";
     public const string OrbitOf = "#autoLOC_284225";
     public const string TourSights = "#autoLOC_282101";

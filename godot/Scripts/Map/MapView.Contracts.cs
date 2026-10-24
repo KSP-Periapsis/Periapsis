@@ -39,6 +39,25 @@ public sealed partial class MapView
     /// <summary>Plan 484: outlines the waypoints of contract <paramref name="contractId"/> (0 clears it).</summary>
     public void HighlightContract(int contractId) => HighlightedContractId = contractId;
 
+    /// <summary>The camera distance, in the orbit's apoapsis radii, that frames a whole contract orbit (plan 636). [H]</summary>
+    public const double AimOrbitRadii = 3.0;
+
+    /// <summary>Plan 636: focuses the body of a contract orbit and pulls the camera out to show the whole orbit, tilted so its plane reads.</summary>
+    public void AimAtOrbit(ContractOrbitTarget orbit)
+    {
+        Periapsis.Sim.Bodies.BodyRecord? record = null;
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == orbit.BodyId)
+                record = body;
+        }
+        if (record is not { } found)
+            return;
+        FocusBody(orbit.BodyId);
+        _camera.OrbitMetres = ((found.EquatorialRadius ?? 600_000.0) + orbit.ApoapsisAltitude) * AimOrbitRadii;
+        _camera.Pitch = 0.6;
+    }
+
     /// <summary>Plan 484: raised in station mode with the contract and parameter ids of the waypoint a click picked.</summary>
     public event Action<int, int>? WaypointPicked;
 
@@ -119,6 +138,13 @@ public sealed partial class MapView
     {
         foreach (var marker in _set.ContractMarkers)
         {
+            var colour = marker.Matched ? UiTheme.MapContractMatched : UiTheme.MapContract;
+            if (marker.Kind == ContractMarkerKind.Direction)
+            {
+                // Plan 636: the way the orbit is travelled, a chevron on the line (no text).
+                _markers.PlaceChevron(marker.Key, MapPosition(marker.Position), GodotFrames.Direction(marker.Direction), _camera, colour, UiTheme.MapChevronPixels);
+                continue;
+            }
             _markers.Place(marker.Key, MapPosition(marker.Position), _camera, marker.Matched ? UiTheme.MapContractMatched : UiTheme.MapContract, marker.Label, dot: true, pill: true);
         }
         var pixelsPerRadian = PixelsPerRadian();

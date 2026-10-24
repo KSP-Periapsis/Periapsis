@@ -115,10 +115,19 @@ public enum ContractMarkerKind
 
     /// <summary>The inclination: marked at the orbit's highest point.</summary>
     Inclination,
+
+    /// <summary>Plan 636: where the orbit crosses the equator going north.</summary>
+    AscendingNode,
+
+    /// <summary>Plan 636: where the orbit crosses the equator going south.</summary>
+    DescendingNode,
+
+    /// <summary>Plan 636: a chevron on the line; <see cref="ContractOrbitMarker.Direction"/> is the way the orbit is travelled there.</summary>
+    Direction,
 }
 
-/// <summary>Plan 426: a marker of a contract's ghost orbit: inertial metres from the set's origin, its text, the limit it stands for and whether the orbit is matched.</summary>
-public readonly record struct ContractOrbitMarker(string Key, Vec3 Position, string Label, bool Matched, ContractMarkerKind Kind);
+/// <summary>Plan 426: a marker of a contract's ghost orbit: inertial metres from the set's origin, its text, the limit it stands for and whether the orbit is matched. Plan 636: <see cref="Direction"/> is the unit velocity direction at a <see cref="ContractMarkerKind.Direction"/> marker.</summary>
+public readonly record struct ContractOrbitMarker(string Key, Vec3 Position, string Label, bool Matched, ContractMarkerKind Kind, Vec3 Direction = default);
 
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
 /// <remarks>Plan 331: <see cref="NodeIndex"/> is the manoeuvre node whose planned orbit the marker is on, -1 for the vessel's own orbit.</remarks>
@@ -1257,6 +1266,9 @@ public sealed class OrbitLines
     /// <summary>Samples per ghost orbit.</summary>
     public const int ContractOrbitSamples = 180;
 
+    /// <summary>Plan 636: direction chevrons along a ghost orbit, spaced evenly in true anomaly. [H]</summary>
+    public const int ContractDirectionChevrons = 6;
+
     private void SampleContractOrbits(SimWorld world, in OrbitLineQuery query, IReadOnlyList<ContractOrbitTarget> targets, OrbitLineSet set)
     {
         foreach (var target in targets)
@@ -1280,11 +1292,21 @@ public sealed class OrbitLines
             var apoapsis = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI).Position;
             set.ContractMarkers.Add(new ContractOrbitMarker("cp" + key, shift + periapsis, target.PeriapsisLabel, target.Matched, ContractMarkerKind.Periapsis));
             set.ContractMarkers.Add(new ContractOrbitMarker("ca" + key, shift + apoapsis, target.ApoapsisLabel, target.Matched, ContractMarkerKind.Apoapsis));
+            var omega = target.Elements.ArgumentOfPeriapsis;
             if (target.InclinationLabel.Length > 0)
             {
-                // A quarter of an orbit after the node (the argument of periapsis is zero): the point farthest from the equator.
-                var top = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI / 2.0).Position;
+                // A quarter of an orbit after the ascending node: the point farthest from the equator.
+                var top = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, (System.Math.PI / 2.0) - omega).Position;
                 set.ContractMarkers.Add(new ContractOrbitMarker("ci" + key, shift + top, target.InclinationLabel, target.Matched, ContractMarkerKind.Inclination));
+            }
+            // Plan 636: the nodes (the orbit's plane against the equator) and chevrons along the line that say which way it is travelled.
+            set.ContractMarkers.Add(new ContractOrbitMarker("cn" + key, shift + TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, -omega).Position, "AN", target.Matched, ContractMarkerKind.AscendingNode));
+            set.ContractMarkers.Add(new ContractOrbitMarker("cd" + key, shift + TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI - omega).Position, "DN", target.Matched, ContractMarkerKind.DescendingNode));
+            for (var i = 0; i < ContractDirectionChevrons; i++)
+            {
+                var anomaly = ((i + 0.5) / ContractDirectionChevrons * 2.0 * System.Math.PI) - omega;
+                var state = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, anomaly);
+                set.ContractMarkers.Add(new ContractOrbitMarker("cv" + key + "_" + i, shift + state.Position, "", target.Matched, ContractMarkerKind.Direction, state.Velocity.Normalized));
             }
         }
     }

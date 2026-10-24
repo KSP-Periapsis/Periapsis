@@ -314,6 +314,9 @@ public static class UiTheme
     public const float MapVesselOrbitWidth = 2.5f;
     /// <summary>Diameter of the Ap/Pe/vessel dots in pixels.</summary>
     public const float MapDotSize = 9f;
+
+    /// <summary>Plan 636: the half-length of a contract orbit's direction chevron, unscaled pixels. [H]</summary>
+    public const float MapChevronPixels = 9f;
     /// <summary>A body is never drawn smaller than this fraction of the camera distance (so a far moon is still a dot).</summary>
     public const float MapMinBodyFraction = 0.006f;
     /// <summary>How near, in pixels, a click must be to a body or the vessel to focus it.</summary>

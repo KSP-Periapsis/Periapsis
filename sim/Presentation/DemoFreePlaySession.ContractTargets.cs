@@ -21,6 +21,12 @@ public sealed partial class DemoFreePlaySession
     public const double ContractTargetsRefreshSeconds = 0.5;
 
     /// <summary>
+    /// Plan 636: the argument of periapsis the ghost orbit is drawn with. The contract (Pe, Ap, inclination) leaves it and the node free; 45 degrees keeps the periapsis, the apoapsis and the two nodes
+    /// from sitting on one another so each can be read. [H]
+    /// </summary>
+    public const double ContractOrbitArgumentOfPeriapsisDegrees = 45.0;
+
+    /// <summary>
     /// The orbit targets and waypoints of the accepted contracts, and also of the offered ones with <paramref name="includeOffered"/> (the tracking station shows those, as the install's settings say). Cached for half a
     /// second of game time and made again when a contract changes. Empty outside a career game.
     /// </summary>
@@ -82,7 +88,7 @@ public sealed partial class DemoFreePlaySession
                         var radius = body.EquatorialRadius!.Value;
                         var rPe = radius + pe;
                         var rAp = radius + System.Math.Max(ap, pe);
-                        var elements = new OrbitalElements((rPe + rAp) / 2.0, (rAp - rPe) / (rAp + rPe), (p.InclinationDegrees ?? 0.0) * OrbitalMath.DegToRad, 0.0, 0.0, 0.0, ut, body.Id);
+                        var elements = new OrbitalElements((rPe + rAp) / 2.0, (rAp - rPe) / (rAp + rPe), (p.InclinationDegrees ?? 0.0) * OrbitalMath.DegToRad, ContractOrbitArgumentOfPeriapsisDegrees * OrbitalMath.DegToRad, 0.0, 0.0, ut, body.Id);
                         var match = !offered && primary is { } vessel ? engine.OrbitMatchOf(p, vessel) : null;
                         var peLabel = ContractTexts.Render(ContractTextKeys.PeriapsisLine, new[] { "", pe.ToString("N0", inv), "" }).Trim();
                         var apLabel = ContractTexts.Render(ContractTextKeys.ApoapsisLine, new[] { "", ap.ToString("N0", inv), "" }).Trim();

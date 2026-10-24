@@ -168,10 +168,10 @@ public class Contracts426Tests
         var f = Fixture();
         Assert.Null(f.Offer(ContractTypes.Station));
         Assert.Null(f.Offer(ContractTypes.Base)); // nothing of this size before a first orbit
-        // A base at home needs no landing (the home body is where the player is), once the player has orbited home.
+        // Plan 636: an outpost is never on the home body.
         var orbited = Fixture(7, null, "Launch", "Space", "Orbit:Home");
         Assert.NotNull(orbited.Offer(ContractTypes.Station));
-        Assert.NotNull(orbited.Offer(ContractTypes.Base, c => c.Body == "Home"));
+        Assert.Null(orbited.Offer(ContractTypes.Base, c => c.Body == "Home"));
         Assert.Null(orbited.Offer(ContractTypes.Station, c => c.Body == "Moon"));
         Assert.Null(orbited.Offer(ContractTypes.Base, c => c.Body == "Moon"));
         // An outpost on the moon needs a landing there; a station only an orbit.
@@ -236,18 +236,18 @@ public class Contracts426Tests
     [Fact]
     public void An_outpost_is_landed_and_of_the_base_type()
     {
-        var f = Fixture(7, t => t.BuildRequestChance = 0.0, Reached);
-        var c = f.Offer(ContractTypes.Base, x => x.Prestige == ContractPrestige.Trivial && x.Body == "Home");
+        var f = Fixture(7, t => t.BuildRequestChance = 0.0, "Launch", "Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        var c = f.Offer(ContractTypes.Base, x => x.Prestige == ContractPrestige.Trivial && x.Body == "Moon");
         Assert.NotNull(c);
         var build = c!.Parameters[0];
         Assert.Equal("Base", build.VesselType);
         Assert.Equal(SituationGoal.Landed, build.Goal);
         Assert.Equal(ContractTextKeys.BaseTitle, c.TitleKey);
         f.Accept(c);
-        var orbiting = Obs("Base One", "Home", ContractSituation.Orbiting, 200_000, "Base", 6, ContractCapabilities.All);
+        var orbiting = Obs("Base One", "Moon", ContractSituation.Orbiting, 200_000, "Base", 6, ContractCapabilities.All);
         f.Engine.Observe(f.Ut, new[] { orbiting });
         Assert.Equal(ContractState.Active, c.State);
-        var good = Obs("Base One", "Home", ContractSituation.Landed, 80, "Base", build.Count!.Value, build.Capabilities.ToArray());
+        var good = Obs("Base One", "Moon", ContractSituation.Landed, 80, "Base", build.Count!.Value, build.Capabilities.ToArray());
         f.Engine.Observe(f.Ut, new[] { good });
         Assert.Equal(ContractState.Completed, c.State);
     }
