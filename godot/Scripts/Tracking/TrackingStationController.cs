@@ -150,9 +150,15 @@ public sealed partial class TrackingStationController : Node
         _view.SetWaypointPanel(null);
         Refresh(force: true);
         if (_visible.Count > 0)
+        {
             Select(KeyOf(_visible[0].Index)!);
+            _map.AimOutwardFromVessel(_visible[0].Index); // plan 635
+        }
         else
+        {
             FocusBody(_session.PadBodyId);
+            _map.AimAtSpaceCentre();
+        }
         _sinceRefresh = 0;
     }
 

@@ -1,0 +1,7 @@
+# Plan 635: the map and the tracking station open on the near side
+
+**Problem (owner, 2026-10-24).** The map view (M, on the pad and in orbit) and the tracking station opened with the camera on the far side of the planet from the vessel or the space centre. The map camera's yaw and pitch were never set on entry: they kept the constant default (0.6, 0.5) or whatever the last view left, so the camera looked at the focus from a fixed direction in the inertial frame, which is on the far side for about half of all vessel positions and rotation phases.
+
+**Fix.** `MapView.Enter` turns the camera to the outward direction (planet centre to vessel, inertial, through `GodotFrames.Direction`) with `AimOutwardFromVessel`, so the vessel and the near side of the planet face the camera. The tracking station does the same for its first selected vessel, and with no vessel it focuses the home body and aims at the space centre (`AimAtSpaceCentre`: the pad's body-fixed position turned by the body's rotation angle). No sign error was found in the frame change: the aim reuses the formula `AimAtWaypoints` (plan 484) already uses.
+
+**Check.** `PERIAPSIS_MAP_PHASE=startview -harness map -site pad`: angle between the camera's offset from the vessel and the planet-to-vessel direction on the pad (0.01 degrees) and in a circular low orbit at three places (0.11 degrees); picture `map-startview-pad.png`. `-harness tracking`: `empty.spaceCentreFacingDegrees` under 30 (0).

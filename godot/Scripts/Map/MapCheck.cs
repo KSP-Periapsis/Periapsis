@@ -179,6 +179,15 @@ public sealed partial class MapCheck
                 break;
             case 0 when TargetingOnly:
                 break;
+            case 0 when StartViewOnly && t >= 1.0 - 1e-9:
+                // Plan 635: the start view alone.
+                _step = 150;
+                break;
+            case 0 when StartViewOnly:
+                break;
+            case >= 150 and < 160:
+                StartViewDrive(t);
+                break;
             case 0 when LinePickOnly && t >= 1.0 - 1e-9:
                 // Plan 571: the line-pick phase alone.
                 _step = 140;
@@ -328,6 +337,9 @@ public sealed partial class MapCheck
                 break;
             case >= 140 and < 150:
                 LinePickSample(t);
+                break;
+            case >= 150 and < 160:
+                StartViewSample(t);
                 break;
             case >= 200 and < 220:
                 NetworkSample(t);

@@ -235,7 +235,74 @@ public sealed partial class MapView : Node3D
         FocusVesselIndex = index;
         FocusBodyId = -1;
         _camera.OrbitMetres = MapCameraRules.MapEntryOrbitMetres(NearbyBodyRadius(world));
+        AimOutwardFromVessel(index);
         SetActive(true);
+    }
+
+    /// <summary>Plan 635: turns the camera to look at the focus from the side away from its body (the vessel and the near side of the planet face the camera), as the original's map opens.</summary>
+    public void AimOutwardFromVessel(int index)
+    {
+        if (TryVesselOutward(index, out var outward))
+            AimAlong(outward);
+    }
+
+    /// <summary>Plan 635: turns the camera to look at the home body's space centre from outside (the tracking station's opening view).</summary>
+    public void AimAtSpaceCentre()
+    {
+        if (TrySpaceCentreOutward(out var outward))
+            AimAlong(outward);
+    }
+
+    /// <summary>The inertial direction from the vessel's dominant body to the vessel.</summary>
+    private bool TryVesselOutward(int index, out Vec3 outward)
+    {
+        outward = Vec3.Zero;
+        var world = _session.World;
+        if (index < 0 || index >= world.Vessels.Count)
+            return false;
+        var vessel = world.Vessels[index].Vessel;
+        if (!world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var bodyPosition))
+            return false;
+        var position = _session.TryVesselInertialPosition(index, out var inertial) ? inertial : SimPresentationAdapter.VesselInertialPosition(world, vessel);
+        outward = position - bodyPosition;
+        return true;
+    }
+
+    /// <summary>The inertial direction from the home body's centre to the space centre.</summary>
+    private bool TrySpaceCentreOutward(out Vec3 outward)
+    {
+        outward = Vec3.Zero;
+        var world = _session.World;
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id != _session.PadBodyId || _session.PadBodyFixedPosition.SqrMagnitude < 1e-12)
+                continue;
+            outward = Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(_session.PadBodyFixedPosition, body.RotationAngleAt(world.UniversalTime));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Harness: the angle in degrees between the camera's offset from the focus and the outward direction of the vessel (-1 when unknown).</summary>
+    public double VesselFacingDegrees(int index) => TryVesselOutward(index, out var outward) ? FacingDegrees(outward) : -1.0;
+
+    /// <summary>Harness: the angle in degrees between the camera's offset from the focus and the direction to the space centre (-1 when unknown).</summary>
+    public double SpaceCentreFacingDegrees() => TrySpaceCentreOutward(out var outward) ? FacingDegrees(outward) : -1.0;
+
+    private double FacingDegrees(Vec3 inertialOutward)
+    {
+        var want = GodotFrames.Direction(inertialOutward).Normalized();
+        var have = _camera.GlobalPosition.Normalized();
+        return Mathf.RadToDeg(System.Math.Acos(System.Math.Clamp(want.Dot(have), -1.0, 1.0)));
+    }
+
+    private void AimAlong(Vec3 inertialOutward)
+    {
+        if (inertialOutward.SqrMagnitude < 1e-12)
+            return;
+        var direction = GodotFrames.Direction(inertialOutward).Normalized();
+        _camera.Yaw = System.Math.Atan2(direction.X, direction.Z);
+        _camera.Pitch = System.Math.Clamp(System.Math.Asin(direction.Y), -1.5, 1.5);
     }
 
     private void SetActive(bool active, bool raise = true)

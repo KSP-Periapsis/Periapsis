@@ -529,6 +529,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(flight.StationMap is { StationMode: true, Active: true }, "the map must be in station mode");
         Check(flight.StationMap?.FocusBodyId == S.PadBodyId, "with no vessel the focus is the home body");
         Check(view.InfoTitleShown is null, "no vessel selected, no info");
+        // Plan 635: the camera looks at the space centre from outside, so it is on the visible side.
+        var facing = flight.StationMap?.SpaceCentreFacingDegrees() ?? -1.0;
+        ((Dictionary<string, object?>)_report["empty"]!)["spaceCentreFacingDegrees"] = facing;
+        Check(facing >= 0.0 && facing < 30.0, $"the station must open facing the space centre (was {facing:F1} degrees off)");
     }
 
     private void CheckBackToHub()
