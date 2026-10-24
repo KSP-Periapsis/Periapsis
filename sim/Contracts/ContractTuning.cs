@@ -111,6 +111,15 @@ public sealed class ContractTuning
     /// </summary>
     public Dictionary<WaypointBand, double> SurveyLooseRadiusFactor { get; } = new() { [WaypointBand.Ground] = 10.0, [WaypointBand.Low] = 2.0, [WaypointBand.High] = 2.0 };
 
+    /// <summary>Plan 589: a loose ground waypoint's radius is clamp(this x distance from the space centre, min, max); this is the share of the distance (0.05: 30 km gives 1.5 km).</summary>
+    public double SurveyGroundRadiusPerMetre { get; set; } = 0.05;
+
+    /// <summary>Plan 589: the smallest loose ground radius, metres (near the space centre; the data's own range).</summary>
+    public double SurveyGroundRadiusMinMetres { get; set; } = 500.0;
+
+    /// <summary>Plan 589: the largest loose ground radius, metres (far away, 50 km and beyond; owner: 2-3 km is fine when far).</summary>
+    public double SurveyGroundRadiusMaxMetres { get; set; } = 2_500.0;
+
     /// <summary>A waypoint nearer the launch site than this (metres along the surface) is always loose, with the normal reward: it is easy to reach precisely.</summary>
     public double SurveyPreciseMinDistanceMetres { get; set; } = 30_000.0;
 
@@ -164,7 +173,10 @@ public sealed class ContractTuning
         new ContractTuningRow("surveyWaypoints", SurveyWaypoints[ContractPrestige.Exceptional], "[H]", "A survey has 1, 2 or 3 waypoints by prestige. The data has no count; the reward per waypoint and the trigger ranges are read. Owner observation."),
         new ContractTuningRow("surveyHomeNearbyMetres", SurveyHomeNearbyMetres, "[H]", "Easy home surveys put waypoints this near the space centre (the data only says they stay near while progress is low)."),
         new ContractTuningRow("surveyLowRangeMetres", SurveyLowRangeMetres, "[H]", "Trigger range of a waypoint in the air or below a body's threshold; the data's ground and high ranges (500 and 15,000 m) are read."),
-        new ContractTuningRow("surveyLooseRadiusGround", SurveyLooseRadiusFactor[WaypointBand.Ground], "[H]", "Plan 483, owner design choice: a loose survey waypoint's radius is the data's range times this (ground 500 m becomes 5,000 m); low and high bands have their own factor."),
+        new ContractTuningRow("surveyLooseRadiusGround", SurveyLooseRadiusFactor[WaypointBand.Ground], "[H]", "Plan 483, superseded for the ground band by plan 589 (unused there); low and high bands: a loose waypoint's radius is the data's range times their own factor."),
+        new ContractTuningRow("surveyGroundRadiusPerMetre", SurveyGroundRadiusPerMetre, "[H]", "Plan 589, owner design choice: a loose ground waypoint's radius is clamp(this x distance from the space centre, min, max)."),
+        new ContractTuningRow("surveyGroundRadiusMinMetres", SurveyGroundRadiusMinMetres, "[H]", "Plan 589: smallest loose ground radius (near the space centre)."),
+        new ContractTuningRow("surveyGroundRadiusMaxMetres", SurveyGroundRadiusMaxMetres, "[H]", "Plan 589: largest loose ground radius (far away; owner: 2-3 km)."),
         new ContractTuningRow("surveyPreciseMinDistanceMetres", SurveyPreciseMinDistanceMetres, "[H]", "Plan 483:a survey waypoint nearer the launch site than this is always loose with the normal reward."),
         new ContractTuningRow("surveyPreciseChance", SurveyPreciseChance, "[H]", "Plan 483:past the minimum distance, how often a waypoint is the precise type."),
         new ContractTuningRow("surveyPreciseRewardMultiplier", SurveyPreciseRewardMultiplier, "[H]", "Plan 483:funds, science and reputation factor of a precise waypoint just past the minimum distance, rising to the maximum at the full distance."),

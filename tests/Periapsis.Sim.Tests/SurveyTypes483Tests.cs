@@ -57,8 +57,21 @@ public class SurveyTypes483Tests
         var g = f.Engine.Generator;
         var precise = g.SurveyRadius(def, WaypointBand.Ground, true);
         Assert.Equal(g.TriggerRange(def, WaypointBand.Ground), precise, 9);
-        Assert.Equal(precise * f.Tuning.SurveyLooseRadiusFactor[WaypointBand.Ground], g.SurveyRadius(def, WaypointBand.Ground, false), 9);
-        Assert.True(g.SurveyRadius(def, WaypointBand.Ground, false) >= 5.0 * precise);
+        Assert.Equal(g.TriggerRange(def, WaypointBand.Low) * f.Tuning.SurveyLooseRadiusFactor[WaypointBand.Low], g.SurveyRadius(def, WaypointBand.Low, false), 9);
+        Assert.Equal(g.GroundLooseRadius(7_000.0), g.SurveyRadius(def, WaypointBand.Ground, false, 7_000.0), 9);
+    }
+
+    [Theory]
+    [InlineData(1_000.0, 500.0)]
+    [InlineData(7_000.0, 500.0)]
+    [InlineData(30_000.0, 1_500.0)]
+    [InlineData(100_000.0, 2_500.0)]
+    [InlineData(500_000.0, 2_500.0)]
+    public void Ground_loose_radius_grows_with_the_distance_from_the_space_centre(double distance, double expected)
+    {
+        var f = new ContractFixture426();
+        Assert.Equal(expected, f.Engine.Generator.GroundLooseRadius(distance), 6);
+        Assert.Equal(2_500.0, f.Engine.Generator.GroundLooseRadius(null), 6);
     }
 
     [Fact]
@@ -85,7 +98,7 @@ public class SurveyTypes483Tests
         var sawLoose = false;
         for (var seed = 1; seed < 60; seed++)
         {
-            var f = new ContractFixture426(seed, t => t.SurveyPreciseMinDistanceMetres = 0.0).WithProgress(progress);
+            var f = new ContractFixture426(seed, t => { t.SurveyPreciseMinDistanceMetres = 0.0; t.SurveyGroundRadiusMinMetres = 1500.0; }).WithProgress(progress);
             var c = f.Offer(ContractTypes.Survey, x => x.Body == "Home");
             if (c is null)
                 continue;

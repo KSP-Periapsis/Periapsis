@@ -50,8 +50,10 @@ public class Contracts426Tests
             Assert.InRange(distance!.Value, 0.0, f.Tuning.SurveyHomeNearbyMetres * 1.05);
             Assert.NotEqual(WaypointBand.High, p.Band); // above the air needs the space milestone
             // Near the space centre only the loose type: the data's range times the band's loose factor (plan 483).
-            var baseRange = p.Band == WaypointBand.Ground ? 500.0 : 5000.0;
-            Assert.Equal(baseRange * f.Tuning.SurveyLooseRadiusFactor[p.Band!.Value], p.RangeMetres);
+            if (p.Band == WaypointBand.Ground)
+                Assert.Equal(f.Engine.Generator.GroundLooseRadius(distance), p.RangeMetres!.Value, 1.0); // plan 589: by distance
+            else
+                Assert.Equal(5000.0 * f.Tuning.SurveyLooseRadiusFactor[p.Band!.Value], p.RangeMetres);
         }
         // 3000 advance; 5300 + 800 per waypoint; 3 science and 9 + 3 reputation per waypoint.
         Assert.Equal(3000.0, c.Rewards.AdvanceFunds, 9);

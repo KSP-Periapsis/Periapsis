@@ -108,8 +108,23 @@ public sealed partial class ContractGenerator
     }
 
     /// <summary>The radius of a waypoint of the given type in <paramref name="band"/>: the data's range for the precise type, that times the band's factor for the loose one.</summary>
-    public double SurveyRadius(ContractTypeDef def, WaypointBand band, bool precise)
-        => TriggerRange(def, band) * (precise ? 1.0 : _tuning.SurveyLooseRadiusFactor.GetValueOrDefault(band, 1.0));
+    public double SurveyRadius(ContractTypeDef def, WaypointBand band, bool precise, double? distanceMetres = null)
+    {
+        if (precise)
+            return TriggerRange(def, band);
+        if (band == WaypointBand.Ground)
+            return GroundLooseRadius(distanceMetres);
+        return TriggerRange(def, band) * _tuning.SurveyLooseRadiusFactor.GetValueOrDefault(band, 1.0);
+    }
+
+    /// <summary>
+    /// Plan 589 (owner design choice, 2026-10-24): the accepted radius of a loose ground waypoint grows with its distance from the space centre,
+    /// clamp(k x distance, min, max); an unknown distance gets the maximum. 7 km is under 0.5 km, 100 km and beyond is 2.5 km (<c>[H]</c> numbers, owner's bounds).
+    /// </summary>
+    public double GroundLooseRadius(double? distanceMetres)
+        => distanceMetres is { } d
+            ? System.Math.Clamp(_tuning.SurveyGroundRadiusPerMetre * d, _tuning.SurveyGroundRadiusMinMetres, _tuning.SurveyGroundRadiusMaxMetres)
+            : _tuning.SurveyGroundRadiusMaxMetres;
 
     /// <summary>
     /// A place for a waypoint: near the space centre for an easy survey at home, else anywhere (uniform on the sphere), on dry land (the world says; no check when it does not). Null when no land was found.
@@ -197,7 +212,8 @@ public sealed partial class ContractGenerator
             if (place is not { } spot || used.Any(u => System.Math.Abs(u.Lat - spot.Latitude) < 0.01 && System.Math.Abs(u.Lon - spot.Longitude) < 0.01))
                 continue;
             used.Add((spot.Latitude, spot.Longitude));
-            var (precise, multiplier) = ChooseSurveyType(DistanceFromSite(option.Body, spot.Latitude, spot.Longitude), rng);
+            var siteDistance = DistanceFromSite(option.Body, spot.Latitude, spot.Longitude);
+            var (precise, multiplier) = ChooseSurveyType(siteDistance, rng);
             multipliers.Add(multiplier);
             anyPrecise |= precise;
             contract.Parameters.Add(new ContractParameter
@@ -207,7 +223,7 @@ public sealed partial class ContractGenerator
                 Body = option.Body.Name,
                 Latitude = spot.Latitude,
                 Longitude = spot.Longitude,
-                RangeMetres = SurveyRadius(def, option.Band, precise),
+                RangeMetres = SurveyRadius(def, option.Band, precise, siteDistance),
                 Band = option.Band,
                 BandThreshold = BandThreshold(def, option.Body, rng),
                 ExperimentId = option.Param.First("Experiment"),
