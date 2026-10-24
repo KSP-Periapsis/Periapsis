@@ -1021,6 +1021,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 078, decision 1: a piece made of launch clamps alone is a ground fixture from this moment.
         MarkClampFixtures(World.Vessels.Count - pieces);
+        ClassifyNewPieces(World.Vessels.Count - pieces); // plan 626: a piece with no pod or core is debris
         if (vesselIndex == PrimaryVesselIndex)
             RecordSeparatingPieces(World.Vessels.Count - pieces);
 

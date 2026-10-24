@@ -73,6 +73,8 @@ public sealed partial class DemoFreePlaySession
             return "a flag cannot be controlled";
         if (World.Vessels[index].Kind == VesselKind.GroundFixture)
             return "a released clamp cannot be controlled";
+        if (IsUncontrollableVessel(index))
+            return "debris cannot be controlled";
         return null;
     }
 

@@ -51,7 +51,9 @@ public static class FlightResume
         // Plan 506: the session's primary (the active vessel) is entry 0, so a vessel that cannot be flown (a planted flag, a
         // launch clamp) must never be there. A save of a career left from the hub holds only the flags, and the first entry
         // used to become the active vessel. The flyable vessels go first in their saved order, the rest after them.
-        var ordered = loadedWorld.Vessels.Where(v => CanBePrimary(v)).Concat(loadedWorld.Vessels.Where(v => !CanBePrimary(v))).ToList();
+        // Plan 626: and never debris (a craft with no pod or core): the craft last controlled, else the space centre.
+        bool CanBePrimaryHere(Periapsis.Sim.World.WorldVessel v) => CanBePrimary(v) && !session.IsUncontrollableEntry(v);
+        var ordered = loadedWorld.Vessels.Where(v => CanBePrimaryHere(v)).Concat(loadedWorld.Vessels.Where(v => !CanBePrimaryHere(v))).ToList();
         foreach (var loadedVessel in ordered)
             session.World.AddVessel(loadedVessel);
 
@@ -92,7 +94,7 @@ public static class FlightResume
             session.World.Vessels.Count,
             session.World.UniversalTime,
             loadedWorld.SkippedUnknownRef ?? Array.Empty<string>(),
-            session.World.Vessels.Count == 0 || !CanBePrimary(session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex]));
+            session.World.Vessels.Count == 0 || !CanBePrimaryHere(session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex]));
     }
 
     /// <summary>True for a vessel the player can fly: a craft or a person on EVA, never a flag or a ground fixture.</summary>

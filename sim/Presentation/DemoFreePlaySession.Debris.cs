@@ -232,6 +232,7 @@ public sealed partial class DemoFreePlaySession
                 RecordDestruction(index, phys.Position, ids, primary: false); // plan 480
                 var pieces = World.RemoveParts(index, ids, BuildDryMassByInstanceId(index));
                 HoldPieceOnSurface(index, body, 0);
+                ClassifyNewPieces(World.Vessels.Count - pieces); // plan 626
                 for (var k = World.Vessels.Count - pieces; k < World.Vessels.Count; k++)
                     HoldPieceOnSurface(k, body, 0);
                 break;

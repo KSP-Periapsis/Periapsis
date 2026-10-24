@@ -10986,6 +10986,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         RecordDestruction(PrimaryVesselIndex, phys.Position, destroyedIds, primary: false); // plan 480: parts torn off by the ground are a fireball too (the sound is the head's)
         var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
         RecordCrewLoss(World.LastLostCrew);
+        ClassifyNewPieces(World.Vessels.Count - debrisPieces); // plan 626
 
         // Surviving pieces other than the primary stay where they fell, held on the surface they hit
         // (plan 064). Before, nothing held a non-primary vessel up, so they were deleted (plan 062).
