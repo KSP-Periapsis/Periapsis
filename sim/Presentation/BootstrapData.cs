@@ -247,6 +247,9 @@ public sealed class BootstrapData
             infos.Add($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
             if (errors.Count > 0)
                 warnings.Add($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
+            // Plan 624: what each GameData folder holds (parts, patch files, plugin DLLs; read as text, nothing loaded).
+            foreach (var folder in Periapsis.Data.Content.ModFolderReport.Scan(gameData))
+                infos.Add(Periapsis.Data.Content.ModFolderReport.Describe(folder));
             return catalogue;
         });
     }

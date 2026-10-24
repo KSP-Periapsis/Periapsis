@@ -69,7 +69,54 @@ public static class KspCorpus
         }
     }
 
+    /// <summary>
+    /// The install the machine really has (mods and all), or <c>null</c>. <see cref="InstallRoot"/> is its stock-only view
+    /// when the install's <c>GameData</c> holds mod folders (plan 624), and the same folder otherwise.
+    /// </summary>
+    public static string? RealInstallRoot
+    {
+        get
+        {
+            var data = Note(RealLocated.Value);
+            if (data == null)
+                return null;
+            var name = new DirectoryInfo(data).Name;
+            return string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(data) : data;
+        }
+    }
+
+    private static readonly Lazy<string?> RealLocated = new(LocateReal);
+
+    /// <summary>
+    /// Plan 624: an install-backed test asserts stock counts and stock-only results, so a mod folder in <c>GameData</c> must not change them.
+    /// When the install has any folder besides <c>Squad</c> and <c>SquadExpansion</c>, tests are pointed at a temporary view of it whose
+    /// <c>GameData</c> links only those two (everything else at the root is linked or copied), so every existing <c>InstallRoot</c> user is
+    /// stock-only without a change of its own. Mod corpus tests read <see cref="RealInstallRoot"/>.
+    /// </summary>
     private static string? Locate()
+    {
+        var real = LocateReal();
+        if (real == null)
+            return null;
+        var name = new DirectoryInfo(real).Name;
+        var root = string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(real)! : real;
+        var gameData = Path.Combine(root, "GameData");
+        if (!Periapsis.Data.Content.ModFolderReport.HasModFolders(gameData))
+            return real;
+        try
+        {
+            var view = StockView.Build(root);
+            var viewData = Path.Combine(view, "KSP_x64_Data");
+            return Directory.Exists(viewData) ? viewData : view;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Periapsis] NOTE: could not build a stock-only view of the install ({ex.GetType().Name}: {ex.Message}); tests see the mods.");
+            return real;
+        }
+    }
+
+    private static string? LocateReal()
     {
         var fromEnv = Environment.GetEnvironmentVariable(InstallEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(fromEnv))
@@ -107,6 +154,114 @@ public static class KspCorpus
         if (File.Exists(Path.Combine(installRoot, "sharedassets9.assets")))
             return installRoot;
         return null;
+    }
+
+    /// <summary>Builds (or reuses) the stock-only view of an install under the temp folder (plan 624). Directories are linked, small config files copied.</summary>
+    internal static class StockView
+    {
+        internal static string Build(string installRoot)
+        {
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("v4|" + installRoot.ToLowerInvariant()))).Substring(0, 12);
+            var view = Path.Combine(Path.GetTempPath(), "periapsis-stock-view", key);
+            using var gate = new Mutex(false, "Periapsis.StockView." + key);
+            gate.WaitOne();
+            try
+            {
+                var marker = Path.Combine(view, ".complete");
+                if (File.Exists(marker))
+                    return view;
+                if (Directory.Exists(view))
+                    Directory.Delete(view, true);
+                Directory.CreateDirectory(view);
+                foreach (var dir in Directory.EnumerateDirectories(installRoot))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (string.Equals(name, "GameData", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (string.Equals(name, "Ships", StringComparison.OrdinalIgnoreCase) && ModShipFiles(installRoot) is { Count: > 0 } modShips)
+                        CopyTree(dir, Path.Combine(view, name), "Ships", modShips);
+                    else
+                        LinkDirectory(Path.Combine(view, name), dir);
+                }
+                foreach (var file in Directory.EnumerateFiles(installRoot))
+                {
+                    // The engine binary and player library are read by tests too, so every top-level file is copied (one time, then reused).
+                    File.Copy(file, Path.Combine(view, Path.GetFileName(file)), true);
+                }
+                var gameData = Path.Combine(view, "GameData");
+                Directory.CreateDirectory(gameData);
+                foreach (var stock in Periapsis.Data.Content.ModFolderReport.StockFolders)
+                {
+                    var source = Path.Combine(installRoot, "GameData", stock);
+                    if (Directory.Exists(source))
+                        LinkDirectory(Path.Combine(gameData, stock), source);
+                }
+                File.WriteAllText(marker, installRoot);
+                return view;
+            }
+            finally
+            {
+                gate.ReleaseMutex();
+            }
+        }
+
+        /// <summary>The <c>Ships/...</c> files the install's package manager (CKAN) recorded as installed by a mod: craft that a mod ships are not stock craft.</summary>
+        private static HashSet<string> ModShipFiles(string installRoot)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var registry = Path.Combine(installRoot, "CKAN", "registry.json");
+            if (!File.Exists(registry))
+                return set;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(registry), "\"(Ships/[^\"]+)\""))
+                set.Add(m.Groups[1].Value);
+            // A craft the owner already had before the package manager touched the install (moved to preexisting-ships/ and reinstalled by a mod) is part of the baseline.
+            var preexisting = Path.Combine(installRoot, "preexisting-ships");
+            if (Directory.Exists(preexisting))
+            {
+                foreach (var file in Directory.EnumerateFiles(preexisting, "*", SearchOption.AllDirectories))
+                    set.RemoveWhere(s => string.Equals(Path.GetFileName(s), Path.GetFileName(file), StringComparison.OrdinalIgnoreCase));
+            }
+            return set;
+        }
+
+        private static void CopyTree(string source, string target, string relative, HashSet<string> skip)
+        {
+            Directory.CreateDirectory(target);
+            foreach (var file in Directory.EnumerateFiles(source))
+            {
+                if (!skip.Contains(relative + "/" + Path.GetFileName(file)))
+                    File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+            }
+            foreach (var dir in Directory.EnumerateDirectories(source))
+                CopyTree(dir, Path.Combine(target, Path.GetFileName(dir)), relative + "/" + Path.GetFileName(dir), skip);
+        }
+
+        private static void LinkDirectory(string link, string target)
+        {
+            if (Directory.Exists(link))
+                return;
+            try
+            {
+                Directory.CreateSymbolicLink(link, target);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!OperatingSystem.IsWindows())
+                    throw;
+            }
+            // Windows without the symlink privilege: a junction needs none.
+            var info = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+            info.ArgumentList.Add("/c");
+            info.ArgumentList.Add("mklink");
+            info.ArgumentList.Add("/J");
+            info.ArgumentList.Add(link);
+            info.ArgumentList.Add(target);
+            using var process = System.Diagnostics.Process.Start(info)!;
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+                throw new IOException($"mklink /J {link} failed with {process.ExitCode}");
+        }
     }
 
     private static IEnumerable<string> SafeEnumerateDirectories(string dir)
