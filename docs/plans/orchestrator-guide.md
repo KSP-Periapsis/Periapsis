@@ -67,7 +67,18 @@ The owner streams bugs and ideas while testing. For each one:
   background with `PERIAPSIS_KSP_INSTALL` set.
 - After many merges, run a harness sweep like plans 460 and 497.
 
-## 6. Stopping
+## 6. Handing over at half context (owner, 2026-10-24)
+
+The orchestrator keeps nothing an agent or the repo does not already hold, so a long session only costs tokens. Check
+`get_usage` for the session's own context with every usage check. At **50 %** context:
+1. Push any notes (known-bugs, backlog stubs, guide changes) so the queue lives in the repo, not in the session.
+2. Write a short hand-over brief: running agents (plan number, worktree, what is left, their agent names for
+   `SendMessage`), the open queue in order, owner decisions waiting for an answer, today's cap and current usage.
+3. Start a new orchestrator session with `start_session` (initiation `user_asked` — this rule is the owner's standing
+   request; context `fresh`) pointed at this guide plus the brief, and tell the owner in one line, with its link.
+4. Stop starting work here; let running agents finish and forward their reports to the new session, then stop.
+
+## 7. Stopping
 
 - When the owner asks to stop (reboot, meeting), `TaskStop` every agent. Unmerged work stays in their worktrees. Resume
   later with `SendMessage` to the same agent ("resume where you left off").
