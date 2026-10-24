@@ -87,7 +87,7 @@ public sealed partial class MapView
     }
 
     /// <summary>The point on a body's globe (map units) over a body-fixed direction, and the globe's radius in pixels; false when the globe is not in the scene or the point faces away from the camera.</summary>
-    private bool TryGlobePoint(Periapsis.Sim.World.World world, int bodyId, Vec3 bodyFixedUnit, double pixelsPerRadian, out Vector3 point, out double globePixels)
+    private bool TryGlobePoint(Periapsis.Sim.World.World world, int bodyId, Vec3 bodyFixedUnit, double pixelsPerRadian, out Vector3 point, out double globePixels, double heightMetres = 0.0)
     {
         point = default;
         globePixels = 0.0;
@@ -103,7 +103,8 @@ public sealed partial class MapView
             return false;
         var direction = GodotFrames.Direction(BodyFixedFrame.ToInertial(bodyFixedUnit, found.RotationAngleAt(world.UniversalTime))).Normalized();
         var radius = entry.Root.Basis.Scale.X;
-        point = entry.Root.Position + (direction * radius);
+        var lift = heightMetres > 0.0 && (found.EquatorialRadius ?? 0.0) > 0.0 ? 1.0 + (heightMetres / found.EquatorialRadius!.Value) : 1.0; // plan 587: a flying waypoint hangs above the globe
+        point = entry.Root.Position + (direction * (radius * (float)lift));
         if (_camera.IsPositionBehind(point) || (point - entry.Root.Position).Dot(_camera.GlobalPosition - point) < 0f)
             return false;
         var distance = (_camera.GlobalPosition - entry.Root.Position).Length();
@@ -131,7 +132,7 @@ public sealed partial class MapView
             var highlighted = StationMode && HighlightedContractId == waypoint.ContractId;
             if (StationMode && !TrackingWaypointRules.Visible(WaypointFilter, waypoint.Offered, highlighted))
                 continue;
-            if (!TryGlobePoint(world, waypoint.BodyId, waypoint.BodyFixedUnit, pixelsPerRadian, out var point, out _))
+            if (!TryGlobePoint(world, waypoint.BodyId, waypoint.BodyFixedUnit, pixelsPerRadian, out var point, out _, waypoint.MarkerAltitudeMetres ?? 0.0))
                 continue;
             var isTarget = target is { } t && t.ContractId == waypoint.ContractId && t.ParameterId == waypoint.ParameterId;
             var colour = isTarget ? UiTheme.MapTarget : waypoint.Offered ? UiTheme.MapContractOffered : UiTheme.MapContract;

@@ -60,7 +60,7 @@ public sealed partial class FlightWaypointMarkers : Control
     {
         _near.Clear();
         foreach (var (waypoint, distance) in _session.ContractWaypointsNear(ShowRangeMetres))
-            _near.Add((waypoint, distance, _session.ContractWaypointSurfaceRadius(waypoint) ?? 0.0));
+            _near.Add((waypoint, distance, _session.ContractWaypointMarkerRadius(waypoint) ?? 0.0));
         _nextRefresh = Time.GetTicksMsec() + RefreshMs;
     }
 
@@ -93,7 +93,8 @@ public sealed partial class FlightWaypointMarkers : Control
             _markers.Add(new Marker(
                 waypoint.ContractId.ToString(CultureInfo.InvariantCulture) + "_" + waypoint.ParameterId.ToString(CultureInfo.InvariantCulture),
                 screen,
-                waypoint.Label + " " + waypoint.Name + "   " + DistanceText(distance),
+                waypoint.Label + " " + waypoint.Name + "   " + DistanceText(distance)
+                    + (waypoint.MarkerAltitudeMetres is double height ? "   at " + DistanceText(height) + " altitude" : ""),
                 distance <= waypoint.RangeMetres,
                 _session.TargetWaypoint is { } target && target.ContractId == waypoint.ContractId && target.ParameterId == waypoint.ParameterId));
         }

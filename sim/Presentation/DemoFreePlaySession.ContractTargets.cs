@@ -134,7 +134,20 @@ public sealed partial class DemoFreePlaySession
             var (distance, bearing) = SurfacePlaces.Between(PadBodyFixedPosition, unit, radius);
             parts.Add(SurfacePlaces.Describe(distance, bearing) + " of the space centre");
         }
+        if (WaypointAltitude.Words(p.Band ?? WaypointBand.Ground, p.BandThreshold ?? 0.0) is { Length: > 0 } altitude)
+            parts.Add(altitude);
         return string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Plan 587: the distance from the body's centre the marker is drawn at: the ground at the waypoint, or (for a waypoint that asks for a flight altitude) that altitude above sea level. The flight view, the
+    /// target and the map all use it. Null for an unknown body.
+    /// </summary>
+    public double? ContractWaypointMarkerRadius(ContractWaypointTarget waypoint)
+    {
+        if (ContractWaypointSurfaceRadius(waypoint) is not double ground || BodyNamed(waypoint.Body)?.EquatorialRadius is not double sea)
+            return null;
+        return WaypointAltitude.MarkerRadius(ground, sea, waypoint.Band, waypoint.BandThreshold);
     }
 
     private ContractWaypointTarget? MakeWaypoint(Contract contract, ContractParameter p, BodyRecord body, bool offered, string title)

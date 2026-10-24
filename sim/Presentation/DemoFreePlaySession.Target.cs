@@ -82,7 +82,7 @@ public sealed partial class DemoFreePlaySession
         _targetVesselIndex = null;
         TargetBodyId = null;
         _targetWaypoint = waypoint;
-        _targetWaypointRadius = ContractWaypointSurfaceRadius(waypoint) ?? 0.0;
+        _targetWaypointRadius = ContractWaypointMarkerRadius(waypoint) ?? 0.0;
         _targetWaypointCheckedUt = UniversalTime;
         _targetModeLatched = false;
         ResetTargetApproachCache();

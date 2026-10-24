@@ -57,6 +57,9 @@ public sealed record ContractWaypointTarget(
     /// <summary>The unit vector from the body's centre to the waypoint, in the body-fixed frame.</summary>
     public Vec3 BodyFixedUnit => BodyFixedFrame.ToCartesian(LatitudeDegrees * OrbitalMath.DegToRad, LongitudeDegrees * OrbitalMath.DegToRad, 1.0);
 
+    /// <summary>Plan 587: the height above sea level the marker is drawn at, or null for the ground.</summary>
+    public double? MarkerAltitudeMetres => WaypointAltitude.MarkerAltitudeMetres(Band, BandThreshold);
+
     /// <summary>Plan 484: the label the markers carry: the contract's number and the site's place in it, "7-2".</summary>
     public string Label => (ContractNumber > 0 ? ContractNumber : ContractId).ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + SiteIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -68,6 +71,30 @@ public sealed record ContractWaypointTarget(
 
     /// <summary>Plan 484: the one number that names this waypoint (<see cref="WaypointIds.Pack"/>).</summary>
     public int PackedId => WaypointIds.Pack(ContractId, ParameterId);
+}
+
+/// <summary>Plan 587: where above the ground a survey waypoint is drawn, and the words that say so.</summary>
+public static class WaypointAltitude
+{
+    /// <summary>The height above sea level the marker is drawn at: a high band at its threshold, a low (flying, below the threshold) band at half of it, the ground band none (null: on the ground).</summary>
+    public static double? MarkerAltitudeMetres(WaypointBand band, double threshold) => band switch
+    {
+        WaypointBand.High when threshold > 0.0 => threshold,
+        WaypointBand.Low when threshold > 0.0 => threshold * 0.5,
+        _ => null,
+    };
+
+    /// <summary>The radius from the body's centre the marker stands at: the ground, or the drawn altitude above the body's sea level when that is higher.</summary>
+    public static double MarkerRadius(double groundRadius, double seaLevelRadius, WaypointBand band, double threshold) =>
+        MarkerAltitudeMetres(band, threshold) is double altitude ? System.Math.Max(groundRadius, seaLevelRadius + altitude) : groundRadius;
+
+    /// <summary>"at 70,000 m altitude or higher" style words for a place line; empty for a ground waypoint.</summary>
+    public static string Words(WaypointBand band, double threshold) => band switch
+    {
+        WaypointBand.High => "flying above " + threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m altitude",
+        WaypointBand.Low => "flying below " + threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m altitude",
+        _ => "",
+    };
 }
 
 /// <summary>Plan 484: a survey waypoint's identity as one integer (the contract and the parameter), for a map pick and a saved target.</summary>
