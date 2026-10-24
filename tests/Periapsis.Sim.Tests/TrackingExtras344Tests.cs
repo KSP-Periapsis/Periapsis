@@ -195,7 +195,7 @@ public sealed class TrackingExtras344Tests
         Assert.Null(TrackingStationRules.Rename(craftRow));
         Assert.Null(TrackingStationRules.Retype(craftRow));
         var person = craftRow with { Kind = VesselKind.Eva, TypeName = "EVA" };
-        Assert.NotNull(TrackingStationRules.Rename(person));
+        Assert.Null(TrackingStationRules.Rename(person)); // plan 627: every vessel can be renamed
         Assert.NotNull(TrackingStationRules.Retype(person));
         Assert.Equal("crew", TrackingStationModel.TypeText(person));
         Assert.Equal(new[] { "Ship", "Probe", "Rover", "Lander", "Station", "Base", "Plane", "Relay", "Debris" }, VesselTypes.Choices);

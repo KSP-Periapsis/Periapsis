@@ -173,7 +173,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoTitle.GuiInput += e =>
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
-                BeginRename();
+                RequestRename();
         };
         titleRow.AddChild(_infoTitle);
         _renameEdit = new LineEdit
@@ -201,7 +201,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _renameButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         _renameButton.ClipText = false;
         _renameButton.CustomMinimumSize = new Vector2(UiTheme.Px(80f), UiTheme.Px(UiTheme.ActionButtonHeight));
-        _renameButton.Pressed += BeginRename;
+        _renameButton.Pressed += RequestRename;
         titleRow.AddChild(_renameButton);
         var classPill = UiKit.Pill("", UiTheme.FontChip, active: false);
         _infoClass = classPill.Label;
@@ -548,6 +548,19 @@ public sealed partial class TrackingStationView : CanvasLayer
     }
 
     /// <summary>Starts editing the name in place; nothing when the selected vessel cannot be renamed.</summary>
+    public event Action? RenameRequested;
+
+    /// <summary>Plan 627: the Rename button and a click on the name open the shared rename dialog (the controller's); with none listening, the name is edited in place.</summary>
+    public void RequestRename()
+    {
+        if (!_canEdit || !_infoBody.Visible)
+            return;
+        if (RenameRequested is null)
+            BeginRename();
+        else
+            RenameRequested.Invoke();
+    }
+
     public void BeginRename()
     {
         if (!_canEdit || _editing || !_infoBody.Visible)
@@ -733,13 +746,13 @@ public sealed partial class TrackingStationView : CanvasLayer
     {
         _infoBody.Visible = info is not null;
         _infoHint.Visible = info is null;
-        _canEdit = info?.CurrentType is not null;
+        _canEdit = info is not null; // plan 627: every vessel can be renamed; only a craft has a type to choose
         if (!_canEdit && _editing)
             EndRename(false);
         _renameButton.Visible = _canEdit && !_editing;
         _infoTitle.MouseDefaultCursorShape = _canEdit ? Control.CursorShape.PointingHand : Control.CursorShape.Arrow;
         _infoTitle.TooltipText = _canEdit ? "Click to rename" : "";
-        _typeSection.Visible = _canEdit;
+        _typeSection.Visible = info?.CurrentType is not null;
         TypeLit = info?.CurrentType;
         foreach (var pair in _typeButtons)
             UiKit.SetButtonLook(pair.Value, pair.Key == info?.CurrentType ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);

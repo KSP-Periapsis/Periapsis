@@ -502,7 +502,7 @@ public sealed partial class DemoFreePlaySession
             switch (actionId)
             {
                 case ActionBoard: return Board();
-                case ActionEvaPlantFlag: return PlantFlag(CrewInputRules.NextFlagName(this));
+                case ActionEvaPlantFlag: return RequestPlantFlag();
                 case ActionEvaToggleJetpack: return ToggleEvaJetpack();
                 case ActionEvaLadder: return EvaHeld ? ReleaseLadder() : GrabLadder();
                 case ActionEvaChute: return ToggleEvaChute();

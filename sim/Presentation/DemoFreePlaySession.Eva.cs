@@ -1234,6 +1234,10 @@ public sealed partial class DemoFreePlaySession
             return facilityRefusal;
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
+        // Plan 627: a blank name is not a name: the default stands in.
+        flagName = FlagNameOrDefault(flagName);
+        if (plaqueText is { Length: > MaxPlaqueLength })
+            plaqueText = plaqueText[..MaxPlaqueLength];
         var planter = World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).FirstOrDefault();
         var theta = body.RotationAngleAt(phys.UniversalTime);
         var attitude = EffectiveAttitude;

@@ -100,6 +100,44 @@ public partial class Boot
     /// <summary>The report's "Revert to pad" or "Revert to runway": the craft of this flight is launched again at its site, as a hub launch does.</summary>
     private void RevertToLaunch() => AskRevert(null, RevertToLaunchNow);
 
+    // ---- plan 627: naming a flag before it is planted ---------------------------------------------------------------------------------
+
+    private RenameDialog? _flagDialog;
+
+    /// <summary>The open flag name box (the harness fills and confirms it), or null.</summary>
+    public RenameDialog? FlagDialog => _flagDialog;
+
+    /// <summary>
+    /// Asks for the flag's name and plaque text (the original's dialog: Site Name, Plaque Text, OK, Cancel). OK plants the flag; Cancel or Escape plants nothing.
+    /// </summary>
+    public void OpenFlagDialog(string defaultName)
+    {
+        if (_flagDialog is not null || _modalLayer is null || _session is null)
+            return;
+        var s = _session;
+        _flagDialog = new RenameDialog(
+            "Plant flag",
+            s.DialogText("#autoLOC_226963", "Site Name:"), s.DialogText("#autoLOC_226969", "Plaque Text:"),
+            s.DialogText("#autoLOC_226975", "OK"), s.DialogText("#autoLOC_226976", "Cancel"), defaultName);
+        _flagDialog.Confirmed += (name, plaque) =>
+        {
+            CloseFlagDialog();
+            if (_session?.PlantFlag(name, null, plaque) is { } refusal)
+                GD.Print("[Periapsis.Godot] cannot plant a flag: " + refusal);
+        };
+        _flagDialog.Cancelled += CloseFlagDialog;
+        _modalLayer.AddChild(_flagDialog);
+    }
+
+    private void CloseFlagDialog()
+    {
+        if (_flagDialog is null)
+            return;
+        _modalLayer!.RemoveChild(_flagDialog);
+        _flagDialog.QueueFree();
+        _flagDialog = null;
+    }
+
     // ---- plan 519: a revert asks first --------------------------------------------------------------------------------------------
 
     private ConfirmDialog? _revertConfirm;

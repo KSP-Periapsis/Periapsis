@@ -632,6 +632,7 @@ public partial class Boot : Node3D
         yield return new LoadStep(0.45, resumeContent is not null ? "Restoring the saved flight" : "Setting up the game", 0.5);
         {
             _session = _boot.Session;
+            _session.FlagNamePrompt = OpenFlagDialog;
             // Plan 391: the Δv rows refresh on a worker thread in the player's game (a scripted run reads exact values, unless PERIAPSIS_ASYNC_ANALYSIS=1 asks for the player's behaviour).
             _session.AsyncFlightAnalysis = harnessScenario is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYNC_ANALYSIS") == "1";
             // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
@@ -1011,7 +1012,7 @@ public partial class Boot : Node3D
             _mirrorCheck = new MirrorParityCheck(_session, _vessel, _camera, () => _siteNodes, () => _radialUp, this, roots.InstallRoot, ReadArg(args, "-parity-ref"), ReadArg(args, "-mp-views"),
                 SaveShot, () => _harness!.FinishNow(), outDir, Log);
         if (EvaCheck.IsScenario(harnessScenario))
-            _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log) { FlagDialog = () => _flagDialog };
         if (ScienceCheck.IsScenario(harnessScenario))
         {
             _scienceCheck = new ScienceCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log, ReadArg(args, "-science-script") ?? "pad");

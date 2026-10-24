@@ -490,6 +490,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { TypeName = typeName };
     }
 
+    /// <summary>Plan 627: sets (or clears, with null) the plaque text of a planted flag.</summary>
+    public void SetPlaqueText(int index, string? text)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { PlaqueText = string.IsNullOrWhiteSpace(text) ? null : text!.Trim() };
+    }
+
     /// <summary>Set crew occupants on a vessel (plan 071a).</summary>
     public void SetCrew(int vesselIndex, IReadOnlyDictionary<string, IReadOnlyList<string>>? crew)
     {

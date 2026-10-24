@@ -60,8 +60,7 @@ public static class TrackingStationRules
     }
 
     /// <summary>Rename (plan 344): a craft, debris included; not a person, a flag or a clamp.</summary>
-    public static string? Rename(VesselListEntry row) =>
-        row.Kind == VesselKind.Craft ? null : "only a craft can be renamed";
+    public static string? Rename(VesselListEntry row) => null;
 
     /// <summary>Retype (plan 344): the same rule as <see cref="Rename"/>.</summary>
     public static string? Retype(VesselListEntry row) =>

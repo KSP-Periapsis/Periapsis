@@ -112,7 +112,7 @@ public static class CrewInputRules
         if (keys.ToggleLampPressed && session.ToggleEvaLamp() is { } lampFailed)
             messages.Add("Lamp: " + lampFailed);
 
-        if (keys.PlantFlagPressed && session.PlantFlag(NextFlagName(session)) is { } plantFailed)
+        if (keys.PlantFlagPressed && session.RequestPlantFlag() is { } plantFailed)
             messages.Add("Cannot plant a flag: " + plantFailed);
 
         if (keys.GrabLadderPressed)

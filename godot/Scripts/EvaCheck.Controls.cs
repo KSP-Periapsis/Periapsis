@@ -145,6 +145,12 @@ public sealed partial class EvaCheck
                     PersonMenu();
                 break;
             case "k_flag":
+                if (FlagDialog?.Invoke() is { } menuDialog)
+                {
+                    // Plan 627: the menu's Plant flag opens the same naming dialog; OK keeps the default name.
+                    menuDialog.OkButton.EmitSignal(BaseButton.SignalName.Pressed);
+                    break;
+                }
                 if (InStage >= 0.4)
                 {
                     Step("plantFromMenu", new Dictionary<string, object?>

@@ -304,7 +304,7 @@ public sealed partial class CrewPanel : DraggablePanel
                 _rows.AddChild(_board);
                 // Plan 438: the original's kerbal menu entries, here in the crew window: plant a flag, the EVA report, a surface sample.
                 _evaButtons.Clear();
-                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.PlantFlag(CrewInputRules.NextFlagName(_session)), "crew.plant_flag");
+                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.RequestPlantFlag(), "crew.plant_flag");
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaReportExperimentId))
                     AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))

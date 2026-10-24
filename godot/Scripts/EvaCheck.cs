@@ -71,6 +71,11 @@ public sealed partial class EvaCheck
     /// <summary>True when a measurement failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
+    /// <summary>Plan 627: the open flag naming dialog (the host's), or null.</summary>
+    public Func<Ui.RenameDialog?>? FlagDialog { get; set; }
+
+    private bool _flagNamed;
+
     public EvaCheck(DemoFreePlaySession session, VesselNodes vessel, FlagNodes flags, EvaChuteNodes chute, FlightInput input, OrbitCamera camera, Hud hud, Func<Node3D?> bodyNode, string site,
         Action finish, Action<string> saveShot, string outDir, Action<string> log)
     {
@@ -332,7 +337,7 @@ public sealed partial class EvaCheck
             ["plaqueVisible"] = sign?.Visible,
             ["clothOpaque"] = material is not null && material.Transparency == BaseMaterial3D.TransparencyEnum.Disabled,
             ["vesselName"] = planted.Vessel.Name,
-        }, partFlag == url && material is not null && expected is not null && material.AlbedoTexture == expected && material.Transparency == BaseMaterial3D.TransparencyEnum.Disabled && sign is { Visible: false, Text.Length: 0 });
+        }, partFlag == url && material is not null && expected is not null && material.AlbedoTexture == expected && material.Transparency == BaseMaterial3D.TransparencyEnum.Disabled && sign is { Visible: true, Text: "First footsteps" }); // plan 627: the flag was planted with a plaque text, drawn within range
         var centre = node.GlobalTransform * new Vector3(0.45f, 0f, -2.0f);
         var normal = node.GlobalBasis * new Vector3(0, 1, 0);
         var up = DrawnUp();
@@ -522,8 +527,38 @@ public sealed partial class EvaCheck
                 }
                 break;
             case "flag":
-                if (InStage >= 0.5)
+                if (InStage >= 0.5 && !_flagNamed)
                 {
+                    // Plan 627: the flag key opens the naming dialog and plants nothing yet; the check names the flag and confirms.
+                    var dialog = FlagDialog?.Invoke();
+                    Step("flagDialog", new Dictionary<string, object?>
+                    {
+                        ["open"] = dialog is not null,
+                        ["flagVesselsBeforeOk"] = Flags(),
+                        ["defaultName"] = dialog?.NameField.Text,
+                        ["hasPlaqueBox"] = dialog?.PlaqueField is not null,
+                        ["okText"] = dialog?.OkButton.Text,
+                        ["cancelText"] = dialog?.CancelButton.Text,
+                    }, dialog is not null && Flags() == 0 && dialog.NameField.Text == "Flag 1" && dialog.PlaqueField is not null);
+                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag-dialog.png"));
+                    _flagNamed = true;
+                    if (dialog is not null)
+                    {
+                        dialog.NameField.Text = "Landing Site Alpha";
+                        dialog.PlaqueField!.Text = "First footsteps";
+                        dialog.OkButton.EmitSignal(BaseButton.SignalName.Pressed);
+                    }
+                    else
+                    {
+                        Go("end");
+                    }
+                    break;
+                }
+                if (InStage >= 1.0)
+                {
+                    var planted = _session.World.Vessels.FirstOrDefault(v => v.Kind == VesselKind.Flag);
+                    Step("flagNamed", new Dictionary<string, object?> { ["name"] = planted.Vessel?.Name, ["plaque"] = planted.PlaqueText },
+                        planted.Vessel?.Name == "Landing Site Alpha" && planted.PlaqueText == "First footsteps");
                     var drawnFlags = _flags.Count;
                     var distance = double.NaN;
                     if (drawnFlags > 0)

@@ -40,8 +40,7 @@ public sealed partial class DemoFreePlaySession
         if (index < 0 || index >= World.Vessels.Count)
             return "no such vessel";
         var entry = World.Vessels[index];
-        if (entry.Kind != VesselKind.Craft)
-            return "only a craft can be renamed";
+        // Plan 627: every vessel can be renamed (the original's tracking station offers it for any object).
         if (VesselTypes.CleanName(name) is not { } cleaned)
             return "a vessel needs a name";
         if (string.Equals(cleaned, entry.Vessel.Name, StringComparison.Ordinal))
@@ -51,6 +50,52 @@ public sealed partial class DemoFreePlaySession
         World.RenameVessel(index, cleaned);
         if (index == PrimaryVesselIndex && _flight is not null)
             _flight = _flight.WithName(cleaned);
+        return null;
+    }
+
+    /// <summary>The longest plaque text a flag takes.</summary>
+    public const int MaxPlaqueLength = 240;
+
+    /// <summary>
+    /// Plan 627: the dialog's default flag name, "Flag N" for the next flag [H: the original's default site name is not in the install's data].
+    /// </summary>
+    public string DefaultFlagName() => CrewInputRules.NextFlagName(this);
+
+    /// <summary>
+    /// Plan 627: set by a head that asks the player for a flag's name and plaque. While set, <see cref="RequestPlantFlag"/> calls it (once the planting is allowed) instead of planting;
+    /// the dialog's OK then calls <see cref="PlantFlag"/>, its Cancel does nothing (the original's dialog has Cancel, which plants nothing).
+    /// </summary>
+    public Action<string>? FlagNamePrompt { get; set; }
+
+    /// <summary>
+    /// Plan 627: the flag action (key, button or part menu). Refused for the same reasons <see cref="PlantFlag"/> refuses; else asks the head's dialog, or, with no dialog, plants a
+    /// flag with the default name. Returns null, or why not.
+    /// </summary>
+    public string? RequestPlantFlag()
+    {
+        if (FlagNamePrompt is null)
+            return PlantFlag(DefaultFlagName());
+        if (PlantFlagRefusal() is { } refusal)
+            return refusal;
+        FlagNamePrompt(DefaultFlagName());
+        return null;
+    }
+
+    /// <summary>Install dialog text for an <c>#autoLOC</c> key (the original's flag dialog: 226963 Site Name:, 226969 Plaque Text:, 226975 OK, 226976 Cancel), else <paramref name="fallback"/>.</summary>
+    public string DialogText(string autoLocKey, string fallback) =>
+        Localization?.Lookup(Periapsis.Data.Science.ExperimentCatalogue.DefaultLanguage, autoLocKey) is { Length: > 0 } text ? text : fallback;
+
+    /// <summary>The name a flag gets from what was typed: cleaned, or the default when nothing is left.</summary>
+    public string FlagNameOrDefault(string? typed) => VesselTypes.CleanName(typed) ?? DefaultFlagName();
+
+    /// <summary>Plan 627: gives flag <paramref name="index"/> a new name and plaque text. A blank name is refused; a blank plaque clears it. Returns null, or why not.</summary>
+    public string? EditFlag(int index, string? name, string? plaqueText)
+    {
+        if (index < 0 || index >= World.Vessels.Count || World.Vessels[index].Kind != VesselKind.Flag)
+            return "not a flag";
+        if (RenameVesselTo(index, name) is { } refusal)
+            return refusal;
+        World.SetPlaqueText(index, plaqueText is null ? null : plaqueText.Length > MaxPlaqueLength ? plaqueText[..MaxPlaqueLength] : plaqueText);
         return null;
     }
 

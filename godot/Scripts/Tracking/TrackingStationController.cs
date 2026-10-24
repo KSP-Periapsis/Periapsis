@@ -113,6 +113,7 @@ public sealed partial class TrackingStationController : Node
         _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
         _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
         _view.RenameSubmitted += Rename;
+        _view.RenameRequested += OpenRenameDialog;
         _view.TypeChosen += Retype;
         _view.WaypointFilterChosen += SetWaypointFilter;
         _view.HighlightClearPressed += () => HighlightContract(0);
@@ -270,7 +271,7 @@ public sealed partial class TrackingStationController : Node
             TrackingStationRules.Fly(row),
             TrackingStationRules.Recover(row, _session.PadBodyId),
             TrackingStationRules.Terminate(row),
-            TrackingStationRules.Rename(row) is null ? row.TypeName ?? VesselTypes.Ship : null,
+            TrackingStationRules.Retype(row) is null ? row.TypeName ?? VesselTypes.Ship : null,
             TrackingStationRules.Target(row), row.IsTarget));
     }
 
@@ -502,6 +503,51 @@ public sealed partial class TrackingStationController : Node
     }
 
     // ---- rename and retype (plan 344) -------------------------------------------------------------------------------------------------
+
+    private Ui.RenameDialog? _renameDialog;
+
+    /// <summary>The open rename dialog (plan 627; the harness fills and confirms it), or null.</summary>
+    public Ui.RenameDialog? RenameDialog => _renameDialog;
+
+    /// <summary>
+    /// Plan 627: the shared rename dialog for the selected vessel (any kind). A flag's also holds its plaque text. OK renames (a blank name is refused with a notice); Cancel or
+    /// Escape changes nothing.
+    /// </summary>
+    public void OpenRenameDialog()
+    {
+        if (_renameDialog is not null || _selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
+            return;
+        var isFlag = row.Kind == Periapsis.Sim.World.VesselKind.Flag;
+        var plaque = isFlag && row.Index >= 0 && row.Index < _session.World.Vessels.Count ? _session.World.Vessels[row.Index].PlaqueText ?? "" : "";
+        _renameDialog = new Ui.RenameDialog("Rename", _session.DialogText("#autoLOC_226963", "Site Name:"), isFlag ? _session.DialogText("#autoLOC_226969", "Plaque Text:") : null,
+            _session.DialogText("#autoLOC_226975", "OK"), _session.DialogText("#autoLOC_226976", "Cancel"), row.Name, plaque);
+        _renameDialog.Confirmed += (name, newPlaque) =>
+        {
+            var index = row.Index;
+            CloseRenameDialog();
+            if (VesselTypes.CleanName(name) is null)
+            {
+                _view.ShowNotice("A vessel needs a name");
+                return;
+            }
+            var refusal = isFlag ? _session.EditFlag(index, name, newPlaque) : _session.RenameVesselTo(index, name);
+            if (refusal is not null)
+                _view.ShowNotice(refusal);
+            else
+                SaveEdit(index, "Renamed to " + VesselTypes.CleanName(name));
+        };
+        _renameDialog.Cancelled += CloseRenameDialog;
+        _view.AddChild(_renameDialog);
+    }
+
+    private void CloseRenameDialog()
+    {
+        if (_renameDialog is null)
+            return;
+        _view.RemoveChild(_renameDialog);
+        _renameDialog.QueueFree();
+        _renameDialog = null;
+    }
 
     /// <summary>Gives the selected vessel the name <paramref name="text"/> (the view's save of an edit); an unchanged or blank name changes nothing. The selection follows the vessel to its new key.</summary>
     public void Rename(string text)
