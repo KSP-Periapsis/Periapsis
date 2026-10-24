@@ -394,6 +394,31 @@ public static class ExhaustRules
         return profile;
     }
 
+    /// <summary>
+    /// Plan 597 (owner design choice, 2026-10-24, realism over the original): the engines modelled after real hydrogen-and-oxygen engines draw the hydrolox plume (faint blue-violet,
+    /// no soot, a small bright core, shock diamonds at sea level). Our own table, by part name (the "Poodle" in both generations, the "Skiff", the "Rhino", the "Vector"); no config is edited.
+    /// </summary>
+    public static readonly IReadOnlyCollection<string> HydroloxPartNames = new[]
+    {
+        "liquidEngine2-2_v2", "liquidEngine2-2", "LiquidEngineRE-I2", "Size3AdvancedEngine", "SSME",
+    };
+
+    /// <summary>True when the part is one of <see cref="HydroloxPartNames"/>.</summary>
+    public static bool IsHydrolox(PartDefinition? definition)
+    {
+        if (definition is null)
+            return false;
+        foreach (var name in HydroloxPartNames)
+        {
+            if (string.Equals(name, definition.Name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Plan 597: the hydrolox plume's core and edge colours (a pale white-blue and a blue-violet).</summary>
+    public static readonly ((double R, double G, double B) Core, (double R, double G, double B) Edge) HydroloxColours = ((0.7, 0.8, 1.0), (0.36, 0.34, 1.0));
+
     /// <summary>The plume style from the first engine module's propellant names (plan 241).</summary>
     public static PlumeStyle StyleOf(PartDefinition? definition)
     {

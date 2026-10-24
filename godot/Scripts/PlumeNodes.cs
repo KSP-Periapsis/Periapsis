@@ -198,7 +198,7 @@ public sealed class PlumeNodes
         var perNozzleNewtons = ExhaustRules.MaxThrustKilonewtons(definition) * 1000.0 / nozzles.Count;
         var optimisation = ExhaustRules.NozzleOptimisation(ExhaustRules.IspRatio(definition));
         var down = DownInHolder(holder, clone);
-        var plumes = new PlumeNodes(clone, style) { _flames = flames };
+        var plumes = new PlumeNodes(clone, style) { _flames = flames, Hydrolox = ExhaustRules.IsHydrolox(definition) };
         var vertices = new List<Vector3>();
         CollectVertices(holder, holder, PartVisibility.ShroudNames(definition), vertices);
         var origins = new List<Vector3>();
@@ -246,8 +246,8 @@ public sealed class PlumeNodes
             }
             var (gimbalNode, gimbalLinked) = FindGimbalNode(clone, definition, thrust);
             var material = new ShaderMaterial { Shader = SharedShader };
-            SelectLook(material, flames[0].Style ?? style, ring);
-            SetColours(material, flames[0].Style ?? style);
+            SelectLook(material, flames[0].Style ?? style, ring, plumes.Hydrolox);
+            SetColours(material, flames[0].Style ?? style, plumes.Hydrolox && !ring);
             if (ring)
                 SetRingColours(material);
             var tube = new MeshInstance3D
@@ -286,8 +286,8 @@ public sealed class PlumeNodes
                 plume.FlameStyle = flame.Style;
                 if (flame.Style is { } changed)
                 {
-                    SelectLook(plume.Material, changed, plume.IsRing);
-                    SetColours(plume.Material, changed);
+                    SelectLook(plume.Material, changed, plume.IsRing, Hydrolox);
+                    SetColours(plume.Material, changed, Hydrolox && !plume.IsRing);
                     if (plume.IsRing)
                         SetRingColours(plume.Material);
                 }
@@ -412,16 +412,22 @@ public sealed class PlumeNodes
     private static readonly bool LiquidOff = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_LIQUID_OFF") == "1";
 
     /// <summary>Plan 570: a liquid fuel and oxidizer (kerosene-class) flame uses the blended plume (opaque white exit, soot streaks); every other style and the ring plume keep the additive one.</summary>
-    private static void SelectLook(ShaderMaterial material, PlumeStyle style, bool ring)
+    private static void SelectLook(ShaderMaterial material, PlumeStyle style, bool ring, bool hydrolox = false)
     {
-        var want = style == PlumeStyle.LiquidFuelOxidizer && !ring && !LiquidOff ? LiquidShader : SharedShader;
+        // Plan 597: the Vector's config lists liquid fuel only (LiquidFuelOnly): a hydrolox engine draws its look in either liquid style.
+        var hydro = hydrolox && !ring && style is PlumeStyle.LiquidFuelOxidizer or PlumeStyle.LiquidFuelOnly;
+        var liquid = style == PlumeStyle.LiquidFuelOxidizer && !ring && !LiquidOff;
+        var want = hydro ? HydroloxShader : liquid ? LiquidShader : SharedShader;
         if (!ReferenceEquals(material.Shader, want))
             material.Shader = want;
     }
 
-    private static void SetColours(ShaderMaterial material, PlumeStyle style)
+    /// <summary>Plan 597: true when the part is one of the hydrolox engines (<see cref="ExhaustRules.IsHydrolox"/>): its kerosene-class flame draws the hydrolox look.</summary>
+    public bool Hydrolox { get; private init; }
+
+    private static void SetColours(ShaderMaterial material, PlumeStyle style, bool hydrolox = false)
     {
-        var (core, edge) = ExhaustRules.Colours(style);
+        var (core, edge) = hydrolox && style is PlumeStyle.LiquidFuelOxidizer or PlumeStyle.LiquidFuelOnly ?ExhaustRules.HydroloxColours : ExhaustRules.Colours(style);
         material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
         material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
     }
@@ -600,6 +606,9 @@ public sealed class PlumeNodes
 
     private static Shader? _liquidShader;
     private static Shader LiquidShader => _liquidShader ??= new Shader { Code = EffectShaders.PlumeLiquid };
+
+    private static Shader? _hydroloxShader;
+    private static Shader HydroloxShader => _hydroloxShader ??= new Shader { Code = EffectShaders.PlumeHydrolox };
 
     private static Shader SharedShader => _sharedShader ??= new Shader { Code = EffectShaders.Plume };
 

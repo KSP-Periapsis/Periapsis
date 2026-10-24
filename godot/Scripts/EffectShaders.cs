@@ -152,6 +152,30 @@ float value_noise(vec2 p) {")
     ALBEDO = hue;
     ALPHA = clamp(alpha, 0.0, 1.0);");
 
+    /// <summary>
+    /// Plan 597 (owner design choice, 2026-10-24, realism over the original): the hydrolox plume (the "Poodle", "Skiff", "Rhino" and "Vector"). The shape and the noise of <see cref="Plume"/>, blended:
+    /// nearly transparent blue-violet haze, no soot, a small opaque white-blue core at the bell exit (a bit over one bell width), shock diamonds that stay bright against the haze, and in vacuum
+    /// (the <c>expand</c> uniform) an almost invisible pale haze.
+    /// </summary>
+    public static readonly string PlumeHydrolox = Plume
+        .Replace("render_mode blend_add,", "render_mode blend_mix,")
+        .Replace("float near = near_gain * exp(-along / max(near_len, 0.005));", "float near = 0.0;")
+        .Replace("    ALBEDO = max(colour * brightness, vec3(0.0));", @"    vec3 emit = max(colour * brightness, vec3(0.0));
+    float m = max(emit.r, max(emit.g, emit.b));
+    float facing = clamp(v_facing, 0.0, 1.0);
+    // The small core: opaque, white-blue, from the exit to about one bell width (near_len is 1.5 widths), only the very silhouette thins.
+    float tip = near_gain * (1.0 - smoothstep(0.15 * near_len, 0.55 * near_len, along)) * smoothstep(0.0, 0.08, facing);
+    float haze_gain = 1.0 - 0.9 * clamp(expand, 0.0, 1.0);
+    // Mach disks: bright pale rings along the first part of the plume, only at sea level (diamonds is 0 in thin air).
+    float disk = pow(clamp(bands, 0.0, 1.0), 9.0) * (1.0 - 0.7 * along) * clamp(diamonds / 1.5, 0.0, 1.0) * (0.5 + 0.5 * core) * edge;
+    vec3 hue = mix(edge_color, colour, 0.12) * vec3(0.9, 0.9, 1.0);
+    hue = mix(hue, vec3(0.9, 0.95, 1.0), clamp(disk * 1.5, 0.0, 0.9));
+    hue = mix(hue, vec3(0.9, 0.95, 1.0), tip);
+    float haze = clamp(m * 0.26, 0.0, 0.26) * haze_gain;
+    float alpha = max(max(haze, disk * 0.9), tip);
+    ALBEDO = min(hue, vec3(1.0));
+    ALPHA = clamp(alpha, 0.0, 1.0);");
+
     /// <summary>Smoke puff: a camera-facing quad per multimesh instance (size in the instance basis, rotation in custom data x, colour per instance).</summary>
     public const string Puff = @"
 shader_type spatial;

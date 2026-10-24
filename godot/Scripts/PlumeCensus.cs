@@ -192,7 +192,7 @@ internal sealed partial class PlumeCensus
 
         _parent.QueueFree();
         // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
-        _phase = ExpansionRequested ? 11 : AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" or "poodle" ? 5 : JetLookRequested ? 7 : 6;
+        _phase = ExpansionRequested ? 11 : AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" or "poodle" or "hydrolox" ? 5 : JetLookRequested ? 7 : 6;
     }
 
     // ---- plan 385: the plume follows the gimbal ------------------------------------------------------------------
@@ -278,9 +278,16 @@ internal sealed partial class PlumeCensus
         ("liquidEngine2-2_v2/SingleBell", false, "single"), ("liquidEngine2-2_v2/DoubleBell", false, "double"),
     };
 
+    /// <summary>Plan 597: <c>PERIAPSIS_PLUME_GALLERY=hydrolox</c>: the four hydrolox engines and two kerosene engines beside them, side-on at full throttle (<c>effects-hydro-&lt;label&gt;.png</c>); <c>PERIAPSIS_PLUME_AMBIENT_ATM</c> sets the air (1 sea level, 0 vacuum).</summary>
+    private static readonly (string Part, bool Secondary, string Label)[] HydroloxGallery =
+    {
+        ("SSME", false, "vector"), ("Size3AdvancedEngine", false, "rhino"), ("liquidEngine2-2_v2/SingleBell", false, "poodle"), ("LiquidEngineRE-I2", false, "skiff"),
+        ("liquidEngine2_v2", false, "kerosene-swivel"), ("liquidEngine1-2", false, "kerosene-mainsail"),
+    };
+
     private static readonly string GalleryMode = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") ?? "";
-    private static readonly (string Part, bool Secondary, string Label)[] Gallery = GalleryMode switch { "bells" => BellGallery, "gimbal" => GimbalGallery, "poodle" => PoodleGallery, _ => JetGallery };
-    private static string GalleryPrefix => GalleryMode switch { "bells" => "effects-bell-", "gimbal" => "effects-gimbal-", "poodle" => "effects-poodle-", _ => "effects-jet-" };
+    private static readonly (string Part, bool Secondary, string Label)[] Gallery = GalleryMode switch { "bells" => BellGallery, "gimbal" => GimbalGallery, "poodle" => PoodleGallery, "hydrolox" => HydroloxGallery, _ => JetGallery };
+    private static string GalleryPrefix => GalleryMode switch { "bells" => "effects-bell-", "gimbal" => "effects-gimbal-", "poodle" => "effects-poodle-", "hydrolox" => "effects-hydro-", _ => "effects-jet-" };
     private PartPoseNodes? _galleryPoses;
     private Basis? _galleryRestBasis;
     private Vector3? _galleryTurnAxis;
@@ -333,7 +340,7 @@ internal sealed partial class PlumeCensus
         _galleryPlumes.Apply(true, 1.0, double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_AMBIENT_ATM"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var atm) ? atm : 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, _galleryTime, secondary);
         var nozzle = _galleryPlumes.Nozzles[0];
         var focus = nozzle.ThrustNode.GlobalPosition + -(_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized() * 1.2f;
-        var distance = part == "liquidEngine3_v2" ? 10f : GalleryMode is "bells" or "poodle" ? 6f : 5f;
+        var distance = part == "liquidEngine3_v2" ? 10f : GalleryMode is "bells" or "poodle" or "hydrolox" ? (part == "Size3AdvancedEngine" || part == "SSME" ? 10f : 6f) : 5f;
         // From below the plume, looking up a little, so the background is sky and an additive flame reads against it.
         var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
         var side = up.Cross(Vector3.Right).Normalized();
@@ -412,6 +419,7 @@ internal sealed partial class PlumeCensus
             exitAlpha = nozzle.Material.Shader is { } sh2 && sh2.Code.Contains("blend_mix") ? Math.Min(1.0, (double)nozzle.Material.GetShaderParameter("near_gain")) : 0.0,
             label,
             part,
+            hydrolox = _galleryPlumes.Hydrolox,
             secondary,
             flame = nozzle.Visible ? (nozzle.FlameStyle ?? nozzle.Style).ToString() : "none",
             nozzles = _galleryPlumes.Nozzles.Count,
