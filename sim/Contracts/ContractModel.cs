@@ -419,6 +419,10 @@ public sealed class Contract
     [JsonProperty("seed")]
     public int Seed { get; set; }
 
+    /// <summary>Plan 588: the milestone key (<c>Launch</c>, <c>Space</c>, <c>Orbit:Home</c>, ...) an <see cref="ContractTypes.Explore"/> contract is for; null for every other contract.</summary>
+    [JsonProperty("milestone", NullValueHandling = NullValueHandling.Ignore)]
+    public string? Milestone { get; set; }
+
     [JsonProperty("offeredUt")]
     public double OfferedUt { get; set; }
 
@@ -496,6 +500,9 @@ public static class ContractTypes
 
     /// <summary>Plan 426: a tour for tourists.</summary>
     public const string Tour = "Tour";
+
+    /// <summary>Plan 588: the progress chain (launch, reach space, orbit, the next body), offered one step at a time and never drawn by the generator.</summary>
+    public const string Explore = "Explore";
 
     /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
     public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour };

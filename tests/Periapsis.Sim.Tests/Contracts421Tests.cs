@@ -793,9 +793,9 @@ public class Contracts421Tests
         Assert.Equal(ContractState.Active, c.State);
         f.Engine.Tick(f.Ut + 1000);
         Assert.Equal(ContractState.DeadlineExpired, c.State);
-        // Test failure: funds 1800 and reputation 9 (x1 at trivial).
-        Assert.Equal(funds - 1800.0, f.State.Funds, 6);
-        Assert.Equal(rep - 9.0, f.State.Reputation, 9);
+        // Test failure: funds 1800 and reputation 9, times the contract's prestige factor (plan 588: the fixture has orbited, so a harder level can be drawn).
+        Assert.Equal(funds - c.Rewards.FailureFunds, f.State.Funds, 6);
+        Assert.Equal(rep - c.Rewards.FailureReputation, f.State.Reputation, 9);
         Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.DeadlineExpired);
     }
 

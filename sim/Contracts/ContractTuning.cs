@@ -53,6 +53,20 @@ public sealed class ContractTuning
     /// <summary>The shortest time between two generation runs, days (<c>[H]</c>).</summary>
     public double GenerationIntervalDays { get; set; } = 1.0;
 
+    /// <summary>Plan 588 (owner design, <c>[H]</c>; the install has no per-prestige offer count): the share of the offer target that is 2 stars once the progress allows them.</summary>
+    public double SignificantShare { get; set; } = 0.25;
+
+    /// <summary>The share of the offer target that is 3 stars once the progress allows them (8 offers: 2 of 2 stars and 1 of 3).</summary>
+    public double ExceptionalShare { get; set; } = 0.125;
+
+    /// <summary>How many offers of <paramref name="level"/> the pool is filled to hold.</summary>
+    public int QuotaOf(ContractPrestige level) => level switch
+    {
+        ContractPrestige.Significant => (int)System.Math.Floor(OfferTarget * SignificantShare + 1e-9),
+        ContractPrestige.Exceptional => (int)System.Math.Floor(OfferTarget * ExceptionalShare + 1e-9),
+        _ => OfferTarget,
+    };
+
     public double WeightDefault { get; set; }
 
     public double WeightMinimum { get; set; }

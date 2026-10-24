@@ -66,17 +66,7 @@ public sealed partial class ContractEngine
         var factor = isHome ? _tuning.HomeMilestoneFraction : info?.Find(body!)?.RewardFactor ?? 1.0;
         var kind = key.Contains(':') ? key.Substring(0, key.IndexOf(':')) : key;
         var args = body is null ? new List<string>() : new List<string> { body };
-        var (titleKey, parameterKey, synopsisKey, completeKey, goal) = kind switch
-        {
-            "Launch" => (ContractTextKeys.LaunchTitle, ContractTextKeys.LaunchParameter, ContractTextKeys.LaunchSynopsis, ContractTextKeys.LaunchComplete, SituationGoal.Flying),
-            "Space" => (ContractTextKeys.SpaceTitle, ContractTextKeys.SpaceParameter, ContractTextKeys.SpaceSynopsis, ContractTextKeys.SpaceComplete, SituationGoal.Space),
-            "Orbit" => (ContractTextKeys.OrbitTitle, ContractTextKeys.OrbitParameter, ContractTextKeys.OrbitSynopsis, ContractTextKeys.OrbitComplete, SituationGoal.Orbit),
-            "Flyby" => (ContractTextKeys.ExploreTitle, ContractTextKeys.FlybyParameter, ContractTextKeys.FlybySynopsis, ContractTextKeys.FlybyComplete, SituationGoal.Flyby),
-            "Land" => (ContractTextKeys.ExploreTitle, ContractTextKeys.LandParameter, ContractTextKeys.LandSynopsis, ContractTextKeys.LandComplete, SituationGoal.Landed),
-            "Splash" => (ContractTextKeys.ExploreTitle, ContractTextKeys.SplashParameter, ContractTextKeys.SplashSynopsis, ContractTextKeys.SplashComplete, SituationGoal.Splashed),
-            "Flag" => (ContractTextKeys.ExploreTitle, ContractTextKeys.FlagMilestoneParameter, ContractTextKeys.FlagMilestoneSynopsis, ContractTextKeys.FlagMilestoneComplete, SituationGoal.Landed),
-            _ => (ContractTextKeys.ScienceMilestoneTitle, ContractTextKeys.ScienceMilestoneParameter, ContractTextKeys.ScienceMilestoneSynopsis, ContractTextKeys.ScienceMilestoneComplete, SituationGoal.Landed),
-        };
+        var (titleKey, parameterKey, synopsisKey, completeKey, goal) = TextsOf(kind);
         var recordKeeper = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";
         var c = new Contract
         {
@@ -108,9 +98,110 @@ public sealed partial class ContractEngine
         _book.Contracts.Add(c);
         var r = c.Rewards;
         var reward = _rewards.Apply(new CareerReward(RewardReason.Milestone, titleKey, r.RewardFunds, r.RewardScience, r.RewardReputation));
+        // Plan 588: the chain's contract for this step. An accepted one is completed (it pays the rest of the node); an unaccepted one is simply gone, the step is done.
+        foreach (var explore in _book.Contracts.Where(x => x.TypeName == ContractTypes.Explore && x.IsAlive && x.Milestone == key).ToList())
+        {
+            if (explore.State == ContractState.Active)
+            {
+                foreach (var p in explore.Parameters.Where(p => p.State == ParameterState.Incomplete).ToList())
+                    MarkComplete(explore, p, null, ut);
+            }
+            else
+            {
+                _book.Contracts.Remove(explore); // never taken: the step is in the milestone archive already
+            }
+        }
         Trim();
+        EnsureProgressOffers(ut);
         _save?.Invoke();
         Raise(ContractNoticeKind.Milestone, c, reward: reward);
+        return true;
+    }
+
+    private static (string Title, string Parameter, string Synopsis, string Complete, SituationGoal Goal) TextsOf(string kind) => kind switch
+    {
+        "Launch" => (ContractTextKeys.LaunchTitle, ContractTextKeys.LaunchParameter, ContractTextKeys.LaunchSynopsis, ContractTextKeys.LaunchComplete, SituationGoal.Flying),
+        "Space" => (ContractTextKeys.SpaceTitle, ContractTextKeys.SpaceParameter, ContractTextKeys.SpaceSynopsis, ContractTextKeys.SpaceComplete, SituationGoal.Space),
+        "Orbit" => (ContractTextKeys.OrbitTitle, ContractTextKeys.OrbitParameter, ContractTextKeys.OrbitSynopsis, ContractTextKeys.OrbitComplete, SituationGoal.Orbit),
+        "Flyby" => (ContractTextKeys.ExploreTitle, ContractTextKeys.FlybyParameter, ContractTextKeys.FlybySynopsis, ContractTextKeys.FlybyComplete, SituationGoal.Flyby),
+        "Land" => (ContractTextKeys.ExploreTitle, ContractTextKeys.LandParameter, ContractTextKeys.LandSynopsis, ContractTextKeys.LandComplete, SituationGoal.Landed),
+        "Splash" => (ContractTextKeys.ExploreTitle, ContractTextKeys.SplashParameter, ContractTextKeys.SplashSynopsis, ContractTextKeys.SplashComplete, SituationGoal.Splashed),
+        "Flag" => (ContractTextKeys.ExploreTitle, ContractTextKeys.FlagMilestoneParameter, ContractTextKeys.FlagMilestoneSynopsis, ContractTextKeys.FlagMilestoneComplete, SituationGoal.Landed),
+        _ => (ContractTextKeys.ScienceMilestoneTitle, ContractTextKeys.ScienceMilestoneParameter, ContractTextKeys.ScienceMilestoneSynopsis, ContractTextKeys.ScienceMilestoneComplete, SituationGoal.Landed),
+    };
+
+    /// <summary>
+    /// The next step of the progress chain (plan 588, the install's "World First" line: <c>DisableTutorialContracts</c> and <c>DisableProgressionContracts</c> name the tutorial three and the line after it): launch, reach space,
+    /// orbit the home body, then for the bodies in order the first of fly-by, orbit, landing not done yet (<c>[H]</c>: the data names the line, not its order). Null when every step is done.
+    /// </summary>
+    public static string? NextProgressStep(ContractBook book, ContractWorldInfo world)
+    {
+        if (world.Home is not { } home)
+            return null;
+        if (!book.Has(Milestone.Launch))
+            return Milestone.Launch;
+        if (!book.Has(Milestone.Space))
+            return Milestone.Space;
+        if (!book.Has(Milestone.Orbit(home.Name)))
+            return Milestone.Orbit(home.Name);
+        foreach (var body in world.Bodies.Where(b => !b.IsHome && !b.IsSun))
+        {
+            foreach (var key in new[] { Milestone.Flyby(body.Name), Milestone.Orbit(body.Name), Milestone.Land(body.Name) })
+            {
+                if (!book.Has(key))
+                    return key;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Makes the offer for the next progress step when none is out for it (plan 588). The offer never expires and has no deadline, is not counted against the generator's per-type caps and is made whatever the
+    /// generated offers hold, so a fresh career opens with "launch our first vessel" and the next step appears the moment the last one is done. Returns true when an offer was made.
+    /// </summary>
+    public bool EnsureProgressOffers(double ut)
+    {
+        var world = World();
+        var def = _tuning.Catalogue.Find(ContractTypes.Progression);
+        if (!OfferProgressChain || world?.Home is null || def is null || NextProgressStep(_book, world) is not { } key)
+            return false;
+        if (_book.Contracts.Any(c => c.TypeName == ContractTypes.Explore && c.IsAlive && c.Milestone == key))
+            return false;
+        var colon = key.IndexOf(':');
+        var kind = colon < 0 ? key : key.Substring(0, colon);
+        var body = colon < 0 ? null : key.Substring(colon + 1);
+        var (titleKey, parameterKey, synopsisKey, completeKey, goal) = TextsOf(kind);
+        var info = body is null ? world.Home : world.Find(body);
+        var isHome = body is null || string.Equals(body, world.Home.Name, StringComparison.Ordinal);
+        // The contract pays what the passive reward does not: the node's total is the base times the body's factor, the passive share of it is paid when the step is reached.
+        var factor = isHome ? 1.0 : info?.RewardFactor ?? 1.0;
+        var share = 1.0 - _tuning.HomeMilestoneFraction;
+        var args = body is null ? new List<string>() : new List<string> { body };
+        var agent = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";
+        var c = new Contract
+        {
+            TypeName = ContractTypes.Explore,
+            State = ContractState.Offered,
+            Prestige = ContractPrestige.Trivial,
+            Agent = agent,
+            Body = body,
+            Milestone = key,
+            TitleKey = titleKey,
+            TitleArgs = args,
+            SynopsisKey = synopsisKey,
+            SynopsisArgs = new List<string>(args),
+            CompleteKey = completeKey,
+            CompleteArgs = new List<string>(args),
+            OfferedUt = ut,
+            Rewards = new ContractRewards
+            {
+                RewardFunds = System.Math.Round(def.Block("Funds", "BaseReward") * factor * share),
+                RewardScience = System.Math.Round(def.Block("Science", "BaseReward") * factor * share, 1),
+                RewardReputation = System.Math.Round(def.Block("Reputation", "BaseReward") * factor * share),
+            },
+        };
+        c.Parameters.Add(new ContractParameter { Id = 1, Kind = ParameterKind.ReachSituation, Body = body, Goal = goal, TitleKey = parameterKey, TitleArgs = new List<string>(args) });
+        Add(c);
         return true;
     }
 }

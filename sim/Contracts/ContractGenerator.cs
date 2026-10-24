@@ -44,15 +44,22 @@ public sealed partial class ContractGenerator
     {
         var list = new List<ContractPrestige> { ContractPrestige.Trivial };
         var home = world.Home?.Name;
+        // Plan 588 (owner): the first orbit unlocks both harder levels; the offers' mix (ContractTuning.QuotaOf) decides how many of each.
         if (home is not null && book.Has("Orbit:" + home))
+        {
             list.Add(ContractPrestige.Significant);
-        if (world.Bodies.Any(b => !b.IsHome && !b.IsSun && Reached(book, world, b.Name)))
             list.Add(ContractPrestige.Exceptional);
+        }
+        else if (world.Bodies.Any(b => !b.IsHome && !b.IsSun && Reached(book, world, b.Name)))
+        {
+            list.Add(ContractPrestige.Significant);
+            list.Add(ContractPrestige.Exceptional);
+        }
         return list;
     }
 
     /// <summary>
-    /// Picks a prestige from <paramref name="allowed"/>: trivial weighs 3, significant 2 and exceptional 1, with reputation shifting the weight toward the harder ones as it rises (<c>[H]</c>; the data has no curve).
+    /// Picks a prestige from <paramref name="allowed"/>: trivial weighs 3 (halved for each harder prestige the progress allows), significant 2 and exceptional 1, with reputation shifting the weight toward the harder ones as it rises (<c>[H]</c>; the data has no curve).
     /// </summary>
     public static ContractPrestige PickPrestige(IReadOnlyList<ContractPrestige> allowed, double reputationFraction, ContractRandom rng, ContractPrestige minimum = ContractPrestige.Trivial)
     {
@@ -60,9 +67,11 @@ public sealed partial class ContractGenerator
         if (usable.Count == 0)
             usable = allowed.ToList();
         var f = System.Math.Clamp(reputationFraction, 0.0, 1.0);
+        // Plan 588: progress moves the weight too. Each harder prestige the player's progress allows halves the easy contracts' weight, so after the first orbit one offer in three is easy rather than three in five.
+        var easy = 3.0 * System.Math.Pow(0.5, allowed.Count - 1);
         var weights = usable.Select(p => p switch
         {
-            ContractPrestige.Trivial => 3.0,
+            ContractPrestige.Trivial => easy,
             ContractPrestige.Significant => 2.0 * (0.5 + f),
             _ => 2.0 * f,
         }).ToList();

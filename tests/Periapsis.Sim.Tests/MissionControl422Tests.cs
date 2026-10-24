@@ -45,7 +45,7 @@ public class MissionControl422Tests
         var (s, _, model) = Open();
         var rows = model.Rows();
         Assert.True(rows.Count >= 2);
-        var expiries = rows.Select(r => s.Contracts!.Book.Find(r.Id)!.ExpireUt!.Value).ToList();
+        var expiries = rows.Select(r => s.Contracts!.Book.Find(r.Id)!.ExpireUt ?? double.MaxValue).ToList(); // plan 588: the progress step never expires and sorts last
         Assert.Equal(expiries.OrderBy(x => x).ToList(), expiries);
         Assert.All(rows, r => Assert.Equal(ContractState.Offered, r.State));
         var types = model.TypesInTab();

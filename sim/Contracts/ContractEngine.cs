@@ -63,6 +63,9 @@ public sealed partial class ContractEngine
     /// <summary>How many contracts may be active at once (the Mission Control level's limit); null is no limit.</summary>
     public Func<int?> ActiveLimit { get; set; } = () => null;
 
+    /// <summary>Plan 588: offer the progress chain (<see cref="EnsureProgressOffers"/>). The game's session sets it; a bare engine (the plan 421 tests) makes generated offers only.</summary>
+    public bool OfferProgressChain { get; set; }
+
     /// <summary>The home body's name, for milestones (the world info's home when it is set).</summary>
     public string HomeBody { get; set; } = "";
 
@@ -342,6 +345,7 @@ public sealed partial class ContractEngine
         }
         if (changed)
             Trim();
+        changed |= EnsureProgressOffers(ut);
         if (ut >= _book.NextGenerationUt && _book.OfferedContracts.Count() < _tuning.OfferTarget)
             changed |= RefreshOffers(ut, replace: false) > 0;
         if (changed)
@@ -361,7 +365,7 @@ public sealed partial class ContractEngine
             _book.Contracts.RemoveAll(c => c.State == ContractState.Offered);
         _book.Round++;
         _book.NextGenerationUt = ut + _tuning.GenerationIntervalDays * _tuning.DaySeconds;
-        var made = 0;
+        var made = EnsureProgressOffers(ut) ? 1 : 0;
         var fraction = _rewards.Reputation?.Fraction ?? 0.5;
         var attempts = 0;
         var maxAttempts = System.Math.Max(8, _tuning.OfferTarget * 6);
@@ -376,6 +380,21 @@ public sealed partial class ContractEngine
             }
             if (candidates.Count == 0)
                 break;
+            // Plan 588 (owner): the pool holds a mix by stars, scaled by its size (8 offers: two of 2 stars, one of 3). While a level the progress allows is short, only offers of a short level are taken
+            // (relaxed in the last third of the attempts so a pool is never left empty).
+            var allowedLevels = ContractGenerator.Allowed(_book, world);
+            var short1 = new List<ContractPrestige>();
+            foreach (var level in new[] { ContractPrestige.Exceptional, ContractPrestige.Significant })
+            {
+                if (allowedLevels.Contains(level) && _book.OfferedContracts.Count(o => o.TypeName != ContractTypes.Explore && o.Prestige == level) < _tuning.QuotaOf(level))
+                    short1.Add(level);
+            }
+            if (short1.Count > 0 && attempts <= maxAttempts * 2 / 3)
+            {
+                candidates = candidates.Where(c => short1.Contains(c.Prestige)).ToList();
+                if (candidates.Count == 0)
+                    continue;
+            }
             var pick = candidates[rng.PickWeighted(candidates.Select(c => WeightOf(c.TypeName)).ToList())];
             Add(pick);
             made++;

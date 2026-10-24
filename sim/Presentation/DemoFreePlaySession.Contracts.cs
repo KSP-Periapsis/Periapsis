@@ -77,6 +77,7 @@ public sealed partial class DemoFreePlaySession
             World = BuildContractWorld,
             Host = new StrandedHost(this),
             ActiveLimit = () => ActiveContractLimit,
+            OfferProgressChain = true,
         };
         Contracts = engine;
         engine.Notice += OnContractNotice;

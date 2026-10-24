@@ -131,6 +131,7 @@ public sealed class MissionControlModel
     {
         ContractTypes.Recovery => "Rescue",
         ContractTypes.Progression => "Milestone",
+        ContractTypes.Explore => "Exploration",
         ContractTypes.Base => "Outpost",
         _ => type,
     };
