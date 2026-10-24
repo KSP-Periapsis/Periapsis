@@ -351,6 +351,8 @@ public sealed class SoundCheck
                 };
             }
         }
+        if (t >= 0.95 && _listenerRows.Count == 0)
+            ReadListenerRows(pressure);
         if (t - _lastTrace >= 0.5)
         {
             _lastTrace = t;
@@ -367,6 +369,38 @@ public sealed class SoundCheck
                 wind = Math.Round(expected.TryGetValue("air", out var w) ? w.Volume : 0.0, 4),
             });
         }
+    }
+
+    private sealed record ListenerRow(string label, double pressureAtm, bool cockpit, double cutoffHz, double gainDb, double wantCutoffHz, double wantGainDb);
+    private readonly List<ListenerRow> _listenerRows = new();
+
+    /// <summary>
+    /// Plan 620: the effects bus's listener low-pass and level, read back from the audio server. The live state (pad, about one atmosphere, outside) first, then the
+    /// head's rule set to vacuum, air, and a cockpit in each (the next update puts the live state back); each must equal <see cref="SoundRules.ListenerCutoffHz"/>.
+    /// </summary>
+    private void ReadListenerRows(double livePressure)
+    {
+        var cases = new (string Label, double P, bool Cockpit, bool Live)[]
+        {
+            ("live (pad)", livePressure, false, true), ("air, outside", 1.0, false, false), ("vacuum, outside", 0.0, false, false),
+            ("air, cockpit", 1.0, true, false), ("vacuum, cockpit", 0.0, true, false),
+        };
+        foreach (var (label, p, cockpit, live) in cases)
+        {
+            if (!live)
+                _sound.ApplyListener(p, cockpit);
+            var (cutoff, gain) = AudioBuses.ReadListener();
+            var wantCutoff = SoundRules.ListenerCutoffHz(p, cockpit);
+            var wantGain = SoundRules.ListenerGainDb(cockpit);
+            _listenerRows.Add(new ListenerRow(label, Math.Round(p, 4), cockpit, Math.Round(cutoff, 1), Math.Round(gain, 2), Math.Round(wantCutoff, 1), wantGain));
+            if (double.IsNaN(cutoff) || Math.Abs(cutoff - wantCutoff) > wantCutoff * 0.01 || Math.Abs(gain - wantGain) > 0.01)
+                _problems.Add($"listener row '{label}': cutoff {cutoff} Hz and {gain} dB, the rule says {wantCutoff} Hz and {wantGain} dB");
+        }
+        var byLabel = _listenerRows.ToDictionary(r => r.label);
+        if (!(byLabel["vacuum, outside"].cutoffHz < byLabel["air, outside"].cutoffHz * 0.2))
+            _problems.Add("the vacuum cutoff is not well under the air cutoff");
+        if (!(byLabel["air, cockpit"].cutoffHz < byLabel["air, outside"].cutoffHz))
+            _problems.Add("the cockpit cutoff is not under the outside cutoff");
     }
 
     /// <summary>
@@ -508,6 +542,7 @@ public sealed class SoundCheck
         }
         if (_remoteLoopsChecked == 0) _problems.Add("no remote engine loop was held while the other vessels were forced to burn");
         if (_maxRemoteError > VolumeTolerance) _problems.Add($"a remote loop's volume differs from the rule by {_maxRemoteError}");
+        if (_listenerRows.Count == 0) _problems.Add("no listener-effect row was read");
         if (_unplayable.Count > 0) _problems.Add("clips not playable: " + string.Join(", ", _unplayable));
         Failed = _problems.Count > 0;
         return new
@@ -525,6 +560,7 @@ public sealed class SoundCheck
             maxDopplerShiftRemote = _sound.MaxDopplerShift,
             ownLoopsDopplerFree = _ownDopplerFree,
             busLevels = _levels,
+            listenerRows = _listenerRows,
             remote = new { forcedBurnFrames = _remoteFramesChecked, loopsChecked = _remoteLoopsChecked, maxVolumeError = _maxRemoteError, nearestM = _minRemoteDistance, farthestM = _maxRemoteDistance },
             remoteEnginesMax = _sound.MaxRemoteEngines,
             remoteLoopsMax = _sound.MaxRemoteLoops,

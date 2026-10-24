@@ -81,6 +81,17 @@ public sealed partial class FlightSound : Node
     /// <summary>The other vessels of the flight (plan 399): their engines and chutes are heard by distance. Set by <see cref="Boot"/>; null hears only the controlled vessel.</summary>
     public OtherVesselNodes? Others { get; set; }
 
+    /// <summary>Plan 620: true while the camera is the IVA view (set by <see cref="Boot"/>); the effects bus is then muffled further. Null counts as outside.</summary>
+    public Func<bool>? CockpitProbe { get; set; }
+
+    /// <summary>
+    /// Plan 620: the listener's effects (<see cref="SoundRules.ListenerCutoffHz"/>, <see cref="SoundRules.ListenerGainDb"/>) set on the effects bus once per update: a
+    /// low-pass that dulls the sound as the air thins and inside a cockpit. Two comparisons when nothing moved; no per-part work. Public so the harness can read a vacuum
+    /// and an in-air state in one flight (the next update puts the live state back).
+    /// </summary>
+    public void ApplyListener(double pressureAtm, bool inCockpit) =>
+        AudioBuses.SetListener(SoundRules.ListenerCutoffHz(pressureAtm, inCockpit), SoundRules.ListenerGainDb(inCockpit));
+
     /// <summary>The clip loader (shared with the music player's decisions about what is playable).</summary>
     public InstallAudioLoader Loader => _loader;
 
@@ -194,6 +205,7 @@ public sealed partial class FlightSound : Node
         _frameUt = frame.UniversalTime;
         _pressureAtm = session.PrimaryAmbientPressureAtm;
         _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
+        ApplyListener(_pressureAtm, CockpitProbe?.Invoke() ?? false);
         if (silent || frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
         {
             StopAll();

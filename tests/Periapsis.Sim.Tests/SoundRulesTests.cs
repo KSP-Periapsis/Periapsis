@@ -9,6 +9,19 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 315: the shared sound rules and the director that turns flight state into loops and one-shots, with hand-computed values.</summary>
 public sealed class SoundRulesTests
 {
+    [Fact]
+    public void ListenerCutoff_is_dull_in_vacuum_open_in_air_and_lower_in_a_cockpit()
+    {
+        Assert.InRange(SoundRules.ListenerCutoffHz(0.0, false), SoundRules.VacuumCutoffHz - 1e-6, SoundRules.VacuumCutoffHz + 1e-6);
+        Assert.InRange(SoundRules.ListenerCutoffHz(1.0, false), SoundRules.OpenAirCutoffHz - 1e-6, SoundRules.OpenAirCutoffHz + 1e-6);
+        Assert.InRange(SoundRules.ListenerCutoffHz(5.0, false), SoundRules.OpenAirCutoffHz - 1e-6, SoundRules.OpenAirCutoffHz + 1e-6);
+        Assert.True(SoundRules.ListenerCutoffHz(0.25, false) > SoundRules.ListenerCutoffHz(0.05, false));
+        Assert.InRange(SoundRules.ListenerCutoffHz(0.5, true), SoundRules.ListenerCutoffHz(0.5, false) * 0.4 - 1e-6, SoundRules.ListenerCutoffHz(0.5, false) * 0.4 + 1e-6);
+        Assert.Equal(0.0, SoundRules.ListenerGainDb(false));
+        Assert.True(SoundRules.ListenerGainDb(true) < 0.0);
+        Assert.InRange(SoundRules.ListenerCutoffHz(double.NaN, false), SoundRules.VacuumCutoffHz - 1e-6, SoundRules.VacuumCutoffHz + 1e-6);
+    }
+
     private const double Eps = 1e-9;
 
     // The legacy declaration the stock Mainsail and the 45 kN engine use (sound_<clip> = <group>), plus an EFFECTS jet group bound by powerEffectName.

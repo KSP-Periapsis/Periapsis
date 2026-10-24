@@ -811,6 +811,8 @@ public partial class Boot : Node3D
         // Plan 403: the first-person view (C): built only when first stepped into, the interiors freed on stepping out.
         _iva = new Iva.IvaView(_session, _vessel, _camera, () => _hud.CrewMoodNow, roots.InstallRoot, Log);
         AddChild(_iva);
+        if (_sound is not null)
+            _sound.CockpitProbe = () => _iva is { Active: true };
         _input.CycleIva = () => _iva.Cycle();
         // Plan 286: the vessels and docking tools say a refusal in the flight messages; "orbit pair" spawns the docking fixture.
         if (_hud.Vessels is { } vesselsPanel)

@@ -212,6 +212,30 @@ public static class SoundRules
         return VacuumGain + (1.0 - VacuumGain) * SysMath.Sqrt(p);
     }
 
+    /// <summary>Low-pass cutoff of the effects bus in vacuum, hertz: what reaches the listener there is dull (structure-borne). Project choice [H] (plan 620): the install holds no such value.</summary>
+    public const double VacuumCutoffHz = 1500.0;
+
+    /// <summary>Low-pass cutoff in air of at least one atmosphere, hertz: above the range the filter is heard in. Project choice [H] (plan 620).</summary>
+    public const double OpenAirCutoffHz = 20000.0;
+
+    /// <summary>Share of the cutoff that is left inside a cockpit (the hull muffles the high end), and the level change there in decibels. Project choice [H] (plan 620).</summary>
+    public const double CockpitCutoffFactor = 0.4, CockpitGainDb = -6.0;
+
+    /// <summary>
+    /// The effects bus's low-pass cutoff for a listener in air of <paramref name="ambientPressureAtm"/>: <see cref="VacuumCutoffHz"/> in vacuum, rising on a log scale
+    /// with the square root of the pressure (the same shape as <see cref="AirGain"/>) to <see cref="OpenAirCutoffHz"/> at one atmosphere; inside a cockpit it is
+    /// <see cref="CockpitCutoffFactor"/> of that. Project choice [H] (plan 620).
+    /// </summary>
+    public static double ListenerCutoffHz(double ambientPressureAtm, bool inCockpit)
+    {
+        var p = double.IsNaN(ambientPressureAtm) ? 0.0 : SysMath.Clamp(ambientPressureAtm, 0.0, 1.0);
+        var cutoff = VacuumCutoffHz * SysMath.Pow(OpenAirCutoffHz / VacuumCutoffHz, SysMath.Sqrt(p));
+        return inCockpit ? cutoff * CockpitCutoffFactor : cutoff;
+    }
+
+    /// <summary>The effects bus's level change for the listener's place, decibels: 0 outside, <see cref="CockpitGainDb"/> inside a cockpit. Project choice [H] (plan 620).</summary>
+    public static double ListenerGainDb(bool inCockpit) => inCockpit ? CockpitGainDb : 0.0;
+
     /// <summary>
     /// A burn loop's level at <paramref name="power"/> (0..1) before the air: an <c>EFFECTS</c> voice follows its own volume and pitch curves (1 where a key is
     /// absent); a legacy voice has no curves and follows the power (volume = power, pitch 1; project choice).
