@@ -819,16 +819,16 @@ public static class EditorPlacement
     /// splits (a mini fuselage 5 to 8).
     /// </summary>
     public static int MirrorNegatedAxis(PartDefinition part) =>
-        HasGearAxle(part) ? EditorSymmetry.Pin(0) : StockMirrorNegatedAxis(part);
+        HasGearAxle(part) ? EditorSymmetry.Pin(StockMirrorNegatedAxis(part)) : StockMirrorNegatedAxis(part);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, object> GearAxleCache = new();
     private static readonly object YesGear = new();
     private static readonly object NoGear = new();
 
     /// <summary>
-    /// Plan 633 (owner design choice, improving on the original): a landing gear (a free wheel on a strut: <c>ModuleWheelBase</c> of type FREE; not a rover wheel, which has its own rule, nor a leg) has its axle along its
-    /// own X (read off the drawn model's wheel node, all five stock gears), so its twin negates X and keeps its other two axes' reflections: the twin's wheel rolls the mirror image of the primary's
-    /// at any rotation the player gave it (the original negates Z, the rolling axis, for the LY-01 and turns the twin's wheel end for end).
+    /// Plans 633 and 633b: a landing gear (a free wheel on a strut: <c>ModuleWheelBase</c> of type FREE; not a rover wheel, which has its own rule, nor a leg). Its negated axis is the original's (the model's own
+    /// plane of symmetry: Z for the LY-01, whose wheel hangs off to its X side, measured on the drawn model; X for the others), but pinned: the twin is the exact mirror image at any rotation the player gave
+    /// the part, whatever lies along the fuselage (the swap of plan 561 turned it end for end). An earlier reading of the axle as the axis to negate (633) mirrored the LY-01's side-offset wheel to the wrong side.
     /// </summary>
     public static bool HasGearAxle(PartDefinition part)
     {

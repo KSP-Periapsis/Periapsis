@@ -389,8 +389,22 @@ public sealed partial class EditorPlacementController : Node
             }
             else if (c.Surface)
             {
-                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt, FlushAxes(draft, parent),
-                    EditorPlacement.GearLean(hand, _surfaceHit.Normal, frames.Up, draft.Facility == Periapsis.Data.Scene.EditorFacility.SPH));
+                var lean = EditorPlacement.GearLean(hand, _surfaceHit.Normal, frames.Up, draft.Facility == Periapsis.Data.Scene.EditorFacility.SPH);
+                var centre = GhostMeshCentre();
+                var flushAxes = FlushAxes(draft, parent);
+                // Plan 633b: a gear whose wheel hangs off to one side of its strut (the LY-01's) starts on the roll, of the two that keep its wheel along the fuselage (the half turn about the normal),
+                // that puts the wheel lower: wheels below the attach point, not level with it.
+                var baseRoll = 0.0;
+                if (centre is { } meshCentre && EditorPlacement.HasGearAxle(hand) && System.Math.Abs(lean.W) < 0.99999)
+                {
+                    double HeightOf(double roll)
+                    {
+                        var pose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, centre, roll, Quat.Identity, flushAxes, lean);
+                        return Vec3.Dot(pose.TransformPoint(meshCentre), frames.Up);
+                    }
+                    baseRoll = HeightOf(180.0) < HeightOf(0.0) - 1e-3 ? 180.0 : 0.0;
+                }
+                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, centre, _surfaceRoll + baseRoll, _surfaceTilt, flushAxes, lean);
             }
             else
             {

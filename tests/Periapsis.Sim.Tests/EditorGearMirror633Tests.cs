@@ -62,10 +62,19 @@ public class EditorGearMirror633Tests
                 var twin = copies[0].Pose;
                 var plane = (twin.Position - primary.Position).Normalized;
                 var label = $"{name} {facility} {method} n=({normal.X:F1},{normal.Y:F1},{normal.Z:F1}) roll {roll}";
+                // Plan 633b: in the spaceplane hangar both methods reflect across the vertical plane, so the twin hangs at the primary's height.
+                if (facility == EditorFacility.SPH && System.Math.Abs(Vec3.Dot(twin.Position - primary.Position, up)) > 1e-6)
+                    failures.Add(label + ": the twin is not at the primary's height");
                 // The plane contains the parent's axis (the fuselage), so the twin's position is the primary's mirror image across a plane through the craft axis.
                 if (System.Math.Abs(Vec3.Dot(plane, Vec3.UnitY)) > 1e-6)
                     failures.Add(label + ": the mirror plane does not contain the craft axis");
-                foreach (var (axis, what) in new[] { (Vec3.UnitZ, "rolling axis"), (Vec3.UnitY, "mount axis") })
+                // Plan 633b: the model's plane of symmetry is the negated axis's (Z for the LY-01, X for the rest), so a point of the part off that plane (a wheel to one side of the strut) must land
+                // on the reflection of where the primary's is: a vector with no component along the negated axis is the check on the drawn wheel.
+                var negated = EditorSymmetry.AxisOf(EditorPlacement.MirrorNegatedAxis(part));
+                var other = new[] { 0, 2 }.First(a => a != negated);
+                var wheelLocal = Vec3.UnitY * -1.0 + (other == 0 ? Vec3.UnitX : Vec3.UnitZ) * 0.5;
+                wheelLocal = wheelLocal.Normalized;
+                foreach (var (axis, what) in new[] { (wheelLocal, "wheel offset"), (Vec3.UnitY, "mount axis") })
                 {
                     var want = Reflect(primary.Rotation.Rotate(axis), plane);
                     var got = twin.Rotation.Rotate(axis);

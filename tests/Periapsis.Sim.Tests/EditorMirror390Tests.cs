@@ -88,7 +88,8 @@ public class EditorMirror390Tests
         // Mirror is the half turn about the axis (the opposite side): up flips as well as the lateral offset, along the axis stays.
         var r0 = Twin(EditorSymmetryMethod.Mirror, Vec3.Zero).Position;
         Near(Vec3.UnitY * 0.3,Twin(EditorSymmetryMethod.Mirror, Vec3.UnitY * 0.3).Position - r0);
-        Near(up * -0.3, Twin(EditorSymmetryMethod.Mirror, up * 0.3).Position - r0);
+        // Plan 633b: in the spaceplane hangar Mirror is the vertical-plane reflection too: up stays (the twin hangs at the primary's height).
+        Near(up * 0.3, Twin(EditorSymmetryMethod.Mirror, up * 0.3).Position - r0);
     }
 
     [Theory]

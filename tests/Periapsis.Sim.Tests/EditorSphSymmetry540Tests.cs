@@ -76,7 +76,8 @@ public class EditorSphSymmetry540Tests
         // Mirror puts the twin on the opposite side of the axis (the half turn's position), its frame the primary's reflected across the plane perpendicular to the girth offset.
         var plane = facility == EditorFacility.SPH ? Vec3.Cross(Vec3.UnitY, up).Normalized : Vec3.UnitX;
         var wantPos0 = new Vec3(primary.Position.X, primary.Position.Y, primary.Position.Z);
-        if (method == EditorSymmetryMethod.Mirror)
+        // Plan 633b: in the spaceplane hangar Mirror 2x is the same vertical-plane reflection as Radial 2x; the opposite-side rule is the assembly building's.
+        if (method == EditorSymmetryMethod.Mirror && facility == EditorFacility.VAB)
         {
             var axis = facility == EditorFacility.SPH ? Vec3.UnitY : up;
             var girth = primary.Position - axis * Vec3.Dot(primary.Position, axis);

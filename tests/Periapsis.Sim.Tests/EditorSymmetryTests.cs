@@ -46,7 +46,7 @@ public class EditorSymmetryTests
         // asserted the copy there, which rang about assembly Z and put copies at
         // different heights. See the regression test below.
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
-        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2, aimOpposite: true)[1];
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(0, copy.Position.Y, precision: 9);
         Assert.Equal(-1, copy.Position.Z, precision: 9);
@@ -153,7 +153,8 @@ public class EditorSymmetryTests
         var primary = new Pose(new Vec3(2, 1, 1), Quat.Identity);
         // Plan 560: Radial 2x is the plane reflection, Mirror the opposite side.
         var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
-        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        // Plan 633b: the opposite-side Mirror is the assembly building's (aimOpposite); the spaceplane hangar's is the plane reflection.
+        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2, aimOpposite: true)[1];
 
         Assert.Equal(-primary.Position.X, radial.Position.X, precision: 9);
         Assert.Equal(primary.Position.Y, radial.Position.Y, precision: 9);
@@ -265,8 +266,9 @@ public class EditorSymmetryTests
         var lyingParent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
 
-        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Mirror, 2)[1];
-        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Mirror, 2)[1];
+        // Plan 633b: Mirror 2x is a plane reflection in the spaceplane hangar (which also follows the parent's axis, but gives equal copies here); the ring of 3 shows the orientation dependence.
+        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Mirror, 3)[1];
+        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Mirror, 3)[1];
 
         Assert.False(
             System.Math.Abs(standingCopy.Position.X - lyingCopy.Position.X) < 1e-6

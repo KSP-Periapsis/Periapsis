@@ -125,9 +125,11 @@ public static class EditorSymmetry
     {
         // Plan 560 (owner design choice, may differ from the original's naming): Mirror 2x puts the twin exactly on the opposite side of the vessel's axis (the half turn's position,
         // the orientation the original's mirror image); Radial 2x is the plane reflection (MirrorTwin). Radial 3 and more stay rotational below.
-        if (method == EditorSymmetryMethod.Mirror && radialCount == 2)
+        // Plan 633b (owner): in the spaceplane hangar Mirror 2x is the mirror image across the vertical plane through the craft axis too, the same as Radial 2x (a belly gear's twin hangs from the belly,
+        // wheels down, not on the upper side); the opposite-side rule stays in the assembly building, where the axis is vertical and every plane through it is vertical.
+        if (method == EditorSymmetryMethod.Mirror && radialCount == 2 && aimOpposite)
             return new[] { primary, OppositeTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
-        if (method == EditorSymmetryMethod.Radial && radialCount == 2)
+        if ((method == EditorSymmetryMethod.Radial || method == EditorSymmetryMethod.Mirror) && radialCount == 2)
             return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
