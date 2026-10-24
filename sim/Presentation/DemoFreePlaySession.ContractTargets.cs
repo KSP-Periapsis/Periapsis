@@ -132,7 +132,7 @@ public sealed partial class DemoFreePlaySession
         if (body.Id == PadBodyId && PadBodyFixedPosition.SqrMagnitude > 0.0)
         {
             var (distance, bearing) = SurfacePlaces.Between(PadBodyFixedPosition, unit, radius);
-            parts.Add(SurfacePlaces.Describe(distance, bearing) + " of the space centre");
+            parts.Add(SurfacePlaces.DescribeFrom(distance, bearing, "the space centre"));
         }
         if (WaypointAltitude.Words(p.Band ?? WaypointBand.Ground, p.BandThreshold ?? 0.0) is { Length: > 0 } altitude)
             parts.Add(altitude);

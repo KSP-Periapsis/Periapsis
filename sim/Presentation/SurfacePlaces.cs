@@ -36,4 +36,8 @@ public static class SurfacePlaces
     /// <summary>"142 km W", or "here" within a hundred metres.</summary>
     public static string Describe(double distanceMetres, double bearingDegrees) =>
         distanceMetres < 100.0 ? "here" : FlightToolText.Distance(distanceMetres) + " " + Compass(bearingDegrees);
+
+    /// <summary>Plan 587: "at the space centre" within a kilometre, else "4.2 km NE of the space centre" (<paramref name="landmark"/> is "the space centre").</summary>
+    public static string DescribeFrom(double distanceMetres, double bearingDegrees, string landmark) =>
+        distanceMetres < 1000.0 ? "at " + landmark : FlightToolText.Distance(distanceMetres) + " " + Compass(bearingDegrees) + " of " + landmark;
 }

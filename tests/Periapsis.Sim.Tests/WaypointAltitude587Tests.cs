@@ -32,6 +32,14 @@ public class WaypointAltitude587Tests
     }
 
     [Fact]
+    public void PlaceText_ReadsNaturallyNearAndFar()
+    {
+        Assert.Equal("at the space centre", SurfacePlaces.DescribeFrom(50.0, 10.0, "the space centre"));
+        Assert.Equal("at the space centre", SurfacePlaces.DescribeFrom(600.0, 10.0, "the space centre"));
+        Assert.Equal("4200 m NE of the space centre", SurfacePlaces.DescribeFrom(4200.0, 44.0, "the space centre"));
+    }
+
+    [Fact]
     public void Words_NameTheAltitude()
     {
         Assert.Equal("flying above 70,000 m altitude", WaypointAltitude.Words(WaypointBand.High, 70_000));
