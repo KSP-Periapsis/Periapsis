@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Periapsis.Sim.Craft;
 
@@ -109,6 +110,7 @@ public sealed partial class EditorStagingColumn : Control
         head.AddChild(_addStage);
         column.AddChild(head);
         column.AddChild(UiKit.Text("Drag parts between stages, drag a stage to reorder it", UiTheme.FontCaption, UiTheme.TextDim));
+        BuildBodyChoice(column);
         column.AddChild(UiKit.HorizontalDivider());
 
         _list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -130,6 +132,41 @@ public sealed partial class EditorStagingColumn : Control
         _panel.OffsetBottom = -UiTheme.Px(UiTheme.Margin);
         AddChild(_panel);
         Refresh(force: true);
+    }
+
+    /// <summary>Plan 592: the body dropdown (default the home body) and the altitude dropdown (sea level ... vacuum) the stage readout is computed for.</summary>
+    public OptionButton? BodyChoice { get; private set; }
+
+    /// <summary>Plan 592: the altitude / vacuum dropdown.</summary>
+    public OptionButton? ConditionChoice { get; private set; }
+
+    private void BuildBodyChoice(VBoxContainer column)
+    {
+        var bodies = _staging.Bodies;
+        if (bodies.Count == 0)
+            return;
+        var row = new HBoxContainer { Name = "BodyChoiceRow" };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        BodyChoice = new OptionButton { Name = "BodyChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "The body the thrust-to-weight and delta-v are for" };
+        ConditionChoice = new OptionButton { Name = "ConditionChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "The altitude (or vacuum) the thrust-to-weight and delta-v are for" };
+        foreach (var option in new[] { BodyChoice, ConditionChoice })
+            option.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+        foreach (var body in bodies)
+            BodyChoice.AddItem(body.Name);
+        foreach (var condition in EditorCondition.All)
+            ConditionChoice.AddItem(condition.Label);
+        BodyChoice.Select(Math.Max(0, bodies.ToList().FindIndex(b => b == _staging.Body)));
+        ConditionChoice.Select(Math.Max(0, EditorCondition.All.ToList().FindIndex(c => c == _staging.Condition)));
+        void Apply(long _)
+        {
+            UiKit.Clicked?.Invoke();
+            _staging.Choose(bodies[BodyChoice.Selected], EditorCondition.All[ConditionChoice.Selected]);
+        }
+        BodyChoice.ItemSelected += Apply;
+        ConditionChoice.ItemSelected += Apply;
+        row.AddChild(BodyChoice);
+        row.AddChild(ConditionChoice);
+        column.AddChild(row);
     }
 
     public override void _Process(double delta)

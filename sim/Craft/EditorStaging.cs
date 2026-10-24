@@ -44,6 +44,30 @@ public sealed partial class EditorStaging
     /// <summary>Plan 471: changes when the crew manifest changes (<see cref="Periapsis.Sim.Crew.EditorCrewAssignment.Version"/>), so <see cref="Sync"/> reports it.</summary>
     public Func<int>? CrewVersion { get; set; }
 
+    private EditorBodyChoice? _body;
+    private EditorCondition _condition = EditorCondition.All[0];
+    private int _bodyVersion;
+    private int _lastBodyVersion;
+
+    /// <summary>Plan 592: the bodies the readout can be for (the home body first); empty until the head gives them. The choice lasts as long as this staging (the editor session).</summary>
+    public IReadOnlyList<EditorBodyChoice> Bodies { get; set; } = Array.Empty<EditorBodyChoice>();
+
+    /// <summary>Plan 592: the body the readout is for; null (nothing chosen) is the home body at sea level, as before.</summary>
+    public EditorBodyChoice? Body => _body;
+
+    /// <summary>Plan 592: the altitude (or vacuum) the readout is for.</summary>
+    public EditorCondition Condition => _condition;
+
+    /// <summary>Plan 592: chooses the body and condition the readout is for; <see cref="Sync"/> then reports a change so the cards are rebuilt.</summary>
+    public void Choose(EditorBodyChoice? body, EditorCondition condition)
+    {
+        if (Equals(body, _body) && condition == _condition)
+            return;
+        _body = body;
+        _condition = condition;
+        _bodyVersion++;
+    }
+
     /// <param name="catalogue">The part catalogue (part names to definitions).</param>
     public EditorStaging(PartCatalogue catalogue)
     {
@@ -106,7 +130,9 @@ public sealed partial class EditorStaging
         var crewVersion = CrewVersion?.Invoke() ?? 0;
         var crewChanged = crewVersion != _lastCrewVersion;
         _lastCrewVersion = crewVersion;
-        if (!force && !swapped && !linksChanged && !crewChanged && Signature(draft) == _lastSignature)
+        var bodyChanged = _bodyVersion != _lastBodyVersion;
+        _lastBodyVersion = _bodyVersion;
+        if (!force && !swapped && !linksChanged && !crewChanged && !bodyChanged && Signature(draft) == _lastSignature)
             return false;
         AutoStagePrimaryParts(draft);
         // Plan 365: a fuel line added or removed changes which engines share fuel, so the asparagus order is applied again (not on a plain stage drag: that stays the player's).
@@ -372,9 +398,11 @@ public sealed partial class EditorStaging
         var byStage = new Dictionary<int, EditorStageAnalysis.StageAnalysisRow>();
         if (draft.StageCount == 0)
             return new EditorStageReadout(byStage, null);
+        // Plan 592: a chosen body gives its gravity and the pressure of the chosen altitude; none chosen is the home body at sea level, as before.
         var rows = EditorStageAnalysis.Analyse(
-            draft, _catalogue.ByName, densitiesKgPerUnit, HomeBodyMu, HomeBodyRadiusMetres, _decouplerNames, _parachuteNames,
-            crewMassKgByEntryId: CrewMassKgByEntryId?.Invoke(draft));
+            draft, _catalogue.ByName, densitiesKgPerUnit, _body?.Mu ?? HomeBodyMu, _body?.RadiusMetres ?? HomeBodyRadiusMetres, _decouplerNames, _parachuteNames,
+            crewMassKgByEntryId: CrewMassKgByEntryId?.Invoke(draft),
+            ambientPressureAtm: _body is { } body ? body.PressureAtm(_condition) : null);
         foreach (var row in rows)
             byStage[row.Stage] = row;
         return new EditorStageReadout(byStage, EditorStageAnalysis.TotalDeltaV(rows));

@@ -149,6 +149,9 @@ public sealed partial class VesselEditor : Node
     /// <summary>The install's texture catalogue (the category glyphs come from it), or null; set before the editor is added to the tree.</summary>
     public BodyTextureCatalog? TextureCatalog { get; init; }
 
+    /// <summary>Plan 592: the generated body config text (the install's bodies), for the stage readout's body choice; null leaves the readout at the home body.</summary>
+    public string? BodyConfigText { get; init; }
+
     /// <summary>The symmetry bar.</summary>
     public SymmetryBar Symmetry => _symmetry;
 
@@ -549,6 +552,20 @@ public sealed partial class VesselEditor : Node
         _symmetry = new SymmetryBar(() => _draft);
         _ui.AddChild(_symmetry);
 
+        // Plan 592: the bodies the stage readout can be for (the home body first and chosen); the choice lasts for the editor session.
+        if (BodyConfigText is { } bodyText && _staging.Bodies.Count == 0)
+        {
+            try
+            {
+                _staging.Bodies = EditorBodyChoice.FromConfigText(bodyText);
+                if (_staging.Bodies.Count > 0)
+                    _staging.Choose(_staging.Bodies[0], EditorCondition.All[0]);
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] editor: the body list for the stage readout could not be read: {ex.Message}");
+            }
+        }
         _stagingColumn = new EditorStagingColumn(() => _draft, _staging, _densities, name => _models.Definition(name) is { } def ? DisplayName(def) : name);
         _stagingColumn.Hovered += ids => _scene.SetHighlight(IndicesOf(ids));
         _ui.AddChild(_stagingColumn);

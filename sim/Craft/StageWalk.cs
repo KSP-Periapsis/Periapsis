@@ -88,6 +88,7 @@ public static class StageWalk
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="afterBurn">Optional callback invoked after each stage's burn with the burned tanks.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
+    /// <param name="ambientPressureAtm">Plan 592: the pressure the burn's Isp and <see cref="StageResult.SeaLevelThrustNewtons"/> are read at; null keeps the vacuum Isp and the 1 atm thrust.</param>
     [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static IReadOnlyList<StageResult> Walk(
         IReadOnlyList<CraftAssemblyPart> allParts,
@@ -98,7 +99,8 @@ public static class StageWalk
         IReadOnlyDictionary<string, PartDefinition>? partCatalogue = null,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         AfterBurnCallback? afterBurn = null,
-        IReadOnlyDictionary<string, double>? thrustLimits = null)
+        IReadOnlyDictionary<string, double>? thrustLimits = null,
+        double? ambientPressureAtm = null)
     {
         if (stages.Count == 0)
             return Array.Empty<StageResult>();
@@ -163,7 +165,7 @@ public static class StageWalk
 
             // 4. Burn until the engines are dry or the tanks the next stage takes away are empty (the cue to stage).
             var lapB = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-            var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop);
+            var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop, ambientPressureAtm);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.stage-burn", ref lapB);
 
             var burnedTanks = new List<(string OwnerId, string Resource, double Units, double KgPerUnit)>();

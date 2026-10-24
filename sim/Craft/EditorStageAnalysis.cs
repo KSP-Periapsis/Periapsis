@@ -46,6 +46,9 @@ public static class EditorStageAnalysis
     /// <param name="crewMassKgByEntryId">Plan 471: the mass of the people seated in each part, kg by entry id (null or missing: nobody). The editor weighs the crew it would launch with, as the flight does.</param>
     /// <param name="vacuumThrust">Plan 330: false (default) reads <see cref="StageAnalysisRow.ThrustToWeightRatio"/> from the thrust at the launch body's sea level (1 atm), as the flight
     /// readout does on the pad; true reads the vacuum thrust. <see cref="StageAnalysisRow.VacuumThrustToWeightRatio"/> always holds the vacuum value.</param>
+    /// <param name="ambientPressureAtm">Plan 592: the ambient pressure (atm) of the body and altitude the readout is for; the stage delta-v and
+    /// <see cref="StageAnalysisRow.ThrustToWeightRatio"/> read the engines' Isp and thrust at it. Null (default) keeps delta-v at the vacuum Isp and the thrust-to-weight at 1 atm.
+    /// <see cref="StageAnalysisRow.VacuumThrustToWeightRatio"/> is vacuum whatever this is. The surface gravity comes from <paramref name="bodyMu"/> and <paramref name="bodyRadius"/>.</param>
     public static IReadOnlyList<StageAnalysisRow> Analyse(
         EditorAssemblyDraft draft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
@@ -55,7 +58,8 @@ public static class EditorStageAnalysis
         HashSet<string>? decouplerPartNames = null,
         HashSet<string>? parachutePartNames = null,
         bool vacuumThrust = false,
-        IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null)
+        IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null,
+        double? ambientPressureAtm = null)
     {
         if (draft is null || partCatalogue is null)
             return Array.Empty<StageAnalysisRow>();
@@ -171,7 +175,8 @@ public static class EditorStageAnalysis
         var walkResults = StageWalk.Walk(
             parts, stageInputs, initialPartIds, inventoryBuilder,
             decouplerPartNames, partCatalogue, resourceDensities, afterBurn,
-            thrustLimits: thrustLimits.Count > 0 ? thrustLimits : null);
+            thrustLimits: thrustLimits.Count > 0 ? thrustLimits : null,
+            ambientPressureAtm: ambientPressureAtm);
 
         // Build a lookup for walk results by stage
         var walkByStage = new Dictionary<int, StageWalk.StageResult>();

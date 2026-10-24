@@ -157,6 +157,7 @@ public sealed partial class EditorCheck
             () => Column.Drop("part:" + ChipId("solarPanels4"), null));
         Do(() => Check(StagesOf("solarPanels4").All(s => s == -1), "the panel must be unstaged again"));
 
+        AddBodyChoiceChecks();
         AddHoverChecks();
         AddCrewChecks();
         AddSaveChecks();
@@ -192,19 +193,65 @@ public sealed partial class EditorCheck
         Check(Math.Abs(s0.DeltaVMetresPerSecond - 897.0) < 1.0 && Math.Abs(s0.ThrustToWeightRatio - 2.672) < 0.01, $"the engine stage must read about 897.0 m/s and sea-level TWR 2.672 (boosters still on), got {s0.DeltaVMetresPerSecond:F1} and {s0.ThrustToWeightRatio:F3}");
         Check(Column.Cards.Count == 2 && Column.Cards[0].RawStage == 0 && Column.Cards[0].Title == "Stage 1" && Column.Cards[1].RawStage == 1 && Column.Cards[1].Title == "Stage 0 (current)", "the column shows the stage that fires first at the bottom: cards top to bottom are raw 0 then raw 1");
         // The card truncates (896.97 reads "dV 896").
-        Check(Column.Cards[1].Readout.StartsWith("dV 896", StringComparison.Ordinal) || Column.Cards[1].Readout.StartsWith("dV 897", StringComparison.Ordinal), "the engine card (raw 1, the one at the bottom) reads dV 896 or 897: " + Column.Cards[1].Readout);
+        // Plan 592: the card is for the chosen body and altitude (the home body at sea level by default: the engines' sea-level Isp, a little under the vacuum 897.0 above).
+        var cardRow = Analysis(Ed.Staging.Body!.PressureAtm(Ed.Staging.Condition)).First(r => r.Stage == 1);
+        Check(Column.Cards[1].Readout.StartsWith("dV " + ((int)cardRow.DeltaVMetresPerSecond).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) && cardRow.DeltaVMetresPerSecond < s0.DeltaVMetresPerSecond,
+            $"the engine card (raw 1, the one at the bottom) reads the home body's sea-level dV {cardRow.DeltaVMetresPerSecond:F1}: " + Column.Cards[1].Readout);
         Check(Column.Unstaged.Any(c => c.PartName == "solarPanels4" && c.Secondary), "the solar panel is an unstaged secondary chip");
         Check(!Column.Unstaged.Any(c => c.PartName is "fuelTank" or "fuelTankSmall" or "basicFin"), "dead mass (tanks, fins) is not shown in the column");
     }
 
     // ---- dump and analysis ----------------------------------------------------------------------------------------------------------
 
-    private IReadOnlyList<EditorStageAnalysis.StageAnalysisRow> Analysis()
+    private IReadOnlyList<EditorStageAnalysis.StageAnalysisRow> Analysis(double? ambientPressureAtm = null, EditorBodyChoice? body = null)
     {
         var catalogue = Ed.PartCatalogue;
         var decouplers = new HashSet<string>(catalogue.Parts.Where(PartStagingEligibility.IsDecouplerOrClamp).Select(p => p.Name), StringComparer.Ordinal);
         var chutes = new HashSet<string>(catalogue.Parts.Where(PartStagingEligibility.IsParachute).Select(p => p.Name), StringComparer.Ordinal);
-        return EditorStageAnalysis.Analyse(Ed.Draft, catalogue.ByName, Ed.Densities, 3.5316e12, 600000, decouplers, chutes, crewMassKgByEntryId: Ed.CrewMassKgByEntry(Ed.Draft));
+        return EditorStageAnalysis.Analyse(Ed.Draft, catalogue.ByName, Ed.Densities, body?.Mu ?? 3.5316e12, body?.RadiusMetres ?? 600000, decouplers, chutes, crewMassKgByEntryId: Ed.CrewMassKgByEntry(Ed.Draft), ambientPressureAtm: ambientPressureAtm);
+    }
+
+    /// <summary>Plan 592: the body and altitude dropdowns of the staging column drive the cards' thrust-to-weight and delta-v (the Mun in vacuum against the home body at sea level).</summary>
+    private void AddBodyChoiceChecks()
+    {
+        Do(() =>
+        {
+            var bodies = Ed.Staging.Bodies;
+            Check(Column.BodyChoice is not null && Column.ConditionChoice is not null && bodies.Count > 10, $"the column must offer a body and an altitude dropdown ({bodies.Count} bodies)");
+            Check(Column.BodyChoice!.GetItemText(0) == "Kerbin" && Column.BodyChoice.Selected == 0 && Column.ConditionChoice!.GetItemText(Column.ConditionChoice.Selected) == "Sea level", "the default is the home body at sea level");
+            var home = Column.Cards.Last().Readout;
+            _report["bodyChoiceHomeReadout"] = home;
+            var mun = Enumerable.Range(0, Column.BodyChoice.ItemCount).First(i => Column.BodyChoice.GetItemText(i) == "Mun");
+            Column.BodyChoice.Select(mun);
+            Column.BodyChoice.EmitSignal(OptionButton.SignalName.ItemSelected, mun);
+            var vacuum = Column.ConditionChoice!.ItemCount - 1;
+            Check(Column.ConditionChoice.GetItemText(vacuum) == "Vacuum", "the last altitude choice is vacuum");
+            Column.ConditionChoice.Select(vacuum);
+            Column.ConditionChoice.EmitSignal(OptionButton.SignalName.ItemSelected, vacuum);
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            Check(Ed.Staging.Body?.Name == "Mun" && Ed.Staging.Condition.AltitudeMetres is null, "the staging holds the Mun in vacuum");
+            var munCard = Column.Cards.Last();
+            var munRow = Analysis(0.0, Ed.Staging.Body).First(r => r.Stage == 1);
+            var munGravity = Ed.Staging.Body!.SurfaceGravity;
+            var homeRow = Analysis(1.0, Ed.Staging.Bodies[0]).First(r => r.Stage == 1);
+            _report["bodyChoiceMun"] = new[] { munRow.DeltaVMetresPerSecond, munRow.ThrustToWeightRatio, munGravity };
+            _report["bodyChoiceMunReadout"] = munCard.Readout;
+            Check(munCard.Readout.Contains("TWR " + munRow.ThrustToWeightRatio.ToString("F1", CultureInfo.InvariantCulture), StringComparison.Ordinal), $"the card reads the Mun TWR {munRow.ThrustToWeightRatio:F1}: " + munCard.Readout);
+            Check(munRow.ThrustToWeightRatio > homeRow.ThrustToWeightRatio * 3.0 && munRow.DeltaVMetresPerSecond > homeRow.DeltaVMetresPerSecond, $"the Mun in vacuum reads a higher TWR and dV than the home body at sea level ({munRow.ThrustToWeightRatio:F2} / {munRow.DeltaVMetresPerSecond:F0} against {homeRow.ThrustToWeightRatio:F2} / {homeRow.DeltaVMetresPerSecond:F0})");
+            Shot("editor-staging-mun.png");
+        });
+        // Back to the default so the checks that follow compare with the home body.
+        Do(() =>
+        {
+            Column.BodyChoice!.Select(0);
+            Column.BodyChoice.EmitSignal(OptionButton.SignalName.ItemSelected, 0);
+            Column.ConditionChoice!.Select(0);
+            Column.ConditionChoice.EmitSignal(OptionButton.SignalName.ItemSelected, 0);
+        });
+        Add(() => _stepSeconds > 0.3);
     }
 
     /// <summary>The stage layout and analysis in the form the Unity head's <c>PeriapsisHarness.EditorDescribeStages</c> prints (one line per stage, then the analysis rows).</summary>

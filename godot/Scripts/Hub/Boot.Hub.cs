@@ -436,6 +436,7 @@ public partial class Boot
                 () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
             {
                 TextureCatalog = _bodies?.SharedCatalog,
+                BodyConfigText = _boot?.StockBodiesConfigText,
                 Availability = () => _session?.PartAvailability,
                 FundsSession = () => _session,
                 PhysicsConfig = () => _boot?.PhysicsConfig,

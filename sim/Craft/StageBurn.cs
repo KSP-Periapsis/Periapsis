@@ -35,13 +35,15 @@ internal static class StageBurn
     /// <param name="startMassKg">Total mass of the vessel at the start of the segment.</param>
     /// <param name="resourceDensities">Densities (kg per unit); the tank's own density when absent.</param>
     /// <param name="nextDropPartIds">Parts the next stage takes away, or null when nothing more will be staged.</param>
+    /// <param name="ambientPressureAtm">Plan 592: the pressure the Isp and <see cref="Result.SeaLevelThrustNewtons"/> are read at; null reads the vacuum Isp and the thrust at 1 atm.</param>
     [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1): no tier-0 code with on-stack-replacement jits on the first stage press
     internal static Result Run(
         ResourceInventory inventory,
         IReadOnlyList<ActiveEngines.ThrusterGroup> groups,
         double startMassKg,
         IReadOnlyDictionary<string, double>? resourceDensities,
-        HashSet<string>? nextDropPartIds)
+        HashSet<string>? nextDropPartIds,
+        double? ambientPressureAtm = null)
     {
         var result = new Result();
         var tanks = inventory.Tanks;
@@ -148,8 +150,9 @@ internal static class StageBurn
                     continue;
                 mdotTotal += mdot;
                 thrust += g.Thruster.ThrustForceNewtons;
-                seaThrust += g.Thruster.ThrustForceNewtonsAtPressure(1.0);
-                ispFlow += g.Thruster.VacuumIspSeconds * mdot;
+                seaThrust += g.Thruster.ThrustForceNewtonsAtPressure(ambientPressureAtm ?? 1.0);
+                // Plan 592: with an ambient pressure the exhaust velocity is the one at that pressure; without one it is the vacuum value, as before.
+                ispFlow += (ambientPressureAtm is double ambient ? g.Thruster.IspAtPressure(ambient) : g.Thruster.VacuumIspSeconds) * mdot;
                 foreach (var entry in g.Thruster.IspPropellantMix)
                 {
                     var unitsPerSecond = mdot * entry.MassFraction / UnitDensity(entry.Name);
