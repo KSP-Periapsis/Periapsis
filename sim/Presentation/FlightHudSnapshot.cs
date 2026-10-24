@@ -17,6 +17,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Where the controlled vessel is: landed, flying, sub-orbital, orbiting or escaping (plan 210).</summary>
     public VesselSituation Situation { get; init; }
 
+    /// <summary>Plan 600: the situation science files the vessel under (landed, flying low/high, in space low/high), or null when the session has no body table; the situation line reads it.</summary>
+    public Periapsis.Sim.Science.ScienceSituation? ScienceSituationNow { get; init; }
+
+    /// <summary>Plan 600: the name of the body the vessel is at, for the "in space high over body" line.</summary>
+    public string? BodyName { get; init; }
+
     /// <summary>The localized biome under the controlled vessel, or null over a body without a biome map (plan 210).</summary>
     public string? BiomeDisplayName { get; init; }
 

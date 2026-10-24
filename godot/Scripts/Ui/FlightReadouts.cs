@@ -275,7 +275,7 @@ public sealed partial class FlightReadouts : Control
     {
         Put(_radarValue, HudText.FormatDistance(snapshot.RadarAltitudeMetres));
         Put(_seaValue, HudText.FormatDistance(snapshot.SeaLevelAltitudeMetres));
-        Put(_situation, HudText.SituationLine(snapshot.Situation, snapshot.BiomeDisplayName));
+        Put(_situation, HudText.SituationLine(snapshot));
         Put(_stage, stage.ToString(CultureInfo.InvariantCulture));
         Put(_ut, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(universalTime));
         Put(_warp, warp.ToString("0", CultureInfo.InvariantCulture) + "x");

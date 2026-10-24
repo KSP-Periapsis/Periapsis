@@ -63,6 +63,37 @@ public class HudTextTests
         Assert.Equal("Escaping", HudText.SituationLine(VesselSituation.Escaping, null));
     }
 
+    // Plan 600: the line is built from the science classifier's result; the thresholds are the home body's (atmosphere 70 km, flying 18 km, space 250 km)
+    // and an airless moon's (space 60 km), the values docs/33 section 5 lists.
+    [Theory]
+    [InlineData(5_000.0, 70_000.0, 18_000.0, 250_000.0, "Home", "Mountains", "Flying low over Mountains")]
+    [InlineData(30_000.0, 70_000.0, 18_000.0, 250_000.0, "Home", "Mountains", "Flying high over Mountains")]
+    [InlineData(100_000.0, 70_000.0, 18_000.0, 250_000.0, "Home", "Oceans", "In space low over Oceans")]
+    [InlineData(100_000.0, 70_000.0, 18_000.0, 250_000.0, "Home", null, "In space low over Home")]
+    [InlineData(400_000.0, 70_000.0, 18_000.0, 250_000.0, "Home", "Oceans", "In space high over Home")]
+    [InlineData(10_000.0, 0.0, 0.0, 60_000.0, "Moon", "Highlands", "In space low over Highlands")]
+    [InlineData(80_000.0, 0.0, 0.0, 60_000.0, "Moon", "Highlands", "In space high over Moon")]
+    public void Situation_line_follows_the_science_classifier(double altitude, double atmosphereTop, double flying, double space,
+        string body, string? biome, string expected)
+    {
+        var input = new Periapsis.Sim.Science.ScienceSituationInput(altitude, false, false, atmosphereTop, flying, space);
+        var snapshot = new FlightHudSnapshot
+        {
+            ScienceSituationNow = Periapsis.Sim.Science.ScienceSituations.Classify(input),
+            BodyName = body,
+            BiomeDisplayName = biome,
+        };
+        Assert.Equal(expected, HudText.SituationLine(snapshot));
+    }
+
+    [Fact]
+    public void Situation_line_ground_cases_and_fallback()
+    {
+        Assert.Equal("Landed, Grasslands", HudText.SituationLine(new FlightHudSnapshot { ScienceSituationNow = Periapsis.Sim.Science.ScienceSituation.Landed, BiomeDisplayName = "Grasslands" }));
+        Assert.Equal("Splashed, Water", HudText.SituationLine(new FlightHudSnapshot { ScienceSituationNow = Periapsis.Sim.Science.ScienceSituation.Splashed, BiomeDisplayName = "Water" }));
+        Assert.Equal("Orbiting over Ocean", HudText.SituationLine(new FlightHudSnapshot { Situation = VesselSituation.Orbiting, BiomeDisplayName = "Ocean" }));
+    }
+
     [Fact]
     public void Mode_names_tags_and_captions()
     {

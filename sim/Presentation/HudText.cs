@@ -94,6 +94,31 @@ public static class HudText
             ? Rounded(metres / 1000.0, 1).ToString("#,##0.0", Inv) + " km"
             : Rounded(metres, 0).ToString("#,##0", Inv) + " m";
 
+    /// <summary>
+    /// Plan 600: the situation line in the words science uses ("Landed, Grasslands", "Flying low over Shores", "In space low over Highlands",
+    /// "In space high over Mun"). In space high science files no biome, so the body shows; elsewhere the biome shows, the body when there is none
+    /// in space. Without a science situation (no body table) the plan 210 line.
+    /// </summary>
+    public static string SituationLine(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.ScienceSituationNow is not { } s)
+            return SituationLine(snapshot.Situation, snapshot.BiomeDisplayName);
+        var biome = snapshot.BiomeDisplayName;
+        var hasBiome = !string.IsNullOrEmpty(biome);
+        var body = snapshot.BodyName;
+        switch (s)
+        {
+            case Periapsis.Sim.Science.ScienceSituation.Landed: return hasBiome ? "Landed, " + biome : "Landed";
+            case Periapsis.Sim.Science.ScienceSituation.Splashed: return hasBiome ? "Splashed, " + biome : "Splashed";
+            case Periapsis.Sim.Science.ScienceSituation.FlyingLow: return hasBiome ? "Flying low over " + biome : "Flying low";
+            case Periapsis.Sim.Science.ScienceSituation.FlyingHigh: return hasBiome ? "Flying high over " + biome : "Flying high";
+            case Periapsis.Sim.Science.ScienceSituation.InSpaceLow:
+                return hasBiome ? "In space low over " + biome : string.IsNullOrEmpty(body) ? "In space low" : "In space low over " + body;
+            default:
+                return string.IsNullOrEmpty(body) ? "In space high" : "In space high over " + body;
+        }
+    }
+
     /// <summary>"Landed, Grasslands", "Flying over Shores", "Orbiting": the situation, then the biome when the body has a biome map (plan 210).</summary>
     public static string SituationLine(VesselSituation situation, string? biome)
     {

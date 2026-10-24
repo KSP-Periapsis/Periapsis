@@ -2570,6 +2570,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return new FlightHudSnapshot
         {
             Situation = PrimarySituation(),
+            ScienceSituationNow = CurrentScienceSituation(),
+            BodyName = TryGetPrimaryRelativeState(out _, out var hudBody) ? hudBody.Name : null,
             BiomeDisplayName = CurrentBiome?.DisplayName,
             RadarAltitudeMetres = radarM,
             LatitudeDegrees = coordLat,
