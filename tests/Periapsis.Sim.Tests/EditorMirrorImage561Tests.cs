@@ -21,7 +21,7 @@ public class EditorMirrorImage561Tests
 
     private static Vec3 Reflect(Vec3 v, Vec3 n) => v - n * (2.0 * Vec3.Dot(v, n));
 
-    private static string? Check(EditorFacility facility, EditorSymmetryMethod method, PartDefinition part, Vec3 normal, double roll)
+    private static string? Check(EditorFacility facility, EditorSymmetryMethod method, PartDefinition part, Vec3 normal, double roll, Quat tilt, bool exactOnly = false)
     {
         if (!EditorPlacement.TryGetSurfaceNode(part.GetAttachmentNodes(), out var node))
             return null;
@@ -31,7 +31,7 @@ public class EditorMirrorImage561Tests
         draft.RadialCount = 2;
         var up = facility == EditorFacility.VAB ? Vec3.UnitY : EditorFacilityFrame.SphRoot.Inverse.Rotate(Vec3.UnitY);
         var hit = new EditorSurfaceHit(normal * 0.625 + new Vec3(0, 0.2, 0), normal);
-        var primary = EditorSurfaceAttach.GhostPose(Pose.Identity, hit, node, null, roll, Quat.Identity);
+        var primary = EditorSurfaceAttach.GhostPose(Pose.Identity, hit, node, null, roll, tilt);
         var nodeDir = EditorPlacement.SurfaceNodeDirection(part);
         var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), nodeDir, EditorPlacement.MirrorNegatedAxis(part));
         if (copies.Count == 0)
@@ -39,7 +39,30 @@ public class EditorMirrorImage561Tests
         var twin = copies[0].Pose;
         var cyl = Vec3.UnitY;
         var axes = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ };
-        for (var i = 0; i < 3; i++)
+        // Plan 585: a mount direction tilted off its dominant axis (the landing leg's) is reflected exactly by negating the axis it has no component along; that axis may lie along the fuselage then.
+        var exactMount = false;
+        if (EditorPlacement.SurfaceNodeDirection(part) is { } ndir && ndir.SqrMagnitude > 1e-12)
+        {
+            var nn = ndir.Normalized;
+            var comps = new[] { System.Math.Abs(nn.X), System.Math.Abs(nn.Y), System.Math.Abs(nn.Z) };
+            var dom = comps[0] >= comps[1] && comps[0] >= comps[2] ? 0 : comps[1] >= comps[2] ? 1 : 2;
+            var sec = 0.0;
+            for (var k = 0; k < 3; k++)
+                if (k != dom)
+                    sec = System.Math.Max(sec, comps[k]);
+            exactMount = sec > 0.05;
+        }
+        if (exactMount && nodeDir is { } exact)
+        {
+            var plane = (twin.Position - primary.Position).Normalized;
+            var want = Reflect(primary.Rotation.Rotate(exact.Normalized), plane);
+            var got = twin.Rotation.Rotate(exact.Normalized);
+            if ((want - got).Magnitude > 1e-6)
+                return $"exact mount direction not reflected ({(want - got).Magnitude:F2} off)";
+        }
+        if (exactOnly)
+            return null;
+        for (var i = 0; i < 3 && !exactMount; i++)
         {
             var c = Vec3.Dot(primary.Rotation.Rotate(axes[i]), cyl);
             var t = Vec3.Dot(twin.Rotation.Rotate(axes[i]), cyl);
@@ -68,16 +91,21 @@ public class EditorMirrorImage561Tests
             return;
         var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
         var normals = new[] { new Vec3(1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, -1).Normalized, new Vec3(0, 0, 1) };
+        // Plan 585: off-cardinal mounts (belly, diagonals) and the player's own tilt, swept for the exact-mount check only (parts whose mount direction is tilted off its axis, the landing legs).
+        var wideNormals = new[] { new Vec3(1, 0, 0), new Vec3(1, -1, 0).Normalized, new Vec3(1, -0.5, -0.7).Normalized, new Vec3(0, -1, 0), new Vec3(1, 0.5, 0.3).Normalized, new Vec3(-1, -0.3, 0.5).Normalized };
+        var tilts = new[] { Quat.Identity, Quat.FromAxisAngle(Vec3.UnitX, 25 * System.Math.PI / 180), Quat.FromAxisAngle(Vec3.UnitZ, 40 * System.Math.PI / 180) };
         var failures = new SortedSet<string>();
         var total = 0;
         foreach (var part in cat.ByName.Values)
         foreach (var facility in new[] { EditorFacility.VAB, EditorFacility.SPH })
         foreach (var method in new[] { EditorSymmetryMethod.Radial, EditorSymmetryMethod.Mirror })
-        foreach (var normal in normals)
+        foreach (var normal in wideNormals.Concat(normals))
         foreach (var roll in new[] { 0.0, 90.0, 180.0, 270.0 })
+        foreach (var tilt in tilts)
         {
+            var wide = !normals.Contains(normal) || !ReferenceEquals(tilt, tilts[0]);
             total++;
-            var why = Check(facility, method, part, normal, roll);
+            var why = Check(facility, method, part, normal, roll, tilt, wide);
             if (why != null)
                 failures.Add($"{part.Name} | {facility} {method} | n={normal.X:F1},{normal.Y:F1},{normal.Z:F1} roll {roll} | {why}");
         }

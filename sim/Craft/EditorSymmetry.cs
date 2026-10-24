@@ -244,7 +244,22 @@ public static class EditorSymmetry
             }
             var alongFuselage = System.Math.Abs(Vec3.Dot(cols[alongAxis], fwd)) > 0.5 ? alongAxis : -1;
             var mountAxis = nodeDirLocal.SqrMagnitude > 1e-12 ? DominantAxis(nodeDirLocal) : -1;
-            if (fixedAxis == alongFuselage || fixedAxis == mountAxis)
+            // Plan 585: a mount direction that is tilted off its dominant axis (the landing leg's (0, 0.57, 0.82)) is reflected exactly only by negating the axis it has no component along
+            // (the leg's X, which it is symmetric about). Swapping to another axis when a roll puts that one along the fuselage leaned the twin's strut and foot a different way from the primary's.
+            var exactMount = false;
+            if (nodeDirLocal.SqrMagnitude > 1e-12)
+            {
+                var nd = nodeDirLocal.Normalized;
+                var comps = new[] { System.Math.Abs(nd.X), System.Math.Abs(nd.Y), System.Math.Abs(nd.Z) };
+                var secondary = 0.0;
+                for (var i = 0; i < 3; i++)
+                {
+                    if (i != mountAxis)
+                        secondary = System.Math.Max(secondary, comps[i]);
+                }
+                exactMount = secondary > 0.05 && comps[fixedAxis] < 0.05;
+            }
+            if (!exactMount && (fixedAxis == alongFuselage || fixedAxis == mountAxis))
             {
                 foreach (var cand in new[] { 0, 2, 1 })
                 {
