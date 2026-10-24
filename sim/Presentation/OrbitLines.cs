@@ -957,7 +957,9 @@ public sealed class OrbitLines
             if (!query.NoPatchedConics && segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
             {
                 // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
-                var nextCentre = query.FocusBodyId == nextId ? Centre(world, nextId) : PatchCentre(centre, segment.Current, segment.Next);
+                // Plan 615: a patch about the parent of the body just left (a moon's escape) is about that parent itself, which does not move with the crossing; anchoring it from the moon's place now put it a moon-travel off.
+                var leavesToParent = Find(world.Bodies, attractor)?.ParentId == nextId;
+                var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, segment.Current, segment.Next);
                 var patch = Line(OrbitLineKind.GhostPatch, i);
                 FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
                 if (patch.Count >= 2)
@@ -1316,7 +1318,9 @@ public sealed class OrbitLines
         {
             // The patch is about the next body where it will be when the path gets there, not where it is now: the centre that makes the patch's first
             // point the crossing, which is the last point of the current segment. (The Unity head draws it about the body's present position.)
-            var nextCentre = query.FocusBodyId == nextId ? Centre(world, nextId) : PatchCentre(centre, path.Current, path.Next);
+            // Plan 615: a moon's escape into its parent is about the parent itself (see SampleManoeuvres).
+            var leavesToParent = Find(world.Bodies, vessel.DominantBodyId)?.ParentId == nextId;
+            var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, path.Current, path.Next);
             var patch = Line(OrbitLineKind.Patch, index);
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)

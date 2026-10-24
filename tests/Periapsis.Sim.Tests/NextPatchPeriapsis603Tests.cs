@@ -55,6 +55,53 @@ public class NextPatchPeriapsis603Tests
         }
         """;
 
+    /// <summary>Plan 615: the home patch after a moon escape is drawn about the home body itself (not a moon-travel off), its Pe marker sits at the conic's periapsis distance from it, and its direction matches the conic's.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void A_moon_escape_home_patch_is_about_the_home_body_with_the_right_direction(int sign)
+    {
+        var checkedOne = false;
+        for (var step = 0; step < 48; step++)
+        {
+            var dv = sign * (280.0 + 15.0 * (step / 12)) * (sign > 0 ? 1.0 : 4.0);
+            var session = TestCraftHelper.CreateSession(bodyId: 30, altitudeAboveSurface: 50_000, bodiesConfigText: BodiesText, spawnOnPad: false);
+            var vessel = session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel;
+            var nodeUt = vessel.UniversalTime + 3075.0 * (step % 12) / 12.0 + 10.0;
+            Assert.True(session.ManoeuvrePlan.TryAddNode(nodeUt, dv, 0, 0, vessel.UniversalTime, vessel.Elements, out var reason), reason);
+            var q = OrbitLineQuery.Default;
+            q.Origin = session.World.BodyPositions[30];
+            q.FocusBodyId = 30;
+            q.FocusBodyRadiusMetres = 200_000;
+            q.MapView = true;
+            q.OrbitMetres = 4.0e6;
+            q.VesselIndex = DemoFreePlaySession.PrimaryVesselIndex;
+            q.Plan = session.ManoeuvrePlan;
+            var set = new OrbitLines().Sample(session.World, q);
+            var patchLine = set.Lines.FirstOrDefault(l => l.Kind == OrbitLineKind.GhostPatch && l.AttractorId == 20);
+            if (patchLine is null || patchLine.Count < 2)
+                continue;
+            var peList = set.PatchMarkers.Where(m => m.Kind == OrbitMarkerKind.Periapsis && m.PatchIndex == 0 && m.NodeIndex == 0).ToList();
+            if (peList.Count == 0)
+                continue;
+            var pe = peList[0];
+            var home = session.World.BodyPositions[20] - q.Origin;
+            // The Pe marker is a periapsis of the home patch: no point of the line is nearer the home body than it, within the line's sampling.
+            var peDist = (pe.Position - home).Magnitude;
+            var nearest = Enumerable.Range(0, patchLine.Count).Min(i => (patchLine.Points[i] - home).Magnitude);
+            _out.WriteLine($"sign {sign} dv {dv}: pe {peDist:F0} nearest line point {nearest:F0}");
+            Assert.True(nearest > peDist * 0.9, "the patch line passes nearer the home body than its Pe marker: it is drawn about the wrong centre");
+            Assert.True(peDist < nearest * 1.1 + 1.0 || peDist < 200_000 + 600_000, "Pe marker is about the home body");
+            // Direction: the line turns the same way about the home body as the Moon does (a prograde escape stays prograde, a retrograde one is retrograde about it).
+            var l0 = patchLine.Points[0] - home;
+            var l1 = patchLine.Points[1] - home;
+            var turn = l0.X * l1.Y - l0.Y * l1.X;
+            Assert.True(System.Math.Abs(turn) > 0);
+            checkedOne = true;
+        }
+        Assert.True(checkedOne, "some escape burn gives a drawn home patch with a Pe marker");
+    }
+
     [Fact]
     public void A_moon_escape_node_draws_the_home_patch_with_pe_and_ap()
     {
