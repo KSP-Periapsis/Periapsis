@@ -224,7 +224,7 @@ public sealed partial class DemoFreePlaySession
         var outgoingLanded = (IsLanded || _evaOnGround || outgoingFloating) && outgoingLimp is null;
         // Plan 586: a craft that is rolling over the ground keeps moving in the bubble (momentum, rolling resistance, brakes) instead of being frozen where it stood.
         var outgoingRolling = outgoingLanded && !outgoingFloating && outgoingKind == VesselKind.Craft && outgoingStaysInBubble
-            && GroundSpeed(phys, body) > RollingStopSpeedMetresPerSecond;
+            && GroundSpeed(phys, body) > RollingStartSpeedMetresPerSecond;
         if (outgoingRolling)
             outgoingLanded = false;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));

@@ -17,6 +17,12 @@ public sealed partial class DemoFreePlaySession
     /// <summary>A landed craft slower than this over the ground (m/s) is held where it stands; faster, it is left rolling.</summary>
     public const double RollingStopSpeedMetresPerSecond = 0.05;
 
+    /// <summary>
+    /// A landed craft is taken for rolling only above this speed over the ground (m/s). A parked craft on a slope creeps at a few tenths
+    /// of a metre a second (low gravity, soft wheels); treating that as rolling re-seated it on the surface and made it jump (plan 604).
+    /// </summary>
+    public const double RollingStartSpeedMetresPerSecond = 0.5;
+
     /// <summary>Deceleration of a rolling craft with its brakes off (rolling resistance), m/s2. [H]</summary>
     public const double RollingResistanceDecelMetresPerSecondSquared = 0.4;
 
