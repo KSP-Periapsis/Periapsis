@@ -856,6 +856,13 @@ public sealed partial class EditorPlacementController : Node
         if (hit.Index >= draft.Entries.Count)
             return false;
         var entry = draft.Entries[hit.Index];
+        // Plan 633 (owner choice): a click on any part of a loose (not connected to the root) assembly takes the whole assembly, from its top part down.
+        if (!draft.IsConnectedToRoot(entry.EntryId))
+        {
+            var guard = 0;
+            while (entry.ParentEntryId is string upId && draft.TryGetEntry(upId, out var up) && guard++ < 10000)
+                entry = up;
+        }
         if (_models.Definition(entry.PartName) is not { } part)
             return false;
         var subtree = draft.GetSubtree(entry.EntryId);

@@ -818,7 +818,29 @@ public static class EditorPlacement
     /// fuel cells: Z) negates Z; one pointing along Y or Z, or with no node direction (gear bays, RCS, fuselages, engines, panels), negates X. The remaining misses are parts the corpus itself
     /// splits (a mini fuselage 5 to 8).
     /// </summary>
-    public static int MirrorNegatedAxis(PartDefinition part)
+    public static int MirrorNegatedAxis(PartDefinition part) =>
+        HasGearAxle(part) ? EditorSymmetry.Pin(0) : StockMirrorNegatedAxis(part);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, object> GearAxleCache = new();
+    private static readonly object YesGear = new();
+    private static readonly object NoGear = new();
+
+    /// <summary>
+    /// Plan 633 (owner design choice, improving on the original): a landing gear (a free wheel on a strut: <c>ModuleWheelBase</c> of type FREE; not a rover wheel, which has its own rule, nor a leg) has its axle along its
+    /// own X (read off the drawn model's wheel node, all five stock gears), so its twin negates X and keeps its other two axes' reflections: the twin's wheel rolls the mirror image of the primary's
+    /// at any rotation the player gave it (the original negates Z, the rolling axis, for the LY-01 and turns the twin's wheel end for end).
+    /// </summary>
+    public static bool HasGearAxle(PartDefinition part)
+    {
+        var cached = GearAxleCache.GetValue(part, p =>
+            !p.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase)
+            && Periapsis.Data.Parts.WheelPartData.TryParseWheel(p, out var spec) && spec.Kind == Periapsis.Data.Parts.WheelKind.Free
+                ? YesGear : NoGear);
+        return ReferenceEquals(cached, YesGear);
+    }
+
+    /// <summary>The negated axis the stock craft files show (the rule of plan 540), before plan 633's gear exception.</summary>
+    public static int StockMirrorNegatedAxis(PartDefinition part)
     {
         var refAxis = part.SourceNode.GetValues("mirrorRefAxis");
         if (refAxis.Count > 0)

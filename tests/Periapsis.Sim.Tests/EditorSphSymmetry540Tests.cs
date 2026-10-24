@@ -48,8 +48,9 @@ public class EditorSphSymmetry540Tests
             up = Vec3.UnitY;
         var hit = new EditorSurfaceHit(normal * 0.625 + new Vec3(0, 0.2, 0), normal);
         var primary = EditorSurfaceAttach.GhostPose(Pose.Identity, hit, node, null, 0, Quat.Identity);
-        var negated = EditorPlacement.MirrorNegatedAxis(part);
-        var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), EditorPlacement.SurfaceNodeDirection(part), withRule ? negated : null);
+        var negatedCode = EditorPlacement.MirrorNegatedAxis(part);
+        var negated = EditorSymmetry.AxisOf(negatedCode);
+        var copies = EditorSymmetryCopies.Collect(draft, tank, true, primary, up, null, EditorPlacement.KeepsForwardWhenMirrored(part), EditorPlacement.SurfaceNodeDirection(part), withRule ? negatedCode : null);
         copyCount = copies.Count;
         if (method == EditorSymmetryMethod.Mirror && count > 2)
         {
@@ -200,7 +201,7 @@ public class EditorSphSymmetry540Tests
                     continue;
                 total++;
                 // The bare rule (plan 561 adds a guard for a part rolled so the negated axis lies along the fuselage, which this corpus fit must not see): the reflected frame with the part's axis negated.
-                var negatedByRule = EditorPlacement.MirrorNegatedAxis(def);
+                var negatedByRule = EditorPlacement.StockMirrorNegatedAxis(def); // the original's pairs, before plan 633's gear exception
                 var nn = n.Normalized;
                 var axesOf = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ };
                 var cols = new Vec3[3];

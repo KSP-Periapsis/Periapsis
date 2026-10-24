@@ -31,6 +31,22 @@ public static class EditorSymmetry
     /// <summary>X-key cycle for Mirror: 1 (no extras) then the legal copy counts.</summary>
     public static readonly int[] CopyCounts = { 1, 2, 3, 4, 6, 8 };
 
+    /// <summary>
+    /// Plan 633: a negated-axis code (<see cref="EditorPlacement.MirrorNegatedAxis"/>) carries the axis (0 to 2) and, with this flag, that the axis is pinned: the twin negates exactly that axis whatever the player's
+    /// rotation puts along the fuselage (the swap <see cref="ReflectedRotation"/> otherwise makes to keep a part from turning end for end). A landing gear's axle is pinned: the wheel is the same wheel
+    /// turned about its axle, so the twin's wheel rolls the mirror image of the primary's, forward as the primary's does.
+    /// </summary>
+    public const int PinnedFlag = 4;
+
+    /// <summary>The code for an axis that is pinned (<see cref="PinnedFlag"/>).</summary>
+    public static int Pin(int axis) => axis | PinnedFlag;
+
+    /// <summary>The axis (0 to 2) of a negated-axis code.</summary>
+    public static int AxisOf(int code) => code & 3;
+
+    /// <summary>Whether a negated-axis code is pinned.</summary>
+    public static bool IsPinned(int code) => (code & PinnedFlag) != 0;
+
     public static bool IsLegalMirrorCount(int n)
     {
         for (var i = 0; i < MirrorCounts.Length; i++)
@@ -228,8 +244,10 @@ public static class EditorSymmetry
     /// </summary>
     public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null, int? negatedAxis = null)
     {
-        if (negatedAxis is { } negatedForced)
+        if (negatedAxis is { } negatedCode)
         {
+            var negatedForced = AxisOf(negatedCode);
+            var pinned = IsPinned(negatedCode);
             var fixedAxis = negatedForced;
             var sn = planeNormal.Normalized;
             var cols = new[] { rotation.Rotate(Vec3.UnitX), rotation.Rotate(Vec3.UnitY), rotation.Rotate(Vec3.UnitZ) };
@@ -259,7 +277,7 @@ public static class EditorSymmetry
                 }
                 exactMount = secondary > 0.005 && comps[fixedAxis] < secondary * 0.5;
             }
-            if (!exactMount && (fixedAxis == alongFuselage || fixedAxis == mountAxis))
+            if (!pinned && !exactMount && (fixedAxis == alongFuselage || fixedAxis == mountAxis))
             {
                 foreach (var cand in new[] { 0, 2, 1 })
                 {

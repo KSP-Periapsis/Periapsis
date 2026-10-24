@@ -208,13 +208,20 @@ public sealed partial class EditorCheck
                 negated.Add(-1);
         }
         _fixes["gear-" + key] = new { drawnAxes = detail, negated };
-        var expected = EditorPlacement.MirrorNegatedAxis(Editor.Models.Definition(part)!);
+        var expected = EditorSymmetry.AxisOf(EditorPlacement.MirrorNegatedAxis(Editor.Models.Definition(part)!));
         // The drawn holder carries the model's own turn, so its negated axis index is the pose's seen through that turn; what must agree is the draft's (the part's own axis) and that the drawing is one reflection.
         Check(negated.Count == 1 && negated[0] >= 0 && draftNegated == expected, $"{key}: the twin must be the mirror image with the part's axis {expected} negated: {string.Join(" | ", detail)}");
     }
 
     private void AddFixesScript()
     {
+        if (_sym633 is not null)
+        {
+            Do(() => _report["fixes"] = _fixes);
+            AddSym633();
+            Do(Finish);
+            return;
+        }
         OpenAndWait(CraftFacility.Sph);
         Do(() => _report["fixes"] = _fixes);
         if (_gearOnly)

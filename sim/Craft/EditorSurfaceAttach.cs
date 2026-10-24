@@ -214,8 +214,10 @@ public static class EditorSurfaceAttach
         if (meshCentreLocal is { } centre && (centre - childLocal).SqrMagnitude > 1e-8 && Vec3.Dot((centre - childLocal).Normalized, childDir) > 0)
             targetDir = normal;
 
+        // Plan 633: a node direction within about 3 degrees of the part's own Y (the LY-01 gear's (0.011, 1, 0), a rounding of the config) leaves only the numerical dust of Y as a projection: that
+        // dust pointed along -X and put the gear's axle along the fuselage (its wheel rolling sideways). Such a node falls back to Z, as an exact Y node does.
         var partRef = ProjectOnPlane(Vec3.UnitY, childDir);
-        if (partRef.SqrMagnitude < 1e-6)
+        if (partRef.SqrMagnitude < 2.5e-3)
             partRef = ProjectOnPlane(Vec3.UnitZ, childDir);
         var worldRef = ProjectOnPlane(parentUp, targetDir);
         if (worldRef.SqrMagnitude < 1e-6)

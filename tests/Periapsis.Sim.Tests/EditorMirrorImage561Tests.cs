@@ -66,6 +66,9 @@ public class EditorMirrorImage561Tests
             return null;
         for (var i = 0; i < 3 && !exactMount; i++)
         {
+            // Plan 633: a landing gear's axle is its negated axis (the wheel is the same turned about its axle); the rolling axis is what must point the same way (EditorGearMirror633Tests).
+            if (i == 0 && EditorPlacement.HasGearAxle(part))
+                continue;
             var c = Vec3.Dot(primary.Rotation.Rotate(axes[i]), cyl);
             var t = Vec3.Dot(twin.Rotation.Rotate(axes[i]), cyl);
             if (System.Math.Abs(c) > 0.5 && System.Math.Abs(c - t) > 1e-6)
