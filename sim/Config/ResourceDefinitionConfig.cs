@@ -79,21 +79,21 @@ public static class ResourceDefinitionConfig
         string directory)
     {
         Guard.ThrowIfNull(directory);
-        var map = new Dictionary<string, double>(StringComparer.Ordinal);
-
         if (!Directory.Exists(directory))
-            return map;
+            return new Dictionary<string, double>(StringComparer.Ordinal);
+        return DensitiesKgPerUnit(Periapsis.Data.Content.ConfigDatabase.Build(directory));
+    }
 
-        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", SearchOption.AllDirectories)
-                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+    /// <summary>Plan 625: the name→density map (kg/unit) of every <c>RESOURCE_DEFINITION</c> in an already-parsed database (first definition per name wins, a mod's resources included).</summary>
+    public static IReadOnlyDictionary<string, double> DensitiesKgPerUnit(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var file in database.ParsedFiles)
         {
             try
             {
-                var result = ConfigParser.ParseFile(path);
-                if (!result.Success || result.File is null)
-                    continue;
-
-                foreach (var def in FromTree(result.File))
+                foreach (var def in FromTree(file.File!))
                 {
                     if (!map.ContainsKey(def.Name))
                         map[def.Name] = def.DensityKgPerUnit;
@@ -115,17 +115,21 @@ public static class ResourceDefinitionConfig
     public static IReadOnlyDictionary<string, double> UnitCostsFromDirectory(string directory)
     {
         Guard.ThrowIfNull(directory);
-        var map = new Dictionary<string, double>(StringComparer.Ordinal);
         if (!Directory.Exists(directory))
-            return map;
-        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            return new Dictionary<string, double>(StringComparer.Ordinal);
+        return UnitCosts(Periapsis.Data.Content.ConfigDatabase.Build(directory));
+    }
+
+    /// <summary>Plan 625: the unit costs of every <c>RESOURCE_DEFINITION</c> in an already-parsed database (see <see cref="UnitCostsFromDirectory"/>).</summary>
+    public static IReadOnlyDictionary<string, double> UnitCosts(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var file in database.ParsedFiles)
         {
             try
             {
-                var result = ConfigParser.ParseFile(path);
-                if (!result.Success || result.File is null)
-                    continue;
-                CollectUnitCosts(result.File.Nodes, map);
+                CollectUnitCosts(file.File!.Nodes, map);
             }
             catch
             {

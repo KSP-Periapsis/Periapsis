@@ -30,9 +30,6 @@ public sealed record TraitDefinition(string Name, string TitleKey, string Title,
 /// </summary>
 public sealed class TraitCatalogue
 {
-    /// <summary>Path of the file under the install root.</summary>
-    public static readonly string RelativePath = Path.Combine("GameData", "Squad", "Experience", "Traits.cfg");
-
     private readonly List<TraitDefinition> _all;
 
     private TraitCatalogue(List<TraitDefinition> all, List<string> problems)
@@ -54,7 +51,14 @@ public sealed class TraitCatalogue
     public static TraitCatalogue FromInstall(string installRoot, LocalizationDictionary? localization = null)
     {
         Guard.ThrowIfNull(installRoot);
-        return FromFile(ConfigParser.ParseFile(Path.Combine(installRoot, RelativePath)), localization);
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot), localization);
+    }
+
+    /// <summary>Plan 625: every top-level <c>EXPERIENCE_TRAIT</c> of the database (a mod's too), in file then document order.</summary>
+    public static TraitCatalogue FromDatabase(Periapsis.Data.Content.ConfigDatabase database, LocalizationDictionary? localization = null)
+    {
+        Guard.ThrowIfNull(database);
+        return FromNodes(database.TopLevel("EXPERIENCE_TRAIT").Select(e => e.Node), localization);
     }
 
     /// <summary>Reads config text.</summary>
@@ -62,14 +66,16 @@ public sealed class TraitCatalogue
 
     private static TraitCatalogue FromFile(ConfigParseResult parsed, LocalizationDictionary? localization)
     {
+        if (parsed.File is null)
+            return new TraitCatalogue(new List<TraitDefinition>(), new List<string> { "config did not parse" });
+        return FromNodes(parsed.File.Nodes.Where(n => string.Equals(n.Name, "EXPERIENCE_TRAIT", StringComparison.Ordinal)), localization);
+    }
+
+    private static TraitCatalogue FromNodes(IEnumerable<ConfigNode> nodes, LocalizationDictionary? localization)
+    {
         var problems = new List<string>();
         var all = new List<TraitDefinition>();
-        if (parsed.File is null)
-        {
-            problems.Add("config did not parse");
-            return new TraitCatalogue(all, problems);
-        }
-        foreach (var node in parsed.File.Nodes.Where(n => string.Equals(n.Name, "EXPERIENCE_TRAIT", StringComparison.Ordinal)))
+        foreach (var node in nodes)
         {
             string? Str(ConfigNode n, string key) => n.GetValues(key) is { Count: > 0 } v ? v[v.Count - 1].Trim() : null;
             var name = Str(node, "name");

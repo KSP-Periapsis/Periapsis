@@ -352,24 +352,24 @@ public static class FlightSessionBootstrap
     }
 
     /// <summary>
-    /// The part localization dictionary (GameData/Squad/Localization/dictionary.cfg). Null when missing or unreadable;
+    /// The part localization dictionary (every Localization node of the config database: the install's dictionary.cfg and a mod's files). Null when missing or unreadable;
     /// titles then fall back to the part name.
     /// </summary>
     private static LocalizationDictionary? LoadPartLocalization(string installRoot, Logger log)
     {
-        var path = Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
+        var database = Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot);
         try
         {
-            if (File.Exists(path))
+            if (database.CatalogueFiles.Any(f => f.File!.Nodes.Any(n => string.Equals(n.Name, "Localization", StringComparison.OrdinalIgnoreCase))))
             {
-                var dictionary = LocalizationDictionary.Load(File.ReadAllText(path));
+                var dictionary = LocalizationDictionary.FromDatabase(database);
                 LocalizationDictionary.Ambient = dictionary; // plan 485
                 return dictionary;
             }
         }
         catch (Exception ex)
         {
-            log.Warn($"[Periapsis] Part localization not loaded from {path}: {ex.Message}");
+            log.Warn($"[Periapsis] Part localization not loaded from {database.Root}: {ex.Message}");
         }
         return null;
     }

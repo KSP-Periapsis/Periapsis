@@ -92,6 +92,37 @@ public sealed class LocalizationDictionary
     }
 
     /// <summary>
+    /// Plan 625: the dictionary of every <c>Localization</c> node in the database (the install's <c>dictionary.cfg</c> and the files a mod adds), merged: a key a later file repeats
+    /// replaces the earlier value, as a repeated key inside one file does. Throws when the database has no <c>Localization</c> node.
+    /// </summary>
+    public static LocalizationDictionary FromDatabase(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        var langs = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var roots = 0;
+        foreach (var file in database.CatalogueFiles)
+        {
+            foreach (var root in file.File!.Nodes)
+            {
+                if (!string.Equals(root.Name, "Localization", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                roots++;
+                foreach (var langNode in root.Nodes)
+                {
+                    if (!langs.TryGetValue(langNode.Name, out var map))
+                        langs[langNode.Name] = map = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var pair in langNode.Pairs)
+                        map[pair.Key] = Unescape(pair.Value);
+                }
+            }
+        }
+
+        if (roots == 0)
+            throw new InvalidOperationException("No Localization root node found.");
+        return new LocalizationDictionary(langs.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, string>)kv.Value, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Look up a raw (already unescaped) dictionary value.
     /// Missing language or key → <c>found = false</c>, returns the key as fallback text.
     /// </summary>

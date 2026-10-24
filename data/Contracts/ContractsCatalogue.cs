@@ -112,12 +112,6 @@ public sealed record ContractAgent(string Name, string TitleKey, string LogoUrl,
 /// </summary>
 public sealed class ContractsCatalogue
 {
-    public static readonly string RelativePath = Path.Combine("GameData", "Squad", "Contracts", "Contracts.cfg");
-
-    public static readonly string AgentsRelativePath = Path.Combine("GameData", "Squad", "Agencies", "Agents.cfg");
-
-    public static readonly string ConstructionPartsRelativePath = Path.Combine("GameData", "Squad", "Contracts", "constructionContractParts.cfg");
-
     private static readonly string[] BlockNames = { "Expiration", "Funds", "Science", "Reputation" };
 
     private static readonly string[] TierNames = { "Trivial", "Significant", "Exceptional" };
@@ -168,28 +162,55 @@ public sealed class ContractsCatalogue
     public static ContractsCatalogue FromInstall(string installRoot)
     {
         Guard.ThrowIfNull(installRoot);
-        var contracts = Path.Combine(installRoot, RelativePath);
-        var agentsPath = Path.Combine(installRoot, AgentsRelativePath);
-        var partsPath = Path.Combine(installRoot, ConstructionPartsRelativePath);
-        return FromText(
-            File.ReadAllText(contracts),
-            File.Exists(agentsPath) ? File.ReadAllText(agentsPath) : null,
-            File.Exists(partsPath) ? File.ReadAllText(partsPath) : null);
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot));
+    }
+
+    /// <summary>Plan 625: the contracts (every top-level <c>Contracts</c> node), agencies (<c>AGENT</c>) and construction parts (<c>CONTRACT_CONSTRUCTION_PARTS</c>) of the database, a mod's too.</summary>
+    public static ContractsCatalogue FromDatabase(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        return FromNodes(
+            new List<string>(),
+            database.TopLevel("Contracts").Select(e => e.Node).ToList(),
+            database.TopLevel("AGENT").Select(e => e.Node).ToList(),
+            database.TopLevel("CONTRACT_CONSTRUCTION_PARTS").Select(e => e.Node).ToList());
     }
 
     public static ContractsCatalogue FromText(string contractsText, string? agentsText = null, string? constructionPartsText = null)
     {
         var problems = new List<string>();
-        var settings = new Dictionary<string, string>(StringComparer.Ordinal);
-        var types = new List<ContractTypeDef>();
-
         var parsed = ConfigParser.Parse(contractsText);
         foreach (var d in parsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
             problems.Add(d.ToString());
-        var root = parsed.File?.Nodes.FirstOrDefault(n => string.Equals(n.Name.Trim(), "Contracts", StringComparison.Ordinal));
-        if (root is null)
+        var roots = parsed.File?.Nodes.Where(n => string.Equals(n.Name.Trim(), "Contracts", StringComparison.Ordinal)).Take(1).ToList() ?? new List<ConfigNode>();
+
+        var agentNodes = new List<ConfigNode>();
+        if (agentsText is not null)
+        {
+            var agentsParsed = ConfigParser.Parse(agentsText);
+            foreach (var d in agentsParsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
+                problems.Add("agents: " + d);
+            agentNodes.AddRange((agentsParsed.File?.Nodes ?? Enumerable.Empty<ConfigNode>()).Where(n => string.Equals(n.Name, "AGENT", StringComparison.Ordinal)));
+        }
+
+        var holders = new List<ConfigNode>();
+        if (constructionPartsText is not null)
+        {
+            var partsParsed = ConfigParser.Parse(constructionPartsText);
+            foreach (var d in partsParsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
+                problems.Add("construction parts: " + d);
+            holders.AddRange((partsParsed.File?.Nodes ?? Enumerable.Empty<ConfigNode>()).Where(n => string.Equals(n.Name, "CONTRACT_CONSTRUCTION_PARTS", StringComparison.Ordinal)).Take(1));
+        }
+        return FromNodes(problems, roots, agentNodes, holders);
+    }
+
+    private static ContractsCatalogue FromNodes(List<string> problems, List<ConfigNode> roots, List<ConfigNode> agentNodes, List<ConfigNode> holders)
+    {
+        var settings = new Dictionary<string, string>(StringComparer.Ordinal);
+        var types = new List<ContractTypeDef>();
+        if (roots.Count == 0)
             problems.Add("no Contracts node");
-        else
+        foreach (var root in roots)
         {
             foreach (var pair in root.Pairs)
                 settings[pair.Key] = pair.Value.Trim();
@@ -198,15 +219,9 @@ public sealed class ContractsCatalogue
         }
 
         var agents = new List<ContractAgent>();
-        if (agentsText is not null)
         {
-            var agentsParsed = ConfigParser.Parse(agentsText);
-            foreach (var d in agentsParsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
-                problems.Add("agents: " + d);
-            foreach (var node in agentsParsed.File?.Nodes ?? Enumerable.Empty<ConfigNode>())
+            foreach (var node in agentNodes)
             {
-                if (!string.Equals(node.Name, "AGENT", StringComparison.Ordinal))
-                    continue;
                 var name = node.GetValues("name").LastOrDefault()?.Trim();
                 if (string.IsNullOrEmpty(name))
                 {
@@ -227,13 +242,8 @@ public sealed class ContractsCatalogue
         }
 
         var construction = new List<(string, string)>();
-        if (constructionPartsText is not null)
         {
-            var partsParsed = ConfigParser.Parse(constructionPartsText);
-            foreach (var d in partsParsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
-                problems.Add("construction parts: " + d);
-            var holder = partsParsed.File?.Nodes.FirstOrDefault(n => string.Equals(n.Name, "CONTRACT_CONSTRUCTION_PARTS", StringComparison.Ordinal));
-            foreach (var node in holder?.Nodes ?? Enumerable.Empty<ConfigNode>())
+            foreach (var node in holders.SelectMany(h => h.Nodes))
             {
                 var part = Last(node, "name");
                 var contract = Last(node, "contract");

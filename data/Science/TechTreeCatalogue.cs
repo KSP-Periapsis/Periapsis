@@ -47,9 +47,6 @@ public sealed record TechNode(
 /// </summary>
 public sealed class TechTreeCatalogue
 {
-    /// <summary>Install-relative path of the tree file.</summary>
-    public static readonly string RelativePath = Path.Combine("GameData", "Squad", "Resources", "TechTree.cfg");
-
     /// <summary>The <c>TechRequired</c> value of a part the tree never unlocks. A string the install's part files carry and a loader must match byte for byte (the misspelling is the data's).</summary>
     public const string Unresearchable = "Unresearcheable";
 
@@ -129,7 +126,14 @@ public sealed class TechTreeCatalogue
     public static TechTreeCatalogue FromInstall(string installRoot, LocalizationDictionary? localization = null)
     {
         Guard.ThrowIfNull(installRoot);
-        return FromFile(ConfigParser.ParseFile(Path.Combine(installRoot, RelativePath)), localization);
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot), localization);
+    }
+
+    /// <summary>Plan 625: the <c>TechTree</c> nodes of the database (a mod's too), their <c>RDNode</c>s in file then document order.</summary>
+    public static TechTreeCatalogue FromDatabase(Periapsis.Data.Content.ConfigDatabase database, LocalizationDictionary? localization = null)
+    {
+        Guard.ThrowIfNull(database);
+        return FromHolders(database.TopLevel("TechTree").Select(e => e.Node).ToList(), localization);
     }
 
     /// <summary>Reads a tree from config text.</summary>
@@ -148,6 +152,14 @@ public sealed class TechTreeCatalogue
         foreach (var d in parsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
             problems.Add(d.ToString());
         var holders = parsed.File.Nodes.Where(n => string.Equals(n.Name, "TechTree", StringComparison.Ordinal)).ToList();
+        return FromHolders(holders, localization, problems);
+    }
+
+    private static TechTreeCatalogue FromHolders(List<ConfigNode> holders, LocalizationDictionary? localization, List<string>? problems = null)
+    {
+        problems ??= new List<string>();
+        var all = new List<TechNode>();
+        var unread = new List<string>();
         if (holders.Count == 0)
             problems.Add("no TechTree node");
         foreach (var holder in holders)

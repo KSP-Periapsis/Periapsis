@@ -58,17 +58,21 @@ public sealed class ResourceAbundanceTable
     public static ResourceAbundanceTable FromDirectory(string directory)
     {
         Guard.ThrowIfNull(directory);
-        var entries = new Dictionary<(string Resource, string? Body), (double Min, double Max)>();
         if (!Directory.Exists(directory))
-            return new ResourceAbundanceTable(entries);
-        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", SearchOption.AllDirectories)
-                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            return new ResourceAbundanceTable(new Dictionary<(string Resource, string? Body), (double Min, double Max)>());
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.Build(directory));
+    }
+
+    /// <summary>Plan 625: the distribution nodes of an already-parsed database (every folder; the first entry per resource and body wins).</summary>
+    public static ResourceAbundanceTable FromDatabase(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        var entries = new Dictionary<(string Resource, string? Body), (double Min, double Max)>();
+        foreach (var file in database.ParsedFiles)
         {
             try
             {
-                var result = ConfigParser.ParseFile(path);
-                if (result.Success && result.File is not null)
-                    Collect(result.File.Nodes, entries);
+                Collect(file.File!.Nodes, entries);
             }
             catch
             {

@@ -90,10 +90,6 @@ public sealed record StrategyDepartmentDef(string Name, string TitleKey, string 
 /// </summary>
 public sealed class StrategyCatalogue
 {
-    public const string StrategiesRelativePath = "GameData/Squad/Strategies/Strategies.cfg";
-
-    public const string DepartmentsRelativePath = "GameData/Squad/Strategies/Departments.cfg";
-
     public StrategyCatalogue(IReadOnlyList<StrategyDepartmentDef> departments, IReadOnlyList<StrategyDef> strategies, IReadOnlyList<string> problems)
     {
         Departments = departments;
@@ -120,33 +116,46 @@ public sealed class StrategyCatalogue
     public static StrategyCatalogue FromInstall(string installRoot)
     {
         Guard.ThrowIfNull(installRoot);
-        var departments = Path.Combine(installRoot, DepartmentsRelativePath);
-        return FromText(File.ReadAllText(Path.Combine(installRoot, StrategiesRelativePath)), File.Exists(departments) ? File.ReadAllText(departments) : null);
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot));
+    }
+
+    /// <summary>Plan 625: every top-level <c>STRATEGY_DEPARTMENT</c> and <c>STRATEGY</c> node of the database, a mod's too.</summary>
+    public static StrategyCatalogue FromDatabase(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        return FromNodes(
+            new List<string>(),
+            database.TopLevel("STRATEGY_DEPARTMENT").Select(e => e.Node),
+            database.TopLevel("STRATEGY").Select(e => e.Node));
     }
 
     public static StrategyCatalogue FromText(string strategiesText, string? departmentsText = null)
     {
         var problems = new List<string>();
-        var departments = new List<StrategyDepartmentDef>();
-        var strategies = new List<StrategyDef>();
-
+        var departmentNodes = new List<ConfigNode>();
         if (departmentsText is not null)
         {
             var parsedDepartments = ConfigParser.Parse(departmentsText);
             foreach (var d in parsedDepartments.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
                 problems.Add("Departments.cfg: " + d);
-            foreach (var node in parsedDepartments.File?.Nodes ?? Enumerable.Empty<ConfigNode>())
-                if (string.Equals(node.Name.Trim(), "STRATEGY_DEPARTMENT", StringComparison.Ordinal))
-                    departments.Add(ReadDepartment(node, problems));
+            departmentNodes.AddRange((parsedDepartments.File?.Nodes ?? Enumerable.Empty<ConfigNode>()).Where(n => string.Equals(n.Name.Trim(), "STRATEGY_DEPARTMENT", StringComparison.Ordinal)));
         }
 
         var parsed = ConfigParser.Parse(strategiesText);
         foreach (var d in parsed.Diagnostics.Where(d => d.Severity == ConfigDiagnosticSeverity.Error))
             problems.Add("Strategies.cfg: " + d);
-        foreach (var node in parsed.File?.Nodes ?? Enumerable.Empty<ConfigNode>())
-            if (string.Equals(node.Name.Trim(), "STRATEGY", StringComparison.Ordinal))
-                if (ReadStrategy(node, problems) is { } def)
-                    strategies.Add(def);
+        return FromNodes(problems, departmentNodes, (parsed.File?.Nodes ?? Enumerable.Empty<ConfigNode>()).Where(n => string.Equals(n.Name.Trim(), "STRATEGY", StringComparison.Ordinal)));
+    }
+
+    private static StrategyCatalogue FromNodes(List<string> problems, IEnumerable<ConfigNode> departmentNodes, IEnumerable<ConfigNode> strategyNodes)
+    {
+        var departments = new List<StrategyDepartmentDef>();
+        var strategies = new List<StrategyDef>();
+        foreach (var node in departmentNodes)
+            departments.Add(ReadDepartment(node, problems));
+        foreach (var node in strategyNodes)
+            if (ReadStrategy(node, problems) is { } def)
+                strategies.Add(def);
         if (strategies.Count == 0)
             problems.Add("Strategies.cfg: no STRATEGY node");
         return new StrategyCatalogue(departments, strategies, problems);

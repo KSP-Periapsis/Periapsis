@@ -68,14 +68,11 @@ public sealed record ExperimentDefinition(
 }
 
 /// <summary>
-/// The experiment definitions of <c>GameData/Squad/Resources/ScienceDefs.cfg</c> (plan 404). Read from the install at run time,
-/// never baked in; a mod could add rows by adding definitions to the same file or another that is loaded after it.
+/// The experiment definitions of the install's config database (plan 404, plan 625): the <c>EXPERIMENT_DEFINITION</c> nodes of <c>Squad/Resources/ScienceDefs.cfg</c> and of any mod folder's files.
+/// Read from the install at run time, never baked in.
 /// </summary>
 public sealed class ExperimentCatalogue
 {
-    /// <summary>Install-relative path of the definitions file.</summary>
-    public static readonly string RelativePath = Path.Combine("GameData", "Squad", "Resources", "ScienceDefs.cfg");
-
     private static readonly HashSet<string> KnownKeys = new(StringComparer.Ordinal)
     {
         "id", "title", "baseValue", "scienceCap", "dataScale", "situationMask", "biomeMask",
@@ -103,12 +100,23 @@ public sealed class ExperimentCatalogue
     /// <summary>The definition with this id, or null.</summary>
     public ExperimentDefinition? Find(string id) => id != null && _byId.TryGetValue(id, out var e) ? e : null;
 
-    /// <summary>Reads the install's definitions file.</summary>
+    /// <summary>Reads the install's definitions (every <c>EXPERIMENT_DEFINITION</c> of the install's config database).</summary>
     public static ExperimentCatalogue FromInstall(string installRoot, LocalizationDictionary? localization = null)
     {
         Guard.ThrowIfNull(installRoot);
-        var path = Path.Combine(installRoot, RelativePath);
-        return FromFile(ConfigParser.ParseFile(path), localization);
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot), localization);
+    }
+
+    /// <summary>Plan 625: every top-level <c>EXPERIMENT_DEFINITION</c> of the database (a mod's too), in file then document order.</summary>
+    public static ExperimentCatalogue FromDatabase(Periapsis.Data.Content.ConfigDatabase database, LocalizationDictionary? localization = null)
+    {
+        Guard.ThrowIfNull(database);
+        var problems = new List<string>();
+        var all = new List<ExperimentDefinition>();
+        foreach (var entry in database.TopLevel("EXPERIMENT_DEFINITION"))
+            if (TryRead(entry.Node, localization, problems) is { } def)
+                all.Add(def);
+        return new ExperimentCatalogue(all, problems);
     }
 
     /// <summary>Reads definitions from config text.</summary>

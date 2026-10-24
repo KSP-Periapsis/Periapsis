@@ -41,6 +41,12 @@ public sealed class ConfigNode : ConfigElement
     public string Name { get; }
     public List<ConfigElement> Children { get; }
 
+    /// <summary>
+    /// Plan 625: the file this node was read from, as a <c>GameData</c>-relative path with '/' separators (<c>Squad/Resources/TechTree.cfg</c>), set by
+    /// <see cref="Periapsis.Data.Content.ConfigDatabase"/> on every node of every file it reads. Null for a node built or parsed outside the database.
+    /// </summary>
+    public string? SourceFile { get; set; }
+
     public IEnumerable<ConfigPair> Pairs => Children.OfType<ConfigPair>();
     public IEnumerable<ConfigNode> Nodes => Children.OfType<ConfigNode>();
 

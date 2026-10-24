@@ -129,7 +129,7 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
 1. **Stock filter + mod report skeleton.** `KspCorpus` stock view; install-backed tests and censuses use it; boot writes
    a per-folder report (folders, cfg count, parse errors, `PART` count, `@`-nodes ignored). *Accept:* full suite green with
    and without a mod folder present (test with a hand-made dummy folder in a temp copy layout / env var).
-2. **Config database.** All catalogues read from one parsed `GameData` tree with file URLs; `Squad/` constants go.
+2. **Config database (done: plan 625).** All catalogues read from one parsed `GameData` tree with file URLs; `Squad/` constants go.
    *Accept:* stock catalogues byte-identical in counts and values to today (parts, resources, tech nodes 63/81, experiments).
 3. **Tier a end to end.** Model/texture URL resolver unified; computed drag cube for parts absent from `PartDatabase.cfg`;
    mod resources and tech nodes. *Accept:* corpus pack 2 (below): every part listed, placed, flown on the pad, 0 missing

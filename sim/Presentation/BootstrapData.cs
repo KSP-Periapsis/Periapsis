@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Periapsis.Data.Content;
 using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Physics;
@@ -53,6 +54,7 @@ public sealed class BootstrapData
     private static readonly object Gate = new();
     private static BootstrapData? _shared;
 
+    private readonly Task<ConfigDatabase?> _configs;
     private readonly Task<BootstrapRead<BodyData>> _bodies;
     private readonly Task<BootstrapRead<PartCatalogue>> _parts;
     private readonly Task<BootstrapRead<IReadOnlyDictionary<string, double>>> _densities;
@@ -89,24 +91,27 @@ public sealed class BootstrapData
         var gameData = Path.Combine(root, "GameData");
         var dataDirectory = Path.Combine(root, "KSP_x64_Data");
         _bodies = Run("body catalogue", () => ReadBodies(dataDirectory));
-        _parts = Run("part catalogue", () => ReadParts(gameData));
-        _densities = Run("resource densities", () => Directory.Exists(gameData)
+        // Plan 625: every .cfg of GameData is parsed once (on parallel workers) and the catalogues below read their nodes from that database; the shared copy
+        // (ConfigDatabase.ForInstall) is what the catalogues' own FromInstall calls use later, so nothing parses GameData twice.
+        _configs = Run("config database", () => Directory.Exists(gameData) ? ConfigDatabase.ForInstall(root) : null);
+        _parts = Run("part catalogue", () => ReadParts(gameData, _configs));
+        _densities = Run("resource densities", () => _configs.GetAwaiter().GetResult() is { } db
             ? Read<IReadOnlyDictionary<string, double>>((infos, _) =>
             {
-                var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+                var densities = ResourceDefinitionConfig.DensitiesKgPerUnit(db);
                 infos.Add($"[Periapsis] Resource densities: {densities.Count} resources from GameData");
                 return densities;
             })
             : new BootstrapRead<IReadOnlyDictionary<string, double>>(null, Array.Empty<string>(), Array.Empty<string>(), null));
-        _unitCosts = Run("resource costs", () => Directory.Exists(gameData)
-            ? Read<IReadOnlyDictionary<string, double>>((_, _) => ResourceDefinitionConfig.UnitCostsFromDirectory(gameData))
+        _unitCosts = Run("resource costs", () => _configs.GetAwaiter().GetResult() is { } db
+            ? Read<IReadOnlyDictionary<string, double>>((_, _) => ResourceDefinitionConfig.UnitCosts(db))
             : new BootstrapRead<IReadOnlyDictionary<string, double>>(null, Array.Empty<string>(), Array.Empty<string>(), null));
         _physics = Run("Physics.cfg", () => ReadPhysics(root));
         _dragCubes = Run("drag cubes", () => ReadDragCubes(root));
-        _localization = Run("localization", () => ReadLocalization(root));
-        _definitions = Run("science, crew and tech definitions", () => ReadDefinitions(root, dataDirectory, _localization));
-        _abundance = Run("resource abundance", () => Directory.Exists(gameData)
-            ? Read<ResourceAbundanceTable>((_, _) => ResourceAbundanceTable.FromDirectory(gameData))
+        _localization = Run("localization", () => ReadLocalization(_configs));
+        _definitions = Run("science, crew and tech definitions", () => ReadDefinitions(_configs, dataDirectory, _localization));
+        _abundance = Run("resource abundance", () => _configs.GetAwaiter().GetResult() is { } db
+            ? Read<ResourceAbundanceTable>((_, _) => ResourceAbundanceTable.FromDatabase(db))
             : new BootstrapRead<ResourceAbundanceTable>(null, Array.Empty<string>(), Array.Empty<string>(), null));
         // The ladder boxes, hatches and RCS directions of the part models: only when the reads run at once (a serial read leaves them to the session, as before the plan).
         if (parallel)
@@ -147,6 +152,9 @@ public sealed class BootstrapData
         lock (Gate)
             return _shared is { } current && string.Equals(current.InstallRoot, installRoot, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The parsed <c>GameData</c> (plan 625), or null when the install has no <c>GameData</c> folder.</summary>
+    public ConfigDatabase? Configs => _configs.GetAwaiter().GetResult();
 
     public BootstrapRead<BodyData> Bodies => _bodies.GetAwaiter().GetResult();
 
@@ -237,16 +245,17 @@ public sealed class BootstrapData
         return new BodyData(stockBodies, text, infos);
     });
 
-    private static BootstrapRead<PartCatalogue> ReadParts(string gameData)
+    private static BootstrapRead<PartCatalogue> ReadParts(string gameData, Task<ConfigDatabase?> configs)
     {
-        if (!Directory.Exists(gameData))
+        if (configs.GetAwaiter().GetResult() is not { } database)
             return new BootstrapRead<PartCatalogue>(null, Array.Empty<string>(), new[] { $"[Periapsis] GameData not found at {gameData}" }, null);
         return Read<PartCatalogue>((infos, warnings) =>
         {
-            var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+            var (catalogue, errors) = PartCatalogue.FromDatabase(database);
             infos.Add($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
             if (errors.Count > 0)
                 warnings.Add($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
+            infos.Add($"[Periapsis] Config database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed to parse, {database.PatchNodes.Count} patch nodes stored unapplied");
             // Plan 624: what each GameData folder holds (parts, patch files, plugin DLLs; read as text, nothing loaded).
             foreach (var folder in Periapsis.Data.Content.ModFolderReport.Scan(gameData))
                 infos.Add(Periapsis.Data.Content.ModFolderReport.Describe(folder));
@@ -292,15 +301,16 @@ public sealed class BootstrapData
         }
     }
 
-    private static BootstrapRead<LocalizationDictionary> ReadLocalization(string root)
+    private static BootstrapRead<LocalizationDictionary> ReadLocalization(Task<ConfigDatabase?> configs)
     {
-        var path = Path.Combine(root, "GameData", "Squad", "Localization", "dictionary.cfg");
+        var path = "GameData";
         var warnings = new List<string>();
         try
         {
-            if (File.Exists(path))
+            if (configs.GetAwaiter().GetResult() is { } database
+                && database.CatalogueFiles.Any(f => f.File!.Nodes.Any(n => string.Equals(n.Name, "Localization", StringComparison.OrdinalIgnoreCase))))
             {
-                var dictionary = LocalizationDictionary.Load(File.ReadAllText(path));
+                var dictionary = LocalizationDictionary.FromDatabase(database);
                 LocalizationDictionary.Ambient = dictionary; // plan 485: labels read straight from part configs resolve through it
                 return new BootstrapRead<LocalizationDictionary>(dictionary, Array.Empty<string>(), warnings, null);
             }
@@ -312,16 +322,21 @@ public sealed class BootstrapData
         return new BootstrapRead<LocalizationDictionary>(null, Array.Empty<string>(), warnings, null);
     }
 
-    private static BootstrapRead<Definitions> ReadDefinitions(string root, string dataDirectory, Task<BootstrapRead<LocalizationDictionary>> localizationTask)
+    private static BootstrapRead<Definitions> ReadDefinitions(Task<ConfigDatabase?> configs, string dataDirectory, Task<BootstrapRead<LocalizationDictionary>> localizationTask)
     {
         var localization = localizationTask.GetAwaiter().GetResult().Value;
         var warnings = new List<string>();
+        if (configs.GetAwaiter().GetResult() is not { } database)
+        {
+            warnings.Add("[Periapsis] Science, crew and tech definitions not loaded: no GameData");
+            return new BootstrapRead<Definitions>(new Definitions(null, null, null, null), Array.Empty<string>(), warnings, null);
+        }
         // Plan 404: the science definitions and each body's multipliers and thresholds. Plan 408: the crew traits. Plan 407: the tech tree. Each fails on its own.
         Periapsis.Data.Science.ExperimentCatalogue? experiments = null;
         IReadOnlyDictionary<string, Periapsis.Data.Science.BodyScienceValues>? bodyScience = null;
         try
         {
-            experiments = Periapsis.Data.Science.ExperimentCatalogue.FromInstall(root, localization);
+            experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database, localization);
             bodyScience = Periapsis.Data.Science.BodyScienceReader.ReadFromDataDirectory(dataDirectory);
         }
         catch (Exception ex)
@@ -333,7 +348,7 @@ public sealed class BootstrapData
         Periapsis.Data.Crew.TraitCatalogue? traits = null;
         try
         {
-            traits = Periapsis.Data.Crew.TraitCatalogue.FromInstall(root, localization);
+            traits = Periapsis.Data.Crew.TraitCatalogue.FromDatabase(database, localization);
         }
         catch (Exception ex)
         {
@@ -342,7 +357,7 @@ public sealed class BootstrapData
         Periapsis.Data.Science.TechTreeCatalogue? tree = null;
         try
         {
-            tree = Periapsis.Data.Science.TechTreeCatalogue.FromInstall(root, localization);
+            tree = Periapsis.Data.Science.TechTreeCatalogue.FromDatabase(database, localization);
         }
         catch (Exception ex)
         {

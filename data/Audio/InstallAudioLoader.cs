@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Content;
+
 namespace Periapsis.Data.Audio;
 
 /// <summary>How a clip reference resolved (<see cref="InstallAudioLoader.Load"/>).</summary>
@@ -77,11 +79,14 @@ public sealed class InstallAudioLoader
             return LoadEmbedded(entry);
         }
 
-        // Not embedded: a bare name can still be a loose file in Squad/Sounds.
-        var fallback = LoadLoose("Squad/Sounds/" + reference);
-        return fallback.Status == AudioLoadStatus.NotFound
-            ? new AudioLoadResult(AudioLoadStatus.NotFound, null, reference, "no embedded clip and no loose file of that name")
-            : fallback;
+        // Not embedded: a bare name can still be a loose file in a Sounds folder of a GameData folder (plan 625: the stock folders first, then every other folder in name order).
+        foreach (var top in ConfigDatabase.TopFolders(_gameData).OrderBy(f => ModFolderReport.IsStockFolder(f) ? 0 : 1).ThenBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            var fallback = LoadLoose(top + "/Sounds/" + reference);
+            if (fallback.Status != AudioLoadStatus.NotFound)
+                return fallback;
+        }
+        return new AudioLoadResult(AudioLoadStatus.NotFound, null, reference, "no embedded clip and no loose file of that name");
     }
 
     private AudioLoadResult LoadLoose(string reference)

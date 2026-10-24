@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Text;
+using Periapsis.Data.Config;
+using Periapsis.Data.Content;
+using Periapsis.Data.Localization;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Tests;
+using Periapsis.Sim.Config;
+using Periapsis.Sim.Presentation;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 625: the config database reads what the fixed-path readers read on the stock install, and takes a mod's nodes in on the modded copy.</summary>
+public sealed class ConfigDatabase625Tests
+{
+    private readonly ITestOutputHelper _output;
+
+    public ConfigDatabase625Tests(ITestOutputHelper output) => _output = output;
+
+    private static string Normalised(string path) => path.Replace('\\', '/');
+
+    private static void Dump(ConfigNode node, StringBuilder sb, int depth)
+    {
+        var pad = new string(' ', depth * 2);
+        sb.Append(pad).Append(node.Name).Append('\n');
+        foreach (var element in node.Children)
+        {
+            if (element is ConfigPair pair)
+                sb.Append(pad).Append("  ").Append(pair.Key).Append(" = ").Append(pair.Value).Append('\n');
+            else if (element is ConfigNode child)
+                Dump(child, sb, depth + 1);
+        }
+    }
+
+    private static string DumpText(ConfigNode node)
+    {
+        var sb = new StringBuilder();
+        Dump(node, sb, 0);
+        return sb.ToString();
+    }
+
+    private static void CollectParts(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, List<string?> directories, string? directory)
+    {
+        foreach (var n in nodes)
+        {
+            if (PartDefinition.TryParse(n, out var def) && def is not null)
+            {
+                list.Add(def);
+                directories.Add(directory);
+            }
+            CollectParts(n.Nodes, list, directories, directory);
+        }
+    }
+
+    /// <summary>The part reader as it was before the database: parse every file on its own, current trees then deprecated ones.</summary>
+    private static (List<PartDefinition> Parts, List<PartDefinition> Deprecated, int Errors, List<string?> Directories) LegacyParts(string gameData)
+    {
+        var directories = new List<string?>();
+        var parts = new List<PartDefinition>();
+        var deprecated = new List<PartDefinition>();
+        var errors = 0;
+        bool Dep(string p) => Normalised(Path.GetRelativePath(gameData, p)).Split('/').Any(s => string.Equals(s, "zDeprecated", StringComparison.OrdinalIgnoreCase));
+        var ordered = Directory.EnumerateFiles(gameData, "*.cfg", SearchOption.AllDirectories).OrderBy(Normalised, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var path in ordered.Where(p => !Dep(p)).Concat(ordered.Where(Dep)))
+        {
+            var result = ConfigParser.ParseFile(path);
+            if (!result.Success || result.File is null)
+            {
+                errors++;
+                continue;
+            }
+            var before = parts.Count;
+            CollectParts(result.File.Nodes, parts, directories, Path.GetDirectoryName(Path.GetFullPath(path)));
+            if (Dep(path))
+                for (var i = before; i < parts.Count; i++)
+                    deprecated.Add(parts[i]);
+        }
+        return (parts, deprecated, errors, directories);
+    }
+
+    [Fact]
+    public void Stock_parts_equal_the_per_file_reader_down_to_the_node_text()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var gameData = Path.Combine(root, "GameData");
+        var (legacy, legacyDeprecated, legacyErrors, directories) = LegacyParts(gameData);
+        var legacyCatalogue = new PartCatalogue(legacy, legacyDeprecated);
+        var (catalogue, errors) = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(root));
+
+        Assert.Equal(legacyErrors, errors.Count);
+        // The catalogue keeps the first definition per name; map the legacy directory by reference.
+        var directoryOf = new Dictionary<PartDefinition, string?>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < legacy.Count; i++)
+            directoryOf[legacy[i]] = directories[i];
+        Assert.Equal(legacyCatalogue.Parts.Count, catalogue.Parts.Count);
+        Assert.Equal(legacyCatalogue.ListedParts.Count, catalogue.ListedParts.Count);
+        for (var i = 0; i < legacyCatalogue.Parts.Count; i++)
+        {
+            var a = legacyCatalogue.Parts[i];
+            var b = catalogue.Parts[i];
+            Assert.Equal(a.Name, b.Name);
+            Assert.Equal(directoryOf[a], b.ConfigDirectory);
+            Assert.Equal(legacyCatalogue.IsDeprecated(a.Name), catalogue.IsDeprecated(b.Name));
+            Assert.Equal(DumpText(a.SourceNode), DumpText(b.SourceNode));
+        }
+        _output.WriteLine($"stock parts: {catalogue.Parts.Count} ({catalogue.ListedParts.Count} listed), node text identical for all");
+    }
+
+    [Fact]
+    public void Stock_resources_equal_the_per_file_reader()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var gameData = Path.Combine(root, "GameData");
+        var densities = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(gameData, "*.cfg", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            var result = ConfigParser.ParseFile(path);
+            if (!result.Success || result.File is null)
+                continue;
+            foreach (var def in ResourceDefinitionConfig.FromTree(result.File))
+                densities.TryAdd(def.Name, def.DensityKgPerUnit);
+        }
+        var database = ConfigDatabase.ForInstall(root);
+        var fromDatabase = ResourceDefinitionConfig.DensitiesKgPerUnit(database);
+        Assert.Equal(densities.Count, fromDatabase.Count);
+        foreach (var (name, density) in densities)
+            Assert.True(System.Math.Abs(density - fromDatabase[name]) < 1e-12, name);
+        Assert.True(ResourceDefinitionConfig.UnitCosts(database).Count == densities.Count);
+        _output.WriteLine($"stock resources: {densities.Count}");
+    }
+
+    [Fact]
+    public void Stock_definition_catalogues_equal_the_single_file_readers()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var gameData = Path.Combine(root, "GameData");
+        string Text(params string[] parts) => File.ReadAllText(Path.Combine(new[] { gameData }.Concat(parts).ToArray()));
+        var database = ConfigDatabase.ForInstall(root);
+
+        var experimentsOld = Periapsis.Data.Science.ExperimentCatalogue.FromText(Text("Squad", "Resources", "ScienceDefs.cfg"));
+        var experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database);
+        Assert.Equal(experimentsOld.All.Select(e => e.Id + "|" + e.Title), experiments.All.Select(e => e.Id + "|" + e.Title));
+        Assert.Equal(experimentsOld.Problems, experiments.Problems);
+
+        var treeOld = Periapsis.Data.Science.TechTreeCatalogue.FromText(Text("Squad", "Resources", "TechTree.cfg"));
+        var tree = Periapsis.Data.Science.TechTreeCatalogue.FromDatabase(database);
+        Assert.Equal(63, tree.All.Count);
+        Assert.Equal(81, tree.EdgeCount);
+        Assert.Equal(treeOld.All.Select(n => n.Id + "|" + n.Cost + "|" + string.Join(",", n.Parents.Select(p => p.ParentId))), tree.All.Select(n => n.Id + "|" + n.Cost + "|" + string.Join(",", n.Parents.Select(p => p.ParentId))));
+        Assert.Equal(treeOld.Problems, tree.Problems);
+
+        var traitsOld = Periapsis.Data.Crew.TraitCatalogue.FromText(Text("Squad", "Experience", "Traits.cfg"));
+        var traits = Periapsis.Data.Crew.TraitCatalogue.FromDatabase(database);
+        Assert.Equal(traitsOld.All.Select(t => t.Name + "|" + t.Effects.Count), traits.All.Select(t => t.Name + "|" + t.Effects.Count));
+
+        var contractsOld = Periapsis.Data.Contracts.ContractsCatalogue.FromText(Text("Squad", "Contracts", "Contracts.cfg"), Text("Squad", "Agencies", "Agents.cfg"), Text("Squad", "Contracts", "constructionContractParts.cfg"));
+        var contracts = Periapsis.Data.Contracts.ContractsCatalogue.FromDatabase(database);
+        Assert.Equal(contractsOld.Types.Select(t => t.Name), contracts.Types.Select(t => t.Name));
+        Assert.Equal(contractsOld.Settings.OrderBy(kv => kv.Key), contracts.Settings.OrderBy(kv => kv.Key));
+        Assert.Equal(contractsOld.Agents.Select(a => a.Name + "|" + a.Mentalities.Count), contracts.Agents.Select(a => a.Name + "|" + a.Mentalities.Count));
+        Assert.Equal(contractsOld.ConstructionParts, contracts.ConstructionParts);
+        Assert.Equal(contractsOld.Problems, contracts.Problems);
+
+        var strategiesOld = Periapsis.Data.Strategies.StrategyCatalogue.FromText(Text("Squad", "Strategies", "Strategies.cfg"), Text("Squad", "Strategies", "Departments.cfg"));
+        var strategies = Periapsis.Data.Strategies.StrategyCatalogue.FromDatabase(database);
+        Assert.Equal(strategiesOld.Strategies.Select(s => s.Name + "|" + s.Department), strategies.Strategies.Select(s => s.Name + "|" + s.Department));
+        Assert.Equal(strategiesOld.Departments.Select(d => d.Name), strategies.Departments.Select(d => d.Name));
+        Assert.Equal(strategiesOld.Problems, strategies.Problems);
+
+        var dictionaryText = Text("Squad", "Localization", "dictionary.cfg");
+        var dictionaryOld = LocalizationDictionary.Load(dictionaryText);
+        var dictionary = LocalizationDictionary.FromDatabase(database);
+        Assert.Equal(dictionaryOld.Languages.OrderBy(l => l), dictionary.Languages.OrderBy(l => l));
+        foreach (var language in dictionaryOld.Languages)
+            Assert.Equal(dictionaryOld.KeyCount(language), dictionary.KeyCount(language));
+        var root0 = ConfigParser.Parse(dictionaryText).File!.Nodes.First(n => n.Name == "Localization");
+        var checkedKeys = 0;
+        foreach (var language in root0.Nodes)
+            foreach (var pair in language.Pairs)
+            {
+                Assert.Equal(dictionaryOld.Lookup(language.Name, pair.Key), dictionary.Lookup(language.Name, pair.Key));
+                checkedKeys++;
+            }
+
+        _output.WriteLine($"stock: {experiments.All.Count} experiments, {tree.All.Count} tech nodes / {tree.EdgeCount} links, {traits.All.Count} traits, {contracts.Types.Count} contract types, {contracts.Agents.Count} agents, {contracts.ConstructionParts.Count} construction parts, {strategies.Strategies.Count} strategies, {strategies.Departments.Count} departments, {checkedKeys} localization keys");
+    }
+
+    [Fact]
+    public void Every_node_carries_its_source_file()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var database = ConfigDatabase.ForInstall(root);
+        var untagged = 0;
+        foreach (var file in database.ParsedFiles)
+            foreach (var node in file.File!.Nodes)
+                if (node.SourceFile != file.RelativePath)
+                    untagged++;
+        Assert.Equal(0, untagged);
+        var part = PartCatalogue.FromDatabase(database).Catalogue.Parts[0];
+        Assert.EndsWith(".cfg", part.SourceNode.SourceFile, StringComparison.Ordinal);
+        Assert.DoesNotContain('\\', part.SourceNode.SourceFile!);
+    }
+
+    [Fact]
+    public void Modded_copy_database_holds_the_mod_nodes_and_resources()
+    {
+        var real = KspCorpus.RealInstallRoot;
+        if (real == null || !ModFolderReport.HasModFolders(Path.Combine(real, "GameData")))
+            return;
+        var database = ConfigDatabase.ForInstall(real);
+        var byFolder = database.Files.GroupBy(f => f.RelativePath.Split('/')[0]).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var folder in byFolder)
+        {
+            var nodes = folder.Where(f => f.Parsed).SelectMany(f => f.File!.Nodes).ToList();
+            var parts = nodes.Count(n => n.Name == "PART");
+            var patches = nodes.Count(n => ConfigDatabase.IsPatchName(n.Name));
+            _output.WriteLine($"{folder.Key}: {folder.Count()} cfg, {folder.Count(f => !f.Parsed)} failed, {nodes.Count} top-level nodes, {parts} PART, {patches} patch nodes");
+        }
+        _output.WriteLine($"database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed, {database.PatchNodes.Count} patch nodes stored unapplied");
+        foreach (var failed in database.FailedFiles.Take(10))
+            _output.WriteLine("  failed: " + failed.RelativePath + ": " + failed.Error);
+
+        // The mod's resource definitions are in the resource catalogue, tagged with the mod's folder.
+        var crp = database.ParsedFiles.Where(f => f.RelativePath.StartsWith("CommunityResourcePack/", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(f => f.File!.Nodes).Where(n => n.Name == "RESOURCE_DEFINITION").ToList();
+        if (byFolder.Any(g => string.Equals(g.Key, "CommunityResourcePack", StringComparison.OrdinalIgnoreCase)))
+        {
+            Assert.NotEmpty(crp);
+            Assert.All(crp, n => Assert.StartsWith("CommunityResourcePack/", n.SourceFile!, StringComparison.OrdinalIgnoreCase));
+            var densities = ResourceDefinitionConfig.DensitiesKgPerUnit(database);
+            foreach (var node in crp)
+                Assert.True(densities.ContainsKey(node.GetValues("name")[0].Trim()), node.GetValues("name")[0]);
+            _output.WriteLine($"CommunityResourcePack: {crp.Count} resource definitions, all in the catalogue ({densities.Count} resources in all)");
+        }
+
+        // Patch nodes are stored and counted, never applied: the part catalogue is the PART nodes as written.
+        Assert.All(database.PatchNodes, p => Assert.True(ConfigDatabase.IsPatchName(p.Node.Name)));
+        var (catalogue, errors) = PartCatalogue.FromDatabase(database);
+        var modParts = catalogue.Parts.Where(p => p.SourceNode.SourceFile is { } s && !s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase)).ToList();
+        _output.WriteLine($"part catalogue: {catalogue.Parts.Count} parts, {modParts.Count} from mod folders, {errors.Count} files failed to parse");
+        foreach (var group in modParts.GroupBy(p => p.SourceNode.SourceFile!.Split('/')[0]))
+            _output.WriteLine($"  {group.Key}: {group.Count()} PART nodes in the catalogue");
+        var experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database);
+        var tree = Periapsis.Data.Science.TechTreeCatalogue.FromDatabase(database);
+        _output.WriteLine($"definitions: {experiments.All.Count} experiments, {tree.All.Count} tech nodes");
+    }
+
+    [Fact]
+    public void Boot_reads_the_database_once_and_reports_it()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var data = BootstrapData.Fresh(root, parallel: false);
+        Assert.NotNull(data.Configs);
+        Assert.Same(ConfigDatabase.ForInstall(root), data.Configs);
+        Assert.Contains(data.Parts.Infos, i => i.StartsWith("[Periapsis] Config database: ", StringComparison.Ordinal));
+        Assert.NotNull(data.Localization.Value);
+        Assert.NotNull(data.DefinitionsRead.Value?.TechTree);
+    }
+}

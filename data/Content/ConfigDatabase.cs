@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Concurrent;
+using Periapsis.Data.Config;
+
+namespace Periapsis.Data.Content;
+
+/// <summary>One <c>.cfg</c> file of the <see cref="ConfigDatabase"/>: where it is, what it parsed to, or why it did not.</summary>
+public sealed class ConfigDbFile
+{
+    internal ConfigDbFile(string relativePath, string absolutePath)
+    {
+        RelativePath = relativePath;
+        AbsolutePath = absolutePath;
+        Directory = Path.GetDirectoryName(Path.GetFullPath(absolutePath));
+        var segments = relativePath.Split('/');
+        IsDeprecated = segments.Any(s => string.Equals(s, "zDeprecated", StringComparison.OrdinalIgnoreCase));
+        IsExpansion = segments.Length > 1 && string.Equals(segments[0], "SquadExpansion", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Path under the database root (<c>GameData</c>) with '/' separators, as <see cref="ConfigNode.SourceFile"/> carries it.</summary>
+    public string RelativePath { get; }
+
+    /// <summary>Path on disk.</summary>
+    public string AbsolutePath { get; }
+
+    /// <summary>Absolute folder of the file (legacy <c>mesh =</c> keys are relative to it).</summary>
+    public string? Directory { get; }
+
+    /// <summary>The parsed tree; null when the file did not parse (see <see cref="Error"/>).</summary>
+    public ConfigFile? File { get; internal set; }
+
+    /// <summary>Why the file did not parse (the parser's errors, or the exception message), or null.</summary>
+    public string? Error { get; internal set; }
+
+    /// <summary>True when the file parsed without errors.</summary>
+    public bool Parsed => File is not null && Error is null;
+
+    /// <summary>True when a folder of the path is <c>zDeprecated</c> (superseded parts; read last).</summary>
+    public bool IsDeprecated { get; }
+
+    /// <summary>True when the file is under <c>SquadExpansion/</c> (the stock expansions).</summary>
+    public bool IsExpansion { get; }
+}
+
+/// <summary>A top-level node with the file it came from.</summary>
+public readonly record struct ConfigDbNode(ConfigNode Node, ConfigDbFile File);
+
+/// <summary>
+/// Plan 625 (phase 2 of plan 623): every <c>*.cfg</c> under <c>GameData</c>, parsed once, each node tagged with its source file (<see cref="ConfigNode.SourceFile"/>). The catalogues (parts,
+/// resources, tech tree, experiments, contracts, agencies, strategies, crew traits, the localization dictionary) read the nodes of their type from here instead of fixed
+/// <c>Squad/...</c> paths, so a folder another author adds is read the same way. Files are in path order ('/'-normalised, ordinal ignoring case), as the part catalogue ordered them before.
+/// Patch operators (<c>@PART</c> and the like) are not applied: those nodes stay as they are, counted in <see cref="PatchNodes"/>.
+/// <para>
+/// <see cref="CatalogueFiles"/> leaves out <c>SquadExpansion/</c>, because the catalogues that read one fixed file before this plan never read the expansions' own definition files
+/// (extra experiments, traits, contracts, dictionary); opening them is a separate decision. Parts and resources always read every folder, as before.
+/// </para>
+/// </summary>
+public sealed class ConfigDatabase
+{
+    private static readonly object Gate = new();
+    private static readonly Dictionary<string, (string Signature, ConfigDatabase Database)> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    private ConfigDatabase(string root, List<ConfigDbFile> files)
+    {
+        Root = root;
+        Files = files;
+        PatchNodes = files.Where(f => f.Parsed).SelectMany(f => f.File!.Nodes.Select(n => new ConfigDbNode(n, f))).Where(n => IsPatchName(n.Node.Name)).ToList();
+    }
+
+    /// <summary>The folder the paths are relative to (<c>GameData</c>).</summary>
+    public string Root { get; }
+
+    /// <summary>Every <c>.cfg</c> file, parsed or not, in path order.</summary>
+    public IReadOnlyList<ConfigDbFile> Files { get; }
+
+    /// <summary>Top-level nodes that start with a patch operator (<c>@ + $ - ! %</c>): stored as they are, never applied (plan 625).</summary>
+    public IReadOnlyList<ConfigDbNode> PatchNodes { get; }
+
+    /// <summary>The files that did not parse.</summary>
+    public IEnumerable<ConfigDbFile> FailedFiles => Files.Where(f => !f.Parsed);
+
+    /// <summary>The files that parsed, in path order.</summary>
+    public IEnumerable<ConfigDbFile> ParsedFiles => Files.Where(f => f.Parsed);
+
+    /// <summary>The parsed files the single-file catalogues read: everything but the stock expansions.</summary>
+    public IEnumerable<ConfigDbFile> CatalogueFiles => Files.Where(f => f.Parsed && !f.IsExpansion);
+
+    /// <summary>The top-level nodes called <paramref name="name"/> in <see cref="CatalogueFiles"/>, in file then document order.</summary>
+    public IEnumerable<ConfigDbNode> TopLevel(string name)
+    {
+        foreach (var file in CatalogueFiles)
+            foreach (var node in file.File!.Nodes)
+                if (string.Equals(node.Name.Trim(), name, StringComparison.Ordinal))
+                    yield return new ConfigDbNode(node, file);
+    }
+
+    /// <summary>True when <paramref name="nodeName"/> starts with a patch operator.</summary>
+    public static bool IsPatchName(string nodeName) => nodeName.Length > 0 && "@+$-!%".IndexOf(nodeName[0]) >= 0;
+
+    /// <summary>The loose-file folders under <c>GameData</c> (the top-level folder names), in name order: the places a <c>Sounds/</c> or similar folder may sit.</summary>
+    public static IReadOnlyList<string> TopFolders(string gameData)
+    {
+        if (!System.IO.Directory.Exists(gameData))
+            return Array.Empty<string>();
+        return System.IO.Directory.EnumerateDirectories(gameData).Select(d => new DirectoryInfo(d).Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Reads every <c>*.cfg</c> under <paramref name="root"/> (files parse in parallel; a failing file is recorded and does not stop the rest).</summary>
+    public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories)
+    {
+        Guard.ThrowIfNull(root);
+        var files = new List<ConfigDbFile>();
+        if (System.IO.Directory.Exists(root))
+        {
+            var full = Path.GetFullPath(root);
+            foreach (var path in System.IO.Directory.EnumerateFiles(full, "*.cfg", searchOption))
+                files.Add(new ConfigDbFile(Path.GetRelativePath(full, path).Replace('\\', '/'), path));
+            files.Sort((a, b) => string.Compare(a.RelativePath, b.RelativePath, StringComparison.OrdinalIgnoreCase));
+            System.Threading.Tasks.Parallel.ForEach(files, file =>
+            {
+                try
+                {
+                    var result = ConfigParser.ParseFile(file.AbsolutePath);
+                    if (!result.Success || result.File is null)
+                    {
+                        file.Error = result.Diagnostics.Count > 0 ? string.Join(" | ", result.Diagnostics.Select(d => d.ToString())) : "parse failed";
+                        return;
+                    }
+                    file.File = result.File;
+                    Tag(result.File.Nodes, file.RelativePath);
+                }
+                catch (Exception ex)
+                {
+                    file.File = null;
+                    file.Error = ex.Message;
+                }
+            });
+        }
+        return new ConfigDatabase(root, files);
+    }
+
+    /// <summary>
+    /// The database of <paramref name="installRoot"/>'s <c>GameData</c>, built once and shared; read again when a <c>.cfg</c> file was added, removed or changed since (name, length, time).
+    /// What it holds is read-only: do not edit a node.
+    /// </summary>
+    public static ConfigDatabase ForInstall(string installRoot)
+    {
+        Guard.ThrowIfNull(installRoot);
+        var gameData = Path.Combine(installRoot, "GameData");
+        var signature = Signature(gameData);
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(gameData, out var kept) && kept.Signature == signature)
+                return kept.Database;
+        }
+        var built = Build(gameData);
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(gameData, out var other) && other.Signature == signature)
+                return other.Database;
+            Cache[gameData] = (signature, built);
+        }
+        return built;
+    }
+
+    /// <summary>Forgets the shared databases (a test, or an install that changed on disk).</summary>
+    public static void Reset()
+    {
+        lock (Gate)
+            Cache.Clear();
+    }
+
+    private static string Signature(string gameData)
+    {
+        if (!System.IO.Directory.Exists(gameData))
+            return "";
+        long hash = 17;
+        var count = 0;
+        foreach (var info in new DirectoryInfo(gameData).EnumerateFiles("*.cfg", SearchOption.AllDirectories))
+        {
+            unchecked
+            {
+                hash = hash * 31 + info.FullName.GetHashCode();
+                hash = hash * 31 + info.Length;
+                hash = hash * 31 + info.LastWriteTimeUtc.Ticks;
+            }
+            count++;
+        }
+        return count + ":" + hash;
+    }
+
+    private static void Tag(IEnumerable<ConfigNode> nodes, string source)
+    {
+        foreach (var node in nodes)
+        {
+            node.SourceFile = source;
+            Tag(node.Nodes, source);
+        }
+    }
+}

@@ -51,7 +51,7 @@ public sealed class CommNetTexts
             CommNetTexts texts;
             try
             {
-                texts = new CommNetTexts(LocalizationDictionary.Load(File.ReadAllText(Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg"))));
+                texts = new CommNetTexts(LocalizationDictionary.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {

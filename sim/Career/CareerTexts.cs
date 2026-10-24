@@ -32,8 +32,7 @@ public sealed class CareerTexts
         error = null;
         try
         {
-            var path = Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
-            return new CareerTexts(LocalizationDictionary.Load(File.ReadAllText(path)));
+            return new CareerTexts(LocalizationDictionary.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(installRoot)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

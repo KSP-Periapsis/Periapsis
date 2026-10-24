@@ -109,64 +109,47 @@ public sealed class PartCatalogue
         SearchOption searchOption = SearchOption.AllDirectories)
     {
         Guard.ThrowIfNull(directory);
+        if (!Directory.Exists(directory))
+            return (new PartCatalogue(new List<PartDefinition>()), new List<PartCatalogueFileError>());
+        return FromDatabase(Periapsis.Data.Content.ConfigDatabase.Build(directory, searchOption));
+    }
+
+    /// <summary>
+    /// Plan 625: the parts of an already-parsed <see cref="Periapsis.Data.Content.ConfigDatabase"/> (every folder of <c>GameData</c>, mods included). Current trees first, deprecated
+    /// trees (a <c>zDeprecated</c> folder: superseded part configs for old craft files, resolvable but never listed) after, so a shared name resolves to the current part.
+    /// Plan 405: the files are in '/'-normalised path order, so the base tree (Squad/) sorts before an expansion tree (SquadExpansion/) on every platform; compared as written, a
+    /// backslash sorts after 'E' and '/' before it, and on Windows the Serenity fragment of the person's part (one science module) won over the real part.
+    /// A file that did not parse is isolated into the error list.
+    /// </summary>
+    public static (PartCatalogue Catalogue, IReadOnlyList<PartCatalogueFileError> Errors) FromDatabase(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
         var parts = new List<PartDefinition>();
         var deprecated = new List<PartDefinition>();
         var errors = new List<PartCatalogueFileError>();
-
-        if (!Directory.Exists(directory))
-            return (new PartCatalogue(parts), errors);
-
-        // Current trees first, deprecated trees after, so a shared name resolves to the current part.
-        // Plan 405: ordered with '/' for every separator, so the base tree (Squad/) sorts before an expansion tree (SquadExpansion/) on every platform. Compared as
-        // written, a backslash sorts after 'E' and '/' before it: on Windows the Serenity fragment of the person's part (one science module) won over the real part.
-        var ordered = Directory.EnumerateFiles(directory, "*.cfg", searchOption)
-            .OrderBy(p => p.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/'), StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        foreach (var path in ordered.Where(p => !IsDeprecatedCfgPath(p)).Concat(ordered.Where(IsDeprecatedCfgPath)))
+        var ordered = database.Files.Where(f => !f.IsDeprecated).Concat(database.Files.Where(f => f.IsDeprecated));
+        foreach (var file in ordered)
         {
-            var isDeprecated = IsDeprecatedCfgPath(path);
+            if (!file.Parsed)
+            {
+                errors.Add(new PartCatalogueFileError(file.AbsolutePath, file.Error ?? "parse failed"));
+                continue;
+            }
             try
             {
-                var result = ConfigParser.ParseFile(path);
-                if (!result.Success || result.File is null)
-                {
-                    var msg = result.Diagnostics.Count > 0
-                        ? string.Join(" | ", result.Diagnostics.Select(d => d.ToString()))
-                        : "parse failed";
-                    errors.Add(new PartCatalogueFileError(path, msg));
-                    continue;
-                }
-
                 var before = parts.Count;
-                Collect(result.File.Nodes, parts, Path.GetDirectoryName(Path.GetFullPath(path)));
-                if (isDeprecated)
+                Collect(file.File!.Nodes, parts, file.Directory);
+                if (file.IsDeprecated)
                     for (var i = before; i < parts.Count; i++)
                         deprecated.Add(parts[i]);
             }
             catch (Exception ex)
             {
-                errors.Add(new PartCatalogueFileError(path, ex.Message));
+                errors.Add(new PartCatalogueFileError(file.AbsolutePath, ex.Message));
             }
         }
 
         return (new PartCatalogue(parts, deprecated), errors);
-    }
-
-    /// <summary>
-    /// True when <paramref name="path"/> walks through a <c>zDeprecated</c> directory.
-    /// Those trees keep superseded part configs for old craft files; they resolve for
-    /// craft loading but must not appear as placeable catalogue rows.
-    /// </summary>
-    private static bool IsDeprecatedCfgPath(string path)
-    {
-        var segments = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        foreach (var segment in segments)
-        {
-            if (string.Equals(segment, "zDeprecated", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
     }
 
     private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, string? configDirectory)
