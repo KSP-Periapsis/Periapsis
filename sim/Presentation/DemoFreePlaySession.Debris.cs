@@ -53,6 +53,7 @@ public sealed partial class DemoFreePlaySession
         int index, PhysicsState phys, BodyRecord body, double deltaTime, out bool touchedDown)
     {
         touchedDown = false;
+        var dbLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var entry = World.Vessels[index];
         var parts = entry.AssemblyParts;
         var attitude = entry.Attitude ?? Quat.Identity;
@@ -60,6 +61,7 @@ public sealed partial class DemoFreePlaySession
             ? (Aero.AtmosphereSource?)atm
             : null;
         var clearance = PieceClearance(parts, attitude, phys.Position);
+        DebrisLaps.Lap(0, ref dbLap);
 
         Dictionary<string, Data.Parts.DragCube>? chuteCubes = null;
         if (parts is { Count: > 0 })
@@ -68,6 +70,7 @@ public sealed partial class DemoFreePlaySession
             chuteCubes = StepParachutes(parts, entry.ActivatedPartIds, atmosphere, phys, deltaTime,
                 index, radar, isLanded: false);
         }
+        DebrisLaps.Lap(1, ref dbLap);
 
         var aeroReady = parts is { Count: > 0 } && atmosphere is not null
             && _dragCubesByPartName is not null && _physicsConfig is not null;
@@ -83,6 +86,7 @@ public sealed partial class DemoFreePlaySession
                 occlusion = occlusion with { CubeOverrides = cubeOverrides };
         }
 
+        DebrisLaps.Lap(2, ref dbLap);
         var mass = phys.Mass > 0 ? phys.Mass : 1.0;
         // Plan 608: the piece turns. It keeps the rate it had at separation (a stored body-frame rate, plus whatever the push of a decoupler gave),
         // and in air the aerodynamic torque turns it (the heavy end leads, as in the original), damped by the config's angular drag.
@@ -91,6 +95,7 @@ public sealed partial class DemoFreePlaySession
         var att = new AttitudeState(attitude, omega0);
         var inertia = turning ? DebrisInertia(index, parts) : 1.0;
         var angularDrag = _physicsConfig?.AngularDragMultiplier ?? 0.0;
+        DebrisLaps.Lap(3, ref dbLap);
         var remaining = deltaTime;
         while (remaining > 0)
         {
@@ -123,13 +128,19 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        DebrisLaps.Lap(4, ref dbLap);
         if (turning && index < World.Vessels.Count)
         {
             var omegaOut = att.AngularVelocity.SqrMagnitude > 1e-12 ? att.AngularVelocity : (Vec3?)null;
             World.SetAttitudeState(index, att.Orientation, omegaOut);
         }
+        DebrisLaps.Lap(5, ref dbLap);
         return phys;
     }
+
+    /// <summary>Plan 618: where one debris piece's bubble step spends its time (clearance, chutes, occlusion and cubes, inertia, the integration loop, the stored attitude); given to the profiler once a frame.</summary>
+    private static readonly Periapsis.Sim.Diagnostics.LapSet DebrisLaps = new(
+        "db.clearance", "db.chutes", "db.occlusion", "db.inertia", "db.integrate", "db.store-attitude");
 
     /// <summary>Plan 608: the scalar moment of inertia of debris <paramref name="index"/> (floored so a light piece cannot take an infinite turning rate), kept for the part list.</summary>
     private double DebrisInertia(int index, IReadOnlyList<CraftAssemblyPart>? parts)

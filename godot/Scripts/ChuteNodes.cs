@@ -25,6 +25,9 @@ public sealed class ChuteNodes
     private readonly Transform3D _canopyRest;
     private readonly (Vector3 Position, Quaternion Rotation, Vector3 Scale) _canopyRestTrs;
     private SimVec3? _trail;
+    private bool? _capShown;
+    private bool? _canopyShown;
+    private bool _atRest;
 
     private ChuteNodes(Node3D canopy, Node3D? cap, string canopyName, ModelClip? semi, ModelClip? full)
     {
@@ -80,16 +83,30 @@ public sealed class ChuteNodes
     public void Apply(ParachuteState? state, Vector3? airflowWorld, double airspeed, double deltaSeconds)
     {
         var pose = ChuteCanopyPose.From(state ?? default);
-        if (_cap is not null)
+        // Plan 618: a packed chute (most of the 95 of the benchmark craft, every frame) wrote the same visibility twice and the rest transform again, and every write of a node notifies
+        // the nodes under it; only a change is written now.
+        if (_cap is not null && _capShown != pose.CapVisible)
+        {
             _cap.Visible = pose.CapVisible;
-        _canopy.Visible = pose.CanopyVisible;
+            _capShown = pose.CapVisible;
+        }
+        if (_canopyShown != pose.CanopyVisible)
+        {
+            _canopy.Visible = pose.CanopyVisible;
+            _canopyShown = pose.CanopyVisible;
+        }
 
         if (!pose.CanopyVisible)
         {
-            _canopy.Transform = _canopyRest;
+            if (!_atRest)
+            {
+                _canopy.Transform = _canopyRest;
+                _atRest = true;
+            }
             _trail = null;
             return;
         }
+        _atRest = false;
 
         var scale = _canopyRestTrs.Scale;
         var clip = pose.Clip == ChuteCanopyClip.Semi ? _semi : _full;

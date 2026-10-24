@@ -5793,6 +5793,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 skip.Add(index);
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.step-debris", ref lapN);
+        DebrisLaps.Flush();
 
         // Highest index first: a total loss removes its vessel and shifts the ones after it.
         grounded.Sort();
@@ -7838,7 +7839,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 foreach (var part in assemblyParts)
                     if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
                         excluded.Add(part.PartName);
-                cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded, _partHullPoints);
+                // Plan 618: a stage press or a decoupling leaves most parts where they were, so what the old cache measured of them is taken over (the mesh points of a part are hundreds of corners).
+                cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded, _partHullPoints, cache);
             }
             var list = cache.Points(MassOf(assemblyParts).Com);
             if (list.Count > 0)

@@ -165,6 +165,63 @@ public sealed class SupportPointCache474Tests
         }
     }
 
+    /// <summary>Plan 618: mesh points for two of the parts (the box path stays for the others), so both direction sets and both corner sources are exercised.</summary>
+    private static Dictionary<string, Vec3d[]> MeshPoints(Random random)
+    {
+        Vec3d[] Cloud(int n, double radius)
+        {
+            var points = new Vec3d[n];
+            for (var i = 0; i < n; i++)
+                points[i] = new Vec3d((random.NextDouble() - 0.5) * 2 * radius, (random.NextDouble() - 0.5) * 3 * radius, (random.NextDouble() - 0.5) * 2 * radius);
+            return points;
+        }
+        return new Dictionary<string, Vec3d[]> { ["tank"] = Cloud(120, 0.6), ["pod"] = Cloud(60, 0.5) };
+    }
+
+    [Fact]
+    public void A_cache_built_from_the_one_before_it_after_parts_left_equals_one_built_from_scratch_to_the_bit()
+    {
+        var random = new Random(618);
+        foreach (var withMesh in new[] { false, true })
+        {
+            var hulls = withMesh ? MeshPoints(random) : null;
+            var parts = RandomCraft(random, 300);
+            var excluded = new HashSet<string> { "wing" };
+            var cache = new SupportPointCache(parts, Cubes, excluded, hulls);
+            for (var round = 0; round < 12; round++)
+            {
+                // A stage press: a run of parts leaves (the order of the rest is kept), and now and then a surviving part has another pose (a rebase) or another variant.
+                var next = new List<CraftAssemblyPart>(parts);
+                var at = random.Next(System.Math.Max(1, next.Count - 20));
+                next.RemoveRange(at, System.Math.Min(next.Count - at, 1 + random.Next(20)));
+                if (round % 3 == 2 && next.Count > 5)
+                {
+                    var i = random.Next(next.Count);
+                    next[i] = next[i] with { LocalPose = new Pose(next[i].LocalPose.Position + new Vec3(0.5, 0, 0), next[i].LocalPose.Rotation) };
+                }
+                var fromBefore = new SupportPointCache(next, Cubes, excluded, hulls, cache);
+                var scratch = new SupportPointCache(next, Cubes, excluded, hulls);
+                var com = Com(next);
+                Assert.Equal(scratch.Points(com), fromBefore.Points(com));
+                if (!withMesh)
+                    Assert.Equal(BruteForce(next, excluded), fromBefore.Points(com));
+                parts = next;
+                cache = fromBefore;
+            }
+        }
+    }
+
+    [Fact]
+    public void A_cache_built_for_other_extents_takes_nothing_from_the_one_before_it()
+    {
+        var random = new Random(61);
+        var parts = RandomCraft(random, 80);
+        var before = new SupportPointCache(parts, Cubes, null);
+        var other = new Dictionary<string, DragCube>(Cubes) { ["tank"] = Cube(3, 3, 3, 0, 0, 0) };
+        var com = Com(parts);
+        Assert.Equal(new SupportPointCache(parts, other, null).Points(com), new SupportPointCache(parts, other, null, null, before).Points(com));
+    }
+
     [Fact]
     public void Identical_boxes_tie_on_every_face_and_the_first_in_part_order_wins_either_way()
     {

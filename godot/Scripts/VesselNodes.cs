@@ -1019,6 +1019,14 @@ public sealed class VesselNodes
 
         AirspeedMetresPerSecond = vessel.AirspeedMetresPerSecond;
         AirflowWorld = AirflowOverride ?? (vessel.CameraLocalAirflow is { } airflowNow ? GodotFrames.Direction(airflowNow) : null);
+        // Plan 618: what every canopy of the vessel trails along this frame (it was worked out again for each chute).
+        _chuteFlow = AirflowOverride;
+        _chuteAirspeed = AirspeedOverride;
+        if (_chuteFlow is null && AirflowWorld is { } flowNow)
+        {
+            _chuteFlow = flowNow;
+            _chuteAirspeed = vessel.AirspeedMetresPerSecond;
+        }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.root-transform", ref lap);
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
         _ablatorFractions = ForcedAblatorFraction is null ? AblatorFractions?.Invoke() : null;
@@ -1031,7 +1039,11 @@ public sealed class VesselNodes
         var radar = RadarAltitudeProvider?.Invoke() ?? double.PositiveInfinity;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.radar", ref lap);
         var up = RadialUpProvider?.Invoke() ?? Vector3.Zero;
+        Vector3? rootOrigin = null;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.root-providers", ref lap);
+        // Plan 618: a lap reads the clock, which costs 0.3 to 0.5 microseconds on some machines (virtual ones), and the 13 laps of a part made the 600-part craft's posing look three times
+        // as dear as it is; they run only for PERIAPSIS_PART_LAPS=1.
+        var partLap = PartLapsOn ? Periapsis.Sim.Diagnostics.FrameProfiler.Mark() : 0;
         for (var i = 0; i < parts.Count && i < _partNodes.Count; i++)
         {
             var part = parts[i];
@@ -1052,23 +1064,25 @@ public sealed class VesselNodes
                 _lastPartTransformValid.Add(i);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("vn.part-written", 0);
             }
-            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.part-transform", ref lap);
+            PartLaps.Lap(9, ref partLap);
             PosePart(i, part, vessel, deltaSeconds, heatRatios);
-            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.pose-part", ref lap);
+            PartLaps.Lap(10, ref partLap);
             if (i < _flagPaints.Count && _flagPaints[i] is { } paint)
                 paint.Apply(part.FlagUrl, part.FlagShown, part.FlagMirrored);
-            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.flag-paint", ref lap);
+            PartLaps.Lap(11, ref partLap);
             if (i < _plumes.Count && _plumes[i] is { } plumes)
             {
                 // An engine burns when the sim says it did on the last step (plan 046), at the vessel's throttle.
                 var firing = part.EngineRunning;
                 var plumeStart = Time.GetTicksUsec();
-                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, Root.GlobalPosition, _plumeTime, part.EngineSecondaryMode);
+                rootOrigin ??= Root.GlobalPosition; // plan 618: the root does not move inside this loop
+                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, rootOrigin.Value, _plumeTime, part.EngineSecondaryMode);
                 _plumeUsec += Time.GetTicksUsec() - plumeStart;
-                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.plumes", ref lap);
+                PartLaps.Lap(12, ref partLap);
             }
         }
 
+        lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         ChooseRealLights();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.choose-lights", ref lap);
         // Plan 391: measured when somebody asks (walking every face of every mesh allocated some 20 MB and took tens of milliseconds for each rebuilt vessel, and only the
@@ -1171,9 +1185,12 @@ public sealed class VesselNodes
             || Math.Abs(now.Basis.Z.X - last.Basis.Z.X) > 1e-5f || Math.Abs(now.Basis.Z.Y - last.Basis.Z.Y) > 1e-5f || Math.Abs(now.Basis.Z.Z - last.Basis.Z.Z) > 1e-5f;
     }
 
+    private Vector3? _chuteFlow;
+    private double _chuteAirspeed;
+
     private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel, double deltaSeconds, IReadOnlyDictionary<string, double>? heatRatios)
     {
-        var ppLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        var ppLap = PartLapsOn ? Periapsis.Sim.Diagnostics.FrameProfiler.Mark() : 0;
         // Plan 430: a broken solar panel is not drawn until an engineer repairs it. Plan 440: a broken leg or wheel keeps its mount and shows the broken
         // look (the damaged transform, or a bent strut without its wheel), so it is visibly there to repair.
         var drawsBroken = index < _partPoses.Count && _partPoses[index] is { Wheel: not null };
@@ -1189,7 +1206,7 @@ public sealed class VesselNodes
             poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0, part.ControlAxes);
         }
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.gimbal", ref ppLap);
+        PartLaps.Lap(0, ref ppLap);
         // Plan 265: the deploy pose first; the wheel offsets compose onto it (docs/21 section 3.5).
         if (index < _deploys.Count && _deploys[index] is { } deploy)
         {
@@ -1199,7 +1216,7 @@ public sealed class VesselNodes
                 deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
         }
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.deploy", ref ppLap);
+        PartLaps.Lap(1, ref ppLap);
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)
         {
             wheelPoses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
@@ -1208,11 +1225,11 @@ public sealed class VesselNodes
             wheelPoses.ApplyServo(part.ServoJoint);
         }
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.wheel", ref ppLap);
+        PartLaps.Lap(2, ref ppLap);
         if (index < _lights.Count && _lights[index] is { } lights)
             lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true, deltaSeconds);
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.lights", ref ppLap);
+        PartLaps.Lap(3, ref ppLap);
         if (index < _heat.Count && _heat[index] is { } heat)
         {
             var ratio = ForcedHeatRatio
@@ -1224,7 +1241,7 @@ public sealed class VesselNodes
                     ?? (_ablatorFractions is not null && part.PartInstanceId is { } charId && _ablatorFractions.TryGetValue(charId, out var fraction) ? fraction : 1.0));
         }
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.heat", ref ppLap);
+        PartLaps.Lap(4, ref ppLap);
         // Plan 295: the emissive glow follows the engine's throttle and the part's temperature.
         if (index < _glows.Count && _glows[index] is { } glow)
         {
@@ -1236,24 +1253,17 @@ public sealed class VesselNodes
             glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio, SecondaryMode: part.EngineSecondaryMode));
         }
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.glow", ref ppLap);
+        PartLaps.Lap(5, ref ppLap);
         if (index < _fairings.Count && _fairings[index] is { } fairingShell)
             fairingShell.Apply(part.FairingDeployed, deltaSeconds, part.Fairing?.EjectionForce ?? FairingShell.DefaultEjectionForce);
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.fairing", ref ppLap);
+        PartLaps.Lap(6, ref ppLap);
         if (index < _chutes.Count && _chutes[index] is { } chute)
         {
-            Vector3? flow = AirflowOverride;
-            var airspeed = AirspeedOverride;
-            if (flow is null && vessel.CameraLocalAirflow is { } airflow)
-            {
-                flow = GodotFrames.Direction(airflow);
-                airspeed = vessel.AirspeedMetresPerSecond;
-            }
-            chute.Apply(part.Parachute, flow, airspeed, deltaSeconds);
+            chute.Apply(part.Parachute, _chuteFlow, _chuteAirspeed, deltaSeconds);
         }
 
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.chute", ref ppLap);
+        PartLaps.Lap(7, ref ppLap);
         if (index < _clamps.Count && _clamps[index] is { } clamp && GroundProbe is { } probe && UpProvider is { } up)
         {
             // Plan 401: a redo of an unfolded clamp costs a ground probe of some 3 ms; at most two a frame, the rest next frame (a tower of eight did all of them in one 25 ms frame).
@@ -1265,8 +1275,21 @@ public sealed class VesselNodes
                     --_clampRedosLeft;
             }
         }
-            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.clamp", ref ppLap);
+        PartLaps.Lap(8, ref ppLap);
     }
+
+    /// <summary>
+    /// Plan 618: the laps of the per-part loop, kept per slot and given to the profiler once a frame by <see cref="FlushProfile"/> (a lap by name is six dictionary updates, more than a part's work
+    /// between two laps, and 600 parts at 13 laps was 1.5 to 2 ms of the profile's own cost).
+    /// </summary>
+    private static readonly bool PartLapsOn = System.Environment.GetEnvironmentVariable("PERIAPSIS_PART_LAPS") == "1";
+
+    private static readonly Periapsis.Sim.Diagnostics.LapSet PartLaps = new(
+        "pp.gimbal", "pp.deploy", "pp.wheel", "pp.lights", "pp.heat", "pp.glow", "pp.fairing", "pp.chute", "pp.clamp",
+        "vn.part-transform", "vn.pose-part", "vn.flag-paint", "vn.plumes");
+
+    /// <summary>Gives the per-part laps of every vessel posed since the last call to the profiler (once a frame, after the last vessel).</summary>
+    public static void FlushProfile() => PartLaps.Flush();
 
     private void ClearChildren()
     {

@@ -84,11 +84,43 @@ public sealed class PlumeNodes
         /// <summary>The throttle of the last <see cref="Apply"/>.</summary>
         public double Throttle { get; internal set; }
 
+        /// <summary>
+        /// Plan 618: the part's plumes; with <see cref="ExitStale"/> it lets a nozzle that draws nothing (an engine that is not burning) leave its exit and direction to be worked out when somebody reads
+        /// them (the jet shimmer, the harness) from the nodes as they are then, instead of reading four node transforms from the engine for every idle nozzle of every part every frame.
+        /// </summary>
+        internal PlumeNodes? Owner;
+
+        internal bool ExitStale;
+
+        /// <summary>What <see cref="PlumeNodes.Apply"/> last set on the tube's visibility (the node is read back only by <see cref="Visible"/>).</summary>
+        internal bool TubeShown;
+
+        private Vector3 _exitWorld;
+        private Vector3 _exhaustWorld;
+
         /// <summary>World position of the bell exit (where the plume starts).</summary>
-        public Vector3 ExitWorld { get; internal set; }
+        public Vector3 ExitWorld
+        {
+            get
+            {
+                if (ExitStale)
+                    Owner?.RefreshExit(this);
+                return _exitWorld;
+            }
+            internal set => _exitWorld = value;
+        }
 
         /// <summary>World unit direction the exhaust leaves in.</summary>
-        public Vector3 ExhaustWorld { get; internal set; }
+        public Vector3 ExhaustWorld
+        {
+            get
+            {
+                if (ExitStale)
+                    Owner?.RefreshExit(this);
+                return _exhaustWorld;
+            }
+            internal set => _exhaustWorld = value;
+        }
 
         /// <summary>True while the plume is drawn.</summary>
         public bool Visible => Tube.Visible;
@@ -260,7 +292,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, NozzleOptimisation = optimisation, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
+            plumes._plumes.Add(new Plume { Owner = plumes, Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, NozzleOptimisation = optimisation, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
         }
         return plumes;
     }
@@ -274,7 +306,8 @@ public sealed class PlumeNodes
     public void Apply(bool firing, double throttle, double ambientPressureAtm, Func<Vector3, Vector3, Vector3?>? groundProbe,
         double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds, bool secondaryMode = false)
     {
-        var restDown = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+        // Plan 618: read from the engine only when a nozzle draws (the exit and direction of the others are worked out when read, RefreshExit).
+        Vector3? restDownNow = null;
         // Plan 357: what the engine's effects draw in this mode (a jet draws no flame; the dual-mode engine's two modes differ).
         var flame = _flames.Length == 0 ? new EngineFlame(Style, null, Array.Empty<(double, double)>(), false) : _flames[secondaryMode ? 1 : 0];
         var drawn = flame.Style ?? Style;
@@ -301,19 +334,25 @@ public sealed class PlumeNodes
                     : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm, ExpandOld ? null : plume.NozzleOptimisation);
             plume.Parameters = p;
             plume.Throttle = throttle;
-            // Plan 385: the exhaust leaves along the nozzle's own turn (the gimbal), not the part's fixed -Y.
-            var down = ExhaustDirection(plume, restDown);
-            // Plan 361: the exit and the exhaust direction are kept even while no flame is drawn (a jet's shimmer and trail start there).
-            var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
-            plume.ExitWorld = exit;
-            plume.ExhaustWorld = down;
-            if (plume.Tube.Visible != p.Visible)
+            if (plume.TubeShown != p.Visible)
+            {
                 plume.Tube.Visible = p.Visible;
+                plume.TubeShown = p.Visible;
+            }
             if (!p.Visible)
             {
+                // Plan 361: the exit and the exhaust direction are kept even while no flame is drawn (a jet's shimmer and trail start there); plan 618: as of when they are read.
+                plume.ExitStale = true;
                 plume.LengthMetres = 0.0;
                 continue;
             }
+            // Plan 385: the exhaust leaves along the nozzle's own turn (the gimbal), not the part's fixed -Y.
+            restDownNow ??= RestDown();
+            var down = ExhaustDirection(plume, restDownNow.Value);
+            var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
+            plume.ExitStale = false;
+            plume.ExitWorld = exit;
+            plume.ExhaustWorld = down;
 
             var distance = double.PositiveInfinity;
             // The facility ray first, only when the ground can be near (the pad and its trench are under 300 m): where a facility lies below the bell
@@ -369,6 +408,20 @@ public sealed class PlumeNodes
 
     /// <summary>Plan 414 diagnostic: <c>PERIAPSIS_PLUME_EXPAND_OLD=1</c> draws the plan 322 plume (a 1.2 bloom in vacuum, whatever the nozzle), for the before pictures.</summary>
     private static readonly bool ExpandOld = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_EXPAND_OLD") == "1";
+
+    /// <summary>The part's own -Y in the world (the exhaust direction before a nozzle's own turn).</summary>
+    private Vector3 RestDown() => (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+
+    /// <summary>Plan 618: works out the exit and direction of a nozzle that drew nothing at its last <see cref="Apply"/>, from the nodes as they are now (the same values <see cref="Apply"/> sets for a nozzle that draws).</summary>
+    internal void RefreshExit(Plume plume)
+    {
+        if (!GodotObject.IsInstanceValid(_clone) || !GodotObject.IsInstanceValid(plume.Thrust) || !plume.Thrust.IsInsideTree() || !_clone.IsInsideTree())
+            return;
+        plume.ExitStale = false;
+        var down = ExhaustDirection(plume, RestDown());
+        plume.ExitWorld = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
+        plume.ExhaustWorld = down;
+    }
 
     private Vector3 ExhaustDirection(Plume plume, Vector3 restDown)
     {

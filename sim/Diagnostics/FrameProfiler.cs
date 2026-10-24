@@ -74,15 +74,25 @@ public static class FrameProfiler
     }
 
     /// <summary>Adds <paramref name="ms"/> to the scope called <paramref name="name"/>.</summary>
-    public static void Add(string name, double ms)
+    public static void Add(string name, double ms) => Add(name, ms, 1);
+
+    /// <summary>Adds <paramref name="ms"/> (the sum of <paramref name="calls"/> calls) to the scope called <paramref name="name"/>.</summary>
+    public static void Add(string name, double ms, int calls)
     {
         Totals.TryGetValue(name, out var t);
-        Totals[name] = (t.Ms + ms, t.Calls + 1);
+        Totals[name] = (t.Ms + ms, t.Calls + calls);
         Cumulative.TryGetValue(name, out var c);
-        Cumulative[name] = (c.Ms + ms, c.Calls + 1);
+        Cumulative[name] = (c.Ms + ms, c.Calls + calls);
         FrameSum.TryGetValue(name, out var f);
         FrameSum[name] = f + ms;
     }
+
+    /// <summary>The current timestamp (bytes allocated in allocation mode) for <see cref="LapSet"/>; only meaningful while profiling is on.</summary>
+    internal static long Stamp() => Now();
+
+    /// <summary>The milliseconds (KiB in allocation mode) between two <see cref="Stamp"/> values.</summary>
+    internal static double Between(long from, long to) =>
+        AllocationMode ? (to - from) / 1024.0 : (to - from) * 1000.0 / Stopwatch.Frequency;
 
     private static readonly Dictionary<string, double> FrameSum = new();
     private static long _lastEnd;

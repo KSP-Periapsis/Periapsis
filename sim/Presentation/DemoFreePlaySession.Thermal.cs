@@ -404,7 +404,9 @@ public sealed partial class DemoFreePlaySession
     private ThermalSnapshot BuildThermalSnapshot(Periapsis.Sim.World.WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts,
         PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body, ThermalWork ws)
     {
+        var lapT = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         ThermalPrepare(ws, parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ts.prepare", ref lapT);
         var n = parts.Count;
         // The flow, in the frame the atmosphere co-rotates with (plan 021a).
         var ambient = AmbientKelvin(atmosphere, phys, out var density, out var altitude);
@@ -458,8 +460,10 @@ public sealed partial class DemoFreePlaySession
                 }
             }
             velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ts.occlusion", ref lapT);
             VesselAeroSampler.SampleExposureInto(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
                 VesselAeroSampler.DefaultDragCubeLabel, occlusion, ws.Exposed, ws.Total, ws.Has, ws.Windward);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ts.exposure", ref lapT);
             // Plan 576: the parts in the wake of a wider part ahead of them (the shield behind a stack's nose, along the flow) are not
             // hit by it. The shares depend on the part list and the flow direction alone: recomputed when either changed by over a degree.
             if (speed > 0 && flow.ConvectiveCoefficient > 0)
@@ -494,6 +498,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ts.wake", ref lapT);
         var stored = entry.PartTemperatures;
         var inventory = entry.Inventory as ResourceInventory;
         var ablatorTankIndex = ws.AblatorTank;
@@ -504,6 +509,7 @@ public sealed partial class DemoFreePlaySession
         var tempsReused = stored is not null && ReferenceEquals(stored, ws.Map) && ReferenceEquals(ws.TempsRoot, root);
         // Plan 401: the index and the conduction links depend on the part list alone; built once per list.
         var listStatic = ThermalListStatic(parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ts.list-static", ref lapT);
         var index = listStatic.Index;
         // Plan 578: a chute with its canopy open has the canopy (its own temperature, StepCanopies) in the flow; the packed part behind it is
         // not hit by it. With the skin model a part left exposed at re-entry speed would reach its limit in a fraction of a second, before

@@ -1434,6 +1434,7 @@ public partial class Boot : Node3D
         _camera?.UpdateOrbit(_focusTarget);
         UpdateSky(frame);
         UpdateEvaChute(frame);
+        VesselNodes.FlushProfile(); // plan 618: the per-part laps of this frame's vessels
         var mapStartUsec = Time.GetTicksUsec();
         _map?.Update();
         // Plan 331: the cost of posing the flight scene (map excluded), for the map's frame-cost report.

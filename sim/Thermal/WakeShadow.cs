@@ -30,6 +30,28 @@ public static class WakeShadow
     /// </summary>
     public const double LeakAreaSquareMetres = 0.13;
 
+    /// <summary>The per-part numbers of one call, kept per thread (the arrays are reused, a call makes none once they are long enough).</summary>
+    private sealed class Scratch
+    {
+        public Vec3[] Positions = Array.Empty<Vec3>();
+        public double[] Along = Array.Empty<double>();
+        public double[] Radius = Array.Empty<double>();
+        public bool[] Counts = Array.Empty<bool>();
+
+        public void Ensure(int n)
+        {
+            if (Positions.Length >= n)
+                return;
+            Positions = new Vec3[n];
+            Along = new double[n];
+            Radius = new double[n];
+            Counts = new bool[n];
+        }
+    }
+
+    [ThreadStatic]
+    private static Scratch? _scratch;
+
     /// <summary>
     /// Plan 621 [P]: the share of its own silhouette a part other than a chute keeps in a wake (at most <see cref="LeakAreaSquareMetres"/>).
     /// The absolute leak gave a 0.6 m reaction wheel behind a shielded pod 0.13 m2, its whole silhouette, and it reached 0.80 of its skin limit.
@@ -49,22 +71,40 @@ public static class WakeShadow
             factor[k] = 1.0;
         if (v.SqrMagnitude <= 0)
             return;
+        // Plan 618: what a pair test reads of a part (its place, how far along the flow it is, its disc radius) is worked out once for each part, not once for each pair: the pair loop over
+        // 600 parts is 360,000 tests, 6 ms on a stage press and again whenever the flow turns by a degree. The same numbers, the same order of arithmetic, so the same factors.
+        var scratch = _scratch ??= new Scratch();
+        scratch.Ensure(n);
+        var positions = scratch.Positions;
+        var along = scratch.Along;
+        var radius = scratch.Radius;
+        var counts = scratch.Counts;
+        for (var k = 0; k < n; k++)
+        {
+            counts[k] = eligible[k] && windward[k] > 0;
+            if (!counts[k])
+                continue;
+            var pk = parts[k].LocalPose.Position;
+            positions[k] = pk;
+            along[k] = Vec3.Dot(pk, v);
+            radius[k] = System.Math.Sqrt(windward[k] / System.Math.PI);
+        }
         for (var j = 0; j < n; j++)
         {
-            if (!eligible[j] || windward[j] <= 0)
+            if (!counts[j])
                 continue;
-            var pj = parts[j].LocalPose.Position;
-            var rj = System.Math.Sqrt(windward[j] / System.Math.PI);
-            var aj = Vec3.Dot(pj, v);
+            var pj = positions[j];
+            var rj = radius[j];
+            var aj = along[j];
             var cover = 0.0;
             for (var i = 0; i < n; i++)
             {
-                if (i == j || !eligible[i] || windward[i] <= 0)
+                if (i == j || !counts[i])
                     continue;
-                var pi = parts[i].LocalPose.Position;
-                if (Vec3.Dot(pi, v) < aj + UpstreamMargin)
+                var pi = positions[i];
+                if (along[i] < aj + UpstreamMargin)
                     continue;
-                var ri = System.Math.Sqrt(windward[i] / System.Math.PI);
+                var ri = radius[i];
                 var d = pj - pi;
                 var lateral = d - v * Vec3.Dot(d, v);
                 var dist = lateral.Magnitude;

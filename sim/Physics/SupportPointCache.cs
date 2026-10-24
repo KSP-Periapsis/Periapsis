@@ -10,12 +10,17 @@ namespace Periapsis.Sim.Physics;
 /// scan every corner of every part again.
 /// <para>
 /// Every counted part's <c>DragCube</c> box gives 8 corners (a part with no cube, one point at its origin), in the assembly frame and before the centre of mass is taken off. For each of the 26 directions of the <c>{-1,0,1}</c> cube the
-/// corner with the largest dot product is the support point. The corners are grouped in blocks of <see cref="PartsPerBlock"/> parts and each block keeps its best corner per direction, so a pose change of a few parts measures the
-/// blocks they are in (and only those); a mass change measures nothing, because the winning corner does not depend on the centre of mass, which is taken off only when the points are read.
+/// corner with the largest dot product is the support point. The corners of a part are scanned once, for its best corner per direction (plan 618), and the parts are grouped in blocks of <see cref="PartsPerBlock"/> parts, each block keeping
+/// its best corner per direction among its parts' bests, so a pose change of a few parts measures those parts and the blocks they are in (and only those); a mass change measures nothing, because the winning corner does not depend on the
+/// centre of mass, which is taken off only when the points are read.
 /// </para>
 /// <para>
 /// The winner of a direction is chosen on the corner's body-frame position before the centre of mass is taken off, the first corner in part order on an exact tie, so the answer depends only on the poses: the same for a cache that was
-/// brought along by updates and one built from scratch.
+/// brought along by updates and one built from scratch. (The first best of each part, then the first best of the parts in order, is the first best of all the corners in order: the same winner as one scan of every corner.)
+/// </para>
+/// <para>
+/// Plan 618: a cache built from the one before it (a stage press takes parts away, and with the mesh points of plan 541 a part has hundreds of corners, so scanning all of them again for each of the 50 directions took 40 to 80 ms on the
+/// 600-part benchmark craft) takes the per-part bests of each part that is still there with the same name, variant and pose, and scans the corners of the others.
 /// </para>
 /// </summary>
 public sealed class SupportPointCache
@@ -63,11 +68,19 @@ public sealed class SupportPointCache
     private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _extents;
     private readonly IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _hulls;
     private readonly bool[] _counted;
-    private readonly int[] _start;
-    private readonly Vec3[] _corners;
-    private readonly double[] _bestValue;
-    private readonly int[] _bestCorner;
+
+    /// <summary>The best corner of each part and direction (index part * directions + direction), and its dot product before the centre of mass is taken off; unused for a part that is not counted.</summary>
+    private readonly Vec3[] _partCorner;
+    private readonly double[] _partValue;
+
+    /// <summary>The best corner of each block and direction, its value, and whether the block has one.</summary>
+    private readonly Vec3[] _blockCorner;
+    private readonly double[] _blockValue;
+    private readonly bool[] _blockHas;
     private readonly int _blocks;
+
+    private Vec3[] _scratch = new Vec3[64];
+    private Vec3[] _scratchBody = new Vec3[64];
 
     /// <summary>The part list whose poses the corners stand at.</summary>
     public IReadOnlyList<CraftAssemblyPart> Source { get; private set; }
@@ -78,38 +91,72 @@ public sealed class SupportPointCache
     /// <param name="excludedPartNames">Part names that do not count (wheels, legs, launch clamps).</param>
     /// <param name="hullPointsByPartName">Plan 541: the points of each part's drawn mesh (<see cref="Data.Parts.PartHullPoints"/>, same keys as the extents). A part that has them contributes them in place of its box's 8 corners, so a round
     /// part does not stand on a corner beyond its skin; a part without them keeps its box.</param>
+    /// <param name="previous">Plan 618: a cache built for the same extents and mesh points (another list of the same craft: a stage press, a decoupling); the parts of it that are in <paramref name="parts"/> with the same name, variant and pose
+    /// (bit for bit) and the same counting take its per-part bests.</param>
     public SupportPointCache(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName, ISet<string>? excludedPartNames,
-        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null)
+        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null, SupportPointCache? previous = null)
     {
         Source = parts;
         _extents = partExtentsByPartName;
         _hulls = hullPointsByPartName;
         Directions = hullPointsByPartName is { Count: > 0 } ? MeshDirections : BaseDirections;
         _counted = new bool[parts.Count];
-        _start = new int[parts.Count + 1];
-        var total = 0;
+        _partCorner = new Vec3[parts.Count * Directions.Length];
+        _partValue = new double[parts.Count * Directions.Length];
+        _blocks = (parts.Count + PartsPerBlock - 1) / PartsPerBlock;
+        _blockCorner = new Vec3[_blocks * Directions.Length];
+        _blockValue = new double[_blocks * Directions.Length];
+        _blockHas = new bool[_blocks * Directions.Length];
+
+        Dictionary<string, int>? previousIndexById = null;
+        var usable = previous is not null && ReferenceEquals(previous._extents, _extents) && ReferenceEquals(previous._hulls, _hulls) && previous.Directions.Length == Directions.Length;
+        if (usable)
+        {
+            previousIndexById = new Dictionary<string, int>(previous!.Source.Count, StringComparer.Ordinal);
+            for (var j = 0; j < previous.Source.Count; j++)
+                if (previous.Source[j].PartInstanceId is { } id)
+                    previousIndexById[id] = j;
+        }
+
         for (var i = 0; i < parts.Count; i++)
         {
             var p = parts[i];
             _counted[i] = !(excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName));
-            _start[i] = total;
-            if (_counted[i])
-                total += CornerCount(p);
+            if (!_counted[i])
+                continue;
+            if (previousIndexById is not null && p.PartInstanceId is { } pid && previousIndexById.TryGetValue(pid, out var j)
+                && previous!._counted[j] && SamePart(previous.Source[j], p))
+            {
+                Array.Copy(previous._partCorner, j * Directions.Length, _partCorner, i * Directions.Length, Directions.Length);
+                Array.Copy(previous._partValue, j * Directions.Length, _partValue, i * Directions.Length, Directions.Length);
+                continue;
+            }
+            MeasurePart(i);
         }
-        _start[parts.Count] = total;
-        _corners = new Vec3[total];
-        _blocks = (parts.Count + PartsPerBlock - 1) / PartsPerBlock;
-        _bestValue = new double[_blocks * Directions.Length];
-        _bestCorner = new int[_blocks * Directions.Length];
-        for (var i = 0; i < parts.Count; i++)
-            if (_counted[i])
-                FillCorners(i);
         for (var b = 0; b < _blocks; b++)
             RescanBlock(b);
     }
 
+    private static bool SamePart(CraftAssemblyPart a, CraftAssemblyPart b) =>
+        string.Equals(a.PartName, b.PartName, StringComparison.Ordinal) && string.Equals(a.Variant, b.Variant, StringComparison.Ordinal)
+        && SameBits(a.LocalPose.Position.X, b.LocalPose.Position.X) && SameBits(a.LocalPose.Position.Y, b.LocalPose.Position.Y) && SameBits(a.LocalPose.Position.Z, b.LocalPose.Position.Z)
+        && SameBits(a.LocalPose.Rotation.X, b.LocalPose.Rotation.X) && SameBits(a.LocalPose.Rotation.Y, b.LocalPose.Rotation.Y)
+        && SameBits(a.LocalPose.Rotation.Z, b.LocalPose.Rotation.Z) && SameBits(a.LocalPose.Rotation.W, b.LocalPose.Rotation.W);
+
+    /// <summary>True when two numbers are the same bits (the cache reuses a part's measurement only when its pose is exactly what was measured).</summary>
+    private static bool SameBits(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
     /// <summary>True when the cache holds no corner (no counted part).</summary>
-    public bool IsEmpty => _corners.Length == 0;
+    public bool IsEmpty
+    {
+        get
+        {
+            for (var i = 0; i < _blockHas.Length; i++)
+                if (_blockHas[i])
+                    return false;
+            return true;
+        }
+    }
 
     private bool TryHull(CraftAssemblyPart p, out Data.Geometry.Vec3d[] points)
     {
@@ -132,10 +179,14 @@ public sealed class SupportPointCache
     private int CornerCount(CraftAssemblyPart p) =>
         TryHull(p, out var hull) ? hull.Length : p.PartName is { } name && _extents is not null && _extents.ContainsKey(name) ? 8 : 1;
 
-    private void FillCorners(int i)
+    /// <summary>Writes the corners of part <paramref name="i"/> into the scratch buffer and returns how many.</summary>
+    private int FillCorners(int i)
     {
         var p = Source[i];
-        var at = _start[i];
+        var count = CornerCount(p);
+        if (_scratch.Length < count)
+            _scratch = new Vec3[System.Math.Max(count, _scratch.Length * 2)];
+        var at = 0;
         if (TryHull(p, out var hull))
         {
             var rot = p.LocalPose.Rotation;
@@ -156,7 +207,7 @@ public sealed class SupportPointCache
                     y = System.Math.Clamp(y, b.Centre.Y - b.Extent.Y * 0.5, b.Centre.Y + b.Extent.Y * 0.5);
                     z = System.Math.Clamp(z, b.Centre.Z - b.Extent.Z * 0.5, b.Centre.Z + b.Extent.Z * 0.5);
                 }
-                _corners[at++] = p.LocalPose.Position + rot.Rotate(new Vec3(x, y, z));
+                _scratch[at++] = p.LocalPose.Position + rot.Rotate(new Vec3(x, y, z));
             }
         }
         else if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
@@ -169,36 +220,72 @@ public sealed class SupportPointCache
                     for (var sz = -1; sz <= 1; sz += 2)
                     {
                         var local = centreLocal + new Vec3(sx * half.X, sy * half.Y, sz * half.Z);
-                        _corners[at++] = p.LocalPose.Position + rot.Rotate(local);
+                        _scratch[at++] = p.LocalPose.Position + rot.Rotate(local);
                     }
         }
         else
         {
-            _corners[at] = p.LocalPose.Position;
+            _scratch[at++] = p.LocalPose.Position;
         }
+        return at;
     }
 
+    /// <summary>Finds the best corner of part <paramref name="i"/> for each direction (the first of equals, in corner order).</summary>
     [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
-    private void RescanBlock(int block)
+    private void MeasurePart(int i)
     {
-        var first = _start[System.Math.Min(block * PartsPerBlock, Source.Count)];
-        var last = _start[System.Math.Min((block + 1) * PartsPerBlock, Source.Count)];
+        var count = FillCorners(i);
+        // The body frame of each corner once, not once for each of the directions.
+        if (_scratchBody.Length < count)
+            _scratchBody = new Vec3[_scratch.Length];
+        for (var c = 0; c < count; c++)
+            _scratchBody[c] = CraftAssembly.AssemblyToBodyPosition(_scratch[c]);
+        var corners = _scratchBody;
         for (var d = 0; d < Directions.Length; d++)
         {
             var dir = Directions[d];
             var best = -1;
             var bestDot = 0.0;
-            for (var c = first; c < last; c++)
+            for (var c = 0; c < count; c++)
             {
-                var dot = Vec3.Dot(CraftAssembly.AssemblyToBodyPosition(_corners[c]), dir);
+                var dot = Vec3.Dot(corners[c], dir);
                 if (best < 0 || dot > bestDot)
                 {
                     best = c;
                     bestDot = dot;
                 }
             }
-            _bestCorner[block * Directions.Length + d] = best;
-            _bestValue[block * Directions.Length + d] = bestDot;
+            // The corner is kept in the assembly frame (the centre of mass is taken off in it).
+            _partCorner[i * Directions.Length + d] = _scratch[best];
+            _partValue[i * Directions.Length + d] = bestDot;
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
+    private void RescanBlock(int block)
+    {
+        var first = System.Math.Min(block * PartsPerBlock, Source.Count);
+        var last = System.Math.Min((block + 1) * PartsPerBlock, Source.Count);
+        for (var d = 0; d < Directions.Length; d++)
+        {
+            var has = false;
+            var bestDot = 0.0;
+            var bestCorner = default(Vec3);
+            for (var i = first; i < last; i++)
+            {
+                if (!_counted[i])
+                    continue;
+                var dot = _partValue[i * Directions.Length + d];
+                if (!has || dot > bestDot)
+                {
+                    has = true;
+                    bestDot = dot;
+                    bestCorner = _partCorner[i * Directions.Length + d];
+                }
+            }
+            _blockHas[block * Directions.Length + d] = has;
+            _blockValue[block * Directions.Length + d] = bestDot;
+            _blockCorner[block * Directions.Length + d] = bestCorner;
         }
     }
 
@@ -214,7 +301,7 @@ public sealed class SupportPointCache
         {
             if (!_counted[i])
                 continue;
-            FillCorners(i);
+            MeasurePart(i);
             dirty[i / PartsPerBlock] = true;
         }
         for (var b = 0; b < _blocks; b++)
@@ -229,25 +316,26 @@ public sealed class SupportPointCache
     public List<Vec3> Points(Vec3 centreOfMass)
     {
         var result = new List<Vec3>();
-        if (_corners.Length == 0)
+        if (IsEmpty)
             return result;
         for (var d = 0; d < Directions.Length; d++)
         {
-            var best = -1;
+            var has = false;
             var bestDot = 0.0;
+            var bestCorner = default(Vec3);
             for (var b = 0; b < _blocks; b++)
             {
-                var corner = _bestCorner[b * Directions.Length + d];
-                if (corner < 0)
+                if (!_blockHas[b * Directions.Length + d])
                     continue;
-                var dot = _bestValue[b * Directions.Length + d];
-                if (best < 0 || dot > bestDot)
+                var dot = _blockValue[b * Directions.Length + d];
+                if (!has || dot > bestDot)
                 {
-                    best = corner;
+                    has = true;
                     bestDot = dot;
+                    bestCorner = _blockCorner[b * Directions.Length + d];
                 }
             }
-            var point = CraftAssembly.AssemblyToBodyPosition(_corners[best] - centreOfMass);
+            var point = CraftAssembly.AssemblyToBodyPosition(bestCorner - centreOfMass);
             var duplicate = false;
             foreach (var existing in result)
                 if ((existing - point).Magnitude < VesselCollisionShape.SupportPointMergeMetres)
