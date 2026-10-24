@@ -387,7 +387,7 @@ public static class EditorSymmetry
     /// <see cref="MapByParent"/> carries a part by the turn that took one wing to the other, which puts a sensor from the top of one wing under the other. Null when the pair is on top of
     /// each other, or the plane is horizontal (the pair stands one above the other: no fore/aft to keep), where the rigid map is right.
     /// </summary>
-    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis = null)
+    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis = null, bool vesselStandsUp = false)
     {
         var across = toParent.Position - fromParent.Position;
         if (across.SqrMagnitude < 1e-10 || nodeDirLocal.SqrMagnitude < 1e-12)
@@ -397,6 +397,10 @@ public static class EditorSymmetry
         var forward = Vec3.Cross(normal, up);
         if (forward.SqrMagnitude < 1e-6)
             return null;
+        // Plan 595: in the VAB the vessel stands up, so "along the vessel" is the vertical, not the horizontal line across the pair; with the horizontal one a booster on a radial
+        // decoupler had its own vertical swapped for its fore/aft axis (the twin nozzle-up).
+        if (vesselStandsUp && System.Math.Abs(Vec3.Dot(normal, up)) < 0.5)
+            forward = up;
         var mid = (fromParent.Position + toParent.Position) * 0.5;
         var position = subject.Position - normal * (2.0 * Vec3.Dot(subject.Position - mid, normal));
         return new Pose(position, ReflectedRotation(subject.Rotation, normal, forward.Normalized, nodeDirLocal, null, negatedAxis));

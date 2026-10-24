@@ -196,6 +196,10 @@ public static class EditorPlacement
         var nodes = part.GetAttachmentNodes();
         if (!TryGetSurfaceNode(nodes, out var surface))
             return false;
+        // Plan 595: a solid booster is a radial part first as well. Its stack nodes lie metres from its surface node (a Kickback's are 7.4 m out), so with one in hand a free node of the
+        // tank under it was within the screen snap and won over the radial decoupler under the cursor: the booster stack-snapped into the tank.
+        if (IsSolidBooster(part))
+            return true;
         var stacks = 0;
         foreach (var n in nodes)
         {
@@ -206,6 +210,22 @@ public static class EditorPlacement
                 return false;
         }
         return stacks > 0;
+    }
+
+    /// <summary>Plan 595: whether the part is an engine that burns solid fuel (a module <c>ModuleEngines*</c> with a <c>SolidFuel</c> propellant).</summary>
+    public static bool IsSolidBooster(PartDefinition part)
+    {
+        foreach (var module in part.SourceNode.Nodes)
+        {
+            if (module.Name != "MODULE" || module.GetValues("name") is not { Count: > 0 } v || !v[0].Trim().StartsWith("ModuleEngines", StringComparison.Ordinal))
+                continue;
+            foreach (var propellant in module.Nodes)
+            {
+                if (propellant.Name == "PROPELLANT" && propellant.GetValues("name") is { Count: > 0 } p && p[0].Trim() == "SolidFuel")
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The part's surface node (<c>node_attach</c>), if it has one.</summary>

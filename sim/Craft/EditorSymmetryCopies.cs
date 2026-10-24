@@ -90,7 +90,7 @@ public static class EditorSymmetryCopies
         if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
             && draft.GetGroupMembers(from.EntryId).Count == 2
             && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Mirror
-            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir, negatedAxis) is { } reflected)
+            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir, negatedAxis, draft.Facility == EditorFacility.VAB) is { } reflected)
             return reflected;
         return EditorSymmetry.MapByParent(fromPose, toPose, subject);
     }
