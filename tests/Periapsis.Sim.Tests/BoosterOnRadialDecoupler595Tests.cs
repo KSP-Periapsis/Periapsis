@@ -51,6 +51,36 @@ public class BoosterOnRadialDecoupler595Tests
         Assert.Empty(failures);
     }
 
+    /// <summary>Mirror 3x and 4x are rings about the vertical in the VAB: the decouplers' ring images (<c>ImagesAbout</c>) and the boosters carried onto them all stand nozzle down at one height.</summary>
+    [Theory]
+    [InlineData("solidBooster1-1", 3)]
+    [InlineData("MassiveBooster", 3)]
+    [InlineData("Pollux", 4)]
+    [InlineData("solidBooster_v2", 4)]
+    public void Ring_twins_of_a_booster_on_decouplers_stand_up(string booster, int count)
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) return;
+        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var dec = cat.ByName["radialDecoupler"];
+        var srb = cat.ByName[booster];
+        Assert.True(EditorPlacement.TryGetSurfaceNode(dec.GetAttachmentNodes(), out var decNode));
+        Assert.True(EditorPlacement.TryGetSurfaceNode(srb.GetAttachmentNodes(), out var srbNode));
+        var up = Vec3.UnitY;
+        var decPrimary = EditorSurfaceAttach.GhostPose(Pose.Identity, new EditorSurfaceHit(new Vec3(0.625, 0, 0), new Vec3(1, 0, 0)), decNode, null, 0, Quat.Identity);
+        var primary = EditorSurfaceAttach.GhostPose(decPrimary, new EditorSurfaceHit(decPrimary.Position + new Vec3(0.3, 0, 0), new Vec3(1, 0, 0)), srbNode, null, 0, Quat.Identity);
+        var decImages = EditorSymmetry.ImagesAbout(decPrimary, Pose.Identity, EditorSymmetryMethod.Mirror, count, up, true, EditorPlacement.SurfaceNodeDirection(dec), true, EditorPlacement.MirrorNegatedAxis(dec));
+        Assert.Equal(count, decImages.Count);
+        var pUp = Vec3.Dot(primary.Rotation.Rotate(Vec3.UnitY), up);
+        for (var i = 1; i < count; i++)
+        {
+            var twin = EditorSymmetry.MapByParent(decPrimary, decImages[i], primary);
+            _out.WriteLine($"{booster} x{count} #{i}: decoupler up {Vec3.Dot(decImages[i].Rotation.Rotate(Vec3.UnitY), up):F2}, booster up {Vec3.Dot(twin.Rotation.Rotate(Vec3.UnitY), up):F2}, height {twin.Position.Y:F2}");
+            Assert.True(System.Math.Abs(Vec3.Dot(twin.Rotation.Rotate(Vec3.UnitY), up) - pUp) < 1e-6);
+            Assert.True(System.Math.Abs(twin.Position.Y - primary.Position.Y) < 1e-6);
+        }
+    }
+
     [Theory]
     [InlineData("solidBooster1-1", true)]
     [InlineData("MassiveBooster", true)]
