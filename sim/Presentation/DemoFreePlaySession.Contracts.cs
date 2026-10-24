@@ -169,8 +169,7 @@ public sealed partial class DemoFreePlaySession
                     Join(t.Render(ContractTextKeys.CancelledLine, new[] { title }), reward));
                 break;
             case ContractNoticeKind.Withdrawn:
-                PostMessage(MessageCategory.Contract, MessageSeverity.Info, t.Render(ContractTextKeys.WithdrawnLine, new[] { " " + agent, title }), "");
-                break;
+                break; // never posted (plan 599)
             case ContractNoticeKind.Milestone:
                 PostMessage(MessageCategory.Contract, MessageSeverity.Good, title, Join(t.Render(c.CompleteKey, c.CompleteArgs), reward));
                 break;

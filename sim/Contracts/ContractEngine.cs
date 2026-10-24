@@ -334,8 +334,7 @@ public sealed partial class ContractEngine
                 c.State = ContractState.Withdrawn;
                 c.FinishedUt = ut;
                 AdjustWeight(c.TypeName, c.Read ? _tuning.WeightWithdrawReadDelta : c.Seen ? _tuning.WeightWithdrawSeenDelta : 0.0);
-                changed = true;
-                Raise(ContractNoticeKind.Withdrawn, c);
+                changed = true; // no notice: an unaccepted offer just disappears (owner, 2026-10-24, plan 599)
             }
             else if (c.State == ContractState.Active && c.DeadlineUt is double deadline && ut >= deadline)
             {

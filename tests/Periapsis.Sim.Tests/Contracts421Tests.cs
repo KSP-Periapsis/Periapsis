@@ -818,7 +818,7 @@ public class Contracts421Tests
             Assert.Equal(expectRead, f.Engine.WeightOf(read.TypeName), 9);
         if (seen.TypeName != read.TypeName && seen.TypeName != unseen.TypeName)
             Assert.Equal(expectSeen, f.Engine.WeightOf(seen.TypeName), 9);
-        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Withdrawn);
+        Assert.DoesNotContain(f.Notices, n => n.Kind == ContractNoticeKind.Withdrawn);
     }
 
     [Fact]
