@@ -18,6 +18,17 @@ public static class EditorCentres
     public readonly record struct Centres(Vec3 CentreOfMass, Vec3? CentreOfThrust, Vec3? ThrustDirection = null);
 
     /// <summary>
+    /// Plan 594: the perpendicular distance (metres) from the centre of mass to the thrust line (the line through the centre of thrust along the thrust direction); null when there is no
+    /// engine or the pushes cancel. Zero means the engines push through the centre of mass. An owner choice; the original shows no such number.
+    /// </summary>
+    public static double? ThrustLineOffset(Centres centres)
+    {
+        if (centres.CentreOfThrust is not { } cot || centres.ThrustDirection is not { } dir)
+            return null;
+        return Vec3.Cross(centres.CentreOfMass - cot, dir.Normalized).Magnitude;
+    }
+
+    /// <summary>
     /// The centres of the draft as it stands. Plan 573: only the root and the parts connected to it count; a loose (ghost) part is editor scratch and is
     /// not in the craft, so it moves neither centre. The thrust centre is that of every engine on the craft (all of them, not only the next stage's, as the original's editor marker does).
     /// </summary>

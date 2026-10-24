@@ -116,7 +116,33 @@ public sealed partial class EditorToolStrip : Control
         panel.GrowHorizontal = GrowDirection.Both;
         panel.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
         AddChild(panel);
+        // Plan 594: the centre of mass's distance from the thrust line, in a small panel under the strip while both markers are shown.
+        _offsetLabel = UiKit.Text("", UiTheme.FontButton);
+        _offsetPanel = UiKit.Panel(_offsetLabel);
+        _offsetPanel.Name = "ThrustOffsetPanel";
+        _offsetPanel.MouseFilter = MouseFilterEnum.Ignore;
+        _offsetPanel.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _offsetPanel.GrowHorizontal = GrowDirection.Both;
+        _offsetPanel.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(UiTheme.SettingsRowHeight) + UiTheme.Px(UiTheme.Gap) * 4;
+        _offsetPanel.Visible = false;
+        AddChild(_offsetPanel);
         Refresh();
+    }
+
+    private Label? _offsetLabel;
+    private PanelContainer? _offsetPanel;
+
+    /// <summary>The readout's text while it is shown (null while hidden); the harness reads it.</summary>
+    public string? ThrustOffsetText => _offsetPanel is { Visible: true } ? _offsetLabel?.Text : null;
+
+    /// <summary>Plan 594: shows "CoM off thrust 0.12 m" for the offset (metres), or hides the readout when it is null.</summary>
+    public void SetThrustOffset(double? metres)
+    {
+        if (_offsetPanel is null || _offsetLabel is null)
+            return;
+        _offsetPanel.Visible = metres is not null;
+        if (metres is { } m)
+            _offsetLabel.Text = $"CoM off thrust {m:0.00} m";
     }
 
     /// <summary>Plan 573: a strip button with its icon (project-authored, <see cref="ToolIcons"/>), a short label beside it and a tooltip that names it.</summary>

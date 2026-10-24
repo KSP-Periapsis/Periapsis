@@ -1100,6 +1100,7 @@ public sealed partial class VesselEditor : Node
             _centreOfLift = null;
             _scene.SetCentres(null, null, null, _showCentres, _showThrust);
             _scene.SetCentreOfLift(null, _showLift);
+            _toolStrip.SetThrustOffset(null);
             return;
         }
         var centres = EditorCentres.Compute(_draft, _catalogue);
@@ -1107,6 +1108,7 @@ public sealed partial class VesselEditor : Node
         if (centres.CentreOfThrust is not null && _scene.NozzleThrustCentre(_draft) is { } nozzleCentre)
             centres = centres with { CentreOfThrust = nozzleCentre };
         _centres = centres;
+        _toolStrip.SetThrustOffset(_showCentres && _showThrust ? EditorCentres.ThrustLineOffset(centres) : null); // plan 594
         _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, centres.ThrustDirection, _showCentres, _showThrust);
         _centreOfLift = PhysicsConfig?.Invoke() is { } physics ? EditorCentreOfLift.Compute(_draft, _catalogue, physics) : null;
         _scene.SetCentreOfLift(_centreOfLift, _showLift);

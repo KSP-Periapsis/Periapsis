@@ -64,6 +64,14 @@ public sealed partial class EditorCheck
             ["cotNozzleOffsetMetres"] = expectedCot is { } n && originCot is { } p ? (n - p).Magnitude : null,
         };
         Check(Editor.CentresShown, $"{label}: the markers must be shown");
+        // Plan 594: the "CoM off thrust" readout shows the perpendicular distance from the CoM to the thrust line, while both markers are shown.
+        if (Editor.Centres is { } shownCentres && EditorCentres.ThrustLineOffset(shownCentres) is { } offset)
+        {
+            var text = Editor.ToolStrip.ThrustOffsetText;
+            report["thrustOffsetMetres"] = offset;
+            report["thrustOffsetText"] = text;
+            Check(Editor.ThrustShown && text == $"CoM off thrust {offset:0.00} m", $"{label}: the readout must read the CoM's distance from the thrust line ({offset:0.00} m), was '{text}'");
+        }
         var image = GetViewport().GetTexture().GetImage();
         var imageScale = image.GetWidth() / GetViewport().GetVisibleRect().Size.X;
         Marker("com", scene.CentreOfMassMarker, expectedCom, new Color(1, 1, 0));

@@ -63,6 +63,25 @@ public class EditorGaps309Tests
     }
 
     [Fact]
+    public void Plan594_thrust_line_offset_is_zero_on_axis_and_the_perpendicular_distance_off_it()
+    {
+        // The on-axis stack: CoM and CoT both on x = 0, thrust along +Y.
+        var symmetric = EditorCentres.ThrustLineOffset(EditorCentres.Compute(ThreePart(), Catalogue()));
+        Assert.NotNull(symmetric);
+        Assert.True(symmetric!.Value < 1e-9);
+
+        // A mass 0.5 m to the side and 3 m along the line: the distance is the 0.5 m across it, whatever the along-line gap.
+        var side = new EditorCentres.Centres(new Vec3(0.5, -3, 0), new Vec3(0, 0, 0), Vec3.UnitY);
+        Assert.Equal(0.5, EditorCentres.ThrustLineOffset(side)!.Value, 9);
+        // A tilted line (45 degrees in x-y) through the origin: the point (1, 0, 0) is sqrt(0.5) from it.
+        var tilted = new EditorCentres.Centres(new Vec3(1, 0, 0), new Vec3(0, 0, 0), new Vec3(1, 1, 0).Normalized);
+        Assert.Equal(System.Math.Sqrt(0.5), EditorCentres.ThrustLineOffset(tilted)!.Value, 9);
+
+        // No engine: no number.
+        Assert.Null(EditorCentres.ThrustLineOffset(new EditorCentres.Centres(Vec3.Zero, null)));
+    }
+
+    [Fact]
     public void A_draft_without_an_engine_has_no_thrust_centre()
     {
         var draft = new EditorAssemblyDraft();
