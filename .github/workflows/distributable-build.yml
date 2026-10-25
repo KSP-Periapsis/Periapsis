@@ -104,7 +104,7 @@ jobs:
       # the editor with its GodotSharp folder (engine/godot/bin), the NuGet packages and the export templates.
       - name: Restore engine cache
         id: engine-cache
-        uses: actions/cache@v4.2.0
+        uses: actions/cache/restore@v4.2.0
         with:
           path: |
             ${{ env.ENGINE_DIR }}/godot/bin
@@ -130,6 +130,17 @@ jobs:
           fi
           bash godot/build-engine.sh "$ENGINE_DIR" "$GODOT_TAG"
           bash godot/build-export-templates.sh "$ENGINE_DIR"
+
+      # Saved straight after the build, so a later failure (export, upload) does not throw the hours of compiling away.
+      - name: Save engine cache
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4.2.0
+        with:
+          path: |
+            ${{ env.ENGINE_DIR }}/godot/bin
+            ${{ env.ENGINE_DIR }}/nuget-feed
+            ${{ env.ENGINE_DIR }}/export-templates
+          key: ${{ steps.engine-cache.outputs.cache-primary-key }}
 
       # build-engine copies the packages next to the project; on a cache hit that step did not run.
       - name: Install engine packages (Windows)
