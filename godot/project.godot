@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Periapsis"
-config/description="Periapsis presentation head (Godot). Experimental second head; Unity is primary."
+config/description="Periapsis presentation head (Godot)."
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "Double Precision", "Forward Plus")
 

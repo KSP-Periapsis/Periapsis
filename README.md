@@ -7,7 +7,7 @@ nothing from it.
 The model is the one OpenMW and OpenTTD use: original engine code, player-supplied game data.
 
 - 64-bit world coordinates, so distances are represented at real scale.
-- A simulation core with no engine dependency, and a Unity 6 presentation layer on top of it.
+- A simulation core with no engine dependency, and a Godot 4 (double-precision) presentation layer on top of it.
 - Moddable by design rather than by accident.
 
 **You need your own legally obtained copy of the original game.** Periapsis will not run a flight
@@ -19,10 +19,11 @@ content comes from your install, read in place and never copied or modified.
 | | |
 |---|---|
 | .NET SDK | 8.0 or later |
-| Unity | 6.3 LTS (`6000.3.21f1`) — for the graphical client only |
+| Godot | 4.7.2 .NET, **double-precision**, built from source by `godot/build-engine.ps1` / `.sh` — for the graphical client only |
 | Game install | A legally obtained copy of the original game, for its data files |
 
-The .NET side — simulation, data loaders, headless tools, tests — builds and runs without Unity.
+The .NET side — simulation, data loaders, headless tools, tests — builds and runs without Godot. Players do not
+need any of this: ready builds come from the distributable-build workflow (`godot/README.md`).
 
 ## Setup
 
@@ -32,26 +33,17 @@ cd Periapsis
 dotnet test Periapsis.sln
 ```
 
-If the tests pass, the simulation and data layers are working. To run the graphical client, two build
-artefacts have to be generated locally — **neither is committed**, so a fresh clone does not have them
-yet.
+If the tests pass, the simulation and data layers are working. To run the graphical client:
 
-**1. Build the plugin DLLs.** Unity does not compile `sim/` and `data/` from source; it references
-precompiled `netstandard2.1` assemblies.
+**1. Build the double-precision engine** once per machine with `godot/build-engine.ps1` (Windows) or
+`godot/build-engine.sh` (Linux, macOS). It also puts the matching engine packages in `godot/.nuget-local`; the
+stock Godot downloads are single-precision and will not work. Details: `godot/README.md`.
 
-```bash
-powershell -File unity/sync-plugins.ps1     # Windows (PowerShell)
-./unity/sync-plugins.sh                     # Linux / macOS (also works in Git Bash on Windows)
-```
+**2. Build and run** `godot/` with that editor (`dotnet build godot/Periapsis.Godot.csproj`, then open the
+project or start the editor binary with `--path godot`). The head references `sim/` and `data/` directly,
+so there is no sync step.
 
-Re-run this after any change under `sim/` or `data/`, or the Editor will keep compiling against a stale
-DLL and report missing types.
-
-**2. Open `unity/` in Unity Hub** with Unity 6.3 LTS, then run **`Periapsis` → `Build Scenes`** from the
-Editor menu bar. Scenes are generated from code rather than committed, so this step creates them; there
-are no scenes to open until it has run.
-
-**3. Press Play.** On first run a path picker asks for your game install folder — choose the directory
+**3. Pick your install.** On first run a path picker asks for your game install folder — choose the directory
 containing `GameData`. The choice is remembered, and can be changed later from the settings screen.
 
 The first launch is slow: textures, models and part definitions are converted and cached. Later
@@ -93,22 +85,20 @@ repository:
 Everything in there is derived and safe to delete — a `README.txt` in the folder says so too. Deleting
 it costs one slow start. Expect it to reach a couple of gigabytes once fully warm.
 
-Saves and the flight log are user data, not cache; do not delete them:
+Saves are user data, not cache; do not delete them:
 
-| Platform | Saves (`GameSaveService.SavesRoot`) | Flight log (`flight-log.csv`, Unity `persistentDataPath`) |
-|---|---|---|
-| Windows | `%LOCALAPPDATA%\Periapsis\Saves` | `%USERPROFILE%\AppData\LocalLow\<company>\<product>` |
-| macOS | `~/Library/Application Support/Periapsis/Saves` | `~/Library/Application Support/<company>/<product>` |
-| Linux | `$XDG_DATA_HOME/Periapsis/Saves`, else `~/.local/share/Periapsis/Saves` | `~/.config/unity3d/<company>/<product>` |
-
-`<company>/<product>` are the Unity project's company and product names (`unity/ProjectSettings/ProjectSettings.asset`).
+| Platform | Saves (`GameSaveService.SavesRoot`) |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Periapsis\Saves` |
+| macOS | `~/Library/Application Support/Periapsis/Saves` |
+| Linux | `$XDG_DATA_HOME/Periapsis/Saves`, else `~/.local/share/Periapsis/Saves` |
 
 **Your own flags** (plan 350): put flag images (PNG, 2 : 1; 512 x 256 is the stock size) in the folder `Flags` next to the saves root: `%LOCALAPPDATA%\Periapsis\Flags` on Windows, `~/Library/Application Support/Periapsis/Flags` on macOS,
-`$XDG_DATA_HOME/Periapsis/Flags` (else `~/.local/share/Periapsis/Flags`) on Linux. The flag picker of the Godot head lists them after the install's own flags. Details: `docs/31-flags.md`.
+`$XDG_DATA_HOME/Periapsis/Flags` (else `~/.local/share/Periapsis/Flags`) on Linux. The flag picker lists them after the install's own flags. Details: `docs/31-flags.md`.
 
 ## Headless tools
 
-The simulation runs without Unity, which is how most of it is exercised. `tools/Headless` ticks a
+The simulation runs without a presentation engine, which is how most of it is exercised. `tools/Headless` ticks a
 session and prints telemetry:
 
 ```bash
@@ -146,15 +136,15 @@ Modes and exit codes are documented in `docs/13-validation-harness.md`.
 ```
 data/     Format loaders — config files, textures, models
 sim/      Simulation core: frames, orbits, physics, resources, staging, docking
-unity/    Unity 6 presentation host
-godot/    Godot 4 presentation head, experimental, side by side with unity/ (ADR-016)
+godot/    Godot 4 presentation head, the game client (ADR-016)
+unity/    Former Unity 6 presentation host, frozen since 2026-10-16 and no longer developed (ADR-017)
 tools/    Headless session runner and corpus validator
 tests/    Unit tests
 docs/     Format specifications and architecture decisions
 content/  Small synthetic demo fixtures (no game data)
 ```
 
-`sim/` has no dependency on Unity and never will — see `docs/07-architecture-decisions.md`.
+`sim/` has no dependency on a presentation engine and never will — see `docs/07-architecture-decisions.md`.
 
 ## Documentation
 
