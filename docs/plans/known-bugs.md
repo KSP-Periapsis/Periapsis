@@ -19,6 +19,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: attaching an elevon to a swept wing is "horrible" - [owner 2026-10-25]
+
+Owner: attaching an elevon to a structural (rectangular) wing works great; attaching to swept wings is horrible.
+No detail yet on what goes wrong (position, angle, flicker). Likely the surface hit on the swept wing's trailing edge:
+an angled edge gives a surface normal and attach point that the elevon's surface-attach node aligns to badly, or the
+pick lands on the wing's top/bottom face instead of the edge (thin mesh). Reproduce with a stock swept wing
+(e.g. a delta or swept wing part) and an elevon, Radial x2 too, compare with the structural wing; one picture each.
+
 ### Editor: Radial twin rotates the same way as the held part; radial snap lost its angle steps - [owner 2026-10-25, likely regression from plan 638]
 
 Owner, after plan 638 (Radial twins as true reflections):
