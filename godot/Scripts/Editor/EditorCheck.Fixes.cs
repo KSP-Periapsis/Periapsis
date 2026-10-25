@@ -209,12 +209,20 @@ public sealed partial class EditorCheck
         }
         _fixes["gear-" + key] = new { drawnAxes = detail, negated };
         var expected = EditorSymmetry.AxisOf(EditorPlacement.MirrorNegatedAxis(Editor.Models.Definition(part)!));
-        // The drawn holder carries the model's own turn, so its negated axis index is the pose's seen through that turn; what must agree is the draft's (the part's own axis) and that the drawing is one reflection.
-        Check(negated.Count == 1 && negated[0] >= 0 && draftNegated == expected, $"{key}: the twin must be the mirror image with the part's axis {expected} negated: {string.Join(" | ", detail)}");
+        // Plan 638: the twin is drawn flipped (its holder scaled by -1 along the part's axis), so its drawn axes are ALL the reflections of the primary's (none "negated"), and the draft's
+        // pose negates the part's axis the flip names.
+        Check(negated.Count == 0 && draftNegated == expected && Entry(indices[1]).MirrorAxis == expected, $"{key}: the twin must be the exact mirror image drawn flipped along the part's axis {expected}: {string.Join(" | ", detail)}");
     }
 
     private void AddFixesScript()
     {
+        if (_sym638 is not null)
+        {
+            Do(() => _report["fixes"] = _fixes);
+            AddSym638();
+            Do(Finish);
+            return;
+        }
         if (_sym633 is not null)
         {
             Do(() => _report["fixes"] = _fixes);

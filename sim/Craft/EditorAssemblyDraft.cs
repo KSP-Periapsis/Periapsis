@@ -28,7 +28,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     PartLaunchSettings? LaunchSettings = null,
     string? FuelLineTargetEntryId = null,
     LinkedMeshAttachment? LinkedMesh = null,
-    string? StrutTargetEntryId = null)
+    string? StrutTargetEntryId = null,
+    int MirrorAxis = -1) // plan 638: a Radial twin is a true reflection: the part's own axis (0 to 2) its drawn geometry is negated along before the pose turns it (the craft file's mir = 1,1,-1); -1: not flipped
 {
     /// <summary>The entry a compound part (fuel line or strut) reaches (plan 336), or null.</summary>
     public string? LinkTargetEntryId => FuelLineTargetEntryId ?? StrutTargetEntryId;
@@ -268,7 +269,8 @@ public sealed partial class EditorAssemblyDraft
         string childPartName,
         AttachmentNode childNode,
         Pose childAssemblyPose,
-        double? childMassTonnes = null)
+        double? childMassTonnes = null,
+        int mirrorAxis = -1)
     {
         Guard.ThrowIfNullOrWhiteSpace(parentEntryId);
         Guard.ThrowIfNullOrWhiteSpace(childPartName);
@@ -284,7 +286,7 @@ public sealed partial class EditorAssemblyDraft
         var id = NextEntryId();
         _entries.Add(new EditorAssemblyDraftEntry(
             id, childPartName, childAssemblyPose, parentEntryId, parentNode.Key, childNode.Key, childMassTonnes,
-            NaturalAssemblyPose: childAssemblyPose));
+            NaturalAssemblyPose: childAssemblyPose, MirrorAxis: mirrorAxis));
         return id;
     }
 
@@ -1077,6 +1079,15 @@ public sealed partial class EditorAssemblyDraft
     /// Set where the compound part (fuel line or strut) <paramref name="entryId"/> reaches (plan 237), or clear it with
     /// null. One entry only. Throws for an unknown entry id.
     /// </summary>
+    public void SetMirrorAxis(string entryId, int axis)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { MirrorAxis = axis is >= 0 and <= 2 ? axis : -1 };
+    }
+
     public void SetLinkedMesh(string entryId, LinkedMeshAttachment? linkedMesh)
     {
         Guard.ThrowIfNullOrWhiteSpace(entryId);
@@ -1391,7 +1402,8 @@ public sealed partial class EditorAssemblyDraft
                     && (partCatalogue.TryGetValue(e.PartName, out var def) || partCatalogue.TryGetValue(e.PartName.Replace('.', '_'), out def))
                     ? CraftAssemblyPart.CoMOffsetOf(def) : null,
                 // Plan 634: crossfeed through a decoupler or pylon (the entry's setting, else the part config's default).
-                CrossFeed: PartCrossfeed.EffectiveOf(crossDef, e.LaunchSettings?.CrossFeed)));
+                CrossFeed: PartCrossfeed.EffectiveOf(crossDef, e.LaunchSettings?.CrossFeed),
+                MirrorAxis: e.MirrorAxis));
         }
 
         var com = CraftAssembly.ComputeCom(parts);

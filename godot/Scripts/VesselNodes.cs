@@ -1055,6 +1055,8 @@ public sealed class VesselNodes
             }
             var q = part.VesselBodyLocalRotation * CraftAssembly.AssemblyToBodyBasis;
             var partTransform = GodotFrames.VesselPartTransform(part.VesselBodyLocalPosition, q);
+            if (part.MirrorAxis >= 0)
+                partTransform = GodotFrames.FlippedPartTransform(partTransform, part.MirrorAxis);
             if (i >= _lastPartTransforms.Count)
                 _lastPartTransforms.AddRange(Enumerable.Repeat(default(Transform3D), i + 1 - _lastPartTransforms.Count));
             if (!_lastPartTransformValid.Contains(i) || partTransform != _lastPartTransforms[i])
@@ -1199,6 +1201,8 @@ public sealed class VesselNodes
         var hide = part.Broken && !drawsBroken;
         if (index < _partNodes.Count && _partNodes[index].Visible == hide)
             _partNodes[index].Visible = !hide;
+        if (index < _partPoses.Count && _partPoses[index] is { } flipPoses)
+            flipPoses.SetFlip(part.MirrorAxis, index < _partNodes.Count ? _partNodes[index] : null);
         if (index < _partPoses.Count && _partPoses[index] is { } poses)
         {
             // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.

@@ -51,6 +51,31 @@ public sealed class CraftPart
     public double[]? Rotation => TryParseDoubles(GetFirst("rot"), expectedCount: 4);
 
     /// <summary>
+    /// Plan 638: the part's own axis (0 = X, 1 = Y, 2 = Z) its geometry is negated along, from <c>mir</c> (docs/01 §12.6.1: <c>1,1,1</c>, or one component <c>-1</c>), or -1 when
+    /// the part is not flipped (no <c>mir</c>, <c>1,1,1</c>, or anything that is not exactly one negative component).
+    /// </summary>
+    public int MirrorAxis
+    {
+        get
+        {
+            var v = TryParseDoubles(GetFirst("mir"), expectedCount: 3);
+            if (v is null)
+                return -1;
+            var axis = -1;
+            for (var i = 0; i < 3; i++)
+            {
+                if (v[i] < 0)
+                {
+                    if (axis >= 0)
+                        return -1;
+                    axis = i;
+                }
+            }
+            return axis;
+        }
+    }
+
+    /// <summary>
     /// The <c>tgt</c> value of this part's <c>PARTDATA</c> child node (docs/01 §12.6.5): the numeric id
     /// suffix of the part a fuel line points at. Null when there is no such node or key.
     /// </summary>

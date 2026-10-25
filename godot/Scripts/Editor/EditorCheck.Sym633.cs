@@ -212,10 +212,12 @@ public sealed partial class EditorCheck
             report.Add($"drawn detail: rootA {F(sa.Root)} wheelA {F(sa.Wheel)} rootB {F(sb.Root)} wheelB {F(sb.Wheel)} normal {F(drawnNormal)} up {F(up)} tube {F(tube)} poseA.Y {F(pa.Rotation.Rotate(Vec3.UnitY))} poseB.Y {F(pb.Rotation.Rotate(Vec3.UnitY))}");
             report.Add($"wheel offset in the part's own axes: A {F(pa.Rotation.Inverse.Rotate(strutA))} B {F(pb.Rotation.Inverse.Rotate(strutB))}");
             report.Add($"drawn: wheel mirror err {wheelErr:F3} m, strut mirror err {strutErr:F3} m, height diff {heightErr:F3} m, wheel above root {below:F2}/{belowTwin:F2} m");
-            // The LY-01's wheel sits 0.06 m off the model's plane of symmetry, so its twin's differs by 0.12 m along the craft; the tolerance is 0.15 m.
-            Check(wheelErr < 0.15, $"{key}: the drawn wheel centres must be reflections across the vertical plane through the craft axis (off by {wheelErr:F3} m)");
-            Check(strutErr < 0.15, $"{key}: the drawn struts must be reflections of each other (off by {strutErr:F3} m)");
-            Check(heightErr < 0.15, $"{key}: both drawn wheels must be at the same height (differ by {heightErr:F3} m)");
+            // Plan 638: a Radial twin is drawn flipped, an exact reflection, so the old 0.15 m allowance (the LY-01's wheel sits 0.06 m off its model's symmetry plane, which a turned copy cannot
+            // mirror) is gone for Radial. A Mirror twin is still the turned copy: its allowance stays.
+            var allowance = method == 0 ? Sym638Tolerance : 0.15;
+            Check(wheelErr < allowance, $"{key}: the drawn wheel centres must be reflections across the vertical plane through the craft axis (off by {wheelErr:F3} m)");
+            Check(strutErr < allowance, $"{key}: the drawn struts must be reflections of each other (off by {strutErr:F3} m)");
+            Check(heightErr < allowance, $"{key}: both drawn wheels must be at the same height (differ by {heightErr:F3} m)");
             if (untouched && Math.Abs(Vec3.Dot(tube, up)) < 0.5)
                 Check(below < -0.05 && belowTwin < -0.05, $"{key}: both wheels must hang below their attach points ({below:F2} and {belowTwin:F2} m above)");
         }

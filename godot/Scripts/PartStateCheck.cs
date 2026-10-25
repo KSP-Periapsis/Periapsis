@@ -80,10 +80,13 @@ public sealed class PartStateCheck
     // ---- model-space readback ----------------------------------------------------------------------------------------------
 
     /// <summary>The rotation a node has gained over its rest, in the model's own axes: F⁻¹·(rest⁻¹·now)·F.</summary>
-    private static Quaternion ModelDelta(Transform3D rest, Transform3D now)
+    private static Quaternion ModelDelta(Transform3D rest, Transform3D now, PartPoseNodes? poses = null, Node3D? node = null)
     {
         var f = GodotFrames.ModelBasis;
         var delta = rest.Basis.Orthonormalized().Inverse() * now.Basis.Orthonormalized();
+        // Plan 638: a node under a flipped holder holds the unflipped part's turn conjugated by the flip's reflection; the readback undoes it, to compare with what the sim commanded.
+        if (poses is not null && node is not null)
+            delta = poses.UndoFlip(node, rest, delta);
         return (f.Inverse() * delta * f).GetRotationQuaternion().Normalized();
     }
 
@@ -129,7 +132,7 @@ public sealed class PartStateCheck
                     expected = new Quaternion(new Vector3((float)yawAxis.X, (float)yawAxis.Y, (float)yawAxis.Z).Normalized(), -yaw)
                         * new Quaternion(new Vector3((float)pitchAxis.X, (float)pitchAxis.Y, (float)pitchAxis.Z).Normalized(), -pitch);
                 }
-                var measured = ModelDelta(posed.Rest, posed.Node.Transform);
+                var measured = ModelDelta(posed.Rest, posed.Node.Transform, poses, posed.Node);
                 var angleErr = Math.Abs(AngleDeg(measured) - AngleDeg(expected));
                 var orientationErr = AngleDeg((measured.Inverse() * expected).Normalized());
                 _gimbalMaxMeasuredDeg = Math.Max(_gimbalMaxMeasuredDeg, AngleDeg(measured));
@@ -161,7 +164,7 @@ public sealed class PartStateCheck
             var part = parts[i];
             if (poses.Steering is { } steer)
             {
-                var measured = ModelDelta(steer.Rest, steer.Node.Transform);
+                var measured = ModelDelta(steer.Rest, steer.Node.Transform, poses, steer.Node);
                 // Pure turn about model Y: angle = 2 atan2(y, w), signed.
                 var measuredDeg = 2.0 * Math.Atan2(measured.Y, measured.W) * 180.0 / Math.PI;
                 var expectedDeg = part.WheelSteeringAngleRadians * 180.0 / Math.PI;
@@ -172,7 +175,7 @@ public sealed class PartStateCheck
             }
             if (poses.Spin is { } spin)
             {
-                var measured = ModelDelta(spin.Rest, spin.Node.Transform);
+                var measured = ModelDelta(spin.Rest, spin.Node.Transform, poses, spin.Node);
                 var measuredRad = 2.0 * Math.Atan2(measured.X, measured.W);
                 var err = Math.Abs(Wrap(measuredRad - part.WheelSpinAngleRadians)) * 180.0 / Math.PI;
                 _spinMaxErrDeg = Math.Max(_spinMaxErrDeg, err);

@@ -123,14 +123,49 @@ public static class EditorSymmetry
         bool aimOpposite = false,
         int? negatedAxis = null)
     {
+        var withFlip = ImagesAboutWithFlip(primary, pivot, method, radialCount, hangarUp, keepForward, nodeDirLocal, aimOpposite, negatedAxis);
+        var poses = new Pose[withFlip.Count];
+        for (var i = 0; i < poses.Length; i++)
+            poses[i] = withFlip[i].Pose;
+        return poses;
+    }
+
+    /// <summary>
+    /// <see cref="ImagesAbout"/> with, for each image, the part's own axis (0 to 2) its geometry is drawn negated along (-1: not flipped). Plan 638 (owner): Radial is the two-copy left/right mode and its
+    /// twin is a true reflection of the primary (a left-handed copy: the pose of <see cref="MirrorTwin"/> and the negated axis that makes it the exact mirror image, not a turned copy of the same part).
+    /// Mirror, and the primary itself, are never flipped; neither is a Radial twin that is only a half turn (a part with no mount direction to reflect).
+    /// </summary>
+    public static IReadOnlyList<(Pose Pose, int FlipAxis)> ImagesAboutWithFlip(
+        Pose primary,
+        Pose pivot,
+        EditorSymmetryMethod method,
+        int radialCount = 2,
+        Vec3? hangarUp = null,
+        bool keepForward = false,
+        Vec3? nodeDirLocal = null,
+        bool aimOpposite = false,
+        int? negatedAxis = null)
+    {
+        (Pose, int)[] Plain(IReadOnlyList<Pose> poses)
+        {
+            var r = new (Pose, int)[poses.Count];
+            for (var i = 0; i < r.Length; i++)
+                r[i] = (poses[i], -1);
+            return r;
+        }
         // Plan 560 (owner design choice, may differ from the original's naming): Mirror 2x puts the twin exactly on the opposite side of the vessel's axis (the half turn's position,
         // the orientation the original's mirror image); Radial 2x is the plane reflection (MirrorTwin). Radial 3 and more stay rotational below.
         // Plan 633b (owner): in the spaceplane hangar Mirror 2x is the mirror image across the vertical plane through the craft axis too, the same as Radial 2x (a belly gear's twin hangs from the belly,
         // wheels down, not on the upper side); the opposite-side rule stays in the assembly building, where the axis is vertical and every plane through it is vertical.
         if (method == EditorSymmetryMethod.Mirror && radialCount == 2 && aimOpposite)
-            return new[] { primary, OppositeTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
-        if ((method == EditorSymmetryMethod.Radial || method == EditorSymmetryMethod.Mirror) && radialCount == 2)
-            return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) };
+            return Plain(new[] { primary, OppositeTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) });
+        if (method == EditorSymmetryMethod.Radial && radialCount == 2)
+        {
+            var twin = MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, out var flipped, keepForward, nodeDirLocal, aimOpposite, negatedAxis);
+            return new[] { (primary, -1), (twin, flipped) };
+        }
+        if (method == EditorSymmetryMethod.Mirror && radialCount == 2)
+            return Plain(new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite, negatedAxis) });
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
         // pivot's own local +Y in ASSEMBLY space (a standing tank's parts run along assembly
@@ -148,7 +183,7 @@ public static class EditorSymmetry
         for (var i = 0; i < localImages.Count; i++)
             assembly[i] = frame.Compose(localImages[i]);
 
-        return assembly;
+        return Plain(assembly);
     }
 
     /// <summary>
@@ -188,8 +223,16 @@ public static class EditorSymmetry
     /// other horizontal axis is the fore/aft one, turns about the vertical (it is the same wheel back to front).
     /// </param>
     /// <param name="nodeDirLocal">The part's own surface-node direction in its own numbers (its mount axis); with it the reflection above is exact for a part mounted at any angle (a fin on the upper hull). Without it, or on a standing tube (which has no fore/aft), the copy is the turn of 180 degrees about the tube's own axis (or the vertical).</param>
-    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false, int? negatedAxis = null)
+    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false, int? negatedAxis = null) =>
+        MirrorTwin(parent, primary, hangarUp, out _, keepForward, nodeDirLocal, aimOpposite, negatedAxis);
+
+    /// <summary>
+    /// <see cref="MirrorTwin(Pose, Pose, Vec3, bool, Vec3?, bool, int?)"/> that also says the part's own axis (0 to 2) the twin's geometry must be drawn negated along to be the exact reflection of the
+    /// primary's (plan 638, <paramref name="flippedAxis"/>), or -1 when the twin is a half turn about an axis (no reflection of the geometry exists then: the part had no mount direction to reflect).
+    /// </summary>
+    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, out int flippedAxis, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false, int? negatedAxis = null)
     {
+        flippedAxis = -1;
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
 
         // Plan 558: Mirror is a reflection across one fixed plane through the vessel's axis, never a half turn about it (that is Radial 2x). In the SPH the axis is the parent's own (the
@@ -226,9 +269,9 @@ public static class EditorSymmetry
         var lying = System.Math.Abs(Vec3.Dot(cyl, up)) < 0.5;
         // Plan 540: the original's twin is the reflection of the primary's frame with one of the part's own axes negated (the same one for every copy of a part, see NegatedAxis).
         if (negatedAxis is { } forced)
-            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? default, null, forced));
+            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDirLocal ?? default, out flippedAxis, null, forced));
         if ((lying || aimOpposite) && nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
-            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDir, keepForward ? null : up));
+            return new Pose(pos, ReflectedRotation(primary.Rotation, spread, cyl, nodeDir, out flippedAxis, keepForward ? null : up));
 
         var turnAxis = up;
         if (keepForward && lying)
@@ -244,7 +287,15 @@ public static class EditorSymmetry
     /// <paramref name="forward"/>, which must stay); that leaves the up axis of a plate on a lying tube. With <paramref name="standingUp"/> (a part that stands on the ground) the vertical axis is never
     /// the negated one. Plan 353.
     /// </summary>
-    public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null, int? negatedAxis = null)
+    public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, Vec3? standingUp = null, int? negatedAxis = null) =>
+        ReflectedRotation(rotation, planeNormal, forward, nodeDirLocal, out _, standingUp, negatedAxis);
+
+    /// <summary>
+    /// <see cref="ReflectedRotation(Quat, Vec3, Vec3, Vec3, Vec3?, int?)"/> that also says which of the part's own axes (0 to 2) it negated (<paramref name="negatedLocalAxis"/>). The twin's geometry is the
+    /// primary's reflected across the plane exactly when it is drawn with that axis negated before the returned rotation turns it (plan 638): the rotation is <c>S·R·D</c>, with S the reflection across
+    /// the plane, R the primary's rotation and D the negation of that one axis.
+    /// </summary>
+    public static Quat ReflectedRotation(Quat rotation, Vec3 planeNormal, Vec3 forward, Vec3 nodeDirLocal, out int negatedLocalAxis, Vec3? standingUp = null, int? negatedAxis = null)
     {
         if (negatedAxis is { } negatedCode)
         {
@@ -295,6 +346,7 @@ public static class EditorSymmetry
                 var v = i == fixedAxis ? -cols[i] : cols[i];
                 cols[i] = v - sn * (2.0 * Vec3.Dot(v, sn));
             }
+            negatedLocalAxis = fixedAxis;
             return FromBasis(cols[0], cols[1], cols[2]);
         }
         var s = planeNormal.Normalized;
@@ -339,6 +391,7 @@ public static class EditorSymmetry
             var v = i == negate ? -images[i] : images[i];
             columns[i] = v - s * (2.0 * Vec3.Dot(v, s));
         }
+        negatedLocalAxis = negate;
         return FromBasis(columns[0], columns[1], columns[2]);
     }
 
@@ -407,8 +460,13 @@ public static class EditorSymmetry
     /// <see cref="MapByParent"/> carries a part by the turn that took one wing to the other, which puts a sensor from the top of one wing under the other. Null when the pair is on top of
     /// each other, or the plane is horizontal (the pair stands one above the other: no fore/aft to keep), where the rigid map is right.
     /// </summary>
-    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis = null, bool vesselStandsUp = false)
+    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis = null, bool vesselStandsUp = false) =>
+        ReflectAcrossPair(fromParent, toParent, subject, hangarUp, nodeDirLocal, out _, negatedAxis, vesselStandsUp);
+
+    /// <summary><see cref="ReflectAcrossPair(Pose, Pose, Pose, Vec3, Vec3, int?, bool)"/> that also says the part's own axis its geometry is drawn negated along to be the exact reflection (plan 638; see <see cref="ReflectedRotation(Quat, Vec3, Vec3, Vec3, out int, Vec3?, int?)"/>).</summary>
+    public static Pose? ReflectAcrossPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, out int flippedAxis, int? negatedAxis = null, bool vesselStandsUp = false)
     {
+        flippedAxis = -1;
         var across = toParent.Position - fromParent.Position;
         if (across.SqrMagnitude < 1e-10 || nodeDirLocal.SqrMagnitude < 1e-12)
             return null;
@@ -423,7 +481,7 @@ public static class EditorSymmetry
             forward = up;
         var mid = (fromParent.Position + toParent.Position) * 0.5;
         var position = subject.Position - normal * (2.0 * Vec3.Dot(subject.Position - mid, normal));
-        return new Pose(position, ReflectedRotation(subject.Rotation, normal, forward.Normalized, nodeDirLocal, null, negatedAxis));
+        return new Pose(position, ReflectedRotation(subject.Rotation, normal, forward.Normalized, nodeDirLocal, out flippedAxis, null, negatedAxis));
     }
 
     /// <summary>

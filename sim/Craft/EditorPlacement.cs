@@ -746,8 +746,9 @@ public static class EditorPlacement
                 continue;
             }
 
-            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
-            var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes);
+            var (pose, flipAxis) = EditorSymmetryCopies.CommitPoseWithFlip(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
+            // A fuel line or strut is drawn from a mount to the part it reaches, in the holder's own axes: it is never drawn flipped.
+            var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes, EditorCompoundLink.IsCompound(hand.Part) ? -1 : flipAxis);
             landed.Add(id);
             if (subtree is { Count: > 1 })
                 copyMaps.Add(CommitSubtreeOnto(draft, lookup, subtree, id, warnings));

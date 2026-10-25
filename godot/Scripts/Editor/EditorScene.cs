@@ -207,7 +207,7 @@ public sealed partial class EditorScene : Node3D
             }
             else
             {
-                var transform = Frames.PartTransform(entry.AssemblyPose);
+                var transform = Frames.PartTransform(entry.AssemblyPose, entry.MirrorAxis);
                 foreach (var origin in origins)
                     weighted += Frames.ToAssembly(transform * origin) * (thrust / origins.Count);
             }
@@ -474,7 +474,7 @@ void fragment() {
     {
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count && i < _holders.Count; i++)
-            _holders[i].Transform = Frames.PartTransform(entries[i].AssemblyPose);
+            _holders[i].Transform = Frames.PartTransform(entries[i].AssemblyPose, entries[i].MirrorAxis);
         RayEpoch++;
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
@@ -547,7 +547,7 @@ void fragment() {
             var entry = entries[i];
             var launch = entry.LaunchSettings ?? default;
             var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant, launch.Fairing);
-            holder.Transform = Frames.PartTransform(entry.AssemblyPose);
+            holder.Transform = Frames.PartTransform(entry.AssemblyPose, entry.MirrorAxis);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));
             linked?.Apply(entry.LinkedMesh);
@@ -656,7 +656,7 @@ void fragment() {
     }
 
     /// <summary>Shows the ghost: one holder per entry of <paramref name="parts"/>, posed in the assembly frame (the first is the part in hand).</summary>
-    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts, IReadOnlyList<double?>? deploy = null)
+    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts, IReadOnlyList<double?>? deploy = null, IReadOnlyList<int>? flips = null)
     {
         _rigidKey = null;
         _ghostPivot.Transform = Transform3D.Identity;
@@ -669,14 +669,15 @@ void fragment() {
         }
         for (var i = 0; i < parts.Count; i++)
         {
+            var flip = flips is not null && i < flips.Count ? flips[i] : -1; // plan 638: a Radial twin is drawn flipped
             if (i < _ghosts.Count && (string)_ghosts[i].GetMeta("part") == parts[i].Part)
             {
-                _ghosts[i].Transform = Frames.PartTransform(parts[i].Pose);
+                _ghosts[i].Transform = Frames.PartTransform(parts[i].Pose, flip);
                 continue;
             }
             var holder = _models.Instance(parts[i].Part, bottomOccupied: false);
             SetTransparency(holder, GhostTransparency);
-            holder.Transform = Frames.PartTransform(parts[i].Pose);
+            holder.Transform = Frames.PartTransform(parts[i].Pose, flip);
             // Plan 557: a picked-up part keeps its launch choice: an open service bay stays open in the hand and what is inside it is seen.
             if (deploy is not null && i < deploy.Count && deploy[i] is { } fraction && _models.Definition(parts[i].Part) is { } ghostDefinition
                 && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D ghostClone

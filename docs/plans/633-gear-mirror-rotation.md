@@ -26,6 +26,8 @@ Owner reports 2026-10-24: (1) with Radial 2x and with Mirror the landing gear "s
 ## Outcome
 All of the above pass (the sweeps 48 of 48 per building, stack 3 of 3). The existing 540/561/353/595 sweeps pass unchanged apart from the gear's axle being exempt from the 561 "axis along the fuselage keeps its sign" rule (a wheel's axle is symmetric). Not changed: the sim's wheel code (the sim rolls wheels toward the vessel's nose whatever the model's axle, plans 632 and later).
 
+**Superseded for Radial by plan 638** (owner, 2026-10-24): a rotated copy can never be a mirror image of an asymmetric model, so the 633b allowance (0.15 m, "the model, not the placement") was wrong. The Radial twin is a true reflection, drawn flipped; see `638-radial-flipped-copy.md`. Mirror keeps the turned copy and the plan 633b rules below.
+
 ## Plan 633b (owner reopened: the screenshot showed the gear upside down and the struts leaning the same way)
 My 633 check measured the part's own axes (dot of about 1.0000 against a reflected axis), not the drawn result, and the axle reading was wrong. Measured on the drawn models: the LY-01's wheel hangs off to its X side (offset (-0.8, -0.7, 0) in the part's axes), so the model's plane of symmetry is Z, as the original's `mirrorRefAxis` says; negating X (633) mirrored the wheel to the wrong side. Three fixes:
 - `MirrorNegatedAxis` of a gear is the original's axis (Z for the LY-01, X for the others), still pinned against plan 561's swap, so the twin is the exact mirror image at any rotation.

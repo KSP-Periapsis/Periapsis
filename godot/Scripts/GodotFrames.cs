@@ -229,6 +229,32 @@ public static class GodotFrames
         new(new Basis(Rotation(modelRotation)), Position(bodyPosition));
 
     /// <summary>
+    /// Plan 638: a flipped part's holder transform (a Radial twin, a true reflection): the holder with its basis scaled by -1 along the part's own axis <paramref name="axis"/> (0 to 2, the
+    /// model's numbers, the <c>.mu</c> axes the craft file's <c>mir</c> names). The meshes under the holder are in the import's frame F = M·S (<see cref="ModelBasis"/>), so a negation of the
+    /// model's axis a is the scale along the holder's axis that F maps it to: model X to X, model Y to Z, model Z to Y (the sign does not matter to a scale). The basis then has determinant -1;
+    /// Godot draws a mesh under such a transform with its faces culled and shaded the right way round, and takes the normals through the inverse transpose.
+    /// </summary>
+    public static Transform3D FlippedPartTransform(Transform3D holder, int axis) =>
+        new(holder.Basis * Basis.FromScale(new Vector3(axis == 0 ? -1 : 1, axis == 2 ? -1 : 1, axis == 1 ? -1 : 1)), holder.Origin);
+
+    /// <summary>
+    /// Plan 638: a rotation <paramref name="turn"/> given in the frame of a node under a flipped holder, conjugated by the reflection D the flip makes in that frame, <c>D R D</c>.
+    /// <paramref name="nodeFrame"/> is the node's frame in the world (the parent's global basis times the node's rest basis: improper under a flipped holder) and
+    /// <paramref name="flipNormalWorld"/> the world normal of the plane the holder's flip reflects across. With <c>Mn = nodeFrame</c> and the world reflection <c>F</c>, <c>D = Mn⁻¹ F Mn</c>, so
+    /// <c>Mn (D R D) Mn⁻¹ = F (Mn R Mn⁻¹) F</c> and, because <c>F·Mn</c> is the node's frame as it would be without the flip, the world sees exactly the rotation the unflipped part would have
+    /// made (a mirror image of a left turn is a right turn: this makes both wheels of a pair turn the same way).
+    /// </summary>
+    public static Basis FlipConjugate(Basis turn, Basis nodeFrame, Vector3 flipNormalWorld)
+    {
+        var n = (nodeFrame.Inverse() * flipNormalWorld).Normalized();
+        var reflection = new Basis(
+            Vector3.Right - n * (2f * n.X),
+            Vector3.Up - n * (2f * n.Y),
+            Vector3.Back - n * (2f * n.Z));
+        return reflection * turn * reflection;
+    }
+
+    /// <summary>
     /// Boot-time self-checks (<c>-harness selftest</c>). Throws <see cref="InvalidOperationException"/> on the first failure.
     /// </summary>
     /// <returns>The number of checks that passed.</returns>
@@ -335,6 +361,31 @@ public static class GodotFrames
         ModelTangentInPlace(tf, 0);
         Require(tf[0] == 0f && tf[1] == 0f && tf[2] == -1f && tf[3] == -1f, "float tangent path must match F and flip w");
         passed++;
+
+        // 10b. Plan 638: a rotation commanded in a node's frame under a flipped holder, conjugated by the flip's reflection (FlipConjugate), moves the world exactly as the unflipped part's
+        // node does, whatever the parent's pose, the node's rest turn and the flip plane. The flipped parent's global basis is F·P (P the unflipped one, F the world reflection).
+        foreach (var (parentQ, restQ, turnQ, normalDir) in new[]
+        {
+            (quats[0], quats[1], quats[2], new Vector3(0.3f, 1f, -0.5f)),
+            (quats[2], quats[0], quats[1], new Vector3(1f, 0f, 0f)),
+            (quats[1], quats[1], quats[0], new Vector3(-0.2f, 0.4f, 0.9f)),
+        })
+        {
+            var w = normalDir.Normalized();
+            var fw = new Basis(Vector3.Right - w * (2f * w.X), Vector3.Up - w * (2f * w.Y), Vector3.Back - w * (2f * w.Z));
+            var parentUnflipped = new Basis(Rotation(parentQ));
+            var restBasis = new Basis(Rotation(restQ));
+            var commanded = new Basis(Rotation(turnQ));
+            var unflippedWorld = parentUnflipped * restBasis * commanded * (parentUnflipped * restBasis).Inverse();
+            var nodeFrame = fw * parentUnflipped * restBasis;
+            var flipped = FlipConjugate(commanded, nodeFrame, w);
+            var flippedWorld = nodeFrame * flipped * nodeFrame.Inverse();
+            foreach (var probe in new[] { Vector3.Right, Vector3.Up, Vector3.Back, new Vector3(0.3, -2.0, 1.5) })
+            {
+                Require((flippedWorld * probe - unflippedWorld * probe).Length() < 1e-9, "a rotation under a flipped holder, conjugated, must be the unflipped part's world rotation");
+                passed++;
+            }
+        }
 
         // 11. Basis(x, y, z) takes matrix columns: the column-convention every axis-built basis below relies on.
         var cols = new Basis(new Vector3(1, 2, 3), new Vector3(4, 5, 6), new Vector3(7, 8, 9));

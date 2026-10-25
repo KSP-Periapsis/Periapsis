@@ -707,17 +707,23 @@ public sealed partial class EditorPlacementController : Node
             return;
         }
         var parts = new List<(string, Pose)> { (hand.Name, _ghostPose) };
+        var flips = new List<int> { -1 }; // plan 638: a Radial twin is drawn flipped; its picked-up branch is not
         AppendBranch(parts, _ghostPose);
+        while (flips.Count < parts.Count)
+            flips.Add(-1);
         foreach (var copy in _copies)
         {
             parts.Add((hand.Name, copy.Pose));
+            flips.Add(EditorCompoundLink.IsCompound(hand) ? -1 : copy.FlipAxis);
             AppendBranch(parts, copy.Pose);
+            while (flips.Count < parts.Count)
+                flips.Add(-1);
         }
         var deploy = GhostDeploy(parts.Count);
         if (_grip is { } whole && _copies.Count == 0)
             _scene.SetGhostRigid(parts, whole, _ghostPose, deploy);
         else
-            _scene.SetGhost(parts, deploy);
+            _scene.SetGhost(parts, deploy, flips);
         if (_grip is null)
             ShowNodeMarkers(hand);
         else

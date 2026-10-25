@@ -58,7 +58,7 @@ public sealed partial class EditorScene
         PreviewActive = true;
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count && i < _holders.Count && i < poses.Count; i++)
-            _holders[i].Transform = Frames.PartTransform(poses[i]);
+            _holders[i].Transform = Frames.PartTransform(poses[i], entries[i].MirrorAxis);
         if (Servos is not null)
         {
             for (var i = 0; i < entries.Count && i < _servoNodes.Count; i++)

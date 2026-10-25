@@ -2945,6 +2945,9 @@ public sealed class World
         // Plan 634: crossfeed through a decoupler or pylon, so a toggled state survives a save and load.
         if (part.CrossFeed is { } crossFeed)
             kids.Add(new ConfigPair("crossFeed", crossFeed ? "True" : "False"));
+        // Plan 638: a flipped part (a Radial twin) keeps its flip through a save and load; a part without the key loads unflipped.
+        if (part.MirrorAxis is >= 0 and <= 2)
+            kids.Add(new ConfigPair("mirrorAxis", ConfigWriter.FormatInt(part.MirrorAxis)));
         if (part.FlagShown is false)
             kids.Add(new ConfigPair("flagShown", "False"));
         if (part.FlagMirrored is true)

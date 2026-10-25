@@ -1035,6 +1035,8 @@ found: an 8-way radially-symmetric part (`solarPanels5_4294459998` in `Ships/SPH
 `sym` lines). `symMethod` on grouped parts is 1,152 `Mirror` / 682 `Radial` — both mechanisms are genuinely
 represented, not just declared.
 
+**Plan 638 (implementation choice, not a spec claim):** Periapsis reads `mir` as "the part's own geometry is negated along the one axis whose component is `-1`" (`CraftPart.MirrorAxis`) and writes it for a Radial twin, which the editor draws as a true reflection (a flipped part); a part with `1,1,1`, or with no `mir`, is not flipped. The reading is the natural one for a scale vector and is still `[H]` as the original's meaning.
+
 **`mir` is observed, not decoded — `[H]`.** Only 7 of 2,578 parts carry `1,1,-1` rather than `1,1,1`, which
 does not track `symMethod == Mirror` (1,475 parts) at all, so it is not "this part is a mirror instance."
 Plausibly a per-axis authored mirror flag independent of the symmetry-tool bookkeeping above (e.g. a

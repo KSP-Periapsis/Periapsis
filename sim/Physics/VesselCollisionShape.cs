@@ -279,7 +279,7 @@ public static class VesselCollisionShape
                 Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, out var cube);
                 var rot = p.LocalPose.Rotation;
                 var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-                var centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(centreLocal) - com), up);
+                var centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(p.Flipped(centreLocal)) - com), up);
                 var reach = System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitX)), up)) * cube.Extent.X * 0.5
                     + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitY)), up)) * cube.Extent.Y * 0.5
                     + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitZ)), up)) * cube.Extent.Z * 0.5;
@@ -332,7 +332,7 @@ public static class VesselCollisionShape
             var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
             var half = new Vec3(cube.Extent.X * 0.5, cube.Extent.Y * 0.5, cube.Extent.Z * 0.5);
             boxes.Add(new PartBox(p.PartInstanceId, new OrientedBox(
-                ToFrame(p.LocalPose.Position + rot.Rotate(centreLocal) - com),
+                ToFrame(p.LocalPose.Position + rot.Rotate(p.Flipped(centreLocal)) - com),
                 ToFrame(rot.Rotate(Vec3.UnitX)),
                 ToFrame(rot.Rotate(Vec3.UnitY)),
                 ToFrame(rot.Rotate(Vec3.UnitZ)),

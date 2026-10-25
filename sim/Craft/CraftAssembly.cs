@@ -32,8 +32,21 @@ public readonly record struct CraftAssemblyPart(
     bool? FlagMirrored = null,
     double CrewMassKg = 0.0,
     string? Variant = null, // plan 514: the saved variant name (null: the default), for the variant's own extent box
-    bool? CrossFeed = null) // plan 634: crossfeed through a decoupler or pylon (<c>ModuleToggleCrossfeed</c>): true lets fuel flow through it; null = the part has no toggle
+    bool? CrossFeed = null, // plan 634: crossfeed through a decoupler or pylon (<c>ModuleToggleCrossfeed</c>): true lets fuel flow through it; null = the part has no toggle
+    int MirrorAxis = -1) // plan 638: the part is a reflection: its geometry is negated along this local axis (0 to 2) before LocalPose turns it (craft file <c>mir</c> = 1,1,-1); -1: not flipped
 {
+    /// <summary>
+    /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
+    /// Call it wherever a point of the part's own geometry (a hull corner, a box centre, a mass offset, a node position) is carried to the assembly frame, before <c>LocalPose.Rotation.Rotate</c>.
+    /// </summary>
+    public Vec3 Flipped(Vec3 local) => MirrorAxis switch
+    {
+        0 => new Vec3(-local.X, local.Y, local.Z),
+        1 => new Vec3(local.X, -local.Y, local.Z),
+        2 => new Vec3(local.X, local.Y, -local.Z),
+        _ => local,
+    };
+
     /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
     /// Both draw the same way; only a fuel line moves fuel (<see cref="FuelLineTargetInstanceId"/>), only a strut is a rigid link (<see cref="StrutTargetInstanceId"/>).
@@ -45,7 +58,7 @@ public readonly record struct CraftAssemblyPart(
     /// rotation, in the same assembly frame as <see cref="LocalPose"/>. The centre of mass and the moment of inertia weight this point, not the origin.
     /// Wing parts declare an offset equal to their <c>CoLOffset</c> (up to 1.2 m), so their lift and their mass act at the same place.
     /// </summary>
-    public Vec3 MassPoint => CoMOffset is { } o ? LocalPose.Position + LocalPose.Rotation.Rotate(o) : LocalPose.Position;
+    public Vec3 MassPoint => CoMOffset is { } o ? LocalPose.Position + LocalPose.Rotation.Rotate(Flipped(o)) : LocalPose.Position;
 
     /// <summary>
     /// The one place a part definition becomes the <see cref="CoMOffset"/> a <see cref="CraftAssemblyPart"/> carries (plan 303). Flight assembly
@@ -243,7 +256,8 @@ public sealed class CraftAssembly
                 FlagShown: ReadDecalSwitch(cp, "flagDisplayed") is false ? false : null,
                 FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null,
                 Variant: PartVariantsData.SavedSelection(cp),
-                CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus)));
+                CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
+                MirrorAxis: cp.MirrorAxis));
 
             foreach (var link in cp.Links)
             {

@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Plan 638 (<c>-harness editor-fixes -sym638 &lt;mode&gt;</c>): the Radial twin is a TRUE REFLECTION of the primary (a flipped copy, not a turned one). Modes: <c>sph</c> (landing gear, a wing, a
+/// control surface and a fin on a lying fuselage, with no rotation key and with one), <c>vab</c> (rover wheels on a rover chassis, whose axis is vertical), <c>shot</c> (the pictures of the gear: top, back, side, front).
+/// Every case is measured on the DRAWN meshes in world space, vertex by vertex: the twin's vertices must be the primary's reflected across the plane halfway between the two parts (strict, no 0.15 m), for the
+/// ghost while it hovers and for the placed parts.
+/// </summary>
+public sealed partial class EditorCheck
+{
+    private string? _sym638;
+
+    /// <summary>The largest distance, metres, a drawn vertex of the twin may be from the reflected vertex of the primary: float32 rounding of a model a few metres from the origin.</summary>
+    private const double Sym638Tolerance = 2e-3;
+
+    /// <summary>The drawn vertices of a holder in the assembly frame, mesh by mesh in the holder's own order (the same model gives the same order).</summary>
+    private List<Vec3> DrawnVertices638(Node3D holder)
+    {
+        var frames = Editor.Scene.Frames;
+        var result = new List<Vec3>();
+        foreach (var mesh in EditorPartModels.Meshes(holder))
+        {
+            if (mesh.Mesh is not { } resource)
+                continue;
+            for (var s = 0; s < resource.GetSurfaceCount(); s++)
+            {
+                var arrays = resource.SurfaceGetArrays(s);
+                var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var to = mesh.GlobalTransform;
+                foreach (var v in vertices)
+                    result.Add(frames.ToAssembly(to * v));
+            }
+        }
+        return result;
+    }
+
+    private static Vec3 Reflect638(Vec3 p, Vec3 mid, Vec3 normal) => p - normal * (2.0 * Vec3.Dot(p - mid, normal));
+
+    /// <summary>Checks that <paramref name="twin"/>'s drawn vertices are <paramref name="primary"/>'s reflected across the plane halfway between the two origins; adds a line to the report.</summary>
+    private void CheckReflection638(string key, string what, Node3D primary, Node3D twin, int flipAxis, string? parentEntryId, List<string> report)
+    {
+        if (parentEntryId is null || !Editor.Draft.TryGetEntry(parentEntryId, out var parentEntry))
+        {
+            Check(false, $"{key}: {what}: the parent of the pair is unknown");
+            return;
+        }
+        var frames = Editor.Scene.Frames;
+        var originA = frames.ToAssembly(primary.GlobalTransform.Origin);
+        var originB = frames.ToAssembly(twin.GlobalTransform.Origin);
+        var across = originB - originA;
+        if (across.SqrMagnitude < 1e-8)
+        {
+            Check(false, $"{key}: {what}: the two parts are on top of each other");
+            return;
+        }
+        var normal = across.Normalized;
+        var mid = (originA + originB) * 0.5;
+        // The plane is the craft's centre plane: it contains the craft's axis (the fuselage's, or the chassis's) and, in the hangar, the vertical.
+        // In the spaceplane hangar the craft axis is the parent fuselage's own; in the assembly building it is the vertical.
+        var craftAxis = Editor.Draft.Facility == EditorFacility.SPH
+            ? parentEntry.AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized
+            : frames.Up;
+        // The pair is left and right of the craft: the plane between them passes through the parent (and so holds the parent's axis), not off to one side of it.
+        var parentOrigin = parentEntry.AssemblyPose.Position;
+        var planeOffParent = Math.Abs(Vec3.Dot(mid - parentOrigin, normal));
+        report.Add($"{what}: the plane between the pair is {planeOffParent:F6} m from the parent's origin");
+        Check(planeOffParent < 1e-4, $"{key}: {what}: the pair must sit left and right of the parent (the plane between them is {planeOffParent:F4} m from its origin)");
+        report.Add($"{what}: plane normal . craft axis {Vec3.Dot(normal, craftAxis):F6}, . up {Vec3.Dot(normal, frames.Up):F6}");
+        Check(Math.Abs(Vec3.Dot(normal, craftAxis)) < 1e-4, $"{key}: {what}: the mirror plane must contain the craft axis (normal . axis {Vec3.Dot(normal, craftAxis):F6})");
+        if (Editor.Draft.Facility == EditorFacility.SPH)
+            Check(Math.Abs(Vec3.Dot(normal, frames.Up)) < 1e-4, $"{key}: {what}: the mirror plane must be vertical in the hangar (normal . up {Vec3.Dot(normal, frames.Up):F6})");
+        var a = DrawnVertices638(primary);
+        var b = DrawnVertices638(twin);
+        if (a.Count == 0 || a.Count != b.Count)
+        {
+            Check(false, $"{key}: {what}: the models draw {a.Count} and {b.Count} vertices");
+            return;
+        }
+        var worst = 0.0;
+        for (var i = 0; i < a.Count; i++)
+            worst = Math.Max(worst, (Reflect638(a[i], mid, normal) - b[i]).Magnitude);
+        // Before the flip (plan 633b and earlier), for the report: the twin drawn only turned, which is the same holder without its negation. How far that is from the mirror image is what the
+        // owner saw (the LY-01's wheel sits off its symmetry plane); a part that is symmetric about its flip plane (a wing) shows no difference, so it is drawn unchanged.
+        var before = 0.0;
+        if (flipAxis is >= 0 and <= 2)
+        {
+            var g = flipAxis switch { 0 => 0, 1 => 2, _ => 1 };
+            var scale = new Vector3(g == 0 ? -1 : 1, g == 1 ? -1 : 1, g == 2 ? -1 : 1);
+            var unflip = twin.GlobalTransform * new Transform3D(Basis.FromScale(scale), Vector3.Zero) * twin.GlobalTransform.AffineInverse();
+            for (var i = 0; i < a.Count; i++)
+            {
+                var drawn = frames.ToGodot(b[i]);
+                before = Math.Max(before, (Reflect638(a[i], mid, normal) - frames.ToAssembly(unflip * drawn)).Magnitude);
+            }
+        }
+        report.Add($"{what}: the same twin drawn only turned (before the flip) would be {before * 1000.0:F1} mm from the mirror image");
+        if (flipAxis is >= 0 and <= 2)
+        {
+            // How far the model reaches to each side of its own flip plane, in the holder's axes (the model's axis a is the holder's X, Z, Y): a model that reaches the same to both sides is its own mirror image.
+            var g2 = flipAxis switch { 0 => 0, 1 => 2, _ => 1 };
+            var toLocal = primary.GlobalTransform.AffineInverse();
+            double lo = double.MaxValue, hi = double.MinValue;
+            foreach (var p in a)
+            {
+                var local = toLocal * frames.ToGodot(p);
+                var c = g2 == 0 ? local.X : g2 == 1 ? local.Y : local.Z;
+                lo = Math.Min(lo, c);
+                hi = Math.Max(hi, c);
+            }
+            report.Add($"{what}: the model reaches {lo:F4} to {hi:F4} m along its own axis {flipAxis} (the flip axis)");
+        }
+        // The handedness of the holder: a reflection has a negative determinant, the primary a positive one.
+        var detA = primary.GlobalTransform.Basis.Determinant();
+        var detB = twin.GlobalTransform.Basis.Determinant();
+        report.Add($"{what}: {a.Count} vertices, worst reflection error {worst * 1000.0:F3} mm, holder determinants {detA:F3} / {detB:F3}");
+        Check(worst < Sym638Tolerance, $"{key}: {what}: the twin's drawn vertices must be the primary's reflected across the plane between them (worst {worst * 1000.0:F3} mm, limit {Sym638Tolerance * 1000.0:F1} mm)");
+        Check(detA > 0 && detB < 0, $"{key}: {what}: the primary's holder must be a rotation and the twin's a reflection (determinants {detA:F3}, {detB:F3})");
+    }
+
+    private void MeasureSym638(string part, string key, bool ghost)
+    {
+        var report = new List<string>();
+        if (ghost)
+        {
+            var ghosts = Editor.Scene.Ghosts;
+            if (ghosts.Count < 2)
+            {
+                Check(false, $"{key}: the hovering ghost must show the primary and one twin ({ghosts.Count} holders)");
+                return;
+            }
+            CheckReflection638(key, "ghost", ghosts[0], ghosts[1], Editor.Placement.Copies.Count > 0 ? Editor.Placement.Copies[0].FlipAxis : -1, Editor.Placement.Candidate?.ParentEntryId, report);
+        }
+        else
+        {
+            var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == part).ToList();
+            if (indices.Count != 2)
+            {
+                Check(false, $"{key}: Radial 2x must leave 2 parts, the draft holds {indices.Count}");
+                return;
+            }
+            var ea = Entry(indices[0]);
+            var eb = Entry(indices[1]);
+            report.Add($"draft mirror axes: primary {ea.MirrorAxis}, twin {eb.MirrorAxis}");
+            Check(ea.MirrorAxis < 0 && eb.MirrorAxis is >= 0 and <= 2, $"{key}: the primary must not be flipped and the twin must carry a flip axis (got {ea.MirrorAxis}, {eb.MirrorAxis})");
+            CheckReflection638(key, "placed", Editor.Scene.HolderAt(indices[0])!, Editor.Scene.HolderAt(indices[1])!, eb.MirrorAxis, ea.ParentEntryId, report);
+        }
+        _fixes["sym638-" + key + (ghost ? "-ghost" : "")] = report;
+    }
+
+    private void AddSym638()
+    {
+        switch (_sym638 ?? "")
+        {
+            case "sph":
+                AddSym638Sph(shots: false);
+                break;
+            case "shot":
+                AddSym638Sph(shots: true);
+                break;
+            case "wing":
+                AddSym638Sph(shots: true, wings: true);
+                break;
+            case "vab":
+                AddSym638Vab();
+                break;
+            default:
+                Do(() => Fail("-sym638 takes sph, shot or vab"));
+                break;
+        }
+    }
+
+    private void AddSym638Sph(bool shots, bool wings = false)
+    {
+        OpenAndWait(CraftFacility.Sph);
+        // part, azimuth of the cursor ray around the fuselage (degrees from the side, downward positive).
+        var cases = wings
+            ? new[] { ("structuralWing", 0.0) }
+            : shots
+            ? new[] { ("GearFixed", -35.0) }
+            : new[] { ("GearFixed", -35.0), ("GearFree", -35.0), ("structuralWing", 0.0), ("StandardCtrlSrf", 0.0), ("basicFin", 0.0) };
+        foreach (var (part, azimuth) in cases)
+        foreach (var rolls in new[] { 0, 1 })
+        {
+            var p = part;
+            var az = azimuth;
+            var turns = rolls;
+            var key = $"sph-{p}-roll{turns}";
+            ResetHangar("Mark1Cockpit");
+            Place("tube-" + key, "Mk1FuselageStructural",
+                () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "Mk1FuselageStructural", "node_stack_top"), () => Front);
+            Do(() =>
+            {
+                PressSegment(Editor.Symmetry.MethodRow, 0); // Radial
+                PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+            });
+            Place("part-" + key, p, () => Centre(BoundsOf(1)),
+                () => BelowSide() * Math.Cos(az * Math.PI / 180.0) + Editor.Scene.Frames.Up * Math.Sin(az * Math.PI / 180.0),
+                text =>
+                {
+                    for (var r = 0; r < turns; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.YPositive, true);
+                    MeasureSym638(p, key, ghost: true);
+                });
+            Do(() => MeasureSym638(p, key, ghost: false));
+            if (shots)
+                AddSym638Shots(key);
+        }
+    }
+
+    /// <summary>Four pictures of the two parts: from above, from behind the tail, from the side and from the nose.</summary>
+    private void AddSym638Shots(string key)
+    {
+        foreach (var (name, direction) in new (string, Func<Vec3>)[]
+        {
+            ("top", () => Editor.Scene.Frames.Up + (Centre(BoundsOf(1)) - Centre(BoundsOf(0))).Normalized * 0.02),
+            ("back", () => (Centre(BoundsOf(1)) - Centre(BoundsOf(0))).Normalized + Editor.Scene.Frames.Up * 0.15),
+            ("side", () => SideOf(1, 1.0)),
+            ("front", () => -(Centre(BoundsOf(1)) - Centre(BoundsOf(0))).Normalized + Editor.Scene.Frames.Up * 0.15),
+        })
+        {
+            var view = name;
+            var dir = direction;
+            Do(() =>
+            {
+                Editor.Placement.Cancel();
+                var gears = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).MirrorAxis >= 0 || Entry(i).PartName == "GearFixed").ToList();
+                Aim(Centre(BoundsOf(1)), dir());
+            });
+            Add(() => _stepSeconds > 0.4);
+            Do(() => Shot($"editor-638-{key}-{view}{_shotSuffix}.png"));
+        }
+    }
+
+    private void AddSym638Vab()
+    {
+        OpenAndWait(CraftFacility.Vab);
+        foreach (var rolls in new[] { 0, 1 })
+        foreach (var azimuth in new[] { 0.0, 25.0 })
+        {
+            var turns = rolls;
+            var az = azimuth;
+            var key = $"vab-roverWheel1-roll{turns}-az{az:0}";
+            ResetHangar("roverBody_v2");
+            Do(() =>
+            {
+                PressSegment(Editor.Symmetry.MethodRow, 0); // Radial
+                PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+            });
+            Place("wheel-" + key, "roverWheel1", () => Centre(BoundsOf(0)), () => Az(az),
+                text =>
+                {
+                    for (var r = 0; r < turns; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.YPositive, true);
+                    MeasureSym638("roverWheel1", key, ghost: true);
+                });
+            Do(() => MeasureSym638("roverWheel1", key, ghost: false));
+            foreach (var (view, direction) in turns == 0 && az == 0.0 ? new (string, Vec3)[] { ("front", new Vec3(0, 0.15, 1)), ("side", new Vec3(1, 0.15, 0)), ("top", new Vec3(0.01, 1, 0.02)) } : Array.Empty<(string, Vec3)>())
+            {
+                var name = view;
+                var dir = direction;
+                Do(() =>
+                {
+                    Editor.Placement.Cancel();
+                    Aim(Centre(BoundsOf(0)), dir);
+                });
+                Add(() => _stepSeconds > 0.4);
+                Do(() => Shot($"editor-638-{key}-{name}{_shotSuffix}.png"));
+            }
+        }
+
+        // A four-wheel rover as a player builds it: a pair in front and a pair behind, each placed once with Radial 2x.
+        ResetHangar("roverBody_v2");
+        Do(() =>
+        {
+            PressSegment(Editor.Symmetry.MethodRow, 0); // Radial
+            PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+        });
+        foreach (var along in new[] { 0.3, -0.3 })
+        {
+            var dz = along;
+            // The rover body is 1.0 x 1.5 x 0.45 m in the assembly's axes: the two pairs go one above the other on its side faces (the wheels are 0.76 m across).
+            Do(() => _fixes["sym638-vab-rover-body-extent"] = Extent(BoundsOf(0)));
+            Place("rover-wheel-" + dz, "roverWheel1",
+                () => { var e = Extent(BoundsOf(0)); return Centre(BoundsOf(0)) + new Vec3(0, dz * e[1], 0); }, () => Az(0));
+        }
+        Do(() =>
+        {
+            var wheels = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == "roverWheel1").ToList();
+            Check(wheels.Count == 4, $"the rover must hold four wheels, it holds {wheels.Count}");
+            var flipped = wheels.Count(i => Entry(i).MirrorAxis >= 0);
+            Check(flipped == 2, $"two of the four wheels (the twins) must be flipped, {flipped} are");
+            // Each pair is left and right of the body: x mirrored, same height and same place along the body.
+            var report = new List<string>();
+            foreach (var pair in new[] { (1, 2), (3, 4) })
+            {
+                var a = Entry(pair.Item1).AssemblyPose.Position;
+                var b = Entry(pair.Item2).AssemblyPose.Position;
+                var body = Entry(0).AssemblyPose.Position;
+                var mirrored = new Vec3(2 * body.X - a.X, a.Y, a.Z); // the plane is x = the body's, the one the editor reflects across in the assembly building
+                report.Add($"pair {pair}: {(mirrored - b).Magnitude:F6} m from the mirror image across the body's centre plane");
+                Check((mirrored - b).Magnitude < 1e-6, $"pair {pair}: the wheels must be mirror images across the body's centre plane");
+            }
+            _fixes["sym638-vab-rover"] = report;
+            // The craft file the player's save writes, for the flight pictures (the twins carry their mir).
+            _fixes["sym638-vab-rover-craft"] = Editor.Save("Plan638 rover");
+            Editor.Placement.Cancel();
+        });
+        foreach (var (view, direction) in new (string, Vec3)[] { ("front", new Vec3(0, 0.15, 1)), ("side", new Vec3(1, 0.15, 0)), ("top", new Vec3(0.01, 1, 0.02)), ("three-quarter", Az(-55)) })
+        {
+            var name = view;
+            var dir = direction;
+            Do(() => Aim(Centre(BoundsOf(0)), dir));
+            Add(() => _stepSeconds > 0.4);
+            Do(() => Shot($"editor-638-vab-rover-{name}{_shotSuffix}.png"));
+        }
+    }
+}

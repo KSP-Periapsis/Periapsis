@@ -179,7 +179,7 @@ public sealed class PartPoseNodes
                     var spec = _gimbals.First(g => g.GimbalTransformName == posed.ModelName);
                     rotation = PartPoseRules.Gimbal(new[] { spec }, pitchRadians, yawRadians, axes, new Dictionary<string, Periapsis.Sim.Math.Quat> { [posed.ModelName] = own })[0].Rotation;
                 }
-                posed.Node.Transform = Rotated(posed.Rest, rotation);
+                posed.Node.Transform = Rotated(posed.Node, posed.Rest, rotation);
             }
         }
     }
@@ -230,9 +230,9 @@ public sealed class PartPoseNodes
             return;
         var pose = PartPoseRules.Wheel(_wheel, steeringRadians, spinRadians, compressionMetres);
         if (_steering is { } steer)
-            steer.Node.Transform = Rotated(DeployPosedRest?.Invoke(steer.Node) ?? steer.Rest, pose.SteeringRotation);
+            steer.Node.Transform = Rotated(steer.Node, DeployPosedRest?.Invoke(steer.Node) ?? steer.Rest, pose.SteeringRotation);
         if (_spin is { } spin)
-            spin.Node.Transform = Rotated(DeployPosedRest?.Invoke(spin.Node) ?? spin.Rest, pose.SpinRotation);
+            spin.Node.Transform = Rotated(spin.Node, DeployPosedRest?.Invoke(spin.Node) ?? spin.Rest, pose.SpinRotation);
         if (_suspension is { } strut && !BrokenPoseHeld)
         {
             var rest = DeployPosedRest?.Invoke(strut.Node) ?? strut.Rest;
@@ -266,10 +266,53 @@ public sealed class PartPoseNodes
         if (SurfaceFault?.Invoke(surface.Node) == true)
             deflectionRadians = -deflectionRadians;
         var delta = PartPoseRules.ControlSurface(hinge, deflectionRadians, forwardPart);
-        surface.Node.Transform = Rotated(surface.Rest, delta.Rotation);
+        surface.Node.Transform = Rotated(surface.Node, surface.Rest, delta.Rotation);
     }
 
-    /// <summary>The rest transform with a model-space rotation delta composed after its rotation (the origin does not move).</summary>
-    private static Transform3D Rotated(Transform3D rest, Periapsis.Sim.Math.Quat delta) =>
-        new(rest.Basis * GodotFrames.ModelRotationDelta(new Quaternion(delta.X, delta.Y, delta.Z, delta.W)), rest.Origin);
+    private int _flipAxis = -1;
+    private Node3D? _flipNode;
+
+    /// <summary>
+    /// Plan 638: the part's own axis its model is drawn negated along (a Radial twin, <see cref="RenderPartSnapshot.MirrorAxis"/>), or -1, and the node that carries the negation (the part's holder).
+    /// Every rotation the sim asks of a node (steering, spin, gimbal, control surface) is worked out as if the part were not flipped; a rotation inside a negated holder turns the other way in the world
+    /// (the mirror image of a left turn is a right turn), so it is given conjugated by the reflection the flip makes in the node's own frame (<see cref="Rotated"/>). The world then sees the rotation the
+    /// unflipped part would have made: both wheels of a pair steer the same way and roll forward.
+    /// </summary>
+    public void SetFlip(int axis, Node3D? holder)
+    {
+        if (axis == _flipAxis && ReferenceEquals(holder, _flipNode))
+            return;
+        _flipAxis = axis;
+        _flipNode = axis >= 0 ? holder : null;
+        _gimbalPosed = false;
+    }
+
+    /// <summary>
+    /// The rest transform with a model-space rotation delta composed after its rotation (the origin does not move). For a flipped part the delta is conjugated by D, the reflection (in the node's own
+    /// frame) across the plane the part's flip makes in the world: <c>D R(u, a) D = R(D u, -a)</c> is the rotation the node's improper frame needs to show the world rotation the unflipped part gives.
+    /// </summary>
+    private Transform3D Rotated(Node3D node, Transform3D rest, Periapsis.Sim.Math.Quat delta)
+    {
+        var turn = GodotFrames.ModelRotationDelta(new Quaternion(delta.X, delta.Y, delta.Z, delta.W));
+        return new(rest.Basis * UndoFlip(node, rest, turn), rest.Origin);
+    }
+
+    /// <summary>
+    /// A rotation in a node's frame conjugated by the flip's reflection (<see cref="GodotFrames.FlipConjugate"/>), or unchanged for a part that is not flipped. The conjugation is its own inverse, so it
+    /// both puts the unflipped part's rotation into the flipped node (<see cref="Rotated"/>) and reads it back out (the harness's model-axes readback of a node's turn).
+    /// </summary>
+    public Basis UndoFlip(Node3D node, Transform3D rest, Basis turn)
+    {
+        if (_flipAxis is >= 0 and <= 2 && _flipNode is { } holder && holder.IsInsideTree() && node.IsInsideTree())
+        {
+            // The flip axis as the holder's own basis carries it: the model's X, Y, Z are the holder's X, Z, Y (the import's frame).
+            var column = _flipAxis switch { 0 => holder.GlobalBasis.Column0, 1 => holder.GlobalBasis.Column2, _ => holder.GlobalBasis.Column1 };
+            if (column.LengthSquared() > 1e-12f)
+            {
+                var parentBasis = node.GetParentOrNull<Node3D>()?.GlobalBasis ?? holder.GlobalBasis;
+                return GodotFrames.FlipConjugate(turn, parentBasis * rest.Basis, column.Normalized());
+            }
+        }
+        return turn;
+    }
 }

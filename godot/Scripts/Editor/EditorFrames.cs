@@ -79,6 +79,16 @@ public sealed class EditorFrames
         return new Transform3D(basis, ToGodot(pose.Position));
     }
 
+    /// <summary>
+    /// Plan 638: <see cref="PartTransform(Pose)"/> for a flipped part (a Radial twin: the model drawn negated along its own axis <paramref name="flipAxis"/>, 0 to 2; -1: not flipped), the
+    /// holder's basis scaled to a determinant of -1 (<see cref="GodotFrames.FlippedPartTransform"/>).
+    /// </summary>
+    public Transform3D PartTransform(Pose pose, int flipAxis)
+    {
+        var transform = PartTransform(pose);
+        return flipAxis is >= 0 and <= 2 ? GodotFrames.FlippedPartTransform(transform, flipAxis) : transform;
+    }
+
     /// <summary>The assembly-frame direction that is up in the hangar.</summary>
     public Vec3 Up => Root.Inverse.Rotate(Vec3.UnitY);
 

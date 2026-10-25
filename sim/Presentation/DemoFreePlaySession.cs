@@ -6170,7 +6170,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 CraftAssembly.AssemblyToBodyPose(comRelative),
                 part.MassKg,
                 part.Stage,
-                part.AftExtentBelowOrigin);
+                part.AftExtentBelowOrigin,
+                MirrorAxis: part.MirrorAxis);
         });
     }
 
@@ -6830,7 +6831,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         var consensus = Vec3.Zero;
         foreach (var part in wheelParts)
-            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
         return consensus.SqrMagnitude > 1e-12 ? consensus.Normalized : null;
     }
 
@@ -7817,13 +7818,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (!axes.TryGetValue(part.PartInstanceId, out var axis))
             {
                 // [H] the suspension runs along the part's own local down.
-                axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+                axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
                 if (consensusDown is { } down && Vec3.Dot(axis, down) < cosLimit)
                     axis = down.Normalized;
                 axes[part.PartInstanceId] = axis;
             }
 
-            var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(-Vec3.UnitY)).Normalized;
+            var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
             if ((axis - partDown).Magnitude > 1e-9)
                 fallbacks++;
 
@@ -7835,7 +7836,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var anchor = origin;
             if (_partExtentsByPartName is { } cubes && Data.Parts.PartExtentKey.TryGet(cubes, part.PartName, part.Variant, out var cube))
             {
-                var localAxis = part.LocalPose.Rotation.Inverse.Rotate(CraftAssembly.BodyToAssemblyPosition(axis));
+                var localAxis = part.Flipped(part.LocalPose.Rotation.Inverse.Rotate(CraftAssembly.BodyToAssemblyPosition(axis))); // plan 638: the box centre is in the part's own (flipped) axes
                 var support = localAxis.X * cube.Centre.X + localAxis.Y * cube.Centre.Y + localAxis.Z * cube.Centre.Z
                     + 0.5 * (System.Math.Abs(localAxis.X * cube.Extent.X) + System.Math.Abs(localAxis.Y * cube.Extent.Y)
                              + System.Math.Abs(localAxis.Z * cube.Extent.Z));

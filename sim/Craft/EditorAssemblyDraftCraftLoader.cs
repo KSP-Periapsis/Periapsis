@@ -91,6 +91,8 @@ public static class EditorAssemblyDraftCraftLoader
         var rootPose = ReadPose(rootPart, facility);
         var rootMass = GetPartMass(catalogue, rootPartName);
         var rootEntryId = draft.PlaceRoot(rootPartName, rootPose, rootMass);
+        if (rootPart.MirrorAxis >= 0)
+            draft.SetMirrorAxis(rootEntryId, rootPart.MirrorAxis);
         entryIdByPartValue[rootPart.PartValue] = rootEntryId;
         entryIdByPartIndex[0] = rootEntryId;
 
@@ -259,7 +261,7 @@ public static class EditorAssemblyDraftCraftLoader
                 InferChildNode(parentEntry, parentNode, partPose, childAttachNodes, out childNode);
             }
 
-            var entryId = draft.AttachAt(parentEntryId, parentNode, partName, childNode, partPose, partMass);
+            var entryId = draft.AttachAt(parentEntryId, parentNode, partName, childNode, partPose, partMass, part.MirrorAxis);
             entryIdByPartValue[part.PartValue] = entryId;
             entryIdByPartIndex[i] = entryId;
         }

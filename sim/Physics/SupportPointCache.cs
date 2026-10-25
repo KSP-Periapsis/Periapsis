@@ -138,7 +138,7 @@ public sealed class SupportPointCache
     }
 
     private static bool SamePart(CraftAssemblyPart a, CraftAssemblyPart b) =>
-        string.Equals(a.PartName, b.PartName, StringComparison.Ordinal) && string.Equals(a.Variant, b.Variant, StringComparison.Ordinal)
+        string.Equals(a.PartName, b.PartName, StringComparison.Ordinal) && string.Equals(a.Variant, b.Variant, StringComparison.Ordinal) && a.MirrorAxis == b.MirrorAxis
         && SameBits(a.LocalPose.Position.X, b.LocalPose.Position.X) && SameBits(a.LocalPose.Position.Y, b.LocalPose.Position.Y) && SameBits(a.LocalPose.Position.Z, b.LocalPose.Position.Z)
         && SameBits(a.LocalPose.Rotation.X, b.LocalPose.Rotation.X) && SameBits(a.LocalPose.Rotation.Y, b.LocalPose.Rotation.Y)
         && SameBits(a.LocalPose.Rotation.Z, b.LocalPose.Rotation.Z) && SameBits(a.LocalPose.Rotation.W, b.LocalPose.Rotation.W);
@@ -207,7 +207,7 @@ public sealed class SupportPointCache
                     y = System.Math.Clamp(y, b.Centre.Y - b.Extent.Y * 0.5, b.Centre.Y + b.Extent.Y * 0.5);
                     z = System.Math.Clamp(z, b.Centre.Z - b.Extent.Z * 0.5, b.Centre.Z + b.Extent.Z * 0.5);
                 }
-                _scratch[at++] = p.LocalPose.Position + rot.Rotate(new Vec3(x, y, z));
+                _scratch[at++] = p.LocalPose.Position + rot.Rotate(p.Flipped(new Vec3(x, y, z)));
             }
         }
         else if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
@@ -220,7 +220,7 @@ public sealed class SupportPointCache
                     for (var sz = -1; sz <= 1; sz += 2)
                     {
                         var local = centreLocal + new Vec3(sx * half.X, sy * half.Y, sz * half.Z);
-                        _scratch[at++] = p.LocalPose.Position + rot.Rotate(local);
+                        _scratch[at++] = p.LocalPose.Position + rot.Rotate(p.Flipped(local));
                     }
         }
         else

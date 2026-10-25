@@ -293,6 +293,7 @@ public static class DockingMagnet
                 Fairing: part.Fairing,
                 LinkedMesh: part.LinkedMesh,
                 CoMOffset: part.CoMOffset,
+                MirrorAxis: part.MirrorAxis,
                 StrutTargetInstanceId: part.StrutTargetInstanceId is { } st && newIdByOld.TryGetValue(st, out var nst)
                     ? nst
                     : null,

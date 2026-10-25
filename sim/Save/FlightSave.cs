@@ -390,7 +390,9 @@ public static class FlightSave
             var flagShown = FirstPair(child, "flagShown");
             var flagMirrored = FirstPair(child, "flagMirrored");
             var crossFeedStr = FirstPair(child, "crossFeed");
+            var mirrorAxisStr = FirstPair(child, "mirrorAxis");
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
+                MirrorAxis: int.TryParse(mirrorAxisStr?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var mirrorAxisOn) && mirrorAxisOn is >= 0 and <= 2 ? mirrorAxisOn : -1,
                 CrossFeed: bool.TryParse(crossFeedStr?.Trim(), out var crossFeedOn) ? crossFeedOn : null,
                 CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,

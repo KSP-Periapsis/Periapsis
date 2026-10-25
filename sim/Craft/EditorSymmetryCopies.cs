@@ -6,7 +6,7 @@ using Periapsis.Sim.Math;
 namespace Periapsis.Sim.Craft;
 
 /// <summary>One extra image of an in-hand part: its pose in the assembly frame and the entry it attaches to.</summary>
-public readonly record struct EditorSymmetryCopy(Pose Pose, string DestParentId);
+public readonly record struct EditorSymmetryCopy(Pose Pose, string DestParentId, int FlipAxis = -1); // plan 638: FlipAxis is the part's own axis the copy's geometry is drawn negated along (a Radial twin is a true reflection); -1: not flipped
 
 /// <summary>
 /// The extra copies a symmetric placement makes (plan 274), in the assembly frame. Plan 017b's rules: with a count above one, a part mounted on a parent that
@@ -58,7 +58,8 @@ public static class EditorSymmetryCopies
             {
                 if (string.Equals(member.EntryId, candidateParentId, StringComparison.Ordinal))
                     continue;
-                copies.Add(new EditorSymmetryCopy(CarryToSibling(draft, from, fromPose, member, PoseOf(member), primary, surfaceAttach, hangarUp, nodeDirLocal, negatedAxis), member.EntryId));
+                var (carried, carriedFlip) = CarryToSibling(draft, from, fromPose, member, PoseOf(member), primary, surfaceAttach, hangarUp, nodeDirLocal, negatedAxis);
+                copies.Add(new EditorSymmetryCopy(carried, member.EntryId, carriedFlip));
             }
             return copies;
         }
@@ -68,13 +69,13 @@ public static class EditorSymmetryCopies
 
         var parentPose = PoseOf(parent);
         // Plan 560: Mirror is the opposite side, Radial 2x the plane reflection (both 2-image cases drop a twin that lands on the primary); Radial 3+ rotates.
-        var images = EditorSymmetry.ImagesAbout(primary, parentPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
+        var images = EditorSymmetry.ImagesAboutWithFlip(primary, parentPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
         var twoImages = images.Count == 2 && (draft.ToolMethod == EditorSymmetryMethod.Mirror || draft.RadialCount == 2);
         for (var i = 1; i < images.Count; i++)
         {
-            if (twoImages && (images[i].Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
+            if (twoImages && (images[i].Pose.Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
                 continue;
-            copies.Add(new EditorSymmetryCopy(images[i], candidateParentId!));
+            copies.Add(new EditorSymmetryCopy(images[i].Pose, candidateParentId!, images[i].FlipAxis));
         }
         return copies;
     }
@@ -84,15 +85,16 @@ public static class EditorSymmetryCopies
     /// and for a stack mount, whose node geometry it keeps; a surface mount on one of a mirror pair is the reflection of it instead (<see cref="EditorSymmetry.ReflectAcrossPair"/>),
     /// or a part on the top of one wing would land under the other (plan 353).
     /// </summary>
-    private static Pose CarryToSibling(
+    private static (Pose Pose, int FlipAxis) CarryToSibling(
         EditorAssemblyDraft draft, EditorAssemblyDraftEntry from, Pose fromPose, EditorAssemblyDraftEntry to, Pose toPose, Pose subject, bool surfaceAttach, Vec3 hangarUp, Vec3? nodeDirLocal, int? negatedAxis)
     {
+        // Plan 638: a part on one of a Radial pair is carried to the other as the true reflection (a flipped copy), as the pair itself is; a Mirror pair's is the turned reflection of plan 353.
         if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
             && draft.GetGroupMembers(from.EntryId).Count == 2
-            && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Mirror
-            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir, negatedAxis, draft.Facility == EditorFacility.VAB) is { } reflected)
-            return reflected;
-        return EditorSymmetry.MapByParent(fromPose, toPose, subject);
+            && draft.TryGetGroupSymmetryMethod(group, out var method) && (method == EditorSymmetryMethod.Mirror || method == EditorSymmetryMethod.Radial)
+            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir, out var flipped, negatedAxis, draft.Facility == EditorFacility.VAB) is { } reflected)
+            return (reflected, method == EditorSymmetryMethod.Radial ? flipped : -1);
+        return (EditorSymmetry.MapByParent(fromPose, toPose, subject), -1);
     }
 
     /// <summary>
@@ -111,19 +113,34 @@ public static class EditorSymmetryCopies
         bool keepForward = false,
         Vec3? nodeDirLocal = null,
         bool surfaceAttach = false,
+        int? negatedAxis = null) =>
+        CommitPoseWithFlip(draft, primaryId, candidateParentId, destParentId, copyIndex, hangarUp, fallback, keepForward, nodeDirLocal, surfaceAttach, negatedAxis).Pose;
+
+    /// <summary><see cref="CommitPose"/> with the part's own axis the copy is drawn negated along (plan 638; -1: not flipped).</summary>
+    public static (Pose Pose, int FlipAxis) CommitPoseWithFlip(
+        EditorAssemblyDraft draft,
+        string primaryId,
+        string candidateParentId,
+        string destParentId,
+        int copyIndex,
+        Vec3 hangarUp,
+        Pose fallback,
+        bool keepForward = false,
+        Vec3? nodeDirLocal = null,
+        bool surfaceAttach = false,
         int? negatedAxis = null)
     {
         if (draft.GetGroupMembers(destParentId).Count < 2
             && draft.TryGetEntry(destParentId, out var destParent)
             && draft.TryGetEntry(primaryId, out var primaryEntry))
         {
-            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
-            return images.Count > copyIndex + 1 ? images[copyIndex + 1] : primaryEntry.AssemblyPose;
+            var images = EditorSymmetry.ImagesAboutWithFlip(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB, negatedAxis);
+            return images.Count > copyIndex + 1 ? images[copyIndex + 1] : (primaryEntry.AssemblyPose, -1);
         }
         if (draft.TryGetEntry(candidateParentId, out var fromParent)
             && draft.TryGetEntry(destParentId, out var toParent)
             && draft.TryGetEntry(primaryId, out var primaryStored))
             return CarryToSibling(draft, fromParent, fromParent.AssemblyPose, toParent, toParent.AssemblyPose, primaryStored.AssemblyPose, surfaceAttach, hangarUp, nodeDirLocal, negatedAxis);
-        return fallback;
+        return (fallback, -1);
     }
 }

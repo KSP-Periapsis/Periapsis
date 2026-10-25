@@ -62,7 +62,8 @@ public sealed class BodyFramePartList : IReadOnlyList<CraftAssemblyPart>
         new Pose(CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - _centreOfMass), bodyRotation),
         part.MassKg,
         part.Stage,
-        part.AftExtentBelowOrigin);
+        part.AftExtentBelowOrigin,
+        MirrorAxis: part.MirrorAxis);
 
     /// <inheritdoc />
     public IEnumerator<CraftAssemblyPart> GetEnumerator()

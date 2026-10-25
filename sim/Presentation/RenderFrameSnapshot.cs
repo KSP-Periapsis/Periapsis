@@ -87,8 +87,10 @@ public readonly struct RenderPartSnapshot
         Periapsis.Data.Craft.FairingShell? fairing = null,
         bool fairingDeployed = false,
         bool broken = false,
-        Pose? servoJoint = null)
+        Pose? servoJoint = null,
+        int mirrorAxis = -1)
     {
+        MirrorAxis = mirrorAxis;
         ServoJoint = servoJoint;
         Broken = broken;
         Fairing = fairing;
@@ -121,6 +123,9 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>Plan 638: the part's own axis (0 to 2) its drawn model is negated along before the part's rotation turns it (a Radial twin is a true reflection); -1 for a part that is not flipped.</summary>
+    public int MirrorAxis { get; }
 
     /// <summary>Plan 430: the part is a broken landing leg, wheel or solar panel; the head hides it until an engineer repairs it.</summary>
     public bool Broken { get; }

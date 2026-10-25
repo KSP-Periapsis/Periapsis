@@ -313,8 +313,8 @@ public static class EditorAssemblyDraftCraftWriter
             }
         }
 
-        // mir: always 1,1,1 per §12.6.1
-        pairs.Add(new ConfigPair("mir", "1,1,1"));
+        // mir: 1,1,1, or -1 on the one axis the part's geometry is flipped along (plan 638, §12.6.1)
+        pairs.Add(new ConfigPair("mir", entry.MirrorAxis switch { 0 => "-1,1,1", 1 => "1,-1,1", 2 => "1,1,-1", _ => "1,1,1" }));
 
         // Staging fields: istg, resPri, dstg, sidx, sqor, sepI, attm
         // (resPri is not part of this writer's scope per task doc; we emit 0)
