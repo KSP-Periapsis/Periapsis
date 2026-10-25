@@ -34,7 +34,8 @@ public static class CrewAssignment
         var occupancy = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         // Pilots first, then everyone else, each group in roster order.
         var queue = new List<CrewMember>(roster.Assignable.Where(m => m.Role == CrewRole.Pilot));
-        queue.AddRange(roster.Assignable.Where(m => m.Role != CrewRole.Pilot));
+        // Plan 640: a tourist is seated only by a choice (the original's default crew is the professions).
+        queue.AddRange(roster.Assignable.Where(m => m.Role != CrewRole.Pilot && m.Role != CrewRole.Tourist));
 
         // Root first (its first seat therefore gets the first pilot), then the other parts in order.
         var ordered = parts.Where(p => p.IsRoot).Concat(parts.Where(p => !p.IsRoot));

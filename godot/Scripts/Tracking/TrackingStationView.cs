@@ -59,6 +59,8 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly Label _infoClass;
     private readonly LineEdit _renameEdit;
     private readonly Button _renameButton;
+    private readonly ScrollContainer _infoScroll;
+    private readonly VBoxContainer _infoColumn;
     private readonly VBoxContainer _typeSection;
     private readonly HFlowContainer _typeFlow;
     private readonly Dictionary<string, Button> _typeButtons = new(StringComparer.Ordinal);
@@ -269,7 +271,10 @@ public sealed partial class TrackingStationView : CanvasLayer
         var infoColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         infoColumn.AddChild(_infoHint);
         infoColumn.AddChild(_infoBody);
-        _infoPanel = UiKit.Panel(infoColumn);
+        // Plan 640: the panel scrolls when the window is too short for the type selector and the buttons (plan 344/627 made it taller than a 648 px window, over the body strip and the warp bar).
+        _infoColumn = infoColumn;
+        _infoScroll = UiKit.Scroll(infoColumn);
+        _infoPanel = UiKit.Panel(_infoScroll);
         _infoPanel.Name = "InfoPanel";
         _infoBody.Visible = false;
 
@@ -871,8 +876,23 @@ public sealed partial class TrackingStationView : CanvasLayer
     /// <summary>The panels' places: top bar and list on the left, info on the right, bodies and the warp bar along the bottom.</summary>
     public void Place()
     {
-        if (_root is null || !IsInsideTree())
+        if (_root is null || !IsInsideTree() || _placing)
             return;
+        _placing = true;
+        try
+        {
+            PlacePanels();
+        }
+        finally
+        {
+            _placing = false;
+        }
+    }
+
+    private bool _placing;
+
+    private void PlacePanels()
+    {
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         var gap = UiTheme.Px(UiTheme.Gap);
@@ -896,6 +916,12 @@ public sealed partial class TrackingStationView : CanvasLayer
         _listPanel.Size = new Vector2(UiTheme.Px(UiTheme.StationPanelWidth), Mathf.Max(UiTheme.Px(120f), listBottom - listTop));
 
         var infoWidth = UiTheme.Px(UiTheme.StationInfoWidth);
+        _infoScroll.CustomMinimumSize = Vector2.Zero;
+        _infoPanel.Size = new Vector2(infoWidth, 0);
+        var chrome = _infoPanel.GetCombinedMinimumSize().Y - _infoScroll.GetCombinedMinimumSize().Y;
+        var contentHeight = _infoColumn.GetCombinedMinimumSize().Y;
+        var room = _bodiesPanel.Position.Y - gap - margin - chrome;
+        _infoScroll.CustomMinimumSize = new Vector2(0, Mathf.Max(UiTheme.Px(120f), Mathf.Min(contentHeight, room)));
         _infoPanel.Size = new Vector2(infoWidth, 0);
         _infoPanel.Size = new Vector2(infoWidth, _infoPanel.GetCombinedMinimumSize().Y);
         _infoPanel.Position = new Vector2(size.X - margin - infoWidth, margin);

@@ -30,7 +30,7 @@ public sealed class EditorCrewAssignment
 
     /// <summary>Plan 408: a seat's choice as the editor shows it: a person as "Name (Trait ***--)", anything else as it is.</summary>
     public string Describe(string choice) =>
-        _roster.Find(choice) is { } m ? choice + " (" + m.Role + (StarsOf is null ? "" : " " + StarsOf(m)) + ")" : choice;
+        _roster.Find(choice) is { } m ? choice + " (" + m.Role + (StarsOf is null || m.Role == CrewRole.Tourist ? "" : " " + StarsOf(m)) + ")" : choice;
 
     /// <param name="roster">The roster the seats are chosen from (the active game's, or the default).</param>
     public EditorCrewAssignment(CrewRoster roster)
@@ -100,6 +100,33 @@ public sealed class EditorCrewAssignment
         cycle.Add(Empty);
         var at = cycle.IndexOf(current);
         return cycle[(at + 1) % cycle.Count];
+    }
+
+    /// <summary>
+    /// Plan 640: everything one seat can be set to, in the order a list shows it: the default fill, each eligible person not seated elsewhere (tourists included, last), then empty. The seat's own current
+    /// person is included.
+    /// </summary>
+    public IReadOnlyList<string> Options(int partIndex, int seatIndex)
+    {
+        var taken = new HashSet<string>(
+            _choices.SelectMany(kv => kv.Value.Where((_, k) => !(kv.Key == partIndex && k == seatIndex))), StringComparer.Ordinal);
+        var people = Eligible().Where(n => !taken.Contains(n)).ToList();
+        bool Tourist(string n) => _roster.Find(n) is { Role: CrewRole.Tourist };
+        var list = new List<string> { Auto };
+        list.AddRange(people.Where(n => !Tourist(n)));
+        list.AddRange(people.Where(Tourist));
+        list.Add(Empty);
+        return list;
+    }
+
+    /// <summary>Plan 640: sets one seat to a choice from <see cref="Options"/> directly (a list pick, not a cycle). False when the choice is not one of them.</summary>
+    public bool Set(int partIndex, int seatIndex, int capacity, string choice)
+    {
+        if (!Options(partIndex, seatIndex).Contains(choice))
+            return false;
+        SeatsOf(partIndex, capacity)[seatIndex] = choice;
+        Touch();
+        return true;
     }
 
     private static int s_stamp;

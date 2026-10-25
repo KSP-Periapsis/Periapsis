@@ -378,10 +378,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckRenamedByEnter);
         DoThenWait(() => Press(T.View.RenameButton), 3);
         Do(RenameTypeSecond);
-        DoThenWait(() => FlowCheckInput.Click(Flight.GetViewport(), ((Button)T.View.FilterRow.GetChild(0)).GetGlobalRect().GetCenter()), 4);
+        DoThenWait(() => Press(T.RenameDialog!.OkButton), 4);
         Do(CheckRenamedByClickAway);
         DoThenWait(() => Press(T.View.RenameButton), 3);
-        Do(() => T.View.RenameEdit.Text = "Never saved");
+        Do(() => T.RenameDialog!.NameField.Text = "Never saved");
         DoThenWait(() => PressKey(Key.Escape), 4);
         Do(CheckRenameCancelled);
         DoThenWait(() => Press(T.View.TypeButtons["Base"]), 4);
@@ -1168,20 +1168,22 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         };
         Check(view.InfoTitleShown == Lander && view.TypeSelectorShown && view.TypeLit == "Ship" && view.RenameButton.Visible, "a craft shows its name editable and the type selector with Ship lit");
         Check(view.TypeButtons.Keys.SequenceEqual(VesselTypes.Choices), "the selector has one button per type of the shared list");
-        Check(!view.Editing, "the name is not being edited yet");
+        Check(T.RenameDialog is null, "no rename dialog is open yet"); // plan 627: renaming is a dialog, not an in-place edit
     }
 
     private void RenameTypeFirst()
     {
         var view = T.View;
+        var dialog = T.RenameDialog;
         _report["renameEditing"] = new Dictionary<string, object?>
         {
-            ["editing"] = view.Editing, ["editVisible"] = view.RenameEdit.Visible, ["hasFocus"] = view.RenameEdit.HasFocus(), ["text"] = view.RenameEdit.Text,
+            ["dialogOpen"] = dialog is not null, ["hasFocus"] = dialog?.NameField.HasFocus(), ["text"] = dialog?.NameField.Text,
             ["hovered"] = Flight.GetViewport().GuiGetHoveredControl()?.GetPath().ToString() ?? "none", ["labelRect"] = view.InfoTitleLabel.GetGlobalRect().ToString(),
             ["labelVisible"] = view.InfoTitleLabel.IsVisibleInTree(), ["labelFilter"] = view.InfoTitleLabel.MouseFilter.ToString(),
         };
-        Check(view.Editing && view.RenameEdit.Visible && view.RenameEdit.HasFocus() && view.RenameEdit.Text == Lander, "a click on the name starts the edit with the field focused");
-        view.RenameEdit.Text = "Moon Base Alpha";
+        Check(dialog is not null && dialog.NameField.HasFocus() && dialog.NameField.Text == Lander, "a click on the name opens the rename dialog with the name box focused and holding the name");
+        if (dialog is not null)
+            dialog.NameField.Text = "Moon Base Alpha";
     }
 
     private void CheckRenamedByEnter()
@@ -1191,10 +1193,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var text = File.Exists(PersistentPath) ? File.ReadAllText(PersistentPath) : "";
         _report["renamedByEnter"] = new Dictionary<string, object?>
         {
-            ["name"] = name, ["editing"] = T.View.Editing, ["title"] = T.View.InfoTitleShown, ["selectedIndex"] = T.SelectedIndex, ["rowDrawn"] = T.View.RowButtons.ContainsKey(KeyOfName("Moon Base Alpha")),
+            ["name"] = name, ["editing"] = T.RenameDialog is not null, ["title"] = T.View.InfoTitleShown, ["selectedIndex"] = T.SelectedIndex, ["rowDrawn"] = T.View.RowButtons.ContainsKey(KeyOfName("Moon Base Alpha")),
             ["saved"] = text.Contains("Moon Base Alpha"), ["notice"] = T.View.Notice.Current,
         };
-        Check(name == "Moon Base Alpha" && !T.View.Editing, "Enter saves the new name and ends the edit");
+        Check(name == "Moon Base Alpha" && T.RenameDialog is null, "Enter in the name box saves the new name and closes the dialog");
         Check(T.View.InfoTitleShown == "Moon Base Alpha" && T.SelectedIndex == index && T.View.RowButtons.ContainsKey(KeyOfName("Moon Base Alpha")), "the info panel, the list and the selection follow the renamed vessel");
         Check(text.Contains("Moon Base Alpha"), "the rename is in the autosave");
         Check(Flight.StationMap!.FocusVesselIndex == index, "the map's focus stays on the vessel");
@@ -1202,23 +1204,24 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
     private void RenameTypeSecond()
     {
-        Check(T.View.Editing, "the Rename button starts the edit");
-        T.View.RenameEdit.Text = LanderRenamed;
+        Check(T.RenameDialog is not null, "the Rename button opens the rename dialog");
+        if (T.RenameDialog is { } dialog)
+            dialog.NameField.Text = LanderRenamed;
     }
 
     private void CheckRenamedByClickAway()
     {
         var index = _renameBefore["index"] is int i ? i : -1;
         var name = S.World.Vessels[index].Vessel.Name;
-        _report["renamedByClickAway"] = new Dictionary<string, object?> { ["name"] = name, ["editing"] = T.View.Editing, ["title"] = T.View.InfoTitleShown };
-        Check(name == LanderRenamed && !T.View.Editing && T.View.InfoTitleShown == LanderRenamed, "a click away from the field saves the name");
+        _report["renamedByClickAway"] = new Dictionary<string, object?> { ["name"] = name, ["editing"] = T.RenameDialog is not null, ["title"] = T.View.InfoTitleShown };
+        Check(name == LanderRenamed && T.RenameDialog is null && T.View.InfoTitleShown == LanderRenamed, "OK saves the name and closes the dialog");
     }
 
     private void CheckRenameCancelled()
     {
         var index = _renameBefore["index"] is int i ? i : -1;
-        _report["renameCancelled"] = new Dictionary<string, object?> { ["name"] = S.World.Vessels[index].Vessel.Name, ["editing"] = T.View.Editing, ["stationActive"] = Flight.TrackingActive, ["title"] = T.View.InfoTitleShown };
-        Check(S.World.Vessels[index].Vessel.Name == LanderRenamed && !T.View.Editing, "Escape cancels the edit and the name stays");
+        _report["renameCancelled"] = new Dictionary<string, object?> { ["name"] = S.World.Vessels[index].Vessel.Name, ["editing"] = T.RenameDialog is not null, ["stationActive"] = Flight.TrackingActive, ["title"] = T.View.InfoTitleShown };
+        Check(S.World.Vessels[index].Vessel.Name == LanderRenamed && T.RenameDialog is null, "Escape cancels the dialog and the name stays");
         Check(Flight.TrackingActive && T.OpenConfirm is null, "that Escape did not leave the station");
     }
 
@@ -1262,9 +1265,12 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private void CheckFlagNotEditable()
     {
         _report["flagNotEditable"] = new Dictionary<string, object?> { ["selector"] = T.View.TypeSelectorShown, ["renameButton"] = T.View.RenameButton.Visible, ["title"] = T.View.InfoTitleShown };
-        Check(T.View.InfoTitleShown == FlagName && !T.View.TypeSelectorShown && !T.View.RenameButton.Visible, "a flag offers no rename and no type");
-        T.View.BeginRename();
-        Check(!T.View.Editing, "a flag's name cannot be edited");
+        // Plan 627: a flag is renamed (and its plaque text edited) in the shared dialog; it still has no vessel type to choose.
+        Check(T.View.InfoTitleShown == FlagName && !T.View.TypeSelectorShown && T.View.RenameButton.Visible, "a flag offers a rename but no type");
+        T.View.RequestRename();
+        Check(T.RenameDialog is { PlaqueField: not null }, "a flag's rename dialog holds a plaque box");
+        T.RenameDialog?.CancelButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Check(T.RenameDialog is null && !T.View.Editing, "Cancel closes the flag's dialog and nothing is edited in place");
     }
 
     private void CareerStart()

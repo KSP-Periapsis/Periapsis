@@ -363,10 +363,33 @@ public sealed partial class EditorCheck
             _report["crewParts"] = new[] { pod, cabin };
             Check(Editor.CrewWindow.SeatButton(pod, 0) is not null && Editor.CrewWindow.SeatButton(cabin, 1) is not null, "the window must have the pod's seat and the cabin's two seats");
             _report["eligibleCrew"] = Editor.Crew.Eligible().ToArray();
-            // One press on each: the pod's seat takes the first person, then the cabin's seats the next two (a person seated elsewhere is skipped).
+            // Plan 640: a press on a seat opens the list of who can sit there; a pick from it seats the person. The pod's seat takes the first person, the cabin's seats the next two.
+            // A tourist of an accepted tour is in the roster before any save: the list offers them, marked as a tourist, after the professions.
+            Check(Flight!.Session!.AddTourists(new[] { "Tilly Tourist" }), "the tourist can join the roster");
             Editor.CrewWindow.SeatButton(pod, 0)!.EmitSignal(BaseButton.SignalName.Pressed);
-            Editor.CrewWindow.SeatButton(cabin, 0)!.EmitSignal(BaseButton.SignalName.Pressed);
-            Editor.CrewWindow.SeatButton(cabin, 1)!.EmitSignal(BaseButton.SignalName.Pressed);
+            var choices = Editor.CrewWindow.PickChoices;
+            _report["pickChoices"] = choices.ToArray();
+            Check(choices.Contains("Tilly Tourist"), "the seat list must offer the tourist: " + string.Join(", ", choices));
+            Check(choices[0] == EditorCrewAssignment.Auto && choices[^1] == EditorCrewAssignment.Empty && choices[^2] == "Tilly Tourist", "the list is the default, the professions, the tourists, empty: " + string.Join(", ", choices));
+            Check(Editor.CrewWindow.PickButton("Tilly Tourist")!.Text.Contains("Tourist (Tourist)", StringComparison.Ordinal), "the tourist's row names the trait: " + Editor.CrewWindow.PickButton("Tilly Tourist")!.Text);
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() => Editor.CrewWindow.ScrollPickTo("Tilly Tourist"));
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            Shot("editor-crew-pick.png");
+            Editor.CrewWindow.ClosePick();
+            var pod = 0;
+            var cabin = Editor.Draft.Entries.ToList().FindIndex(e => e.PartName == CabinPart);
+            var eligibleNow = Editor.Crew.Eligible();
+            foreach (var (part, seat, who) in new[] { (pod, 0, eligibleNow[0]), (cabin, 0, eligibleNow[1]), (cabin, 1, eligibleNow[2]) })
+            {
+                Editor.CrewWindow.SeatButton(part, seat)!.EmitSignal(BaseButton.SignalName.Pressed);
+                Check(Editor.CrewWindow.PickOpen, "a press on a seat must open the list of who can sit there");
+                Editor.CrewWindow.PickButton(who)?.EmitSignal(BaseButton.SignalName.Pressed);
+                Check(!Editor.CrewWindow.PickOpen, "a pick must close the list");
+            }
         });
         Add(() => _stepSeconds > 0.3);
         Do(() =>

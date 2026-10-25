@@ -66,7 +66,8 @@ public sealed record ContractBodyInfo(
     double SphereOfInfluence,
     double RewardFactor,
     (double LatitudeDegrees, double LongitudeDegrees)? Site = null,
-    bool HasSurface = true);
+    bool HasSurface = true,
+    string? ParentName = null);
 
 /// <summary>A part that a test contract can ask for.</summary>
 public sealed record ContractTestPart(string PartName, string Title, TestSubjectModule Module);

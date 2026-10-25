@@ -111,6 +111,7 @@ public class Contracts588Tests
         engine.RefreshOffers(2000.0, true);
         Assert.Equal("Launch", ExploreOffer(engine));
         Assert.Null(engine.Accept(engine.Offered.Single(c => c.TypeName == ContractTypes.Explore).Id, 2000.0));
+        engine.Observe(2005.0, new[] { Ship("Home", ContractSituation.PreLaunch) }); // plan 640: the launch is the vessel leaving the ground
         engine.Observe(2010.0, new[] { Ship("Home", ContractSituation.Flying) });
         Assert.Contains(engine.Archive, c => c.TypeName == ContractTypes.Explore && c.State == ContractState.Completed && c.Milestone == "Launch");
         Assert.Equal("Space", ExploreOffer(engine));
@@ -140,6 +141,7 @@ public class Contracts588Tests
         {
             var engine = NewEngine(seed);
             engine.Tuning.OfferTarget = 8;
+            engine.Observe(5.0, new[] { Ship("Home", ContractSituation.PreLaunch) });
             engine.Observe(10.0, new[] { Ship("Home", ContractSituation.Flying) });
             engine.Observe(20.0, new[] { Ship("Home", ContractSituation.Orbiting) });
             Assert.True(engine.Book.Has("Orbit:Home"));

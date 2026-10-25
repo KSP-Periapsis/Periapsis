@@ -53,7 +53,9 @@ public sealed partial class DemoFreePlaySession
         {
             if (part.PartName is not { } name || !crew.TryGetValue(part.PartInstanceId, out var seated) || seated.Count == 0 || DefinitionOf(name) is not { } def)
                 continue;
-            if (CommandModuleData.MinimumCrew(def) is { } minimum && minimum > 0 && seated.Count >= minimum)
+            // Plan 640: a tourist is a passenger, not crew: only the others seated count towards a command module's minimum crew.
+            var operating = seated.Count(n => Roster.Find(n) is not { Role: Periapsis.Sim.Crew.CrewRole.Tourist });
+            if (CommandModuleData.MinimumCrew(def) is { } minimum && minimum > 0 && operating >= minimum)
                 return true;
         }
         return false;

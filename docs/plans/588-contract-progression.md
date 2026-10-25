@@ -32,6 +32,8 @@ Before: no explore contracts exist at all (milestones were only paid, never offe
 - `ContractGenerator.PickPrestige`: the easy weight halves for each harder prestige the progress allows (`[H]`).
 - Owner design: the first orbit of the home body unlocks both 2 and 3 stars (`Allowed`), and `RefreshOffers` fills the pool to a minimum mix scaled by the offer target (`ContractTuning.QuotaOf`: 25 % 2-star, 12.5 % 3-star, rounded down; 8 offers: two 2-star, one 3-star). The install has no per-prestige offer count (only `AverageAvailableContracts` 10 and per-type caps), so the mix is `[H]`.
 
+**Owner decision (2026-10-24):** 2- and 3-star contracts stay unlocked together at the first home orbit "for now". Recorded in `docs/36`; plan 640 changed the explore chain's order and ratings but not this gate.
+
 ## Outcome
 
 After the first orbit (same measurement, 20 seeds x 10 refreshes), offers by stars: 1-star 792 (40 %), 2-star 735 (37 %), 3-star 473 (24 %) against 1421 / 488 / 91 before. Surveys: 47 / 43 / 163 (were 155 / 24 / 91). Fresh and after first launch stay 1-star only (nothing else is allowed yet) but now hold one explore offer (launch, then reach space, then orbit). Pools of 8 after an orbit reached through `Observe`: every one of 20 seeds holds at least two 2-star and one 3-star (e.g. 2/2/3, 1/4/2). Recovery appears as 6 % of offers after the first orbit (1-star at the home body by rule). Contract, mission control, career and session tests: 419 passed. Part and compound recovery, and the chain stalling at a body with no surface, were built in plan 609.

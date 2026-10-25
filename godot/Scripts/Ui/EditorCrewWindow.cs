@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Godot;
 using Periapsis.Sim.Craft;
@@ -28,6 +29,12 @@ public sealed partial class EditorCrewWindow : Control
     private Label? _status;
     private Button? _reset;
     private string _shown = "";
+    private ScrollContainer? _seatScroll;
+    private ScrollContainer? _pickScroll;
+    private VBoxContainer? _pick;
+    private VBoxContainer? _pickList;
+    private Label? _pickTitle;
+    private readonly Dictionary<string, Button> _pickButtons = new();
 
     /// <param name="draft">The draft being built.</param>
     /// <param name="crew">The editor's crew assignment (replaced when the roster is read again).</param>
@@ -74,6 +81,24 @@ public sealed partial class EditorCrewWindow : Control
         scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.EditorCrewListHeight));
         scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
         column.AddChild(scroll);
+        _seatScroll = scroll;
+        // Plan 640: pressing a seat shows who can sit there as a list (with each one's trait, tourists marked), in place of the seat list; a pick sets the seat and returns.
+        _pick = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        _pick.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _pickTitle = UiKit.Text("", UiTheme.FontBody);
+        _pick.AddChild(_pickTitle);
+        _pickList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _pickList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var pickScroll = UiKit.Scroll(_pickList);
+        _pickScroll = pickScroll;
+        pickScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.EditorCrewListHeight));
+        pickScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _pick.AddChild(pickScroll);
+        var cancel = UiKit.ActionButton("Cancel", "Keep the seat as it is");
+        cancel.Name = "PickCancel";
+        cancel.Pressed += ClosePick;
+        _pick.AddChild(cancel);
+        column.AddChild(_pick);
         _reset = UiKit.ActionButton("Back to the default fill", "Clear every seat choice");
         _reset.Name = "ResetCrew";
         _reset.Pressed += () =>
@@ -101,6 +126,7 @@ public sealed partial class EditorCrewWindow : Control
         if (_panel is null)
             return;
         _panel.Visible = !_panel.Visible;
+        ClosePick();
         _shown = "";
         Refresh();
     }
@@ -108,6 +134,7 @@ public sealed partial class EditorCrewWindow : Control
     /// <summary>Hides the window.</summary>
     public void Close()
     {
+        ClosePick();
         if (_panel is not null)
             _panel.Visible = false;
     }
@@ -151,17 +178,76 @@ public sealed partial class EditorCrewWindow : Control
                 var seatIndex = seat;
                 var button = UiKit.ActionButton(crew.Describe(seats[seat]));
                 button.Name = $"Seat_{partIndex}_{seatIndex}";
-                button.Pressed += () =>
-                {
-                    button.Text = crew.Describe(crew.Cycle(partIndex, seatIndex, capacity));
-                    UpdateStatus();
-                };
+                button.Pressed += () => OpenPick(partIndex, seatIndex, capacity);
                 _seatButtons[(partIndex, seatIndex)] = button;
                 _list.AddChild(button);
             }
         }
         if (parts.Count == 0)
             _list.AddChild(UiKit.Text("No part of this craft has seats.", UiTheme.FontBody, UiTheme.TextDim));
+        UpdateStatus();
+    }
+
+    /// <summary>True while the list of who can sit in a seat is showing.</summary>
+    public bool PickOpen => _pick?.Visible ?? false;
+
+    /// <summary>The pick list's button for a choice (a name, <see cref="EditorCrewAssignment.Auto"/> or <see cref="EditorCrewAssignment.Empty"/>), or null.</summary>
+    public Button? PickButton(string choice) => _pickButtons.GetValueOrDefault(choice);
+
+    /// <summary>The choices the open pick list shows, in order.</summary>
+    public IReadOnlyList<string> PickChoices => _pickButtons.Keys.ToList();
+
+    /// <summary>Opens the list for a seat (what a press of its button does).</summary>
+    public void OpenPick(int partIndex, int seatIndex, int capacity)
+    {
+        if (_pick is null || _pickList is null || _seatScroll is null || _pickTitle is null)
+            return;
+        var crew = _crew();
+        foreach (var child in _pickList.GetChildren())
+        {
+            _pickList.RemoveChild(child);
+            child.QueueFree();
+        }
+        _pickButtons.Clear();
+        var part = partIndex < _draft().Entries.Count ? _displayName(_draft().Entries[partIndex].PartName) : "seat";
+        _pickTitle.Text = $"Who sits in {part}, seat {seatIndex + 1}?";
+        var current = crew.SeatsOf(partIndex, capacity)[seatIndex];
+        foreach (var choice in crew.Options(partIndex, seatIndex))
+        {
+            var label = choice == EditorCrewAssignment.Auto ? "Default fill" : choice == EditorCrewAssignment.Empty ? "Empty seat" : crew.Describe(choice);
+            var option = UiKit.ActionButton((choice == current ? "> " : "") + label);
+            option.Name = "Pick_" + choice;
+            var picked = choice;
+            option.Pressed += () =>
+            {
+                crew.Set(partIndex, seatIndex, capacity, picked);
+                ClosePick();
+                _shown = "";
+                Refresh();
+            };
+            _pickButtons[choice] = option;
+            _pickList.AddChild(option);
+        }
+        _seatScroll.Visible = false;
+        _pick.Visible = true;
+        if (_reset is not null)
+            _reset.Visible = false;
+    }
+
+    /// <summary>Scrolls the open pick list so the row of <paramref name="choice"/> shows whole.</summary>
+    public void ScrollPickTo(string choice)
+    {
+        if (_pickScroll is not null && _pickButtons.TryGetValue(choice, out var row))
+            _pickScroll.EnsureControlVisible(row);
+    }
+
+    /// <summary>Closes the pick list without a change.</summary>
+    public void ClosePick()
+    {
+        if (_pick is null || _seatScroll is null)
+            return;
+        _pick.Visible = false;
+        _seatScroll.Visible = true;
         UpdateStatus();
     }
 

@@ -444,6 +444,7 @@ public partial class Boot
                 PhysicsConfig = () => _boot?.PhysicsConfig,
                 ShadowQuality = () => Settings.Graphics.ShadowQuality,
                 CrewStars = member => _session is { } s ? s.ExperienceOf(member).Stars : "",
+                LiveRoster = () => _session?.Roster, // plan 640: tourists of an accepted tour are in the live roster before any save
             };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);

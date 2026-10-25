@@ -83,7 +83,8 @@ The data names the three base rewards and nothing else. First-time milestones us
 | Crew death penalty | the Recovery type's reputation failure value (15) per person lost | `[H]` |
 | Per-body reward scaling | the body's science `Recovery` multiplier (`docs/33`) | `[H]` |
 | Prestige scaling | the comet detection's rows (1, 1.5 or 2 up to 3 for funds) | `[H]` |
-| Prestige gating | significant after an orbit of the home body, exceptional once another body is reached; weights 3, 2, 1 shifted by reputation | `[H]` |
+| Prestige gating | significant after an orbit of the home body, exceptional once another body is reached; weights 3, 2, 1 shifted by reputation. **Owner decision, 2026-10-24: 2- and 3-star contracts both stay unlocked at the first home orbit "for now"** (plan 588 built it so; plan 640 records it) | `[H]` |
+| Explore chain (plan 640) | first launch needs the vessel itself to leave the ground (a person on foot does not count). Order: the home body's moons, then the other bodies in the world's order. Stars: home 1, the home body's moons 2, every other body 3 (the install has no per-body tier; only the reward factor) | `[H]` |
 | Offers | up to `AverageAvailableContracts` (10) and at most 3 of a type, at least 2 whatever the target, topped up at most once a day | `[C]` and `[H]` |
 | Weights | the data's default, accept, decline and withdraw deltas and bounds | `[C]` |
 | Cancel penalty | the failure penalties in full | `[H]` |

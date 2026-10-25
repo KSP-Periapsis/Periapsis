@@ -415,7 +415,8 @@ public sealed partial class DemoFreePlaySession
             bodies.Add(new ContractBodyInfo(name, home, b.ParentId is null, top > 0.0, home && top > 0.0, b.EquatorialRadius ?? 0.0, top, b.SphereOfInfluenceRadius, ScienceBodies?.Find(name)?.Recovery ?? 1.0,
                 home ? (StockPadLatitudeDegrees, StockPadLongitudeDegrees) : null,
                 // Plan 609: a body the surface model knows nothing of (a gas giant) has no ground to land or leave a part on. [H]: the install names no flag for it.
-                ElevationSampler is null || ElevationSampler.HasTerrain(b.Id)));
+                ElevationSampler is null || ElevationSampler.HasTerrain(b.Id),
+                b.ParentId is { } parentId ? World.Bodies.Where(x => x.Id == parentId).Select(x => x.Name).FirstOrDefault() : null));
         }
         var parts = ContractTestPartsOf();
         return new ContractWorldInfo(

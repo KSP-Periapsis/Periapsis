@@ -26,6 +26,9 @@ public sealed partial class ContractEngine
         public static string Science(string body) => "Science:" + body;
     }
 
+    /// <summary>Plan 640: the vessels (not crew on foot) seen on the ground at home; not saved, a flight resumed in the air launches on its next ground sighting.</summary>
+    private readonly HashSet<string> _groundedAtHome = new(StringComparer.Ordinal);
+
     private void ObserveMilestones(double ut, IReadOnlyList<VesselObservation> vessels)
     {
         var home = Home;
@@ -34,7 +37,11 @@ public sealed partial class ContractEngine
             var atHome = string.Equals(v.Body, home, StringComparison.Ordinal);
             var inFlight = v.Situation is ContractSituation.Flying or ContractSituation.SubOrbital or ContractSituation.Orbiting or ContractSituation.Escaping;
             var inSpace = v.Situation is ContractSituation.SubOrbital or ContractSituation.Orbiting or ContractSituation.Escaping;
-            if (atHome && inFlight)
+            // Plan 640: the first launch is the vessel itself leaving the pad or runway (seen on the ground, then flying); a crew member stepping off and jumping is not a launch.
+            if (atHome && !v.IsPerson && v.Situation is ContractSituation.PreLaunch or ContractSituation.Landed)
+                _groundedAtHome.Add(v.Name);
+            // A vessel found in space (a flight resumed there) has launched by any measure.
+            if (atHome && !v.IsPerson && (inSpace || (inFlight && _groundedAtHome.Contains(v.Name))))
                 ReachMilestone(Milestone.Launch, null, ut);
             if (atHome && inSpace)
                 ReachMilestone(Milestone.Space, null, ut);
@@ -131,6 +138,27 @@ public sealed partial class ContractEngine
     };
 
     /// <summary>
+    /// Plan 640: the bodies of the explore chain in order: the home body's moons first, then the rest in the world's order (the planets by distance, a planet's moons after it) (<c>[H]</c>: the data names no order).
+    /// </summary>
+    public static IEnumerable<ContractBodyInfo> ExploreOrder(ContractWorldInfo world)
+    {
+        var home = world.Home?.Name;
+        var others = world.Bodies.Where(b => !b.IsHome && !b.IsSun).ToList();
+        return others.Where(b => home is not null && b.ParentName == home).Concat(others.Where(b => home is null || b.ParentName != home));
+    }
+
+    /// <summary>
+    /// Plan 640: how many stars an explore step is. <c>[H]</c>: the install has no per-body tier (only the body's reward factor, which the pay already uses), so the home body is 1 star, the home body's moons 2 stars
+    /// (the first other bodies a rocket reaches) and every other body 3 stars.
+    /// </summary>
+    public static ContractPrestige ExplorePrestige(ContractWorldInfo world, string? body)
+    {
+        if (body is null || world.Home is not { } home || string.Equals(body, home.Name, StringComparison.Ordinal))
+            return ContractPrestige.Trivial;
+        return world.Find(body)?.ParentName == home.Name ? ContractPrestige.Significant : ContractPrestige.Exceptional;
+    }
+
+    /// <summary>
     /// The next step of the progress chain (plan 588, the install's "World First" line: <c>DisableTutorialContracts</c> and <c>DisableProgressionContracts</c> name the tutorial three and the line after it): launch, reach space,
     /// orbit the home body, then for the bodies in order the first of fly-by, orbit, landing not done yet (<c>[H]</c>: the data names the line, not its order). Null when every step is done.
     /// </summary>
@@ -144,7 +172,7 @@ public sealed partial class ContractEngine
             return Milestone.Space;
         if (!book.Has(Milestone.Orbit(home.Name)))
             return Milestone.Orbit(home.Name);
-        foreach (var body in world.Bodies.Where(b => !b.IsHome && !b.IsSun))
+        foreach (var body in ExploreOrder(world))
         {
             // Plan 609: a body with no surface to stand on (a gas giant) has no landing step; the chain goes on to the next body once its fly-by and orbit are done.
             var steps = body.HasSurface
@@ -169,8 +197,10 @@ public sealed partial class ContractEngine
         var def = _tuning.Catalogue.Find(ContractTypes.Progression);
         if (!OfferProgressChain || world?.Home is null || def is null || NextProgressStep(_book, world) is not { } key)
             return false;
+        // Plan 640: an unaccepted offer for a step the chain is not at (a save made under the older order, e.g. Moho before the home moons) is withdrawn; accepted ones stay.
+        var removed = _book.Contracts.RemoveAll(c => c.TypeName == ContractTypes.Explore && c.State == ContractState.Offered && c.Milestone != key) > 0;
         if (_book.Contracts.Any(c => c.TypeName == ContractTypes.Explore && c.IsAlive && c.Milestone == key))
-            return false;
+            return removed;
         var colon = key.IndexOf(':');
         var kind = colon < 0 ? key : key.Substring(0, colon);
         var body = colon < 0 ? null : key.Substring(colon + 1);
@@ -186,7 +216,7 @@ public sealed partial class ContractEngine
         {
             TypeName = ContractTypes.Explore,
             State = ContractState.Offered,
-            Prestige = ContractPrestige.Trivial,
+            Prestige = ExplorePrestige(world, body),
             Agent = agent,
             Body = body,
             Milestone = key,
@@ -209,3 +239,4 @@ public sealed partial class ContractEngine
         return true;
     }
 }
+

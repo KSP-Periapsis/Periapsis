@@ -408,6 +408,9 @@ public sealed partial class VesselEditor : Node
     /// <summary>The crew assignment: the seats chosen so far.</summary>
     public EditorCrewAssignment Crew => _crew;
 
+    /// <summary>Plan 640: the live game's roster (it holds the tourists of accepted tours before any save); the crew is chosen from it when set, else from the saved roster.</summary>
+    public Func<CrewRoster?>? LiveRoster { get; set; }
+
     /// <summary>The crew manifest that goes with a launch (part index in the draft to names), or null while every seat is the default fill.</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>>? CrewManifest => _crew.Manifest();
 
@@ -759,7 +762,7 @@ public sealed partial class VesselEditor : Node
     /// <summary>Shows the editor: it takes input, its camera is current and its panels are up. The crew is chosen from the game's roster as the save has it now.</summary>
     public void Enter()
     {
-        _crew = new EditorCrewAssignment(EditorCrewAssignment.RosterFromSave(_persistentSave())) { StarsOf = CrewStars };
+        _crew = new EditorCrewAssignment(LiveRoster?.Invoke() ?? EditorCrewAssignment.RosterFromSave(_persistentSave())) { StarsOf = CrewStars };
         Active = true;
         ProcessMode = ProcessModeEnum.Inherit;
         _scene.Visible = true;
