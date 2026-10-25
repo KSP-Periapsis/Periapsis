@@ -19,6 +19,20 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Re-entry plasma shows on an ascent at 1,000 m/s, 50 km - [owner 2026-10-25]
+
+Owner: a rocket climbing at about 1,000 m/s through 50 km was wrapped in plan 646's plasma (orange shell ahead of the
+nose, violet sheet along the body); "I feel this was wrong". Likely cause: plan 646 drives the plasma from the Mach
+pair 2.5-3.75 (Mach is high in thin cold air) with a square-root thin-air fade (`[H]`), so a modest speed in near
+vacuum reads as re-entry. The original's re-entry glow depends on speed and density together (heat flux), and an
+ascent at this speed shows at most a faint glow. Fix: gate the plasma on a heating measure (density x speed^3 or the
+sim's convective flux) with an onset taken from the original's behaviour; check the ascent case shows none and the
+2.5 km/s, 40 km capsule still does. Owner reference: real launchers (e.g. a reusable booster's fairing) never show
+plasma on the way up; a normal ascent profile must stay clear of it. Owner: mind the scale — the home planet is about
+1/10 of real size, orbital speed ~2.3 km/s, atmosphere top 70 km, so 1,000 m/s at 50 km here is the counterpart of a
+real launcher's ascent; set the onset relative to this system's re-entry speeds, not real-world numbers. Owner picture: `side-session-notes/local_b5bec93b-e7b9-443a-b085-df91b84faa18/plasma-ascent-1000ms-50km.png`
+in the orchestrator's notes folder (outside the repo).
+
 ### `wheels` harness: `radiusMetres` NaN for roverWheel2 - [found by plan 645, 2026-10-25]
 
 On the Bug-E Buggy the `-harness wheels` report lists `radiusMetres` as NaN for the `roverWheel2` parts, so the spin
