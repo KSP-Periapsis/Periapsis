@@ -46,7 +46,11 @@ Owner, after plan 638 (Radial twins as true reflections):
    Same for the Move tool (owner): a fuel tank placed with Radial symmetry, moved "up" with the offset gizmo, moves its
    twin towards the player's side instead of up as well; Move works for the landing gear. The offset must be
    reflected onto the twin by the same rule (component along the symmetry plane's normal negated, the rest kept).
-   So the gear path is right and some part classes (wings, tanks, likely anything 638 does not flip) skip it.
+   Owner correction: the gear is NOT right either — moving one LY-01 forward moves its twin backwards. So the Move
+   offset is reflected along the wrong axis (fore-aft negated instead of left-right), and for tanks the up/down
+   component goes wrong. Derive the reflection from the actual symmetry plane in the craft frame (per building: SPH
+   forward-horizontal, VAB vertical, docs/23 axes) for rotation AND move, for every part type; test each axis
+   (forward, up, sideways) for gear, tank and wing.
 2. "Snapping items to a round surface does not snap to 12.5 degree increments like earlier." Surface-attaching to a
    cylinder with angle snap on no longer steps around the circumference in fixed increments (the symmetry bar showed
    "snap 8" before). Check what 638 changed in the placement path (`EditorPlacementController`, symmetry placement)
