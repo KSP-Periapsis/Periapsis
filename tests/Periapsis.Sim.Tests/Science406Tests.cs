@@ -420,6 +420,7 @@ public class Science406Tests
         Run(s, 1);
         var pod = PartOf(s, 0, "mk1pod_v2");
         Assert.Null(s.RunExperiment(0, pod, 0));
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
         Assert.Contains("Sandbox", s.BuildScienceDialog(s.PendingScienceDialog!)!.Entries[0].ValueLine);
         Assert.Null(s.RemoveVessel(0, VesselRemoval.Recover));
         Assert.False(s.ScienceEnabled);
@@ -439,7 +440,8 @@ public class Science406Tests
         Run(s, 1);
         var pod = PartOf(s, 0, "mk1pod_v2");
         Assert.Null(s.RunExperiment(0, pod, 0));
-        var first = s.BuildScienceDialog(s.PendingScienceDialog!)!.Entries[0].ValueLine;
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
+        var first =s.BuildScienceDialog(s.PendingScienceDialog!)!.Entries[0].ValueLine;
         _out.WriteLine(first);
         Assert.Contains("already earned here", first);
         Assert.Contains(" 0 of ", first);

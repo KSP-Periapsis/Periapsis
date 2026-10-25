@@ -64,8 +64,8 @@ public class Ui412Tests
         Assert.Null(s.RunCrewReport(name));
         var pod = PartOf(s, "mk1pod_v2");
         Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
-        Assert.Equal(pod, s.PendingScienceDialog!.PartId);
-        s.DismissScienceDialog();
+        Assert.Null(s.PendingScienceDialog); // plan 648: a notification, no dialog
+        Assert.Contains(s.Messages.NewestFirst(), m => m.Title.EndsWith("recorded", System.StringComparison.Ordinal));
         // The report is held: the person's button now reviews it, and the dialog opens on it again.
         Assert.Equal("holds a result", s.CrewReportRefusal(name));
         Assert.Null(s.RunCrewReport(name));

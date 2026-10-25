@@ -24,8 +24,9 @@ public static class CareerToasts
     /// </summary>
     public static bool Qualifies(string? mode, MessageCategory category, MessageSeverity severity, bool requested)
     {
+        // Plan 648: an experiment's "recorded" notice is the only sign of a run (no dialog), so a science post that asks for a toast gets one in sandbox too.
         if (!GameModeRules.HasFunds(mode) && !GameModeRules.HasScience(mode) && !GameModeRules.HasReputation(mode))
-            return false;
+            return requested && category == MessageCategory.Science;
         return requested || category == MessageCategory.Contract || (category == MessageCategory.Science && severity == MessageSeverity.Good);
     }
 

@@ -182,10 +182,27 @@ public sealed partial class ScienceCheck
             Press(run);
             return 4;
         }));
+        _script.Add(("crew report: toast", () =>
+        {
+            // Plan 648: running an experiment opens no dialog; a toast says what was recorded and the data stays in the part.
+            Check("no dialog opened by the run", !Dialog.IsOpen, $"open {Dialog.IsOpen}");
+            Check("a message recorded the result", _session.Messages.NewestFirst().Any(m => m.Title.EndsWith("recorded", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
+            Check("the data stays in the pod", _session.ScienceStateOf(0, _pod).Module(0).Data is not null, "no data held");
+            Shot("toast");
+            return 2;
+        }));
+        _script.Add(("crew report: review", () =>
+        {
+            var window = OpenWindow(0, _pod);
+            var review = window?.ButtonFor(DemoFreePlaySession.ActionScienceReviewPrefix + "0");
+            Check("the pod's window offers Review data", review is { Disabled: false }, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(review);
+            return 4;
+        }));
         _script.Add(("crew report: dialog", () =>
         {
             var d = Dialog;
-            Check("the dialog opened for the result", d.IsOpen && d.TitleText == "Crew Report", $"open {d.IsOpen}, title '{d.TitleText}'");
+            Check("the dialog opened for the result", d.IsOpen && d.TitleText == "Science data", $"open {d.IsOpen}, title '{d.TitleText}'");
             Check("the result text is the install's, resolved", d.ResultTexts.Count == 1 && d.ResultTexts[0].Length > 5 && !d.ResultTexts[0].StartsWith("#autoLOC", StringComparison.Ordinal),
                 string.Join(" | ", d.ResultTexts));
             Check("the dialog has Keep, Transmit and Reset", d.ButtonFor("keep") is not null && d.ButtonFor("transmit") is not null && d.ButtonFor("reset") is not null,
@@ -217,6 +234,11 @@ public sealed partial class ScienceCheck
             var run = window?.ButtonFor(StepName("0"));
             Check("the goo's window offers the run", run is { Disabled: false }, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
             Press(run);
+            return 4;
+        }));
+        _script.Add(("goo: review", () =>
+        {
+            Press(OpenWindow(0, _goo)?.ButtonFor(DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
             return 4;
         }));
         _script.Add(("goo: dialog", () =>
@@ -366,6 +388,15 @@ public sealed partial class ScienceCheck
             var report = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal) && (window.ButtonFor(id)?.Text ?? "").Contains("EVA Report"));
             Check("the person's window offers the EVA report", report is not null, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
             Press(report is null ? null : window!.ButtonFor(report));
+            return 4;
+        }));
+        _script.Add(("eva report: review", () =>
+        {
+            // Plan 648: the run only notifies; Review data on the person's window opens the dialog.
+            var w = OpenWindow(0, _person);
+            var review = w?.ButtonFor(DemoFreePlaySession.ActionScienceReviewPrefix + "1"); // the EVA report is the person's module 1
+            Check("the person's window offers Review data", review is not null, $"buttons [{string.Join(",", w?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(review);
             return 4;
         }));
         _script.Add(("eva report: dialog", () =>

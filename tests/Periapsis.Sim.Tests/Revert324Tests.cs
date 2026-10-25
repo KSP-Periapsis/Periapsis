@@ -180,7 +180,7 @@ public class Revert324Tests : IDisposable
     public void Labels_follow_the_building_and_nothing_reverts_without_a_record()
     {
         Assert.Equal("Revert to VAB", RevertRule.RevertToEditorLabel(Sample("VAB")));
-        Assert.Equal("Revert to SPH", RevertRule.RevertToEditorLabel(Sample("SPH", "Runway")));
+        Assert.Equal("Revert to Hangar", RevertRule.RevertToEditorLabel(Sample("SPH", "Runway")));
         Assert.Equal("Revert to launch", RevertRule.RevertToLaunchLabel);
         Assert.True(RevertRule.CanRevert(Sample()));
         Assert.False(RevertRule.CanRevert(null));

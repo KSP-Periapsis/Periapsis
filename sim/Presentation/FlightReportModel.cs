@@ -44,7 +44,7 @@ public static class FlightReportModel
             ended.Message,
             rows,
             fromRunway ? "Revert to runway" : "Revert to pad",
-            fromRunway ? "Revert to SPH" : "Revert to VAB");
+            fromRunway ? "Revert to Hangar" : "Revert to VAB");
     }
 
     /// <summary>"Command lost" for a lost command part, else "Craft destroyed".</summary>

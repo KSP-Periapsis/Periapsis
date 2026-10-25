@@ -128,7 +128,7 @@ public sealed class FlightToolRules286Tests
 
         Assert.Equal("Command lost", report.Title);
         Assert.Equal("Revert to runway", report.RevertLaunchLabel);
-        Assert.Equal("Revert to SPH", report.RevertBuildingLabel);
+        Assert.Equal("Revert to Hangar", report.RevertBuildingLabel);
         Assert.Equal("0:00", report.Rows[0].Value);
         Assert.Equal("0 of 0", report.Rows[^1].Value);
     }

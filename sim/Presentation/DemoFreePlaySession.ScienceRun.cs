@@ -444,13 +444,18 @@ public sealed partial class DemoFreePlaySession
         var subject = ScienceSubjects.Build(def, bodyName, situation, ScienceBiome()?.Key);
         var data = new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, m.TransmitScalar ?? 1.0,
             ScienceResultText.Pick(def, subject) ?? "", bodyName, situation);
+        // Plan 648: the value the result is worth now (before it is held, which would read 0), for the notification.
+        var worth = ExperimentScienceRemaining(vesselIndex, partId, module);
         var state = ScienceStateOf(vesselIndex, partId);
         SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, true, false, data)));
         RaiseScience(ScienceEventKind.Collected, VesselNameOf(vesselIndex), partId, data, 0.0);
         // Plan 412: a part whose config carries a deploy animation opens it for the experiment.
         PlayExperimentAnimation(vesselIndex, partId, part.PartName, open: true);
-        PostMessage(MessageCategory.Science, MessageSeverity.Info, def.Title, ScienceText(data.ResultKey, ""));
-        _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partId, module, ScienceDialogMode.Result));
+        // Plan 648: no dialog; the result stays in the part and "Review data" (part menu) opens it. A notification says what was recorded.
+        var note = bodyName + ", " + situation.Words();
+        if (worth is { } w)
+            note += ", " + System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture) + " science";
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, def.Title + " recorded", note + ". Review data on the part to keep, transmit or discard it.", toast: true);
         return null;
     }
 

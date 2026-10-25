@@ -44,6 +44,19 @@ public class Science418Tests
         s.World.Vessels[vessel].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
     [Fact]
+    public void Install_running_an_experiment_posts_a_toast_and_opens_no_dialog_plan_648()
+    {
+        var s = Pad("Science Jr.craft");
+        if (s == null)
+            return;
+        Run(s, 2);
+        Assert.Null(s.RunCrewReport(s.PrimaryCrew.Values.SelectMany(n => n).First()));
+        Assert.Null(s.PendingScienceDialog);
+        var toasts = s.TakeCareerToasts();
+        Assert.Contains(toasts, t => t.Text.Contains("recorded"));
+    }
+
+    [Fact]
     public void Install_keep_in_the_pod_stores_the_report_and_a_same_subject_rerun_is_refused_but_a_new_situation_is_allowed()
     {
         var s = Pad("Science Jr.craft");
@@ -52,6 +65,8 @@ public class Science418Tests
         Run(s, 2);
         var pod = PartOf(s, 0, "mk1pod_v2");
         Assert.Null(s.RunCrewReport(s.PrimaryCrew.Values.SelectMany(n => n).First()));
+        Assert.Null(s.PendingScienceDialog);
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
         var request = s.PendingScienceDialog!;
         // Keep moves the result into the pod's own container and frees the experiment.
         Assert.Null(s.ExecuteScienceDialogAction(request, 0, 0, "keep"));
@@ -68,6 +83,7 @@ public class Science418Tests
         Assert.True(s.DebugSetCircularOrbit(home.Id, 100_000, out var message), message);
         Run(s, 1);
         Assert.Null(s.RunExperiment(0, pod, 0));
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
         Assert.Null(s.ExecuteScienceDialogAction(s.PendingScienceDialog!, 0, 0, "keep"));
         Assert.Equal(2, s.ScienceStateOf(0, pod).Stored.Count);
         Assert.NotEqual(s.ScienceStateOf(0, pod).Stored[0].SubjectId, s.ScienceStateOf(0, pod).Stored[1].SubjectId);

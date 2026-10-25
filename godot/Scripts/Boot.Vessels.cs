@@ -169,7 +169,7 @@ public partial class Boot
         _revertConfirm = null;
     }
 
-    private string BuildingName() => _session?.Revert is { } r ? (r.Facility == RevertRecord.SphFacility ? "SPH" : "VAB") : (FromRunway() ? "SPH" : "VAB");
+    private string BuildingName() => _session?.Revert is { } r ? (r.Facility == RevertRecord.SphFacility ? "Hangar" : "VAB") : (FromRunway() ? "Hangar" : "VAB");
 
     private void RevertToLaunchNow()
     {

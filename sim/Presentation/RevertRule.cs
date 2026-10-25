@@ -65,9 +65,9 @@ public static class RevertRule
     /// <summary>Plan 402: the revert to the building is offered: the flight has a record and the game's difficulty allows it.</summary>
     public static bool CanRevertToEditor(RevertRecord? record, Periapsis.Sim.Career.GameDifficulty difficulty) => CanRevert(record) && difficulty.AllowRevertToEditor;
 
-    /// <summary>The pause menu's editor entry: "Revert to VAB" or "Revert to SPH", by the building the craft came from.</summary>
+    /// <summary>The pause menu's editor entry: "Revert to VAB" or "Revert to Hangar" (plan 648: the plane building is called the Hangar here, for new players), by the building the craft came from.</summary>
     public static string RevertToEditorLabel(RevertRecord record) =>
-        record.Facility == RevertRecord.SphFacility ? "Revert to SPH" : "Revert to VAB";
+        record.Facility == RevertRecord.SphFacility ? "Revert to Hangar" : "Revert to VAB";
 
     /// <summary>Plan 519: the confirmation title of a revert (to launch, or to the building named <paramref name="buildingLabel"/>, e.g. "VAB"; null for a launch).</summary>
     public static string ConfirmTitle(string? buildingLabel) => buildingLabel is null ? "Revert to launch?" : "Revert to the " + buildingLabel + "?";

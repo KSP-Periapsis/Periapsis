@@ -632,7 +632,7 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         _report["sphRecord"] = record is null ? null : new Dictionary<string, object?> { ["facility"] = record.Facility, ["site"] = record.Site, ["launchUt"] = record.LaunchUt };
         _report["sphButtons"] = new[] { menu?.RevertToLaunchButton?.Text, menu?.RevertToEditorButton?.Text };
         Check(record is { Facility: "SPH", Site: "Runway" }, "the hangar launch must be recorded as SPH and Runway");
-        Check(menu?.RevertToEditorButton is { Text: "Revert to SPH" }, $"the pause menu must offer Revert to SPH, got '{menu?.RevertToEditorButton?.Text}'");
+        Check(menu?.RevertToEditorButton is { Text: "Revert to Hangar" }, $"the pause menu must offer Revert to Hangar, got '{menu?.RevertToEditorButton?.Text}'");
         Flight.Session.World.SetUniversalTime(Flight.Session.UniversalTime + 500.0);
         _report["sphUtAdvancedBy"] = 500.0;
     }

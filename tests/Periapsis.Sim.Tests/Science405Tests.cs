@@ -204,9 +204,13 @@ public class Science405Tests
         Assert.Equal(1.0, podData.TransmitScalar, 9);
         // Result texts come from the install's RESULTS (pad key for the crew report, default for the goo), resolved through the dictionary.
         Assert.StartsWith("#autoLOC_", podData.ResultKey);
+        // Plan 648: running opens no dialog (a notification instead); "Review data" on each part does.
+        Assert.Null(s.PendingScienceDialog);
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
+        Assert.Null(s.ExecuteAction(0, goo, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
         var pending = s.PendingScienceDialog!;
         var model = s.BuildScienceDialog(pending)!;
-        Assert.Equal(report.Title, model.Title);
+        Assert.Equal(report.Title, model.Entries[0].Title);
         Assert.Equal("We don't seem to be moving very fast right now.", model.Entries[0].ResultText);
         Assert.Contains("Kerbin, landed, LaunchPad", model.Entries[0].SubjectLine);
         Assert.Contains("5 Mits", model.Entries[0].DataLine);
@@ -461,6 +465,8 @@ public class Science405Tests
         var result = s.TriggerActionGroup(Periapsis.Sim.Craft.ActionGroupFlags.Custom01);
         Assert.Equal(1, result.Ran);
         Assert.NotNull(s.ScienceStateOf(0, goo).Module(0).Data);
+        Assert.Null(s.PendingScienceDialog); // plan 648: no dialog on a run
+        Assert.Null(s.ExecuteAction(0, goo, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
         Assert.Equal(goo, s.PendingScienceDialog!.PartId);
     }
 }
