@@ -25,6 +25,10 @@ Owner: in the SPH, changing the fuel in a plane's tank (part window resource sli
 was. In the original the marker follows the wet mass at once (used to check balance full vs empty). Likely the
 marker's cache is keyed on the part list/poses and a resource-amount edit changes neither; the amount change must
 invalidate it (and the dV/mass readouts, check those too).
+Owner follow-up, more serious: the CoM dot sits in the middle of the plane even with all fuel and engines at the back,
+so the marker is not the mass-weighted centre at all (geometric centre / root / bounds centre?, or masses all zero or
+equal in the editor's computation). Check against `CraftAssembly.ComputeCom` on the same craft (dry and wet), in the
+SPH and the VAB; a test with a heavy part at one end. Gameplay-critical: players balance planes with it.
 
 ### Editor: attaching an elevon to a swept wing is "horrible" - [owner 2026-10-25]
 
