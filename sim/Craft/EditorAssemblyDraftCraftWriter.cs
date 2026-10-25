@@ -423,6 +423,28 @@ public static class EditorAssemblyDraftCraftWriter
                     nodes.Add(module);
                     elements.Add(module);
                 }
+                else if (LadderData.IsRetractable(def))
+                {
+                    // Plan 643: a telescopic ladder's launch state.
+                    var module = new ConfigNode("MODULE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", LadderData.RetractableModuleName),
+                        new ConfigPair(CraftDeployStates.LadderStateKey, deployChoice == PartLaunchSettings.DeployChoice.Extended ? "Extended" : "Retracted"),
+                    });
+                    nodes.Add(module);
+                    elements.Add(module);
+                }
+                else if (AnimationGroupData.ReadPart(def) is { IsDrillDeploy: true })
+                {
+                    // Plan 643: a surface drill's launch state.
+                    var module = new ConfigNode("MODULE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", AnimationGroupData.ModuleName),
+                        new ConfigPair("isDeployed", deployChoice == PartLaunchSettings.DeployChoice.Extended ? "True" : "False"),
+                    });
+                    nodes.Add(module);
+                    elements.Add(module);
+                }
                 else if (AnimateGenericDeploy.HasModule(def))
                 {
                     // Generic open/close animation (plan 193): the saved position, 1 open and 0 closed.

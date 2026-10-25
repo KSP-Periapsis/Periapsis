@@ -72,7 +72,12 @@ public sealed partial class PartWindowModel
     public static bool IsEditorDeployable(PartDefinition part) =>
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
         || CraftDeployStates.DeployableModuleName(part) is not null
+        || IsEditorLadderOrDrill(part)
         || IsEditorAnimation(part);
+
+    /// <summary>Plan 643: a telescopic ladder or a surface drill: its launch state (extended or retracted) is a craft-file choice like a panel's; both start retracted.</summary>
+    public static bool IsEditorLadderOrDrill(PartDefinition part) =>
+        LadderData.IsRetractable(part) || AnimationGroupData.ReadPart(part) is { IsDrillDeploy: true };
 
     /// <summary>Plan 521: a part whose only deploy is a generic open / close animation (a service or cargo bay, a science unit's doors): the launch choice is its animation position, 1 open-end and 0 closed-end.</summary>
     public static bool IsEditorAnimation(PartDefinition part) =>

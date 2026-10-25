@@ -842,6 +842,20 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Plan 643: a telescopic ladder's StateName, a surface drill's isDeployed.
+                if (string.Equals(moduleName, Periapsis.Data.Parts.LadderData.RetractableModuleName, StringComparison.Ordinal)
+                    && CraftDeployStates.ReadLadderState(part) is { } ladderState)
+                {
+                    settings = settings with { Deploy = ladderState.IsExtended ? PartLaunchSettings.DeployChoice.Extended : PartLaunchSettings.DeployChoice.Retracted };
+                    hasAny = true;
+                }
+                if (string.Equals(moduleName, Periapsis.Data.Parts.AnimationGroupData.ModuleName, StringComparison.Ordinal)
+                    && node.GetValues("isDeployed").Count > 0)
+                {
+                    settings = settings with { Deploy = CraftDeployStates.IsTrue(node, "isDeployed") ? PartLaunchSettings.DeployChoice.Extended : PartLaunchSettings.DeployChoice.Retracted };
+                    hasAny = true;
+                }
+
                 // Fuel cell launch state: ModuleResourceConverter IsActivated (plan 195)
                 if (string.Equals(moduleName, CraftDeployStates.ConverterModuleName, StringComparison.Ordinal))
                 {
