@@ -19,6 +19,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: changing a tank's fuel amount does not move the CoM marker - [owner 2026-10-25]
+
+Owner: in the SPH, changing the fuel in a plane's tank (part window resource sliders) leaves the CoM marker where it
+was. In the original the marker follows the wet mass at once (used to check balance full vs empty). Likely the
+marker's cache is keyed on the part list/poses and a resource-amount edit changes neither; the amount change must
+invalidate it (and the dV/mass readouts, check those too).
+
 ### Editor: attaching an elevon to a swept wing is "horrible" - [owner 2026-10-25]
 
 Owner: attaching an elevon to a structural (rectangular) wing works great; attaching to swept wings is horrible.
