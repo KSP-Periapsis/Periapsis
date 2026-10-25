@@ -93,13 +93,13 @@ public sealed partial class DemoFreePlaySession
                         var peLabel = ContractTexts.Render(ContractTextKeys.PeriapsisLine, new[] { "", pe.ToString("N0", inv), "" }).Trim();
                         var apLabel = ContractTexts.Render(ContractTextKeys.ApoapsisLine, new[] { "", ap.ToString("N0", inv), "" }).Trim();
                         // The inclination is asked for only when the contract states one; it is marked at the orbit's highest point.
-                        var incLabel = p.InclinationDegrees is double wantedInclination ? "Inclination: " + wantedInclination.ToString("0.#", inv) + " degrees" : "";
+                        var incLabel = p.InclinationDegrees is double wantedInclination ? "AN " + wantedInclination.ToString("0.#", inv) + "°" : "";
                         if (match is { } m)
                         {
                             peLabel += m.PeriapsisOk ? "  ok" : "  " + Signed(m.PeriapsisError) + " m";
                             apLabel += m.ApoapsisOk ? "  ok" : "  " + Signed(m.ApoapsisError) + " m";
                             if (incLabel.Length > 0)
-                                incLabel += m.InclinationOk ? "  ok" : "  " + m.InclinationError.ToString("+0.0;-0.0", inv) + " degrees";
+                                incLabel += m.InclinationOk ? "  ok" : "  " + m.InclinationError.ToString("+0.0;-0.0", inv) + "°";
                         }
                         orbits.Add(new ContractOrbitTarget(contract.Id, p.Id, body.Id, body.Name ?? "", elements, pe, ap, p.InclinationDegrees ?? 0.0, offered, title, match, peLabel, apLabel, incLabel));
                         break;

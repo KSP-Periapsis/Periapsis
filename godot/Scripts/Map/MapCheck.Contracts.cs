@@ -127,7 +127,7 @@ public sealed partial class MapCheck
                     Fail("a vessel at the height the contract asks for must meet periapsis and apoapsis and miss the inclination (read " + (targets.Orbits.Count == 0 ? "no target" : targets.Orbits[0].Match?.ToString()) + ")");
                 if (line is null || line.Matched)
                     Fail("the ghost orbit must be drawn amber while one limit is missed");
-                if (labels.Count != 3 || !labels[0].EndsWith("ok", StringComparison.Ordinal) || !labels[1].EndsWith("ok", StringComparison.Ordinal) || !labels[2].Contains("-40.0 degrees", StringComparison.Ordinal))
+                if (labels.Count < 3 || !labels[0].EndsWith("ok", StringComparison.Ordinal) || !labels[1].EndsWith("ok", StringComparison.Ordinal) || !labels.Any(l => l.StartsWith("AN ", StringComparison.Ordinal) && l.Contains("-40.0°", StringComparison.Ordinal)))
                     Fail("the markers must say periapsis ok, apoapsis ok and the inclination 40 degrees off (read " + string.Join(" | ", labels) + ")");
                 CheckLabels("contract-map-partial");
                 _saveShot(System.IO.Path.Combine(_outDir, "contract-map-partial.png"));

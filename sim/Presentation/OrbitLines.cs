@@ -1293,14 +1293,9 @@ public sealed class OrbitLines
             set.ContractMarkers.Add(new ContractOrbitMarker("cp" + key, shift + periapsis, target.PeriapsisLabel, target.Matched, ContractMarkerKind.Periapsis));
             set.ContractMarkers.Add(new ContractOrbitMarker("ca" + key, shift + apoapsis, target.ApoapsisLabel, target.Matched, ContractMarkerKind.Apoapsis));
             var omega = target.Elements.ArgumentOfPeriapsis;
-            if (target.InclinationLabel.Length > 0)
-            {
-                // A quarter of an orbit after the ascending node: the point farthest from the equator.
-                var top = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, (System.Math.PI / 2.0) - omega).Position;
-                set.ContractMarkers.Add(new ContractOrbitMarker("ci" + key, shift + top, target.InclinationLabel, target.Matched, ContractMarkerKind.Inclination));
-            }
             // Plan 636: the nodes (the orbit's plane against the equator) and chevrons along the line that say which way it is travelled.
-            set.ContractMarkers.Add(new ContractOrbitMarker("cn" + key, shift + TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, -omega).Position, "AN", target.Matched, ContractMarkerKind.AscendingNode));
+            // Plan 642: the inclination the contract asks for is on the ascending node ("AN 30°"), not a marker of its own.
+            set.ContractMarkers.Add(new ContractOrbitMarker("cn" + key, shift + TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, -omega).Position, target.InclinationLabel.Length > 0 ? target.InclinationLabel : "AN", target.Matched, ContractMarkerKind.AscendingNode));
             set.ContractMarkers.Add(new ContractOrbitMarker("cd" + key, shift + TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI - omega).Position, "DN", target.Matched, ContractMarkerKind.DescendingNode));
             for (var i = 0; i < ContractDirectionChevrons; i++)
             {

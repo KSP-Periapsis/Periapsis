@@ -90,11 +90,12 @@ public class ContractTargets426Tests
         Assert.Equal(HomeRadius + 400_000, ap.Position.Magnitude, 3);
         Assert.Contains("250,000", pe.Label);
         Assert.Contains("400,000", ap.Label);
-        // The inclination is marked a quarter orbit after the node, the point farthest from the equator: 30 degrees of latitude.
-        var inclination = Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.Inclination);
-        Assert.Equal(30.0, System.Math.Asin(inclination.Position.Z / inclination.Position.Magnitude) * 180.0 / System.Math.PI, 3);
-        Assert.Contains("Inclination: 30 degrees", inclination.Label);
-        Assert.Equal(3 + 2 + OrbitLines.ContractDirectionChevrons, set.ContractMarkers.Count);
+        // Plan 642: the inclination is on the ascending node's label, with no marker of its own.
+        var node = Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.AscendingNode);
+        Assert.StartsWith("AN 30°", node.Label);
+        Assert.Equal("DN", Assert.Single(set.ContractMarkers, m => m.Kind == ContractMarkerKind.DescendingNode).Label);
+        Assert.DoesNotContain(set.ContractMarkers, m => m.Label.Contains("Inclination"));
+        Assert.Equal(2 + 2 + OrbitLines.ContractDirectionChevrons, set.ContractMarkers.Count);
     }
 
     [Theory]
@@ -140,7 +141,7 @@ public class ContractTargets426Tests
         Assert.False(tiltedTarget.Matched);
         Assert.Contains("ok", tiltedTarget.PeriapsisLabel);
         Assert.Contains("ok", tiltedTarget.ApoapsisLabel);
-        Assert.Contains("-40.0 degrees", tiltedTarget.InclinationLabel);
+        Assert.Contains("-40.0°", tiltedTarget.InclinationLabel);
         var metTarget = targets.Orbits.Single(t => t.ContractId == met.Id);
         var farTarget = targets.Orbits.Single(t => t.ContractId == far.Id);
         Assert.True(metTarget.Matched);
