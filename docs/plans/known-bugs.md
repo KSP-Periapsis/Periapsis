@@ -19,6 +19,26 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: Radial twin rotates the same way as the held part; radial snap lost its angle steps - [owner 2026-10-25, likely regression from plan 638]
+
+Owner, after plan 638 (Radial twins as true reflections):
+1. "Rotating a radial part rotates both items the same way instead of opposite." With Radial x2, the player's rotation
+   of the held part must be reflected onto the twin (mirror image: a yaw/roll to the left on one side is to the right
+   on the other), as the original does. Owner follow-up: rotation IS mirrored for landing gear, but NOT for wings.
+   Likely the wing path differs (wings/control surfaces kept their own left/right handling in 638, "verify flipping
+   doesn't double-mirror them"), so the held rotation reaches the twin unreflected there. Check wings, elevons and
+   other aero surfaces against the gear path.
+   Same for the Move tool (owner): a fuel tank placed with Radial symmetry, moved "up" with the offset gizmo, moves its
+   twin towards the player's side instead of up as well; Move works for the landing gear. The offset must be
+   reflected onto the twin by the same rule (component along the symmetry plane's normal negated, the rest kept).
+   So the gear path is right and some part classes (wings, tanks, likely anything 638 does not flip) skip it.
+2. "Snapping items to a round surface does not snap to 12.5 degree increments like earlier." Surface-attaching to a
+   cylinder with angle snap on no longer steps around the circumference in fixed increments (the symmetry bar showed
+   "snap 8" before). Check what 638 changed in the placement path (`EditorPlacementController`, symmetry placement)
+   and restore the stepping; confirm the original's step value from the install/earlier plans rather than the
+   remembered "12.5".
+Tests for both and one editor picture (top view, Radial x2 part rotated).
+
 ### Solid boosters can still be throttled - [owner 2026-10-25]
 
 Owner: "SRB can still be throttled." In the original a solid booster ignores the throttle (`throttleLocked = True`
