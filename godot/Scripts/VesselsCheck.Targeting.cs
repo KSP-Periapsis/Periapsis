@@ -310,6 +310,27 @@ public sealed partial class VesselsCheck
             && info.ApproachText.StartsWith("CLOSEST ", StringComparison.Ordinal) && info.ApproachText == bl.Approach && nav.ModeText == "ORBIT"
             && Math.Abs(drawnBodyAngle - expectedBodyAngle) <= 0.5);
 
+        // Plan 647: with the nose held on the anti-target the target is on the back of the ball and its direction is an arrow on the rim.
+        // The orbiting craft's nose is not turned, so a body target that lies behind it is looked for among the bodies.
+        var backVisible = true;
+        foreach (var candidate in Session.World.Bodies.Where(b => b.Id != homeId).OrderBy(b => b.Id).ToList())
+        {
+            if (!backVisible)
+                break;
+            Session.SetTargetBody(candidate.Id);
+            yield return 5;
+            backVisible = nav.MarkerOffsetPixels(NavballSymbols.Symbol.Target) is not null;
+        }
+        var backDirection = nav.MarkerDisplayDirection(NavballSymbols.Symbol.Target);
+        var rimAngle = backDirection is { } bd ? NavballView.RimArrowAngle(bd) : null;
+        Shot("targeting-back.png");
+        Session.SetTargetBody(moon.Id);
+        yield return 5;
+        Step("targetBehindRimArrow", new Dictionary<string, object?>
+        {
+            ["targetMarkerHidden"] = !backVisible, ["rimArrowAngleRad"] = rimAngle,
+        }, !backVisible && rimAngle is not null);
+
         // The Docking tool: a body is not something to dock with.
         Press(Hud.Rail!.ButtonFor(Ui.ToolRail.DockingId));
         yield return 5;

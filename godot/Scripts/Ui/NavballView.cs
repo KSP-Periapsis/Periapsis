@@ -466,8 +466,44 @@ public sealed partial class NavballView : Control
         DrawLine(new Vector2(edgeX, chipY), new Vector2(_modePill.Position.X, chipY), UiTheme.Outline, UiTheme.Px(UiTheme.OutlineWidth), true);
     }
 
+    /// <summary>
+    /// Plan 647: for a marker on the hidden back of the ball, the screen angle (radians, +x right, +y down, as <c>Atan2</c>) of the rim point
+    /// to turn toward to bring it into view; null while the marker is on the visible face. Straight behind (no sideways part) points up.
+    /// </summary>
+    public static float? RimArrowAngle(Vec3 display)
+    {
+        if (NavballPose.IsFrontHemisphere(display))
+            return null;
+        var x = (float)display.X;
+        var screenY = -(float)display.Y;
+        if (Mathf.Sqrt(x * x + screenY * screenY) < 1e-4f)
+            return -(float)Math.PI * 0.5f;
+        return (float)Math.Atan2(screenY, x);
+    }
+
+    private void DrawRimArrow(NavballSymbols.Symbol symbol, Color colour)
+    {
+        if (SuppressMarkers || !_display.TryGetValue(symbol, out var display) || RimArrowAngle(display) is not { } angle)
+            return;
+        var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        var perp = new Vector2(-dir.Y, dir.X);
+        var baseRadius = _ballPx * 0.5f + UiTheme.Px(UiTheme.BallGlowGap) + UiTheme.Px(2f);
+        var length = UiTheme.Px(11f);
+        var halfWidth = UiTheme.Px(7f);
+        var points = new[]
+        {
+            _centre + dir * (baseRadius + length),
+            _centre + dir * baseRadius + perp * halfWidth,
+            _centre + dir * baseRadius - perp * halfWidth,
+        };
+        _overlay.DrawColoredPolygon(points, colour);
+        _overlay.DrawPolyline(new[] { points[0], points[1], points[2], points[0] }, new Color(0f, 0f, 0f, 0.8f), UiTheme.Px(1f), true);
+    }
+
     private void DrawOverlay()
     {
+        DrawRimArrow(NavballSymbols.Symbol.Target, UiTheme.MarkerTarget);
+        DrawRimArrow(NavballSymbols.Symbol.Manoeuvre, UiTheme.MarkerManoeuvre);
         // The nose reticle: the craft's wings and a diamond, fixed at the centre of the face (the nose is always there).
         var w = UiTheme.Px(UiTheme.ReticleHalfWidth);
         var line = UiTheme.Px(UiTheme.ReticleLineWidth);

@@ -153,6 +153,16 @@ public sealed class NavballCheck
             if (degrees % 15 == 0 || degrees == 89)
                 rimSamples.Add(new[] { degrees, scale, edge });
         }
+        // Plan 647: the rim arrow of a marker on the back points along its sideways part (screen +y down); none on the face.
+        static bool Near(float? a, double b) => a is { } v && Math.Abs(v - b) < 1e-4;
+        var arrowOk = NavballView.RimArrowAngle(new Sim.Math.Vec3(0, 0, 1)) is null
+            && NavballView.RimArrowAngle(new Sim.Math.Vec3(0.1, 0, 0.01)) is null
+            && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(0.5, 0, -0.866)), 0.0)
+            && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(-0.5, 0, -0.866)), Math.PI)
+            && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(0, 0.5, -0.866)), -Math.PI / 2)
+            && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(0, -0.5, -0.866)), Math.PI / 2)
+            && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(0, 0, -1)), -Math.PI / 2);
+        rimOk &= arrowOk;
         var ok = drawn == expected && rimOk;
         return (ok, new Dictionary<string, object?>
         {
