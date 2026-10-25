@@ -19,6 +19,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Solid boosters can still be throttled - [owner 2026-10-25]
+
+Owner: "SRB can still be throttled." In the original a solid booster ignores the throttle (`throttleLocked = True`
+in its engine module): once lit it burns at full thrust (only the thrust limiter, set before launch, scales it).
+`throttleLocked` is already parsed (`StockEngineSpec`, `DemoEngineModule`, `ActiveEngines`, `PartActions`,
+`DemoFreePlaySession`), so some path still applies the throttle to it: check the thrust a lit booster gives at
+throttle 0 and 0.5 (sim force, plume and sound, fuel flow) and find the path that ignores the flag.
+
 ### Re-entry plasma shows on an ascent at 1,000 m/s, 50 km - [owner 2026-10-25]
 
 Owner: a rocket climbing at about 1,000 m/s through 50 km was wrapped in plan 646's plasma (orange shell ahead of the
