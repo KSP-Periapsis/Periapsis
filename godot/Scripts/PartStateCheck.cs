@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
@@ -187,6 +188,7 @@ public sealed class PartStateCheck
 
         if (rolling)
             SamplePhysicalSense(parts);
+        SampleStrutSense(parts);
 
         if (_session.TryPrimaryPhys(out var phys, out var body))
         {
@@ -214,6 +216,40 @@ public sealed class PartStateCheck
         }
     }
 
+
+    // Plan 645: the drawn strut's travel against the sim's compression, per wheel. A compressing spring pushes the wheel up into the hull (against the direction the
+    // suspension extends along, the ground axis), so the drawn offset of the strut from its part, along minus the ground axis, must grow with the compression: slope +1.
+    private readonly Dictionary<int, (double Offset, double Compression)> _strutPrevious = new();
+    private readonly Dictionary<int, (double Cross, double Sq, double Dy2)> _strutSums = new();
+
+    private void SampleStrutSense(IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        var readouts = _session.ContactReadouts;
+        for (var i = 0; i < parts.Count && i < _vessel.PartPoses.Count; i++)
+        {
+            if (_vessel.PartPoses[i] is not { Wheel: not null } poses || poses.Suspension is not { } strut || parts[i].PartInstanceId is not { } id)
+                continue;
+            ContactReadout? readout = null;
+            foreach (var r in readouts)
+                if (r.PartId == id && r.Kind != Periapsis.Data.Parts.WheelKind.Leg)
+                    readout = r;
+            if (readout is not { } ro)
+                continue;
+            var upAxis = (_vessel.Root.GlobalBasis * GodotFrames.Direction(-ro.AxisVesselFrame)).Normalized();
+            var offset = (strut.Node.GlobalPosition - _vessel.PartNodes[i].GlobalPosition).Dot(upAxis);
+            var compression = parts[i].WheelCompressionMetres;
+            if (!double.IsFinite(offset) || !double.IsFinite(compression))
+                continue;
+            if (_strutPrevious.TryGetValue(i, out var before))
+            {
+                var dx = compression - before.Compression;
+                var dy = offset - before.Offset;
+                var s = _strutSums.GetValueOrDefault(i);
+                _strutSums[i] = (s.Cross + dx * dy, s.Sq + dx * dx, s.Dy2 + dy * dy);
+            }
+            _strutPrevious[i] = (offset, compression);
+        }
+    }
 
     /// <summary>
     /// Plan 278: the sense of the craft's turn, of the steering hinge's turn and of the wheels' spin, measured on the drawn nodes in the Godot world (a right-handed
@@ -321,7 +357,7 @@ public sealed class PartStateCheck
                     deployFraction = snapParts[i].DeployFraction,
                     compressionMetres = Math.Round(snapParts[i].WheelCompressionMetres, 4),
                     partOriginBelowRootMetres = Math.Round(_vessel.PartNodes[i].GlobalPosition.Dot(up) - rootHeight, 4),
-                    lowestMeshVertexBelowRootMetres = Math.Round(low, 4),
+                    lowestMeshVertexBelowRootMetres = double.IsFinite(low) ? Math.Round(low, 4) : 0.0,
                     lowestMesh = lowName,
                     radiusMetres = poses.Wheel!.RadiusMetres,
                 });
@@ -446,8 +482,8 @@ public sealed class PartStateCheck
                         partIndex = index,
                         radiusMetres = radius,
                         spinAdvanceRadiansAbs = Math.Round(advance, 3),
-                        inContactDistanceOverRadiusRadians = Math.Round(expected, 3),
-                        ratio = Math.Round(ratio, 4),
+                        inContactDistanceOverRadiusRadians = double.IsFinite(expected) ? Math.Round(expected, 3) : -1.0,
+                        ratio = double.IsFinite(ratio) ? Math.Round(ratio, 4) : -1.0,
                     });
                 }
                 var steerOk = _steerWheelCount > 0 && _steerMaxErrDeg < SteerToleranceDegrees && _steerMaxSeenDeg > 1.0;
@@ -455,7 +491,9 @@ public sealed class PartStateCheck
                 // image of it), and the wheels spin about the craft's left (rolling forward). All three from the drawn nodes in the Godot world.
                 var noseClockwiseDeg = _noseClockwiseUnwrapped * 180.0 / Math.PI;
                 var turnSenseOk = noseClockwiseDeg > 5.0 && _steerNodeClockwiseMaxDeg > 1.0 && _spinSenseFrames > 0 && _spinAboutLeftSumRad > 0;
-                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk;
+                // Plan 645: a strut whose spring compressed more than a millimetre over the run must have been drawn moving into the hull with it (slope above zero).
+                var strutOk = _strutSums.Values.All(s => s.Sq < 1e-8 || s.Cross / s.Sq > 0.0);
+                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk || !strutOk;
                 return new
                 {
                     samples = _wheelSamples,
@@ -465,7 +503,7 @@ public sealed class PartStateCheck
                     maxSteerErrorDegrees = Math.Round(_steerMaxErrDeg, 5),
                     steerWithin = steerOk,
                     maxSpinNodeVsSnapshotErrorDegrees = Math.Round(_spinMaxErrDeg, 5),
-                    rollDistanceMetres = Math.Round(distance, 3),
+                    rollDistanceMetres = double.IsFinite(distance) ? Math.Round(distance, 3) : -1.0,
                     spin = spinRows,
                     spinWithin = spinOk,
                     turnSense = new
@@ -477,6 +515,8 @@ public sealed class PartStateCheck
                         within = turnSenseOk,
                     },
                     gearGap = _gearGap,
+                    strutWithin = strutOk,
+                    strutSlope =_strutSums.Select(kv => new { partIndex = kv.Key, slope = Math.Round(kv.Value.Sq > 1e-12 ? kv.Value.Cross / kv.Value.Sq : -999.0, 3), compressionStepSq = kv.Value.Sq, strutStepSq = kv.Value.Dy2 }).ToList(),
                 };
             }
             default:

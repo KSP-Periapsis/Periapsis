@@ -243,7 +243,9 @@ public sealed class PartPoseNodes
             // otherwise along the model's -Y.
             var stroke = DeployStroke?.Invoke(strut.Node);
             var strokeModel = stroke is { } st ? new Vector3(st.X, st.Y, st.Z) : (Vector3?)null;
-            var travelDirection = GodotFrames.ModelTranslationDelta(strokeModel is { } sm ? -sm.Normalized() : new Vector3(0, -1, 0));
+            // Plan 645: the model's rest pose is the extended one (compression 0), and compressing lifts the wheel into the hull, so the generic direction is model +Y
+            // (it was -Y, which pushed the wheel out of the hull as the spring compressed: a braking buggy's front springs drew as extending, and every wheel sat 2 x compression too low).
+            var travelDirection = GodotFrames.ModelTranslationDelta(strokeModel is { } sm ? -sm.Normalized() : new Vector3(0, 1, 0));
             var parent = strut.Node.GetParentOrNull<Node3D>();
             var metresPerUnit = parent is null ? 1.0 : (parent.GlobalBasis * travelDirection).Length();
             if (metresPerUnit < 1e-6)
