@@ -32,6 +32,8 @@ jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
     editor="$(ls bin/godot.${platform}.editor.double.*.mono* | grep -v '\.app$' | head -n 1)"
     "$editor" --headless --generate-mono-glue modules/mono/glue
     mkdir -p "$work_dir/nuget-feed"
+    # Plan 650: the packages are shipped inside a distributable build; keep this machine's folder names out of their debug directory.
+    export PathMap="$src=/godot-src"
     python3 modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin \
         --godot-platform="$platform" --precision=double --push-nupkgs-local "$work_dir/nuget-feed"
 )

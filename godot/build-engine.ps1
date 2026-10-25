@@ -51,6 +51,8 @@ try {
 
     $feed = Join-Path $WorkDir "nuget-feed"
     New-Item -ItemType Directory -Force -Path $feed | Out-Null
+    # Plan 650: the packages are shipped inside a distributable build; keep this machine's folder names out of their debug directory.
+    $env:PathMap = "$src=/godot-src"
     python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=windows --precision=double --push-nupkgs-local $feed
     if ($LASTEXITCODE -ne 0) { throw "build_assemblies failed ($LASTEXITCODE)" }
 }

@@ -29,6 +29,32 @@ copies them to `godot/.nuget-local/`. Set `GODOT_BIN` to the editor binary it pr
 mixing the two fails at runtime, not at build time. After rebuilding the engine, the script deletes
 `.nuget-packages/` so the next restore picks up the new packages.
 
+## Distributable build (plan 650)
+
+A build a player starts without the editor: no arguments, it shows the install-folder picker (plan 272), then the start menu. It holds no install content (the game reads the
+player's install at run time) and no personal paths. Presets for Windows, Linux and macOS are in `export_presets.cfg`. The export template must be the double-precision one
+built from the same engine source as the editor; stock templates are single-precision and the scripts refuse a `GODOT_BIN` that is not a `double` build.
+
+```powershell
+# Windows. Once per machine, after build-engine.ps1 (same -WorkDir and -MingwPrefix): the release template, a few minutes.
+powershell -File godot/build-export-templates.ps1 -WorkDir <engine work dir> -MingwPrefix <llvm-mingw folder>
+# Every build: OutDir is a new folder outside the repo; GODOT_BIN is the double-precision editor.
+powershell -File godot/build-export.ps1 -OutDir <new folder> -TemplateDir <engine work dir>/export-templates
+```
+
+```bash
+# Linux / macOS (written, not yet run: treat the first run as a check)
+bash godot/build-export-templates.sh <engine work dir>
+bash godot/build-export.sh <new folder> <engine work dir>/export-templates
+```
+
+The export builds the C# project in its release configuration, so the build carries plan 641's calendar version (`2026.10.25.3 (a1b2c3d)`; the script prints it, it is on every
+screen and in the log's first line). The script puts the template into the editor's per-user template folder under the version name (`4.7.2.stable.mono.double`, the name the double build asks for, so a stock template of the
+same version is never overwritten; the debug slot gets the release file, the export only checks it is there) and afterwards checks the output for install file types and for the user, machine and repository names.
+An engine built before plan 650 has the building machine's folder in `GodotSharp.dll`'s debug directory (the script warns): rebuild the assemblies with the current `build-engine`
+script (it sets `PathMap`) and copy the package to `.nuget-local/`. On Windows keep the repository path short (a long one fails the project build with MSB3030, MAX_PATH).
+Run the result with `Periapsis.exe -- -saves <dir> -content-settings <file> -game-settings <file>` to keep a test run off a real player's settings; without them it uses the player's own.
+
 ## Build and run
 
 ```bash
