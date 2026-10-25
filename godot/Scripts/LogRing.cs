@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using Godot;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The last lines the engine logged (plan 641), kept in memory: what <c>GD.Print</c>, warnings and errors wrote, from the moment <see cref="Start"/> ran. The pause menu's
+/// "Report bug" reads the tail of it, so a report carries the log without reading the engine's own log file (which another process may hold open, and which is not
+/// where every platform puts it). Registered as an engine <see cref="Logger"/>; any thread may log, so every access is under one lock.
+/// </summary>
+public sealed partial class LogRing : Logger
+{
+    /// <summary>How many lines are kept (the report uses the newest 200).</summary>
+    public const int Capacity = 600;
+
+    private static readonly object Gate = new();
+    private static readonly Queue<string> Lines = new();
+    private static LogRing? _instance;
+
+    /// <summary>Starts keeping the log. Safe to call again.</summary>
+    public static void Start()
+    {
+        lock (Gate)
+        {
+            if (_instance is not null)
+                return;
+            _instance = new LogRing();
+        }
+        OS.AddLogger(_instance);
+    }
+
+    /// <summary>The newest <paramref name="count"/> lines, oldest first.</summary>
+    public static List<string> Tail(int count)
+    {
+        lock (Gate)
+        {
+            var all = new List<string>(Lines);
+            return all.Count <= count ? all : all.GetRange(all.Count - count, count);
+        }
+    }
+
+    public override void _LogMessage(string message, bool error)
+    {
+        Add(error ? "ERROR: " + message : message);
+    }
+
+    public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
+    {
+        Add((errorType == 1 ? "WARNING: " : "ERROR: ") + (string.IsNullOrEmpty(rationale) ? code : rationale) + " (" + function + ", " + System.IO.Path.GetFileName(file) + ":" + line + ")");
+    }
+
+    /// <summary>Adds text as lines (a message may hold several); the oldest go when over <see cref="Capacity"/>.</summary>
+    public static void Add(string text)
+    {
+        lock (Gate)
+        {
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.Length == 0)
+                    continue;
+                Lines.Enqueue(line);
+                while (Lines.Count > Capacity)
+                    Lines.Dequeue();
+            }
+        }
+    }
+}

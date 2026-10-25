@@ -6,6 +6,7 @@ using Godot;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Diagnostics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
@@ -50,6 +51,11 @@ public partial class BootFlow : Node
     /// <summary>The frame-rate counter (plan 332), over every screen; hidden unless the player turned it on.</summary>
     public FpsCounter? Fps => _fps;
 
+    private VersionLabel? _version;
+
+    /// <summary>The version label (plan 641), over every screen.</summary>
+    public VersionLabel? Version => _version;
+
     /// <summary>The screen shown now (the picker or the menu), or null in flight.</summary>
     public Control? Screen => _screen;
 
@@ -67,7 +73,12 @@ public partial class BootFlow : Node
 
     public override void _Ready()
     {
+        // Plan 641: the log is kept in memory from the first moment ("Report bug" reads its tail); its first line is the build's version and the machine.
+        LogRing.Start();
         _args = OS.GetCmdlineUserArgs();
+        GD.Print($"[Periapsis.Godot] version {BuildInfo.Display} | {OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()} | Godot {Engine.GetVersionInfo()["string"]}");
+        // A scripted run opens no folder and no browser: the target is only logged.
+        ExternalOpen.Stub = ReadArg("-harness") is not null;
         // Plan 367: -perf-log <file> (or PERIAPSIS_PERF_LOG) writes every frame over 50 ms with what the main thread did in it.
         if ((ReadArg("-perf-log") ?? System.Environment.GetEnvironmentVariable("PERIAPSIS_PERF_LOG")) is { Length: > 0 } perfPath)
         {
@@ -102,6 +113,9 @@ public partial class BootFlow : Node
         _cachePath = new GodotCachePath(ReadArg("-cache"));
         _fps = new FpsCounter();
         AddChild(_fps);
+        // Plan 641: the build's version in a corner of every screen, above the loading screen.
+        _version = new VersionLabel();
+        AddChild(_version);
         ApplyDisplay();
         // Plan 482: FSR 2.2's pipelines are built at start-up (a tiny throwaway view), not on the first frame after the player picks it. PERIAPSIS_FSR2_WARMUP=off for comparison.
         if (_settings.Graphics.Upscaler != Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2 && System.Environment.GetEnvironmentVariable("PERIAPSIS_FSR2_WARMUP") != "off")
@@ -254,6 +268,7 @@ public partial class BootFlow : Node
     {
         DisplayApplier.Apply(GetWindow(), _settings.Graphics, _settings.UiScale);
         _fps?.Apply(_settings.Graphics);
+        _version?.Refresh();
     }
 
     /// <summary>True for the scenarios that drive the boot flow itself (<c>boot</c>, <c>hub</c>, <c>settings</c>): the flight they start runs as a player's would.</summary>
@@ -287,6 +302,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, VersionCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, RevertDropCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -367,6 +383,8 @@ public partial class BootFlow : Node
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return PauseCheck.Create(this, _args);
+        if (string.Equals(harness, VersionCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return VersionCheck.Create(this, _args);
         if (string.Equals(harness, RevertDropCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return RevertDropCheck.Create(this, _args);
         if (string.Equals(harness, LoadingCheck.Scenario, StringComparison.OrdinalIgnoreCase))

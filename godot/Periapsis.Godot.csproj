@@ -27,4 +27,7 @@
     <ProjectReference Include="..\modhost\Periapsis.ModHost.csproj" />
   </ItemGroup>
 
+  <!-- Plan 641: the head's assembly version is the build's calendar version (the same git query as the sim's). -->
+  <Import Project="..\eng\BuildVersion.targets" />
+
 </Project>

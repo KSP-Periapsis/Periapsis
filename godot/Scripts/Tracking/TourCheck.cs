@@ -734,7 +734,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         _report["table"] = _table;
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, "harness-tour.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "harness-tour.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"[Periapsis.Godot] tour scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }

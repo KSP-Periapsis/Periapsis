@@ -29,4 +29,10 @@
     <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>
 
+  <!-- Plan 641: the build's version (calendar version and git hash) made from git; BuildInfo reads the constants it writes. -->
+  <PropertyGroup>
+    <BuildVersionEmitClass>true</BuildVersionEmitClass>
+  </PropertyGroup>
+  <Import Project="..\eng\BuildVersion.targets" />
+
 </Project>

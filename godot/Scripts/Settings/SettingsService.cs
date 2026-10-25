@@ -123,6 +123,12 @@ public sealed class SettingsService
             .With(NavballXKey, Math.Clamp(x, 0.0, 1.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
             .With(NavballSizeKey, NavballRules.ClampSize(size).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
 
+    private const string BugReportRepositoryKey = "bugReportRepository";
+
+    /// <summary>Plan 641: the GitHub repository the pause menu's "Report bug" opens a new issue on (a key in the Godot head's section of the settings file; the default when not set). No token is ever kept.</summary>
+    public string BugReportRepository =>
+        Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(BugReportRepositoryKey) is { Length: > 0 } url ? url : Periapsis.Sim.Diagnostics.BugReport.DefaultRepositoryUrl;
+
     private const string NetworkOverlayKey = "networkOverlay";
 
     /// <summary>

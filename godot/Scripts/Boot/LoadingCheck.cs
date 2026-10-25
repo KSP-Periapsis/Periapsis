@@ -374,7 +374,7 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
         _report["loads"] = _loads;
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, "harness-loading.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "harness-loading.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         foreach (var load in _loads)
             GD.Print($"[Periapsis.Godot] loading scenario: '{load["title"]}' {load["totalMs"]} ms, longest frame {load["longestFrameMs"]} ms, {load["framesOver100ms"]} of {load["frames"]} frames over 100 ms");
         GD.Print($"[Periapsis.Godot] loading scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");

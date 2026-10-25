@@ -815,7 +815,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
         var name = _verify ? "harness-settings-verify.json" : "harness-settings.json";
-        File.WriteAllText(Path.Combine(_outDir, name), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, name), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"[Periapsis.Godot] settings scenario ({(_verify ? "verify" : "rebind")}) {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }

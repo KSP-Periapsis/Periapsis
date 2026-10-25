@@ -410,7 +410,7 @@ public sealed partial class ModsCheck : Node
         _phase = 99;
         _report["failures"] = _failures;
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, "harness-mods.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "harness-mods.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         foreach (var f in _failures)
             GD.PushError("mods: " + f);
         GD.Print($"mods: {(_failures.Count == 0 ? "passed" : _failures.Count + " failure(s)")}");

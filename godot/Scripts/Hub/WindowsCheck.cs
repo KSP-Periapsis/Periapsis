@@ -451,7 +451,7 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, $"harness-windows-{_phase}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, $"harness-windows-{_phase}.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"[Periapsis.Godot] windows scenario ({_phase}) {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }

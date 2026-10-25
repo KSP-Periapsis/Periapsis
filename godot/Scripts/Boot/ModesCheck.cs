@@ -467,7 +467,7 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, "harness-modes.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "harness-modes.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"[Periapsis.Godot] modes scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }

@@ -256,7 +256,7 @@ public sealed class QuickSaveCheck
             ["checks"] = checks,
             ["passed"] = !Failed,
         };
-        _reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+        _reportJson = HarnessJson.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
         _log($"[Periapsis.Godot] autosave scenario: fired after {_autoFiredAt:F3} s (interval {interval:F0}), persistent UT {point?.Meta.UniversalTime:F3} vs session {_autoFiredUt:F3}, "
             + $"{games.Length} games; {(Failed ? "FAILED " + string.Join(", ", checks.Where(c => !c.Value).Select(c => c.Key)) : "passed")}");
     }
@@ -300,7 +300,7 @@ public sealed class QuickSaveCheck
             ["passPosition"] = passPosition,
             ["passed"] = !Failed,
         };
-        _reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+        _reportJson = HarnessJson.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
         _log($"[Periapsis.Godot] quicksave scenario: F9 restored UT {ut:F3} (error {utError:E2} s), {vessels} vessel(s), position error {positionError:E2} m, "
             + $"the craft had moved {expected.MovedMetres:F2} m; {(Failed ? "FAILED" : "passed")}");
     }
@@ -329,7 +329,7 @@ public sealed class QuickSaveCheck
         var merged = JsonSerializer.Deserialize<Dictionary<string, object?>>(_reportJson!)!;
         foreach (var (key, value) in extra)
             merged[key] = value;
-        _reportJson = JsonSerializer.Serialize(merged, new JsonSerializerOptions { WriteIndented = true });
+        _reportJson = HarnessJson.Serialize(merged, new JsonSerializerOptions { WriteIndented = true });
     }
 
     private static double Distance(double ax, double ay, double az, double bx, double by, double bz)

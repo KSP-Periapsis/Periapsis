@@ -23,9 +23,11 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="Difficulty">Plan 402: the game's difficulty; a revert it does not allow is hidden. Null allows both.</param>
 /// <param name="ModeLine">Plan 402: the game's mode and difficulty, shown under the title (read-only); null shows none.</param>
 /// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
+/// <param name="ReportBug">Plan 641: saves a screenshot and the log and opens the issue page (the owner does the work); null hides the entry.</param>
 public sealed record PauseMenuActions(
     Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
-    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null, Action? SaveAs = null);
+    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null, Action? SaveAs = null,
+    Action? ReportBug = null);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -63,6 +65,9 @@ public sealed partial class PauseMenu : Control
 
     /// <summary>The Reset window positions button (plan 363).</summary>
     public Button? ResetWindowsButton { get; private set; }
+
+    /// <summary>Plan 641: the Report bug button, or null when the menu has none.</summary>
+    public Button? ReportBugButton { get; private set; }
 
     /// <summary>The Space Centre button.</summary>
     public Button? SpaceCentreButton { get; private set; }
@@ -155,6 +160,8 @@ public sealed partial class PauseMenu : Control
             WindowLayoutStore.ResetAll();
             ResetWindowsButton!.Text = "Window positions reset";
         });
+        if (_actions.ReportBug is { } reportBug)
+            ReportBugButton = Entry(_entries, "ReportBug", "Report bug", "Save a screenshot and the log, and open the issue page in your browser", reportBug);
         if (!_actions.InHub)
             SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
         if (_actions.MainMenu is { } mainMenu)

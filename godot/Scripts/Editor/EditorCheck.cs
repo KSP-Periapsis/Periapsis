@@ -940,7 +940,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         var name = _partModsMode ? PartModsScenario : _cameraMode ? CameraScenario : _ambientMode ? AmbientScenario : _fairingMode ? FairingScenario : _perfMode ? PerfScenario : _techMode ? TechScenario : _toolsMode ? ToolsScenario : _stackMode ? StackScenario : _inventoryMode ? InventoryScenario : _roboticsMode ? RoboticsScenario : _variantsMode ? VariantsScenario : _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
         try
         {
-            File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
+            File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
         }
         catch (Exception ex)
         {

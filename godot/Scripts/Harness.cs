@@ -607,7 +607,7 @@ public sealed class Harness
         };
 
         Directory.CreateDirectory(_outDir);
-        var json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+        var json = HarnessJson.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(OutputPath("json"), json + "\n");
         if (JitTrace.TypeNames() is { } jitTypes)
             File.WriteAllLines(Path.Combine(_outDir, "jit-types.txt"), jitTypes);

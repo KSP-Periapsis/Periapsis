@@ -724,14 +724,29 @@ public partial class Boot
     {
         if (_pauseMenu is not null || _modalLayer is null)
             return;
+        // Plan 641: the scene as it was before the menu opened (the last frame drawn), kept for "Report bug".
+        _pauseShot = GetViewport().GetTexture().GetImage();
         // Plan 332: the hub has the same menu (Esc there used to open only the settings, with no way to quit): no reverts and no Space Centre entry, a Save entry, and the debug window.
         _pauseMenu = new PauseMenu(new PauseMenuActions(
             ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
             () => SaveBeforeLeaving(true, "save"), OpenDebugFromPause, _hubActive,
-            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine(), OpenSaveAs));
+            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine(), OpenSaveAs, ReportBugFromPause));
         _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    private Image? _pauseShot;
+
+    /// <summary>Plan 641: what the last "Report bug" made (the harness reads it), or null.</summary>
+    public BugReportResult? LastBugReport { get; private set; }
+
+    /// <summary>Plan 641: the pause menu's Report bug: the screenshot from before the menu and the log tail go to a folder that opens, and the browser opens on the issue page. The menu stays up.</summary>
+    public void ReportBugFromPause()
+    {
+        var scene = _hubActive ? "space centre" : "flight";
+        var settings = Settings ?? SettingsOrOpen();
+        LastBugReport = BugReporter.Report(_pauseShot, _savesRoot, settings.BugReportRepository, BugReporter.Describe(scene, settings.Graphics));
     }
 
     /// <summary>Closes the pause menu and lets the flight go on.</summary>
@@ -742,6 +757,7 @@ public partial class Boot
         _modalLayer!.RemoveChild(_pauseMenu);
         _pauseMenu.QueueFree();
         _pauseMenu = null;
+        _pauseShot = null;
         if (_hubActive)
             _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
         GD.Print($"[Periapsis.Godot] resumed at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");

@@ -307,7 +307,7 @@ public sealed class LandingCheck
         _done = true;
         _report["failures"] = _failures;
         _report["pass"] = !Failed;
-        File.WriteAllText(Path.Combine(_outDir, "landing.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "landing.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print("[landing] " + (Failed ? "FAILED: " + string.Join("; ", _failures) : "pass"));
         _finish();
     }

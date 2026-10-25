@@ -1,0 +1,90 @@
+<Project>
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+  <!--
+    Plan 641: the version of a build, made from git when the project compiles. Calendar versioning: YYYY.MM.DD.N is the date of the HEAD commit and the number of
+    commits made that day (at least 1); the short hash follows, and "-dirty" marks a working tree with uncommitted changes. Without git (not on the path, or a source
+    archive) the version is "dev" and the assembly version 0.0.0.0. Works on Windows, macOS and Linux: git is called with Exec, whose shell is cmd.exe or sh.
+
+    The generated file (obj/<tfm>/BuildVersion.g.cs) carries the assembly's version attributes. When BuildVersionEmitClass is true it also carries the constants
+    Periapsis.Sim.Diagnostics.BuildInfo reads (the sim project); the other projects only get their version attributes.
+  -->
+
+  <PropertyGroup>
+    <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
+    <GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
+    <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
+  </PropertyGroup>
+
+  <Target Name="PeriapsisBuildVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_PvRepo>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</_PvRepo>
+      <!-- cmd.exe reads a lone percent sign in the batch file Exec writes as a variable; sh does not. -->
+      <_PvPct Condition="$([MSBuild]::IsOSPlatform('Windows'))">%25%25</_PvPct>
+      <_PvPct Condition="'$(_PvPct)' == ''">%25</_PvPct>
+      <_PvDate></_PvDate>
+      <_PvHash></_PvHash>
+      <_PvCount>1</_PvCount>
+      <_PvDirty>false</_PvDirty>
+    </PropertyGroup>
+
+    <Exec Command="git -C &quot;$(_PvRepo)&quot; log -1 --format=$(_PvPct)cs" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PvDateRaw" />
+    </Exec>
+    <PropertyGroup>
+      <_PvDateRaw>$(_PvDateRaw.Trim())</_PvDateRaw>
+      <_PvDate Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PvDateRaw)', '^\d{4}-\d{2}-\d{2}$'))">$(_PvDateRaw)</_PvDate>
+    </PropertyGroup>
+
+    <Exec Condition="'$(_PvDate)' != ''" Command="git -C &quot;$(_PvRepo)&quot; rev-parse --short=7 HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PvHashRaw" />
+    </Exec>
+    <Exec Condition="'$(_PvDate)' != ''" Command="git -C &quot;$(_PvRepo)&quot; rev-list --count --since=$(_PvDate)T00:00:00 --until=$(_PvDate)T23:59:59 HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PvCountRaw" />
+    </Exec>
+    <Exec Condition="'$(_PvDate)' != ''" Command="git -C &quot;$(_PvRepo)&quot; status --porcelain" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" ItemName="_PvStatusLine" />
+    </Exec>
+
+    <PropertyGroup Condition="'$(_PvDate)' != ''">
+      <_PvHashRaw>$(_PvHashRaw.Trim())</_PvHashRaw>
+      <_PvHash Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PvHashRaw)', '^[0-9a-f]{4,40}$'))">$(_PvHashRaw)</_PvHash>
+      <_PvCountRaw>$(_PvCountRaw.Trim())</_PvCountRaw>
+      <_PvCount Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PvCountRaw)', '^\d{1,5}$'))">$([System.Math]::Max(1, $(_PvCountRaw)))</_PvCount>
+      <_PvDirty Condition="'@(_PvStatusLine)' != ''">true</_PvDirty>
+    </PropertyGroup>
+
+    <PropertyGroup>
+      <_PvCalendar Condition="'$(_PvDate)' != ''">$(_PvDate.Replace('-', '.')).$(_PvCount)</_PvCalendar>
+      <_PvAssembly Condition="'$(_PvDate)' != ''">$(_PvCalendar)</_PvAssembly>
+      <_PvAssembly Condition="'$(_PvDate)' == ''">0.0.0.0</_PvAssembly>
+      <_PvTag Condition="'$(_PvHash)' != '' and '$(_PvDirty)' == 'true'">$(_PvHash)-dirty</_PvTag>
+      <_PvTag Condition="'$(_PvHash)' != '' and '$(_PvDirty)' != 'true'">$(_PvHash)</_PvTag>
+      <_PvTag Condition="'$(_PvHash)' == '' and '$(_PvDirty)' == 'true'">dirty</_PvTag>
+      <_PvInformational Condition="'$(_PvDate)' == ''">dev</_PvInformational>
+      <_PvInformational Condition="'$(_PvDate)' != '' and '$(_PvTag)' == ''">$(_PvCalendar)</_PvInformational>
+      <_PvInformational Condition="'$(_PvDate)' != '' and '$(_PvTag)' != ''">$(_PvCalendar) ($(_PvTag))</_PvInformational>
+      <_PvFile>$(IntermediateOutputPath)BuildVersion.g.cs</_PvFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_PvLine Include="// &lt;auto-generated&gt; by eng/BuildVersion.targets (plan 641). Do not edit." />
+      <_PvLine Include="[assembly: System.Reflection.AssemblyVersion(&quot;$(_PvAssembly)&quot;)]" />
+      <_PvLine Include="[assembly: System.Reflection.AssemblyFileVersion(&quot;$(_PvAssembly)&quot;)]" />
+      <_PvLine Include="[assembly: System.Reflection.AssemblyInformationalVersion(&quot;$(_PvInformational)&quot;)]" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="namespace Periapsis.Sim.Diagnostics { internal static class GeneratedBuild {" />
+      <!-- %3B is a semicolon: an item list would split the line at a bare one. -->
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string Date = &quot;$(_PvDate)&quot;%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const int Count = $(_PvCount)%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string Hash = &quot;$(_PvHash)&quot;%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const bool Dirty = $(_PvDirty)%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="} }" />
+    </ItemGroup>
+
+    <WriteLinesToFile File="$(_PvFile)" Lines="@(_PvLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_PvFile)" />
+      <FileWrites Include="$(_PvFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

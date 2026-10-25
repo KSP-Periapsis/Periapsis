@@ -358,7 +358,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
     {
         _failed = failed || !Passed();
         _report["passed"] = !_failed;
-        File.WriteAllText(Path.Combine(_outDir, "harness-boot.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(_outDir, "harness-boot.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"[Periapsis.Godot] boot scenario {(_failed ? "FAILED" : "passed")}: {_outDir}");
         _step = Step.Finished;
         _flow.GetTree().Quit(_failed ? 1 : 0);
