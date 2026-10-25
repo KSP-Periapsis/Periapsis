@@ -846,6 +846,7 @@ public sealed partial class VesselEditor : Node
                 : EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
             _savedPath = path;
             _savedName = shipName;
+            RequestThumbnail(path);
             Note($"Saved {Path.GetFileName(path)}");
             GD.Print($"[Periapsis.Godot] editor saved {path}");
             return path;
@@ -856,6 +857,31 @@ public sealed partial class VesselEditor : Node
             GD.PushWarning($"[Periapsis.Godot] editor save failed: {ex}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Plan 649: the picture of the craft the load list shows, at <see cref="CraftThumbnails.PathFor"/> beside the saved file. The camera looks from where the
+    /// player's camera is (same direction) at the middle of the parts, far enough to hold all of them, so a craft hidden behind a side panel is still in the frame.
+    /// No interface is drawn (<see cref="ThumbnailCapture"/> renders the 3D world on its own).
+    /// </summary>
+    private void RequestThumbnail(string craftPath)
+    {
+        if (CraftThumbnails.PathFor(craftPath) is not { } png || _draft.Entries.Count == 0)
+            return;
+        var centre = Vector3.Zero;
+        foreach (var e in _draft.Entries)
+            centre += _scene.Frames.ToGodot(e.AssemblyPose.Position);
+        centre /= _draft.Entries.Count;
+        var radius = 1.0;
+        foreach (var e in _draft.Entries)
+            radius = Math.Max(radius, (_scene.Frames.ToGodot(e.AssemblyPose.Position) - centre).Length() + 0.9);
+        var camera = _scene.Camera;
+        var direction = camera.GlobalPosition - camera.Target;
+        direction = direction.LengthSquared() < 1e-6 ? new Vector3(0.4, 0.25, 1).Normalized() : direction.Normalized();
+        var fit = radius / Math.Sin(Math.Min((double)camera.Fov, 60.0) * Math.PI / 360.0) * 1.05;
+        var position = centre + direction * Math.Min(fit, camera.DistanceLimits.Max);
+        var pose = new Transform3D(Basis.Identity, position).LookingAt(centre, Vector3.Up);
+        ThumbnailCapture.Request(this, png, pose);
     }
 
     private static bool IsInside(string directory, string path)

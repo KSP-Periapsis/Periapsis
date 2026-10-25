@@ -48,6 +48,12 @@ public sealed partial class StartMenu : Control
     private readonly Label _pointCaption = UiKit.Section("Save points");
     private readonly List<string> _listedGames = new();
     private readonly List<string> _listedPoints = new();
+    private readonly List<string> _listedPictures = new();
+
+    /// <summary>Plan 649: the save points listed with a picture (the harness reads it).</summary>
+    public IReadOnlyList<string> ListedSavePointPictures => _listedPictures;
+
+    private const float SaveThumbnailWidth = 128f;
     private Button _continue = null!;
     private Button _flagButton = null!;
     private ScrollContainer _difficultyScroll = null!;
@@ -226,6 +232,7 @@ public sealed partial class StartMenu : Control
     {
         ClearList(_pointList);
         _listedPoints.Clear();
+        _listedPictures.Clear();
         var game = _folder.TryGetGame(slug);
         _pointCaption.Text = ("Save points of " + (game?.Info.Name ?? slug)).ToUpperInvariant();
         var points = _folder.ListSavePoints(slug);
@@ -245,6 +252,16 @@ public sealed partial class StartMenu : Control
             var button = UiKit.ActionButton(Describe(point));
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
+            // Plan 649: the picture the save wrote beside it (no interface in it), when there is one.
+            if (ThumbnailCapture.Load(_folder.SavePointThumbnailPath(slug, point.Name)) is { } picture)
+            {
+                button.Icon = picture;
+                button.ExpandIcon = true;
+                button.IconAlignment = HorizontalAlignment.Left;
+                button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(SaveThumbnailWidth));
+                button.CustomMinimumSize = new Vector2(0, UiTheme.Px(SaveThumbnailWidth * 9f / 16f + 8f));
+                _listedPictures.Add(point.Name);
+            }
             button.Pressed += () => ResumeRequested?.Invoke(slug, captured);
             _pointList.AddChild(button);
         }

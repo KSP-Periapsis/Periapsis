@@ -198,6 +198,7 @@ public sealed partial class CraftPicker : Control
     public void SelectTab(CraftSource source)
     {
         Tab = source;
+        LoadPictures(source);
         foreach (var (key, buttons) in _tabEntries)
         {
             foreach (var button in buttons)
@@ -205,6 +206,34 @@ public sealed partial class CraftPicker : Control
             _tabEmpty[key].Visible = key == source && buttons.Count == 0;
             UiKit.SetButtonLook(_tabButtons[key], key == source ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         }
+    }
+
+    /// <summary>The size of a craft's picture in the list, in layout pixels (plan 649; 16:9).</summary>
+    public const float ThumbnailWidth = 96f;
+
+    /// <summary>See <see cref="ThumbnailWidth"/>.</summary>
+    public const float ThumbnailHeight = 54f;
+
+    private readonly Dictionary<string, (CraftListEntry Entry, TextureRect Picture)> _pictures = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The names of the craft whose picture is shown in the list now (the harness reads it).</summary>
+    public IReadOnlyList<string> NamesWithPicture
+    {
+        get
+        {
+            var names = new List<string>();
+            foreach (var (name, (_, picture)) in _pictures)
+                if (picture.Texture is not null)
+                    names.Add(name);
+            return names;
+        }
+    }
+
+    private void LoadPictures(CraftSource source)
+    {
+        foreach (var (entry, picture) in _pictures.Values)
+            if (entry.Source == source && picture.Texture is null)
+                picture.Texture = ThumbnailCapture.Load(entry.ThumbnailPath);
     }
 
     /// <summary>Picks a craft by name (what a click on its entry does). False when no craft of that name is listed.</summary>
@@ -250,6 +279,18 @@ public sealed partial class CraftPicker : Control
         row.OffsetLeft = UiTheme.Px(UiTheme.Gap * 1.5f);
         row.OffsetRight = -UiTheme.Px(UiTheme.Gap * 1.5f);
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        // Plan 649: the craft's picture (the game's own, or the install's in the same place); loaded when its tab is first shown.
+        var picture = new TextureRect
+        {
+            Name = "Thumbnail",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            CustomMinimumSize = new Vector2(UiTheme.Px(ThumbnailWidth), UiTheme.Px(ThumbnailHeight)),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _pictures[entry.Name] = (entry, picture);
+        row.AddChild(picture);
+        button.CustomMinimumSize = new Vector2(0, UiTheme.Px(ThumbnailHeight + 8f));
         var name = UiKit.Text(entry.Name, UiTheme.FontBody);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.VerticalAlignment = VerticalAlignment.Center;

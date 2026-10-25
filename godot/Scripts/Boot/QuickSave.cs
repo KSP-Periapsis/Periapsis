@@ -93,6 +93,9 @@ public sealed class QuickSave
         if (!result.Saved)
             return false;
         _log($"[Periapsis.Godot] Autosaved ({reason}) to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
+        // Plan 649: not when the scene is about to be torn down (the picture is read two frames later).
+        if (reason is not ("quit" or "main menu"))
+            RequestThumbnail(GameFolder.PersistentName);
         Autosaved?.Invoke(reason);
         return true;
     }
@@ -126,6 +129,7 @@ public sealed class QuickSave
             return false;
         }
         _log($"[Periapsis.Godot] Quicksaved to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
+        RequestThumbnail(GameFolder.QuicksaveName);
         Saved?.Invoke();
         return true;
     }
@@ -146,8 +150,28 @@ public sealed class QuickSave
         if (result.Outcome == FlightSaveOutcome.Failed)
             _log("[Periapsis.Godot] Named save failed: " + result.Error);
         else if (result.Saved)
+        {
             _log($"[Periapsis.Godot] Saved '{SavePointNames.Sanitize(typed)}' to game '{ActiveGame}'");
+            RequestThumbnail(SavePointNames.Sanitize(typed));
+        }
         return result;
+    }
+
+    /// <summary>Plan 649: asks for the picture of the view as it is now (no interface in it) to be written beside the save point <paramref name="point"/> of the active game.</summary>
+    public Func<string, string, bool>? Thumbnail { get; set; }
+
+    private void RequestThumbnail(string point)
+    {
+        if (Thumbnail is null || ActiveGame is not { Length: > 0 } slug)
+            return;
+        try
+        {
+            Thumbnail(slug, point);
+        }
+        catch (Exception ex)
+        {
+            _log("[Periapsis.Godot] Thumbnail request failed: " + ex.Message);
+        }
     }
 
     /// <summary>The F9 action. True when a quicksave exists and the boot flow was asked to enter it.</summary>

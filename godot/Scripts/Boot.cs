@@ -890,6 +890,8 @@ public partial class Boot : Node3D
         {
             // Plan 402: F5 and F9 follow the game's difficulty.
             Difficulty = () => _session!.Difficulty,
+            // Plan 649: the picture of the view (no interface) that the load screens show beside the save point.
+            Thumbnail = (slug, point) => ThumbnailCapture.Request(this, savesFolder.SavePointThumbnailPath(slug, point)),
         };
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         yield return new LoadStep(0.80, "Building the space centre", 0.88);

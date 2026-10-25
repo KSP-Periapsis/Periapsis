@@ -387,6 +387,10 @@ public sealed class GameFolder
         if (cameraCfg != null)
             WriteAtomic(Path.Combine(gameDir, name + ".camera.cfg"), cameraCfg);
 
+        // Plan 649: the picture of the previous save under this name shows another moment; the head writes the new one after this call.
+        var oldThumb = SavePointThumbnailPath(slug, name);
+        if (File.Exists(oldThumb)) File.Delete(oldThumb);
+
         // Update game.json's last save point and last played.
         var game = TryGetGame(slug);
         if (game != null)
@@ -395,6 +399,16 @@ public sealed class GameFolder
             game.Info.LastPlayed = DateTime.UtcNow.ToString("O");
             WriteGameInfo(slug, game.Info);
         }
+    }
+
+    /// <summary>The file extension of a save point's thumbnail picture (plan 649).</summary>
+    public const string ThumbnailExtension = ".png";
+
+    /// <summary>Plan 649: where a save point's thumbnail is (<c>&lt;name&gt;.png</c> beside the <c>.sfs</c>); the file may not exist.</summary>
+    public string SavePointThumbnailPath(string slug, string name)
+    {
+        ValidateSavePointName(name);
+        return Path.Combine(GameDirectoryPath(slug), name + ThumbnailExtension);
     }
 
     /// <summary>Read the .sfs content of a save point. Returns null if missing.</summary>
@@ -478,6 +492,8 @@ public sealed class GameFolder
         if (File.Exists(sfs)) File.Delete(sfs);
         if (File.Exists(meta)) File.Delete(meta);
         if (File.Exists(cam)) File.Delete(cam);
+        var thumb = Path.Combine(gameDir, name + ThumbnailExtension);
+        if (File.Exists(thumb)) File.Delete(thumb);
     }
 
     /// <summary>True if the given name is reserved (persistent, quicksave) and cannot be used for a named save.</summary>

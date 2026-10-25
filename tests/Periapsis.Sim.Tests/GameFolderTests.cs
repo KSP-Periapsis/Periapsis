@@ -155,6 +155,26 @@ public class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void SavePointThumbnail_IsBesideTheSfs_GoneWithTheSavePoint_AndStaleOnRewrite()
+    {
+        var slug = _folder.CreateGame("Thumb");
+        var meta = new GameSave(100, 1, "Flight");
+        _folder.WriteSavePoint(slug, "snap", "sfs", meta);
+        var thumb = _folder.SavePointThumbnailPath(slug, "snap");
+        Assert.Equal(Path.Combine(_folder.GameDirectoryPath(slug), "snap.png"), thumb);
+
+        File.WriteAllBytes(thumb, new byte[] { 1, 2, 3 });
+        // A save under the same name makes the old picture wrong (it shows another moment): the head writes the new one after the save.
+        _folder.WriteSavePoint(slug, "snap", "sfs2", meta);
+        Assert.False(File.Exists(thumb));
+
+        File.WriteAllBytes(thumb, new byte[] { 1, 2, 3 });
+        _folder.DeleteSavePoint(slug, "snap");
+        Assert.False(File.Exists(thumb));
+        Assert.Single(Directory.GetFiles(_folder.GameDirectoryPath(slug)), f => f.EndsWith("game.json", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void DeleteSavePoint_RemovesFilesNotGame()
     {
         var slug = _folder.CreateGame("SP Delete");

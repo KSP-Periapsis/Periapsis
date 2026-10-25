@@ -28,7 +28,11 @@ public enum CraftSource
 /// <param name="Source">Whether it is the game's or the install's.</param>
 /// <param name="Facility">The building folder it was found in.</param>
 /// <param name="LastWriteUtc">The file's last write time (UTC).</param>
-public sealed record CraftListEntry(string Name, string Path, CraftSource Source, CraftFacility Facility, DateTime LastWriteUtc);
+public sealed record CraftListEntry(string Name, string Path, CraftSource Source, CraftFacility Facility, DateTime LastWriteUtc)
+{
+    /// <summary>Plan 649: where this craft's thumbnail picture is (it may not exist), see <see cref="CraftThumbnails"/>.</summary>
+    public string? ThumbnailPath => CraftThumbnails.PathFor(Path);
+}
 
 /// <summary>The four folders a craft list is read from. Any of them may be null or missing: it then holds nothing.</summary>
 /// <param name="GameVab">The active game's <c>Ships/VAB</c>.</param>

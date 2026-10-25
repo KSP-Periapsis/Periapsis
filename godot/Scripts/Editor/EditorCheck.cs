@@ -391,6 +391,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         AddBuild();
         Do(() => SaveBuilt());
         Do(() => Shot("editor-built.png"));
+        AddThumbnailChecks();
         Do(() => CompareWithUnity());
         Do(() => CheckLoadBack());
         Do(() => Shot("editor-loaded.png"));
@@ -646,6 +647,54 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     }
 
     // ---- save, compare, load back --------------------------------------------------------------------------------------------------
+
+    /// <summary>Plan 649: the save wrote a craft picture (on a worker, a few frames later) at the install's convention, and the craft picker shows it.</summary>
+    private void AddThumbnailChecks()
+    {
+        Add(() => ThumbnailCapture.Pending == 0 && _stepSeconds > 0.5);
+        Do(() =>
+        {
+            var png = CraftThumbnails.PathFor(_savedPath!);
+            _report["craftThumbnailPath"] = png?.Replace('\\', '/').Replace(_flow.SavesRoot.Replace('\\', '/'), "<saves>");
+            Check(png is not null && File.Exists(png), "Save must write the craft's thumbnail: " + png);
+            if (png is null || !File.Exists(png))
+                return;
+            var image = Image.LoadFromFile(png);
+            _report["craftThumbnailSize"] = new[] { image.GetWidth(), image.GetHeight() };
+            _report["craftThumbnailBytes"] = new FileInfo(png).Length;
+            Check(image.GetWidth() == ThumbnailCapture.Width && image.GetHeight() > 100, "the thumbnail must be downscaled to the thumbnail width");
+            // Not a blank frame: the craft and the hall make more than one colour.
+            var seen = new HashSet<int>();
+            for (var y = 0; y < image.GetHeight(); y += 7)
+                for (var x = 0; x < image.GetWidth(); x += 7)
+                    seen.Add((int)(image.GetPixel(x, y).ToRgba32() >> 12));
+            _report["craftThumbnailColours"] = seen.Count;
+            Check(seen.Count > 12, "the thumbnail must show the craft, not an empty frame: " + seen.Count + " colours");
+            Check(Flight!.CraftFor(CraftFacility.Vab).Any(e => e.Name == ShipName && e.ThumbnailPath is not null && File.Exists(e.ThumbnailPath)), "the craft list entry must find the thumbnail");
+        });
+        Do(() =>
+        {
+            var picker = new Periapsis.GodotHead.Ui.CraftPicker("Load craft", "Harness: the craft load list with thumbnails", Flight!.CraftFor(CraftFacility.Vab));
+            var layer = new CanvasLayer { Layer = 45, Name = "ThumbnailPickerLayer" };
+            layer.AddChild(picker);
+            Flight.AddChild(layer);
+            _thumbnailPickerLayer = layer;
+            picker.SelectTab(CraftSource.Game);
+            var shown = picker.NamesWithPicture;
+            _report["pickerNamesWithPicture"] = shown;
+            Check(shown.Contains(ShipName), "the craft picker must show the saved craft's picture");
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-craft-list-thumbnails.png"));
+        Do(() =>
+        {
+            _thumbnailPickerLayer?.QueueFree();
+            _thumbnailPickerLayer = null;
+            File.Copy(CraftThumbnails.PathFor(_savedPath!)!, Path.Combine(_outDir, "craft-thumbnail.png"), overwrite: true);
+        });
+    }
+
+    private CanvasLayer? _thumbnailPickerLayer;
 
     private void SaveBuilt()
     {

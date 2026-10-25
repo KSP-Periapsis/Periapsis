@@ -13,6 +13,19 @@ public sealed class CraftListTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "PeriapsisTests", "CraftList_" + Guid.NewGuid());
 
+    [Fact]
+    public void ThumbnailPath_FollowsTheInstallsLayout_ShipsThumbsBuildingName()
+    {
+        var path = Path.Combine(_root, "Ships", "VAB", "Agena 1.craft");
+        var expected = Path.Combine(_root, "Ships", "@thumbs", "VAB", "Agena 1.png");
+        Assert.Equal(Path.GetFullPath(expected), CraftThumbnails.PathFor(path));
+        Assert.Equal(Path.GetFullPath(Path.Combine(_root, "Ships", "@thumbs", "SPH", "Dyna.wing.png")), CraftThumbnails.PathFor(Path.Combine(_root, "Ships", "SPH", "Dyna.wing.craft")));
+        Assert.Null(CraftThumbnails.PathFor(""));
+
+        var entry = new CraftListEntry("Agena 1", path, CraftSource.Game, CraftFacility.Vab, DateTime.UtcNow);
+        Assert.Equal(CraftThumbnails.PathFor(path), entry.ThumbnailPath);
+    }
+
     public void Dispose()
     {
         try

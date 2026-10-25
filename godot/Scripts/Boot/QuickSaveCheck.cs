@@ -280,9 +280,16 @@ public sealed class QuickSaveCheck
         var passPosition = positionError <= PositionToleranceMetres;
         var passUt = utError <= UtToleranceSeconds;
         var passVessels = vessels == expected.VesselCount;
-        Failed = !(moved && passPosition && passUt && passVessels);
+        // Plan 649: F5 wrote the picture of the view beside the save point (on a worker; the flight went on for seconds after it), and a load list can read it.
+        var thumbPath = _quick.ActiveGame is { Length: > 0 } game ? _quick.Folder.SavePointThumbnailPath(game, GameFolder.QuicksaveName) : null;
+        var thumb = ThumbnailCapture.Load(thumbPath);
+        var passThumbnail = thumb is not null && thumb.GetWidth() == ThumbnailCapture.Width && thumb.GetHeight() > 100 && !File.Exists(thumbPath + ".tmp");
+        Failed = !(moved && passPosition && passUt && passVessels && passThumbnail);
         var report = new Dictionary<string, object?>
         {
+            ["thumbnailSize"] = thumb is null ? null : new[] { thumb.GetWidth(), thumb.GetHeight() },
+            ["thumbnailBytes"] = thumbPath is not null && File.Exists(thumbPath) ? new FileInfo(thumbPath).Length : 0,
+            ["passThumbnail"] = passThumbnail,
             ["scenario"] = Scenario,
             ["savedUt"] = expected.UniversalTime,
             ["savedVessels"] = expected.VesselCount,
