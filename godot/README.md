@@ -55,6 +55,16 @@ An engine built before plan 650 has the building machine's folder in `GodotSharp
 script (it sets `PathMap`) and copy the package to `.nuget-local/`. On Windows keep the repository path short (a long one fails the project build with MSB3030, MAX_PATH).
 Run the result with `Periapsis.exe -- -saves <dir> -content-settings <file> -game-settings <file>` to keep a test run off a real player's settings; without them it uses the player's own.
 
+### Building on GitHub (plan 651)
+
+`.github/workflows/distributable-build.yml` makes the builds on GitHub's runners. Run it from the repository's Actions tab: pick "Distributable build", "Run workflow", tick the platforms
+(all three by default). Each platform builds the double-precision editor and release template from the Godot source on its own runner, runs the same export script as above (so the install
+file type and personal-path checks run too; warnings show in the job summary) and uploads an artifact named `periapsis-<date>.<commits that day>-<hash>-<platform>` (plan 641's version; Linux is a
+`.tar.gz` to keep the executable bit). No secrets are needed and the build holds no install content; the install-backed tests are not part of it.
+The engine, packages and templates are cached (key: Godot tag, runner, hash of the build scripts), so only the first run, or one after editing those scripts, compiles Godot. Expect roughly 1 to
+2 hours per platform for a cold run (the runners have 4 cores, the macOS one builds two architectures) and about 10 to 20 minutes with a warm cache (an estimate: not yet run). The macOS build is
+unsigned and not notarised (Gatekeeper needs right-click, Open); a disabled, commented signing step in the workflow marks where certificate secrets would go.
+
 ## Build and run
 
 ```bash

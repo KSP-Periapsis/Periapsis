@@ -1,0 +1,202 @@
+# Plan 651: distributable builds of the Godot head (Windows, Linux, macOS), started by hand.
+# Builds the double-precision Godot editor and release export template from source on each OS's runner (cached),
+# runs godot/build-export.{ps1,sh} (plan 650: install-content and personal-path checks included) and uploads the result.
+# No secrets are needed. The build holds no install content; install-backed tests are not run here.
+name: Distributable build
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Build for Windows
+        type: boolean
+        default: true
+      linux:
+        description: Build for Linux
+        type: boolean
+        default: true
+      macos:
+        description: Build for macOS (unsigned, not notarised)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  GODOT_TAG: 4.7.2-stable
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+      - id: matrix
+        shell: bash
+        env:
+          WINDOWS: ${{ inputs.windows }}
+          LINUX: ${{ inputs.linux }}
+          MACOS: ${{ inputs.macos }}
+        run: |
+          items=""
+          add() { items="${items:+$items,}$1"; }
+          [ "$WINDOWS" = "true" ] && add '{"name":"windows","runner":"windows-2022"}'
+          [ "$LINUX" = "true" ] && add '{"name":"linux","runner":"ubuntu-24.04"}'
+          [ "$MACOS" = "true" ] && add '{"name":"macos","runner":"macos-14"}'
+          [ -n "$items" ] || { echo "no platform selected" >&2; exit 1; }
+          echo "matrix={\"include\":[$items]}" >> "$GITHUB_OUTPUT"
+      # The same parts as eng/BuildVersion.targets (plan 641): commit date, commits that day, short hash. Names the artifacts.
+      - id: version
+        shell: bash
+        run: |
+          date="$(git log -1 --format=%cs)"
+          count="$(git rev-list --count --since="${date}T00:00:00" --until="${date}T23:59:59" HEAD)"
+          hash="$(git rev-parse --short=7 HEAD)"
+          echo "version=${date//-/.}.${count}-${hash}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      # The runner context is not available in a job-level env, so the folders are set here (outside the checkout).
+      - name: Set work folders
+        shell: bash
+        run: |
+          echo "ENGINE_DIR=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+          echo "OUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4.3.0
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@v5.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        shell: bash
+        run: python -m pip install scons
+
+      - name: Install Linux build dependencies
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev \
+            libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev
+
+      # Engine and template builds are the long part (an hour or more cold). Cached by Godot tag and the scripts that build them:
+      # the editor with its GodotSharp folder (engine/godot/bin), the NuGet packages and the export templates.
+      - name: Restore engine cache
+        id: engine-cache
+        uses: actions/cache@v4.2.0
+        with:
+          path: |
+            ${{ env.ENGINE_DIR }}/godot/bin
+            ${{ env.ENGINE_DIR }}/nuget-feed
+            ${{ env.ENGINE_DIR }}/export-templates
+          key: engine-${{ matrix.name }}-${{ matrix.runner }}-${{ env.GODOT_TAG }}-${{ hashFiles('godot/build-engine.*', 'godot/build-export-templates.*') }}
+
+      - name: Build engine and template (Windows)
+        if: matrix.name == 'windows' && steps.engine-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          ./godot/build-engine.ps1 -WorkDir $env:ENGINE_DIR -GodotTag $env:GODOT_TAG
+          ./godot/build-export-templates.ps1 -WorkDir $env:ENGINE_DIR
+
+      - name: Build engine and template (Linux, macOS)
+        if: matrix.name != 'windows' && steps.engine-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" = "macos" ]; then
+            # MoltenVK comes from the Vulkan SDK; the engine's own script installs it.
+            git clone --depth 1 --branch "$GODOT_TAG" https://github.com/godotengine/godot.git "$ENGINE_DIR/godot"
+            (cd "$ENGINE_DIR/godot" && bash misc/scripts/install_vulkan_sdk_macos.sh)
+          fi
+          bash godot/build-engine.sh "$ENGINE_DIR" "$GODOT_TAG"
+          bash godot/build-export-templates.sh "$ENGINE_DIR"
+
+      # build-engine copies the packages next to the project; on a cache hit that step did not run.
+      - name: Install engine packages (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path godot/.nuget-local | Out-Null
+          Copy-Item "$env:ENGINE_DIR/nuget-feed/*.nupkg" godot/.nuget-local -Force
+          $editor = Get-ChildItem "$env:ENGINE_DIR/godot/bin" -Filter "godot.windows.editor.double.x86_64*.mono.console.exe" | Select-Object -First 1
+          if ($null -eq $editor) { throw "editor binary not found" }
+          "GODOT_BIN=$($editor.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install engine packages (Linux, macOS)
+        if: matrix.name != 'windows'
+        shell: bash
+        run: |
+          mkdir -p godot/.nuget-local
+          cp "$ENGINE_DIR"/nuget-feed/*.nupkg godot/.nuget-local/
+          editor="$(ls "$ENGINE_DIR"/godot/bin/godot.*.editor.double.*.mono* | grep -v '\.app$' | head -n 1)"
+          chmod +x "$editor"
+          echo "GODOT_BIN=$editor" >> "$GITHUB_ENV"
+
+      # Export, then the plan 650 checks (install file types fail the build; user, machine and repository names are reported).
+      - name: Export (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: ./godot/build-export.ps1 -OutDir $env:OUT_DIR -TemplateDir "$env:ENGINE_DIR/export-templates" -GodotBin $env:GODOT_BIN *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/export.log"
+
+      - name: Export (Linux, macOS)
+        if: matrix.name != 'windows'
+        shell: bash
+        run: bash godot/build-export.sh "$OUT_DIR" "$ENGINE_DIR/export-templates" 2>&1 | tee "$RUNNER_TEMP/export.log"
+
+      - name: Report contamination warnings
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/export.log" ] && grep -i 'warning' "$RUNNER_TEMP/export.log" > "$RUNNER_TEMP/warnings.txt"; then
+            { echo "### ${{ matrix.name }}: export warnings"; echo '```'; cat "$RUNNER_TEMP/warnings.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # --- Optional macOS signing: disabled unless the repository has these secrets. The build is otherwise unsigned and not notarised. ---
+      # - name: Sign macOS app (optional)
+      #   if: matrix.name == 'macos' && env.MACOS_CERT_P12 != ''
+      #   env:
+      #     MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      #     MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      #     MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      #   run: echo "import the certificate into a temporary keychain, unzip, codesign --deep --options runtime, notarytool submit, rezip"
+
+      # Linux files lose their executable bit in an artifact, so Linux is archived first.
+      - name: Archive Linux build
+        if: matrix.name == 'linux'
+        shell: bash
+        run: tar -C "$OUT_DIR" -czf "$RUNNER_TEMP/periapsis-linux.tar.gz" .
+
+      - name: Upload (Windows, macOS)
+        if: matrix.name != 'linux'
+        uses: actions/upload-artifact@v4.6.0
+        with:
+          name: periapsis-${{ needs.plan.outputs.version }}-${{ matrix.name }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+
+      - name: Upload (Linux)
+        if: matrix.name == 'linux'
+        uses: actions/upload-artifact@v4.6.0
+        with:
+          name: periapsis-${{ needs.plan.outputs.version }}-linux
+          path: ${{ runner.temp }}/periapsis-linux.tar.gz
+          if-no-files-found: error
