@@ -49,7 +49,8 @@ jobs:
           add() { items="${items:+$items,}$1"; }
           [ "$WINDOWS" = "true" ] && add '{"name":"windows","runner":"windows-2022"}'
           [ "$LINUX" = "true" ] && add '{"name":"linux","runner":"ubuntu-24.04"}'
-          [ "$MACOS" = "true" ] && add '{"name":"macos","runner":"macos-14"}'
+          # macos-15: Godot 4.7 needs Apple Clang 16 (Xcode 16); macos-14's default Xcode 15 fails at configure.
+          [ "$MACOS" = "true" ] && add '{"name":"macos","runner":"macos-15"}'
           [ -n "$items" ] || { echo "no platform selected" >&2; exit 1; }
           echo "matrix={\"include\":[$items]}" >> "$GITHUB_OUTPUT"
       # The same parts as eng/BuildVersion.targets (plan 641): commit date, commits that day, short hash. Names the artifacts.
