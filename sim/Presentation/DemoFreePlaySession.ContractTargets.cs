@@ -6,6 +6,7 @@ using Periapsis.Sim.Contracts;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -193,6 +194,53 @@ public sealed partial class DemoFreePlaySession
             return null;
         var (elevationLatitude, elevationLongitude, _) = BodyFixedFrame.ToElevationSpherical(waypoint.BodyFixedUnit);
         return SurfaceQuery.ContactRadius(body, ElevationSampler, elevationLatitude, elevationLongitude);
+    }
+
+    /// <summary>
+    /// Plan 644: the world index of the vessel an accepted rescue contract strands (the person outside, or else the stranded craft), or -1 when the contract is not an accepted rescue or its vessel is gone. The
+    /// tracking station's "View in tracking station" and its Missions list focus it.
+    /// </summary>
+    public int StrandedVesselIndex(int contractId)
+    {
+        if (!ContractsActive || Contracts!.Book.Find(contractId) is not { State: ContractState.Active } contract)
+            return -1;
+        foreach (var name in new[] { contract.SpawnedPerson, contract.SpawnedPartVessel })
+        {
+            if (string.IsNullOrEmpty(name))
+                continue;
+            for (var i = 0; i < World.Vessels.Count; i++)
+            {
+                var entry = World.Vessels[i];
+                if (entry.Kind is VesselKind.Eva or VesselKind.Craft && string.Equals(entry.Vessel.Name, name, StringComparison.Ordinal))
+                    return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Plan 644: the vessels the accepted rescue contracts strand (the person outside, the stranded craft). A launch from the hub clears the world for the new craft; these are put back after it, because the
+    /// contract was accepted in Mission Control before the launch and its person has to be out there when the flight starts.
+    /// </summary>
+    private List<WorldVessel> StrandedVesselsToKeep()
+    {
+        var kept = new List<WorldVessel>();
+        if (!ContractsActive)
+            return kept;
+        foreach (var contract in Contracts!.Active)
+        {
+            foreach (var name in new[] { contract.SpawnedPerson, contract.SpawnedPartVessel })
+            {
+                if (string.IsNullOrEmpty(name))
+                    continue;
+                foreach (var entry in World.Vessels)
+                {
+                    if (entry.Kind is VesselKind.Eva or VesselKind.Craft && string.Equals(entry.Vessel.Name, name, StringComparison.Ordinal) && !kept.Contains(entry))
+                        kept.Add(entry);
+                }
+            }
+        }
+        return kept;
     }
 
     private static string Signed(double value) => (value >= 0 ? "+" : "-") + System.Math.Abs(value).ToString("N0", CultureInfo.InvariantCulture);

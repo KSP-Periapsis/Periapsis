@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Map;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Contracts;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Tracking;
@@ -360,10 +361,13 @@ public sealed partial class TrackingStationController : Node
                     sites.Add(waypoint);
             }
         }
+        // Plan 644: a viewed offer is listed whatever the filter was (the list holds accepted contracts only under "Accepted only"), so the list opens on All.
+        if (_session.Contracts?.Book.Find(contractId) is { State: ContractState.Offered })
+            SetWaypointFilter(WaypointFilter.All);
         if (sites.Count == 0)
         {
             if (orbit is null)
-                return false;
+                return ViewStranded(_session.StrandedVesselIndex(contractId));
             ShowOrbit(orbit);
             return true;
         }
@@ -392,10 +396,29 @@ public sealed partial class TrackingStationController : Node
         UpdateInfo();
     }
 
+    /// <summary>Plan 644: selects the stranded vessel of a rescue (the station lists it under All), focuses it and turns the camera to it; its orbit is the selected vessel's. False for an index that is not a vessel.</summary>
+    private bool ViewStranded(int index)
+    {
+        if (index < 0)
+            return false;
+        if (_filter != TrackingFilter.All)
+            SetFilter(TrackingFilter.All);
+        Refresh(force: true);
+        if (!_keys.TryGetValue(index, out var key) || !Select(key))
+            return false;
+        _map.AimOutwardFromVessel(index);
+        return true;
+    }
+
     private void OnMissionPicked(TrackingStationView.MissionRow row)
     {
         if (!_active)
             return;
+        if (row.Vessel)
+        {
+            ViewStranded(_session.StrandedVesselIndex(row.ContractId));
+            return;
+        }
         if (row.Orbit)
         {
             if (_session.ContractTargets(true).Orbits.FirstOrDefault(o => o.ContractId == row.ContractId && o.ParameterId == row.ParameterId) is { } orbit)
@@ -417,17 +440,30 @@ public sealed partial class TrackingStationController : Node
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         foreach (var orbit in targets.Orbits)
         {
-            if (!TrackingWaypointRules.Visible(_waypointFilter, orbit.Offered, _map.HighlightedContractId == orbit.ContractId))
+            // Plan 644: the list obeys its filter ("Accepted only" lists accepted contracts only); a viewed offer is shown by switching the filter to All.
+            if (!TrackingWaypointRules.Visible(_waypointFilter, orbit.Offered, false))
                 continue;
             var text = orbit.Title + ": " + orbit.Body + " orbit " + (orbit.PeriapsisAltitude / 1000.0).ToString("0.#", inv) + "-" + (orbit.ApoapsisAltitude / 1000.0).ToString("0.#", inv) + " km, " + orbit.InclinationDegrees.ToString("0.#", inv) + " deg";
             rows.Add(new TrackingStationView.MissionRow(text, true, orbit.ContractId, orbit.ParameterId, _selectedOrbit is { } o && o.Contract == orbit.ContractId && o.Parameter == orbit.ParameterId));
         }
         foreach (var waypoint in targets.Waypoints)
         {
-            if (!TrackingWaypointRules.Visible(_waypointFilter, waypoint.Offered, _map.HighlightedContractId == waypoint.ContractId))
+            if (!TrackingWaypointRules.Visible(_waypointFilter, waypoint.Offered, false))
                 continue;
             rows.Add(new TrackingStationView.MissionRow(waypoint.NumberedTitle + " (" + waypoint.Label + ")", false, waypoint.ContractId, waypoint.ParameterId,
                 _selectedWaypoint is { } w && w.Contract == waypoint.ContractId && w.Parameter == waypoint.ParameterId));
+        }
+        // Plan 644: an accepted rescue's stranded vessel (it is not an offer, so every filter but Off lists it).
+        if (_waypointFilter != WaypointFilter.Off && _session.Contracts is { } engine)
+        {
+            foreach (var contract in engine.Active)
+            {
+                var index = _session.StrandedVesselIndex(contract.Id);
+                if (index < 0)
+                    continue;
+                var selected = _selectedKey is not null && _keys.TryGetValue(index, out var key) && key == _selectedKey;
+                rows.Add(new TrackingStationView.MissionRow(_session.MissionControl.TitleOf(contract) + ": " + (_session.World.Vessels[index].Vessel.Name ?? "stranded"), false, contract.Id, 0, selected, Vessel: true));
+            }
         }
         _view.SetMissions(rows);
     }

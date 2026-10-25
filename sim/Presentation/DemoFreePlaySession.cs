@@ -3175,6 +3175,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         _unpacked.Clear();
         _separating.Clear();
         _heldAttitudeBodyFixed.Clear();
+        var strandedToKeep = StrandedVesselsToKeep(); // plan 644
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -3254,6 +3255,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         _controlLost = false;
         _heldThrottle = null;
 
+        // Plan 644: the people and craft the accepted rescues strand stay out there after the primary (they come after it, so the primary keeps its index).
+        foreach (var stranded in strandedToKeep)
+            World.AddVessel(stranded);
         return true;
     }
 

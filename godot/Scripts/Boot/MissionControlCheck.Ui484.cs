@@ -119,7 +119,8 @@ public sealed partial class MissionControlCheck
             _report["outlinedWaypoints"] = outlined.ToArray();
             Check(outlined.Count == 3 && map.Markers.Outlines.Values.All(c => c == Ui.UiTheme.MapWaypointHighlight), $"all three waypoints of the chosen contract must carry the cyan outline (read {outlined.Count})");
             Check(map.Markers.Texts.ContainsKey(MapView.WaypointKey(_uiAcceptedId, 1)), "an accepted contract's waypoints show under the default filter");
-            Check(!map.Markers.Texts.ContainsKey(MapView.WaypointKey(_uiOtherId, 1)), "another offered contract's waypoints stay hidden under the default filter");
+            // Plan 644: viewing an offer opens the list on All, so the other offers' waypoints show with it (under "Accepted only" they would not).
+            Check(tracking.WaypointFilter == WaypointFilter.All && map.Markers.Texts.ContainsKey(MapView.WaypointKey(_uiOtherId, 1)), "viewing an offer must switch the filter to All, which shows another offered contract's waypoints");
             Check(map.Markers.Texts.TryGetValue(MapView.WaypointKey(_uiOfferId, 2), out var label) && label == Number(number) + "-2", $"a waypoint's label is its contract number and site (read '{label}')");
             var view = tracking.View;
             Check(view.WaypointPanelVisible && view.WaypointLines[0].StartsWith("#" + Number(number), StringComparison.Ordinal) && view.WaypointLines[1].Contains("Site 1 of 3", StringComparison.Ordinal), $"the side panel must say the contract and site (read {string.Join(" | ", view.WaypointLines)})");

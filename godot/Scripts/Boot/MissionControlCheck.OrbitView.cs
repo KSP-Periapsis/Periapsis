@@ -84,5 +84,6 @@ public sealed partial class MissionControlCheck
             Check(Session.CancelContract(_orbitViewId) is null, "the satellite contract must be given up again");
         });
         WaitSeconds(0.5);
+        BuildRescueStationSteps(); // plan 644
     }
 }

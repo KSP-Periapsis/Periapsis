@@ -321,6 +321,12 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
         WaitSeconds(1.0);
         BuildEditorPanelSteps(); // plan 486
+        // Plan 644: a rescue accepted in the hub must still have its person out there after the launch.
+        Do(() =>
+        {
+            _rescueId = Offer(NewRescueContract(HomeBody().Name ?? ""));
+            Check(Session.AcceptContract(_rescueId) is null, "the rescue must be accepted before the launch");
+        });
         Do(() =>
         {
             Session.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
@@ -330,8 +336,15 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             var launched = editor.Launch();
             Check(launched is not null, "Launch must go ahead (" + editor.LastNote + ")");
         });
-        WaitUntil(() => Flight is { HubActive: false, Session.VesselCount: 1 } && Flight.FlightHud is not null, 60, "the launch");
+        WaitUntil(() => Flight is { HubActive: false } && Flight.Session!.VesselCount >= 1 && Flight.FlightHud is not null, 60, "the launch");
         WaitSeconds(3.0);
+        Do(() =>
+        {
+            var index = Session.StrandedVesselIndex(_rescueId);
+            _report["rescueAfterLaunch"] = new { index, vessels = Session.VesselCount };
+            Check(index >= 0 && Session.VesselCount == 2, $"the rescued person must still be out there after the launch (index {index}, vessels {Session.VesselCount})");
+            Check(Session.CancelContract(_rescueId) is null, "the rescue must be given up before the tracker check");
+        });
         DoThenWait(() => Press(Flight.FlightHud!.Rail!.ButtonFor(ToolRail.ContractsId)), 4);
         Do(() =>
         {
@@ -356,6 +369,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         });
         BuildFlightPanelSteps(); // plan 486
         BuildFlightMarkerSteps();
+        BuildRescueMapSteps(); // plan 644
     }
 
     private void Fail(string what)

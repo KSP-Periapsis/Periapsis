@@ -440,7 +440,9 @@ public sealed class MissionControlModel
     /// <summary>Plan 484: true when the contract is offered or accepted and has a survey waypoint still to do (the tracking station can show it).</summary>
     public static bool HasWaypoints(Contract c) =>
         c.IsAlive && c.Parameters.Any(p => p.State == ParameterState.Incomplete
-            && ((p.Kind == ParameterKind.SurveyPoint && p.Latitude is not null) || (p.Kind == ParameterKind.ReachOrbit && p.PeriapsisAltitude is not null && p.ApoapsisAltitude is not null))); // plan 636: a target orbit shows in the station too
+            && ((p.Kind == ParameterKind.SurveyPoint && p.Latitude is not null) || (p.Kind == ParameterKind.ReachOrbit && p.PeriapsisAltitude is not null && p.ApoapsisAltitude is not null)
+                // Plan 644: an accepted rescue shows its stranded vessel (an offer has none placed yet)
+                || (c.State == ContractState.Active && ((p.Kind == ParameterKind.RescuePerson && !string.IsNullOrEmpty(c.SpawnedPerson)) || (p.Kind == ParameterKind.RecoverPart && !string.IsNullOrEmpty(c.SpawnedPartVessel)))))); // plan 636: a target orbit shows in the station too
 
     private static MissionControlRewardRow RewardRow(string label, AppliedReward r) =>
         new(label, Funds(r.Funds), Science(r.Science), Reputation(r.Reputation));

@@ -927,7 +927,7 @@ public sealed partial class DemoFreePlaySession
         for (var i = World.Vessels.Count - 1; i >= 0; i--)
         {
             var entry = World.Vessels[i];
-            if (entry.Kind != VesselKind.Craft || i == PrimaryVesselIndex || entry.AssemblyParts is not { } assembly)
+            if (entry.Kind != VesselKind.Craft || (i == PrimaryVesselIndex && !Frozen) || entry.AssemblyParts is not { } assembly)
                 continue;
             if (assembly.Count() == 1 && string.Equals(assembly.First().PartInstanceId, partId, StringComparison.Ordinal))
             {
@@ -943,7 +943,8 @@ public sealed partial class DemoFreePlaySession
         for (var i = World.Vessels.Count - 1; i >= 0; i--)
         {
             var entry = World.Vessels[i];
-            if (entry.Kind != VesselKind.Eva || i == PrimaryVesselIndex || entry.Crew is not { } crew || !crew.Values.Any(names => names.Contains(person)))
+            // Plan 644: in the hub (the session frozen, no flight) index 0 is whatever the world holds, a stranded person included; it is not a vessel anyone controls.
+            if (entry.Kind != VesselKind.Eva || (i == PrimaryVesselIndex && !Frozen) || entry.Crew is not { } crew || !crew.Values.Any(names => names.Contains(person)))
                 continue;
             RemoveVesselCore(i);
             if (Roster.Find(person) is { Status: CrewStatus.Eva })

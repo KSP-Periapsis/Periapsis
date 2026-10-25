@@ -399,7 +399,7 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly List<Button> _missionButtons = new();
 
     /// <summary>Plan 636: a row of the Missions list: a survey waypoint or a target orbit of a contract.</summary>
-    public sealed record MissionRow(string Text, bool Orbit, int ContractId, int ParameterId, bool Selected);
+    public sealed record MissionRow(string Text, bool Orbit, int ContractId, int ParameterId, bool Selected, bool Vessel = false);
 
     /// <summary>Plan 636: raised with the row a click chose.</summary>
     public event Action<MissionRow>? MissionPicked;
@@ -427,11 +427,11 @@ public sealed partial class TrackingStationView : CanvasLayer
         }
         foreach (var row in rows)
         {
-            var button = UiKit.ActionButton((row.Selected ? "> " : "") + row.Text, row.Orbit ? "Show this contract's target orbit" : "Show this contract's waypoint");
+            var button = UiKit.ActionButton((row.Selected ? "> " : "") + row.Text, row.Vessel ? "Show this contract's stranded vessel and its orbit" : row.Orbit ? "Show this contract's target orbit" : "Show this contract's waypoint");
             button.ClipText = true;
             button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             button.Alignment = HorizontalAlignment.Left;
-            button.Name = (row.Orbit ? "MissionOrbit_" : "MissionWaypoint_") + row.ContractId + "_" + row.ParameterId;
+            button.Name = (row.Vessel ? "MissionVessel_" : row.Orbit ? "MissionOrbit_" : "MissionWaypoint_") + row.ContractId + "_" + row.ParameterId;
             var captured = row;
             button.Pressed += () => MissionPicked?.Invoke(captured);
             _missionRows.AddChild(button);
