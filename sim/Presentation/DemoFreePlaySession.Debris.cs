@@ -368,17 +368,22 @@ public sealed partial class DemoFreePlaySession
             if ((pos - primary.Position).Magnitude >= primaryRadius + otherRadius)
             {
                 // Out of reach: a separating piece resting clear of the primary is a normal piece from now on.
-                IsExemptFromPrimaryCollision(i, double.MaxValue, 0.0);
+                EndSeparationExemption(i);
                 continue;
             }
-            if (IsExemptFromPrimaryCollision(i, (pos - primary.Position).Magnitude, primaryRadius + otherRadius))
-                continue;
+            var separating = IsSeparating(i); // plan 639: exempt only while the part boxes touch
             var held = new PhysicsState(body.Id, pos, BodyFixedFrame.SurfaceVelocity(pos, body.RotationPeriod),
                 primary.UniversalTime, HeldPieceCollisionMassKg);
             if (!TryComputeVesselCollision(
                     snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
                     held, heldAttitude, entry.AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out _, out _))
+            {
+                if (separating)
+                    EndSeparationExemption(i);
+                continue;
+            }
+            if (separating)
                 continue;
             if (PrimaryKind != VesselKind.Eva)
                 TryStrikeHeldPerson(i, entry, snapshot, held, ref positionA, ref velocityA, strikes);
@@ -400,6 +405,52 @@ public sealed partial class DemoFreePlaySession
 
         if (strikes.Count > 0)
             ApplyPersonStrikes(strikes, body, skip);
+    }
+
+    /// <summary>
+    /// Plan 639: true when vessel <paramref name="index"/> is flying inside an atmosphere (below its top), not held on the ground, and on a path that falls
+    /// (slower than a circular orbit there): the original destroys such a vessel when it is unloaded (it goes on rails, or the flight is left).
+    /// </summary>
+    private bool IsDoomedWhenUnloaded(int index)
+    {
+        var entry = World.Vessels[index];
+        if (entry.Kind is VesselKind.GroundFixture or VesselKind.Flag || entry.LandedBodyFixed is not null)
+            return false;
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        if (body.AtmosphereTopAltitude is not double top || top <= 0 || body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
+            return false;
+        if (PositionOf(index, body) is not { } state || state.Position.SqrMagnitude <= 0)
+            return false;
+        var r = state.Position.Magnitude;
+        if (r - radius >= top)
+            return false;
+        return state.Velocity.SqrMagnitude < body.Mu / r;
+    }
+
+    /// <summary>
+    /// Plan 639: destroys the vessels that are unloaded inside an atmosphere on a falling path (<see cref="IsDoomedWhenUnloaded"/>). With
+    /// <paramref name="leavingFlight"/> every vessel but the controlled one counts, and the controlled one too when it is debris (a recovery
+    /// leaves debris as the session's vessel); otherwise only those outside the physics bubble. Returns how many were destroyed.
+    /// </summary>
+    public int DestroyDoomedUnloadedVessels(bool leavingFlight)
+    {
+        var destroyed = 0;
+        for (var i = World.Vessels.Count - 1; i > PrimaryVesselIndex; i--)
+        {
+            if (!leavingFlight && _unpacked.ContainsKey(i))
+                continue;
+            if (!IsDoomedWhenUnloaded(i))
+                continue;
+            RemoveDebrisVessel(i, "Stage debris destroyed (unloaded in the air)");
+            destroyed++;
+        }
+        while (leavingFlight && World.Vessels.Count > PrimaryVesselIndex && IsUncontrollableVessel(PrimaryVesselIndex) && IsDoomedWhenUnloaded(PrimaryVesselIndex))
+        {
+            RemoveControlledVessel();
+            DebrisDestroyedCount++;
+            destroyed++;
+        }
+        return destroyed;
     }
 
     /// <summary>

@@ -212,6 +212,8 @@ public partial class Boot
         _hubSkipTargetUt = null;
         _hubRefusedRate = null;
         _session!.Frozen = true;
+        // Plan 639: leaving the flight unloads everything in it; what is in an atmosphere on a falling path is destroyed (debris after a recovery included).
+        _session.DestroyDoomedUnloadedVessels(leavingFlight: true);
         // Plan 345: the flight is put away: the other vessels and flags of its last frame were posed for the flight's camera, so they are freed or hidden, and a primary vessel that was
         // removed (terminated in the tracking station) gives its nodes back.
         _others?.ReleaseAll();
@@ -1009,7 +1011,8 @@ public partial class Boot
     private void RequestHubWarp(double rate)
     {
         _hubSkipTargetUt = null;
-        var granted = _session!.ClampWarpRate(rate);
+        _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
+        var granted = _session.ClampWarpRate(rate);
         _hubWarp = granted;
         _hubRefusedRate = granted < rate - 1e-9 ? rate : null;
         _hubRefusedAge = 0;
@@ -1018,7 +1021,8 @@ public partial class Boot
     /// <summary>The sun button: warps to the next local morning at the pad (06:00 local solar time), unless the craft kept in the session is in the air.</summary>
     private void WarpHubToMorning()
     {
-        if (_session!.ClampWarpRate(TimeWarp.Steps[^1]) < TimeWarp.Steps[^1])
+        _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
+        if (_session.ClampWarpRate(TimeWarp.Steps[^1]) < TimeWarp.Steps[^1])
         {
             _hub!.View.ShowNotice("The craft in flight cannot be warped here: it is not on the ground or in space.");
             return;

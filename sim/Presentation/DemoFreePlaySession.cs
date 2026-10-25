@@ -4323,6 +4323,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>
+    /// Plan 639: ends the separation exemption of vessel <paramref name="vesselIndex"/> (it is a normal piece from the next step on). The exemption used to last while the
+    /// two bounding spheres overlapped (tens of metres for a rocket), so a stage that fell against the stack it left met no collider; now it lasts only while the part
+    /// boxes themselves touch at the joint (<see cref="ResolveUnpackedCollisions"/>, <see cref="ResolveHeldPieceCollisions"/>).
+    /// </summary>
+    private void EndSeparationExemption(int vesselIndex)
+    {
+        if (_separating.Count == 0)
+            return;
+        if (FirstPartId(vesselIndex) is { } id)
+            _separating.Remove(id);
+    }
+
+    /// <summary>
     /// Index of the targeted other vessel, or null. Always a non-primary slot when set.
     /// </summary>
     public int? TargetVesselIndex
@@ -5171,6 +5184,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (TimeWarp.AllowsPhysics(requestedRate))
             return requestedRate;
 
+        // Plan 639: in the hub and the tracking station debris never blocks the warp (what is doomed in the air is destroyed, DestroyDoomedUnloadedVessels).
+        if (Frozen && World.Vessels.Count > PrimaryVesselIndex && IsUncontrollableVessel(PrimaryVesselIndex))
+            return requestedRate;
+
         if (!TryGetPrimaryRelativeState(out var state, out var body))
             return requestedRate;
         if (body.EquatorialRadius is not double radius || radius <= 0)
@@ -5275,6 +5292,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         // Element list and drivable classification once per step (plans 039c, 068).
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        // Plan 639: a vessel that goes on rails inside an atmosphere on a falling path is destroyed (the original's rule for an unloaded vessel).
+        if (World.Vessels.Count > PrimaryVesselIndex + 1 && !TimeWarp.AllowsPhysics(_currentWarpRate))
+            DestroyDoomedUnloadedVessels(leavingFlight: Frozen);
         UpdateGroundedAndWheeledClassification();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.classify", ref lap);
         CapturePreStep();
@@ -6034,15 +6054,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             var other = _unpacked[index];
             var otherRadius = CollisionReach(World.Vessels[index].AssemblyParts);
-            if (IsExemptFromPrimaryCollision(index, (other.Position - snapshot.Position).Magnitude,
-                    primaryRadius + otherRadius))
-                continue;
+            // Plan 639: a freshly separated piece is exempt only while its part boxes touch the stack at the joint; the first step they do not touch it collides like any other.
+            var separating = IsSeparating(index);
             _grappleContact = null;
             if (!TryComputeVesselCollision(
                     snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
                     other, World.Vessels[index].Attitude ?? Quat.Identity, World.Vessels[index].AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out var positionB, out var velocityB))
+            {
+                if (separating)
+                    EndSeparationExemption(index);
                 continue;
+            }
+            if (separating)
+                continue; // still touching at the joint it left: no push
             // Plan 606: an armed grabbing unit that touches latches (queued; done at the end of the step).
             if (_grappleContact is { } grappleContact)
                 NoteGrappleContact(index, grappleContact, primaryAttitude, snapshot, World.Vessels[index].Attitude ?? Quat.Identity, other);

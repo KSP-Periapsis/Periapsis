@@ -1509,7 +1509,8 @@ public sealed class World
         IReadOnlyDictionary<string, double>? ejectionImpulseByDecouplerId = null,
         IReadOnlyDictionary<string, double>? dryMassByPartId = null,
         IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null,
-        Vec3? angularVelocityBody = null)
+        Vec3? angularVelocityBody = null,
+        IReadOnlyDictionary<string, Periapsis.Data.Parts.DragCube>? partExtentsByPartName = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -1749,8 +1750,10 @@ public sealed class World
 
                 // Plan 608 [H]: the push acts at the decoupler, so it turns the piece by lever x impulse over its scalar inertia (the original applies
                 // the force at the decoupler's own point; the scalar inertia is this project's simplification). A decoupler on the piece's axis gives none.
+                // Plan 639: the inertia has each part's own shape term (extents) as the in-flight debris step has. Without it a long booster counted as a
+                // point at its centre and the light decoupler beside it as the whole inertia: a 7.7 t Thumper spun at tens of rad/s. The parts' masses are the live ones (propellant in).
                 var pieceCom = ComputeComLocal(compParts);
-                var inertia = MomentOfInertia.Compute(compParts, pieceCom);
+                var inertia = MomentOfInertia.Compute(compParts, pieceCom, partExtentsByPartName);
                 if (inertia > 1e-6)
                 {
                     var dirBody = attitude.Inverse.Rotate(dir);

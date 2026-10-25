@@ -1021,7 +1021,8 @@ public sealed partial class DemoFreePlaySession
             ejectionImpulseByDecouplerId: ejection,
             dryMassByPartId: stagingDryMass,
             pieceNameByCutPartId: pieceNameByCutPartId,
-            angularVelocityBody: vesselIndex == PrimaryVesselIndex ? AngularVelocity : null); // plan 608: the debris keeps the turning rate
+            angularVelocityBody: vesselIndex == PrimaryVesselIndex ? AngularVelocity : null, // plan 608: the debris keeps the turning rate
+            partExtentsByPartName: _partExtentsByPartName); // plan 639: the push's turn uses the piece's real inertia
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
         if (pieces == 0)
             return "nothing separated";
