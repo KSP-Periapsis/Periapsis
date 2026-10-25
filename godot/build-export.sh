@@ -46,6 +46,12 @@ cp "$template_dir/$template_file" "$data_root/$template_version/$template_file"
 
 "$godot_bin" --headless --path "$godot_project" --export-release "$preset" "$output"
 [ -e "$output" ] || { echo "export wrote no $output" >&2; exit 1; }
+# The macOS export is a zip holding Periapsis.app; unpack it so the checks below see the files (ditto keeps the bundle's attributes).
+if [ "$preset" = "macOS" ]; then
+    ditto -x -k "$output" "$out_dir"
+    rm "$output"
+    output="$out_dir/Periapsis.app"
+fi
 
 dll="$(find "$out_dir" -name Periapsis.Godot.dll | head -n 1)"
 [ -n "$dll" ] || { echo "the build holds no Periapsis.Godot.dll: the export's C# project build failed (the engine still exits 0)" >&2; exit 1; }
