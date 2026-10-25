@@ -19,6 +19,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Alt lowers the throttle - [owner 2026-10-25]
+
+Pressing Alt reduces the throttle. Alt is the physics-warp modifier (Alt + `.`/`,`), and the throttle keys are Shift
+(up) and Ctrl (down), so Alt must not touch the throttle. Owner decision: remove Alt from the throttle binding. Check
+the flight key map (and the settings' key list) for Alt bound to throttle-down; test that Alt + warp keys change the
+physics warp and leave the throttle unchanged.
+
 ### Editor: changing a tank's fuel amount does not move the CoM marker - [owner 2026-10-25]
 
 Owner: in the SPH, changing the fuel in a plane's tank (part window resource sliders) leaves the CoM marker where it
