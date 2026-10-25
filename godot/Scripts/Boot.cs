@@ -170,6 +170,9 @@ public partial class Boot : Node3D
     private SmokeNodes? _smoke;
     private JetTrailNodes? _jetTrails;
     private MachFxNodes? _machFx;
+    private PlasmaFxNodes? _plasmaFx;
+    private CraftFlowProfile? _flowProfile;
+    private AeroFxScene? _aeroFxScene;
     private RcsPuffNodes? _rcsPuffs;
     private DestructionEffects? _destruction;
     private bool _fxExploded;
@@ -1001,6 +1004,12 @@ public partial class Boot : Node3D
         _smoke = new SmokeNodes();
         _jetTrails = new JetTrailNodes();
         _machFx = new MachFxNodes();
+        _plasmaFx = new PlasmaFxNodes();
+        _flowProfile = new CraftFlowProfile();
+        _aeroFxScene = harnessScenario is not null ? AeroFxScene.FromEnvironment(_session!) : null;
+        // Plan 646 harness: a picture of the air effects without the HUD over it.
+        if (_aeroFxScene is not null && _hud is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_AEROFX_HIDE_HUD") == "1")
+            _hud.Visible = false;
         _rcsPuffs = new RcsPuffNodes();
         _rcsPuffs.AttachTo(this);
         _destruction = new DestructionEffects(Log);
@@ -1494,6 +1503,7 @@ public partial class Boot : Node3D
         _smoke?.SetLight((float)_atmosphere.SunLevel);
         _jetTrails?.SetLight((float)_atmosphere.SunLevel);
         _machFx?.SetLight((float)_atmosphere.SunLevel);
+        _plasmaFx?.SetLight((float)_atmosphere.SunLevel);
         _rcsPuffs?.SetLight((float)_atmosphere.SunLevel);
         _bodies.SetStarTint(_atmosphere.Sunlight);
     }
@@ -1836,6 +1846,7 @@ public partial class Boot : Node3D
             }
             _harness!.DriveBeforeStep();
             _animCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _aeroFxScene?.DriveBeforeStep(_harness.SimSeconds);
             _navCheck?.DriveBeforeStep(_harness.SimSeconds);
             _stagingCheck?.DriveBeforeStep(_harness.SimSeconds);
             _warpCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2053,8 +2064,8 @@ public partial class Boot : Node3D
             _jetTrails?.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient,
                 _session.TryGetPrimaryAltitudes(out _, out var asl) ? asl : 0.0, _vessel.AirspeedMetresPerSecond);
         }
-        // Plan 610: the condensation and plasma sheath (PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange" forces the levels, the harness's pictures).
-        if (_machFx is not null)
+        // Plans 610 and 646: the transonic collars and the re-entry plasma (PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange[:warmth]" forces the levels, the harness's pictures).
+        if (_machFx is not null && _plasmaFx is not null && _flowProfile is not null)
         {
             var fxLevels = default(AeroFxLevels);
             if (_session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
@@ -2062,8 +2073,17 @@ public partial class Boot : Node3D
                 fxLevels = MachFxNodes.Forced ?? _session.PrimaryAeroFx(out _);
             }
             var fxLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-            _machFx.Step(_vessel, _vessel.AirflowWorld, fxLevels, paused ? 0.0 : realDelta);
+            var fxFlow = _vessel.AirflowWorld;
+            var fxHasFlow = fxFlow is { } f0 && f0.LengthSquared() > 1e-6f;
+            // The outline is only worked while an air effect shows (or is fading out).
+            if (fxHasFlow && (fxLevels.Condensation > 0.003 || fxLevels.Plasma > 0.003 || _machFx.VisibleCount > 0 || _plasmaFx.Visible))
+                _flowProfile.Update(_vessel, fxFlow!.Value);
+            var fxDelta = paused ? 0.0 : realDelta;
+            _machFx.Step(_vessel, _flowProfile, fxHasFlow, fxLevels, fxDelta);
+            _plasmaFx.Step(_vessel, _flowProfile, fxHasFlow ? fxFlow : null, fxLevels, _camera, _session.ThermalReadouts, _vessel.AirspeedMetresPerSecond, warp, fxDelta);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fx.mach", ref fxLap);
+            if (_aeroFxScene is not null && Engine.GetProcessFrames() % 30 == 0)
+                GD.Print($"[aerofx] cond {fxLevels.Condensation:F3} plasma {fxLevels.Plasma:F3} orange {fxLevels.Orange:F2} warmth {fxLevels.Warmth:F2} drawn {_plasmaFx.Intensity:F3} visible {_plasmaFx.Visible} collars {_machFx.VisibleCount} sparks {_plasmaFx.SparkCount} rate {_plasmaFx.SparkRate:F2} profile {_flowProfile.Valid} L {_flowProfile.Length:F2} R {_flowProfile.MaxRadius:F2} ablator {string.Join(",", _session.ThermalReadouts.Where(r => r.HasAblator).Select(r => $"{r.AblatorUnits:F3}/{r.AblatorMaxUnits:F0} T{r.Kelvin:F0}"))}");
         }
         // Plan 358: a person outside puffs from their jetpack's nozzles (the sim's EvaPackThrusters, duty from the keys held), not from the craft's last RCS step.
         if (_session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)

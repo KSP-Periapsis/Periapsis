@@ -7,38 +7,39 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// The condensation streaks and shock sheath round a craft in fast air (plan 610): ONE flow-aligned open cone per vessel, drawn with one additive shader
-/// (<see cref="Code"/>), apex at the nose and opening towards the wake. White streaks round Mach 1 in thick air, turning orange as the
-/// Mach number climbs (the levels are <see cref="AeroFxRules"/>, from the install's <c>aeroFX*</c> keys). Per frame it costs one transform and three shader
-/// parameters written only when they changed; the part-by-part glow is the heat tint (<see cref="PartHeatNodes"/>), which this does not repeat.
+/// The condensation collars of a craft crossing Mach 1 in thick air (plan 646, replacing plan 610's long cone): at most three short white rings of mist right behind
+/// the craft's sharpest steps along the flow (<see cref="CraftFlowProfile.Collars"/>: a diameter step, a fairing shoulder), brief and only in the narrow transonic band
+/// (<see cref="AeroFxRules"/>). One shared torus mesh and one material for all three; per frame a collar costs one transform, and the shader parameters are written only
+/// when they changed. The look follows the Prandtl-Glauert photographs: a soft dense white disc that tears away downstream.
 /// </summary>
 public sealed class MachFxNodes
 {
     /// <summary>False when <c>PERIAPSIS_MACH_FX=0</c> is set (the harness's "before" pictures).</summary>
     public static bool Enabled { get; set; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_MACH_FX") != "0";
 
-    /// <summary>Harness: <c>PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange"</c> draws those levels whatever the flight is (read once).</summary>
+    /// <summary>Harness: <c>PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange[:warmth]"</c> draws those levels whatever the flight is (read once).</summary>
     public static AeroFxLevels? Forced { get; } = ParseForced(System.Environment.GetEnvironmentVariable("PERIAPSIS_MACH_FX_FORCE"));
 
     private static AeroFxLevels? ParseForced(string? text)
     {
-        if (string.IsNullOrEmpty(text) || text.Split(':') is not { Length: 3 } f)
+        if (string.IsNullOrEmpty(text) || text.Split(':') is not { Length: >= 3 } f)
             return null;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var warm = 1.0;
+        if (f.Length > 3 && !double.TryParse(f[3], System.Globalization.NumberStyles.Float, ci, out warm))
+            return null;
         return double.TryParse(f[0], System.Globalization.NumberStyles.Float, ci, out var c)
             && double.TryParse(f[1], System.Globalization.NumberStyles.Float, ci, out var p)
             && double.TryParse(f[2], System.Globalization.NumberStyles.Float, ci, out var o)
-            ? new AeroFxLevels(c, p, o) : null;
+            ? new AeroFxLevels(c, p, o, warm) : null;
     }
 
-    /// <summary>The shader: streaks scrolling along the cone, brighter at the rim, fading at the nose and far in the wake.</summary>
+    /// <summary>The collar shader: a soft white ring, denser where it faces the viewer, torn into streaks that stream aft, flickering a little.</summary>
     public const string Code = @"
 shader_type spatial;
-render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
 
-uniform float cond = 0.0;
-uniform float plasma = 0.0;
-uniform float orange = 0.0;
+uniform float level = 0.0;
 uniform float light = 1.0;
 
 float hash(vec2 p) {
@@ -57,116 +58,110 @@ float ring_noise(vec2 p, float per) {
 }
 
 void fragment() {
-    float along = clamp(UV.y, 0.0, 1.0);
-    float n1 = ring_noise(vec2(UV.x * 24.0, along * 2.2 - TIME * 7.0), 24.0);
-    float n2 = ring_noise(vec2(UV.x * 48.0 + 5.0, along * 5.0 - TIME * 11.0), 48.0);
-    float streak = smoothstep(0.45, 0.95, 0.65 * n1 + 0.35 * n2);
-    float rim = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
-    rim = 0.35 + 0.65 * pow(clamp(rim, 0.0, 1.0), 1.4);
-    float profile = smoothstep(0.0, 0.1, along) * (1.0 - smoothstep(0.45, 1.0, along));
-    vec3 white = vec3(0.90, 0.95, 1.0);
-    vec3 hot = vec3(1.0, 0.42, 0.10);
-    vec3 col = mix(white, hot, orange);
-    float white_part = cond * (0.25 + 0.75 * streak);
-    float hot_part = plasma * (0.55 + 0.45 * streak) * (1.0 - 0.5 * along);
-    float a = (white_part + hot_part) * profile * rim * 1.3;
-    // The plasma core is a little yellower than its rim.
-    col = mix(col, vec3(1.0, 0.78, 0.35), 0.35 * plasma * (1.0 - along));
-    ALBEDO = col * a * light;
+    // UV.x runs round the ellipsoid, UV.y from the front pole to the aft pole: a mist torn into streaks that stream aft, dense where it faces the viewer, soft at its edge.
+    float n1 = ring_noise(vec2(UV.x * 18.0, UV.y * 6.0 - TIME * 2.2), 18.0);
+    float n2 = ring_noise(vec2(UV.x * 36.0 + 7.0, UV.y * 12.0 - TIME * 4.0), 36.0);
+    float cloud = 0.25 + 0.75 * smoothstep(0.15, 0.85, 0.6 * n1 + 0.4 * n2);
+    float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
+    float body = pow(clamp(facing, 0.0, 1.0), 1.6);
+    float t = 1.0 - UV.y; // 0 at the front pole (the step), 1 at the aft pole
+    float aft = smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.55, 1.0, t));
+    float flick = 0.85 + 0.15 * sin(TIME * 11.0 + UV.x * 6.0);
+    float a = level * body * cloud * flick * (0.35 + 0.65 * aft) * 0.85;
+    vec3 col = mix(vec3(0.80, 0.86, 0.95), vec3(1.0), body) * light;
+    ALBEDO = col;
     ALPHA = clamp(a, 0.0, 1.0);
 }
 ";
 
+    private const int MaxCollars = 3;
+
     private readonly ShaderMaterial _material = new() { Shader = new Shader { Code = Code } };
-    private MeshInstance3D? _cone;
-    private float _cond;
-    private float _plasma;
-    private float _orange;
-    private float _lastCond = -1f;
-    private float _lastPlasma = -1f;
-    private float _lastOrange = -1f;
+    private readonly MeshInstance3D?[] _collars = new MeshInstance3D?[MaxCollars];
+    private readonly Transform3D[] _local = new Transform3D[MaxCollars];
+    private readonly int[] _shown = new int[MaxCollars];
+    private int _profileVersion = -1;
+    private int _count;
+    private float _level;
+    private float _lastLevel = -1f;
     private float _lastLight = -1f;
     private float _light = 1f;
-    private float _radius = 2f;
-    private int _radiusPartCount = -1;
-    private int _radiusAge;
+    private Mesh? _mesh;
 
-    /// <summary>The levels last drawn after smoothing (harness).</summary>
-    public AeroFxLevels Drawn => new(_cond, _plasma, _orange);
+    /// <summary>The level last drawn after smoothing (harness).</summary>
+    public AeroFxLevels Drawn => new(_level, 0, 0);
 
-    /// <summary>The cone's world transform last set (harness).</summary>
-    public Transform3D ConeTransform => _cone?.GlobalTransform ?? Transform3D.Identity;
-
-    /// <summary>True while the cone is drawn.</summary>
-    public bool Visible => _cone is { Visible: true };
-
-    /// <summary>Harness: the radius the cone is sized by, metres.</summary>
-    public float Radius => _radius;
+    /// <summary>How many collars are drawn now (harness).</summary>
+    public int VisibleCount
+    {
+        get
+        {
+            var n = 0;
+            for (var i = 0; i < MaxCollars; i++)
+            {
+                if (_collars[i] is { Visible: true })
+                    n++;
+            }
+            return n;
+        }
+    }
 
     /// <summary>The scene's light on the effect (a night side dims it).</summary>
     public void SetLight(float level) => _light = Mathf.Clamp(0.35f + 0.65f * level, 0.35f, 1f);
 
-    /// <summary>Removes the cone.</summary>
+    /// <summary>Removes the collars.</summary>
     public void Clear()
     {
-        _cone?.QueueFree();
-        _cone = null;
-        _cond = _plasma = _orange = 0f;
-        _lastCond = _lastPlasma = _lastOrange = -1f;
+        for (var i = 0; i < MaxCollars; i++)
+        {
+            _collars[i]?.QueueFree();
+            _collars[i] = null;
+        }
+        _level = 0f;
+        _lastLevel = -1f;
+        _profileVersion = -1;
+        _count = 0;
     }
 
     /// <summary>
-    /// One frame. <paramref name="airflowWorld"/> is the direction the air moves past the craft (the craft's nose is against it); <paramref name="levels"/> the target look;
+    /// One frame. <paramref name="profile"/> is the craft's outline (kept up to date by the caller while any air effect is on), <paramref name="levels"/> the target look,
     /// <paramref name="realDelta"/> the frame time, for the smoothing.
     /// </summary>
-    public void Step(VesselNodes vessel, Vector3? airflowWorld, AeroFxLevels levels, double realDelta)
+    public void Step(VesselNodes vessel, CraftFlowProfile profile, bool hasFlow, AeroFxLevels levels, double realDelta)
     {
-        if (!Enabled || airflowWorld is not { } flowRaw || flowRaw.LengthSquared() < 1e-6f)
-            levels = default;
-        var k = (float)Math.Clamp(realDelta * 6.0, 0.0, 1.0);
-        _cond += ((float)levels.Condensation - _cond) * k;
-        _plasma += ((float)levels.Plasma - _plasma) * k;
-        _orange += ((float)levels.Orange - _orange) * k;
-        var on = _cond > 0.004f || _plasma > 0.004f;
-        if (!on)
+        var target = Enabled && hasFlow ? (float)levels.Condensation : 0f;
+        var k = (float)Math.Clamp(realDelta * 9.0, 0.0, 1.0);
+        _level += (target - _level) * k;
+        if (_level <= 0.004f || !profile.Valid || profile.Collars.Count == 0)
         {
-            if (_cone is { Visible: true })
-                _cone.Visible = false;
+            Hide();
             return;
         }
-        var flow = airflowWorld!.Value.Normalized();
-        EnsureCone(vessel);
-        if (_cone is not { } cone)
-            return;
-        RefreshRadius(vessel);
-        // Plasma makes the sheath blunter and closer round the craft; the white streaks stream longer behind it.
-        var blunt = Mathf.Clamp(_plasma, 0f, 1f);
-        var length = _radius * (3.0f - 1.0f * blunt);
-        var width = _radius * (0.7f + 0.6f * blunt);
-        var y = -flow;
-        var helper = Mathf.Abs(y.Y) < 0.9f ? Vector3.Up : Vector3.Right;
-        var x = helper.Cross(y).Normalized();
-        var z = x.Cross(y).Normalized();
-        var apex = vessel.Root.GlobalPosition + y * (_radius * 0.9f);
-        var centre = apex - y * (length * 0.5f);
-        cone.GlobalTransform = new Transform3D(new Basis(x * width, y * length, z * width), centre);
-        if (!cone.Visible)
-            cone.Visible = true;
+        EnsureNodes(vessel);
+        if (_profileVersion != profile.Version)
+        {
+            _profileVersion = profile.Version;
+            Place(profile);
+        }
+        var root = vessel.Root.GlobalTransform;
+        for (var i = 0; i < _count; i++)
+        {
+            if (_collars[i] is not { } node)
+                continue;
+            node.GlobalTransform = root * _local[i];
+            if (!node.Visible)
+                node.Visible = true;
+        }
+        for (var i = _count; i < MaxCollars; i++)
+        {
+            if (_collars[i] is { Visible: true } node)
+                node.Visible = false;
+        }
         // Writes only on change: a shader parameter write dirties the material.
-        if (Math.Abs(_cond - _lastCond) > 0.004f)
+        if (Math.Abs(_level - _lastLevel) > 0.004f)
         {
-            _material.SetShaderParameter("cond", _cond);
-            _lastCond = _cond;
-        }
-        if (Math.Abs(_plasma - _lastPlasma) > 0.004f)
-        {
-            _material.SetShaderParameter("plasma", _plasma);
-            _lastPlasma = _plasma;
-        }
-        if (Math.Abs(_orange - _lastOrange) > 0.004f)
-        {
-            _material.SetShaderParameter("orange", _orange);
-            _lastOrange = _orange;
+            _material.SetShaderParameter("level", _level);
+            _lastLevel = _level;
         }
         if (Math.Abs(_light - _lastLight) > 0.004f)
         {
@@ -175,43 +170,57 @@ void fragment() {
         }
     }
 
-    private void EnsureCone(VesselNodes vessel)
+    private void Hide()
+    {
+        for (var i = 0; i < MaxCollars; i++)
+        {
+            if (_collars[i] is { Visible: true } node)
+                node.Visible = false;
+        }
+    }
+
+    /// <summary>Each collar in the vessel root's frame: just behind its step, as wide as the larger side plus a little, flat along the axis.</summary>
+    private void Place(CraftFlowProfile profile)
+    {
+        _count = Math.Min(profile.Collars.Count, MaxCollars);
+        var axis = profile.AxisLocal;
+        var helper = Mathf.Abs(axis.Y) < 0.9f ? Vector3.Up : Vector3.Right;
+        var x = helper.Cross(axis).Normalized();
+        var z = x.Cross(axis).Normalized();
+        for (var i = 0; i < _count; i++)
+        {
+            var step = profile.Collars[i];
+            // The mesh is a unit sphere: an ellipsoid a third wider than the larger side, 1.1 radii long, its front at the step.
+            var r = step.Radius;
+            var centre = profile.FrontLocal + axis * (step.U + 0.55f * r);
+            _local[i] = new Transform3D(new Basis(x * (1.3f * r), axis * (0.55f * r), z * (1.3f * r)), centre);
+        }
+    }
+
+    private void EnsureNodes(VesselNodes vessel)
     {
         var parent = vessel.Root.GetParent();
         if (parent is null)
             return;
-        if (_cone is { } existing && GodotObject.IsInstanceValid(existing) && ReferenceEquals(existing.GetParent(), parent))
-            return;
-        _cone?.QueueFree();
-        _cone = new MeshInstance3D
+        _mesh ??= new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 40, Rings = 20 };
+        for (var i = 0; i < MaxCollars; i++)
         {
-            Name = "MachFx",
-            TopLevel = true,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = _material,
-            ExtraCullMargin = 200f,
-            Visible = false,
-            Mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = 1f, Height = 1f, RadialSegments = 32, Rings = 1, CapTop = false, CapBottom = false },
-        };
-        parent.AddChild(_cone);
-        _lastCond = _lastPlasma = _lastOrange = _lastLight = -1f;
-    }
-
-    /// <summary>The craft's size for the cone: the farthest part from the pivot plus a margin, found again when the part count changes and every couple of seconds.</summary>
-    private void RefreshRadius(VesselNodes vessel)
-    {
-        var parts = vessel.PartNodes;
-        if (parts.Count == _radiusPartCount && ++_radiusAge < 120)
-            return;
-        _radiusPartCount = parts.Count;
-        _radiusAge = 0;
-        var centre = vessel.Root.GlobalPosition;
-        var far = 0.0;
-        for (var i = 0; i < parts.Count; i++)
-        {
-            if (parts[i] is { Visible: true } node)
-                far = Math.Max(far, (double)centre.DistanceSquaredTo(node.GlobalPosition));
+            if (_collars[i] is { } existing && GodotObject.IsInstanceValid(existing) && ReferenceEquals(existing.GetParent(), parent))
+                continue;
+            _collars[i]?.QueueFree();
+            _collars[i] = new MeshInstance3D
+            {
+                Name = "MachCollar" + i,
+                TopLevel = true,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                MaterialOverride = _material,
+                ExtraCullMargin = 20f,
+                Visible = false,
+                Mesh = _mesh,
+            };
+            parent.AddChild(_collars[i]);
+            _lastLevel = _lastLight = -1f;
+            _profileVersion = -1;
         }
-        _radius = (float)Math.Clamp(Math.Sqrt(far) + 1.0, 1.5, 80.0);
     }
 }

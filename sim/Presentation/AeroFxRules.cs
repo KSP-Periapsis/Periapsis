@@ -5,22 +5,23 @@ using SysMath = System.Math;
 
 namespace Periapsis.Sim.Presentation;
 
-/// <summary>What the air around a craft shows (plan 610): condensation (white streaks) and plasma (the sheath that turns orange), each 0..1, and how far from white to orange.</summary>
-/// <param name="Condensation">White streak strength, 0 = none.</param>
-/// <param name="Plasma">Sheath strength, 0 = none.</param>
-/// <param name="Orange">0 = white, 1 = fully orange (the colour of the whole effect).</param>
-public readonly record struct AeroFxLevels(double Condensation, double Plasma, double Orange)
+/// <summary>What the air around a craft shows (plans 610 and 646): condensation (the short white collars behind a craft's sharpest steps, transonic only) and plasma (the glowing sheet of re-entry), each 0..1.</summary>
+/// <param name="Condensation">Collar strength, 0 = none.</param>
+/// <param name="Plasma">Plasma intensity, 0 = none. This is the value a plasma-blackout option reads (plan 646).</param>
+/// <param name="Orange">0 = the Mach number is below the install's thermal band, 1 = past it (the plasma's strength is scaled by it).</param>
+/// <param name="Warmth">The plasma's colour by air density: 0 = violet (thin upper air), 1 = orange (deeper down).</param>
+public readonly record struct AeroFxLevels(double Condensation, double Plasma, double Orange, double Warmth = 1.0)
 {
     /// <summary>True when nothing is drawn.</summary>
     public bool IsNone => Condensation <= 0.003 && Plasma <= 0.003;
 }
 
 /// <summary>
-/// The look of the air effects around a craft in the atmosphere (plan 610, cosmetic only). The shape of the law comes from the install's <c>Physics.cfg</c>
-/// <c>aeroFX*</c> keys (<see cref="PhysicsConfig.AeroFxVelocityExponent"/>, the two-term density sum, the Mach where white turns orange, the density where
-/// the white fades and where the whole effect thins out); the transonic burst, the overall gain and the supersonic white share are project-chosen [H]
-/// (the original's exact formula is not in data). The effect is one flow-aligned sheath per vessel, independent of the per-part heat tint (plan 265):
-/// the tint is the part's own temperature over its limit, the sheath is the air's, so a part that glows under it adds to the sheath rather than repeating it.
+/// The look of the air effects around a craft in the atmosphere (plans 610 and 646, cosmetic only). The shape of the law comes from the install's <c>Physics.cfg</c>
+/// <c>aeroFX*</c> keys (<see cref="PhysicsConfig.AeroFxVelocityExponent"/>, the two-term density sum, the Mach band the plasma comes in over, the density where
+/// the white fades and where the whole effect thins out); the collar band, the plasma gain and the density-to-colour mapping are project-chosen [H]
+/// (the original's exact formula is not in data). The effects are independent of the per-part heat tint (plan 265):
+/// the tint is the part's own temperature over its limit, the plasma is the air's, so a part that glows under it adds to the plasma rather than repeating it.
 /// </summary>
 public static class AeroFxRules
 {
@@ -43,7 +44,7 @@ public static class AeroFxRules
         var fade = config?.AeroFxDensityFadeStart ?? 0.0015;
         var strength = Gain * SysMath.Pow(speed / SpeedUnit, e) * (s1 * SysMath.Pow(density, e1) + s2 * SysMath.Pow(density, e2));
         if (density < fade)
-            strength *= SysMath.Pow(density / fade, 2.0); // thins out faster at the edge of the atmosphere, no instant-on at high speed
+            strength *= SysMath.Sqrt(density / fade); // thins out at the edge of the atmosphere (a square root: the violet glow of the thin upper air still shows), no instant-on at high speed
         return strength;
     }
 
@@ -56,17 +57,37 @@ public static class AeroFxRules
         var start = config?.AeroFxStartThermalMach ?? 2.5;
         var full = config?.AeroFxFullThermalMach ?? 3.75;
         var orange = SmoothStep(start, full, mach);
-        var plasma = SysMath.Clamp(strength, 0, 1) * orange;
+        // [H] Plan 646: the strength saturates (a sheet that is already bright does not get brighter linearly); PlasmaGain 14 makes 2.5 km/s at 40 km a clear sheet.
+        var plasma = (1.0 - SysMath.Exp(-PlasmaGain * SysMath.Max(strength, 0))) * orange;
 
-        // White: the transonic burst (a cone of condensation round Mach 1 in thick air) plus the supersonic share of the strength, faded
-        // out with the density the config names, and turning into the sheath as the Mach number climbs.
+        // White (plan 646): only a brief transonic collar, in thick air (the density the config names fades it). No supersonic share: the
+        // owner found the long cone of plan 610 ugly.
         var fadeStart = config?.AeroFxCondensationFadeStartDensity ?? 0.25;
         var fadeEnd = config?.AeroFxCondensationFadeEndDensity ?? 0.0875;
         var thick = SmoothStep(fadeEnd, fadeStart, density);
-        var burst = SysMath.Exp(-SysMath.Pow((mach - 1.0) / 0.22, 2.0)) * 0.9;
-        var supersonicWhite = SmoothStep(1.1, 1.5, mach) * SysMath.Clamp(strength * 6.0 + 0.25, 0, 0.75);
-        var condensation = SysMath.Clamp(SysMath.Max(burst, supersonicWhite) * thick * (1.0 - orange), 0, 1);
-        return new AeroFxLevels(condensation, plasma, orange);
+        var burst = SysMath.Exp(-SysMath.Pow((mach - CollarMach) / CollarWidth, 2.0));
+        var condensation = SysMath.Clamp(burst * thick, 0, 1);
+        return new AeroFxLevels(condensation, plasma, orange, Warmth(density));
+    }
+
+    /// <summary>[H] Plan 646: the Mach number the collars peak at, and their half width (Mach 0.85 to 1.15 is the visible band).</summary>
+    public const double CollarMach = 1.0;
+
+    /// <summary>[H] See <see cref="CollarMach"/>.</summary>
+    public const double CollarWidth = 0.1;
+
+    /// <summary>[H] Plan 646: the gain of the saturating plasma law.</summary>
+    public const double PlasmaGain = 45.0;
+
+    /// <summary>[H] Plan 646: the density (kg per cubic metre) below which the plasma is fully violet, and above which fully orange (on a log scale between).</summary>
+    public const double VioletDensity = 0.00015, OrangeDensity = 0.003;
+
+    /// <summary>The plasma's colour by air density: 0 violet in the thin upper air, 1 orange deeper down.</summary>
+    public static double Warmth(double density)
+    {
+        if (density <= 0)
+            return 0;
+        return SmoothStep(SysMath.Log10(VioletDensity), SysMath.Log10(OrangeDensity), SysMath.Log10(density));
     }
 
     private static double SmoothStep(double edge0, double edge1, double x)

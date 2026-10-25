@@ -353,6 +353,8 @@ public partial class Boot
         _smoke?.Clear();
         _jetTrails?.Clear();
         _machFx?.Clear();
+        _plasmaFx?.Clear();
+        _flowProfile?.Clear();
         _rcsPuffs?.Clear();
         _input?.Reset();
         if (_input is not null)

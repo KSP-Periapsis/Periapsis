@@ -63,6 +63,31 @@ public class AeroFx610Tests
     }
 
     [Fact]
+    public void Collars_are_a_narrow_transonic_band_and_there_is_no_supersonic_white()
+    {
+        Assert.True(AeroFxRules.Levels(null, 0.9, 340, 1.0).Condensation > 0.9);
+        Assert.True(AeroFxRules.Levels(null, 0.9, 340, 0.88).Condensation > 0.2);
+        Assert.True(AeroFxRules.Levels(null, 0.9, 340, 1.3).Condensation < 0.02);
+        Assert.True(AeroFxRules.Levels(null, 0.9, 340, 0.75).Condensation < 0.02);
+        Assert.Equal(0.0, AeroFxRules.Levels(null, 0.9, 1000, 3.0).Condensation, 3);
+    }
+
+    [Fact]
+    public void Plasma_is_clear_at_2500_ms_in_the_upper_air_and_its_colour_follows_the_density()
+    {
+        var capsule = AeroFxRules.Levels(null, 0.003, 2500, 8.0);
+        Assert.True(capsule.Plasma > 0.3, "a capsule at 2.5 km/s and 40 km shows a clear sheet: " + capsule.Plasma);
+        Assert.True(capsule.Plasma <= 1.0);
+        // violet in thin air, orange deeper down, monotonic
+        Assert.Equal(0.0, AeroFxRules.Warmth(0.0001), 6);
+        Assert.Equal(1.0, AeroFxRules.Warmth(0.05), 6);
+        Assert.True(AeroFxRules.Warmth(0.0003) < AeroFxRules.Warmth(0.0008));
+        Assert.True(AeroFxRules.Warmth(0.0008) < AeroFxRules.Warmth(0.002));
+        // none below the config's thermal Mach band
+        Assert.Equal(0.0, AeroFxRules.Levels(null, 0.003, 800, 2.4).Plasma, 6);
+    }
+
+    [Fact]
     public void Strength_grows_with_speed_and_density()
     {
         Assert.True(AeroFxRules.Strength(null, 4000, 0.01) > AeroFxRules.Strength(null, 2000, 0.01));
