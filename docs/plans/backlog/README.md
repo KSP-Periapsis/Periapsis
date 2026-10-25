@@ -15,6 +15,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`crew-iva-portraits`](crew-iva-portraits.md) | The crewed part's interior, what remains after plan 403 (rooms, seats and the first-person view are done; live props, window cameras, the room's own lighting, slim-suit rigs remain) |
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
 | [`plasma-blackout`](plasma-blackout.md) | Game option: no radio link while the craft is wrapped in re-entry plasma (plan 646 exposes the intensity value; nothing else built) |
+| [`distributable-build`](distributable-build.md) | Export presets, double-precision export templates and a build script for a runnable Windows/macOS/Linux build |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Air flow, wings, drag and thrust on a moving link at their own points and on their own joint (plan 449 loads a joint with the whole vessel's specific force only) |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).
