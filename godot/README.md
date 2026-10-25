@@ -58,7 +58,8 @@ Run the result with `Periapsis.exe -- -saves <dir> -content-settings <file> -gam
 ### Building on GitHub (plan 651)
 
 `.github/workflows/distributable-build.yml` makes the builds on GitHub's runners. Run it from the repository's Actions tab: pick "Distributable build", "Run workflow", tick the platforms
-(all three by default). Each platform builds the double-precision editor and release template from the Godot source on its own runner, runs the same export script as above (so the install
+(all three by default). Tick "release" too and a last job makes a draft pre-release `v<version>` on the Releases page with the three
+builds attached (Windows zip, Linux tar.gz, macOS zip) and install notes; review it there and press Publish (plan 652). Each platform builds the double-precision editor and release template from the Godot source on its own runner, runs the same export script as above (so the install
 file type and personal-path checks run too; warnings show in the job summary) and uploads an artifact named `periapsis-<date>.<commits that day>-<hash>-<platform>` (plan 641's version; Linux is a
 `.tar.gz` to keep the executable bit). No secrets are needed and the build holds no install content; the install-backed tests are not part of it.
 The engine, packages and templates are cached (key: Godot tag, runner, hash of the build scripts), so only the first run, or one after editing those scripts, compiles Godot. Expect roughly 1 to

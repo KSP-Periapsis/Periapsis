@@ -19,6 +19,10 @@ on:
         description: Build for macOS (unsigned, not notarised)
         type: boolean
         default: true
+      release:
+        description: Make a draft pre-release with the builds attached (review and publish it on the Releases page)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -197,8 +201,22 @@ jobs:
         shell: bash
         run: tar -C "$OUT_DIR" -czf "$RUNNER_TEMP/periapsis-linux.tar.gz" .
 
-      - name: Upload (Windows, macOS)
-        if: matrix.name != 'linux'
+      # The app bundle's executable bit and attributes survive only inside a ditto zip, so macOS is archived first too.
+      - name: Archive macOS build
+        if: matrix.name == 'macos'
+        shell: bash
+        run: ditto -c -k --keepParent "$OUT_DIR/Periapsis.app" "$RUNNER_TEMP/periapsis-macos.zip"
+
+      - name: Upload (macOS)
+        if: matrix.name == 'macos'
+        uses: actions/upload-artifact@v4.6.0
+        with:
+          name: periapsis-${{ needs.plan.outputs.version }}-macos
+          path: ${{ runner.temp }}/periapsis-macos.zip
+          if-no-files-found: error
+
+      - name: Upload (Windows)
+        if: matrix.name == 'windows'
         uses: actions/upload-artifact@v4.6.0
         with:
           name: periapsis-${{ needs.plan.outputs.version }}-${{ matrix.name }}
@@ -212,3 +230,42 @@ jobs:
           name: periapsis-${{ needs.plan.outputs.version }}-linux
           path: ${{ runner.temp }}/periapsis-linux.tar.gz
           if-no-files-found: error
+
+  # Plan 652: with "release" ticked, a draft pre-release tagged v<version> on the built commit, the builds attached.
+  # A draft is visible to the repository's writers only; the owner reviews it and presses Publish.
+  release:
+    needs: [plan, build]
+    if: inputs.release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4.1.8
+        with:
+          path: artifacts
+      - name: Package files
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir release
+          shopt -s nullglob
+          for dir in artifacts/*-windows; do (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/periapsis-$VERSION-windows.zip" .); done
+          for f in artifacts/*-linux/periapsis-linux.tar.gz; do cp "$f" "release/periapsis-$VERSION-linux.tar.gz"; done
+          for f in artifacts/*-macos/periapsis-macos.zip; do cp "$f" "release/periapsis-$VERSION-macos.zip"; done
+          ls -l release
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          cat > notes.md <<'EOF'
+          Experimental build. Periapsis ships no game content: on first start it asks for the folder of your own copy of the original game.
+
+          - Windows: unzip and run `Periapsis.exe`.
+          - Linux: `tar -xzf` the archive and run `Periapsis.x86_64`.
+          - macOS (Apple Silicon): unzip and open `Periapsis.app`. It is unsigned, so the first time right-click it and choose Open (or System Settings > Privacy & Security > Open Anyway).
+          EOF
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Periapsis $VERSION" --notes-file notes.md --generate-notes --draft --prerelease
