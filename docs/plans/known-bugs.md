@@ -19,6 +19,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Landing gear default placement orientation is wrong (low priority) - [owner 2026-10-25]
+
+After plan 638 the Radial twin of a gear is a correct reflection (owner confirmed), but a freshly picked gear's default
+orientation is still not the original's. Owner: "not important". Check which way the original holds LY-01 when picked
+in the SPH (wheel down, rolling along the craft's forward axis) and match it.
+
 ### Revert to launch once placed the craft high above the runway and dropped it - [reported, owner 2026-10-24; not reproduced]
 
 After getting stuck on the level-2 runway's edge (since fixed, plan 584), "Revert to launch" put the craft high above the
