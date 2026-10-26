@@ -448,11 +448,11 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     /// Puts the camera 7 m from <paramref name="target"/> along <paramref name="fromDirection"/> (assembly frame, as the Unity script does), looking at it, and moves the
     /// cursor to where the target is on screen: the ray through the cursor is the ray from the camera through the target.
     /// </summary>
-    private void Aim(Vec3 target, Vec3 fromDirection)
+    private void Aim(Vec3 target, Vec3 fromDirection, double distance = AimDistance)
     {
         var scene = Editor.Scene;
         var frames = scene.Frames;
-        var position = target + fromDirection.Normalized * AimDistance;
+        var position = target + fromDirection.Normalized * distance;
         scene.Camera.SetFreeView(frames.ToGodot(position), frames.ToGodot(target));
         scene.Camera.Pose();
         var screen = scene.Camera.UnprojectPosition(frames.ToGodot(target));

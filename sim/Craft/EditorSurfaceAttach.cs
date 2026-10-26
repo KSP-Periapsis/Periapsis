@@ -124,6 +124,9 @@ public static class EditorSurfaceAttach
                 point = snapPoint;
                 normal = snapNormal;
             }
+            // Plan 655: on the meridian the normal is the true radial direction (the slope along the axis kept). The re-probe's normal is a facet's: up to half a facet (15 degrees on a
+            // 12-sided tank) off the radial one, more than the squaring below corrects, so a part snapped to a meridian leaned by that much instead of facing straight out.
+            normal = SquareNormalToAxis(parentPose, point, normal, 180.0);
         }
         normal = SquareNormalToAxis(parentPose, point, normal);
         return new EditorSurfaceHit(point, normal);
@@ -170,7 +173,7 @@ public static class EditorSurfaceAttach
     /// normal's slope along the axis. On a cylinder side this is exactly square to the radius; on an end cap the normal stays along the axis; on a cone the part
     /// still lies against the slope. A flat face whose normal is more than <see cref="SquareToAxisMaxDegrees"/> from the radial direction is left alone.
     /// </summary>
-    public static Vec3 SquareNormalToAxis(Pose parentPose, Vec3 point, Vec3 normal)
+    public static Vec3 SquareNormalToAxis(Pose parentPose, Vec3 point, Vec3 normal, double maxDegrees = SquareToAxisMaxDegrees)
     {
         var axis = parentPose.Rotation.Rotate(Vec3.UnitY);
         var fromAxis = point - parentPose.Position;
@@ -181,7 +184,7 @@ public static class EditorSurfaceAttach
         var heading = normal - axis * axial;
         if (heading.SqrMagnitude < 1e-8)
             return normal;
-        if (AngleDegrees(heading, radial) > SquareToAxisMaxDegrees)
+        if (AngleDegrees(heading, radial) > maxDegrees)
             return normal;
         var horizontal = System.Math.Sqrt(System.Math.Max(0.0, 1.0 - axial * axial));
         return (radial.Normalized * horizontal + axis * axial).Normalized;

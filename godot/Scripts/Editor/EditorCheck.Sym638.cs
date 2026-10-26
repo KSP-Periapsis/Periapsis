@@ -188,6 +188,9 @@ public sealed partial class EditorCheck
             case "vab":
                 AddSym638Vab();
                 break;
+            case "snap":
+                AddSym655Snap(shots: true);
+                break;
             case "nudge":
                 // Plan 653: the same strict drawn-vertex check after the offset gizmo's moves and the rings' turns of one member (the primary, then the twin), in both buildings.
                 AddSym638Sph(shots: false, nudges: true);
@@ -304,8 +307,90 @@ public sealed partial class EditorCheck
         }
     }
 
+    /// <summary>
+    /// Plan 655 (<c>-sym638 snap</c>), symmetry x1, through the real hover and click path: a thermometer placed with the angle snap on at points between the eight meridians of a tank standing in the
+    /// assembly building and of a tank lying in the spaceplane hangar. The part must sit on a meridian (a multiple of 45 degrees from the tank's X) and its attach axis must be exactly the tank's outward
+    /// radial direction there (flush, facing straight out), not the facet normal of the mesh (15 degrees off on a 12-sided tank).
+    /// </summary>
+    private void AddSym655Snap(bool shots)
+    {
+        bool? openBuilding = null;
+        foreach (var vab in new[] { true, false })
+        {
+            if (openBuilding != vab)
+            {
+                if (openBuilding is not null)
+                    Do(() => Flight!.CloseEditor());
+                OpenAndWait(vab ? CraftFacility.Vab : CraftFacility.Sph);
+                openBuilding = vab;
+            }
+            foreach (var azimuth in new[] { 20.0, 70.0, 100.0, 160.0, -35.0 })
+            {
+                var az = azimuth;
+                var key = $"snap-{(vab ? "vab" : "sph")}-az{az:0}";
+                ResetHangar(vab ? "fuelTank" : "Mark1Cockpit");
+                if (!vab)
+                {
+                    Place("tube-" + key, "fuelTank",
+                        () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTank", "node_stack_top"), () => Front);
+                }
+                var hullIndex = vab ? 0 : 1;
+                Do(() =>
+                {
+                    Editor.Draft.SurfaceSnap = true;
+                    PressSegment(Editor.Symmetry.CountRow, 0); // x1
+                });
+                Place("part-" + key, "sensorThermometer", () => Centre(BoundsOf(hullIndex)),
+                    () => vab ? Az(az) : BelowSide() * Math.Cos(az * Math.PI / 180.0) + Editor.Scene.Frames.Up * Math.Sin(az * Math.PI / 180.0));
+                Do(() =>
+                {
+                    var report = new List<string>();
+                    var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == "sensorThermometer").ToList();
+                    Check(indices.Count == 1, $"{key}: one thermometer must be placed (symmetry x1), the draft holds {indices.Count}");
+                    if (indices.Count != 1)
+                        return;
+                    var hull = Entry(hullIndex).AssemblyPose;
+                    var axis = hull.Rotation.Rotate(Vec3.UnitY).Normalized;
+                    var xRef = hull.Rotation.Rotate(Vec3.UnitX);
+                    var yRef = Vec3.Cross(axis, xRef);
+                    var e = Entry(indices[0]);
+                    var offset = e.AssemblyPose.Position - hull.Position;
+                    var radial = offset - axis * Vec3.Dot(offset, axis);
+                    var azimuthDeg = Math.Atan2(Vec3.Dot(radial, yRef), Vec3.Dot(radial, xRef)) * 180.0 / Math.PI;
+                    var offMeridian = Math.Abs(azimuthDeg - Math.Round(azimuthDeg / 45.0) * 45.0);
+                    // The part's attach axis (its node direction, (0, 0, -1) in its own numbers) against the outward radial direction at its place.
+                    var dir = e.AssemblyPose.Rotation.Rotate(new Vec3(0, 0, -1));
+                    var flush = Vec3.Dot(dir, radial.Normalized);
+                    var degrees = Math.Acos(Math.Clamp(Math.Abs(flush), 0.0, 1.0)) * 180.0 / Math.PI;
+                    report.Add($"azimuth {azimuthDeg:F2} degrees ({offMeridian:F2} off a meridian), attach axis {degrees:F3} degrees off the outward radial direction");
+                    _fixes["sym655-" + key] = report;
+                    Check(offMeridian < 0.5, $"{key}: the part must sit on a meridian (azimuth {azimuthDeg:F2})");
+                    Check(degrees < 0.5, $"{key}: the attach axis must face straight out of the hull ({degrees:F3} degrees off the radial direction)");
+                });
+                if (shots)
+                {
+                    Do(() =>
+                    {
+                        Editor.Placement.Cancel();
+                        var one = Entry(Enumerable.Range(0, Editor.Draft.Entries.Count).First(i => Entry(i).PartName == "sensorThermometer")).AssemblyPose.Position;
+                        var hullPose = Entry(hullIndex).AssemblyPose;
+                        var hullAxis = hullPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+                        var off = one - hullPose.Position;
+                        var outward = (off - hullAxis * Vec3.Dot(off, hullAxis)).Normalized;
+                        Aim(one, outward + Editor.Scene.Frames.Up * 0.3, 1.3);
+                    });
+                    Add(() => _stepSeconds > 0.4);
+                    Do(() => Shot($"editor-655-{key}{_shotSuffix}.png"));
+                }
+            }
+        }
+    }
+
     private void AddSym638Vab(bool nudges = false)
     {
+        // Plan 655: after the spaceplane hangar's cases the editor of that building is still up (it was handed back for the "assembly building" and the cases ran in the wrong room).
+        if (nudges)
+            Do(() => Flight!.CloseEditor());
         OpenAndWait(CraftFacility.Vab);
         foreach (var rolls in new[] { 0, 1 })
         foreach (var azimuth in new[] { 0.0, 25.0 })
