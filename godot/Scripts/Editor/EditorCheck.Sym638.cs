@@ -199,8 +199,17 @@ public sealed partial class EditorCheck
             case "nudgeshot":
                 AddSym638Sph(shots: true, wings: true, nudges: true);
                 break;
+            case "drill":
+                AddDrill664(shots: false);
+                break;
+            case "drillshot":
+                AddDrill664(shots: true);
+                break;
+            case "drillprobe":
+                AddDrillProbe664();
+                break;
             default:
-                Do(() => Fail("-sym638 takes sph, shot, wing, vab, nudge or nudgeshot"));
+                Do(() => Fail("-sym638 takes sph, shot, wing, vab, nudge, nudgeshot, drill or drillshot"));
                 break;
         }
     }

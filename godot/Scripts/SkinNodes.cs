@@ -58,6 +58,16 @@ public sealed partial class SkinNodes : Node
     /// <summary>How many meshes this node skins.</summary>
     public int Count => _bindings.Count;
 
+    /// <summary>The meshes this node skins (the harness checks that no two placed parts share one).</summary>
+    public IEnumerable<MeshInstance3D> SkinnedMeshes
+    {
+        get
+        {
+            foreach (var b in _bindings)
+                yield return b.Instance;
+        }
+    }
+
     /// <summary>
     /// Adds the node under <paramref name="clone"/> when any of <paramref name="pending"/> resolves all its bones, and skins them once. Returns null when nothing is skinned.
     /// </summary>
@@ -132,6 +142,60 @@ public sealed partial class SkinNodes : Node
             return null;
         }
         clone.AddChild(skin);
+        skin.Refresh();
+        return skin;
+    }
+
+    /// <summary>
+    /// Plan 664: gives <paramref name="copy"/>, a <c>Duplicate()</c> of <paramref name="template"/>, its own skin. A duplicate shares the template's mesh resources (a skin rewrites the mesh it draws in place)
+    /// and carries an empty copy of this node, so every placed part of a model drew the template's rest pose whatever its clip did to the bones (the large drill's body at its extended rest pose beside
+    /// its retracted housing). Each skinned mesh of the copy gets a fresh mesh, and its carrier and bones are the copy's own nodes, found by the same path from the root. Returns the copy's node, or
+    /// null when the template skins nothing.
+    /// </summary>
+    public static SkinNodes? CopyFor(Node3D template, Node3D copy)
+    {
+        foreach (var stale in copy.GetChildren())
+        {
+            if (stale is SkinNodes)
+            {
+                copy.RemoveChild(stale);
+                stale.Free();
+            }
+        }
+        if (template.GetNodeOrNull<SkinNodes>(NodeName) is not { } source || source._bindings.Count == 0)
+            return null;
+        var skin = new SkinNodes { Name = NodeName };
+        skin._clone = copy;
+        foreach (var b in source._bindings)
+        {
+            if (copy.GetNodeOrNull<MeshInstance3D>(template.GetPathTo(b.Instance)) is not { } instance
+                || copy.GetNodeOrNull<Node3D>(template.GetPathTo(b.Carrier)) is not { } carrier)
+                continue;
+            var bones = new Node3D[b.Bones.Length];
+            var found = true;
+            for (var i = 0; i < bones.Length && found; i++)
+            {
+                bones[i] = copy.GetNodeOrNull<Node3D>(template.GetPathTo(b.Bones[i]))!;
+                found = bones[i] is not null;
+            }
+            if (!found)
+                continue;
+            instance.Mesh = new ArrayMesh();
+            skin._bindings.Add(new Binding
+            {
+                Instance = instance, Data = b.Data, Carrier = carrier, Bones = bones, Bind = b.Bind, Materials = b.Materials,
+                Rest = b.Rest, RestNormals = b.RestNormals, RestTangents = b.RestTangents,
+                OutPositions = new Vector3[b.OutPositions.Length], OutNormals = b.OutNormals is null ? null : new Vector3[b.OutNormals.Length],
+                OutTangents = b.OutTangents is null ? null : new float[b.OutTangents.Length],
+                Uvs = b.Uvs, Indices = b.Indices, Matrices = new float[b.Matrices.Length],
+            });
+        }
+        if (skin._bindings.Count == 0)
+        {
+            skin.Free();
+            return null;
+        }
+        copy.AddChild(skin);
         skin.Refresh();
         return skin;
     }
@@ -260,6 +324,10 @@ public sealed partial class SkinNodes : Node
         }
 
         var mesh = (ArrayMesh)b.Instance.Mesh;
+        // The material a surface has now (a variant's texture, plan 380) wins over the one the mesh was built with.
+        var current = new Material?[b.Indices.Length];
+        for (var surface = 0; surface < current.Length && surface < mesh.GetSurfaceCount(); surface++)
+            current[surface] = mesh.SurfaceGetMaterial(surface);
         mesh.ClearSurfaces();
         for (var surface = 0; surface < b.Indices.Length; surface++)
         {
@@ -271,7 +339,7 @@ public sealed partial class SkinNodes : Node
             if (b.Uvs is not null) arrays[(int)Mesh.ArrayType.TexUV] = b.Uvs;
             arrays[(int)Mesh.ArrayType.Index] = b.Indices[surface];
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            mesh.SurfaceSetMaterial(surface, surface < b.Materials.Length ? b.Materials[surface] : null);
+            mesh.SurfaceSetMaterial(surface, current[surface] ?? (surface < b.Materials.Length ? b.Materials[surface] : null));
         }
     }
 

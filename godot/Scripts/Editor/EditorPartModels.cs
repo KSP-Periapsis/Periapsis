@@ -73,7 +73,9 @@ public sealed class EditorPartModels
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
         holder.SetMeta("part", partName);
-        var clone = (Node3D)Template(partName).Duplicate();
+        var template = Template(partName);
+        var clone = (Node3D)template.Duplicate();
+        SkinNodes.CopyFor(template, clone); // plan 664: its own skinned meshes, posed by its own bones (a duplicate shares the template's mesh)
         if (Definition(partName) is { } definition)
         {
             PartVisibility.Apply(clone, definition, variantName, bottomOccupied);

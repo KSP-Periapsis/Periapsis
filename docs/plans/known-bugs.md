@@ -17,15 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor: the large drill draws a partial duplicate when placed - [owner 2026-10-26]
-
-Owner picture (orchestrator notes folder, `big-drill-duplicate.png`), VAB: of two large surface drills on a tank, one
-shows a second, offset copy of part of its model (an extra housing and the drill head hanging out below), the other
-looks normal. Suspect plan 643, which gave surface drills (`ModuleAnimationGroup`) the editor "Extended / Retracted at
-launch" row and preview: the deploy preview may add an animated copy beside the static mesh, or the symmetry twin
-(plans 653/655, flipped holder) draws the animated sub-tree twice. Check a single drill, a symmetric pair, and after
-toggling the launch state; compare drawn node counts with a plain part.
-
 ### Editor Mirror 2x: small surface parts land on one spot, tilted, not facing outward - [owner 2026-10-26]
 
 Owner picture (orchestrator notes folder, `mirror2x-small-parts.png`): with Mirror x2 (not Radial), two small

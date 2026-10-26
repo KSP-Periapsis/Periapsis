@@ -90,7 +90,9 @@ public static class PartMaterialRules
     /// Plan 330: whether a mesh is drawn. A collider object (<c>COL_Bell</c>, <c>WingCOL</c>, <c>ColDoor 3</c>, <c>COLL</c> ...) carries a mesh for
     /// its collider but no renderer, so it has no material list and the game never draws it; drawing it with material 0 put a grey low-poly hull
     /// round the Terrier's bell (and round 770 more meshes: wings, intakes, cargo bays). A mesh with no material list of its own, on an object with
-    /// none either, is skipped when the object also carries a collision mesh or its name says collider. The interior helper boxes (<c>Anchor</c>, <c>Seat_*</c>, <c>focus_W*</c>, <c>collisionEnhancer</c>) go the same way; the one other renderer-less mesh in the install (<c>DrillBody</c>) keeps the old behaviour.
+    /// none either, is skipped when the object also carries a collision mesh or its name says collider. The interior helper boxes (<c>Anchor</c>, <c>Seat_*</c>, <c>focus_W*</c>, <c>collisionEnhancer</c>) go the same way; the one other renderer-less mesh in the install (<c>DrillBody</c>) kept the old behaviour.
+    /// Plan 664: a non-skinned mesh with no material list on an object that also carries a skinned mesh is not drawn either (docs/02 section 8.8.2: a skinned mesh is its own
+    /// renderer, a plain mesh needs the object's renderer, and <c>DrillBody</c> has only the first): the large drill drew a second, offset housing from it.
     /// </summary>
     public static bool IsRendered(string? objectName, System.Collections.Generic.IReadOnlyList<int>? nodeIndices,
         System.Collections.Generic.IReadOnlyList<MeshData> objectMeshes, MeshData mesh)
@@ -100,7 +102,7 @@ public static class PartMaterialRules
         if (mesh.IsSkinned || (nodeIndices is { Count: > 0 }) || mesh.MaterialIndices is { Length: > 0 })
             return true;
         foreach (var other in objectMeshes)
-            if (other.IsCollision)
+            if (other.IsCollision || other.IsSkinned)
                 return false;
         return !LooksLikeCollider(objectName);
     }

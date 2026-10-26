@@ -50,6 +50,19 @@ public class PartColliderDraw330Tests
         Assert.False(PartMaterialRules.IsRendered("Bell", new[] { 0 }, new[] { Mesh(true) }, Mesh(true)));
     }
 
+    /// <summary>Plan 664: the large drill's <c>DrillBody</c> has a skinned mesh (its own renderer) and a plain mesh with no renderer: only the skinned one is drawn (the plain one was a second, offset housing).</summary>
+    [Fact]
+    public void A_plain_mesh_beside_a_skinned_one_with_no_material_list_is_not_drawn()
+    {
+        var plain = Mesh();
+        var skinned = new MeshData(new float[9], new[] { new SubmeshData(new[] { 0, 1, 2 }) }, isSkinned: true);
+        var both = new[] { plain, skinned };
+        Assert.False(PartMaterialRules.IsRendered("DrillBody", null, both, plain));
+        Assert.True(PartMaterialRules.IsRendered("DrillBody", null, both, skinned));
+        // With a renderer's material list of its own, the plain mesh is drawn as before.
+        Assert.True(PartMaterialRules.IsRendered("DrillBody", new[] { 0 }, both, plain));
+    }
+
     [Fact]
     public void Terrier_draws_its_bell_and_not_its_colliders()
     {
@@ -121,6 +134,6 @@ public class PartColliderDraw330Tests
         }
         _out.WriteLine($"render meshes {meshes}; now hidden {hidden}; renderer-less but still drawn {stillNoList}");
         Assert.True(hidden > 0);
-        Assert.True(stillNoList <= 1, "only DrillBody may stay renderer-less and drawn");
+        Assert.True(stillNoList <= 1, "at most one renderer-less mesh may stay drawn (plan 664 dropped DrillBody's plain mesh)");
     }
 }
