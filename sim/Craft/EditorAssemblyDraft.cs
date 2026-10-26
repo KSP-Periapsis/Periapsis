@@ -1167,10 +1167,31 @@ public sealed partial class EditorAssemblyDraft
             if (!TryGetEntry(m.EntryId, out var current))
                 continue;
             var oldS = current.AssemblyPose;
-            ApplyRigidToSubtree(m.EntryId, oldS, oldS.Compose(applied));
+            ApplyRigidToSubtree(m.EntryId, oldS, oldS.Compose(TwinLocalDelta(applied, pivot.MirrorAxis, current.MirrorAxis)));
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Plan 653: the local delta (in a member's own pose frame) that makes the member move as the true reflection of the part the player moved. A flipped part's pose is <c>S·R·D</c> (S the reflection across
+    /// the symmetry plane, D the negation of its flip axis), so the two geometry frames move by the same delta and the pose-frame deltas differ by the conjugation with D: the position component along the
+    /// flip axis is negated, and a turn keeps the part of its axis along the flip axis and negates the rest (the axis of a turn is a pseudovector). Two parts flipped alike, or neither flipped (a Mirror
+    /// pair, a turned copy, Radial 3 and up), take the delta unchanged.
+    /// </summary>
+    public static Pose TwinLocalDelta(Pose delta, int fromFlipAxis, int toFlipAxis)
+    {
+        if (fromFlipAxis == toFlipAxis)
+            return delta;
+        var sx = (fromFlipAxis == 0 ? -1.0 : 1.0) * (toFlipAxis == 0 ? -1.0 : 1.0);
+        var sy = (fromFlipAxis == 1 ? -1.0 : 1.0) * (toFlipAxis == 1 ? -1.0 : 1.0);
+        var sz = (fromFlipAxis == 2 ? -1.0 : 1.0) * (toFlipAxis == 2 ? -1.0 : 1.0);
+        var det = sx * sy * sz;
+        var p = delta.Position;
+        var q = delta.Rotation;
+        return new Pose(
+            new Vec3(sx * p.X, sy * p.Y, sz * p.Z),
+            new Quat(det * sx * q.X, det * sy * q.Y, det * sz * q.Z, q.W).Normalized);
     }
 
     /// <summary>

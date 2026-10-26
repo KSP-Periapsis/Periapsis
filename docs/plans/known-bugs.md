@@ -45,29 +45,13 @@ an angled edge gives a surface normal and attach point that the elevon's surface
 pick lands on the wing's top/bottom face instead of the edge (thin mesh). Reproduce with a stock swept wing
 (e.g. a delta or swept wing part) and an elevon, Radial x2 too, compare with the structural wing; one picture each.
 
-### Editor: Radial twin rotates the same way as the held part; radial snap lost its angle steps - [owner 2026-10-25, likely regression from plan 638]
+### Editor: surface snap steps - owner expects 12.5 degree increments, not reproduced - [owner 2026-10-25]
 
-Owner, after plan 638 (Radial twins as true reflections):
-1. "Rotating a radial part rotates both items the same way instead of opposite." With Radial x2, the player's rotation
-   of the held part must be reflected onto the twin (mirror image: a yaw/roll to the left on one side is to the right
-   on the other), as the original does. Owner follow-up: rotation IS mirrored for landing gear, but NOT for wings.
-   Likely the wing path differs (wings/control surfaces kept their own left/right handling in 638, "verify flipping
-   doesn't double-mirror them"), so the held rotation reaches the twin unreflected there. Check wings, elevons and
-   other aero surfaces against the gear path.
-   Same for the Move tool (owner): a fuel tank placed with Radial symmetry, moved "up" with the offset gizmo, moves its
-   twin towards the player's side instead of up as well; Move works for the landing gear. The offset must be
-   reflected onto the twin by the same rule (component along the symmetry plane's normal negated, the rest kept).
-   Owner correction: the gear is NOT right either — moving one LY-01 forward moves its twin backwards. So the Move
-   offset is reflected along the wrong axis (fore-aft negated instead of left-right), and for tanks the up/down
-   component goes wrong. Derive the reflection from the actual symmetry plane in the craft frame (per building: SPH
-   forward-horizontal, VAB vertical, docs/23 axes) for rotation AND move, for every part type; test each axis
-   (forward, up, sideways) for gear, tank and wing.
-2. "Snapping items to a round surface does not snap to 12.5 degree increments like earlier." Surface-attaching to a
-   cylinder with angle snap on no longer steps around the circumference in fixed increments (the symmetry bar showed
-   "snap 8" before). Check what 638 changed in the placement path (`EditorPlacementController`, symmetry placement)
-   and restore the stepping; confirm the original's step value from the install/earlier plans rather than the
-   remembered "12.5".
-Tests for both and one editor picture (top view, Radial x2 part rotated).
+Owner: "snapping items to a round surface does not snap to 12.5 degree increments like earlier." Plan 653 measured the hover
+(`-harness editor-fixes -sym638 sph`): with the snap on the ghost sits exactly on one of the eight meridians (45 degrees,
+`EditorSurfaceAttach.SnapDivisions`, the plan 017b/274 value; the bar's "snap 8"), for a gear, a wing, a control surface and a fin on a
+fuselage, Radial x2. No plan, doc or install file names a finer step (the install's `settings.cfg` has only `VAB_USE_ANGLE_SNAP`). Ask the owner
+which part, which parent and which step they remember (the gizmo's own rotation snap is 15 degrees); if a finer step is wanted it is the one constant.
 
 ### Solid boosters can still be throttled - [owner 2026-10-25]
 

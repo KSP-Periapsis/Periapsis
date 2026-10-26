@@ -174,8 +174,8 @@ public static class VesselAeroSampler
         var partToVessel = orientation * part.LocalPose.Rotation;
 
         // Plan 355: the flow at the cube centre includes the part's own turning speed (omega x r).
-        var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-        var lever = part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
+        var centre = part.Flipped(new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z)); // plan 653: a flipped part's own numbers are read in its flipped frame
+        var lever =part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
         var localFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, lever);
         var localSpeed = localFlow.Magnitude;
         if (localSpeed <= 0)
@@ -388,8 +388,8 @@ public static class VesselAeroSampler
         double[]? reductions = null;
         dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
         var vHat = hasFlow
-            ? Craft.CraftAssembly.BodyToAssemblyPosition(
-                (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
+            ? part.Flipped(Craft.CraftAssembly.BodyToAssemblyPosition(
+                (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere))).Normalized
             : Vec3.Zero;
         // Inside a closed fairing (plan 131): nothing faces the flow; the radiating area stays.
         var shielded = dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true;
@@ -646,7 +646,7 @@ public static class VesselAeroSampler
                     var cubeLever = part.LocalPose.Position;
                     if (dragOcclusion?.CentreOfPressureOffsets is { } copsForFlow
                         && copsForFlow.TryGetValue(part.PartInstanceId, out var copForFlow))
-                        cubeLever += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(copForFlow));
+                        cubeLever += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(part.Flipped(copForFlow)));
                     var cubeFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, cubeLever);
                     // plan 463: and the air its own hinge or piston link moves it through.
                     if (dragOcclusion?.PartLinks is { } cubeLinks && cubeLinks.TryGetValue(part.PartInstanceId, out var cubeLink))
@@ -659,8 +659,9 @@ public static class VesselAeroSampler
                         cubeSpeed = speed;
                     }
                     var cubeMach = speed > 0 ? mach * cubeSpeed / speed : mach;
-                    var velocityPartFrame = Craft.CraftAssembly.BodyToAssemblyPosition(
-                        partToVessel.Inverse.Rotate(cubeFlow));
+                    // Plan 653: the cube is in the part's own axes; a flipped part (a Radial twin) is that geometry negated along its flip axis, so the flow, and below the force and torque, go through the flip.
+                    var velocityPartFrame = part.Flipped(Craft.CraftAssembly.BodyToAssemblyPosition(
+                        partToVessel.Inverse.Rotate(cubeFlow)));
 
                     // Look up per-part occlusion reductions (plan 048).
                     double[]? reductions = null;
@@ -691,12 +692,12 @@ public static class VesselAeroSampler
                         if (wind.SqrMagnitude < 1e-12)
                             wind = velocityRelativeToAtmosphere;
                         sample = new DragCubeSample(
-                            Craft.CraftAssembly.BodyToAssemblyPosition(
-                                partToVessel.Inverse.Rotate(-wind.Normalized)) * sample.Force.Magnitude,
+                            part.Flipped(Craft.CraftAssembly.BodyToAssemblyPosition(
+                                partToVessel.Inverse.Rotate(-wind.Normalized))) * sample.Force.Magnitude,
                             Vec3.Zero, sample.DragArea, sample.DynamicPressure);
                     }
 
-                    var forceVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(sample.Force));
+                    var forceVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(part.Flipped(sample.Force)));
                     if (sink is not null)
                     {
                         bkCubeForce = forceVesselFrame;
@@ -709,7 +710,8 @@ public static class VesselAeroSampler
                         bkShare = dom.Share;
                         bkProjected = dom.ProjectedArea;
                     }
-                    var torqueVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyAxialToBody(sample.Torque));
+                    // A torque is an axial vector: the reflection that flips the part turns it the other way round (the negation of the flipped components).
+                    var torqueVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyAxialToBody(part.MirrorAxis >= 0 ? -part.Flipped(sample.Torque) : sample.Torque));
 
                     // Plan 154: a surface with useInternalDragModel takes its drag from the surface curves (added
                     // below), not from the cube. The cube is still sampled (occlusion, breakdown area/face).
@@ -725,7 +727,7 @@ public static class VesselAeroSampler
                         var leverArm = part.LocalPose.Position;
                         if (dragOcclusion?.CentreOfPressureOffsets is { } cops
                             && cops.TryGetValue(part.PartInstanceId, out var cop))
-                            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(cop));
+                            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(part.Flipped(cop)));
                         var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
                         dragTorque += partTorque;
                         bkCubeTorque = partTorque;
@@ -850,7 +852,9 @@ public static class VesselAeroSampler
         Vec3? centreOfLiftOffset = null,
         Vec3 angularVelocityBody = default,
         LinkMotion? link = null) =>
-        SampleLiftingSurface(part.LocalPose, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density, physics, deflectionRadians, centreOfLiftOffset, angularVelocityBody, link);
+        SampleLiftingSurface(part.LocalPose, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density, physics, deflectionRadians,
+            centreOfLiftOffset is { } colLocal ? part.Flipped(colLocal) : null, // plan 653: the centre of lift is in the part's own axes, read in its flipped frame
+            angularVelocityBody, link);
 
     /// <summary>plan 472:<see cref="SampleLiftingSurface(CraftAssemblyPart, LiftingSurfaceEntry, LiftingSurfaceCurveSet, Quat, Vec3, double, double, double, PhysicsConfig, double, Vec3?, Vec3, LinkMotion?)"/> for a pose alone (a rotor's blade turned about its axis needs no copy of the part record).</summary>
     public static (Vec3 Force, Vec3 Torque) SampleLiftingSurface(

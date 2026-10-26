@@ -494,8 +494,9 @@ public static class DragOcclusion
             if (childDir.SqrMagnitude == 0)
                 return none;
             var childFace = FindClosestFaceIndex(childDir);
-            var towardChild = parts[parent].LocalPose.Rotation.Inverse.Rotate(
-                parts[child].LocalPose.Rotation.Rotate(childDir) * -1.0);
+            // Plan 653: a flipped part's own directions are drawn negated along its flip axis, so they go through the flip on the way to the world and back (the cube's faces stay in the unflipped numbers).
+            var towardChild = parts[parent].Flipped(parts[parent].LocalPose.Rotation.Inverse.Rotate(
+                parts[child].LocalPose.Rotation.Rotate(parts[child].Flipped(childDir)) * -1.0));
             var parentFace = FindClosestFaceIndex(towardChild);
             var childCube = child == c.A ? cubeA : cubeB;
             var parentCube = child == c.A ? cubeB : cubeA;
@@ -781,17 +782,17 @@ public static class DragOcclusion
             var dirA = new Vec3(na.DirX, na.DirY, na.DirZ);
             if (dirA.SqrMagnitude == 0)
                 continue;
-            var worldDirA = a.LocalPose.Rotation.Rotate(dirA).Normalized;
-            var worldPosA = a.LocalPose.Position + a.LocalPose.Rotation.Rotate(new Vec3(na.PosX, na.PosY, na.PosZ));
+            var worldDirA = a.LocalPose.Rotation.Rotate(a.Flipped(dirA)).Normalized;
+            var worldPosA = a.LocalPose.Position + a.LocalPose.Rotation.Rotate(a.Flipped(new Vec3(na.PosX, na.PosY, na.PosZ)));
             foreach (var nb in nodesB)
             {
                 var dirB = new Vec3(nb.DirX, nb.DirY, nb.DirZ);
                 if (dirB.SqrMagnitude == 0)
                     continue;
-                var worldDirB = b.LocalPose.Rotation.Rotate(dirB).Normalized;
+                var worldDirB = b.LocalPose.Rotation.Rotate(b.Flipped(dirB)).Normalized;
                 if (Vec3.Dot(worldDirA, worldDirB) > -0.5)
                     continue;
-                var worldPosB = b.LocalPose.Position + b.LocalPose.Rotation.Rotate(new Vec3(nb.PosX, nb.PosY, nb.PosZ));
+                var worldPosB = b.LocalPose.Position + b.LocalPose.Rotation.Rotate(b.Flipped(new Vec3(nb.PosX, nb.PosY, nb.PosZ)));
                 // Nodes at equal distances (a definition that puts every node at its origin) are told apart by which
                 // pair faces the other part's origin, the old rule; the 1e-4 m weight lets it decide ties only.
                 var distance = (worldPosA - worldPosB).Magnitude - 1e-4 * Vec3.Dot(worldDirA, towardB);
@@ -807,7 +808,7 @@ public static class DragOcclusion
 
     /// <summary>Direction from <paramref name="part"/>'s origin to <paramref name="other"/>'s, in <paramref name="part"/>'s frame.</summary>
     private static Vec3 DirectionToOther(CraftAssemblyPart part, CraftAssemblyPart other)
-        => part.LocalPose.Rotation.Inverse.Rotate(other.LocalPose.Position - part.LocalPose.Position);
+        => part.Flipped(part.LocalPose.Rotation.Inverse.Rotate(other.LocalPose.Position - part.LocalPose.Position));
 
     private static Vec3 NodeDirection(CraftAssemblyPart part, string nodeKey,
         IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName)

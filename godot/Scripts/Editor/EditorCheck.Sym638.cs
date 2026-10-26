@@ -140,6 +140,20 @@ public sealed partial class EditorCheck
                 return;
             }
             CheckReflection638(key, "ghost", ghosts[0], ghosts[1], Editor.Placement.Copies.Count > 0 ? Editor.Placement.Copies[0].FlipAxis : -1, Editor.Placement.Candidate?.ParentEntryId, report);
+            // Plan 653: with the angle snap on (the default) a part hovering over a round hull sits on one of the eight meridians (45 degrees), whatever the symmetry mode.
+            if (Editor.Draft.SurfaceSnap && Editor.Placement.Candidate?.ParentEntryId is { } snapParent && Editor.Draft.TryGetEntry(snapParent, out var snapParentEntry) && snapParentEntry.PartName.Contains("Fuselage", StringComparison.Ordinal))
+            {
+                var parentPose = snapParentEntry.AssemblyPose;
+                var axis = parentPose.Rotation.Rotate(Vec3.UnitY);
+                var offset = Editor.Scene.Frames.ToAssembly(ghosts[0].GlobalTransform.Origin) - parentPose.Position;
+                var radial = offset - axis * Vec3.Dot(offset, axis);
+                var xRef = parentPose.Rotation.Rotate(Vec3.UnitX);
+                var yRef = Vec3.Cross(axis, xRef);
+                var azimuth = Math.Atan2(Vec3.Dot(radial, yRef), Vec3.Dot(radial, xRef)) * 180.0 / Math.PI;
+                var off = Math.Abs(azimuth - Math.Round(azimuth / 45.0) * 45.0);
+                report.Add($"ghost azimuth around the hull {azimuth:F2} degrees ({off:F2} from the nearest of the eight meridians)");
+                Check(off < 4.0, $"{key}: with the snap on the ghost must sit on a 45 degree meridian of the hull (it is at {azimuth:F2}, {off:F2} off)");
+            }
         }
         else
         {
@@ -174,13 +188,59 @@ public sealed partial class EditorCheck
             case "vab":
                 AddSym638Vab();
                 break;
+            case "nudge":
+                // Plan 653: the same strict drawn-vertex check after the offset gizmo's moves and the rings' turns of one member (the primary, then the twin), in both buildings.
+                AddSym638Sph(shots: false, nudges: true);
+                AddSym638Vab(nudges: true);
+                break;
+            case "nudgeshot":
+                AddSym638Sph(shots: true, wings: true, nudges: true);
+                break;
             default:
-                Do(() => Fail("-sym638 takes sph, shot or vab"));
+                Do(() => Fail("-sym638 takes sph, shot, wing, vab, nudge or nudgeshot"));
                 break;
         }
     }
 
-    private void AddSym638Sph(bool shots, bool wings = false)
+    /// <summary>Plan 653: moves and turns one member of the placed pair along and about each of its own axes (the primary for the first three, the twin for the rest), and measures the drawn twin against the reflection after each.</summary>
+    private void AddSym638Nudges(string part, string key)
+    {
+        for (var k = 0; k < 12; k++)
+        {
+            var step = k;
+            Do(() =>
+            {
+                var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == part).ToList();
+                if (indices.Count != 2)
+                {
+                    Check(false, $"{key}: nudge {step}: the draft holds {indices.Count} of {part}");
+                    return;
+                }
+                var primary = Entry(indices[0]);
+                var twin = Entry(indices[1]);
+                var axis = step % 3;
+                var unit = axis == 0 ? Vec3.UnitX : axis == 1 ? Vec3.UnitY : Vec3.UnitZ;
+                var rotate = step % 6 >= 3;
+                var delta = rotate ? new Pose(Vec3.Zero, Quat.FromAxisAngle(unit, 20.0 * Math.PI / 180.0)) : new Pose(unit * 0.15, Quat.Identity);
+                var target = step < 6 ? primary.EntryId : twin.EntryId;
+                Check(Editor.Draft.TryApplyLocalDelta(target, delta, clampTranslation: false), $"{key}: nudge {step} must apply");
+                Editor.Scene.RefreshPoses(Editor.Draft); // as the gizmo's drag does after each move
+            });
+            Wait(0.3);
+            Do(() =>
+            {
+                // The scene must have followed the draft (else the reflection check would compare two unchanged holders).
+                foreach (var i in Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == part))
+                {
+                    var drawn = Editor.Scene.Frames.ToAssembly(Editor.Scene.HolderAt(i)!.GlobalTransform.Origin);
+                    Check((drawn - Entry(i).AssemblyPose.Position).Magnitude < 1e-3, $"{key}: nudge {step}: the drawn part is {(drawn - Entry(i).AssemblyPose.Position).Magnitude:F4} m from the draft's pose");
+                }
+                MeasureSym638(part, $"{key}-nudge{step}", ghost: false);
+            });
+        }
+    }
+
+    private void AddSym638Sph(bool shots, bool wings = false, bool nudges = false)
     {
         OpenAndWait(CraftFacility.Sph);
         // part, azimuth of the cursor ray around the fuselage (degrees from the side, downward positive).
@@ -213,6 +273,8 @@ public sealed partial class EditorCheck
                     MeasureSym638(p, key, ghost: true);
                 });
             Do(() => MeasureSym638(p, key, ghost: false));
+            if (nudges && turns == 0)
+                AddSym638Nudges(p, key);
             if (shots)
                 AddSym638Shots(key);
         }
@@ -242,12 +304,14 @@ public sealed partial class EditorCheck
         }
     }
 
-    private void AddSym638Vab()
+    private void AddSym638Vab(bool nudges = false)
     {
         OpenAndWait(CraftFacility.Vab);
         foreach (var rolls in new[] { 0, 1 })
         foreach (var azimuth in new[] { 0.0, 25.0 })
         {
+            if (nudges && (rolls != 0 || azimuth != 25.0))
+                continue;
             var turns = rolls;
             var az = azimuth;
             var key = $"vab-roverWheel1-roll{turns}-az{az:0}";
@@ -265,6 +329,8 @@ public sealed partial class EditorCheck
                     MeasureSym638("roverWheel1", key, ghost: true);
                 });
             Do(() => MeasureSym638("roverWheel1", key, ghost: false));
+            if (nudges)
+                AddSym638Nudges("roverWheel1", key);
             foreach (var (view, direction) in turns == 0 && az == 0.0 ? new (string, Vec3)[] { ("front", new Vec3(0, 0.15, 1)), ("side", new Vec3(1, 0.15, 0)), ("top", new Vec3(0.01, 1, 0.02)) } : Array.Empty<(string, Vec3)>())
             {
                 var name = view;
