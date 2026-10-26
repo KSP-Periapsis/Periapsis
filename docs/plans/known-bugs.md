@@ -28,14 +28,6 @@ reflects the position but not the attach orientation, or reflects about the wron
 gets its twin beside it. Test: a small part on a cylinder off the plane and near it, SPH and VAB; both copies flush and
 outward, positions mirror images. Consider using 653's reflection rule (`TwinLocalDelta`, flipped twin) for Mirror too.
 
-### Editor: attaching an elevon to a swept wing is "horrible" - [owner 2026-10-25]
-
-Owner: attaching an elevon to a structural (rectangular) wing works great; attaching to swept wings is horrible.
-No detail yet on what goes wrong (position, angle, flicker). Likely the surface hit on the swept wing's trailing edge:
-an angled edge gives a surface normal and attach point that the elevon's surface-attach node aligns to badly, or the
-pick lands on the wing's top/bottom face instead of the edge (thin mesh). Reproduce with a stock swept wing
-(e.g. a delta or swept wing part) and an elevon, Radial x2 too, compare with the structural wing; one picture each.
-
 ### Editor: surface snap steps - owner expects 12.5 degree increments, not reproduced - [owner 2026-10-25]
 
 Owner: "snapping items to a round surface does not snap to 12.5 degree increments like earlier." Plan 653 measured the hover

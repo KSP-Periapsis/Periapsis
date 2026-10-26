@@ -82,6 +82,8 @@ public class EditorFixes353Tests
         var faceish = new Vec3(0, 0.2, 1).Normalized;
         Near(faceish, EditorSurfaceAttach.FlattenEdgeNormal(faceish, thin));
         Near(new Vec3(0, 0, -1), EditorSurfaceAttach.FlattenEdgeNormal(new Vec3(0, 0, -1), thin));
+        // Plan 665: the grey swept wing's trailing bevel leans 32 degrees from the face (normal . thin 0.85): still an edge.
+        Near(new Vec3(0.235, -0.468, 0).Normalized, EditorSurfaceAttach.FlattenEdgeNormal(new Vec3(0.235, -0.468, 0.852).Normalized, thin));
         Assert.Equal(0, EditorSurfaceAttach.FlatAxisOf(new Vec3(0.19, 1.9, 4.1)));
         Assert.Equal(2, EditorSurfaceAttach.FlatAxisOf(new Vec3(1.9, 4.1, 0.19)));
         Assert.Equal(-1, EditorSurfaceAttach.FlatAxisOf(new Vec3(1.25, 1.9, 1.25)));

@@ -266,11 +266,11 @@ public static class EditorSurfaceAttach
         if (System.Math.Abs(along) >= EdgeFaceDot)
             return normal;
         var inPlane = n - t * along;
-        return inPlane.SqrMagnitude < 0.09 ? normal : inPlane.Normalized;
+        return inPlane.SqrMagnitude < 0.04 ? normal : inPlane.Normalized;
     }
 
-    /// <summary>A hit normal whose dot with a plate's thin axis is at least this is the plate's face, not its edge (cosine of 37 degrees). [H] our choice.</summary>
-    public const double EdgeFaceDot = 0.8;
+    /// <summary>A hit normal whose dot with a plate's thin axis is at least this is the plate's face, not its edge (cosine of 14 degrees; plan 665: it was 37 degrees, and the swept wing's trailing bevel leans only 32 degrees from the face, so it counted as a face and an elevon stood off it). Flat stock wing faces measure 0.98 to 1.0. [H] our choice.</summary>
+    public const double EdgeFaceDot = 0.97;
 
     /// <summary>The index (0 to 2) of the thin axis of a part whose box is <paramref name="size"/>, or -1 when it is not a flat plate (<see cref="FlatPlateRatio"/>).</summary>
     public static int FlatAxisOf(Vec3 size)

@@ -223,6 +223,13 @@ public sealed partial class EditorCheck
             Do(Finish);
             return;
         }
+        if (_elevon665 is not null)
+        {
+            Do(() => _report["fixes"] = _fixes);
+            AddElevon665();
+            Do(Finish);
+            return;
+        }
         if (_sym633 is not null)
         {
             Do(() => _report["fixes"] = _fixes);

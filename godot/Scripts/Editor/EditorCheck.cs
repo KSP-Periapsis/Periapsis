@@ -105,6 +105,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _gearMethod = FlowCheckInput.Arg(args, "-gear-method") == "1" ? 1 : 0,
             _gearOnly = FlowCheckInput.Arg(args, "-gear-only") is not null,
             _sym633 = FlowCheckInput.Arg(args, "-sym633"),
+            _elevon665 = FlowCheckInput.Arg(args, "-elevon665"),
             _sym638 = FlowCheckInput.Arg(args, "-sym638"),
             _shotSuffix = FlowCheckInput.Arg(args, "-gear-suffix") ?? "",
             _actionGroupsMode = actionGroups,
