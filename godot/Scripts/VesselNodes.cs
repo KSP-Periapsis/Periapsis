@@ -1078,7 +1078,9 @@ public sealed class VesselNodes
                 var firing = part.EngineRunning;
                 var plumeStart = Time.GetTicksUsec();
                 rootOrigin ??= Root.GlobalPosition; // plan 618: the root does not move inside this loop
-                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, rootOrigin.Value, _plumeTime, part.EngineSecondaryMode);
+                // Plan 656: a solid motor cannot be throttled, so its plume is full whatever the vessel's throttle (as its sound and its thrust are).
+                var plumeThrottle = Periapsis.Sim.Presentation.SoundRules.EnginePower(firing, plumes.Style == PlumeStyle.Solid, throttle);
+                plumes.Apply(firing, plumeThrottle, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, rootOrigin.Value, _plumeTime, part.EngineSecondaryMode);
                 _plumeUsec += Time.GetTicksUsec() - plumeStart;
                 PartLaps.Lap(12, ref partLap);
             }

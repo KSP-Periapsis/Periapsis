@@ -95,9 +95,12 @@ public static class FlightInputRules
     {
         var throttle = frame.PreviousThrottle;
         var ramp = throttleRampPerSecond * ThrottleRampFactor(frame.PreviousThrottle, frame.FineLowThrottle);
-        if (frame.ThrottleUpHeld)
+        // Plan 656: Alt is the physics-warp modifier and never a throttle key. A keyboard's AltGr (the right Alt of many layouts) also
+        // reads as Ctrl, which is throttle down, so the ramp keys do nothing while the modifier is down.
+        var ramping = !frame.WarpPhysicsModifierHeld;
+        if (ramping && frame.ThrottleUpHeld)
             throttle += ramp * frame.DeltaTime;
-        if (frame.ThrottleDownHeld)
+        if (ramping && frame.ThrottleDownHeld)
             throttle -= ramp * frame.DeltaTime;
         if (frame.ThrottleMaxPressed)
             throttle = 1.0;

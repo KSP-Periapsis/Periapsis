@@ -30,13 +30,6 @@ reflects the position but not the attach orientation, or reflects about the wron
 gets its twin beside it. Test: a small part on a cylinder off the plane and near it, SPH and VAB; both copies flush and
 outward, positions mirror images. Consider using 653's reflection rule (`TwinLocalDelta`, flipped twin) for Mirror too.
 
-### Alt lowers the throttle - [owner 2026-10-25]
-
-Pressing Alt reduces the throttle. Alt is the physics-warp modifier (Alt + `.`/`,`), and the throttle keys are Shift
-(up) and Ctrl (down), so Alt must not touch the throttle. Owner decision: remove Alt from the throttle binding. Check
-the flight key map (and the settings' key list) for Alt bound to throttle-down; test that Alt + warp keys change the
-physics warp and leave the throttle unchanged.
-
 ### Editor: changing a tank's fuel amount does not move the CoM marker - [owner 2026-10-25]
 
 Owner: in the SPH, changing the fuel in a plane's tank (part window resource sliders) leaves the CoM marker where it
@@ -63,14 +56,6 @@ Owner: "snapping items to a round surface does not snap to 12.5 degree increment
 `EditorSurfaceAttach.SnapDivisions`, the plan 017b/274 value; the bar's "snap 8"), for a gear, a wing, a control surface and a fin on a
 fuselage, Radial x2. No plan, doc or install file names a finer step (the install's `settings.cfg` has only `VAB_USE_ANGLE_SNAP`). Ask the owner
 which part, which parent and which step they remember (the gizmo's own rotation snap is 15 degrees); if a finer step is wanted it is the one constant.
-
-### Solid boosters can still be throttled - [owner 2026-10-25]
-
-Owner: "SRB can still be throttled." In the original a solid booster ignores the throttle (`throttleLocked = True`
-in its engine module): once lit it burns at full thrust (only the thrust limiter, set before launch, scales it).
-`throttleLocked` is already parsed (`StockEngineSpec`, `DemoEngineModule`, `ActiveEngines`, `PartActions`,
-`DemoFreePlaySession`), so some path still applies the throttle to it: check the thrust a lit booster gives at
-throttle 0 and 0.5 (sim force, plume and sound, fuel flow) and find the path that ignores the flag.
 
 ### Re-entry plasma shows on an ascent at 1,000 m/s, 50 km - [owner 2026-10-25]
 
