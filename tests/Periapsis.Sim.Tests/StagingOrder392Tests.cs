@@ -42,7 +42,8 @@ public sealed class StagingOrder392Tests
 
             // Editor: top row of GetStages is the highest stage and holds the same parts as istg == max.
             var load = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
-            var draft = (load as EditorAssemblyDraftCraftLoader.LoadResult.Success)?.Draft;
+            // Plan 663: a craft that names parts this install lacks (M2X/M3X) loads without them now; still not chased here.
+            var draft = load is EditorAssemblyDraftCraftLoader.LoadResult.Success { Missing.Any: false } whole ? whole.Draft : null;
             if (draft is null) { legacy++; continue; } // old-format craft (M2X/M3X): not chased, plan 392 scope
             var rows = draft.GetStages();
             if (rows.Count == 0) continue;

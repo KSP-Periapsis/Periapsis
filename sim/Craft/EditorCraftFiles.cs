@@ -169,10 +169,18 @@ public static class EditorCraftFiles
     /// <summary>
     /// Loads a craft file into a new draft. On failure <paramref name="error"/> holds the parse diagnostics or the loader's problems, one per line.
     /// </summary>
-    public static EditorAssemblyDraft? Load(string path, PartCatalogue catalogue, out IReadOnlyList<string> warnings, out string error)
+    public static EditorAssemblyDraft? Load(string path, PartCatalogue catalogue, out IReadOnlyList<string> warnings, out string error) =>
+        Load(path, catalogue, out warnings, out error, out _);
+
+    /// <summary>
+    /// As <see cref="Load(string, PartCatalogue, out IReadOnlyList{string}, out string)"/>, and says which parts of the file the catalogue does not hold (plan 663): they are left out of the draft,
+    /// <paramref name="missing"/> names them, and the first of <paramref name="warnings"/> is the notice to show the player.
+    /// </summary>
+    public static EditorAssemblyDraft? Load(string path, PartCatalogue catalogue, out IReadOnlyList<string> warnings, out string error, out MissingPartsReport missing)
     {
         warnings = Array.Empty<string>();
         error = "";
+        missing = MissingPartsReport.None;
         var parsed = ConfigParser.ParseFile(path);
         if (!parsed.Success || parsed.File is null)
         {
@@ -183,6 +191,7 @@ public static class EditorCraftFiles
         {
             case EditorAssemblyDraftCraftLoader.LoadResult.Success success:
                 warnings = success.Warnings;
+                missing = success.Missing ?? MissingPartsReport.None;
                 return success.Draft;
             case EditorAssemblyDraftCraftLoader.LoadResult.Failure failure:
                 error = string.Join("\n", failure.Problems);

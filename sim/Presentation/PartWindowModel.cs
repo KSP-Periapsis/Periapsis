@@ -320,6 +320,9 @@ public sealed partial class PartWindowModel
 
         if (info.Engine is { IsJet: true } jet)
             m.Info.Add(new PartWindowInfoRow("Air thrust", JetText(jet)));
+        // Plan 663: a module this build does not implement stays inert; the window says so.
+        if (session?.UnsupportedModulesOf(info.PartName) is { Count: > 0 } unsupportedModules)
+            m.Info.Add(new PartWindowInfoRow("Unsupported", string.Join(", ", unsupportedModules) + " (inert)"));
 
         if (session is null) return m;
         var vi = info.VesselIndex;

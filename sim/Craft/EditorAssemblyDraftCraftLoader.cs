@@ -24,7 +24,10 @@ public static class EditorAssemblyDraftCraftLoader
     public abstract record LoadResult
     {
         /// <summary>Successful load: the draft is fully populated and ready for editing. <c>Warnings</c> lists attachments placed through the surface path instead of the named node (plan 081).</summary>
-        public sealed record Success(EditorAssemblyDraft Draft, IReadOnlyList<string> Warnings) : LoadResult
+        /// <param name="Draft">The draft.</param>
+        /// <param name="Warnings">The notices; when parts were left out (<see cref="Missing"/>) the first one is the notice the player is told (plan 663).</param>
+        /// <param name="Missing">Plan 663: the parts the catalogue does not hold that were left out (null or <see cref="MissingPartsReport.None"/> when none).</param>
+        public sealed record Success(EditorAssemblyDraft Draft, IReadOnlyList<string> Warnings, MissingPartsReport? Missing = null) : LoadResult
         {
             /// <summary>A load with no warnings.</summary>
             public Success(EditorAssemblyDraft draft) : this(draft, Array.Empty<string>())
@@ -57,8 +60,14 @@ public static class EditorAssemblyDraftCraftLoader
         // Parse facility type from craft header
         var facility = ParseFacility(craft.Type);
 
+        // Plan 663: a part the catalogue does not hold (a pack that was uninstalled) is left out and the player is told; the load goes on without it.
+        craft = CraftMissingParts.Strip(craft, catalogue, out var missingReport);
+        var warnings = new List<string>();
+        if (missingReport.Any)
+            warnings.Add(missingReport.Notice);
+
         if (craft.Parts.Count == 0)
-            return new LoadResult.Success(new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag });
+            return new LoadResult.Success(new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag }, warnings, missingReport);
 
         // Pass 1: Validate all part names exist in the catalogue.
         var missingParts = new HashSet<string>(StringComparer.Ordinal);
@@ -83,7 +92,6 @@ public static class EditorAssemblyDraftCraftLoader
         var entryIdByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
         var entryIdByPartIndex = new Dictionary<int, string>();
         var unresolvedProblems = new List<string>();
-        var warnings = new List<string>();
 
         // Pass 2: Place the root (first PART in file order).
         var rootPart = craft.Parts[0];
@@ -280,6 +288,12 @@ public static class EditorAssemblyDraftCraftLoader
         ReadKalPrograms(craft, draft, entryIdByPartIndex, catalogue, warnings);
         ReadActionAssignments(craft, draft, entryIdByPartIndex, catalogue);
 
+        // Plan 663: the modules of the file this build does not implement stay inert and are written back as read.
+        var modules = Periapsis.Data.Parts.ModuleSupport.For(catalogue);
+        foreach (var (partIndex, kept) in entryIdByPartIndex)
+            if (modules.UnsupportedNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptNodes)
+                draft.SetKeptModules(kept, keptNodes);
+
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
         ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);
 
@@ -293,7 +307,7 @@ public static class EditorAssemblyDraftCraftLoader
                 draft.SetLinkedMesh(linkedEntryId, linked);
         }
 
-        return new LoadResult.Success(draft, warnings);
+        return new LoadResult.Success(draft, warnings, missingReport);
     }
 
     /// <summary>
@@ -406,7 +420,7 @@ public static class EditorAssemblyDraftCraftLoader
     /// child (exact ids, order-independent). A file with no <c>link</c> values at all falls back to
     /// reading <c>attm</c>/<c>srfN</c>/<c>attN</c> against parts earlier in the file.
     /// </summary>
-    private static Dictionary<int, int> BuildParentMap(CraftDocument craft, Dictionary<string, int> indexByPartValue, HashSet<string> known)
+    internal static Dictionary<int, int> BuildParentMap(CraftDocument craft, Dictionary<string, int> indexByPartValue, HashSet<string> known)
     {
         var parentByChild = new Dictionary<int, int>();
         var anyLink = false;

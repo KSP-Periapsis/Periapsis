@@ -449,7 +449,7 @@ public class FuelLinesStruts336Tests
                 failures.Add($"{Path.GetFileName(file)}: {linked} of {resolvable} resolvable struts resolved");
 
             var load = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
-            if (load is EditorAssemblyDraftCraftLoader.LoadResult.Failure miss && miss.Problems.All(x => x.StartsWith("Missing part: ", StringComparison.Ordinal)))
+            if (load is EditorAssemblyDraftCraftLoader.LoadResult.Success { Missing.Any: true }) // plan 663: parts the install does not define are left out now (the editor used to refuse the file)
             {
                 excluded += resolvable;
                 continue;

@@ -119,6 +119,10 @@ public sealed partial class PartWindowModel
         if (!string.IsNullOrEmpty(costLine))
             m.Info.Add(new PartWindowInfoRow("Cost", costLine!));
 
+        // Plan 663: a module this build does not implement stays inert; the window says so, and the craft keeps its config and state.
+        if (part.UnsupportedModules.Count > 0)
+            m.Info.Add(new PartWindowInfoRow("Unsupported", string.Join(", ", part.UnsupportedModules) + " (inert)"));
+
         if (part.Variants is { } variants)
         {
             var active = variants.Active(settings.SelectedVariant);

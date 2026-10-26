@@ -657,7 +657,7 @@ public partial class Boot : Node3D
                 try
                 {
                     // Plan 260/272: the resume steps and their order are FlightResume's, the same call the Unity host makes.
-                    var resumed = FlightResume.Apply(_session, resumeContent.SfsText);
+                    var resumed = FlightResume.Apply(_session, resumeContent.SfsText, _boot.PartCatalogue); // plan 663: a part the catalogue does not hold is left out and said so
                     foreach (var skipped in resumed.SkippedUnknownRef)
                         GD.PushWarning($"[Periapsis.Godot] resume: vessel skipped, unknown body reference: {skipped}");
                     GD.Print($"[Periapsis.Godot] resume: {resumed.VesselCount} vessel(s) at UT {resumed.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} from {Request!.GameSlug}/{resumePoint}");

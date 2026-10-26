@@ -900,7 +900,7 @@ public sealed partial class VesselEditor : Node
         _placement.Cancel();
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
-        var loaded = EditorCraftFiles.Load(path, _catalogue, out var warnings, out var error);
+        var loaded = EditorCraftFiles.Load(path, _catalogue, out var warnings, out var error, out var missingParts);
         if (loaded is null)
         {
             Note("Load failed: " + error.Split('\n')[0]);
@@ -921,8 +921,12 @@ public sealed partial class VesselEditor : Node
         var lockedOnLoad = LockedPartsInDraft();
         _lockedCount = lockedOnLoad.Count;
         RefreshCost(); // plan 415
-        Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : "")
-            + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""));
+        // Plan 663: parts the catalogue does not hold (a pack that was uninstalled) are left out; the notice leads and stays longer than a usual note.
+        var missingNotice = missingParts.Any ? "Warning: " + missingParts.Notice + " Saving writes the craft without them. " : "";
+        var otherWarnings = warnings.Count - (missingParts.Any ? 1 : 0);
+        Note(missingNotice + $"Loaded {Path.GetFileName(path)}" + (otherWarnings > 0 ? $" ({otherWarnings} warning(s))" : "")
+            + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""),
+            missingParts.Any ? MissingPartsNoteSeconds : NoteSeconds);
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
         return true;
     }
@@ -1360,16 +1364,23 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
     }
 
-    private void Note(string text)
+    private void Note(string text) => Note(text, NoteSeconds);
+
+    private void Note(string text, double seconds)
     {
         _lastNote = text;
         _noteAge = 0;
+        _noteSeconds = seconds;
         UpdateStatus();
     }
 
     // Plan 514: a note (a refused launch, a locked part) is a timed message, not a permanent line.
     private const double NoteSeconds = 6.0;
     private double _noteAge;
+    private double _noteSeconds = NoteSeconds;
+
+    /// <summary>Plan 663: how long the notice of parts left out of a loaded craft stays on the status line (seconds): longer than a usual note, it says what the player must fix.</summary>
+    private const double MissingPartsNoteSeconds = 30.0;
 
     /// <summary>The status line: the part in hand, else the last note, with the parts and the dry mass of the craft.</summary>
     public void UpdateStatus()
@@ -1637,7 +1648,7 @@ public sealed partial class VesselEditor : Node
         if (_lastNote.Length > 0)
         {
             _noteAge += delta;
-            if (_noteAge >= NoteSeconds)
+            if (_noteAge >= _noteSeconds)
             {
                 _lastNote = "";
                 UpdateStatus();

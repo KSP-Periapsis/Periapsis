@@ -2970,6 +2970,11 @@ public sealed class World
                     $"{link.NodeKey},{link.OtherInstanceId},{(link.IsSurface ? "surface" : "stack")}"));
         }
 
+        // Plan 663: the modules of the part this build does not implement, as the craft or save had them (their config and their state, unread).
+        if (part.KeptModules is { } keptModules)
+            foreach (var module in keptModules)
+                kids.Add(module);
+
         return new ConfigNode("PART", kids);
     }
 

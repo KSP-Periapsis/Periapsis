@@ -623,6 +623,16 @@ public static class EditorAssemblyDraftCraftWriter
             }
         }
 
+        // --- Modules this build does not implement (plan 663): the nodes the loaded craft had, written back as read ---
+        if (entry.KeptModules is { } keptModules)
+        {
+            foreach (var kept in keptModules)
+            {
+                nodes.Add(kept);
+                elements.Add(kept);
+            }
+        }
+
         // --- Action groups (plan 375): inside the matching MODULE blocks, defaults included, unknown actions as read ---
         catalogue.TryGet(entry.PartName, out var actionDef);
         CraftActionGroups.Append(actionDef, settings?.Actions, nodes, elements);

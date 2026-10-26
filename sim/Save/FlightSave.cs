@@ -391,7 +391,10 @@ public static class FlightSave
             var flagMirrored = FirstPair(child, "flagMirrored");
             var crossFeedStr = FirstPair(child, "crossFeed");
             var mirrorAxisStr = FirstPair(child, "mirrorAxis");
+            // Plan 663: the MODULE nodes under a saved PART are the ones this build kept unread (modules it does not implement), written back as they came.
+            var keptModules = child.Nodes.Where(n => string.Equals(n.Name, "MODULE", StringComparison.Ordinal)).ToList();
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
+                KeptModules: keptModules.Count > 0 ? keptModules : null,
                 MirrorAxis: int.TryParse(mirrorAxisStr?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var mirrorAxisOn) && mirrorAxisOn is >= 0 and <= 2 ? mirrorAxisOn : -1,
                 CrossFeed: bool.TryParse(crossFeedStr?.Trim(), out var crossFeedOn) ? crossFeedOn : null,
                 CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),

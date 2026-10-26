@@ -367,11 +367,11 @@ PART
     }
 
     /// <summary>
-    /// Failure path test: a CraftDocument references a part name not in the catalogue.
-    /// The loader should return a Failure result naming the missing part, not throw an exception.
+    /// Missing-part path (plan 663): a CraftDocument references a part name not in the catalogue.
+    /// The loader leaves it out and returns a Success whose notice names the part, not a Failure and not an exception.
     /// </summary>
     [Fact]
-    public void Load_missing_part_returns_failure_not_exception()
+    public void Load_missing_part_leaves_it_out_and_names_it_in_the_notice()
     {
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
@@ -400,15 +400,14 @@ PART
 ";
         var reducedCatalogue = PartCatalogue.FromText(reducedConfigText);
 
-        // Load with the reduced catalogue — should fail with a Failure result
+        // Load with the reduced catalogue. Plan 663: a missing part no longer fails the load: it is left out and the notice names it.
         var result = EditorAssemblyDraftCraftLoader.Load(doc, reducedCatalogue);
 
-        Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Failure>(result);
-        var failure = (EditorAssemblyDraftCraftLoader.LoadResult.Failure)result;
-
-        // The problems list should mention the missing part
-        Assert.NotEmpty(failure.Problems);
-        Assert.Contains("Missing part: enginePart", failure.Problems);
+        var success = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.True(success.Missing!.Any);
+        Assert.Contains("enginePart", success.Missing.MissingNames);
+        Assert.DoesNotContain(success.Draft.Entries, e => e.PartName == "enginePart");
+        Assert.Contains("enginePart", success.Warnings[0]);
     }
 
     /// <summary>

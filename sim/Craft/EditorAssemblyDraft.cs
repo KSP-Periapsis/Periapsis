@@ -29,7 +29,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     string? FuelLineTargetEntryId = null,
     LinkedMeshAttachment? LinkedMesh = null,
     string? StrutTargetEntryId = null,
-    int MirrorAxis = -1) // plan 638: a Radial twin is a true reflection: the part's own axis (0 to 2) its drawn geometry is negated along before the pose turns it (the craft file's mir = 1,1,-1); -1: not flipped
+    int MirrorAxis = -1, // plan 638: a Radial twin is a true reflection: the part's own axis (0 to 2) its drawn geometry is negated along before the pose turns it (the craft file's mir = 1,1,-1); -1: not flipped
+    IReadOnlyList<Periapsis.Data.Config.ConfigNode>? KeptModules = null) // plan 663: the MODULE nodes of the loaded craft this build does not implement, kept as read and written back as read (never edited here)
 {
     /// <summary>The entry a compound part (fuel line or strut) reaches (plan 336), or null.</summary>
     public string? LinkTargetEntryId => FuelLineTargetEntryId ?? StrutTargetEntryId;
@@ -1022,6 +1023,23 @@ public sealed partial class EditorAssemblyDraft
         var settings = (_entries[i].LaunchSettings ?? default).WithKal(program);
         _entries[i] = _entries[i] with { LaunchSettings = settings.IsEmpty ? null : settings };
     }
+
+    /// <summary>
+    /// Keep the <c>MODULE</c> nodes of a loaded craft part that this build does not implement (plan 663), to write back unchanged. One entry only (a module's own state is the part's own).
+    /// Null or empty clears them. Throws for an unknown entry id.
+    /// </summary>
+    public void SetKeptModules(string entryId, IReadOnlyList<Periapsis.Data.Config.ConfigNode>? nodes)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { KeptModules = nodes is { Count: > 0 } ? nodes : null };
+    }
+
+    /// <summary>The kept unsupported modules of an entry (plan 663), or null for none.</summary>
+    public IReadOnlyList<Periapsis.Data.Config.ConfigNode>? KeptModulesOf(string entryId) =>
+        TryGetEntry(entryId, out var entry) ? entry.KeptModules : null;
 
     /// <summary>The KAL program of an entry, or null for none (plan 459).</summary>
     public Periapsis.Sim.Robotics.KalProgram? KalProgramOf(string entryId) =>

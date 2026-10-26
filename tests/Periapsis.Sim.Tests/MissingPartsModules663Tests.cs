@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.Vessel;
+using SimWorld = Periapsis.Sim.World.World;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 663 (phase 6 of plan 623): a craft or save that names a part the catalogue does not hold loads without it and the player is told; a part module the engine does not
+/// implement is inert, listed once, and its config and state travel through craft and save files unchanged. Fixtures are hand-written; nothing of a pack is read.
+/// </summary>
+public class MissingPartsModules663Tests
+{
+    private const string StockPartsText = """
+        PART
+        {
+            name = podPart
+            mass = 0.8
+            node_stack_top = 0,1,0, 0,1,0, 1
+            node_stack_bottom = 0,-1,0, 0,-1,0, 1
+            MODULE { name = ModuleCommand }
+        }
+        PART
+        {
+            name = tankPart
+            mass = 1
+            node_stack_top = 0,1,0, 0,1,0, 1
+            node_stack_bottom = 0,-1,0, 0,-1,0, 1
+        }
+        PART
+        {
+            name = enginePart
+            mass = 1.5
+            node_stack_top = 0,1,0, 0,1,0, 1
+            node_stack_bottom = 0,-1,0, 0,-1,0, 1
+            MODULE { name = ModuleEngines }
+        }
+        """;
+
+    private const string ModPartText = """
+        PART
+        {
+            name = modTank
+            mass = 2
+            node_stack_top = 0,1,0, 0,1,0, 1
+            node_stack_bottom = 0,-1,0, 0,-1,0, 1
+            MODULE { name = ModuleEngines }
+            MODULE
+            {
+                name = ModuleMysteryX
+                depth = 3
+            }
+        }
+        """;
+
+    /// <summary>The stock parts, plus (when asked) a part that sits in a mod folder and declares a module no stock part has.</summary>
+    private static PartCatalogue Catalogue(bool withModPart)
+    {
+        var parts = PartCatalogue.FromText(StockPartsText).Parts.ToList();
+        if (withModPart)
+        {
+            var mod = PartCatalogue.FromText(ModPartText).Parts.Single();
+            mod.SourceNode.SourceFile = "ModPack/Parts/modTank.cfg"; // what the config database stamps on a node of a mod folder
+            parts.Add(mod);
+        }
+        return new PartCatalogue(parts);
+    }
+
+    private static string Craft(params string[] partBlocks) =>
+        "ship = Probe\nversion = 1.0\ntype = VAB\n" + string.Join("\n", partBlocks);
+
+    private static string PartBlock(string value, double y, string[] links, string[] attN, string extra = "") =>
+        "PART\n{\n\tpart = " + value + "\n\tpos = 0," + y.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",0\n\trot = 0,0,0,1\n"
+        + string.Concat(links.Select(l => "\tlink = " + l + "\n"))
+        + string.Concat(attN.Select(a => "\tattN = " + a + "\n"))
+        + extra + "}\n";
+
+    /// <summary>pod on top, a tank that is missing from the catalogue, an engine below it (a stack).</summary>
+    private static string StackWithMissingMiddle() => Craft(
+        PartBlock("podPart_1", 0, new[] { "goneTank_2" }, new[] { "bottom,goneTank_2" }),
+        PartBlock("goneTank_2", -2, new[] { "enginePart_3" }, new[] { "top,podPart_1", "bottom,enginePart_3" }),
+        PartBlock("enginePart_3", -4, Array.Empty<string>(), new[] { "top,goneTank_2" }));
+
+    [Fact]
+    public void Strip_of_a_craft_with_nothing_missing_returns_the_same_document()
+    {
+        var doc = CraftDocument.Parse(Craft(PartBlock("podPart_1", 0, Array.Empty<string>(), Array.Empty<string>())));
+
+        var stripped = CraftMissingParts.Strip(doc, Catalogue(false), out var report);
+
+        Assert.Same(doc, stripped);
+        Assert.False(report.Any);
+        Assert.Equal("", report.Notice);
+    }
+
+    [Fact]
+    public void Strip_leaves_out_a_missing_middle_part_and_joins_what_hung_on_it_to_the_part_above()
+    {
+        var doc = CraftDocument.Parse(StackWithMissingMiddle());
+
+        var stripped = CraftMissingParts.Strip(doc, Catalogue(false), out var report);
+
+        Assert.Equal(new[] { "goneTank" }, report.MissingNames);
+        Assert.Equal(1, report.MissingInstances);
+        Assert.Equal(2, report.RemainingParts);
+        Assert.Equal(1, report.ReattachedParts);
+        Assert.False(report.RootMissing);
+        Assert.Equal(new[] { "podPart_1", "enginePart_3" }, stripped.Parts.Select(p => p.PartValue));
+        // The pod no longer lists the missing part and lists the engine that hung on it; nothing points at the missing part any more.
+        Assert.Equal(new[] { "enginePart_3" }, stripped.Parts[0].Links);
+        Assert.DoesNotContain(stripped.Parts, p => p.Elements.OfType<ConfigPair>().Any(pair => pair.Value.Contains("goneTank")));
+        // The document it came from is untouched.
+        Assert.Equal(3, doc.Parts.Count);
+        Assert.Contains("1 part is not installed", report.Notice);
+        Assert.Contains("goneTank", report.Notice);
+        Assert.Contains("joined to the part above", report.Notice);
+    }
+
+    [Fact]
+    public void Strip_with_the_root_missing_makes_the_largest_piece_left_the_root()
+    {
+        // goneRoot has two children: a lone tank and an engine with a tank under it (the larger piece).
+        var doc = CraftDocument.Parse(Craft(
+            PartBlock("goneRoot_1", 0, new[] { "tankPart_2", "enginePart_3" }, new[] { "bottom,tankPart_2" }),
+            PartBlock("tankPart_2", -2, Array.Empty<string>(), new[] { "top,goneRoot_1" }),
+            PartBlock("enginePart_3", -4, new[] { "tankPart_4" }, new[] { "top,goneRoot_1", "bottom,tankPart_4" }),
+            PartBlock("tankPart_4", -6, Array.Empty<string>(), new[] { "top,enginePart_3" })));
+
+        var stripped = CraftMissingParts.Strip(doc, Catalogue(false), out var report);
+
+        Assert.True(report.RootMissing);
+        Assert.Equal(3, report.RemainingParts);
+        Assert.Equal("enginePart_3", stripped.Parts[0].PartValue);
+        Assert.Equal(new[] { "enginePart_3", "tankPart_2", "tankPart_4" }, stripped.Parts.Select(p => p.PartValue));
+        Assert.Contains("tankPart_2", stripped.Parts[0].Links);
+        Assert.Contains("tankPart_4", stripped.Parts[0].Links);
+        Assert.Contains("root part was among them", report.Notice);
+    }
+
+    [Fact]
+    public void Strip_with_every_part_missing_leaves_an_empty_craft_and_says_so()
+    {
+        var doc = CraftDocument.Parse(Craft(PartBlock("goneA_1", 0, Array.Empty<string>(), Array.Empty<string>())));
+
+        var stripped = CraftMissingParts.Strip(doc, Catalogue(false), out var report);
+
+        Assert.Empty(stripped.Parts);
+        Assert.Equal(0, report.RemainingParts);
+        Assert.Contains("Nothing is left of the craft", report.Notice);
+    }
+
+    [Fact]
+    public void The_editor_loads_a_craft_with_a_removed_part_without_it_and_with_the_notice()
+    {
+        var doc = CraftDocument.Parse(StackWithMissingMiddle());
+
+        var result = EditorAssemblyDraftCraftLoader.Load(doc, Catalogue(false));
+
+        var success = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(result);
+        Assert.Equal(new[] { "podPart", "enginePart" }, success.Draft.Entries.Select(e => e.PartName));
+        Assert.True(success.Missing!.Any);
+        Assert.Equal(new[] { "goneTank" }, success.Missing.MissingNames);
+        Assert.Contains("goneTank", success.Warnings[0]);
+        Assert.Contains("not installed", success.Warnings[0]);
+        // The engine is still hanging on the pod, not on nothing.
+        var engine = success.Draft.Entries.Single(e => e.PartName == "enginePart");
+        Assert.Equal(success.Draft.Entries.Single(e => e.PartName == "podPart").EntryId, engine.ParentEntryId);
+    }
+
+    [Fact]
+    public void A_craft_file_of_the_editor_load_path_reports_the_missing_parts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-663-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "gone.craft");
+        File.WriteAllText(path, StackWithMissingMiddle());
+
+        var draft = EditorCraftFiles.Load(path, Catalogue(false), out var warnings, out var error, out var missing);
+
+        Assert.NotNull(draft);
+        Assert.Equal("", error);
+        Assert.True(missing.Any);
+        Assert.Equal(missing.Notice, warnings[0]);
+        Assert.Equal(2, draft!.Entries.Count);
+        // The file on disk still names the part: loading changes nothing there.
+        Assert.Contains("goneTank_2", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void The_stock_catalogue_knows_its_modules_and_lists_only_the_ones_a_mod_part_adds()
+    {
+        var catalogue = Catalogue(withModPart: true);
+
+        var modules = catalogue.Modules;
+
+        Assert.True(modules.IsKnown("ModuleCommand"));
+        Assert.True(modules.IsKnown("ModuleEngines"));
+        Assert.False(modules.IsKnown("ModuleMysteryX"));
+        var unsupported = Assert.Single(modules.Unsupported);
+        Assert.Equal("ModuleMysteryX", unsupported.Name);
+        Assert.Equal(new[] { "modTank" }, unsupported.Parts);
+        Assert.Equal(new[] { "ModuleMysteryX" }, catalogue.TryGet("modTank", out var mod) ? mod!.UnsupportedModules : null);
+        Assert.Empty(catalogue.TryGet("podPart", out var pod) ? pod!.UnsupportedModules : null!);
+        // One boot line per module, naming the module and its parts, once.
+        var line = Assert.Single(modules.BootLines());
+        Assert.Contains("ModuleMysteryX", line);
+        Assert.Contains("modTank", line);
+        Assert.Contains("1 part(s)", line);
+        // A stock-only catalogue has nothing to report.
+        Assert.Empty(Catalogue(false).Modules.Unsupported);
+        Assert.Empty(Catalogue(false).Modules.BootLines());
+    }
+
+    private const string MysteryModuleBlock =
+        "\tMODULE\n\t{\n\t\tname = ModuleMysteryX\n\t\tdepth = 3\n\t\tmode = Strange Mode  \n\t\tstate = 0.1234567890123, -7e-05\n\t\tEVENTS\n\t\t{\n\t\t\tToggle\n\t\t\t{\n\t\t\t\tactive = True\n\t\t\t\tguiName = Do the thing\n\t\t\t}\n\t\t}\n\t}\n";
+
+    private static string TextOf(ConfigNode node) => ConfigWriter.WriteToString(new ConfigFile(new ConfigElement[] { node }));
+
+    private static ConfigNode MysteryNodeOf(string craftText, string partValue)
+    {
+        var doc = CraftDocument.Parse(craftText);
+        return doc.Parts.Single(p => p.PartValue == partValue).ChildNodes.Single(n => n.Name == "MODULE" && n.GetValues("name")[0] == "ModuleMysteryX");
+    }
+
+    private static string CraftWithMysteryModule() => Craft(
+        PartBlock("podPart_1", 0, new[] { "modTank_2" }, new[] { "bottom,modTank_2" }),
+        PartBlock("modTank_2", -2, Array.Empty<string>(), new[] { "top,podPart_1" }, MysteryModuleBlock));
+
+    [Fact]
+    public void An_unsupported_module_goes_through_the_editor_and_back_to_a_craft_file_byte_equal()
+    {
+        var catalogue = Catalogue(withModPart: true);
+        var original = CraftWithMysteryModule();
+        var loaded = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(original), catalogue));
+        Assert.False(loaded.Missing!.Any);
+        var tank = loaded.Draft.Entries.Single(e => e.PartName == "modTank");
+        Assert.Single(loaded.Draft.KeptModulesOf(tank.EntryId)!);
+
+        var written = EditorAssemblyDraftCraftWriter.Write(loaded.Draft, catalogue, "Probe").ToConfigString();
+
+        var before = TextOf(MysteryNodeOf(original, "modTank_2"));
+        var writtenValue = CraftDocument.Parse(written).Parts.Single(p => p.GetPartName() == "modTank").PartValue;
+        var after = TextOf(MysteryNodeOf(written, writtenValue));
+        Assert.Equal(before, after);
+        Assert.Contains("Strange Mode", after);
+        Assert.Contains("0.1234567890123", after);
+        // The stock part of the same craft got no such module.
+        Assert.DoesNotContain(CraftDocument.Parse(written).Parts.Single(p => p.GetPartName() == "podPart").ChildNodes, n => TextOf(n).Contains("ModuleMysteryX"));
+        // And it round-trips again (a second load and write changes nothing).
+        var again = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(written), catalogue));
+        var writtenAgain = EditorAssemblyDraftCraftWriter.Write(again.Draft, catalogue, "Probe").ToConfigString();
+        Assert.Equal(after, TextOf(MysteryNodeOf(writtenAgain, CraftDocument.Parse(writtenAgain).Parts.Single(p => p.GetPartName() == "modTank").PartValue)));
+    }
+
+    [Fact]
+    public void The_launch_assembly_keeps_the_unsupported_module_and_a_save_writes_it_back_byte_equal()
+    {
+        var catalogue = Catalogue(withModPart: true);
+        var doc = CraftDocument.Parse(CraftWithMysteryModule());
+        var assembly = CraftAssembly.Build(doc, catalogue.ByName);
+        var tankPart = assembly.Parts.Single(p => p.PartName == "modTank");
+        Assert.Single(tankPart.KeptModules!);
+        Assert.Null(assembly.Parts.Single(p => p.PartName == "podPart").KeptModules);
+
+        var body = new BodyRecord(2, 1e14, 3.5316e12, null, 600_000);
+        var world = new SimWorld(new[] { body }, new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+        var elements = new OrbitalElements(700_000, 0.01, 0, 0, 0, 0, 100, 2);
+        world.AddVessel(new RailsVessel(2, elements, 100, "Probe"), partNames: assembly.Parts.Select(p => p.PartName).ToList(), assemblyParts: assembly.Parts);
+        var saved = world.ToFlightSaveText();
+
+        var reloaded = Periapsis.Sim.Save.FlightSave.FindVessels(saved).Single().AssemblyParts.Single(p => p.PartName == "modTank");
+        var saveNode = ConfigParser.Parse(saved).File!.Nodes.Single(n => n.Name == "FLIGHTSTATE").Nodes.Single(n => n.Name == "VESSEL").Nodes
+            .Single(n => n.Name == "PART" && n.GetValues("partName").Contains("modTank"));
+        Assert.Equal(TextOf(tankPart.KeptModules!.Single()), TextOf(reloaded.KeptModules!.Single()));
+        Assert.Equal(TextOf(MysteryNodeOf(CraftWithMysteryModule(), "modTank_2")), TextOf(reloaded.KeptModules!.Single()));
+        Assert.Contains(saveNode.Nodes, n => TextOf(n) == TextOf(reloaded.KeptModules!.Single()));
+
+        // Saving what a save loaded changes nothing: the second save holds the same module text.
+        var second = new SimWorld(new[] { body }, new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+        var again = Periapsis.Sim.Save.FlightSave.FindVessels(saved).Single();
+        second.AddVessel(new RailsVessel(2, elements, 100, "Probe"), partNames: again.PartNames.ToList(), assemblyParts: again.AssemblyParts);
+        var secondText = second.ToFlightSaveText();
+        Assert.Equal(TextOf(reloaded.KeptModules!.Single()),
+            TextOf(Periapsis.Sim.Save.FlightSave.FindVessels(secondText).Single().AssemblyParts.Single(p => p.PartName == "modTank").KeptModules!.Single()));
+    }
+
+    private static DemoFreePlaySession SessionFor(string craftText, PartCatalogue catalogue)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-663-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "craft.craft");
+        File.WriteAllText(path, craftText);
+        return DemoFreePlaySession.Create(
+            bodyId: 2,
+            altitudeAboveSurface: 100_000,
+            bodiesConfigText: TestCraftHelper.TestBodiesText,
+            spawnOnPad: false,
+            externalCraftPath: path,
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText)));
+    }
+
+    [Fact]
+    public void A_launch_of_a_craft_with_a_removed_part_flies_without_it_and_posts_a_message()
+    {
+        var session = SessionFor(StackWithMissingMiddle(), Catalogue(false));
+
+        var parts = session.World.Vessels[0].AssemblyParts!;
+        Assert.Equal(new[] { "podPart", "enginePart" }, parts.Select(p => p.PartName));
+        Assert.Equal(parts[0].PartInstanceId, parts[1].ParentInstanceId);
+        Assert.True(session.LastMissingParts.Any);
+        Assert.Equal(new[] { "goneTank" }, session.LastMissingParts.MissingNames);
+        var message = Assert.Single(session.Messages.NewestFirst(), m => m.Title.StartsWith(DemoFreePlaySession.MissingPartsTitle, StringComparison.Ordinal));
+        Assert.Equal(MessageSeverity.Warning, message.Severity);
+        Assert.Contains("goneTank", message.Body);
+    }
+
+    [Fact]
+    public void A_launch_of_a_whole_craft_says_nothing()
+    {
+        var session = SessionFor(Craft(PartBlock("podPart_1", 0, Array.Empty<string>(), Array.Empty<string>())), Catalogue(false));
+
+        Assert.False(session.LastMissingParts.Any);
+        Assert.DoesNotContain(session.Messages.NewestFirst(), m => m.Title.StartsWith(DemoFreePlaySession.MissingPartsTitle, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Resuming_a_save_with_a_removed_part_loads_the_vessel_without_it_and_keeps_the_unsupported_module()
+    {
+        // A save whose middle part is not in the catalogue (a pack that was uninstalled) and whose engine carries a module nothing here implements.
+        var kept = ConfigParser.Parse("MODULE\n{\n\tname = ModuleMysteryX\n\tdepth = 3\n}\n").File!.Nodes.Single();
+        var parts = new[]
+        {
+            new CraftAssemblyPart("podPart_1", "podPart", new Pose(Vec3.Zero, Quat.Identity), 800.0, ParentInstanceId: null),
+            new CraftAssemblyPart("goneTank_2", "goneTank", new Pose(new Vec3(0, -2, 0), Quat.Identity), 2000.0, ParentInstanceId: "podPart_1"),
+            new CraftAssemblyPart("enginePart_3", "enginePart", new Pose(new Vec3(0, -4, 0), Quat.Identity), 1500.0, ParentInstanceId: "goneTank_2", KeptModules: new[] { kept }),
+        };
+        var body = new BodyRecord(2, 1e14, 3.5316e12, null, 600_000);
+        var world = new SimWorld(new[] { body }, new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+        var elements = new OrbitalElements(700_000, 0.01, 0, 0, 0, 0, 100, 2);
+        var inventory = new ResourceInventory(4300.0, new[]
+        {
+            new ResourceTank(new ResourceDefinition("LiquidFuel", 5.0), 100, 100, 0, ResourceFlowMode.AllVessel, OwnerPartInstanceId: "goneTank_2"),
+            new ResourceTank(new ResourceDefinition("LiquidFuel", 5.0), 10, 10, 0, ResourceFlowMode.AllVessel, OwnerPartInstanceId: "enginePart_3"),
+        });
+        world.AddVessel(new RailsVessel(2, elements, 100, "Alpha"), inventory, partNames: parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        world.SetUniversalTime(100);
+        var text = world.ToFlightSaveText();
+        var session = SessionFor(Craft(PartBlock("podPart_1", 0, Array.Empty<string>(), Array.Empty<string>())), Catalogue(false));
+
+        FlightResume.Apply(session, text, Catalogue(false));
+
+        var loaded = session.World.Vessels[0];
+        Assert.Equal(new[] { "podPart", "enginePart" }, loaded.AssemblyParts!.Select(p => p.PartName));
+        Assert.Equal("podPart_1", loaded.AssemblyParts![1].ParentInstanceId);
+        Assert.Equal(new[] { "podPart", "enginePart" }, loaded.PartNames!);
+        // The tank of the missing part is gone, and so is its weight (its saved mass less what it held).
+        Assert.Equal(new[] { "enginePart_3" }, loaded.Inventory!.Tanks.Select(t => t.OwnerPartInstanceId));
+        Assert.Equal(4300.0 - (2000.0 - 100 * 5.0), loaded.Inventory.DryMassKg, 6);
+        Assert.True(session.LastMissingParts.Any);
+        Assert.Contains(session.Messages.NewestFirst(), m => m.Title.StartsWith(DemoFreePlaySession.MissingPartsTitle, StringComparison.Ordinal) && m.Body.Contains("goneTank"));
+        // The module of the part that is left is still there as it was, to be saved again.
+        Assert.Equal(TextOf(kept), TextOf(loaded.AssemblyParts[1].KeptModules!.Single()));
+    }
+
+    [Fact]
+    public void Resuming_without_a_catalogue_keeps_every_part_as_saved()
+    {
+        var parts = new[]
+        {
+            new CraftAssemblyPart("podPart_1", "podPart", new Pose(Vec3.Zero, Quat.Identity), 800.0, ParentInstanceId: null),
+            new CraftAssemblyPart("goneTank_2", "goneTank", new Pose(new Vec3(0, -2, 0), Quat.Identity), 2000.0, ParentInstanceId: "podPart_1"),
+        };
+        var body = new BodyRecord(2, 1e14, 3.5316e12, null, 600_000);
+        var world = new SimWorld(new[] { body }, new Dictionary<int, Vec3> { [2] = Vec3.Zero });
+        world.AddVessel(new RailsVessel(2, new OrbitalElements(700_000, 0.01, 0, 0, 0, 0, 100, 2), 100, "Alpha"), partNames: parts.Select(p => p.PartName).ToList(), assemblyParts: parts);
+        world.SetUniversalTime(100);
+        var session = SessionFor(Craft(PartBlock("podPart_1", 0, Array.Empty<string>(), Array.Empty<string>())), Catalogue(false));
+
+        FlightResume.Apply(session, world.ToFlightSaveText());
+
+        Assert.Equal(2, session.World.Vessels[0].AssemblyParts!.Count);
+        Assert.False(session.LastMissingParts.Any);
+    }
+
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public MissingPartsModules663Tests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
+
+    private static bool IsModPart(PartDefinition part) =>
+        part.SourceNode.SourceFile is { } file && file.IndexOf('/') > 0
+        && !file.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !file.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The corpus acceptance (plan 623 phase 6): the craft files the modded copy came with (<c>PERIAPSIS_MOD_CORPUS</c>, <c>preexisting-ships/</c>, built with the Mk2 expansion pack) load with the pack installed, keeping every
+    /// module the engine leaves inert byte for byte through the editor and back; and with the pack removed they load without its parts, with the notice, instead of being refused. Returns early without the corpus.
+    /// </summary>
+    [Fact]
+    public void The_corpus_crafts_load_with_the_pack_keep_unsupported_modules_and_load_without_it_with_the_notice()
+    {
+        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
+        var ships = root is null ? null : Path.Combine(root, "preexisting-ships");
+        if (ships is null || !Directory.Exists(ships) || !Directory.Exists(Path.Combine(root!, "GameData")))
+            return;
+        var modded = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root!)).Catalogue;
+        var stockOnly = new PartCatalogue(modded.Parts.Where(p => !IsModPart(p)).ToList());
+        var files = Directory.EnumerateFiles(ships, "*.craft").OrderBy(f => f, StringComparer.Ordinal).ToList();
+        Assert.NotEmpty(files);
+        _output.WriteLine("unsupported modules in the modded catalogue: " + string.Join(", ", modded.Modules.Unsupported.Select(u => u.Name + " (" + u.Parts.Count + " parts)")));
+
+        int loaded = 0, withKept = 0, keptNodes = 0, notWhole = 0, withoutPack = 0, withoutPackRefused = 0;
+        var failures = new List<string>();
+        foreach (var file in files)
+        {
+            var doc = CraftDocument.Parse(ConfigParser.ParseFile(file).File!);
+            var original = doc.Parts.SelectMany(p => modded.Modules.UnsupportedNodesOf(p.ChildNodes) ?? Array.Empty<ConfigNode>()).Select(TextOf).OrderBy(t => t, StringComparer.Ordinal).ToList();
+
+            if (EditorAssemblyDraftCraftLoader.Load(doc, modded) is not EditorAssemblyDraftCraftLoader.LoadResult.Success ok)
+            {
+                failures.Add(Path.GetFileName(file) + ": did not load with the pack installed");
+                continue;
+            }
+            loaded++;
+            if (ok.Missing!.Any || ok.Draft.Entries.Count != doc.Parts.Count)
+            {
+                notWhole++;
+                failures.Add($"{Path.GetFileName(file)}: {ok.Draft.Entries.Count} of {doc.Parts.Count} parts with the pack installed ({ok.Missing.Notice})");
+                continue;
+            }
+            var written = EditorAssemblyDraftCraftWriter.Write(ok.Draft, modded, "Corpus");
+            var after = written.Parts.SelectMany(p => modded.Modules.UnsupportedNodesOf(p.ChildNodes) ?? Array.Empty<ConfigNode>()).Select(TextOf).OrderBy(t => t, StringComparer.Ordinal).ToList();
+            if (original.Count > 0)
+            {
+                withKept++;
+                keptNodes += original.Count;
+            }
+            if (!original.SequenceEqual(after, StringComparer.Ordinal))
+                failures.Add($"{Path.GetFileName(file)}: {original.Count} unsupported module nodes in the file, {after.Count} written back, or their text differs");
+
+            // The same file with the pack removed.
+            var modParts = doc.Parts.Count(p => modded.TryGet(p.GetPartName(), out var d) && d is not null && IsModPart(d));
+            if (modParts == 0)
+                continue;
+            withoutPack++;
+            switch (EditorAssemblyDraftCraftLoader.Load(doc, stockOnly))
+            {
+                case EditorAssemblyDraftCraftLoader.LoadResult.Success without when without.Missing!.Any && without.Missing.MissingInstances == modParts && without.Draft.Entries.Count == doc.Parts.Count - modParts:
+                    Assert.Contains("not installed", without.Warnings[0]);
+                    break;
+                case EditorAssemblyDraftCraftLoader.LoadResult.Success without:
+                    failures.Add($"{Path.GetFileName(file)}: without the pack {without.Draft.Entries.Count} of {doc.Parts.Count} parts, {modParts} are the pack's");
+                    break;
+                default:
+                    withoutPackRefused++;
+                    failures.Add(Path.GetFileName(file) + ": refused without the pack");
+                    break;
+            }
+        }
+        _output.WriteLine($"{files.Count} corpus crafts: {loaded} load with the pack ({notWhole} not whole); {withKept} carry unsupported module nodes ({keptNodes} nodes, all written back unchanged unless listed below); {withoutPack} use the pack's parts and load without it ({withoutPackRefused} refused)");
+        foreach (var f in failures)
+            _output.WriteLine(f);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void StripAssembly_with_the_root_missing_moves_the_largest_piece_to_the_front()
+    {
+        var parts = new[]
+        {
+            new CraftAssemblyPart("goneRoot_1", "goneRoot", new Pose(Vec3.Zero, Quat.Identity), 100.0),
+            new CraftAssemblyPart("tankPart_2", "tankPart", new Pose(Vec3.Zero, Quat.Identity), 100.0, ParentInstanceId: "goneRoot_1"),
+            new CraftAssemblyPart("enginePart_3", "enginePart", new Pose(Vec3.Zero, Quat.Identity), 100.0, ParentInstanceId: "goneRoot_1"),
+            new CraftAssemblyPart("tankPart_4", "tankPart", new Pose(Vec3.Zero, Quat.Identity), 100.0, ParentInstanceId: "enginePart_3"),
+        };
+
+        var kept = CraftMissingParts.StripAssembly(parts, name => name != "goneRoot", out var report, out var removed);
+
+        Assert.True(report.RootMissing);
+        Assert.Equal(new[] { "enginePart_3", "tankPart_2", "tankPart_4" }, kept.Select(p => p.PartInstanceId));
+        Assert.Null(kept[0].ParentInstanceId);
+        Assert.Equal("enginePart_3", kept[1].ParentInstanceId);
+        Assert.Equal("goneRoot_1", Assert.Single(removed).PartInstanceId);
+    }
+}

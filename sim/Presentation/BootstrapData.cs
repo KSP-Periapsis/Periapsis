@@ -265,6 +265,9 @@ public sealed class BootstrapData
             // Plan 624: what each GameData folder holds (parts, patch files, plugin DLLs; read as text, nothing loaded).
             foreach (var folder in Periapsis.Data.Content.ModFolderReport.Scan(gameData))
                 infos.Add(Periapsis.Data.Content.ModFolderReport.Describe(folder));
+            // Plan 663: the part modules this build does not implement stay inert; each is listed once with the parts that declare it.
+            foreach (var line in catalogue.Modules.BootLines())
+                infos.Add(line);
             return catalogue;
         });
     }

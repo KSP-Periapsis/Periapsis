@@ -81,7 +81,17 @@ PART
         {
             var broken = Path.Combine(directory, "broken.craft");
             File.WriteAllText(broken, "PART\n{\n part = nothingHere_1\n}\n");
-            Assert.Null(EditorCraftFiles.Load(broken, catalogue, out _, out var error));
+            // Plan 663: a craft that names only parts the catalogue lacks loads empty, with the notice, instead of failing.
+            var empty = EditorCraftFiles.Load(broken, catalogue, out var warnings, out var error, out var missing);
+            Assert.NotNull(empty);
+            Assert.Empty(empty!.Entries);
+            Assert.True(missing.Any);
+            Assert.Contains("nothingHere", warnings[0]);
+            Assert.Equal("", error);
+            // A file that does not parse still says why.
+            var garbage = Path.Combine(directory, "garbage.craft");
+            File.WriteAllText(garbage, "PART\n{\n part = x\n");
+            Assert.Null(EditorCraftFiles.Load(garbage, catalogue, out _, out error));
             Assert.False(string.IsNullOrEmpty(error));
         }
         finally

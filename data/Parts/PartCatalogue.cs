@@ -66,7 +66,16 @@ public sealed class PartCatalogue
         ListedParts = listed;
         ByName = map;
         _deprecatedKeys = deprecatedKeys;
+
+        // Plan 663: the modules this build leaves inert, per part (the stock parts' module names are the implemented ones).
+        var support = ModuleSupport.Build(unique);
+        foreach (var p in unique)
+            p.UnsupportedModules = support.UnsupportedOf(p);
+        Modules = support;
     }
+
+    /// <summary>Plan 663: which part modules are implemented and which stay inert (the boot report and a part's notice read it).</summary>
+    public ModuleSupport Modules { get; }
 
     private readonly HashSet<string> _deprecatedKeys;
 

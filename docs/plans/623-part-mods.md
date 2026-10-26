@@ -142,8 +142,15 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
    corpus 259 statements: 32 run, 227 gated off, 0 skipped (variable references became supported: 225 of 259 supported, the other 34 are gated off), 176 nodes changed, 706 parts, 68 with a
    B9 switch module, no temp node left; **no oracle cache existed** (the modded copy has never been run in the original game), so the equality check is a test that runs when one appears;
    stock install: 0 statements, 1.7 ms, every file tree equal; modded 87 ms.
-6. **Unknown modules and missing parts.** Inert modules with player notice; craft/save missing-part handling and verbatim
-   round-trip. *Accept:* a craft with a removed part loads with the notice; save round-trip keeps unknown nodes byte-equal.
+6. **Unknown modules and missing parts (done: plan 663; `docs/plans/663-unknown-modules-missing-parts.md`).** Inert modules with player notice; craft/save missing-part handling and verbatim
+   round-trip. *Accept:* a craft with a removed part loads with the notice; save round-trip keeps unknown nodes byte-equal. *Result:* a module is unsupported when no stock part
+   declares it (`data/Parts/ModuleSupport`; the modded copy: `ModuleB9PartSwitch` and `ModuleB9PartInfo` on 68 parts each), listed once at boot and in the part window; a
+   craft or saved vessel that names a part the catalogue does not hold loads without it (editor, launch, resume) and the player is told (status line 30 s, message log,
+   `LastMissingParts`); **[H]** parts that hung on a missing one are joined to the nearest part above that is left, the largest piece left becomes the root when the root was
+   missing (the original refuses such a craft: nothing to follow). Unsupported `MODULE` nodes are kept verbatim through the editor draft and the flight save. The nine corpus
+   crafts (`preexisting-ships`): 9 of 9 load whole with the pack, 6 carry unsupported module nodes (35 nodes, 35 written back with identical text), 9 of 9 load without the pack
+   with the notice. 15 fixtures. Not done: a missing-part vessel is not kept untouched in the save file (the save of a resumed game writes it without the parts); unknown
+   `RESOURCE` names are kept by the existing resource code only.
 7. **Tier c switcher module** (and any next module the census ranks high). *Accept:* corpus pack 3 parts switch subtype
    in the editor with correct mass, resources and mesh.
 

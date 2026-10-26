@@ -131,6 +131,12 @@ public sealed class PartDefinition
     /// </summary>
     public string? ConfigDirectory { get; internal set; }
 
+    /// <summary>
+    /// Plan 663: the names of this part's <c>MODULE</c> nodes this build does not implement (a third-party plugin's modules), set by <see cref="PartCatalogue"/> when it is built;
+    /// empty for a stock part. The part loads and works without them; <see cref="ModuleSupport"/> says what counts as implemented.
+    /// </summary>
+    public IReadOnlyList<string> UnsupportedModules { get; internal set; } = Array.Empty<string>();
+
     /// <summary>Full PART config node (opaque retention).</summary>
     public ConfigNode SourceNode { get; }
 

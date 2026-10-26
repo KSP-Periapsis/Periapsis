@@ -33,7 +33,8 @@ public readonly record struct CraftAssemblyPart(
     double CrewMassKg = 0.0,
     string? Variant = null, // plan 514: the saved variant name (null: the default), for the variant's own extent box
     bool? CrossFeed = null, // plan 634: crossfeed through a decoupler or pylon (<c>ModuleToggleCrossfeed</c>): true lets fuel flow through it; null = the part has no toggle
-    int MirrorAxis = -1) // plan 638: the part is a reflection: its geometry is negated along this local axis (0 to 2) before LocalPose turns it (craft file <c>mir</c> = 1,1,-1); -1: not flipped
+    int MirrorAxis = -1, // plan 638: the part is a reflection: its geometry is negated along this local axis (0 to 2) before LocalPose turns it (craft file <c>mir</c> = 1,1,-1); -1: not flipped
+    IReadOnlyList<Periapsis.Data.Config.ConfigNode>? KeptModules = null) // plan 663: the MODULE nodes of the craft or save this build does not implement, kept as read and written back as read (null: none)
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
@@ -257,7 +258,8 @@ public sealed class CraftAssembly
                 FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null,
                 Variant: PartVariantsData.SavedSelection(cp),
                 CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
-                MirrorAxis: cp.MirrorAxis));
+                MirrorAxis: cp.MirrorAxis,
+                KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).UnsupportedNodesOf(cp.ChildNodes)));
 
             foreach (var link in cp.Links)
             {

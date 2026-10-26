@@ -64,6 +64,12 @@ public sealed class StockCraftEditorLoadTests
             {
                 switch (EditorAssemblyDraftCraftLoader.Load(doc, catalogue))
                 {
+                    // Plan 663: a craft that names parts the install defines nowhere loads without them now (the editor used to refuse it): still excluded here, but the notice must name them.
+                    case EditorAssemblyDraftCraftLoader.LoadResult.Success { Missing.Any: true } leftOut
+                        when leftOut.Missing!.MissingNames.All(n => !definedAnywhere.Contains(n)):
+                        Assert.Equal(doc.Parts.Count - leftOut.Missing.MissingInstances, leftOut.Draft.Entries.Count);
+                        excluded.Add(label);
+                        break;
                     case EditorAssemblyDraftCraftLoader.LoadResult.Success ok when ok.Draft.Entries.Count == doc.Parts.Count:
                         loaded++;
                         warningCount += ok.Warnings.Count;

@@ -2998,10 +2998,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var thruster = DemoEngineModule.CreateFallbackThruster();
         var aftClearance = 0.0;
 
+        (Periapsis.Sim.Craft.MissingPartsReport Report, string? Name)? missingAtCreate = null;
         TryAddCraftFromFile(
             world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
-            ref thruster, ref aftClearance, ref craftSource, localization, dragCubesByPartName);
+            ref thruster, ref aftClearance, ref craftSource, localization, dragCubesByPartName,
+            (report, name) => missingAtCreate = (report, name));
 
         // Probe fallback when no craft files available (skipped for Space Center entry).
         if (!suppressProbeFallback && world.Vessels.Count == 0)
@@ -3094,6 +3096,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
+        if (missingAtCreate is { } leftOut)
+            session.NoteMissingParts(leftOut.Report, leftOut.Name); // plan 663
         session.CreateTimings = string.Join(", ", createLaps) + " ms";
         session._partHullPoints = hullPointsByPartName;
         session._laddersByPartName = laddersByPartName;
@@ -3189,7 +3193,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 World, body, spawnPosition, spawnOnPad: true,
                 altitudeAboveSurface: 0,
                 absoluteCraftPath, catalogue, resourceDensities,
-                ref thruster, ref aft, ref source, _localization, _dragCubesByPartName))
+                ref thruster, ref aft, ref source, _localization, _dragCubesByPartName, NoteMissingParts))
             return false;
 
         _thruster = thruster;
@@ -3278,14 +3282,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         ref double aftClearance,
         ref string? craftSource,
         Data.Localization.LocalizationDictionary? localization = null,
-        IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null,
+        Action<Periapsis.Sim.Craft.MissingPartsReport, string?>? onMissingParts = null)
     {
         if (string.IsNullOrEmpty(externalCraftPath) || !File.Exists(externalCraftPath))
             return false;
         if (externalPartCatalogue == null)
             return false;
 
-        var craft = CraftDocument.Parse(File.ReadAllText(externalCraftPath));
+        // Plan 663: a part the catalogue does not hold is left out and the caller tells the player (the session may not exist yet).
+        var craft = Periapsis.Sim.Craft.CraftMissingParts.Strip(CraftDocument.Parse(File.ReadAllText(externalCraftPath)), externalPartCatalogue, out var missingParts);
+        if (missingParts.Any)
+            onMissingParts?.Invoke(missingParts, craft.Ship);
         var assembly = CraftAssembly.Build(craft, externalPartCatalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var assemblyParts = assembly.Parts;
@@ -4417,7 +4425,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
             return false;
 
-        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var craft = ParseCraftFile(absoluteCraftPath, catalogue);
         var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var maxIstg = 0;
@@ -4536,7 +4544,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (found is not { } body || body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
             return -1;
 
-        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var craft = ParseCraftFile(absoluteCraftPath, catalogue);
         var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var maxIstg = 0;
@@ -4595,7 +4603,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (body.EquatorialRadius is not double radius || radius <= 0 || body.Mu <= 0)
             return false;
 
-        var craft = CraftDocument.Parse(File.ReadAllText(absoluteCraftPath));
+        var craft = ParseCraftFile(absoluteCraftPath, catalogue);
         var assembly = CraftAssembly.Build(craft, catalogue, resourceDensities);
         var partNames = assembly.Parts.Select(p => p.PartName).ToList();
         var maxIstg = 0;
