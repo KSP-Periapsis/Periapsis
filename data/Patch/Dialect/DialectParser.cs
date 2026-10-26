@@ -544,7 +544,6 @@ public static class DialectParser
             var raw = v[(start + 2)..end];
             item.References.Add(new DialectReference(raw, SplitTop(raw, '/')));
             item.Constructs.Add(DialectConstruct.VariableReference);
-            item.Issues.Add(new DialectIssue(DialectConstruct.VariableReference, "#$" + raw + "$", item.Line));
             pos = end + 1;
         }
     }

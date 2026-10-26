@@ -120,14 +120,13 @@ public enum DialectConstruct
 public static class DialectConstructInfo
 {
     /// <summary>
-    /// True for the constructs plan 623 phase 5 applies (tiers 1 to 4 of plan 623 §b). False for the deferred ones: variable references, numeric
+    /// True for the constructs plan 623 phase 5 applies (tiers 1 to 4 of plan 623 §b, and variable references since plan 660). False for the deferred ones: numeric
     /// <c>:HAS</c> compares, a statement path across levels, an unknown directive, and text that does not parse.
     /// </summary>
     public static bool IsSupported(DialectConstruct construct) => construct switch
     {
         DialectConstruct.HasCompare => false,
         DialectConstruct.NodePath => false,
-        DialectConstruct.VariableReference => false,
         DialectConstruct.HashNode => false,
         DialectConstruct.UnknownDirective => false,
         DialectConstruct.Malformed => false,

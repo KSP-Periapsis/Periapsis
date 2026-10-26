@@ -137,8 +137,11 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
    textures load (B9 modules inert, phase 7); the stock results unchanged; the stock expansions' definition files are read too.
 4. **Patch dialect spec (`docs/`) + parser (done: plan 659; `docs/40-patch-dialect.md`, `data/Patch/Dialect`; 28 of 28 corpus patch files parse, 259 top-level statements, 216 fully supported, 43 use an unsupported construct: variable refs, node paths, `#` copy, numeric `:HAS`).** From public docs and a census of every patch line in the corpus. *Accept:*
    100% of corpus patch files parse; every construct classified supported/unsupported with counts.
-5. **Patch apply + passes.** *Accept:* fixtures per operator and pass; corpus packs patched with 0 unexplained skips; if an
-   oracle cache is available, patched `PART` trees equal it for every corpus part.
+5. **Patch apply + passes (done: plan 660; `data/Patch/Dialect/PatchApplier`, `docs/40` §10).** *Accept:* fixtures per operator and pass; corpus packs patched with 0 unexplained skips; if an
+   oracle cache is available, patched `PART` trees equal it for every corpus part. *Result:* 17 fixtures (every operator, selector, `:HAS` kind, `:NEEDS` form, pass, reference);
+   corpus 259 statements: 32 run, 227 gated off, 0 skipped (variable references became supported: 225 of 259 supported, the other 34 are gated off), 176 nodes changed, 706 parts, 68 with a
+   B9 switch module, no temp node left; **no oracle cache existed** (the modded copy has never been run in the original game), so the equality check is a test that runs when one appears;
+   stock install: 0 statements, 1.7 ms, every file tree equal; modded 87 ms.
 6. **Unknown modules and missing parts.** Inert modules with player notice; craft/save missing-part handling and verbatim
    round-trip. *Accept:* a craft with a removed part loads with the notice; save round-trip keeps unknown nodes byte-equal.
 7. **Tier c switcher module** (and any next module the census ranks high). *Accept:* corpus pack 3 parts switch subtype

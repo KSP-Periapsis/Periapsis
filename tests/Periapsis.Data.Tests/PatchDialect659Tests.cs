@@ -299,13 +299,15 @@ public sealed class PatchDialect659Tests
     }
 
     [Fact]
-    public void Variable_references_are_found_and_unsupported()
+    public void Variable_references_are_found_and_supported_since_plan_660()
     {
         var v = Value("@k += #$../RESOURCE[Oxidizer]/maxAmount$");
         var r = Assert.Single(v.References);
         Assert.Equal("../RESOURCE[Oxidizer]/maxAmount", r.Raw);
         Assert.Equal(new[] { "..", "RESOURCE[Oxidizer]", "maxAmount" }, r.Path.ToArray());
         Assert.Contains(DialectConstruct.VariableReference, v.Constructs);
+        Assert.True(DialectConstructInfo.IsSupported(DialectConstruct.VariableReference));
+        Assert.Empty(v.Issues);
         var two = Value("k = a#$x$b#$y$");
         Assert.Equal(2, two.References.Count);
     }
@@ -353,7 +355,7 @@ public sealed class PatchDialect659Tests
             File.WriteAllText(Path.Combine(gameData, "Squad", "s.cfg"), "@PART[a]\n{\n @mass = 1\n}\n");
             File.WriteAllText(Path.Combine(gameData, "Mod", "a.cfg"), "PART\n{\n name = p\n}\n@PART[p]:NEEDS[X]:FINAL\n{\n @mass *= 2\n @MODULE[M]\n {\n  @k = #$a$\n }\n}\n@PART[q]\n{\n %k = 1\n}\n");
             File.WriteAllText(Path.Combine(gameData, "Mod", "b.cfg"), "RESOURCE_DEFINITION\n{\n name = R\n}\n");
-            var db = ConfigDatabase.Build(gameData);
+            var db = ConfigDatabase.Build(gameData, applyPatches: false);
             var census = DialectCensus.Run(db, f => !f.RelativePath.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(2, census.CfgFiles);
             Assert.Equal(1, census.PatchFiles);
@@ -361,7 +363,7 @@ public sealed class PatchDialect659Tests
             Assert.Equal(2, census.TopLevelStatements);
             Assert.Equal(3, census.NodeStatements);
             Assert.Equal(3, census.ValueStatements);
-            Assert.Equal(1, census.StatementsFullySupported);
+            Assert.Equal(2, census.StatementsFullySupported);
             Assert.Equal(1, census.Uses[DialectConstruct.VariableReference]);
             Assert.Equal(2, census.PlainTopLevelNodes);
             Assert.Contains("VariableReference", census.ToReport());
@@ -382,7 +384,8 @@ public sealed class PatchDialect659Tests
         var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;
         if (root == null || !ModFolderReport.HasModFolders(Path.Combine(root, "GameData")))
             return;
-        var db = ConfigDatabase.Build(Path.Combine(root, "GameData"));
+        // The census reads the files as written: applying the patches (plan 660) would turn the 6 gated plain nodes into plain nodes.
+        var db = ConfigDatabase.Build(Path.Combine(root, "GameData"), applyPatches: false);
         var census = DialectCensus.Run(db, f => !ModFolderReport.IsStockFolder(f.RelativePath.Split('/')[0]) && f.RelativePath.Contains('/'));
         _output.WriteLine(census.ToReport());
         Assert.Equal(0, census.CfgFilesFailed);

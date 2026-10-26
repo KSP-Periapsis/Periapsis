@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using Periapsis.Data.Content;
+using Periapsis.Data.Patch.Dialect;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Periapsis.Data.Tests;
+
+/// <summary>Plan 660: the patch dialect applied to a config database (docs/40 §10): one fixture per operator, selector, pass and gate, then the corpus.</summary>
+public sealed class PatchApply660Tests : IDisposable
+{
+    private readonly ITestOutputHelper _output;
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-660-" + Guid.NewGuid().ToString("N"));
+
+    public PatchApply660Tests(ITestOutputHelper output) => _output = output;
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private ConfigDatabase Db(params (string Path, string Text)[] files)
+    {
+        foreach (var (path, text) in files)
+        {
+            var full = Path.Combine(_root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text);
+        }
+        return ConfigDatabase.Build(_root);
+    }
+
+    private static ConfigNode Part(ConfigDatabase db, string name) =>
+        db.TopLevel("PART").Select(n => n.Node).Single(n => n.Pairs.Any(p => p.Key == "name" && p.Value == name));
+
+    private static string? Val(ConfigNode n, string key) => n.Pairs.FirstOrDefault(p => p.Key == key)?.Value;
+
+    private static string[] Vals(ConfigNode n, string key) => n.GetValues(key).ToArray();
+
+    private const string BaseParts =
+        "PART\n{\n name = a\n mass = 2\n cost = 100\n tags = x, y, z\n k = 1\n k = 2\n k = 3\n MODULE\n {\n  name = M1\n  v = 5\n }\n MODULE\n {\n  name = M2\n  v = 6\n }\n RESOURCE\n {\n  name = R1\n  amount = 10\n }\n}\n" +
+        "PART\n{\n name = b\n mass = 4\n}\n";
+
+    [Fact]
+    public void Edit_value_and_arithmetic()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @mass = 3\n @cost *= 1.5\n @cost += 10\n @cost -= 1\n @cost /= 2\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("3", Val(a, "mass"));
+        Assert.Equal("79.5", Val(a, "cost"));
+        Assert.Equal("4", Val(Part(db, "b"), "mass"));
+        Assert.Equal(0, db.PatchReport.UnexplainedSkips);
+    }
+
+    [Fact]
+    public void Value_index_and_array_index()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @k,1 = 20\n @k,-1 = 30\n @tags[1] = Q\n @tags[2] *= 1\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal(new[] { "1", "20", "30" }, Vals(a, "k"));
+        Assert.Equal("x, Q, z", Val(a, "tags"));
+        Assert.Contains(db.PatchReport.Skips, s => s.Reason == "NotApplied:NonNumericArithmetic");
+        Assert.Equal(0, db.PatchReport.UnexplainedSkips);
+    }
+
+    [Fact]
+    public void Regex_replace()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @tags ^= :(\\w), :$1;:\n}\n"));
+        Assert.Equal("x;y;z", Val(Part(db, "a"), "tags"));
+    }
+
+    [Fact]
+    public void Value_create_delete_and_unindexed_delete_removes_all()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n %mass = 9\n %new = 1\n &new = 2\n &other = 3\n !k = x\n !cost,0 = x\n added = 7\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("9", Val(a, "mass"));
+        Assert.Equal(new[] { "1" }, Vals(a, "new"));
+        Assert.Equal("3", Val(a, "other"));
+        Assert.Empty(Vals(a, "k"));
+        Assert.Null(Val(a, "cost"));
+        Assert.Equal("7", Val(a, "added"));
+    }
+
+    [Fact]
+    public void Node_edit_delete_copy_insert()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n @MODULE[M1]\n {\n  @v = 50\n }\n !MODULE[M2] {}\n +RESOURCE[R1]\n {\n  @name = R2\n  @amount = 4\n }\n MODULE\n {\n  name = M3\n }\n}\n"));
+        var a = Part(db, "a");
+        var modules = a.Nodes.Where(n => n.Name == "MODULE").Select(n => Val(n, "name")).ToArray();
+        Assert.Equal(new[] { "M1", "M3" }, modules);
+        Assert.Equal("50", Val(a.Nodes.First(n => Val(n, "name") == "M1"), "v"));
+        var resources = a.Nodes.Where(n => n.Name == "RESOURCE").ToList();
+        Assert.Equal(2, resources.Count);
+        Assert.Equal("R2", Val(resources[1], "name"));
+        Assert.Equal("4", Val(resources[1], "amount"));
+        Assert.Equal("10", Val(resources[0], "amount"));
+    }
+
+    [Fact]
+    public void Node_edit_or_create_and_create_if_absent()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n %MODULE[M1]\n {\n  @v = 7\n }\n %MODULE[M9]\n {\n  v = 1\n }\n &RESOURCE[R1]\n {\n  amount = 99\n }\n &RESOURCE[R5]\n {\n  amount = 5\n }\n}\n"));
+        var a = Part(db, "a");
+        var names = a.Nodes.Where(n => n.Name == "MODULE").Select(n => Val(n, "name")).ToArray();
+        Assert.Equal(new[] { "M1", "M2", "M9" }, names);
+        Assert.Equal("7", Val(a.Nodes.First(n => Val(n, "name") == "M1"), "v"));
+        var r = a.Nodes.Where(n => n.Name == "RESOURCE").ToList();
+        Assert.Equal(2, r.Count);
+        Assert.Equal("10", Val(r[0], "amount"));
+        Assert.Equal("R5", Val(r[1], "name"));
+    }
+
+    [Fact]
+    public void Top_level_copy_delete_create()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "+PART[a]\n{\n @name = c\n @mass = 11\n}\n-PART[b] {}\n%PART[d]\n{\n mass = 1\n}\n&PART[a]\n{\n mass = 77\n}\n"));
+        var names = db.TopLevel("PART").Select(n => Val(n.Node, "name")).ToArray();
+        Assert.Equal(new[] { "a", "c", "d" }, names);
+        Assert.Equal("11", Val(Part(db, "c"), "mass"));
+        Assert.Equal("2", Val(Part(db, "a"), "mass"));
+        Assert.Equal("1", Val(Part(db, "d"), "mass"));
+        Assert.Equal("c", Val(Part(db, "c"), "name"));
+    }
+
+    [Fact]
+    public void Names_wildcard_alternatives_index()
+    {
+        var db = Db(("Mod/p.cfg", "PART\n{\n name = tank1\n}\nPART\n{\n name = tank2\n}\nPART\n{\n name = pod\n}\nPART\n{\n name = other\n}\n"),
+            ("Mod/q.cfg", "@PART[tank*]\n{\n w = 1\n}\n@PART[pod|other]\n{\n alt = 1\n}\n@PART[t?nk2]\n{\n q = 1\n}\n@PART[*],3\n{\n last = 1\n}\n@PART[tank*],0\n{\n first = 1\n}\n"));
+        Assert.Equal("1", Val(Part(db, "tank1"), "w"));
+        Assert.Equal("1", Val(Part(db, "tank2"), "w"));
+        Assert.Null(Val(Part(db, "pod"), "w"));
+        Assert.Equal("1", Val(Part(db, "pod"), "alt"));
+        Assert.Equal("1", Val(Part(db, "other"), "alt"));
+        Assert.Equal("1", Val(Part(db, "tank2"), "q"));
+        Assert.Null(Val(Part(db, "tank1"), "q"));
+        Assert.Equal("1", Val(Part(db, "other"), "last"));
+        Assert.Equal("1", Val(Part(db, "tank1"), "first"));
+        Assert.Null(Val(Part(db, "tank2"), "first"));
+    }
+
+    [Fact]
+    public void Has_clauses()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[*]:HAS[@MODULE[M1]]\n{\n h1 = 1\n}\n@PART[*]:HAS[!MODULE[M1]]\n{\n h2 = 1\n}\n@PART[*]:HAS[#mass[4]]\n{\n h3 = 1\n}\n@PART[*]:HAS[~mass[4]]\n{\n h4 = 1\n}\n" +
+            "@PART[*]:HAS[@MODULE[M*]:HAS[#v[5]]]\n{\n h5 = 1\n}\n@PART[*]:HAS[#mass[4]|#cost]\n{\n h6 = 1\n}\n@PART[*]:HAS[#mass,#cost]\n{\n h7 = 1\n}\n@PART[*]:HAS[#name[t*]]\n{\n h8 = 1\n}\n"));
+        var a = Part(db, "a");
+        var b = Part(db, "b");
+        Assert.Equal("1", Val(a, "h1"));
+        Assert.Null(Val(b, "h1"));
+        Assert.Equal("1", Val(b, "h2"));
+        Assert.Null(Val(a, "h2"));
+        Assert.Equal("1", Val(b, "h3"));
+        Assert.Equal("1", Val(a, "h4"));
+        Assert.Equal("1", Val(a, "h5"));
+        Assert.Null(Val(b, "h5"));
+        Assert.Equal("1", Val(a, "h6"));
+        Assert.Equal("1", Val(b, "h6"));
+        Assert.Equal("1", Val(a, "h7"));
+        Assert.Null(Val(b, "h7"));
+        Assert.Null(Val(a, "h8"));
+    }
+
+    [Fact]
+    public void Needs_folders_dlls_negation_or_and_for_names()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "Mod B"));
+        File.WriteAllBytes(Path.Combine(_root, "Patcher.4.2.3.dll"), new byte[] { 0 });
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]:NEEDS[ModB]\n{\n n1 = 1\n}\n@PART[a]:NEEDS[Absent]\n{\n n2 = 1\n}\n@PART[a]:NEEDS[!Absent]\n{\n n3 = 1\n}\n@PART[a]:NEEDS[Absent|Patcher]\n{\n n4 = 1\n}\n" +
+            "@PART[a]:NEEDS[ModB&Absent]\n{\n n5 = 1\n}\n@PART[a]:NEEDS[ModB,Patcher]\n{\n n6 = 1\n}\n@PART[a]:NEEDS[Tag]\n{\n n7 = 1\n}\n@PART[a]:FOR[Tag]\n{\n f1 = 1\n}\n" +
+            "@PART[a]\n{\n @mass:NEEDS[Absent] = 100\n %m2:NEEDS[ModB] = 8\n MODULE:NEEDS[Absent]\n {\n  name = G\n }\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("1", Val(a, "n1"));
+        Assert.Null(Val(a, "n2"));
+        Assert.Equal("1", Val(a, "n3"));
+        Assert.Equal("1", Val(a, "n4"));
+        Assert.Null(Val(a, "n5"));
+        Assert.Equal("1", Val(a, "n6"));
+        Assert.Equal("1", Val(a, "n7"));
+        Assert.Equal("2", Val(a, "mass"));
+        Assert.Equal("8", Val(a, "m2"));
+        Assert.DoesNotContain(a.Nodes, n => Val(n, "name") == "G");
+        Assert.True(db.PatchReport.GateClosed >= 2);
+    }
+
+    [Fact]
+    public void Needs_inside_plain_nodes()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "Here"));
+        var db = Db(("Mod/p.cfg", "PART\n{\n name = a\n mass:NEEDS[Here] = 1\n cost:NEEDS[Gone] = 2\n MODULE:NEEDS[Here]\n {\n  name = Kept\n }\n MODULE:NEEDS[Gone]\n {\n  name = Dropped\n }\n}\nPART:NEEDS[Gone]\n{\n name = z\n}\nPART:NEEDS[Here]\n{\n name = y\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("1", Val(a, "mass"));
+        Assert.Null(Val(a, "cost"));
+        Assert.Equal(new[] { "Kept" }, a.Nodes.Select(n => Val(n, "name")).ToArray());
+        Assert.Equal(new[] { "a", "y" }, db.TopLevel("PART").Select(n => Val(n.Node, "name")).ToArray());
+    }
+
+    [Fact]
+    public void Passes_run_in_documented_order()
+    {
+        // Each patch appends its tag to 'order'; the files are in an order that would give the wrong result if the file order alone decided.
+        var db = Db(("Mod/p.cfg", "PART\n{\n name = a\n}\n"), ("Mod/z.cfg",
+            "@PART[a]:FINAL\n{\n order = final\n}\n@PART[a]:AFTER[Beta]\n{\n order = afterBeta\n}\n@PART[a]:FOR[Beta]\n{\n order = forBeta\n}\n@PART[a]:BEFORE[Beta]\n{\n order = beforeBeta\n}\n" +
+            "@PART[a]:FOR[Alpha]\n{\n order = forAlpha\n}\n@PART[a]:LAST[Alpha]\n{\n order = lastAlpha\n}\n@PART[a]\n{\n order = default\n}\n@PART[a]:FIRST\n{\n order = first\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal(new[] { "first", "default", "forAlpha", "beforeBeta", "forBeta", "afterBeta", "lastAlpha", "final" }, Vals(a, "order"));
+    }
+
+    [Fact]
+    public void Later_patches_see_earlier_results_and_files_run_in_path_order()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/a.cfg", "@PART[a]\n{\n @mass *= 10\n}\n"), ("Mod/b.cfg", "@PART[a]\n{\n @mass += 1\n}\n"));
+        Assert.Equal("21", Val(Part(db, "a"), "mass"));
+    }
+
+    [Fact]
+    public void Unsupported_constructs_are_skipped_and_reported_with_file_and_line()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n @mass = 5\n @cost != 3\n}\n@PART[a]/MODULE[M1]\n{\n @v = 1\n}\n@PART[a]:HAS[#mass[>1]]\n{\n x = 1\n}\n@PART[!a]\n{\n y = 1\n}\n" +
+            "@PART[b]\n{\n @MODULE[Nope]:NEEDS[Absent]\n {\n  @v = 1\n  @w = #$@PART[a]/mass$\n }\n @mass = 9\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("5", Val(a, "mass"));
+        Assert.Equal("100", Val(a, "cost"));
+        Assert.Null(Val(a, "x"));
+        Assert.Null(Val(Part(db, "b"), "y"));
+        Assert.Equal("9", Val(Part(db, "b"), "mass"));
+        var skips = db.PatchReport.Skips;
+        Assert.Contains(skips, s => s.Reason == "Unsupported:ArithPower" && s.File == "Mod/q.cfg" && s.Line == 4);
+        Assert.Contains(skips, s => s.Reason == "Unsupported:NodePath" && s.Line == 6);
+        Assert.Contains(skips, s => s.Reason == "Unsupported:HasCompare" && s.Line == 10);
+        Assert.Contains(skips, s => s.Reason == "Unsupported:NameNegated" && s.Line == 14);
+        Assert.Equal(4, skips.Count);
+        Assert.Equal(0, db.PatchReport.UnexplainedSkips);
+        Assert.Equal(3, db.PatchReport.StatementsSkipped);
+    }
+
+    [Fact]
+    public void Variable_references_read_the_tree_as_it_is_now()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n %total = #$RESOURCE[R1]/amount$\n @total += #$mass$\n TMP\n {\n  v = #$../cost$\n }\n MODULE\n {\n  name = M7\n  w = #$../TMP/v$\n  z = #$@PART[b]/mass$\n  bad = #$../nothing$\n }\n" +
+            " @mass = #$@PART[b]/mass$\n label = x#$mass$y\n @k,1 = #$k,2$\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("12", Val(a, "total"));
+        Assert.Equal("100", Val(a.Nodes.First(n => n.Name == "TMP"), "v"));
+        var m7 = a.Nodes.First(n => Val(n, "name") == "M7");
+        Assert.Equal("100", Val(m7, "w"));
+        Assert.Equal("4", Val(m7, "z"));
+        Assert.Null(Val(m7, "bad"));
+        Assert.Equal("4", Val(a, "mass"));
+        Assert.Equal("x4y", Val(a, "label"));
+        Assert.Equal(new[] { "1", "3", "3" }, Vals(a, "k"));
+        var skip = Assert.Single(db.PatchReport.Skips);
+        Assert.Equal("NotApplied:ReferenceUnresolved", skip.Reason);
+        Assert.Equal(0, db.PatchReport.UnexplainedSkips);
+    }
+
+    [Fact]
+    public void Zero_match_statements_are_listed()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[nothing]\n{\n @mass = 1\n}\n"));
+        Assert.Equal(1, db.PatchReport.ZeroMatch);
+        Assert.Contains("Mod/q.cfg:1", db.PatchReport.ZeroMatchList[0]);
+    }
+
+    [Fact]
+    public void No_patches_leaves_the_database_alone()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts));
+        Assert.Equal(0, db.PatchReport.Statements);
+        Assert.Equal(0, db.PatchReport.Skips.Count);
+        Assert.Equal("2", Val(Part(db, "a"), "mass"));
+        var unpatched = ConfigDatabase.Build(_root, applyPatches: false);
+        Assert.Same(PatchReport.Empty, unpatched.PatchReport);
+    }
+
+    /// <summary>
+    /// The oracle comparison (plan 623 owner answer 6): when the original patcher's cache from a modded run sits at <c>GameData/ModuleManager.ConfigCache</c> of the
+    /// corpus, every patched <c>PART</c> is compared with its entry there (numeric tolerance 1e-6). The counts are printed; nothing is asserted about them,
+    /// because the format of the cache is read blind (each <c>UrlConfig</c> node holding one <c>PART</c> node). Returns early when no cache exists (none did on 2026-10-26).
+    /// </summary>
+    [Fact]
+    public void Oracle_cache_comparison_when_a_cache_exists()
+    {
+        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
+        var cache = root is null ? null : Path.Combine(root, "GameData", "ModuleManager.ConfigCache");
+        if (cache is null || !File.Exists(cache))
+        {
+            _output.WriteLine("no oracle cache (ModuleManager.ConfigCache) in the corpus");
+            return;
+        }
+        var parsed = ConfigParser.ParseFile(cache);
+        Assert.True(parsed.Success && parsed.File is not null);
+        var oracle = new Dictionary<string, ConfigNode>(StringComparer.Ordinal);
+        foreach (var url in parsed.File!.Nodes.Where(n => n.Name == "UrlConfig"))
+            foreach (var part in url.Nodes.Where(n => n.Name == "PART"))
+                if (Val(part, "name") is { } name)
+                    oracle.TryAdd(name, part);
+        var db = ConfigDatabase.Build(Path.Combine(root!, "GameData"));
+        int match = 0, differ = 0, missing = 0;
+        var shown = 0;
+        foreach (var ours in db.TopLevel("PART").Select(n => n.Node))
+        {
+            var name = Val(ours, "name")!;
+            if (!oracle.TryGetValue(name, out var theirs))
+            {
+                missing++;
+                continue;
+            }
+            var a = new ConfigFile(new[] { ours });
+            var b = new ConfigFile(new[] { theirs });
+            if (ConfigTreeEquality.EqualsWithNumericTolerance(a, b, 1e-6, 1e-6))
+            {
+                match++;
+            }
+            else
+            {
+                differ++;
+                if (shown++ < 20)
+                    _output.WriteLine("differs: " + name);
+            }
+        }
+        _output.WriteLine($"oracle: {oracle.Count} PART entries; of {match + differ + missing} patched parts {match} equal, {differ} differ, {missing} not in the cache");
+    }
+
+    private static (double WithoutMs, double WithMs, PatchReport Report) Time(string gameData)
+    {
+        double without = double.MaxValue, with = double.MaxValue;
+        PatchReport? report = null;
+        ConfigDatabase.Build(gameData, applyPatches: false);
+        for (var i = 0; i < 3; i++)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            ConfigDatabase.Build(gameData, applyPatches: false);
+            without = Math.Min(without, sw.Elapsed.TotalMilliseconds);
+            sw.Restart();
+            var db = ConfigDatabase.Build(gameData);
+            with = Math.Min(with, sw.Elapsed.TotalMilliseconds);
+            report = db.PatchReport;
+        }
+        return (without, with, report!);
+    }
+
+    /// <summary>The cost of the patch step at boot (plan 660), measured on the stock install and on the modded copy; the stock database is untouched.</summary>
+    [Fact]
+    public void Boot_cost_on_stock_and_modded_install()
+    {
+        var stock = KspCorpus.InstallRoot;
+        if (stock != null && Directory.Exists(Path.Combine(stock, "GameData")))
+        {
+            var gameData = Path.Combine(stock, "GameData");
+            var (without, with, report) = Time(gameData);
+            _output.WriteLine($"stock: build {without:0} ms without patches, {with:0} ms with (patch step {report.ElapsedMs:0.0} ms), {report.Statements} statements");
+            var plain = ConfigDatabase.Build(gameData, applyPatches: false);
+            var patched = ConfigDatabase.Build(gameData);
+            if (!ModFolderReport.HasModFolders(gameData))
+            {
+                Assert.Equal(0, report.Statements);
+                Assert.Equal(plain.Files.Count, patched.Files.Count);
+                for (var i = 0; i < plain.Files.Count; i++)
+                    Assert.True(ConfigTreeEquality.Equals(plain.Files[i].File, patched.Files[i].File), plain.Files[i].RelativePath);
+            }
+        }
+        var mod = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
+        if (mod != null && Directory.Exists(Path.Combine(mod, "GameData")))
+        {
+            var (without, with, report) = Time(Path.Combine(mod, "GameData"));
+            _output.WriteLine($"modded: build {without:0} ms without patches, {with:0} ms with (patch step {report.ElapsedMs:0.0} ms), {report.Statements} statements");
+        }
+    }
+
+    /// <summary>
+    /// The corpus acceptance (plan 623 phase 5): the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>, else the real install) is patched with no unexplained skip.
+    /// Prints the report. Returns early without a mod folder.
+    /// </summary>
+    [Fact]
+    public void Corpus_is_patched_with_no_unexplained_skip()
+    {
+        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;
+        if (root == null || !ModFolderReport.HasModFolders(Path.Combine(root, "GameData")))
+            return;
+        var db = ConfigDatabase.Build(Path.Combine(root, "GameData"));
+        var report = db.PatchReport;
+        _output.WriteLine(report.ToText(25));
+        _output.WriteLine("zero-match statements: " + report.ZeroMatch);
+        foreach (var z in report.ZeroMatchList.Take(80))
+            _output.WriteLine("  zero " + z);
+        Assert.True(report.Statements > 0);
+        Assert.Equal(0, report.UnexplainedSkips);
+        Assert.Equal(0, report.Skips.Count);
+        Assert.Equal(0, db.FailedFiles.Count());
+
+        // Evidence the references and the temporary-node idiom resolved: the B9 switch modules the fuel patches add have a numeric volume, no temp node is left.
+        var parts = db.TopLevel("PART").Select(n => n.Node).ToList();
+        var switched = parts.Where(p => p.Nodes.Any(n => n.Name == "MODULE" && Val(n, "name") == "ModuleB9PartSwitch")).ToList();
+        var volumes = switched.SelectMany(p => p.Nodes.Where(n => n.Name == "MODULE" && Val(n, "name") == "ModuleB9PartSwitch" && Val(n, "baseVolume") is not null)).ToList();
+        _output.WriteLine($"parts {parts.Count}; with a B9 switch module {switched.Count}; switch modules with baseVolume {volumes.Count}");
+        Assert.DoesNotContain(parts, p => p.Nodes.Any(n => n.Name.StartsWith("__TMP", StringComparison.Ordinal)));
+        Assert.All(volumes, m => Assert.True(double.TryParse(Val(m, "baseVolume"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var vol) && vol > 0, Val(m, "baseVolume")));
+    }
+}

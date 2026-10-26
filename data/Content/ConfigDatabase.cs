@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Concurrent;
 using Periapsis.Data.Config;
+using Periapsis.Data.Patch.Dialect;
 
 namespace Periapsis.Data.Content;
 
@@ -50,7 +51,7 @@ public readonly record struct ConfigDbNode(ConfigNode Node, ConfigDbFile File);
 /// Plan 625 (phase 2 of plan 623): every <c>*.cfg</c> under <c>GameData</c>, parsed once, each node tagged with its source file (<see cref="ConfigNode.SourceFile"/>). The catalogues (parts,
 /// resources, tech tree, experiments, contracts, agencies, strategies, crew traits, the localization dictionary) read the nodes of their type from here instead of fixed
 /// <c>Squad/...</c> paths, so a folder another author adds is read the same way. Files are in path order ('/'-normalised, ordinal ignoring case), as the part catalogue ordered them before.
-/// Patch operators (<c>@PART</c> and the like) are not applied: those nodes stay as they are, counted in <see cref="PatchNodes"/>.
+/// Patch statements (<c>@PART</c> and the like) are applied at build time (plan 660, <see cref="PatchApplier"/>); the statement nodes themselves stay in their files, counted in <see cref="PatchNodes"/>.
 /// <para>
 /// <see cref="CatalogueFiles"/> leaves out <c>SquadExpansion/</c>, because the catalogues that read one fixed file before this plan never read the expansions' own definition files
 /// (extra experiments, traits, contracts, dictionary); opening them is a separate decision. Parts and resources always read every folder, as before.
@@ -61,10 +62,11 @@ public sealed class ConfigDatabase
     private static readonly object Gate = new();
     private static readonly Dictionary<string, (string Signature, ConfigDatabase Database)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    private ConfigDatabase(string root, List<ConfigDbFile> files)
+    private ConfigDatabase(string root, List<ConfigDbFile> files, PatchReport patchReport)
     {
         Root = root;
         Files = files;
+        PatchReport = patchReport;
         PatchNodes = files.Where(f => f.Parsed).SelectMany(f => f.File!.Nodes.Select(n => new ConfigDbNode(n, f))).Where(n => IsPatchName(n.Node.Name)).ToList();
     }
 
@@ -74,8 +76,11 @@ public sealed class ConfigDatabase
     /// <summary>Every <c>.cfg</c> file, parsed or not, in path order.</summary>
     public IReadOnlyList<ConfigDbFile> Files { get; }
 
-    /// <summary>Top-level nodes that start with a patch operator (<c>@ + $ - ! %</c>): stored as they are, never applied (plan 625).</summary>
+    /// <summary>Top-level nodes that start with a patch operator (<c>@ + $ - ! %</c>): kept in their files after they ran (plan 625, plan 660).</summary>
     public IReadOnlyList<ConfigDbNode> PatchNodes { get; }
+
+    /// <summary>What applying the patch statements did (plan 660): counts, skips with file and line, passes, time. <see cref="Periapsis.Data.Patch.Dialect.PatchReport.Empty"/> when patches were not applied.</summary>
+    public PatchReport PatchReport { get; }
 
     /// <summary>The files that did not parse.</summary>
     public IEnumerable<ConfigDbFile> FailedFiles => Files.Where(f => !f.Parsed);
@@ -107,7 +112,7 @@ public sealed class ConfigDatabase
     }
 
     /// <summary>Reads every <c>*.cfg</c> under <paramref name="root"/> (files parse in parallel; a failing file is recorded and does not stop the rest).</summary>
-    public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories)
+    public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories, bool applyPatches = true)
     {
         Guard.ThrowIfNull(root);
         var files = new List<ConfigDbFile>();
@@ -137,7 +142,9 @@ public sealed class ConfigDatabase
                 }
             });
         }
-        return new ConfigDatabase(root, files);
+        // Plan 660: the patch statements run on the parsed trees before anything reads them (docs/40 §10).
+        var report = applyPatches && files.Count > 0 ? PatchApplier.Apply(files, root) : PatchReport.Empty;
+        return new ConfigDatabase(root, files, report);
     }
 
     /// <summary>

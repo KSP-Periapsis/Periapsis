@@ -39,7 +39,7 @@ copies a node from another place `[P]`.
 is read and not applied (0). Indexes: `key,N` picks the Nth duplicate (zero based, `-1` last, out of range clamps) `[P]`; `key,*` all (nodes only
 `[P]`; one node use `[C]`); `key[N]` or `key[N,sep]` picks an element of a delimited list `[H]` (0 in corpus). A directive may follow a key
 (`name:NEEDS[X] = Y`, 37 uses `[C]`). A reference `#$path$` inside a value reads another value: steps `/`, `..`, `NODE[name]`, `@TOPNODE[name]`
-`[P]`; 101 uses in 3 files `[C]`, not applied before phase 5 decides.
+`[P]`; 101 uses in 3 files `[C]`, applied since plan 660 (§10).
 
 ## 5. Selectors
 
@@ -65,8 +65,8 @@ and its issues (construct, text, line). It never throws; text it cannot read is 
 ## 8. Classification
 
 Supported (phase 5 applies them): all operators `@ + $ - ! % &` and plain insert on nodes and values, exact, wildcard and alternative names, `,N` and
-`,*`, `:HAS` clauses of the four kinds with equality or wildcard and nested `:HAS`, `:NEEDS`, all passes, `* / + - ^=`, `key,N`, `key[N]`.
-Unsupported (read, reported, patch skipped): `#$...$` references, numeric `:HAS` compares, a path across levels, `#` node copy, `|` rename, `!=`,
+`,*`, `:HAS` clauses of the four kinds with equality or wildcard and nested `:HAS`, `:NEEDS`, all passes, `* / + - ^=`, `key,N`, `key[N]`, and (plan 660) `#$...$` references.
+Unsupported (read, reported, patch skipped): numeric `:HAS` compares, a path across levels, `#` node copy, `|` rename, `!=`,
 negated names, unknown directives, malformed text.
 
 ## 9. Corpus census (plan 659)
@@ -95,6 +95,49 @@ Run: the test `Corpus_every_patch_file_parses` with `PERIAPSIS_MOD_CORPUS` (or t
 Not in the corpus (unit-tested only): `+`/`$` and `-` on values, `&`, `|`, `^=`, `/=`, `-=`, `!=`, `:FIRST`, `:BEFORE`, `:LAST`, `key,N`, `key[N]`, `HasNoValue`,
 `HasOr`, negated names.
 
-Statements using unsupported constructs by cause: the 31 `#@TWEAKSCALEBEHAVIOR[..]/MODULE[..] { }` nodes sit inside patches gated on a mod the
+**After plan 660** variable references are supported, so the census (run on the files as written, `applyPatches: false`) reads 259 top-level statements,
+**225 fully supported, 34 not** (the 31 `#@TWEAKSCALEBEHAVIOR` nodes, the 3 numeric `:HAS` compares). All 34 sit behind `:NEEDS` gates that are closed on
+the corpus, so applying skipped none of them (§10).
+
+Statements using unsupported constructs by cause (plan 659 numbers, before references were supported): the 31 `#@TWEAKSCALEBEHAVIOR[..]/MODULE[..] { }` nodes sit inside patches gated on a mod the
 copy lacks (`:NEEDS[TweakScale]`); the references and compares are in the modular-fuel-tanks compatibility file and the fuel-switch patches.
-Whether their gates are open on a given install decides if skipping them matters; phase 5 measures that.
+Whether their gates are open on a given install decides if skipping them matters; phase 5 measures that (§10: all closed on the corpus).
+
+## 10. Applying the statements (plan 660)
+
+Written for the applier `data/Patch/Dialect/PatchApplier`, run by `ConfigDatabase.Build` on the parsed trees before any catalogue reads them. Labels as above;
+`[H]` marks a rule taken from the public pages or from author habit that the corpus does not pin down. No oracle (the original patcher's cache from a modded run)
+existed on 2026-10-26, so none of this was compared with the patcher's own output; `Oracle_cache_comparison_when_a_cache_exists` does it when a cache appears.
+
+- **Order** `[P]` (ordering page): `:FIRST`, then statements with no pass, then for each mod in name order (ordinal, lower case) `:BEFORE[mod]`, `:FOR[mod]`, `:AFTER[mod]`,
+  then `:LAST[mod]` in mod order, then `:FINAL`. Inside one stage: file path order (the database's), then document order. Statements see what earlier ones did.
+  Plain gated nodes (`PART:NEEDS[x] { }`) and `:NEEDS` on plain nodes and values (`name:NEEDS[x] = y`, `MODULE:NEEDS[x] { }`) are settled first, before `:FIRST`.
+  `:BEFORE`, `:AFTER` and `:LAST` are also gated on their mod being present `[H]`; `:FOR` is not.
+- **Present** `[P]`: a `GameData` top-level folder (spaces removed, case ignored), a `.dll` file name anywhere under a non-stock folder or at the root of
+  `GameData` (the name, and the name with a trailing `.N` version suffixes cut: `ModuleManager.4.2.3.dll` is `ModuleManager`; never opened), or any `:FOR` name in the files.
+  A term with a `/` is a folder under `GameData` or a cfg url (path without extension). Alternatives `|`, and `,` `&`, negation `!`.
+- **Top-level statements** act on every top-level node of that type whose `name` value matches (and `:HAS`); `,N` picks the Nth match (negative from the end, out of range
+  clamps), `,*` all. `@` edits in place, `!` `-` delete, `+` `$` append a copy after the original in its file (then the body edits the copy), `%` edits or, when nothing
+  matches, creates the node (with `name` when the selector is one exact name) at the end of the statement's file, `&` creates only when nothing matches. The statements stay in their files.
+- **Nodes inside a body**: no index acts on the first match `[H]` (`,*` all, `,N` the Nth) for edit, delete and copy; a plain node is appended; `%`/`&` as above.
+  Names compare case-sensitively `[H]`.
+- **Values inside a body**: plain `k = v` appends; `@k` edits the first match (`,N` the Nth, `,-1` last, `,*` all); `!k`/`-k` delete every match unless indexed `[P]`; `%k` edit or create;
+  `&k` create when absent; `*= /= += -=` on numbers read and written as invariant doubles (the shortest text that round-trips: `100 * 1.5 + 10` is `160`) `[H]`; `^=` is
+  `Regex.Replace` with `$1` groups; `k[N]` and `k[N,sep]` act on one element of a list and keep its surrounding white space. A value copy (`+k`, `$k`) is reported, not applied (0 corpus uses).
+- **References** `#$path$` (anywhere in a value, several allowed) read the tree as it is at that moment, relative to the node the value statement edits (or creates):
+  `..` the parent, `TYPE[name]` a child, `TYPE[name],N` the Nth, a last step is a key (`key,N`); a first step `@TYPE[name]` starts at the first matching top-level node.
+  A new node's parent is the node it is being added to, so `__TMP { %v = #$../mass$ }` followed by `MODULE { x = #$../__TMP/v$ }` works `[C]` (the fuel-switch patches). A path that
+  does not resolve skips that value (`NotApplied:ReferenceUnresolved`).
+- **Skips** never stop boot and are listed with file and line (`PatchReport.Skips`, the boot log's first 20): `Unsupported:<construct>` for a construct of §8 (the statement when its
+  header uses it, otherwise just the node or value that does), `NotApplied:<what>` for operands that cannot be used (`NonNumericArithmetic`, `ArithmeticResultNotFinite`,
+  `ReferenceUnresolved`, `ArrayIndexOutOfRange`, `BadRegex`, `ValueCopy`), `Error:<type>` for an exception (a bug: the corpus test requires none). A statement whose gate is closed
+  is not a skip.
+- **Cost**: the stock install has no statement, so the step costs 1.7 ms of a 300 ms database build (the mod names are read only when a gate needs them; the stock folders are
+  never walked for plugins). The modded copy: 87 ms for 259 statements.
+
+### 10.1 Corpus result (plan 660, modded copy)
+
+259 top-level statements: 32 run (3 matched nothing), 227 gated off by `:NEEDS`, 0 skipped, 0 inner items skipped, 176 nodes changed; passes run: Default 17, `:FOR` 3, `:AFTER` 6,
+6 plain gated nodes. The 3 that matched nothing: two `@PHYSICSGLOBALS` (that node is in the install root's `Physics.cfg`, not in `GameData`) and one `@PART[TPtankR*MP]` whose selector
+matches no part in the pack (it has `TPtankR01` to `03`). 706 parts after patching, 68 with a `ModuleB9PartSwitch` module (54 with a `baseVolume`, all numeric and positive), no
+temporary `__TMP_*` node left. 0 statements and 0 changed nodes on the stock install, every stock file tree equal to the unpatched read.

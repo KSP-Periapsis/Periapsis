@@ -255,7 +255,13 @@ public sealed class BootstrapData
             infos.Add($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
             if (errors.Count > 0)
                 warnings.Add($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
-            infos.Add($"[Periapsis] Config database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed to parse, {database.PatchNodes.Count} patch nodes stored unapplied");
+            infos.Add($"[Periapsis] Config database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed to parse, {database.PatchNodes.Count} patch statements");
+            // Plan 660: the patch dialect is applied to that database at load; what it skipped is listed with file and line (never stops boot).
+            infos.Add("[Periapsis] Patches: " + database.PatchReport.Summary());
+            foreach (var skip in database.PatchReport.Skips.Take(20))
+                warnings.Add("[Periapsis] Patch skipped: " + skip);
+            if (database.PatchReport.Skips.Count > 20)
+                warnings.Add($"[Periapsis] Patch skipped: {database.PatchReport.Skips.Count - 20} more");
             // Plan 624: what each GameData folder holds (parts, patch files, plugin DLLs; read as text, nothing loaded).
             foreach (var folder in Periapsis.Data.Content.ModFolderReport.Scan(gameData))
                 infos.Add(Periapsis.Data.Content.ModFolderReport.Describe(folder));
