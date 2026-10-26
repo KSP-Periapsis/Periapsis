@@ -122,6 +122,28 @@ public sealed partial class EditorScene : Node3D
         Walk(_placed);
     }
 
+    /// <summary>Plan 670: the eight corners of the world box of every drawn mesh of the placed parts (what a thumbnail frames); empty when nothing is drawn.</summary>
+    public List<Vector3> CraftBoundsPoints()
+    {
+        var points = new List<Vector3>();
+        void Walk(Node node)
+        {
+            if (node is Node3D { Visible: false })
+                return;
+            if (node is MeshInstance3D { Mesh: not null } mesh && mesh.Visible && !mesh.HasMeta(Periapsis.GodotHead.ModelBuilder.ColliderMeta))
+            {
+                var box = mesh.GetAabb();
+                var to = mesh.GlobalTransform;
+                for (var i = 0; i < 8; i++)
+                    points.Add(to * (box.Position + new Vector3((i & 1) != 0 ? box.Size.X : 0, (i & 2) != 0 ? box.Size.Y : 0, (i & 4) != 0 ? box.Size.Z : 0)));
+            }
+            foreach (var child in node.GetChildren())
+                Walk(child);
+        }
+        Walk(_placed);
+        return points;
+    }
+
     /// <summary>A debug sphere drawn over everything, so it shows even inside a tank (the Unity editor's yellow and cyan markers).</summary>
     private static MeshInstance3D CentreMarker(string name, Color colour) => new()
     {

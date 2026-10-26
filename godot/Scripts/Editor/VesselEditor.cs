@@ -864,6 +864,8 @@ public sealed partial class VesselEditor : Node
     /// player's camera is (same direction) at the middle of the parts, far enough to hold all of them, so a craft hidden behind a side panel is still in the frame.
     /// No interface is drawn (<see cref="ThumbnailCapture"/> renders the 3D world on its own).
     /// </summary>
+    private const double ThumbnailFill = 0.82;
+
     private void RequestThumbnail(string craftPath)
     {
         if (CraftThumbnails.PathFor(craftPath) is not { } png || _draft.Entries.Count == 0)
@@ -880,6 +882,34 @@ public sealed partial class VesselEditor : Node
         direction = direction.LengthSquared() < 1e-6 ? new Vector3(0.4, 0.25, 1).Normalized() : direction.Normalized();
         var fit = radius / Math.Sin(Math.Min((double)camera.Fov, 60.0) * Math.PI / 360.0) * 1.05;
         var position = centre + direction * Math.Min(fit, camera.DistanceLimits.Max);
+        var points = _scene.CraftBoundsPoints();
+        if (points.Count > 0)
+        {
+            // Plan 670: fit the drawn meshes' box corners as seen from that direction to the 16:9 frame (the limiting side fills Fill of the half-extent), not a bounding sphere.
+            var look = new Transform3D(Basis.Identity, Vector3.Zero).LookingAt(-direction, Vector3.Up);
+            var right = look.Basis.X;
+            var up = look.Basis.Y;
+            double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+            foreach (var p in points)
+            {
+                var x = p.Dot(right);
+                var y = p.Dot(up);
+                minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+            }
+            var mid = right * (float)((minX + maxX) / 2) + up * (float)((minY + maxY) / 2);
+            var ty = Math.Tan(Math.Min((double)camera.Fov, 60.0) * Math.PI / 360.0) * ThumbnailFill;
+            var tx = ty * 16.0 / 9.0;
+            var distance = 1.0;
+            foreach (var p in points)
+            {
+                var q = p - mid;
+                var toward = q.Dot(direction); // how far the point is toward the camera from the middle
+                distance = Math.Max(distance, Math.Max(Math.Abs(q.Dot(right)) / tx, Math.Abs(q.Dot(up)) / ty) + toward);
+            }
+            position = mid + direction * (float)Math.Min(distance, camera.DistanceLimits.Max * 4);
+            centre = mid;
+        }
         var pose = new Transform3D(Basis.Identity, position).LookingAt(centre, Vector3.Up);
         _scene.MarkCraftLayer();
         ThumbnailCapture.Request(this, png, pose, EditorScene.CraftLayer);
