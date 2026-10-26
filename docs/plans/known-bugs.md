@@ -6,8 +6,6 @@ diagnosis so far. Fix or triage when the relevant area is next touched.
 Only game problems belong here. Editor-only resource use is not one: the Editor's Mono heap growing to tens of
 GB before it collects is expected on the 64 GB development machine. Do not log it.
 
-**Unity is frozen (2026-10-16, ADR-017):** entries headed "(Unity, frozen)" are won't-fix.
-
 Entries are marked with how much confidence to place in them:
 
 - **[verified]** — read in the code, or observed in a log/profile during the session that recorded it.
