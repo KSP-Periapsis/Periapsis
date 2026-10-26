@@ -61,23 +61,6 @@ After plan 638 the Radial twin of a gear is a correct reflection (owner confirme
 orientation is still not the original's. Owner: "not important". Check which way the original holds LY-01 when picked
 in the SPH (wheel down, rolling along the craft's forward axis) and match it.
 
-### Revert to launch once placed the craft high above the runway and dropped it - [reported, owner 2026-10-24; not reproduced]
-
-After getting stuck on the level-2 runway's edge (since fixed, plan 584), "Revert to launch" put the craft high above the
-runway and it fell hard. Not reproduced; revert reads nothing from the craft (plan 584). Repro idea: revert while wedged.
-Plan 611 tried, in the sim (Aeris 4A and Thunderbird, `TrySpawnCraftAtSite` runway, `RunwaySeating611Tests`): a revert right after a
-launch, after 40 s of flight at 5 km and 300 m/s, after 20 s rolling down the strip at 60 m/s, and twice in a row. Every spawn
-starts at the same radius as a fresh launch (to the millimetre), falls at the same 1.3 m/s and rests at the same radius: the sim
-spawn reads only the strip point and the craft.
-Plan 619 tried it through the real head (`-harness revert-drop`, plus `-career -level 2` for the level-2 runway with `RunwayMarkers` and the
-relocated pad; the pad and runway are launched from the space centre and reverted through the pause menu's buttons): a revert at once, twice
-in a row, after 12 s of full throttle (98 m/s on the strip), during 5x warp, after the map and back, after a warp and the map, and after a
-visit to the space centre and a second launch, for the Aeris 4A on the runway and the Kerbal X on the pad, in Sandbox (level 3) and Career
-level 2. 17 launches and reverts per run: the spawn radar height equals the fresh launch's to within 0.04 m in every case (plane 2.56 to 2.63 m,
-rocket 13.71 m at level 3 and 11.11 m at level 2), and the craft falls at most 0.04 m (settling). `ResolveSurfaceSite`'s cache only serves the
-surface-object sites, not the space-centre pad and runway. Not tried: Career level 1 (the Aeris 4A is refused there) and a revert while the craft is
-wedged on the strip's edge (the repro the owner named; the edge was fixed by plan 584). Needs the owner's exact steps.
-
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
 Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held
