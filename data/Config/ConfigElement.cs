@@ -7,6 +7,8 @@ namespace Periapsis.Data.Config;
 /// </summary>
 public abstract class ConfigElement
 {
+    /// <summary>Plan 659: the 1-based line of the element's first character in the text it was parsed from; 0 for an element built in code.</summary>
+    public int Line { get; internal set; }
 }
 
 /// <summary>

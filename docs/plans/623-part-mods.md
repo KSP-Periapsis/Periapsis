@@ -135,7 +135,7 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
    mod resources and tech nodes. *Accept:* corpus pack 2 (below): every part listed, placed, flown on the pad, 0 missing
    assets. *Result:* FuelTanksPlus 48 of 48 listed, placed, spawned and held on the pad, 0 missing assets; Mk2Expansion 91 of 91 models and
    textures load (B9 modules inert, phase 7); the stock results unchanged; the stock expansions' definition files are read too.
-4. **Patch dialect spec (`docs/`) + parser.** From public docs and a census of every patch line in the corpus. *Accept:*
+4. **Patch dialect spec (`docs/`) + parser (done: plan 659; `docs/40-patch-dialect.md`, `data/Patch/Dialect`; 28 of 28 corpus patch files parse, 259 top-level statements, 216 fully supported, 43 use an unsupported construct: variable refs, node paths, `#` copy, numeric `:HAS`).** From public docs and a census of every patch line in the corpus. *Accept:*
    100% of corpus patch files parse; every construct classified supported/unsupported with counts.
 5. **Patch apply + passes.** *Accept:* fixtures per operator and pass; corpus packs patched with 0 unexplained skips; if an
    oracle cache is available, patched `PART` trees equal it for every corpus part.

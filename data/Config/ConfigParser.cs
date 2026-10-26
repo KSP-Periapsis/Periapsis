@@ -162,7 +162,7 @@ public static class ConfigParser
 
                 // Consume the newline that ended the fragment (if any).
                 ConsumeNewline();
-                return new ConfigPair(key, value);
+                return new ConfigPair(key, value) { Line = startLine };
             }
 
             // Not a pair: treat as node name (comment may trail the name: `NAME// note`).
@@ -178,7 +178,7 @@ public static class ConfigParser
             // Same-line open brace: `MODEL {`
             SkipSpacesAndTabs();
             if (!IsEof && Peek() == '{')
-                return ParseNodeBody(name);
+                return WithLine(ParseNodeBody(name), startLine);
 
             // Name on its own line; brace may follow after trivia/newlines.
             var savedPos = _pos;
@@ -189,7 +189,7 @@ public static class ConfigParser
             SkipTrivia();
 
             if (!IsEof && Peek() == '{')
-                return ParseNodeBody(name);
+                return WithLine(ParseNodeBody(name), startLine);
 
             // Bare token with no '=' and no following '{' — stock data occasionally has
             // orphaned keys (e.g. incomplete `fxOriginalOffset`). Warn and skip; do not fail
@@ -203,6 +203,12 @@ public static class ConfigParser
                 startCol);
             ConsumeNewline();
             return null;
+        }
+
+        private static ConfigNode WithLine(ConfigNode node, int line)
+        {
+            node.Line = line;
+            return node;
         }
 
         private ConfigNode ParseNodeBody(string name)
