@@ -2617,6 +2617,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             LightsOn = LightsOn,
             ControlLostReason = ControlLostReason,
             CrewDimming = CrewDimming,
+            GForce = GMeterG,
+            GToleranceG = CrewLowestSustainableG,
             EffectiveViewMode = effective,
             RemainingStageBlockCount = blockCount,
             CurrentStageFuelFraction = fuelFraction,

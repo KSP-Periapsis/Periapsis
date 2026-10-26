@@ -89,6 +89,26 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    /// <summary>Plan 671: the lowest sustainable g among the people aboard the controlled vessel; 0 with the option off or nobody aboard.</summary>
+    public double CrewLowestSustainableG
+    {
+        get
+        {
+            if (!CrewGLimitsEnabled)
+                return 0.0;
+            var lowest = 0.0;
+            foreach (var name in AboardPrimary())
+            {
+                if (Roster.Find(name) is not { } member)
+                    continue;
+                var g = CrewMaxSustainableG(member);
+                if (lowest <= 0.0 || g < lowest)
+                    lowest = g;
+            }
+            return lowest;
+        }
+    }
+
     /// <summary>True when the option is on and every person aboard the controlled vessel is out (and somebody is aboard).</summary>
     public bool CrewAllUnconscious
     {

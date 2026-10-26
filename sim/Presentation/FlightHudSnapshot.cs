@@ -170,6 +170,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Plan 668: the vision cue of g blackout, 0 clear to 1 out (the worst of the people aboard); 0 with the option off.</summary>
     public double CrewDimming { get; init; }
 
+    /// <summary>Plan 671: the g the craft feels (plan 668's <c>CrewGLoad</c>), for the g mode of the box above the navball.</summary>
+    public double GForce { get; init; }
+
+    /// <summary>Plan 671: the lowest sustainable g among the people aboard when g limits are on, else 0 (the box's tone reads it).</summary>
+    public double GToleranceG { get; init; }
+
     /// <summary>The view frame this snapshot was built in (Surface, Orbit, or Docking; never Auto).</summary>
     public FlightViewMode EffectiveViewMode { get; init; }
 

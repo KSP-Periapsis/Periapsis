@@ -206,6 +206,8 @@ public sealed class LandingAids386Tests
         mode = HudText.NextHeadingBoxMode(mode);
         Assert.Equal(HudText.HeadingBoxMode.Heading, mode);
         mode = HudText.NextHeadingBoxMode(mode);
+        Assert.Equal(HudText.HeadingBoxMode.GForce, mode);
+        mode = HudText.NextHeadingBoxMode(mode);
         Assert.Equal(HudText.HeadingBoxMode.SeaLevelAltitude, mode);
         Assert.Equal(HudText.HeadingBoxMode.RadarAltitude, HudText.NextHeadingBoxMode(mode));
 

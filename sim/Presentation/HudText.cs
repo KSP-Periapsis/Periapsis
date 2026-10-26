@@ -223,19 +223,32 @@ public static class HudText
         SeaLevelAltitude = 1,
         /// <summary>The compass heading, "090" and a degree sign.</summary>
         Heading = 2,
+        /// <summary>Plan 671: the g the craft feels, "1.0 g".</summary>
+        GForce = 3,
     }
 
-    /// <summary>The mode after <paramref name="mode"/> in the click order: sea level, radar altitude, heading, and round (plan 536: the surface height follows the water, not the degrees). The stored numbers are unchanged.</summary>
+    /// <summary>The mode after <paramref name="mode"/> in the click order: sea level, radar altitude, heading, g, and round (plan 536: the surface height follows the water, not the degrees; plan 671: g last). The stored numbers are unchanged.</summary>
     public static HeadingBoxMode NextHeadingBoxMode(HeadingBoxMode mode) =>
-        mode == HeadingBoxMode.SeaLevelAltitude ? HeadingBoxMode.RadarAltitude : mode == HeadingBoxMode.RadarAltitude ? HeadingBoxMode.Heading : HeadingBoxMode.SeaLevelAltitude;
+        mode == HeadingBoxMode.SeaLevelAltitude ? HeadingBoxMode.RadarAltitude
+        : mode == HeadingBoxMode.RadarAltitude ? HeadingBoxMode.Heading
+        : mode == HeadingBoxMode.Heading ? HeadingBoxMode.GForce : HeadingBoxMode.SeaLevelAltitude;
 
     /// <summary>A stored mode number as a mode (anything unknown is the radar altitude).</summary>
     public static HeadingBoxMode HeadingBoxModeFromNumber(int number) =>
-        number is >= 0 and <= 2 ? (HeadingBoxMode)number : HeadingBoxMode.RadarAltitude;
+        number is >= 0 and <= 3 ? (HeadingBoxMode)number : HeadingBoxMode.RadarAltitude;
 
-    /// <summary>The text of the box above the navball: "1,234 m" or "123.4 km" for the altitudes (under 1 km with one decimal), "090°" for the heading.</summary>
+    /// <summary>Plan 671: a g value as drawn, "1.0 g" (one decimal).</summary>
+    public static string GForceText(double g) => System.Math.Round(g, 1).ToString("0.0", Inv) + " g";
+
+    /// <summary>Plan 671: the tone of the g box: 0 neutral, 1 warning (at 70 % of the sustainable g or over), 2 danger (at it or over). Neutral when g limits are off (<see cref="FlightHudSnapshot.GToleranceG"/> 0).</summary>
+    public static int GForceTone(double g, double toleranceG) =>
+        toleranceG <= 0.0 ? 0 : g >= toleranceG ? 2 : g >= 0.7 * toleranceG ? 1 : 0;
+
+    /// <summary>The text of the box above the navball: "1,234 m" or "123.4 km" for the altitudes (under 1 km with one decimal), "090°" for the heading, "1.0 g" for the g.</summary>
     public static string HeadingBoxValue(HeadingBoxMode mode, in FlightHudSnapshot snapshot)
     {
+        if (mode == HeadingBoxMode.GForce)
+            return GForceText(snapshot.GForce);
         if (mode == HeadingBoxMode.Heading)
             return (((int)System.Math.Round(snapshot.HeadingDegrees, MidpointRounding.AwayFromZero)) % 360).ToString("000", Inv) + "°";
         var metres = mode == HeadingBoxMode.SeaLevelAltitude ? snapshot.SeaLevelAltitudeMetres : snapshot.RadarAltitudeMetres;

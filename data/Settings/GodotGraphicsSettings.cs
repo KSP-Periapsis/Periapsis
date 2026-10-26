@@ -110,7 +110,7 @@ public sealed class GodotGraphicsSettings
     public int HeadingBoxMode
     {
         get => _headingBox;
-        init => _headingBox = value is >= 0 and <= 2 ? value : 0;
+        init => _headingBox = value is >= 0 and <= 3 ? value : 0;
     }
 
     /// <summary>The lowest 3D render scale.</summary>

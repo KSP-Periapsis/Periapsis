@@ -67,11 +67,11 @@ public sealed class LandingCheck
         GD.PrintErr("[landing] FAIL " + text);
     }
 
-    private const int LastStep = 9;
+    private const int LastStep = 10;
 
     private static double Next(int step) => DescentMode ? (step == 0 ? 0.3 : step == 1 ? 0.6 : 39.0) : step switch
     {
-        0 => 0.3, 1 => 0.6, 2 => 1.6, 3 => 1.9, 4 => 2.4, 5 => 2.9, 6 => 3.4, 7 => 4.4, 8 => 5.2, _ => 6.4,
+        0 => 0.3, 1 => 0.6, 2 => 1.6, 3 => 1.9, 4 => 2.4, 5 => 2.9, 6 => 3.4, 7 => 3.9, 8 => 4.9, 9 => 5.7, _ => 6.9,
     };
 
     /// <summary>Nothing to do before a step (the scenario acts after the HUD was refreshed); kept for the harness's call pattern.</summary>
@@ -184,6 +184,18 @@ public sealed class LandingCheck
             }
             case 5:
             {
+                // Plan 671: the heading click goes on to the g mode: "x.x g", in the box's own style; an orbit coasts at about 0 g (this one may burn a little).
+                _report["gForce"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["snapshotG"] = snapshot.GForce, ["icon"] = navball.HeadingBoxIcon, ["stored"] = _readBoxSetting() };
+                if (navball.HeadingMode != HudText.HeadingBoxMode.GForce) Fail("the heading click did not go to the g mode");
+                if (!navball.HeadingBoxText.EndsWith(" g", StringComparison.Ordinal)) Fail($"the g mode reads {navball.HeadingBoxText}");
+                if (navball.HeadingBoxIcon != "") Fail("the g mode has an icon: " + navball.HeadingBoxIcon);
+                if (_readBoxSetting() != (int)HudText.HeadingBoxMode.GForce) Fail("the g choice is not stored");
+                SaveCrop(navball, "landing-box-g.png");
+                ClickBox(navball);
+                return;
+            }
+            case 6:
+            {
                 var expected = HudText.HeadingBoxValue(HudText.HeadingBoxMode.SeaLevelAltitude, snapshot);
                 _report["seaLevel"] = new Dictionary<string, object?> { ["text"] = navball.HeadingBoxText, ["expected"] = expected, ["icon"] = navball.HeadingBoxIcon };
                 if (navball.HeadingMode != HudText.HeadingBoxMode.SeaLevelAltitude) Fail("the second click did not go to sea level");
@@ -193,7 +205,7 @@ public sealed class LandingCheck
                 ClickBox(navball);
                 return;
             }
-            case 6:
+            case 7:
             {
                 if (navball.HeadingMode != HudText.HeadingBoxMode.RadarAltitude) Fail("the third click did not go round to the radar altitude");
                 if (_readBoxSetting() != (int)HudText.HeadingBoxMode.RadarAltitude) Fail("the radar choice is not stored");
@@ -204,7 +216,7 @@ public sealed class LandingCheck
                 _map.Camera.OrbitMetres = 1.6e6;
                 return;
             }
-            case 7:
+            case 8:
             {
                 var crosses = _map.LandingMarkers.Crosses;
                 var aids = _session.LandingAids;
@@ -222,7 +234,7 @@ public sealed class LandingCheck
                     _session.SetPrimaryPhysics(phys with { Velocity = phys.Velocity * 0.97 });
                 return;
             }
-            case 8:
+            case 9:
             {
                 if (!_session.TryGetPrimaryRelativeState(out var state, out var body))
                 {

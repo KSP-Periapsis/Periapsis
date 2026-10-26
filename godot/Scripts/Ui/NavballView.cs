@@ -46,6 +46,8 @@ public sealed partial class NavballView : Control
     private readonly Control _wavesIcon;
     private HudText.HeadingBoxMode _headingMode = HudText.HeadingBoxMode.RadarAltitude;
     private string _headingBoxText = string.Empty;
+    private double _gSmooth;
+    private ulong _gNextUpdateMsec;
     private string _headingDegreesText = "000\u00B0";
     private readonly PanelContainer _modePill;
     private readonly Control _speedBox;
@@ -123,7 +125,7 @@ public sealed partial class NavballView : Control
         _headingPill.AddChild(headingRow);
         _headingPill.MouseFilter = MouseFilterEnum.Stop;
         _headingPill.MouseDefaultCursorShape = CursorShape.PointingHand;
-        _headingPill.TooltipText = "click: radar altitude, sea level, heading";
+        _headingPill.TooltipText = "click: radar altitude, sea level, heading, g";
         _headingPill.GuiInput += OnHeadingPillInput;
         AddChild(_headingPill);
         ApplyHeadingMode();
@@ -259,7 +261,28 @@ public sealed partial class NavballView : Control
             Hide(NavballSymbols.Symbol.Manoeuvre);
 
         _headingDegreesText = HudText.HeadingBoxValue(HudText.HeadingBoxMode.Heading, snapshot);
-        var boxText = HudText.HeadingBoxValue(_headingMode, snapshot);
+        // Plan 671: the g mode shows a smoothed value, taken a few times a second, in a tone that warns near the crew's limit.
+        var gTone = 0;
+        string boxText;
+        if (_headingMode == HudText.HeadingBoxMode.GForce)
+        {
+            var now = Time.GetTicksMsec();
+            if (_gNextUpdateMsec == 0 || now >= _gNextUpdateMsec)
+            {
+                _gSmooth = _gNextUpdateMsec == 0 ? snapshot.GForce : _gSmooth + (snapshot.GForce - _gSmooth) * 0.5;
+                _gNextUpdateMsec = now + 250;
+            }
+            boxText = HudText.GForceText(_gSmooth);
+            gTone = HudText.GForceTone(_gSmooth, snapshot.GToleranceG);
+        }
+        else
+        {
+            _gNextUpdateMsec = 0;
+            boxText = HudText.HeadingBoxValue(_headingMode, snapshot);
+        }
+        var boxColour = gTone == 2 ? UiTheme.Danger : gTone == 1 ? UiTheme.Warning : UiTheme.Text;
+        if (_headingLabel.GetThemeColor("font_color") != boxColour)
+            _headingLabel.AddThemeColorOverride("font_color", boxColour);
         if (boxText != _headingBoxText)
         {
             _headingBoxText = boxText;
