@@ -60,12 +60,6 @@ plasma on the way up; a normal ascent profile must stay clear of it. Owner: mind
 real launcher's ascent; set the onset relative to this system's re-entry speeds, not real-world numbers. Owner picture: `side-session-notes/local_b5bec93b-e7b9-443a-b085-df91b84faa18/plasma-ascent-1000ms-50km.png`
 in the orchestrator's notes folder (outside the repo).
 
-### `wheels` harness: `radiusMetres` NaN for roverWheel2 - [found by plan 645, 2026-10-25]
-
-On the Bug-E Buggy the `-harness wheels` report lists `radiusMetres` as NaN for the `roverWheel2` parts, so the spin
-check fails and the scenario exits 1. Unrelated to 645's strut-direction fix. Find where the radius is read (wheel
-collider config vs model) and why it is missing for this part.
-
 ### Landing gear default placement orientation is wrong (low priority) - [owner 2026-10-25]
 
 After plan 638 the Radial twin of a gear is a correct reflection (owner confirmed), but a freshly picked gear's default

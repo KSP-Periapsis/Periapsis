@@ -12,6 +12,23 @@ namespace Periapsis.Data.Tests;
 public class WheelPartDataTests
 {
     [Fact]
+    public void Install_every_stock_wheel_part_has_a_finite_positive_radius()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var (cat, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var wheels = 0;
+        foreach (var part in cat.Parts)
+            if (WheelPartData.TryParseWheel(part, out var spec))
+            {
+                wheels++;
+                Assert.True(double.IsFinite(spec.RadiusMetres) && spec.RadiusMetres > 0.0, part.Name + " radius " + spec.RadiusMetres);
+            }
+        Assert.True(wheels > 5, "wheel parts found: " + wheels);
+    }
+
+    [Fact]
     public void TryParseWheel_single_wheel_module()
     {
         var text = @"

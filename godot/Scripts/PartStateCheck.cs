@@ -36,13 +36,14 @@ public sealed class PartStateCheck
     // Wheels.
     private double _steerMaxErrDeg, _steerMaxSeenDeg, _spinMaxErrDeg;
     private int _wheelSamples, _steerWheelCount, _spinWheelCount;
-    private readonly Dictionary<int, double> _spinAdvance = new();
-    private readonly Dictionary<int, double> _spinDistance = new();
-    private readonly Dictionary<int, double> _spinPrevious = new();
+    private readonly Dictionary<string, double> _spinAdvance = new();
+    private readonly Dictionary<string, double> _spinDistance = new();
+    private readonly Dictionary<string, double> _spinPrevious = new();
     private Vec3? _positionStart;
     private Vec3? _positionPrevious;
     private double _rollStartSeconds = double.NaN;
-    private readonly Dictionary<int, double> _spinNow = new();
+    private readonly Dictionary<string, double> _spinNow = new();
+    private readonly Dictionary<string, double> _spinRadius = new();
     private Vec3 _positionNow;
     private Dictionary<string, object?>? _gearGap;
 
@@ -158,6 +159,7 @@ public sealed class PartStateCheck
 
         _steerWheelCount = 0;
         _spinWheelCount = 0;
+        _spinNow.Clear();
         for (var i = 0; i < parts.Count && i < _vessel.PartPoses.Count; i++)
         {
             if (_vessel.PartPoses[i] is not { Wheel: not null } poses)
@@ -174,13 +176,15 @@ public sealed class PartStateCheck
                 _steerMaxSeenDeg = Math.Max(_steerMaxSeenDeg, Math.Abs(expectedDeg));
                 _steerWheelCount++;
             }
-            if (poses.Spin is { } spin)
+            // Keyed by the part's instance id, not its list index: a staging reorders and shrinks the part list, so an index points at another part later.
+            if (poses.Spin is { } spin && part.PartInstanceId is { } spinId)
             {
                 var measured = ModelDelta(spin.Rest, spin.Node.Transform, poses, spin.Node);
                 var measuredRad = 2.0 * Math.Atan2(measured.X, measured.W);
                 var err = Math.Abs(Wrap(measuredRad - part.WheelSpinAngleRadians)) * 180.0 / Math.PI;
                 _spinMaxErrDeg = Math.Max(_spinMaxErrDeg, err);
-                _spinNow[i] = part.WheelSpinAngleRadians;
+                _spinNow[spinId] = part.WheelSpinAngleRadians;
+                _spinRadius[spinId] = poses.Wheel!.RadiusMetres;
                 _spinWheelCount++;
             }
             _wheelSamples++;
@@ -471,21 +475,28 @@ public sealed class PartStateCheck
                 var distance = _positionStart is { } start ? (_positionNow - start).Magnitude : double.NaN;
                 var spinRows = new List<object>();
                 var spinOk = _spinAdvance.Count > 0;
+                var ratios = new List<double>();
                 foreach (var (index, advance) in _spinAdvance)
                 {
-                    var radius = _vessel.PartPoses[index]?.Wheel?.RadiusMetres ?? double.NaN;
+                    var radius = _spinRadius.GetValueOrDefault(index, double.NaN);
                     var expected = _spinDistance[index] / radius;
                     var ratio = advance / expected;
-                    spinOk &= Math.Abs(ratio - 1.0) < 0.1;
+                    // The run holds the steering over, so the craft drives a tight circle: the outer wheels roll further than the craft's centre and the inner ones
+                    // less (ratios near 1.2 and 0.7 on the Bug-E). Each wheel must be finite and spinning; the mean over all wheels must match the centre's distance.
+                    spinOk &= double.IsFinite(ratio) && ratio > 0.0;
+                    if (double.IsFinite(ratio))
+                        ratios.Add(ratio);
                     spinRows.Add(new
                     {
-                        partIndex = index,
+                        partInstanceId = index,
+                        // (the key is the part's instance id)
                         radiusMetres = radius,
                         spinAdvanceRadiansAbs = Math.Round(advance, 3),
                         inContactDistanceOverRadiusRadians = double.IsFinite(expected) ? Math.Round(expected, 3) : -1.0,
                         ratio = double.IsFinite(ratio) ? Math.Round(ratio, 4) : -1.0,
                     });
                 }
+                spinOk &= ratios.Count > 0 && Math.Abs(ratios.Average() - 1.0) < 0.1;
                 var steerOk = _steerWheelCount > 0 && _steerMaxErrDeg < SteerToleranceDegrees && _steerMaxSeenDeg > 1.0;
                 // Plan 278: the craft turns right (clockwise seen from above, from the drawn nose), the steering hinge turns the same way (a right turn, not the mirror
                 // image of it), and the wheels spin about the craft's left (rolling forward). All three from the drawn nodes in the Godot world.
