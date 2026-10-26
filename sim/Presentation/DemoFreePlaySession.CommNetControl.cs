@@ -178,7 +178,7 @@ public sealed partial class DemoFreePlaySession
         var connected = connection is { Connected: true };
         var strength = connection?.SignalStrength ?? 0.0;
         return new CommNetHudState(true, connected, strength, SignalDisplay.Bars(strength, connected, tuning), tuning.SignalBars, PrimaryControlState,
-            connection is null ? "no antenna" : NetworkOverlayModel.Summarise(solution, id), connection is null ? "" : solution.DescribePath(id));
+            connection is null ? "no antenna" : _plasmaBlackout ? "no connection: " + PlasmaBlackoutRules.Reason : NetworkOverlayModel.Summarise(solution, id), connection is null ? "" : solution.DescribePath(id));
     }
 
     /// <summary>

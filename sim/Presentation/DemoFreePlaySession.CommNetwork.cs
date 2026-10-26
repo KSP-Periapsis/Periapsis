@@ -48,6 +48,31 @@ public sealed partial class DemoFreePlaySession
         _commNetUt = double.NaN;
         _commNetWatcher.Clear();
         _commNetMemory.Clear();
+        _plasmaBlackout = false;
+    }
+
+    private bool _plasmaBlackout;
+
+    /// <summary>Plan 661: the active vessel's radio link is cut by re-entry plasma (the option is on and the plasma level is past <see cref="PlasmaBlackoutRules.OnLevel"/>, held down to <see cref="PlasmaBlackoutRules.OffLevel"/>). Updated by each network solve.</summary>
+    public bool PlasmaBlackoutActive => _plasmaBlackout;
+
+    /// <summary>A test or harness hook: when set, this is the plasma level the blackout reads instead of the flight's own (<see cref="PrimaryAeroFx"/>); null reads the flight.</summary>
+    public Func<double>? PlasmaLevelOverride { get; set; }
+
+    private void UpdatePlasmaBlackout()
+    {
+        var optionOn = _difficulty.CommNet.PlasmaBlackout;
+        var level = !optionOn ? 0.0 : PlasmaLevelOverride is { } over ? over() : PrimaryAeroFx(out _).Plasma;
+        var next = PlasmaBlackoutRules.Next(optionOn, _plasmaBlackout, level);
+        if (next == _plasmaBlackout)
+            return;
+        _plasmaBlackout = next;
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        if (next)
+            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Radio blackout: " + VesselNameOf(PrimaryVesselIndex), "Re-entry plasma blocks the signal until it fades.");
+        else
+            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Good, "Blackout over: " + VesselNameOf(PrimaryVesselIndex), "The plasma has faded; the signal can return.");
     }
 
     /// <summary>The node id of vessel <paramref name="vesselIndex"/> in a solution.</summary>
@@ -84,6 +109,7 @@ public sealed partial class DemoFreePlaySession
         var vesselsChanged = _commNetSolution is not null && count != _commNetVesselCount;
         _commNetUt = ut;
         _commNetVesselCount = count;
+        UpdatePlasmaBlackout();
         _commNetSolution = CommNetwork.Solve(BuildCommNodes(ut), BuildCommOccluders(), CommNetTuning.Current, _commNetMemory);
         // Node ids are vessel indices: when the list changed, the old ids mean other vessels, so the held states start over (a vessel's first sight raises no event).
         if (vesselsChanged)
@@ -156,8 +182,12 @@ public sealed partial class DemoFreePlaySession
             var best = summary.BestCombinedMetres * rangeFactor;
             if (best <= 0.0 || !TryCommNetPosition(i, out var position))
                 continue;
+            var relay = summary.HasRelay ? summary.Relay.CombinedMetres * rangeFactor : 0.0;
+            // Plan 661: a craft in re-entry plasma stays a node (it keeps its connection state and its messages) with no power, so it links with nothing.
+            if (_plasmaBlackout && i == PrimaryVesselIndex)
+                best = relay = 0.0;
             nodes.Add(CommNode.Vessel(CommNetNodeId(i), string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i.ToString(CultureInfo.InvariantCulture) : entry.Vessel.Name!,
-                position, best, summary.HasRelay ? summary.Relay.CombinedMetres * rangeFactor : 0.0));
+                position, best, relay));
         }
         return nodes;
     }

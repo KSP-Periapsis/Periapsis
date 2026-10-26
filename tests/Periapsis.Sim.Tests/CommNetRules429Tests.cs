@@ -337,7 +337,8 @@ public class CommNetRules429Tests
         Assert.Equal(vacuum, o.OcclusionVacuum, 9);
         Assert.Equal(atmosphere, o.OcclusionAtmosphere, 9);
         Assert.False(o.RequireSignalForControl);
-        Assert.False(o.PlasmaBlackout);
+        // Plan 661 (owner): plasma blackout is on from Hard upward, off for the easier presets.
+        Assert.Equal(preset == "Hard", o.PlasmaBlackout);
         Assert.Equal(1.0, o.DsnMultiplier, 9);
         Assert.True(o.ExtraGroundStations);
     }
@@ -399,8 +400,8 @@ public class CommNetRules429Tests
         }
         Assert.Empty(DifficultyOptions.For("Sandbox"));
         Assert.All(ids, id => Assert.NotNull(DifficultyOptions.Find(id)));
-        // Plasma blackout is stored only: the heating model has no plasma state yet; the rest take effect.
-        Assert.Equal(DifficultyEffect.Stored, DifficultyOptions.Find("commNetPlasmaBlackout")!.Effect);
+        // Plan 661: plasma blackout takes effect (it reads the plasma level of plan 657).
+        Assert.Equal(DifficultyEffect.Active, DifficultyOptions.Find("commNetPlasmaBlackout")!.Effect);
         Assert.Equal(DifficultyEffect.Active, DifficultyOptions.Find("commNetEnabled")!.Effect);
     }
 

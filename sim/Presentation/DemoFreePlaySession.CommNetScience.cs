@@ -24,6 +24,8 @@ internal sealed class CommNetScienceLink : IScienceLink
         if (index < 0)
             return null;
         // The stable flag (held over the hysteresis), so a vessel at the edge of its range does not start and stop every second.
+        if (_session.PlasmaBlackoutActive && index == DemoFreePlaySession.PrimaryVesselIndex)
+            return PlasmaBlackoutRules.Reason;
         return _session.IsConnectedHome(index) ? null : _session.CommNetConnectionOf(index) is null ? "no antenna in the network" : "no connection";
     }
 

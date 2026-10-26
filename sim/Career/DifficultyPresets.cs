@@ -53,8 +53,14 @@ public static class DifficultyPresets
         new(EasyName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(EasyName, false, 1.0, 0.9, 0.75)),
         new(NormalName, true, NormalSource + "; network " + CommNetPresetSource, WithNetwork(NormalName, true, 1.0, 0.9, 0.75)),
         new(ModerateName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(ModerateName, true, 0.8, 1.0, 0.85)),
-        new(HardName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(HardName, true, 0.65, 1.0, 1.0)),
+        new(HardName, false, UnknownSource + "; network " + CommNetPresetSource + "; plasma blackout on (owner, plan 661: on from Hard upward, off for the easier presets)", WithPlasmaBlackout(WithNetwork(HardName, true, 0.65, 1.0, 1.0))),
     };
+
+    private static GameDifficulty WithPlasmaBlackout(GameDifficulty d)
+    {
+        d.CommNet.PlasmaBlackout = true;
+        return d;
+    }
 
     /// <summary>The wiki page the network's per-preset values come from (plan 444, <c>[P]</c>, owner-approved secondary source).</summary>
     public const string CommNetPresetSource = "[P] " + Periapsis.Sim.CommNet.CommNetTuning.WikiCommNetUrl;

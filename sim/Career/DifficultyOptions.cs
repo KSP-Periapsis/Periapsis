@@ -165,7 +165,7 @@ public static class DifficultyOptions
         // every other row only matters while it is on. Off by default in every mode until the deep space network's powers are recorded (docs/38 section 4).
         Toggle("commNetEnabled", "#autoLOC_189857", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.Enabled, (d, v) => d.CommNet.Enabled = v),
         Toggle("commNetRequireSignal", "#autoLOC_117018", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.RequireSignalForControl, (d, v) => d.CommNet.RequireSignalForControl = v),
-        Toggle("commNetPlasmaBlackout", "#autoLOC_117021", DifficultyGroup.CommNet, DifficultyEffect.Stored, d => d.CommNet.PlasmaBlackout, (d, v) => d.CommNet.PlasmaBlackout = v),
+        Toggle("commNetPlasmaBlackout", "#autoLOC_117021", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.PlasmaBlackout, (d, v) => d.CommNet.PlasmaBlackout = v),
         Multiplier("commNetRangeModifier", "#autoLOC_117024", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.RangeMultiplier, (d, v) => d.CommNet.RangeMultiplier = v, 10, 1000, 5),
         Multiplier("commNetDsnModifier", "#autoLOC_117028", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.DsnMultiplier, (d, v) => d.CommNet.DsnMultiplier = v, 10, 1000, 5),
         Multiplier("commNetOcclusionVacuum", "#autoLOC_117032", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.OcclusionVacuum, (d, v) => d.CommNet.OcclusionVacuum = v, 0, 150, 5),

@@ -41,7 +41,7 @@ public sealed class CommNetOptions
     [JsonProperty("requireSignal")]
     public bool RequireSignalForControl { get; set; }
 
-    /// <summary>Re-entry plasma blocks the signal (the shipped <c>plasmaBlackout</c>; false in 16 of 16 blocks). Stored: the heating model has no plasma state to read yet.</summary>
+    /// <summary>Re-entry plasma blocks the signal (the shipped <c>plasmaBlackout</c>; false in 16 of 16 blocks). Plan 661: while the active vessel's plasma level is high (<see cref="PlasmaBlackoutRules"/>) its antennas have no power; on from the Hard preset.</summary>
     [JsonProperty("plasmaBlackout")]
     public bool PlasmaBlackout { get; set; }
 

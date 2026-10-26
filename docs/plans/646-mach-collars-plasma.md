@@ -9,7 +9,7 @@
 2. **Re-entry plasma** ("we are missing re-entry flames, well plasma really"): a glowing sheet hugging the windward surfaces with a thin bright edge at the hull,
    flowing back along the body, streaks curling off protrusions, the hull itself mostly dark; scaled by the install's `aeroFX` thresholds; violet in thin upper air,
    more orange deeper down. From far away (map distance) a bright blue-white point with a long amber trail. An ablating heat shield sheds glowing sparks at its
-   real ablation rate. The plasma blackout game option is a separate later plan (`backlog/plasma-blackout.md`); this plan exposes the intensity value it needs.
+   real ablation rate. The plasma blackout game option is a separate later plan (plan 661); this plan exposes the intensity value it needs.
 
 ## What was built
 
