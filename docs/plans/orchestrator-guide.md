@@ -95,8 +95,9 @@ main checkout). Each shell call is ONE command with absolute paths (git -C <path
 direct Godot launch, one copy command). No cd, &&, ;, heredocs, temp files, rm or scripts. Never pass -foreground.
 
 Worktree: git -C <repo> worktree add -b NNN-<slug> <scratchpad>/wNNN<x> origin/main, then
-copy godot/.nuget-local with one copy command into a destination that does not exist yet (a copy into an existing
-folder nests it as godot/.nuget-local/.nuget-local, which every agent on 2026-10-22 did); never stage a nested .nuget-local. Take the next free plan number
+copy the .nupkg files of <repo>/godot/.nuget-local into the worktree's godot/.nuget-local with one copy command. That
+folder is tracked (it holds a README), so it always exists: copying the folder itself nests it as
+godot/.nuget-local/.nuget-local (most agents did on 2026-10-22 and 2026-10-26); never stage a nested .nuget-local. Take the next free plan number
 (check git log origin/main and docs/plans); renumber on a collision.
 
 Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests wanted; at most one screenshot, only if visual>.
