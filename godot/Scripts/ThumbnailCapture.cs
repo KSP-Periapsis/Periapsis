@@ -24,8 +24,8 @@ public static class ThumbnailCapture
 
     private static int _pending;
 
-    /// <summary>Plan 670: the plain backdrop of a craft picture, a soft neutral grey grading from the top to the bottom.</summary>
-    public static readonly Color BackdropTop = new(0.46f, 0.50f, 0.56f), BackdropBottom = new(0.27f, 0.29f, 0.33f);
+    /// <summary>Plan 670: the plain backdrop of a craft picture, a muted blue (#3d6a99 to #1f3550, contrasting with grey craft) grading from the top to the bottom.</summary>
+    public static readonly Color BackdropTop = new(0.239f, 0.416f, 0.600f), BackdropBottom = new(0.122f, 0.208f, 0.314f);
 
     /// <summary>The paths written so far this run (the harness reports them).</summary>
     public static readonly List<string> Written = new();
