@@ -17,25 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor Mirror 2x: small surface parts land on one spot, tilted, not facing outward - [owner 2026-10-26]
-
-Owner picture (orchestrator notes folder, `mirror2x-small-parts.png`): with Mirror x2 (not Radial), two small
-surface-attached parts (thermometers) on a tank sit almost on the same spot, each tilted differently, and neither lies
-flat on the hull facing outward. Expected (original): the twin is the reflection of the primary across the craft's
-vertical mirror plane; each copy sits on the hull at its reflected point with its attach axis along that point's
-surface normal. Likely the Mirror path (unchanged by plans 638/653: "Mirror and Radial 3+ are still turned copies")
-reflects the position but not the attach orientation, or reflects about the wrong plane so a part near the plane
-gets its twin beside it. Test: a small part on a cylinder off the plane and near it, SPH and VAB; both copies flush and
-outward, positions mirror images. Consider using 653's reflection rule (`TwinLocalDelta`, flipped twin) for Mirror too.
-
-### Editor: surface snap steps - owner expects 12.5 degree increments, not reproduced - [owner 2026-10-25]
-
-Owner: "snapping items to a round surface does not snap to 12.5 degree increments like earlier." Plan 653 measured the hover
-(`-harness editor-fixes -sym638 sph`): with the snap on the ghost sits exactly on one of the eight meridians (45 degrees,
-`EditorSurfaceAttach.SnapDivisions`, the plan 017b/274 value; the bar's "snap 8"), for a gear, a wing, a control surface and a fin on a
-fuselage, Radial x2. No plan, doc or install file names a finer step (the install's `settings.cfg` has only `VAB_USE_ANGLE_SNAP`). Ask the owner
-which part, which parent and which step they remember (the gizmo's own rotation snap is 15 degrees); if a finer step is wanted it is the one constant.
-
 ### Landing gear default placement orientation is wrong (low priority) - [owner 2026-10-25]
 
 After plan 638 the Radial twin of a gear is a correct reflection (owner confirmed), but a freshly picked gear's default
