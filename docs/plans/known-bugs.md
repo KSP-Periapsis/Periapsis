@@ -19,6 +19,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor Mirror 2x: small surface parts land on one spot, tilted, not facing outward - [owner 2026-10-26]
+
+Owner picture (orchestrator notes folder, `mirror2x-small-parts.png`): with Mirror x2 (not Radial), two small
+surface-attached parts (thermometers) on a tank sit almost on the same spot, each tilted differently, and neither lies
+flat on the hull facing outward. Expected (original): the twin is the reflection of the primary across the craft's
+vertical mirror plane; each copy sits on the hull at its reflected point with its attach axis along that point's
+surface normal. Likely the Mirror path (unchanged by plans 638/653: "Mirror and Radial 3+ are still turned copies")
+reflects the position but not the attach orientation, or reflects about the wrong plane so a part near the plane
+gets its twin beside it. Test: a small part on a cylinder off the plane and near it, SPH and VAB; both copies flush and
+outward, positions mirror images. Consider using 653's reflection rule (`TwinLocalDelta`, flipped twin) for Mirror too.
+
 ### Alt lowers the throttle - [owner 2026-10-25]
 
 Pressing Alt reduces the throttle. Alt is the physics-warp modifier (Alt + `.`/`,`), and the throttle keys are Shift
