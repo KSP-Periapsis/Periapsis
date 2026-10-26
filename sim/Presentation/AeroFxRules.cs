@@ -58,7 +58,10 @@ public static class AeroFxRules
         var full = config?.AeroFxFullThermalMach ?? 3.75;
         var orange = SmoothStep(start, full, mach);
         // [H] Plan 646: the strength saturates (a sheet that is already bright does not get brighter linearly); PlasmaGain 14 makes 2.5 km/s at 40 km a clear sheet.
-        var plasma = (1.0 - SysMath.Exp(-PlasmaGain * SysMath.Max(strength, 0))) * orange;
+        // [H] Plan 657: a climb is not a re-entry. The Mach pair alone read a modest speed in thin cold air as plasma (1,000 m/s at 50 km is Mach 3), so the sheet also needs
+        // real heating (HeatFlux) and a speed near orbital, both ramps below.
+        var plasma = (1.0 - SysMath.Exp(-PlasmaGain * SysMath.Max(strength, 0))) * orange
+            * SmoothStep(HeatOnset, HeatFull, HeatFlux(density, speed)) * SmoothStep(SpeedOnset, SpeedFull, speed);
 
         // White (plan 646): only a brief transonic collar, in thick air (the density the config names fades it). No supersonic share: the
         // owner found the long cone of plan 610 ugly.
@@ -75,6 +78,23 @@ public static class AeroFxRules
 
     /// <summary>[H] See <see cref="CollarMach"/>.</summary>
     public const double CollarWidth = 0.1;
+
+    /// <summary>
+    /// Plan 657: the stagnation heating measure the plasma is gated on, <c>sqrt(rho) * (v / 1000)^3</c> (the Sutton-Graves form of the convective flux, the cousin of the
+    /// <c>rho v^3</c> proxy the thermal model integrates; the square root keeps thin upper air from vanishing next to thick). Density in kg per cubic metre, speed in m/s.
+    /// </summary>
+    public static double HeatFlux(double density, double speed)
+        => density <= 0 || speed <= 0 ? 0 : SysMath.Sqrt(density) * SysMath.Pow(speed / SpeedUnit, 3.0);
+
+    /// <summary>
+    /// [H] Plan 657: the plasma comes in over this <see cref="HeatFlux"/> range. In this system (home planet about a tenth of real size, orbit 2.3 km/s, atmosphere top 70 km) a
+    /// climb at 1,000 m/s through 50 km reads 0.015 and a fast gravity turn about 0.1 at its worst; a re-entry from low orbit reads 0.18 at 50 km, 0.27 at 45 km and 0.47 at 40 km,
+    /// the 2.5 km/s capsule at 42 km 0.43. So 0.1 (nothing a climb reaches) to 0.4 (the capsule is fully in) glows a low-orbit re-entry from about 50 km (faint) to clear by 45 km.
+    /// </summary>
+    public const double HeatOnset = 0.1, HeatFull = 0.4;
+
+    /// <summary>[H] Plan 657: a second floor on the speed (m/s), 0.6 to 0.85 of orbital speed here: a climb through thick air at 1,200 m/s has the heating of a slow re-entry, but real launchers never glow, and a re-entry that has slowed below this is past its plasma.</summary>
+    public const double SpeedOnset = 1400.0, SpeedFull = 2000.0;
 
     /// <summary>[H] Plan 646: the gain of the saturating plasma law.</summary>
     public const double PlasmaGain = 45.0;

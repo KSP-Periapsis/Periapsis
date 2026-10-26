@@ -88,6 +88,19 @@ public class AeroFx610Tests
     }
 
     [Fact]
+    public void Plan657_a_climb_shows_no_plasma_and_a_low_orbit_reentry_does()
+    {
+        // Densities of the home planet read in the harness: about 2.1e-4 at 50 km, 5e-4 at 45 km, 7.4e-4 at 42 km, 1.5e-3 at 40 km.
+        Assert.Equal(0.0, AeroFxRules.Levels(null, 2.1e-4, 1000, 2.9).Plasma, 6);   // the owner's case: 1,000 m/s at 50 km
+        Assert.Equal(0.0, AeroFxRules.Levels(null, 2.1e-4, 1800, 5.0).Plasma, 6);   // a fast climb at 50 km
+        Assert.True(AeroFxRules.Levels(null, 1.5e-3, 1500, 4.5).Plasma < 0.01);     // a fast climb at 40 km: a trace at most
+        Assert.True(AeroFxRules.Levels(null, 5e-4, 2300, 7.5).Plasma > 0.15);        // low-orbit re-entry, 45 km
+        Assert.True(AeroFxRules.Levels(null, 1.5e-3, 2300, 7.5).Plasma > 0.4);       // 40 km
+        Assert.True(AeroFxRules.Levels(null, 2.1e-4, 2300, 7.5).Plasma < 0.1);       // 50 km: only a faint start
+        Assert.True(AeroFxRules.Levels(null, 7.4e-4, 2500, 8.0).Plasma > 0.4);       // the plan 646 capsule
+    }
+
+    [Fact]
     public void Strength_grows_with_speed_and_density()
     {
         Assert.True(AeroFxRules.Strength(null, 4000, 0.01) > AeroFxRules.Strength(null, 2000, 0.01));
