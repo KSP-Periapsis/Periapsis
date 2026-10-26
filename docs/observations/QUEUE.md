@@ -275,6 +275,18 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 
 ---
 
+## Ready — body rotation (`15` §11.2a, plan 666) — **P1**
+
+### Q-15-11 — Does the rotation+100 flag mean "turns once per orbit"?
+
+| | |
+|---|---|
+| **Question** | Seven bodies carry a bool at rotation+100. Do they rotate once per orbit, ignoring their stored period? |
+| **Hypothesis** | Yes **[H]**. Falsifying cases: ids 15 and 16 store 12,950 s and 14,800 s and carry the flag. |
+| **Procedure** | In the shipped game, for ids 15, 16, 12 and one `100` body (6, 9, 13 or 14), plus an unflagged control (id 7 or 17): read the sidereal rotation period and the orbital period from the in-game body info screen; or land a craft and time one full turn of the parent against the sky. |
+| **Measure** | Rotation period vs orbital period vs the stored value in `15` §11.2a. |
+| **Promote to** | `15` §11.2a meaning `[H]` → `[C]`; the generator then keys synchronous rotation on the flag, not on the value `100`. |
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |

@@ -86,9 +86,11 @@ public class ProceduralBodies347Tests
         var bodies = result.Session.DebugBodies().ToDictionary(b => b.Id);
         var sf = SerializedFile.Parse(System.IO.File.ReadAllBytes(System.IO.Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
         var stored = BodyRotationReader.ReadStoredPeriods(sf);
-        // Stored periods (docs/15 section 11): ids 7, 4, 15 and 16 hold real ones; id 9 holds the placeholder and turns once per orbit about its parent.
-        foreach (var id in new[] { 7, 4, 15, 16 })
+        // Stored periods (docs/15 section 11): ids 7 and 4 turn at theirs; ids 15 and 16 carry the synchronous flag (plan 667) and turn once per orbit, as does id 9.
+        foreach (var id in new[] { 7, 4 })
             Assert.Equal(stored[StockBodyConfigGenerator.GetBodyName(id)!], bodies[id].RotationPeriod!.Value, 6);
+        Assert.InRange(bodies[15].RotationPeriod!.Value, 544_506, 544_508);
+        Assert.InRange(bodies[16].RotationPeriod!.Value, 901_902, 901_904);
         Assert.InRange(bodies[9].RotationPeriod!.Value, 10_000, 1_000_000);
         Assert.NotEqual(100.0, bodies[9].RotationPeriod!.Value);
     }

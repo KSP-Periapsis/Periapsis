@@ -1649,6 +1649,14 @@ above. Text unchanged apart from the number.*
       same pass found the **rotation period stored in all 17 `CelestialBody` objects** (plan 341 had found none): 13 plausible
       periods (home 21,600 s equals the project's value), 4 of 17 hold a 100 s placeholder. Tools: `assetprobe procmods`
       (`census`, `bodylist`, `table`, `cbdoubles`, `goscripts`).
+      *Plan 666:* a bool at rotation+100 (`15` §11.2a) is set in **7 of 17** objects: the four `100` bodies plus ids
+      12, 15, 16, which store real-looking periods. Position and values `[C]` (all 17 objects, every word compared); meaning
+      "turns once per orbit, stored period ignored" `[P]`: the wiki's body pages agree for 17 of 17 (7 flagged turn once per orbit,
+      10 unflagged turn at the stored value; `15` §11.2b); `[C]` awaits a shipped-game reading (Q-15-11). The home body stores
+      its solar day (21,600 s → sidereal 21,549.425 s), marked by the bool at rotation+24 (`[H]`). Tool: `assetprobe procmods cbspin`.
+      *Plan 667 (the fix):* `BodyRotationReader.ReadRotations` reads both flags; `StockBodyConfigGenerator.ResolveRotationPeriod` turns
+      the 7 flagged bodies once per orbit (ids 12, 15, 16 were 2.5x, 42x, 61x too fast) and derives the home sidereal day
+      (21,549.425 s, test within 1e-3; was 21,600 s). Tests over all 17 bodies on the install.
 - [x] 53. **Level flats, grass at the space centre, quieter shader craters, aligned globe colour map** (plan 349). The small
       moon's stored lowest band (0.001 of the amplitude) is the clamp of a level floor: median deviation 0.0000 m over a 300 m disc
       on 12,460 of 61,560 grid points, flats level to 12 km, mesh and contact gap 0.0002 m. The biome map calls the space centre

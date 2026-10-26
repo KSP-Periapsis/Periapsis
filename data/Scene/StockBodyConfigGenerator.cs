@@ -63,9 +63,9 @@ public static class StockBodyConfigGenerator
     };
 
     /// <summary>
-    /// Sidereal day of the home body (data literal <c>Kerbin</c>), in seconds.
-    /// Six hours — not decoded from the install (CelestialBody rotation is not
-    /// in the current field set); this is the period the interactive scene uses.
+    /// The home body's (data literal <c>Kerbin</c>) SOLAR day, in seconds: six hours, the value the install stores for it
+    /// (docs/15 section 11.2b, plan 667). Its sidereal day is shorter (21,549.425 s) and is derived from this and its orbit by
+    /// <see cref="ResolveRotationPeriod"/>; the name is historical.
     /// </summary>
     public const double HomeBodySiderealDaySeconds = 6.0 * 3600.0;
 
@@ -82,10 +82,7 @@ public static class StockBodyConfigGenerator
     /// (<see cref="ResolveRotationPeriod"/>); only the home body keeps a row, from the interactive scene's own value, which the install's
     /// stored value equals.
     /// </summary>
-    public static readonly IReadOnlyList<RotationPeriod> RotationPeriods = new[]
-    {
-        new RotationPeriod("Kerbin", HomeBodySiderealDaySeconds, "project value of the interactive scene (6 h); not decoded from the install"),
-    };
+    public static readonly IReadOnlyList<RotationPeriod> RotationPeriods = Array.Empty<RotationPeriod>();
 
     /// <summary>The sidereal day of <paramref name="bodyName"/> from <see cref="RotationPeriods"/>, or null when none is known.</summary>
     public static double? RotationPeriodSeconds(string bodyName)
@@ -102,17 +99,24 @@ public static class StockBodyConfigGenerator
     /// (four bodies) the period of the body's own orbit about its parent, a synchronous rotation (<c>[H]</c>: the placeholder is not a period and
     /// nothing in the data says what replaces it). The star (no orbit) does not rotate here.
     /// </summary>
-    public static double? ResolveRotationPeriod(FullBodyData body, IReadOnlyDictionary<string, double> storedRotations)
+    public static double? ResolveRotationPeriod(FullBodyData body, IReadOnlyDictionary<string, BodyRotationReader.BodyRotation> storedRotations)
     {
         if (RotationPeriodSeconds(body.Name) is double row)
             return row;
         if (body.Orbit is not { } orbit || body.Parent is null || !storedRotations.TryGetValue(body.Name, out var stored))
             return null;
-        if (!BodyRotationReader.IsPlaceholder(stored))
-            return stored;
         var mu = body.Parent.Physical.GravitationalParameter;
         var a = orbit.SemiMajorAxisMetres;
-        return mu > 0 && a > 0 ? 2.0 * Math.PI * Math.Sqrt(a * a * a / mu) : null;
+        double? orbitPeriod = mu > 0 && a > 0 ? 2.0 * Math.PI * Math.Sqrt(a * a * a / mu) : null;
+        // Plan 667 (docs/15 11.2a-b): the flag at rotation+100 means "turns once per orbit, stored period ignored" (7 of 17 bodies).
+        if (stored.Synchronous)
+            return orbitPeriod;
+        if (BodyRotationReader.IsPlaceholder(stored.StoredSeconds))
+            return orbitPeriod; // a placeholder always carries the flag in the install; kept for a catalogue that lacks it
+        // The bool at rotation+24 (home body only) marks the stored value as a solar day: 1/sidereal = 1/solar + 1/orbit.
+        if (stored.StoredIsSolarDay && orbitPeriod is double p)
+            return 1.0 / (1.0 / stored.StoredSeconds + 1.0 / p);
+        return stored.StoredSeconds;
     }
 
     /// <summary>Plan 602: config key holding a body's eight time-warp altitude limits (metres, space separated). A data literal shared with <c>BodyCatalogueConfig</c>.</summary>
@@ -129,15 +133,15 @@ public static class StockBodyConfigGenerator
         return BodyWarpLimitsReader.ReadLimits(SerializedFile.Parse(SharedAssetBytes.Read(assetsPath)));
     }
 
-    private static IReadOnlyDictionary<string, double> LoadStoredRotations(string? kspDataDirectory)
+    private static IReadOnlyDictionary<string, BodyRotationReader.BodyRotation> LoadStoredRotations(string? kspDataDirectory)
     {
-        var empty = new Dictionary<string, double>(StringComparer.Ordinal);
+        var empty = new Dictionary<string, BodyRotationReader.BodyRotation>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(kspDataDirectory))
             return empty;
         var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
         if (!File.Exists(assetsPath))
             return empty;
-        return BodyRotationReader.ReadStoredPeriods(SerializedFile.Parse(SharedAssetBytes.Read(assetsPath)));
+        return BodyRotationReader.ReadRotations(SerializedFile.Parse(SharedAssetBytes.Read(assetsPath)));
     }
 
     /// <summary>
@@ -263,7 +267,7 @@ public static class StockBodyConfigGenerator
         StringBuilder sb, FullBodyData body, int id,
         IReadOnlyDictionary<string, AtmosphereData> atmospheresByName,
         IReadOnlyDictionary<string, AtmosphereShellVisual> visualsByName,
-        IReadOnlyDictionary<string, double> storedRotations,
+        IReadOnlyDictionary<string, BodyRotationReader.BodyRotation> storedRotations,
         IReadOnlyDictionary<string, double[]> warpLimits)
     {
         var physical = body.Physical;

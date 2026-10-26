@@ -200,6 +200,60 @@ static class ProcMods
         }
     }
 
+    // cbspin <file> : for every CelestialBody object, locate the stored rotation period (docs/15 §11.1 rule) and print
+    // the int32 words from rot-96 to rot+64 (offsets relative to the rotation double), plus the name. Used to look for
+    // a flag beside the period (plan 666).
+    public static void CbSpin(string[] files, bool full = false)
+    {
+        var cb = Convert.FromHexString("336B6C216939DF4710FA42DF36EECF85");
+        foreach (var file in files)
+        {
+            var b = File.ReadAllBytes(file);
+            var pf = SerializedFileParser.Parse(b);
+            if (pf.Error != null) continue;
+            var byPathId = pf.Objects.ToDictionary(o => o.PathId);
+            foreach (var o in pf.Objects)
+            {
+                if (o.TypeId < 0 || o.TypeId >= pf.Types.Count || pf.Types[o.TypeId].ClassId != 1) continue;
+                long s0 = pf.H.DataOffset + o.ByteOffset;
+                var g = GameObjectParser.Parse(b, s0, s0 + o.ByteSize);
+                if (g.Error != null) continue;
+                foreach (var c in g.Components)
+                {
+                    if (c.FileId != 0 || !byPathId.TryGetValue(c.PathId, out var co) || co.TypeId < 0 || co.TypeId >= pf.Types.Count) continue;
+                    var te = pf.Types[co.TypeId];
+                    if (te.ClassId != 114 || te.ScriptId == null || !te.ScriptId.AsSpan().SequenceEqual(cb)) continue;
+                    long os = pf.H.DataOffset + co.ByteOffset, oe = os + co.ByteSize;
+                    var mb = MonoBehaviourBaseParser.Parse(b, os, oe);
+                    if (mb.Error != null) continue;
+                    int cs = (int)mb.ParseEnd, len = (int)(oe - mb.ParseEnd);
+                    int anchor = -1, rot = -1;
+                    for (int off = 300; off + 8 <= len && off <= 420; off += 4)
+                        if (Math.Abs(BitConverter.ToDouble(b, cs + off) - 100000.0) < 1e-9) { anchor = off; break; }
+                    if (anchor < 0) { Console.WriteLine($"{g.Name} no anchor"); continue; }
+                    for (int off = anchor + 300; off + 8 <= len; off += 4)
+                    {
+                        double dv = BitConverter.ToDouble(b, cs + off);
+                        if (BitConverter.ToInt32(b, cs + off - 4) == 1 && dv >= 50 && dv <= 1e8) { rot = off; break; }
+                    }
+                    if (rot < 0) { Console.WriteLine($"{g.Name} no rot"); continue; }
+                    var sb = new StringBuilder($"{g.Name,-8} len={len,-5} rot=+{rot,-5} P={BitConverter.ToDouble(b, cs + rot),-14:G9}");
+                    if (full)
+                    {
+                        // every word of the object: "W <name> <offset from start> <offset from rot> <hex>"
+                        Console.WriteLine(sb);
+                        for (int off = 0; off + 4 <= len; off += 4)
+                            Console.WriteLine($"W {g.Name} {off} {off - rot} {BitConverter.ToUInt32(b, cs + off):X8}");
+                        continue;
+                    }
+                    for (int d = -96; d <= 64; d += 4)
+                        sb.Append(cs + rot + d >= cs && rot + d + 4 <= len ? $" {d}:{BitConverter.ToUInt32(b, cs + rot + d):X8}" : $" {d}:--------");
+                    Console.WriteLine(sb);
+                }
+            }
+        }
+    }
+
     // cbdoubles <file> : for every GameObject with a CelestialBody component (336B...), list the 4-aligned doubles in
     // [lo, hi] with their offset from the start and from the END of the custom data. Used to find the rotation period.
     public static void CbDoubles(string[] files, double lo, double hi, bool nice = true)

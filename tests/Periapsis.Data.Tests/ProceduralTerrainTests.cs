@@ -288,9 +288,28 @@ public class ProceduralTerrainTests
                 periods[name] = double.Parse(line[12..], CultureInfo.InvariantCulture);
         }
         Assert.Equal(16, periods.Count); // every body but the star
-        Assert.Equal(StockBodyConfigGenerator.HomeBodySiderealDaySeconds, periods["Kerbin"]);
+        // Plan 667: the home body stores its solar day (21,600 s); the sidereal day written is shorter (docs/15 11.2b).
+        Assert.InRange(periods["Kerbin"], 21_549.425 - 1e-3, 21_549.425 + 1e-3);
         Assert.DoesNotContain(100.0, periods.Values); // the placeholder never reaches the config
-        // A placeholder body turns once per orbit about its parent: well above its stored 100 s and below a Kerbin-scale year.
+        // A flagged body turns once per orbit about its parent (public body pages: 52,981 / 544,507 / 901,903 s).
         Assert.InRange(periods["Mun"], 10_000, 1_000_000);
+        Assert.InRange(periods["Laythe"], 52_980, 52_982);
+        Assert.InRange(periods["Bop"], 544_506, 544_508);
+        Assert.InRange(periods["Pol"], 901_902, 901_904);
+        Assert.Equal(65_517.859375, periods["Duna"], 6); // flag clear: the stored value
+    }
+
+    [Fact]
+    public void Install_RotationFlags_SevenSynchronousBodies_HomeBodyStoresASolarDay()
+    {
+        var sf = LoadAssets();
+        if (sf == null) return;
+        var rot = BodyRotationReader.ReadRotations(sf);
+        Assert.Equal(17, rot.Count);
+        var sync = rot.Where(k => k.Value.Synchronous).Select(k => StockBodyConfigGenerator.GetBodyId(k.Key)).OrderBy(i => i).ToArray();
+        Assert.Equal(new[] { 6, 9, 12, 13, 14, 15, 16 }, sync);
+        var solar = rot.Where(k => k.Value.StoredIsSolarDay).Select(k => k.Key).ToArray();
+        Assert.Equal(new[] { "Kerbin" }, solar);
+        Assert.Equal(StockBodyConfigGenerator.HomeBodySiderealDaySeconds, rot["Kerbin"].StoredSeconds);
     }
 }

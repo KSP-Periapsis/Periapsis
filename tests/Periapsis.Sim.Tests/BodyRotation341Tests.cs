@@ -135,7 +135,7 @@ public class BodyRotation341Tests
     [Fact]
     public void Rotation_periods_come_from_one_sourced_table()
     {
-        Assert.NotEmpty(StockBodyConfigGenerator.RotationPeriods);
+        // Plan 667: the table is empty (the home body's sidereal day is derived from the install's flags); a row still wins when one is added.
         foreach (var row in StockBodyConfigGenerator.RotationPeriods)
         {
             Assert.False(string.IsNullOrWhiteSpace(row.Source), row.BodyName + " has no source");
@@ -143,6 +143,5 @@ public class BodyRotation341Tests
             Assert.Equal(row.PeriodSeconds, StockBodyConfigGenerator.RotationPeriodSeconds(row.BodyName));
         }
         Assert.Null(StockBodyConfigGenerator.RotationPeriodSeconds("no such body"));
-        Assert.Equal(StockBodyConfigGenerator.HomeBodySiderealDaySeconds, StockBodyConfigGenerator.RotationPeriodSeconds("Kerbin"));
     }
 }

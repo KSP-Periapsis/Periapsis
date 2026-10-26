@@ -485,13 +485,51 @@ Every `CelestialBody` object carries a double `100000` at `+364` (group A, §2) 
 ### 11.2 What is established and what is not
 
 - `[C]` position and width. `[P]` meaning: a double of seconds at that position, with 13 of 17 values in 12,950 .. 1,210,000 and round or float-widened (65,517.859375 is a float widened), and the home body's value, **21,600**, equal to the six-hour day the project already used for it (plan 341: "the interactive scene's own 6 h"). That is one independent value of 17; the rest are not checked against any second source.
-- `[H]` **four bodies (ids 6, 9, 13, 14) store 100.** It is not a period (a 60 km body turning in 100 s would move its equator at 3.8 km/s). They are the only 4 of 17 with that value, no other 4-byte word of the object separates them from the four bodies of that group that store a real period (a word-by-word comparison of the 8 group-A objects ids 2, 6, 9, 10, 13, 14, 15, 16 finds only this double). The data does not say what replaces it, or that they are locked to their orbits. `StockBodyConfigGenerator.ResolveRotationPeriod` turns each into the period of the body's own orbit about its parent (a synchronous rotation); that choice is `[H]`.
+- `[H]` **four bodies (ids 6, 9, 13, 14) store 100.** It is not a period (a 60 km body turning in 100 s would move its equator at 3.8 km/s). They are the only 4 of 17 with that value, no other 4-byte word of the object separates them (*correction, plan 666:* true, but a word at rotation+100 marks them **and three more**, see §11.2a; the comparison asked the wrong question) from the four bodies of that group that store a real period (a word-by-word comparison of the 8 group-A objects ids 2, 6, 9, 10, 13, 14, 15, 16 finds only this double). The data does not say what replaces it, or that they are locked to their orbits. `StockBodyConfigGenerator.ResolveRotationPeriod` turns each into the period of the body's own orbit about its parent (a synchronous rotation); that choice is `[H]`.
 - `[P]`/suspect: **id 12 stores 21,600, identical to the home body's.** Both ocean-and-atmosphere bodies share one object shape, so a copied default is likely; the project uses the stored value (the data is the only source) and the `RotationPeriods` table overrides it when a measurement exists.
 - Not read: the star's value is kept in the table above but the generator writes no rotation for a body without an orbit.
+
+### 11.2a A per-body flag 100 bytes after the rotation period **[C for position and values; [H] for meaning]**
+
+*Plan 666.* The word-by-word comparison in §11.2 ran over the 8 group-A objects only, and asked what separates the four `100` bodies from the other four. A whole-corpus pass answers a different question and finds a field it missed: every 4-aligned word of all **17 of 17** objects, keyed both by offset from the object start and by offset from the rotation double (`assetprobe procmods cbspin full`), filtered to positions present in all 17 that vary and hold only 0/1-sized values.
+
+- At **rotation+100** every object holds an int32 that is `0` or `1` (a serialized bool padded to 4). It is `1` in **7 of 17**: ids 6, 9, 12, 13, 14, 15, 16. It sits at the same offset from the rotation double in the 11 small objects and in all six larger ones, so it belongs to the same block as the period. `[C]` (exhaustive over 17 objects).
+- The seven contain all four `100` bodies (6, 9, 13, 14) and three that store a real-looking period: id 12 (21,600, the value §11.2 already called a suspect copy), id 15 (12,950) and id 16 (14,800). None of the ten unflagged bodies stores `100`. So `100` implies the flag, but the flag does not imply `100`. That is why the group-A comparison found no separating word: two of its four "real period" bodies (15, 16) carry the flag too.
+- Other words beside the period, for completeness: rotation−4 is `1` in 17 of 17 (the §11.1 locator; constant, so it carries no information here); rotation+24 is `1` in id 5 (home) only; rotation+104 is `1` in 17 of 17; rotation+108 is `1` in two objects only, id 7 and one of the four `100` bodies (no hypothesis); rotation+28 is a double (25, 90, 180, 230, 5 or 0; not used).
+- `[H]` **meaning: "this body turns once per orbit; the stored period is ignored."** It is the only reading found under which all seven make sense: a placeholder `100` is harmless if never read, and the three flagged bodies with plausible-looking values would then also show a day equal to their orbit. Ids 15 and 16 are the test that can falsify it: under the hypothesis the shipped game shows them a day equal to their orbital period, not 12,950 s and 14,800 s. A shipped-game reading is queued (`observations/QUEUE.md`, Q-15-11). Until it is run, this is `[H]`, and so is §11.2's choice for the four `100` bodies; the generator should key that choice on the flag, not on the value `100`, once the reading confirms it.
+
+| id | stored (s) | flag | id | stored (s) | flag | id | stored (s) | flag |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 432,000 | 0 | 7 | 40,400 | 0 | 13 | 100 | 1 |
+| 2 | 1,210,000 | 0 | 8 | 65,517.86 | 0 | 14 | 100 | 1 |
+| 3 | 80,500 | 0 | 9 | 100 | 1 | 15 | 12,950 | 1 |
+| 4 | 28,255 | 0 | 10 | 34,800 | 0 | 16 | 14,800 | 1 |
+| 5 | 21,600 | 0 | 11 | 36,000 | 0 | 17 | 19,460 | 0 |
+| 6 | 100 | 1 | 12 | 21,600 | 1 | | | |
+
+#### 11.2b Check against the public body pages **[P]**
+
+*Plan 666, 2026-10-26.* The owner chose the community wiki's per-body info boxes, which record the shipped game's own info screens, over a reading in the game. That is a second source but not a measurement in the shipped game, so what follows is `[P]`, not `[C]`. Sidereal rotation and orbital period for **17 of 17** bodies (the star has no orbit):
+
+| id | flag | stored (s) | rotation (s) | orbit (s) | rotation equals |
+|---|---|---|---|---|---|
+| 12 | 1 | 21,600 | 52,980.879 | 52,981 | orbit |
+| 15 | 1 | 12,950 | 544,507.43 | 544,507 | orbit |
+| 16 | 1 | 14,800 | 901,902.62 | 901,903 | orbit |
+| 6, 9, 13, 14 | 1 | 100 | 138,984.38 / 65,517.862 / 105,962.09 / 211,926.36 | the same four, each its own | orbit (4 of 4) |
+| 1, 2, 3, 4, 7, 8, 10, 11, 17 | 0 | (§11.1) | equal to the stored value | – | stored (9 of 9) |
+| 5 | 0 | 21,600 | 21,549.425 | 9,203,545 | see below |
+
+- **Flag set → rotation equals orbit, 7 of 7**, including the three falsifying cases (ids 12, 15, 16), whose stored values are ignored. **Flag clear → rotation from the stored value, 10 of 10.** No exception in 17. The meaning in §11.2a moves from `[H]` to `[P]`. It becomes `[C]` with a reading in the shipped game of id 15 or 16 (Q-15-11 stays open for that).
+- **The home body's stored value is a solar day, not a sidereal one.** 1/21,600 + 1/9,203,545 = 1/21,549.425, which matches the page to the last digit shown. It is the only body where stored ≠ shown among the unflagged ones, and the only body with the bool at rotation+24 set (§11.2a). `[H]`: that bool means "the stored period is the solar day; the sidereal period is derived using the body's orbit." One body cannot falsify that. The other 9 unflagged orbiting bodies show their stored value as sidereal, which is consistent with it.
+- Not from the flag: id 8's stored 65,517.859375 equals the orbit of one of its moons (65,518 s). That is synchronous rotation the other way round, written into the value, with the flag clear.
+- Correction to §11.2: the generator's synchronous choice for the four `100` bodies is right in result (rotation = orbit), but it is right for the wrong reason. Ids 12, 15 and 16 get their stored values from it, and those are wrong by the factors 2.5, 42 and 61.
+- **Fixed in plan 667.** `BodyRotationReader.ReadRotations` returns the stored period with both flags; `StockBodyConfigGenerator.ResolveRotationPeriod` writes the period of the body's orbit about its parent for every flagged body (ids 6, 9, 12, 13, 14, 15, 16), `1/(1/stored + 1/orbit)` for the body with the +24 bool (home: 21,549.425 s, test tolerance 1e-3), and the stored value otherwise. A `RotationPeriods` row still wins (the table is now empty). The 100 s value is still treated as a synchronous placeholder when a catalogue lacks the flag. Tests: `Install_RotationFlags_SevenSynchronousBodies_HomeBodyStoresASolarDay`, `Install_GeneratedBodyConfig_GivesEveryOrbitingBodyAPeriod`.
 
 ### 11.3 Tooling
 
 ```
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods cbspin [full]
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods cbdoubles <lo> <hi> [all]
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods goscripts <body GameObject name> 336B6C216939DF4710FA42DF36EECF85
 ```

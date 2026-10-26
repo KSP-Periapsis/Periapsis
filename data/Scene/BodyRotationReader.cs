@@ -22,6 +22,58 @@ public static class BodyRotationReader
 
     private const double Anchor = 100000.0;
 
+    /// <summary>
+    /// Plan 667 (<c>docs/15</c> §11.2a-b): the stored period with the two per-body flags beside it.
+    /// <paramref name="Synchronous"/> is the int32 bool at rotation+100 (7 of 17 bodies): the body turns once per orbit and the stored
+    /// period is ignored. <paramref name="StoredIsSolarDay"/> is the bool at rotation+24 (the home body only): the stored value is a solar day.
+    /// </summary>
+    public readonly record struct BodyRotation(double StoredSeconds, bool Synchronous, bool StoredIsSolarDay);
+
+    /// <summary>The stored period and flags of each body (key: the body's name as <see cref="CelestialBodyReader"/> reports it).</summary>
+    public static IReadOnlyDictionary<string, BodyRotation> ReadRotations(SerializedFile sf)
+    {
+        Guard.ThrowIfNull(sf);
+        var result = new Dictionary<string, BodyRotation>(StringComparer.Ordinal);
+        var b = sf.RawBytes;
+        foreach (var body in CelestialBodyReader.EnumerateBodyObjects(sf))
+        {
+            int cs = body.CustomDataStart;
+            int len = (int)(body.ObjectEnd - cs);
+            int o = FindRotationOffset(b, cs, len);
+            if (o < 0 || o + 104 > len)
+                continue;
+            result[body.Name] = new BodyRotation(
+                BitConverter.ToDouble(b, cs + o),
+                BitConverter.ToInt32(b, cs + o + 100) != 0,
+                BitConverter.ToInt32(b, cs + o + 24) != 0);
+        }
+        return result;
+    }
+
+    private static int FindRotationOffset(byte[] b, int cs, int len)
+    {
+        int anchor = -1;
+        for (int o = 300; o + 8 <= len && o <= 420; o += 4)
+        {
+            if (BitConverter.ToDouble(b, cs + o) == Anchor)
+            {
+                anchor = o;
+                break;
+            }
+        }
+        if (anchor < 0)
+            return -1;
+        for (int o = anchor + 300; o + 8 <= len; o += 4)
+        {
+            if (BitConverter.ToInt32(b, cs + o - 4) != 1)
+                continue;
+            var v = BitConverter.ToDouble(b, cs + o);
+            if (v >= 50.0 && v <= 1e8 && !double.IsNaN(v))
+                return o;
+        }
+        return -1;
+    }
+
     /// <summary>The value read for each body (key: the body's name as <see cref="CelestialBodyReader"/> reports it), in seconds.</summary>
     public static IReadOnlyDictionary<string, double> ReadStoredPeriods(SerializedFile sf)
     {

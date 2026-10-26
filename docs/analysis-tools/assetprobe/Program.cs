@@ -194,7 +194,7 @@ static class Program
             StringScanMode.ScanStrings(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 2, args.Length > 4 ? int.Parse(args[4]) : 32);
             return;
         }
-        if (mode == "procmods") { if (args[2] == "census") ProcMods.Census(files); else if (args[2] == "goscripts") ProcMods.GoScripts(files, args[3], args[4]); else if (args[2] == "cbdoubles") ProcMods.CbDoubles(files, double.Parse(args[3]), double.Parse(args[4]), !(args.Length > 5 && args[5] == "all")); else if (args[2] == "bodylist") ProcMods.BodyList(files, args[3]); else if (args[2] == "table") ProcMods.Table(files, args[3], args[4]); else ProcMods.Dump(files, args[2], args.Length > 3 && args[3] != "-" ? args[3] : null, args.Length > 4 ? args[4] : "rows"); return; }
+        if (mode == "procmods") { if (args[2] == "census") ProcMods.Census(files); else if (args[2] == "goscripts") ProcMods.GoScripts(files, args[3], args[4]); else if (args[2] == "cbspin") ProcMods.CbSpin(files, args.Length > 3 && args[3] == "full"); else if (args[2] == "cbdoubles") ProcMods.CbDoubles(files, double.Parse(args[3]), double.Parse(args[4]), !(args.Length > 5 && args[5] == "all")); else if (args[2] == "bodylist") ProcMods.BodyList(files, args[3]); else if (args[2] == "table") ProcMods.Table(files, args[3], args[4]); else ProcMods.Dump(files, args[2], args.Length > 3 && args[3] != "-" ? args[3] : null, args.Length > 4 ? args[4] : "rows"); return; }
         if (mode == "walkchildren")
         {
             TransformMode.WalkChildren(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 3);
