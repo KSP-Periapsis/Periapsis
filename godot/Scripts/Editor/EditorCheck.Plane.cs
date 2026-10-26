@@ -44,6 +44,45 @@ public sealed partial class EditorCheck
         Do(() => Editor.ShowCentres(true));
         Add(() => _stepSeconds > 0.3);
         Do(() => CheckCentres("plane"));
+        // Plan 654: the marker is the launch mass centre of the file as the flight would spawn it (the same rule, full tanks), and a fuel edit moves it.
+        Do(() =>
+        {
+            var path = Path.Combine(_installPath, "Ships", "SPH", "Aeris 4A.craft");
+            var assembly = CraftAssembly.Build(CraftDocument.Parse(File.ReadAllText(path)), Editor.PartCatalogue, Editor.Densities);
+            var shown = Editor.Centres!.Value.CentreOfMass;
+            // The hangar turns the loaded plane about the root (the spawn frame differs from the editor's by that rotation): compare the distance from the root, which a rotation keeps.
+            var rootAt = Editor.Draft.Entries[0].AssemblyPose.Position;
+            var distanceOff = Math.Abs((assembly.CentreOfMass - assembly.Parts[0].LocalPose.Position).Magnitude - (shown - rootAt).Magnitude);
+            _report["plane654"] = new { Spawn = assembly.CentreOfMass.ToString(), Shown = shown.ToString(), DistanceFromRootOff = distanceOff };
+            Check(distanceOff < 0.05, $"the CoM marker must be as far from the root as the spawned craft's centre of mass, {distanceOff:F3} m off");
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.FrameDraft();
+            Editor.Scene.Camera.Distance = 11;
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() => Shot("editor-plane654-full-tanks.png"));
+        Do(() =>
+        {
+            var shown = Editor.Centres!.Value.CentreOfMass;
+            var dry = Editor.Draft;
+            foreach (var entry in dry.Entries.ToList())
+            {
+                if (Editor.Models.Definition(entry.PartName) is not { } def)
+                    continue;
+                var settings = entry.LaunchSettings ?? default;
+                foreach (var spec in CraftResourceBuilder.ParseResourceNodes(def.SourceNode))
+                    settings = settings.WithResourceFill(spec.Name, 0);
+                dry.SetLaunchSettings(entry.EntryId, settings);
+            }
+            Editor.RefreshCentres();
+            var empty = Editor.Centres!.Value.CentreOfMass;
+            _report["plane654Empty"] = new { Empty = empty.ToString(), Moved = (empty - shown).Magnitude };
+            Check((empty - shown).Magnitude > 0.02, "emptying the tanks must move the CoM marker");
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() => Shot("editor-plane-empty-tanks.png"));
+        Do(() => Check(Editor.LoadFile(Path.Combine(_installPath, "Ships", "SPH", "Aeris 4A.craft")), "the Aeris 4A must reload after the fuel edit"));
+        Add(() => _stepSeconds > 0.3);
 
         // The plane turned by the Rotate tool's own operation: 20 degrees about each of the root's axes in turn, the way a ring drag stores it.
         Do(() =>

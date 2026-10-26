@@ -50,7 +50,8 @@ public sealed partial class EditorCheck
         var scene = Editor.Scene;
         var camera = scene.Camera;
         var frames = scene.Frames;
-        var expectedCom = Editor.Draft.CopyConnectedToRoot().Snapshot(Editor.PartCatalogue.ByName).CentreOfMass;
+        // Plan 654: the launch mass distribution: the fuel as set and the people seated, not the dry snapshot.
+        var expectedCom = EditorCentres.Compute(Editor.Draft, Editor.PartCatalogue, Editor.Densities, Editor.CrewMassKgByEntry(Editor.Draft)).CentreOfMass;
         // Plan 448: the marker sits at the nozzles' thrust transforms; the part-origin mean worked out above is reported beside it (the offset is the point of the change).
         var originCot = IndependentThrustCentre();
         var expectedCot = scene.NozzleThrustCentre(Editor.Draft);

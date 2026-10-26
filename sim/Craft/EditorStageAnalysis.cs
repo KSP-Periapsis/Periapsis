@@ -324,7 +324,7 @@ public static class EditorStageAnalysis
     /// same resource mass back out to recover the dry mass.
     /// Uses per-entry <see cref="PartLaunchSettings.ResourceFills"/> when available (plan 075 Block C).
     /// </summary>
-    private static Dictionary<string, double> ComputePartMasses(
+    internal static Dictionary<string, double> ComputePartMasses(
         EditorAssemblyDraft draft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities,

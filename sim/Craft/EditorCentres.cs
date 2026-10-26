@@ -32,9 +32,28 @@ public static class EditorCentres
     /// The centres of the draft as it stands. Plan 573: only the root and the parts connected to it count; a loose (ghost) part is editor scratch and is
     /// not in the craft, so it moves neither centre. The thrust centre is that of every engine on the craft (all of them, not only the next stage's, as the original's editor marker does).
     /// </summary>
-    public static Centres Compute(EditorAssemblyDraft draft, PartCatalogue catalogue)
+    public static Centres Compute(
+        EditorAssemblyDraft draft,
+        PartCatalogue catalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities = null,
+        IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null)
     {
-        var snapshot = draft.CopyConnectedToRoot().Snapshot(catalogue.ByName);
+        var connected = draft.CopyConnectedToRoot();
+        var snapshot = connected.Snapshot(catalogue.ByName);
+        // Plan 654: the centre of mass is the launch mass distribution: each part's config mass (an entry placed without a mass takes the
+        // catalogue's, as the stage readout does; before, such parts weighed nothing and the dot sat at the average of the positions) plus
+        // the fuel amounts as set in the editor and the people seated, the same wet masses the stage readout and the flight spawn use.
+        var launchSettings = new Dictionary<string, PartLaunchSettings>(StringComparer.Ordinal);
+        foreach (var entry in connected.Entries)
+        {
+            if (entry.LaunchSettings is { } ls && !ls.IsEmpty)
+                launchSettings[entry.EntryId] = ls;
+        }
+        var masses = EditorStageAnalysis.ComputePartMasses(connected, catalogue.ByName, resourceDensities, launchSettings, crewMassKgByEntryId);
+        var weighted = new List<CraftAssemblyPart>(snapshot.Parts.Count);
+        foreach (var part in snapshot.Parts)
+            weighted.Add(masses.TryGetValue(part.PartInstanceId, out var kg) ? part with { MassKg = kg } : part);
+        snapshot = snapshot with { Parts = weighted, CentreOfMass = CraftAssembly.ComputeCom(weighted) };
         var thrusts = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var part in snapshot.Parts)
         {
