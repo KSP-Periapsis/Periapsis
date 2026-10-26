@@ -290,54 +290,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Same(PatchReport.Empty, unpatched.PatchReport);
     }
 
-    /// <summary>
-    /// The oracle comparison (plan 623 owner answer 6): when the original patcher's cache from a modded run sits at <c>GameData/ModuleManager.ConfigCache</c> of the
-    /// corpus, every patched <c>PART</c> is compared with its entry there (numeric tolerance 1e-6). The counts are printed; nothing is asserted about them,
-    /// because the format of the cache is read blind (each <c>UrlConfig</c> node holding one <c>PART</c> node). Returns early when no cache exists (none did on 2026-10-26).
-    /// </summary>
-    [Fact]
-    public void Oracle_cache_comparison_when_a_cache_exists()
-    {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        var cache = root is null ? null : Path.Combine(root, "GameData", "ModuleManager.ConfigCache");
-        if (cache is null || !File.Exists(cache))
-        {
-            _output.WriteLine("no oracle cache (ModuleManager.ConfigCache) in the corpus");
-            return;
-        }
-        var parsed = ConfigParser.ParseFile(cache);
-        Assert.True(parsed.Success && parsed.File is not null);
-        var oracle = new Dictionary<string, ConfigNode>(StringComparer.Ordinal);
-        foreach (var url in parsed.File!.Nodes.Where(n => n.Name == "UrlConfig"))
-            foreach (var part in url.Nodes.Where(n => n.Name == "PART"))
-                if (Val(part, "name") is { } name)
-                    oracle.TryAdd(name, part);
-        var db = ConfigDatabase.Build(Path.Combine(root!, "GameData"));
-        int match = 0, differ = 0, missing = 0;
-        var shown = 0;
-        foreach (var ours in db.TopLevel("PART").Select(n => n.Node))
-        {
-            var name = Val(ours, "name")!;
-            if (!oracle.TryGetValue(name, out var theirs))
-            {
-                missing++;
-                continue;
-            }
-            var a = new ConfigFile(new[] { ours });
-            var b = new ConfigFile(new[] { theirs });
-            if (ConfigTreeEquality.EqualsWithNumericTolerance(a, b, 1e-6, 1e-6))
-            {
-                match++;
-            }
-            else
-            {
-                differ++;
-                if (shown++ < 20)
-                    _output.WriteLine("differs: " + name);
-            }
-        }
-        _output.WriteLine($"oracle: {oracle.Count} PART entries; of {match + differ + missing} patched parts {match} equal, {differ} differ, {missing} not in the cache");
-    }
+    // The oracle comparison against the original patcher's cache moved to PatchOracle669Tests (plan 669, docs/40 §11).
 
     private static (double WithoutMs, double WithMs, PatchReport Report) Time(string gameData)
     {

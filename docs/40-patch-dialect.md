@@ -106,8 +106,8 @@ Whether their gates are open on a given install decides if skipping them matters
 ## 10. Applying the statements (plan 660)
 
 Written for the applier `data/Patch/Dialect/PatchApplier`, run by `ConfigDatabase.Build` on the parsed trees before any catalogue reads them. Labels as above;
-`[H]` marks a rule taken from the public pages or from author habit that the corpus does not pin down. No oracle (the original patcher's cache from a modded run)
-existed on 2026-10-26, so none of this was compared with the patcher's own output; `Oracle_cache_comparison_when_a_cache_exists` does it when a cache appears.
+`[H]` marks a rule taken from the public pages or from author habit that the corpus does not pin down. Written before any oracle existed; the original patcher's cache from a modded run
+appeared the same day and §11 compares every patched `PART` (and every other node) with it: all equal once the format's own differences are read away, after one fix (§11.3).
 
 - **Order** `[P]` (ordering page): `:FIRST`, then statements with no pass, then for each mod in name order (ordinal, lower case) `:BEFORE[mod]`, `:FOR[mod]`, `:AFTER[mod]`,
   then `:LAST[mod]` in mod order, then `:FINAL`. Inside one stage: file path order (the database's), then document order. Statements see what earlier ones did.
@@ -141,3 +141,60 @@ existed on 2026-10-26, so none of this was compared with the patcher's own outpu
 6 plain gated nodes. The 3 that matched nothing: two `@PHYSICSGLOBALS` (that node is in the install root's `Physics.cfg`, not in `GameData`) and one `@PART[TPtankR*MP]` whose selector
 matches no part in the pack (it has `TPtankR01` to `03`). 706 parts after patching, 68 with a `ModuleB9PartSwitch` module (54 with a `baseVolume`, all numeric and positive), no
 temporary `__TMP_*` node left. 0 statements and 0 changed nodes on the stock install, every stock file tree equal to the unpatched read.
+(Plan 669 changed two of these numbers: the two `PluginData` files are no longer read (§11.3), so 151 nodes changed instead of 176.)
+
+## 11. The oracle: the original patcher's cache (plan 669)
+
+**Provenance.** `GameData/ModuleManager.ConfigCache` of the modded copy (4,485,989 bytes), written by the original patcher when the owner ran the original game on it (2026-10-26). Read as
+text with our own config parser; no DLL, source or log was read. Labels: `[C]` asserted over the whole cache by `PatchOracle669Tests` (the corpus run with the cache present), `[P]` observed
+but with an explanation not tested, `[H]` hypothesis. Numbers are from that run; the tests assert them.
+
+### 11.1 The file format `[C]`
+
+- The file is one config text: a first pair `patchedNodeCount = 153`, then 1,739 `UrlConfig` nodes (875 distinct `parentUrl` values; all 1,739 have exactly the form `parentUrl = <path>` followed by
+  one node). Nothing else at top level. The patch statements themselves are not in it (0 nodes with a patch-operator or `:NEEDS` name in all 18,821 nodes below the entries): the cache is the
+  **result** of patching, one entry per surviving top-level node, a node a patch copied (`+PART`) or created (`%PART`) is an entry of the file of the statement.
+- `parentUrl` is the file path under `GameData` with `/` separators and the extension (`FuelTanksPlus/Parts/Probe/TPtankCube0050.cfg`, the same as `ConfigNode.SourceFile`), except the first
+  entry, `/Physics.cfg`: the install root's `Physics.cfg` is in the patcher's pool (our database reads `GameData` only; nothing patches a value there: the two `@PHYSICSGLOBALS` statements of the
+  pack edit `stack_PriUsesSurf`, which neither `Physics.cfg` nor the cache holds). Entries are in file path order (ordinal, ignoring case) with a few exceptions (5 of 874 adjacent runs out of that order, cause not
+  examined); several nodes of one file are consecutive `UrlConfig`s.
+- **Inside every node all values come before all sub-nodes** (0 values after a node in 18,821 nodes). Our trees keep a value and a node in source order, so a comparison must put values first
+  (stable). Comments are gone (our parser drops them too).
+- Values: a key a node repeats is repeated in order; numbers are written as the source wrote them (`1.0`, not `1`), compared here with a 1e-6 tolerance but not needed in practice.
+- **Dictionary keys are resolved.** A part value that is a `#autoLOC_...` or mod key (`title = #FTP-TPtankCube050-titl`) is written as the dictionary's English text
+  (`title = ProbeSat Cube-050 Tank`): 8,400 values of the 630 parts' trees. The dictionary entries stay in the cache as the `Localization` nodes of their files, **unresolved** (escapes
+  ` ` kept) except that `\"` is written `"`; the substituted values were read with the escapes expanded (` ` is a space, which the reader then trims) and a line break or tab written back as
+  `\n` / `\t` (a tab in a source value, 10 values such as the RTG's `PassiveEnergy` keys, is `\t` in the cache; a newline in a resolved value stays the two characters `\n`). `[P]`
+  for the escape set (only `\"`, `\n`, `\t`, ` ` occur).
+- **Not in the cache:** every file under a `zDeprecated` folder (§11.4) and every file under a `PluginData` folder (§11.3). The cache also holds the mods' own `PatchManager` nodes
+  (`srcPath = .../PluginData/...` is a path they list, not a file the patcher read).
+
+### 11.2 Comparing like with like
+
+Our patched `PART` nodes are compared with the cache entry of the same `(parentUrl, name)` (unique: 630 entries, 0 duplicates). Normalisations applied to **our** tree, each needed (the count of the
+630 parts that equal the cache after each step, cumulative): as written **1**; dictionary keys resolved **325**; values before sub-nodes **628**; escapes read and written back, values trimmed
+(` `, tabs) **630**. Nothing is applied to the cache side. Tolerance is 1e-6 on numbers (no value needed it).
+
+### 11.3 Result and the one patch-apply bug `[C]`
+
+Database parts **706**: **630** are in the cache and **630 equal** it (stock Squad and SquadExpansion 489 of 489, mod parts 141 of 141), **76** are absent (all in `zDeprecated`), **0**
+unexplained. Beyond parts, every file's other top-level nodes equal the cache's nodes of that file in order: 900 files, 1,738 nodes, 0 unequal, 76 files absent (all `zDeprecated`), the only cache
+entry with no file here is `/Physics.cfg`.
+
+**Bug found and fixed:** before the fix **25 of the 630 parts differed**, all by one extra value `node_stack_disabled = 0.0, -1000.0, 0.0, 0.0, 1.0, 0.0, 0`: `FuelTanksPlus/PatchManager/PluginData/RemoveShrouds.cfg` is a patch file the original patcher **does not read**. Its header says it only takes effect when renamed (the mod's `PatchManager`
+copies chosen patches to `ActiveMMPatches/`), and the cache has the effect of none of the files under `PluginData` (also `B9PartSwitch/PluginData/whitelist.cfg`: its `B9_WHITELIST_MODS` node is
+not in the cache). `ConfigDatabase.Build` now skips every `.cfg` file with a `PluginData` folder in its path (`InPluginDataFolder`, a folder name match ignoring case, not a prefix). `[C]`
+for these two files; that the rule is "any `PluginData` folder" and not these two names is `[P]` (the game's own file loader ignoring plugin data folders). Effect on the numbers of §10.1: 151 nodes changed
+(was 176; the cache's `patchedNodeCount` is 153 `[H]`: the same 151 plus the two `@PHYSICSGLOBALS` statements that act on `/Physics.cfg`).
+
+### 11.4 Parts the cache lacks, and why 706 against 630 `[C]` for the fact, `[P]` for the cause
+
+All 76 parts our database has and the cache lacks sit under a `zDeprecated` folder (`Squad/zDeprecated` 64 and `SquadExpansion/MakingHistory/zDeprecated` 12, 76 files of one part each). The cache holds
+0 urls under any `zDeprecated` folder, and no non-deprecated part is missing. `706 - 76 = 630`. So the original does not offer a `zDeprecated` part to the game (the patcher, or the loader the
+patcher feeds, skips those folders). Our database still reads them last (`ConfigDbFile.IsDeprecated`) and the part catalogue keeps them; whether to drop them from the catalogue is a separate
+design decision (it would change which parts the editor lists and which a saved craft finds), not taken here.
+
+### 11.5 Stock parts against mod parts
+
+Stock (`Squad`, `SquadExpansion`): 489 parts in the cache, 489 equal. Mod (every other top-level folder: FuelTanksPlus, Mk2Expansion): 141 in the cache, 141 equal. The patch statements of the pack
+reach parts of both groups (151 nodes changed, not split by group here), so the 489 also check that patching left the unpatched parts alone.

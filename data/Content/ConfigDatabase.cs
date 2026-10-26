@@ -111,6 +111,19 @@ public sealed class ConfigDatabase
         return System.IO.Directory.EnumerateDirectories(gameData).Select(d => new DirectoryInfo(d).Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>
+    /// Plan 669: a <c>.cfg</c> file below a folder called <c>PluginData</c> is not read (docs/40 §11.3): the original patcher's cache from a modded run holds neither the effect of a
+    /// patch file there (<c>FuelTanksPlus/PatchManager/PluginData/RemoveShrouds.cfg</c>, 25 parts) nor the node of a data file there (<c>B9PartSwitch/PluginData/whitelist.cfg</c>).
+    /// </summary>
+    public static bool InPluginDataFolder(string relativePath)
+    {
+        var segments = relativePath.Split('/');
+        for (var i = 0; i < segments.Length - 1; i++)
+            if (string.Equals(segments[i], "PluginData", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
     /// <summary>Reads every <c>*.cfg</c> under <paramref name="root"/> (files parse in parallel; a failing file is recorded and does not stop the rest).</summary>
     public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories, bool applyPatches = true)
     {
@@ -120,7 +133,12 @@ public sealed class ConfigDatabase
         {
             var full = Path.GetFullPath(root);
             foreach (var path in System.IO.Directory.EnumerateFiles(full, "*.cfg", searchOption))
-                files.Add(new ConfigDbFile(Path.GetRelativePath(full, path).Replace('\\', '/'), path));
+            {
+                var relative = Path.GetRelativePath(full, path).Replace('\\', '/');
+                if (InPluginDataFolder(relative))
+                    continue;
+                files.Add(new ConfigDbFile(relative, path));
+            }
             files.Sort((a, b) => string.Compare(a.RelativePath, b.RelativePath, StringComparison.OrdinalIgnoreCase));
             System.Threading.Tasks.Parallel.ForEach(files, file =>
             {
