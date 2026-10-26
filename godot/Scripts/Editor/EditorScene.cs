@@ -106,6 +106,22 @@ public sealed partial class EditorScene : Node3D
         PlaceFloor(0);
     }
 
+    /// <summary>Plan 670: the visual layer the craft picture's camera shows (the placed parts only, none of the hall, floor or markers).</summary>
+    public const uint CraftLayer = 1u << 17; // a visual layer has 20 bits
+
+    /// <summary>Plan 670: adds <see cref="CraftLayer"/> to every placed part's visuals (the editor camera still sees them by their editor layer), so a thumbnail can draw the craft alone.</summary>
+    public void MarkCraftLayer()
+    {
+        void Walk(Node node)
+        {
+            if (node is VisualInstance3D visual)
+                visual.Layers |= CraftLayer;
+            foreach (var child in node.GetChildren())
+                Walk(child);
+        }
+        Walk(_placed);
+    }
+
     /// <summary>A debug sphere drawn over everything, so it shows even inside a tank (the Unity editor's yellow and cyan markers).</summary>
     private static MeshInstance3D CentreMarker(string name, Color colour) => new()
     {

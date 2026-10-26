@@ -881,7 +881,8 @@ public sealed partial class VesselEditor : Node
         var fit = radius / Math.Sin(Math.Min((double)camera.Fov, 60.0) * Math.PI / 360.0) * 1.05;
         var position = centre + direction * Math.Min(fit, camera.DistanceLimits.Max);
         var pose = new Transform3D(Basis.Identity, position).LookingAt(centre, Vector3.Up);
-        ThumbnailCapture.Request(this, png, pose);
+        _scene.MarkCraftLayer();
+        ThumbnailCapture.Request(this, png, pose, EditorScene.CraftLayer);
     }
 
     private static bool IsInside(string directory, string path)

@@ -24,6 +24,9 @@ public static class ThumbnailCapture
 
     private static int _pending;
 
+    /// <summary>Plan 670: the plain backdrop of a craft picture, a soft neutral grey grading from the top to the bottom.</summary>
+    public static readonly Color BackdropTop = new(0.46f, 0.50f, 0.56f), BackdropBottom = new(0.27f, 0.29f, 0.33f);
+
     /// <summary>The paths written so far this run (the harness reports them).</summary>
     public static readonly List<string> Written = new();
 
@@ -31,7 +34,7 @@ public static class ThumbnailCapture
     /// Draws the main viewport's 3D scene as seen from its current camera and writes it to <paramref name="pngPath"/> a few frames later. Returns false (nothing
     /// will be written) when there is no camera. Never throws.
     /// </summary>
-    public static bool Request(Node host, string pngPath, Transform3D? pose = null)
+    public static bool Request(Node host, string pngPath, Transform3D? pose = null, uint? onlyLayer = null)
     {
         try
         {
@@ -68,6 +71,43 @@ public static class ThumbnailCapture
                 Attributes = source.Attributes,
                 Current = true,
             };
+            if (onlyLayer is { } layer)
+            {
+                // Plan 670: a craft picture shows the craft alone, over a plain graded backdrop (a quad behind the craft), lit by the
+                // editor's own light plus a flat ambient.
+                camera.CullMask = layer;
+                camera.Environment = new Godot.Environment
+                {
+                    BackgroundMode = Godot.Environment.BGMode.Color,
+                    BackgroundColor = BackdropTop,
+                    AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                    AmbientLightColor = new Color(0.62f, 0.66f, 0.72f),
+                    AmbientLightEnergy = 0.7f,
+                    ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
+                };
+                // The backdrop is an unlit vertex-coloured quad that fills the view, hung on the camera near its far plane (a canvas layer behind the 3D picture did not show the craft).
+                var distance = source.Far * 0.9f;
+                var halfHeight = distance * Mathf.Tan(Mathf.DegToRad(source.Fov) * 0.5f);
+                var halfWidth = halfHeight * thumb.X / thumb.Y;
+                var st = new SurfaceTool();
+                st.Begin(Mesh.PrimitiveType.Triangles);
+                Vector3[] corner = { new(-halfWidth, halfHeight, 0), new(halfWidth, halfHeight, 0), new(halfWidth, -halfHeight, 0), new(-halfWidth, -halfHeight, 0) };
+                Color[] shade = { BackdropTop, BackdropTop, BackdropBottom, BackdropBottom };
+                foreach (var i in new[] { 0, 1, 2, 0, 2, 3 })
+                {
+                    st.SetColor(shade[i]);
+                    st.AddVertex(corner[i]);
+                }
+                camera.AddChild(new MeshInstance3D
+                {
+                    Name = "Backdrop",
+                    Mesh = st.Commit(),
+                    Layers = layer,
+                    Position = new Vector3(0, 0, -distance),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled },
+                });
+            }
             view.AddChild(camera);
             host.AddChild(view);
             camera.GlobalTransform = pose ?? source.GlobalTransform;

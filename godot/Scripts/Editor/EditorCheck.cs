@@ -376,6 +376,18 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         Do(() => Shot("editor-sph-empty.png"));
         AddSphStack();
         Do(() => Shot("editor-sph-stack.png"));
+        // Plan 670: a plane saved in the hangar gets a craft picture on the same plain backdrop (the craft list shows it with the VAB's below).
+        Do(() => Check(Editor.LoadFile(Path.Combine(_installPath, "Ships", "SPH", "Aeris 4A.craft")), "the Aeris 4A must load for its thumbnail"));
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.TopBar.SetShipName(SphShipName);
+            Editor.TopBar.SaveButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            _sphSavedPath = Path.Combine(new GameFolder(_flow.SavesRoot).ShipsSphPath(Flight!.ActiveGameSlug!), SphShipName + ".craft");
+        });
+        Add(() => ThumbnailCapture.Pending == 0 && _stepSeconds > 0.5);
+        Do(() => Check(CraftThumbnails.PathFor(_sphSavedPath!) is { } p && File.Exists(p), "the plane's thumbnail must be written"));
         Do(() => Flight!.CloseEditor());
 
         // 2. The assembly building: the full build.
@@ -678,11 +690,31 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
                     seen.Add((int)(image.GetPixel(x, y).ToRgba32() >> 12));
             _report["craftThumbnailColours"] = seen.Count;
             Check(seen.Count > 12, "the thumbnail must show the craft, not an empty frame: " + seen.Count + " colours");
+            // Plan 670: the craft alone over the plain graded backdrop: the corners are the backdrop's colours, and the craft is a real share of the picture.
+            var w = image.GetWidth();
+            var h = image.GetHeight();
+            static bool Near(Color a, Color b) => Math.Abs(a.R - b.R) < 0.06f && Math.Abs(a.G - b.G) < 0.06f && Math.Abs(a.B - b.B) < 0.06f;
+            var top = ThumbnailCapture.BackdropTop;
+            var bottom = ThumbnailCapture.BackdropBottom;
+            var corners = new[] { image.GetPixel(2, 2), image.GetPixel(w - 3, 2), image.GetPixel(2, h - 3), image.GetPixel(w - 3, h - 3) };
+            _report["craftThumbnailCorners"] = corners.Select(c => c.ToHtml(false)).ToArray();
+            Check(Near(corners[0], top) && Near(corners[1], top) && Near(corners[2], bottom) && Near(corners[3], bottom), "the thumbnail's background must be the plain graded backdrop at its corners");
+            var craftPixels = 0;
+            for (var y = 0; y < h; y++)
+            {
+                var t = y / (float)(h - 1);
+                var expected = top.Lerp(bottom, t);
+                for (var x = 0; x < w; x++)
+                    if (!Near(image.GetPixel(x, y), expected))
+                        craftPixels++;
+            }
+            _report["craftThumbnailCraftShare"] = Math.Round(craftPixels / (double)(w * h), 3);
+            Check(craftPixels > w * h / 20, "the thumbnail must hold the craft: " + craftPixels + " non-backdrop pixels");
             Check(Flight!.CraftFor(CraftFacility.Vab).Any(e => e.Name == ShipName && e.ThumbnailPath is not null && File.Exists(e.ThumbnailPath)), "the craft list entry must find the thumbnail");
         });
         Do(() =>
         {
-            var picker = new Periapsis.GodotHead.Ui.CraftPicker("Load craft", "Harness: the craft load list with thumbnails", Flight!.CraftFor(CraftFacility.Vab));
+            var picker = new Periapsis.GodotHead.Ui.CraftPicker("Load craft", "Harness: the craft load list with thumbnails", Flight!.CraftFor(CraftFacility.Vab).Concat(Flight.CraftFor(CraftFacility.Sph)).Where(e => e.Name == ShipName || e.Name == SphShipName).ToList());
             var layer = new CanvasLayer { Layer = 45, Name = "ThumbnailPickerLayer" };
             layer.AddChild(picker);
             Flight.AddChild(layer);
@@ -703,6 +735,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     }
 
     private CanvasLayer? _thumbnailPickerLayer;
+    private const string SphShipName = "Plan670 Plane";
+    private string? _sphSavedPath;
 
     private void SaveBuilt()
     {
