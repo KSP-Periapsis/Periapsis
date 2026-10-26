@@ -86,13 +86,6 @@ Other vessels never burn in the sim (only the controlled vessel thrusts), so a s
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]
 
-### A moving servo on a large craft still costs about +1 ms and 0.35 MiB a step on 600 parts - [found 2026-10-21, plan 469, narrowed by plans 474, 476 and 499, verified]
-
-On the 600-part benchmark craft with a chain of 20 hinges (`RoboticsPerf469Tests`, `PERIAPSIS_BENCH_CRAFT`) one hinge moving costs about 1 to 2 ms more than the craft with the same 20 servos at rest (the timings swing with other agents' runs, the allocation does not) and allocates 333 KiB a step against 140 KiB at rest (830 and 365 before plans 499 and 500); all 20 moving the same. What the drag occlusion, hull points, electrical snapshot, deploy cubes, the centre of mass, the inertia, the re-posed list, the ground clearance, the body-frame view, the link motions and the thermal step do for a pose change is local or cheap now. Per-step allocation still left (KiB, one hinge): `rob.servos` 89, `pw.live-mass` 78, `rob.commit` 70, `cm.follow` 67 (contacts, cubes and enclosures at the moved parts, 0.14 ms), `do.upd-reductions` 54, and the aero sample reads each moved part's link chain per stage (a part on k moving links costs k motions). A 60 to 100 part craft pays a sixth of it.
-### Rotor blade aero is a little over its budget on a rotor with fewer blades than azimuths - [found 2026-10-21, plan 469, verified]
-
-A rotor with fewer blades than azimuth samples (8) still sweeps each blade through all 8, and a steering blade adds two response samples per azimuth, in the vessel's aero sample (once per integrator stage), in `StepRotors`' torque sample and in the steering authority. Stock crafts pay little (`Kerbodyne Rotodyne` 0.22 ms in `StepRotors`, `Val-Thopter` 0.06 to 0.09). Ideas: one sample serving both uses (a one-step lag, `[H]`), the steering response and authority kept while pitch, spin and flow are unchanged, no torque sample for a rotor at rest with a zero target in still air, the rotors sampled in parallel (deterministic: a rotor's sum stays in blade order).
-
 ### Stock `Val-Thopter` hovers, but not as the original does yet - [found 2026-10-21, plan 470, [H]]
 
 It lifts off and holds a hover (a 30 s `-harness launch -site runway` at `PERIAPSIS_LAUNCH_THROTTLE=0.035`: off the runway at 3.3 s, 4 to 7 m up for 18 s, attitude within about 15 degrees), and what is left is not the tumble:
@@ -105,45 +98,6 @@ It lifts off and holds a hover (a 30 s `-harness launch -site runway` at `PERIAP
 
 - Eight named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`, the deprecated LV-909's `HeatAnimatioEmissiveLiquidEngine3`), so those parts never glow. The turbofan's fan spin (`TF2FanSpin`, `affectTime = false`, `baseAnimSpeed 0.01`, `baseAnimSpeedMult 100`, `animWrapMode 2`) sets a speed, not a position, and is not played; how those three numbers make a spin rate is not in the install's files `[H]`.
 - The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit; `ModuleAnimateHeat` carries only `ThermalAnim`, no number to read) and sampling the clip at position times its length are chosen, not measured `[H]`. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
-- Unity was compiled offline (C# 9) but not run: `PeriapsisHarness.GlowReport()` is ready for a pad read at throttle 0 and 1.
-
-### (Unity, frozen) EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]
-
-Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
-
-### (Unity, frozen) Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over plan 293; fixed in code plan 302, NOT measured in Unity]
-
-Noon sky (sun 70 degrees) away from the sun: Unity was a near-constant 9-11 (of 255) higher per channel than Godot at every height up to 40 km, nothing above the air; the light read 88 degrees up while the site sun was 70.
-
-Plan 302 (code only, the MCP was down): **one cause.** The shell's sun is `-light.forward` (`BodyRenderer.RefreshAtmospheres`), and the light was aimed from `TryInertialSunDirection` (camera origin and a display angle), not
-the snapshot's sun direction. A sun too high puts the sun halo's wide lobe (0.15 c^30 x 6, a neutral white, only inside the air) into a view looking away from it: on the CPU twin, view 75 degrees up, sun 70 -> under 1 level;
-sun 79 -> +10 neutral at 15 m and at 40 km (11,12,13 against 1,1,3); sun 88 -> +60. That is the measured signature (neutral, height-independent, zero above the air). Nothing behind the shell adds it (the skybox is black
-faces with sparse stars, the shell is unlit, ambient never touches it). The light now takes the snapshot direction (`SunLightRules.DirectionToSun`, `BodyRenderer.TrySnapshotSunDirection`), falling back to the inertial rebuild
-only with no craft snapshot. Still to do with the MCP up: log the light's elevation and capture `CaptureSky` at 15 m and 40 km; if a 70 degree light still leaves a gap, the display angle (`_displayThetaRadians`) is next.
-
-### (Unity, frozen) Unity map: patch start and Sun-focus camera distance not measured in the Editor — [plan 298]
-
-The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
-
-
-### (Unity, frozen) Vessel editor (Unity): rotating a loaded plane hides the nose gear — [reported, owner 2026-10-14; not reproduced]
-
-After the owner rotates a plane loaded into the Unity SPH (`EditorLoadCraft`), the nose LY-10 gear disappears. The plane looks right when launched.
-- Measured in the Unity SPH right after load: all three gear span Y -1.102...+0.232 m in the part frame, identical to the reference Deployed drag cube. The
-  `WheelCollider` transform is zeroed (plan 236), `WheelRetract` is at 85 degrees (extended), and `SuspensionPivot` is at its local rest (0, 0.062, 0.925).
-- The Godot editor does not show it: after a 20 degree roll, a 20 degree pitch and a 70 degree camera orbit all three gear parts keep 13 of 13 meshes visible and inside
-  the view (`editor-plane`, plan 299). The Unity bridge was down for plan 299, so the Unity side is unchecked.
-- Candidates, Unity only: the editor preview re-posing the gear or the plan-237 linked-mesh presenter against the rotated root; renderer bounds not refreshed after child
-  transforms move, culling the nose gear; the plane, which was drawn nose-down until plan 299 and so had its nose gear lowest, pushed into the floor by a rotation.
-  Recheck first on a plan 299 build: load the `Aeris 4A`, rotate the root, look for the nose gear.
-- Compatibility (plan 299): SPH `.craft` files saved by either head before plan 299 were written in the old frame and now load rotated 90 degrees; VAB and stock files are unaffected.
-
-### (Unity, frozen) Atmosphere rendering: plan 305's changes not seen in Unity, two views not captured - [plan 305, 2026-10-16]
-
-Plan 305 changed the shared sky rules (green absorption, green wavelength 0.59, the thin-air floor 0.15, the star fade, the star disc on the light's direction). Godot was measured; Unity only compiles.
-
-- Not run in Unity: the sun disc against its glow, the shader's new green absorption (HLSL is not compiled offline), the noon horizon and sunset hue, the thin-air body's limb (`CaptureSky`; the MCP's editor was on another checkout). Needs the owner's eye for the hue and the limb strength.
-- Not captured as pictures: the night side from orbit and looking down from inside the shell (rules tests only, `AtmosphereRules305Tests`). Unity's frame time in orbit is not measured.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
@@ -157,15 +111,6 @@ gap is the upstream blocker for the atmosphere density profile, the terrain elev
 structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
-
-### Godot hub: the GPU takes 22 ms at Medium and 12 to 17 ms at Low on the laptop, 47 % of it the terrain's pixel shader - [found 2026-10-21, plan 466]
-`-harness tour -tour-ab-only " " -tour-quality 1 -tour-size 1920x1080` (every switch off against the same scene, alternating; `PERIAPSIS_AB_REPS` for more pairs) on the integrated-graphics laptop, GPU ms of the fresh hub: **Medium 22.5 to 23.9 ms (about 40 fps), Low 12 to 17.6 ms** (the same build differs by that much between runs because other processes share the GPU: only the ratios inside one run mean anything). Medium, of 22.5 ms: the home body (terrain, water, the sky shell and the buildings, all under its node) is 85 %; its terrain pixel shader about **10.6 ms** (the ground noise 5, the detail textures 2, the biome dressing 1.4, the rest 2); the terrain's lighting and shadow reception 2.4; its triangles and raster work 3.4; the water 1.4 (6 %); the atmosphere shell 1.4 (6 %, sky pixels only); FSR's upscale 2.4 (11 %: 77 % bilinear is 0.89 of FSR's time); the 2D interface, the stars, the buildings, the sun shadows (4 %), the distance haze and anisotropic filtering together under 5 %. 75 % of the time follows the pixel count (50 % render scale: 0.58). The depth prepass is what keeps it at 22 ms: off, the hub takes 46 ms. Tried and found neutral (A/B of 12 pairs, 0.994, range 0.93 to 1.06): sharing the coordinate products of a noise cell's eight corners (22 integer multiplies a lookup, not 40) and writing the ground noise's octaves out instead of looping over constant arrays: the driver already did both. Plan 502 baked the ground colour of the chunks without shore or snow (a layer of a texture array each, made on a background thread); what is left needs fewer pixels, not cheaper ground: the chunks with a shore or snow still run the full ground shader, the detail textures run per pixel on the near chunks, a cheaper upscale than FSR (a visible softening, the owner's call), and culling chunks beyond the horizon (about 2 %, the far levels 0 to 4 are 77 of the 213 drawn chunks). The harness's frame-time columns stop at 16.65 ms even with the vertical sync set to disabled (a 60 Hz cap on the background window): only the GPU column shows what a change saves. [verified on the laptop]
-
-### Large craft: what is left after plan 618 (the 600-part benchmark craft, laptop, Low: script 10 to 11 ms a frame on the pad and in the launch, a stage press 30 to 45 ms) - [found 2026-10-20, plan 391; narrowed by plans 401, 456, 468 and 618]
-A stage press of the 600-part craft is now 31 to 45 ms of wall time in the first four presses and 25 to 37 ms in the later ones on the laptop (a shared machine; `origin/main` before plan 618 read 69 to 134 and 55 to 60: the hull's support points of plan 541 took 36 to 82 ms of each press, now 1 to 2). What a press still does: the world split (1 to 2 ms), the drag occlusion (1 to 1.5), the HUD's stage rows (0.5 to 1), the electrical snapshot (0.9 to 1.6), the primary's layout (1 to 2), the collision spheres of the new list (`fp.get-spheres`, 4.5 ms on the first press), the thermal exposure (`ts.exposure`, 0.1 ms a frame all the time) and the garbage collections that land on a press frame (2 to 8 ms: 1 MB a frame is allocated in the launch, of which the frame's snapshot is 270 KiB, the landing aids' recomputation every 0.4 s 1.6 MB, the HUD 230 KiB, `advance-powered` 130 KiB). The first debris that hits the ground costs one frame of 70 to 140 ms (`effects`: 118 methods compiled on the main thread and the first smoke of an impact; the JIT warm-up does not cover it). Steady frames: debris is 25 pieces (565 parts) a frame in the launch and each takes about four physics sub-steps, so `aero.sample` is 105 calls and 3 to 4 ms a frame (about 1.2 microseconds a part and call: the drag cube, the body lift and about eight string-keyed lookups; caching the lookups per occlusion record would save about a fifth and risks a stale answer when the session changes a dictionary in place, so it was not built); the debris vessels' nodes (`others-update`) are 1.0 to 1.4 ms, the primary's `vessel-update` 0.9 to 1.2 and the HUD 0.9 to 1.2. `PERIAPSIS_PART_LAPS=1` lists the per-part scopes of the posing (each lap reads the clock and the 13 laps of 600 parts add 1 to 2 ms to the frame, so the per-part numbers are an order and not a cost; the sums of a few per-part ideas, a lazy plume exit and a chute that writes only a change, were 0.3 to 0.6 ms of the 12). Per-part nodes: 8,900 tree nodes for 600 parts; the parts that gimbal, deploy, open a chute, light, glow, link or burn (about 60 % of the benchmark craft) keep their trees because the code that animates them holds nodes of them, so merging meshes means rewriting those captures. The first build of the 600 parts is 1.4 to 1.9 s (the 44 part templates 0.55 s, the plumes of 142 engines 0.25 s: a plume measure per part definition would need a key that includes the variant and the shroud state). The owner's desktop (5800X3D, 9070 XT, High) has not been measured after plans 391, 401 and 618. [verified on the laptop]
-
-### Godot hub: a fresh hub holds 3.3 to 3.6 GB of working set - [found 2026-10-18, plan 345; narrowed by plan 461]
-0.47 GB of it is the managed heap once collected (it was 1.28 GB: whole reads of the install's 526 MB `sharedassets9.assets`, plan 461); the rest, some 2.8 GB, is native (textures and meshes of the space centre, the install's detail textures, the driver's share of system memory on an integrated GPU, the JIT warm-up's code) and was not looked into: the process's working set does not fall after a collection (3.28 GB before, 3.21 after). Not a leak (it does not grow with the session beyond 0.3 GB). [verified]
 
 ---
 
