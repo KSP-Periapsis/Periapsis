@@ -219,11 +219,34 @@ public partial class Hud : CanvasLayer
             ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.SAS);
     }
 
+    /// <summary>Plan 668: the veil of g blackout; its alpha follows the crew's dimming (0 clear, 0.96 out).</summary>
+    public ColorRect? GBlackout { get; private set; }
+
+    private void UpdateGBlackout(double dimming)
+    {
+        if (GBlackout is null)
+            return;
+        var visible = dimming > 0.01;
+        if (GBlackout.Visible != visible)
+            GBlackout.Visible = visible;
+        if (visible)
+        {
+            var alpha = (float)(dimming * 0.96);
+            if (Math.Abs(GBlackout.Color.A - alpha) > 0.004f)
+                GBlackout.Color = new Color(0f, 0f, 0f, alpha);
+        }
+    }
+
     public override void _Ready()
     {
         var root = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
+
+        // Plan 668: the g-blackout cue, a dark veil over the world and under every instrument (the crew's vision going).
+        GBlackout = new ColorRect { Name = "GBlackout", Color = new Color(0f, 0f, 0f, 0f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        GBlackout.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        root.AddChild(GBlackout);
 
         var assets = NavballAssets.Load(_installRoot, new TextureCache(_log), _log);
         Navball = new NavballView(assets);
@@ -672,6 +695,7 @@ public partial class Hud : CanvasLayer
     {
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         ApplyNavballPrefs();
+        UpdateGBlackout(snapshot.CrewDimming);
         Navball?.Refresh(snapshot);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.navball", ref lap);
         _crewMood = CrewMoodOverride ?? CrewPortraitRules.NextMood(_crewMood, _session.CrewGLoad, _session.CrewSpinRate);

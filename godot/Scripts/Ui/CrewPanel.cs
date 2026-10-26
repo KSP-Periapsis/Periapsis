@@ -170,6 +170,9 @@ public sealed partial class CrewPanel : DraggablePanel
     /// <summary>The person whose details are shown, or null.</summary>
     public string? SelectedName => _selected;
 
+    /// <summary>Plan 668: the text of the selected person's details (level, experience, g lines), for the harness.</summary>
+    public string DetailText => _detailLines.Text;
+
     /// <summary>The page shown (0 based).</summary>
     public int Page => _page;
 
@@ -431,6 +434,8 @@ public sealed partial class CrewPanel : DraggablePanel
             return;
         var member = _session.Roster.Find(name);
         var text = string.Join("\n", CrewPanelModel.TraitLines(member, member is null ? null : _session.LevelText(member)))
+            + (member is not null && _session.ExperienceLine(member) is { } experience ? "\n" + experience : "")
+            + (member is null ? "" : string.Concat(_session.CrewGLines(member).Select(l => "\n" + l)))
             + "\nStatus: aboard"
             + "\nSex: " + (member?.Female == true ? "female" : "male")
             + "\nMood: " + CrewPortraitRules.Label(_mood())

@@ -139,6 +139,12 @@ public sealed record CrewMember(
         NodeOf(Periapsis.Sim.Inventory.RosterInventory.NodeName) is { } node && Periapsis.Sim.Inventory.RosterInventory.IsPersonInventory(node)
             ? Periapsis.Data.Inventory.InventoryModuleState.TryRead(node) : null;
 
+    /// <summary>The preserved pair <paramref name="key"/> read as a number, or null (plan 668: <c>gExperienced</c>).</summary>
+    public double? PairNumber(string key) => ReadNumber(key);
+
+    /// <summary>The preserved pair <paramref name="key"/> read as True or False, or null (plan 668: <c>outDueToG</c>).</summary>
+    public bool? PairFlag(string key) => ReadFlag(key);
+
     private string? PairValue(string key)
     {
         if (Preserved is null)

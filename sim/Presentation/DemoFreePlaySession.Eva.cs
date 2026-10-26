@@ -469,6 +469,8 @@ public sealed partial class DemoFreePlaySession
         var aboard = World.Vessels[PrimaryVesselIndex].Crew?.Values.Any(names => names.Contains(crewName)) == true;
         if (aboard && Roster.Find(crewName) is { Role: CrewRole.Tourist })
             return "tourists cannot go outside"; // plan 640: as in the original, a tourist is a passenger
+        if (aboard && IsCrewUnconscious(crewName))
+            return "unconscious"; // plan 668
         return aboard ? null : $"'{crewName}' is not aboard";
     }
 

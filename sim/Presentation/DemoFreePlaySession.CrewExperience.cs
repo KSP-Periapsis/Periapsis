@@ -67,6 +67,34 @@ public sealed partial class DemoFreePlaySession
         return "Level " + s.Level.ToString(CultureInfo.InvariantCulture) + " " + s.Stars;
     }
 
+    /// <summary>Plan 668: "Experience: 12.5 points (next level at 16)" for a crew window; null when this game keeps no experience (everyone is top level).</summary>
+    public string? ExperienceLine(CrewMember member)
+    {
+        if (!CrewExperienceEnabled)
+            return null;
+        var s = ExperienceOf(member);
+        var points = s.Points.ToString("0.#", CultureInfo.InvariantCulture);
+        return s.NextLevelPoints is { } next
+            ? "Experience: " + points + " points (next level at " + next.ToString("0.#", CultureInfo.InvariantCulture) + ")"
+            : "Experience: " + points + " points (top level)";
+    }
+
+    /// <summary>Plan 668: the g lines of a crew window (endurance, the g that can be sustained, the state of the load); empty when the game's g limits are off.</summary>
+    public IReadOnlyList<string> CrewGLines(CrewMember member)
+    {
+        if (!CrewGLimitsEnabled)
+            return Array.Empty<string>();
+        var state = CrewGStateOf(member.Name);
+        var settings = KerbalG;
+        var lines = new List<string>
+        {
+            "Endurance: " + CrewEndurance(member).ToString("0.##", CultureInfo.InvariantCulture) + "x (sustains " + CrewMaxSustainableG(member).ToString("0.0", CultureInfo.InvariantCulture) + " g)",
+        };
+        lines.Add(state.Unconscious ? "G load: UNCONSCIOUS"
+            : "G load: " + (state.GExperienced / settings.LossThreshold * 100.0).ToString("0", CultureInfo.InvariantCulture) + " % of blackout");
+        return lines;
+    }
+
     // ---- the flight log ---------------------------------------------------------------------------------------------------------------
 
     private double _crewLogLastUt = double.NaN;

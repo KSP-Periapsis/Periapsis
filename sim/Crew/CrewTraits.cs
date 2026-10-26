@@ -17,6 +17,9 @@ public static class CrewTraits
     /// <summary>The effect name of the scientist's bonus on science brought home by the vessel.</summary>
     public const string VesselScienceReturn = "VesselScienceReturn";
 
+    /// <summary>The effect name of the g tolerance (a modifier list in every trait; plan 668 reads it as the person's endurance).</summary>
+    public const string GeeForceTolerance = "GeeForceTolerance";
+
     /// <summary>The effect name of the pilot's stability-assist skill (no level in the file).</summary>
     public const string AutopilotSkill = "AutopilotSkill";
 

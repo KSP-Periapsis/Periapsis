@@ -72,6 +72,14 @@ public sealed class GameDifficulty
     [JsonProperty("reentryHeatScale")]
     public double ReentryHeatScale { get; set; } = 1.0;
 
+    /// <summary>Crew pass out under sustained high g (the shipped <c>GKerbalLimits</c>, plan 668; false in the install's default saves, true in 5 of 8 saves with a block); off: g never affects a person.</summary>
+    [JsonProperty("gKerbalLimits")]
+    public bool GKerbalLimits { get; set; }
+
+    /// <summary>Multiplier on how much g crew tolerate before passing out (the shipped <c>KerbalGToleranceMult</c>, 1 in all 8 saves with a block; plan 668).</summary>
+    [JsonProperty("kerbalGToleranceMultiplier")]
+    public double KerbalGToleranceMultiplier { get; set; } = 1.0;
+
     /// <summary>Multiplier on the damage buildings take in a collision (the shipped <c>BuildingImpactDamageMult</c>; stored, career step 03).</summary>
     [JsonProperty("buildingImpactDamageMultiplier")]
     public double BuildingImpactDamageMultiplier { get; set; } = DifficultyPresets.DefaultBuildingImpactDamage;

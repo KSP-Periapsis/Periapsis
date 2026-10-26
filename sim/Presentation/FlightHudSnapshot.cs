@@ -167,6 +167,9 @@ public readonly record struct FlightHudSnapshot
     /// </summary>
     public string? ControlLostReason { get; init; }
 
+    /// <summary>Plan 668: the vision cue of g blackout, 0 clear to 1 out (the worst of the people aboard); 0 with the option off.</summary>
+    public double CrewDimming { get; init; }
+
     /// <summary>The view frame this snapshot was built in (Surface, Orbit, or Docking; never Auto).</summary>
     public FlightViewMode EffectiveViewMode { get; init; }
 

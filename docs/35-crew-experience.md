@@ -76,8 +76,24 @@ From play, by the owner:
 | Scientist return on recovered science (`VesselScienceReturn`) | built, **`[H]` level mapping** |
 | Stability assist rule (pilot or SAS part) and greyed buttons | built; advanced-mode level gate **open** |
 | Leg, wheel, antenna, radiator and solar-panel repair gates | built (plans 430 and 433): legs and wheels break from overload or a hard landing, a panel, antenna or radiator broken by the air stays on the craft, and a person outside gets a Repair action in range at the gated level (legs 2, wheels 3, antennas 4, radiators 4, panels 5; the last three are owner design choices), a repaired part returns retracted; heat and motor burnout have no key in the data and are not built |
-| `GeeForceTolerance`, `RepairSkill`, `FailureRepairSkill`, `ConverterSkill`, `DrillSkill`, `ScienceSkill` ... | listed by the data, not consumed: no g blackout, no failures, no level-gated drill or converter yet |
+| `GeeForceTolerance` | built (plan 668, section 6): the person's endurance in the g blackout |
+| `RepairSkill`, `FailureRepairSkill`, `ConverterSkill`, `DrillSkill`, `ScienceSkill` ... | listed by the data, not consumed: no failures, no level-gated drill or converter yet |
+| Experience line in the crew window | built (plan 668): "Experience: 20 points (next level at 32)" beside the level |
 
 ## 5. Open owner observations
 
 Hire costs of the first hires and the applicant count and renewal rule; whether starting crews are free; the level at which each advanced assist mode opens; what `ConverterSkill`, `DrillSkill` and `RepairSkill` change by level; the mapping of five modifiers to six levels; whether the astronaut complex's capacity comes from the facility tier (step 03).
+
+## 6. G blackout (plan 668)
+
+What the install holds `[C]`: `Physics.cfg` keys `kerbalGOffset` 900, `kerbalGPower` 4, `kerbalGDecayPower` 2, `kerbalGClamp` 20, `kerbalGBraveMult` 1.5, `kerbalGBadMult` 1.5, `kerbalGThresholdWarn` 30000,
+`kerbalGThresholdLOC` 60000, `kerbalGLOCBaseTime` 3, `kerbalGLOCTimeMult` 0.0001, `kerbalGLOCMaxTimeIncrement` 1.5, `kerbalGClampGExperienced` True (each with its own comment); the save fields `gExperienced` and
+`outDueToG` on a person (the second census row of `docs/01` section 12.4); the difficulty's `GKerbalLimits` (true in 5 of the 8 reference saves with a block) and `KerbalGToleranceMult` (1 in 8 of 8); the dictionary's
+"Kerbal G-Force Limits", "Kerbal G-Force Tolerance", "lost consciousness" and "regained consciousness" lines and "Endurance <x>x, Max Sustainable G <y> G"; `Traits.cfg`'s `GeeForceTolerance` modifiers.
+
+What is ours `[H]`: the equation, `sim/Crew/CrewGLoadRules.cs`. Load change per second = `min(g, clamp)^power - offset` with g divided by endurance (break-even `offset^(1/power)` = 5.48 g); a negative change is
+`-offset * (|change|/offset)^decayPower`; the load is clamped to the loss threshold; at the threshold the person is out for the base time plus `change * timeMult` a second (at most `maxIncrement`) while the change is positive;
+they wake when the time has run out and the load is below the threshold. Endurance = trait modifier at the level (a tourist: the first value) x difficulty multiplier x `1 + (braveMult - 1) * courage` x `badMult` for a badass.
+Result at endurance 1: out after 7 s at 10 g, 0.4 s at 20 g, 2.5 minutes at 6 g. The preset (g limits on from Hard) is `[H]`. A measurement in the original (time to pass out at a held g) would replace any of it.
+
+Effects: a person out cannot go outside; while all aboard are out a craft flies only on a probe core with charge, else control is lost ("Crew unconscious - no control"); the HUD veil follows the load.

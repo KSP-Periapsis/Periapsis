@@ -269,6 +269,9 @@ public sealed class PhysicsConfig
     /// or fairing and one outside it). Labelled [C]: <c>shieldedConductionFactor</c> in <c>Physics.cfg</c> (0.01 shipped).</summary>
     public double ShieldedConductionFactor { get; init; } = 0.01;
 
+    /// <summary>Plan 668: the <c>kerbalG*</c> keys (crew g-load); the install's values when the file has none.</summary>
+    public KerbalGSettings KerbalG { get; init; } = new();
+
     // Plan 578: the convective law's keys, [C] as config values (what they mean in watts is fitted, see ConvectionLaw in sim).
 
     /// <summary><c>newtonianConvectionFactorBase</c> (8.14): the low-Mach coefficient's base factor.</summary>
@@ -438,6 +441,8 @@ public sealed class PhysicsConfig
             ReadDouble(file, "perSeatReduction", 0.0),
             ReadDouble(file, "perCommandSeatReduction", 0.0))
         {
+            KerbalG = KerbalGSettings.FromReader((key, fallback) => ReadDouble(file, key, fallback),
+                file.Pairs.FirstOrDefault(p => p.Key == "kerbalGClampGExperienced") is { } clampPair ? string.Equals(clampPair.Value?.Trim(), "True", StringComparison.OrdinalIgnoreCase) : null),
             ShieldedConductionFactor = ReadDouble(file, "shieldedConductionFactor", 0.01),
             NewtonianConvectionFactorBase = ReadDouble(file, "newtonianConvectionFactorBase", 8.14),
             NewtonianConvectionFactorTotal = ReadDouble(file, "newtonianConvectionFactorTotal", 4.0),

@@ -2616,6 +2616,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             GearDown = GearDown,
             LightsOn = LightsOn,
             ControlLostReason = ControlLostReason,
+            CrewDimming = CrewDimming,
             EffectiveViewMode = effective,
             RemainingStageBlockCount = blockCount,
             CurrentStageFuelFraction = fuelFraction,
@@ -3438,6 +3439,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             TickScience();
             TickCrewLog();
+            TickCrewG(deltaTime, warpRate);
             TickContracts();
             TickStrategies();
             TickCommNet();

@@ -56,6 +56,8 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return NoPowerNoControlMessage;
         var entry = World.Vessels[PrimaryVesselIndex];
+        if (CrewAllUnconscious)
+            return CrewUnconsciousNoControlMessage;
         PrimaryHasCommandPart(entry); // refreshes _commandParts for this part list
         if (_commandParts is { Count: > 0 } commandParts)
         {
@@ -101,6 +103,17 @@ public sealed partial class DemoFreePlaySession
                 return true;
             if (entry.Crew is { Count: > 0 } crew)
             {
+                // Plan 668: people who are out from g do not fly it; a probe core with charge still does.
+                if (CrewGLimitsEnabled && HasConsciousCrew(entry))
+                    return true;
+                if (CrewGLimitsEnabled)
+                {
+                    if (!PrimaryHasProbeCore(entry))
+                        return false;
+                    if (_partCatalogueByName is null || entry.Inventory is not ResourceInventory probeInv || probeInv.PoolElectricChargeCapacity <= ElectricalSystem.Epsilon)
+                        return true;
+                    return probeInv.PoolElectricCharge > ElectricalSystem.Epsilon;
+                }
                 foreach (var seated in crew.Values)
                     if (seated.Count > 0)
                         return true;

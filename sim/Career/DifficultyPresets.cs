@@ -53,8 +53,15 @@ public static class DifficultyPresets
         new(EasyName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(EasyName, false, 1.0, 0.9, 0.75)),
         new(NormalName, true, NormalSource + "; network " + CommNetPresetSource, WithNetwork(NormalName, true, 1.0, 0.9, 0.75)),
         new(ModerateName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(ModerateName, true, 0.8, 1.0, 0.85)),
-        new(HardName, false, UnknownSource + "; network " + CommNetPresetSource + "; plasma blackout on (owner, plan 661: on from Hard upward, off for the easier presets)", WithPlasmaBlackout(WithNetwork(HardName, true, 0.65, 1.0, 1.0))),
+        new(HardName, false, UnknownSource + "; network " + CommNetPresetSource + "; plasma blackout on (owner, plan 661: on from Hard upward, off for the easier presets)", WithGLimits(WithPlasmaBlackout(WithNetwork(HardName, true, 0.65, 1.0, 1.0)))),
     };
+
+    /// <summary>[H] plan 668: crew g blackout on from Hard upward, like the plasma blackout (the install's saves with a difficulty block: GKerbalLimits true in 5, false in 3, the default games).</summary>
+    private static GameDifficulty WithGLimits(GameDifficulty d)
+    {
+        d.GKerbalLimits = true;
+        return d;
+    }
 
     private static GameDifficulty WithPlasmaBlackout(GameDifficulty d)
     {

@@ -33,6 +33,9 @@ public sealed partial class EvaCheck
     private string _calmFaces = "";
     private string _calmHeads = "";
 
+    private string? _priorMode;
+    private Periapsis.Sim.Career.GameDifficulty? _priorDifficulty;
+
     private int Redraws() => _hud.Crew!.Tiles.Sum(t => t.Redraws);
 
     private double MeanFrameMs()
@@ -225,6 +228,15 @@ public sealed partial class EvaCheck
                 if (InStage > 0.5)
                 {
                     var first = panel.RowNames.First();
+                    // Plan 668: a career game on Hard with experience on, the person at 20 points (level 3) and 8 g on them, so the details show level, experience and the g lines.
+                    _priorMode = _session.GameMode;
+                    _priorDifficulty = _session.Difficulty;
+                    _session.GameMode = "Career";
+                    var hard = Periapsis.Sim.Career.DifficultyPresets.Create(Periapsis.Sim.Career.DifficultyPresets.HardName);
+                    hard.EnableKerbalExperience = true;
+                    _session.Difficulty = hard;
+                    _session.World.Roster.Update(first, m => m.WithPair("extraXP", "20"));
+                    _session.CrewGLoadOverride = 8.0;
                     var tile = panel.TileFor(first)!;
                     var click = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Left };
                     tile.GetChild<Control>(1).EmitSignal(Control.SignalName.GuiInput, click);
@@ -241,7 +253,17 @@ public sealed partial class EvaCheck
             case "p_detailShot":
                 if (InStage > 0.6)
                 {
+                    var detailText = panel.DetailText;
+                    Step("level-and-g", new Dictionary<string, object?>
+                    {
+                        ["details"] = detailText,
+                        ["dimming"] = _session.CrewDimming,
+                    }, detailText.Contains("Level 3 ***--", StringComparison.Ordinal) && detailText.Contains("Experience: 20 points (next level at 32)", StringComparison.Ordinal)
+                        && detailText.Contains("Endurance:", StringComparison.Ordinal) && detailText.Contains("% of blackout", StringComparison.Ordinal));
                     _saveShot(System.IO.Path.Combine(_outDir, "crew-portraits-details.png"));
+                    _session.CrewGLoadOverride = null;
+                    _session.GameMode = _priorMode ?? _session.GameMode;
+                    _session.Difficulty = _priorDifficulty ?? _session.Difficulty;
                     _hud.ToggleCrew();
                     _redrawsAtHide = Redraws();
                     _hiddenFrames = 0;
