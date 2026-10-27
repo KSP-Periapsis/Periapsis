@@ -335,16 +335,18 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(StartTrace);
         WaitUntil(() => _utTrace.Count >= 60, 60, "the 100x trace");
         Do(CheckWarp);
-        WarpTo(1000.0);
-        Do(StartTrace);
-        WaitUntil(() => _utTrace.Count >= 60, 60, "the 1000x trace");
-        Do(CheckWarp1000);
+        // Plan 696: the refusal comes before the 1000x warp. Plan 639 destroys a vessel in the air that is unloaded on a falling path, and a long rail warp in the
+        // station takes the low flyer's path past the point where it falls, so the flyer would be gone by then.
         WarpTo(1.0);
         Do(WarpRefusalStart);
         WarpTo(5.0);
         Do(() => Press(T.View.WarpBar.Step(+1)));
         WaitSeconds(0.6);
         Do(CheckWarpRefusal);
+        WarpTo(1000.0);
+        Do(StartTrace);
+        WaitUntil(() => _utTrace.Count >= 60, 60, "the 1000x trace");
+        Do(CheckWarp1000);
         WarpTo(1.0);
 
         // I. Terminate: cancel, then confirm on the person.
@@ -418,7 +420,13 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckControlledTerminated);
 
         // L. Fly: another vessel becomes the controlled one and the flight goes on with it.
-        DoThenWait(() => Press(T.View.RowButtons[KeyOfName(Debris)]), 5);
+        // Plan 696: terminating the controlled orbiter hands control to the debris or its neighbour (the session picks), so Fly goes to whichever of the two is not
+        // the controlled one (Fly on the controlled vessel switches nothing).
+        DoThenWait(() =>
+        {
+            _flyTarget = S.World.Vessels[0].Vessel.Name == Debris ? Buddy : Debris;
+            Press(T.View.RowButtons[KeyOfName(_flyTarget)]);
+        }, 5);
         Do(FlyStart);
         DoThenWait(() => Press(T.View.FlyButton), 3);
         WaitUntil(() => Flight is { HubActive: false, TrackingActive: false }, 10, "the flight after Fly");
@@ -624,6 +632,12 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var ut = s.UniversalTime;
         var elements = new OrbitalElements(radius + 300_000, 0.10, 0.30, 0.5, 0.2, 0.4, ut, home);
         s.World.ReplaceVessel(orbiter, new RailsVessel(home, elements, ut, Orbiter));
+
+        // The low flyer: at the lowest point of a path that is faster than a circular one at 30 km, inside the atmosphere. Plan 639: a vessel in the air on a falling
+        // path (slower than circular) is destroyed when unloaded, so the fixture must not be on one, or the first warp of the station removes it (plan 696).
+        var flyerPeriapsis = radius + 30_000.0;
+        var flyerEccentricity = 0.02;
+        s.World.ReplaceVessel(flyer, new RailsVessel(home, new OrbitalElements(flyerPeriapsis / (1.0 - flyerEccentricity), flyerEccentricity, 0.1, 0.0, 0.0, 0.0, ut, home), ut, Flyer));
 
         // The person: a one-person EVA vessel, crew in the roster as outside.
         s.World.SetKind(person, VesselKind.Eva);
@@ -1133,7 +1147,9 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private void WarpRefusalStart()
     {
         // Control goes to the low flyer (in the air): a rail rate is refused for it.
-        Check(S.SwitchControlTo(IndexOf(Flyer)) is null, "control must move to the low flyer");
+        var flyerIndex = IndexOf(Flyer);
+        var flyerRefusal = S.SwitchControlTo(flyerIndex);
+        Check(flyerRefusal is null, $"control must move to the low flyer (index {flyerIndex}, refused: {flyerRefusal}, vessels: {string.Join("|", S.World.Vessels.Select(v => v.Vessel.Name + ":" + v.Kind))})");
         _utBeforeRefusal = S.UniversalTime;
         _rateBeforeRefusal = Flight.HubWarp;
     }
@@ -1148,7 +1164,8 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(T.View.WarpBar.ShowsRefusal, "a refused rate must show the refusal on the bar");
         Check(Flight.HubWarp <= TimeWarp.PhysicsMaxRate + 1e-9, "a refused rate keeps a physics rate");
         // Control goes back to the orbiter for the rest of the script.
-        Check(S.SwitchControlTo(IndexOf(Orbiter)) is null, "control must return to the orbiter");
+        var backRefusal = S.SwitchControlTo(IndexOf(Orbiter));
+        Check(backRefusal is null, $"control must return to the orbiter (refused: {backRefusal})");
     }
 
     // ---- I: terminate -----------------------------------------------------------------------------------------------------------------
@@ -1457,6 +1474,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
     // ---- L: fly -----------------------------------------------------------------------------------------------------------------------------
 
+    private string _flyTarget = Debris;
     private double _flyUt;
     private Vec3 _flyPosition;
 
@@ -1477,8 +1495,8 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
             ["switches"] = s.ControlSwitchCount - _switchBefore, ["primary"] = s.World.Vessels[0].Vessel.Name, ["hubActive"] = flight.HubActive, ["trackingActive"] = flight.TrackingActive,
             ["frozen"] = s.Frozen, ["otherVesselsDrawn"] = flight.OtherVessels?.Count, ["mapActive"] = flight.StationMap?.Active, ["utAdvanced"] = s.UniversalTime,
         };
-        Check(s.ControlSwitchCount == _switchBefore + 1, "Fly must switch control once");
-        Check(s.World.Vessels[0].Vessel.Name == Debris, "the primary must be the chosen vessel");
+        Check(s.ControlSwitchCount == _switchBefore + 1, $"Fly must switch control once (before {_switchBefore}, now {s.ControlSwitchCount})");
+        Check(s.World.Vessels[0].Vessel.Name == _flyTarget, "the primary must be the chosen vessel");
         Check(!flight.HubActive && !flight.TrackingActive && !s.Frozen, "the flight scene is shown and the session is no longer frozen");
         Check(flight.StationMap is { Active: false }, "the map is hidden in the flight");
         Check(flight.OtherVessels is { Count: > 0 }, "the other vessels near the new primary are drawn by the other-vessels nodes");
