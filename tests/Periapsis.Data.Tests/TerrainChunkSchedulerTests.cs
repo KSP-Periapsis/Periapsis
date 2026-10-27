@@ -189,7 +189,9 @@ public class TerrainChunkSchedulerTests
 
                 // Every eviction in one update happens before any chunk is shown, so the keys that were already cached
                 // leave as a prefix of the old order (oldest first); the others were added during this very update.
-                var fromBefore = evicted.Where(before.Contains).ToList();
+                // A key evicted early in the update can be rebuilt by a late worker result, cached again at the end and
+                // evicted a second time in the same update (worker timing), so each key counts once, at its first eviction.
+                var fromBefore = evicted.Where(before.Contains).Distinct().ToList();
                 Assert.Equal(before.Take(fromBefore.Count).ToList(), fromBefore);
                 Assert.True(rig.Scheduler.CachedChunkCount <= capacity);
                 Thread.Sleep(1);

@@ -21,10 +21,6 @@ Entries are marked with how much confidence to place in them:
 
 Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
 
-### Flaky: `TerrainChunkSchedulerTests.MeshCache_NeverExceedsCapacity_AndEvictsOldestFirst` - [found 2026-10-27, plan 687 full run]
-
-Failed once in a full `dotnet test Periapsis.sln` run with the install set (Data 1 of 1514), passes alone. Not investigated; likely order or timing dependence on shared state in the full run.
-
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
 Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held
