@@ -294,10 +294,11 @@ public static class ExhaustRules
     };
 
     /// <summary>Plan 385: the rim of a bell is the vertices within this fraction of the depth of the deepest one, but not under <see cref="RimWindowMinMetres"/> or over <see cref="RimWindowMaxMetres"/>.</summary>
-    public const double RimWindowFraction = 0.1, RimWindowMinMetres = 0.02, RimWindowMaxMetres = 0.1;
+    /// <summary>Plan 694: the window is at most 4 cm (it was 10): the Mainsail's bell has a lug 6 to 25 cm behind its mouth that is 1.109 m from the axis while the mouth is 0.85 m, and the 10 cm window read the lug (the flame was 1.3 times the drawn bell).</summary>
+    public const double RimWindowFraction = 0.1, RimWindowMinMetres = 0.02, RimWindowMaxMetres = 0.04;
 
-    /// <summary>Plan 518: how far above the thrust transform the lowest vertex of a bell may be for the transform to count as sitting at the bell's lip.</summary>
-    public const double MouthToleranceMetres = 0.15, MouthFlareFromMetres = 0.2, MouthFlareToMetres = 0.4, MouthFlareRatio = 0.97;
+    /// <summary>Plan 518: how far above the thrust transform the lowest vertex of a bell may be for the transform to count as sitting at the bell's lip. Plan 694: 0.7 m (it was 0.15): the large engines' thrust transforms sit up to 0.65 m below the bell, and the flame started there, detached from the bell.</summary>
+    public const double MouthToleranceMetres = 0.7;
 
     /// <summary>
     /// Where the bell ends, from model vertices (plans 241, 322, 385): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
@@ -333,12 +334,15 @@ public static class ExhaustRules
         }
         // Plan 518: a thrust transform that sits at the bell's own lip (the Poodle-class engine's single bell: its lowest vertices are a few centimetres above the transform) has no vertex below it,
         // and the plume took the thrust-based radius (0.34 m against a 0.5 m bell). The lowest vertices within MouthToleranceMetres above the transform are the rim then; the plume starts at the transform.
-        if (!widestAnywhere && maxBelow < 0.01)
+        // Plan 694: also when the only vertices below the transform are thin stubs (a gimbal rod, a nozzle throat), so the bell is measured at its own lowest ring, and with no flare test: the booster
+        // nozzles sit under a body wider than the bell, which the flare test refused (their flames started 0.1 to 0.64 m under the bell).
+        var minRimRadius = 0.4 * thrustRadiusMetres;
+        if (!widestAnywhere && (maxBelow < 0.01 || radius < minRimRadius))
         {
             var deepest = double.NegativeInfinity;
             foreach (var (below, lateral) in vertices)
             {
-                if (lateral <= reach)
+                if (lateral <= reach && lateral >= minRimRadius)
                     deepest = SysMath.Max(deepest, below);
             }
             if (deepest > -MouthToleranceMetres && deepest <= 0.01)
@@ -346,19 +350,13 @@ public static class ExhaustRules
                 var mouthRadius = 0.0;
                 foreach (var (below, lateral) in vertices)
                 {
-                    if (lateral <= reach && below >= deepest - RimWindowMaxMetres)
+                    if (lateral <= reach && lateral >= minRimRadius && below >= deepest - RimWindowMaxMetres)
                         mouthRadius = SysMath.Max(mouthRadius, lateral);
                 }
-                // A bell flares to its lip: the vertices 0.2 to 0.4 m up the model are narrower (a cylindrical body ending at the transform is not a bell).
-                var behind = 0.0;
-                foreach (var (below, lateral) in vertices)
+                if (mouthRadius >= 0.02)
                 {
-                    if (lateral <= reach && below < deepest - MouthFlareFromMetres && below >= deepest - MouthFlareToMetres)
-                        behind = SysMath.Max(behind, lateral);
-                }
-                if (mouthRadius >= 0.02 && mouthRadius >= 0.4 * thrustRadiusMetres && behind > 0.0 && behind < MouthFlareRatio * mouthRadius)
-                {
-                    exitOffsetMetres = 0.0;
+                    // Plan 694: the plume starts at the bell's lowest vertex, above the transform when the bell ends above it (the transform's own place when it is within 2 cm).
+                    exitOffsetMetres = deepest < -0.02 ? deepest : 0.0;
                     exitRadiusMetres = mouthRadius;
                     return true;
                 }

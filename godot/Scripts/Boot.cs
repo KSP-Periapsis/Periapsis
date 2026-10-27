@@ -1023,6 +1023,9 @@ public partial class Boot : Node3D
         // Plan 646 harness: a picture of the air effects without the HUD over it.
         if (_aeroFxScene is not null && _hud is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_AEROFX_HIDE_HUD") == "1")
             _hud.Visible = false;
+        // Plan 694: the plume fit pictures (PERIAPSIS_PLUME_FIT=1) are taken without the HUD over the engine.
+        if (harnessScenario is not null && _hud is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_FIT") == "1")
+            _hud.Visible = false;
         _rcsPuffs = new RcsPuffNodes();
         _rcsPuffs.AttachTo(this);
         _destruction = new DestructionEffects(Log);

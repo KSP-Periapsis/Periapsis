@@ -111,7 +111,8 @@ public class ExhaustRulesTests
         };
         Assert.True(ExhaustRules.TryMeasureBellExit(vertices, 0.3, out var offset, out var radius));
         Near(1.0, offset);
-        Near(0.5, radius); // the widest of the vertices below the transform within reach (0.6 m), not scaled
+        // Plan 694: the rim is the last 4 cm of the bell (the ring at 0.9 is 10 cm behind it, outside the window), within reach (0.6 m), not scaled.
+        Near(0.4, radius);
         Assert.False(ExhaustRules.TryMeasureBellExit(new (double, double)[] { (-1.0, 0.2) }, 0.3, out _, out _));
         // A rim of 0.05 m under a 0.3 m thrust radius (under 40 percent) is not a bell: the caller falls back to the thrust radius.
         Assert.False(ExhaustRules.TryMeasureBellExit(new (double, double)[] { (0.4, 0.05) }, 0.3, out _, out _));

@@ -1558,6 +1558,35 @@ public sealed class VesselNodes
         return result;
     }
 
+    /// <summary>
+    /// Plan 694 harness: every engine part with every mode that can change its plume: one entry per variant (the part's own default when it has none) and, for a
+    /// <c>MultiModeEngine</c>, a second entry for its secondary mode. The part name, the variant (null for the default) and whether the secondary mode is drawn.
+    /// </summary>
+    public List<(string Part, string? Variant, bool Secondary)> EngineFitModes()
+    {
+        var result = new List<(string, string?, bool)>();
+        if (_catalogue is null)
+            return result;
+        foreach (var def in _catalogue.Parts)
+        {
+            if (!ExhaustRules.HasEngineModule(def))
+                continue;
+            var multi = def.SourceNode is { } node && node.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name").Any(v => v.Trim() == "MultiModeEngine"));
+            var variants = PartVariantsData.ReadPart(def)?.Variants.Select(v => (string?)v.Name).ToList() ?? new List<string?> { null };
+            foreach (var variant in variants)
+            {
+                result.Add((def.Name, variant, false));
+                if (multi)
+                    result.Add((def.Name, variant, true));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Plan 694 harness: the names of the part's shroud objects (empty for an unknown part).</summary>
+    public HashSet<string> ShroudNamesOf(string partName) =>
+        _catalogue is not null && _catalogue.TryGet(partName, out var def) ? PartVisibility.ShroudNames(def) : new HashSet<string>();
+
     public List<(string Part, PlumeNodes? Plumes)> BuildEngineCensus(Node3D parent)
     {
         var result = new List<(string, PlumeNodes?)>();

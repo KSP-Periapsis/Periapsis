@@ -17,9 +17,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Mainsail v2 plume is wider than its bell - [owner, 2026-10-27, from plan 690's glow screenshot]
+### Plume fit: the Whiplash's afterburner starts inside its nacelle - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
-In plan 690's `glow-warm.png` (a single Mainsail v2, camera 7 m out, full throttle) the flame at the nozzle exit is larger than the bell's mouth; it should start at the bell's exit diameter. Likely the plume's scale or anchor for this part (the plume config's size against the model's exit transform, or the scale applied twice). Owner's method: photograph every engine firing at ground level (one shot each, same framing) and compare the flame's start against the bell; fix every mismatch, not only the Mainsail.
+Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) leaves five nozzles flagged. One is a real mismatch: `turboFanEngine` (the afterburning turbofan) draws its afterburner flame from its `smokePoint`, 0.75 m inside the nacelle, so the flame is hidden for its first 0.75 m (`widths 0.01/0.01/0.01/0.87`). The other four are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
 
 ### Flaky: `TerrainChunkSchedulerTests.MeshCache_NeverExceedsCapacity_AndEvictsOldestFirst` - [found 2026-10-27, plan 687 full run]
 

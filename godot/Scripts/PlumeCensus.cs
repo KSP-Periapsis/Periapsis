@@ -34,7 +34,7 @@ internal sealed partial class PlumeCensus
     private double _thrustLengthMinRatio = double.MaxValue, _thrustLengthMaxRatio;
 
     /// <summary>True once the measurements and the close-up shots are done.</summary>
-    public bool Finished => _phase == 6 || _phase == 8 || _phase == 10 || _phase >= 12;
+    public bool Finished => _phase == 6 || _phase == 8 || _phase == 10 || _phase == 12 || _phase >= 14;
 
     public PlumeCensus(VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
     {
@@ -64,6 +64,11 @@ internal sealed partial class PlumeCensus
         if (_phase == 9)
         {
             StepAerospike();
+            return;
+        }
+        if (_phase == 13)
+        {
+            StepFit();
             return;
         }
         if (_phase >= 6)
@@ -192,7 +197,7 @@ internal sealed partial class PlumeCensus
 
         _parent.QueueFree();
         // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
-        _phase = ExpansionRequested ? 11 : AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" or "poodle" or "hydrolox" ? 5 : JetLookRequested ? 7 : 6;
+        _phase = FitRequested ? 13 : ExpansionRequested ? 11 : AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" or "poodle" or "hydrolox" ? 5 : JetLookRequested ? 7 : 6;
     }
 
     // ---- plan 385: the plume follows the gimbal ------------------------------------------------------------------
@@ -445,6 +450,9 @@ internal sealed partial class PlumeCensus
         fallbackThrustRadius = _fallback,
         nozzlesWithoutFlame = _noFlame,
         gallery = _galleryRows,
+        fitMismatches = _fitMismatches,
+        fitTable = _fitLines,
+        fit = _fitRows,
         jetLook = _jetLookReport,
         aerospike = _aerospikeRows,
         expansion = _expansionRows,

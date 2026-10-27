@@ -27,10 +27,29 @@ public class Plume518Tests
     }
 
     [Fact]
-    public void A_cylinder_ending_at_the_transform_is_not_a_bell()
+    public void Plan694_the_flame_starts_at_the_lowest_ring_when_the_bell_ends_above_the_transform()
     {
-        var body = new List<(double, double)> { (-0.02, 0.28), (-0.1, 0.28), (-0.3, 0.28), (-0.5, 0.28) };
-        Assert.False(ExhaustRules.TryMeasureBellExit(body, 0.09, out _, out _));
+        // Plan 694: there is no flare test any more (the booster nozzles sit under a wider body, which it refused): the lowest ring of vertices wider than 40 percent of the thrust radius is the mouth,
+        // and the plume starts there, 0.5 m above the transform.
+        var nozzleUnderBody = new List<(double, double)> { (-0.5, 0.3), (-0.55, 0.3), (-0.7, 0.45), (-0.9, 0.8), (-1.1, 0.8) };
+        Assert.True(ExhaustRules.TryMeasureBellExit(nozzleUnderBody, 0.5, out var offset, out var radius));
+        Assert.True(System.Math.Abs(offset - -0.5) < 1e-9, "offset " + offset);
+        Assert.True(System.Math.Abs(radius - 0.3) < 1e-9, "radius " + radius);
+        // A thin rod under the transform is no bell: the mouth is still the lowest wide ring.
+        var withRod = new List<(double, double)> { (0.3, 0.03), (-0.2, 0.4), (-0.22, 0.4), (-0.6, 0.3) };
+        Assert.True(ExhaustRules.TryMeasureBellExit(withRod, 0.5, out var rodOffset, out var rodRadius));
+        Assert.True(System.Math.Abs(rodOffset - -0.2) < 1e-9 && System.Math.Abs(rodRadius - 0.4) < 1e-9, $"{rodOffset} {rodRadius}");
+        // A body that ends further than 0.7 m above the transform is not taken (the plume keeps the transform).
+        Assert.False(ExhaustRules.TryMeasureBellExit(new List<(double, double)> { (-0.8, 0.4), (-1.2, 0.4) }, 0.5, out _, out _));
+    }
+
+    [Fact]
+    public void Plan694_the_rim_is_the_last_four_centimetres_not_a_lug_behind_the_mouth()
+    {
+        // The Mainsail v2's nozzle mesh: a mouth of 0.85 m at the end and a lug of 1.109 m 6 to 25 cm behind it (the 10 cm window read the lug).
+        var offsetBell = new List<(double, double)> { (1.2, 0.84), (1.18, 0.85), (1.14, 1.1), (1.05, 1.109), (0.9, 0.7), (0.4, 0.6) };
+        Assert.True(ExhaustRules.TryMeasureBellExit(offsetBell, 0.8, out var offset, out var rim));
+        Assert.True(System.Math.Abs(offset - 1.2) < 1e-9 && System.Math.Abs(rim - 0.85) < 1e-9, $"{offset} {rim}");
     }
 
     [Fact]
