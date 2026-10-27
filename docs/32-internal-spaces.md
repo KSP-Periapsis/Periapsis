@@ -61,7 +61,7 @@ The in-cockpit prefab (`kerbalMale`, `kerbalFemale`, `30` section 7) has a node 
 - **Lighting.** The room's own lamps (the lights in the `.mu`) are switched on; the sun still lights it through the windows. The original's internal lighting is not reproduced.
 - **Static props.** No gauge moves, no switch throws, no screen shows. Some props draw a plain white quad where the original draws a rendered image (the navball's marker, a screen's face).
 - **Camera:** the C key steps external, first person in each occupied seat, external; the right button (or the left) turns the head within 150 degrees to the sides and 80 degrees up and down at 0.12 degrees a pixel; the wheel zooms between a 25 and an 80 degree field of view (default 60). The original's limits are not in any data file read here.
-- **Window cameras** (`InternalCameraSwitch`) are read and not used.
+- **Window cameras** (`InternalCameraSwitch`, plan 683): the collider node's shape is a collision mesh or a primitive collider chunk (tags 26 to 28, `02` section 8.9), picked with a ray from the mouse. A double-click on it moves the camera to the camera node (at the node, looking along its +z with +y up, as a person's eye node does; field of view 60); a double-click elsewhere or the camera key returns to the seat's eye. That the original behaves this way is owner-level knowledge, `[P]`; the hover highlight and the 0.35 s eased move are additions. Measured (`-harness iva-windows`): Mk1 pod 1 window, Mk1-3 pod 5, Mk1 cockpit 9, all usable, every collider hit by a ray at its centre, the camera on the node's pose to under 1e-5 m.
 
 ## 7. Coverage over every crewed part (harness `iva-spaces`, install-backed)
 

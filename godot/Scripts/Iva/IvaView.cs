@@ -66,6 +66,31 @@ public sealed partial class IvaView : Node
     private bool _cameraInputWas = true;
     private double _refreshClock;
 
+    /// <summary>How long the camera takes to move between the seat and a window camera, seconds (plan 683).</summary>
+    public const double TransitionSeconds = 0.35;
+
+    // Plan 683: the window camera in use (-1 = the seat's eye), the hovered one, and the move between the two. A pose is kept as its origin and directions in the room's own frame
+    // (the room is carried and turned with its part), so the move follows a craft that turns under it.
+    private int _window = -1;
+    private int _hover = -1;
+    private double _blend = 1.0;
+    private (Vector3 Origin, Vector3 Forward, Vector3 Up)? _shown;
+    private (Vector3 Origin, Vector3 Forward, Vector3 Up) _blendFrom;
+    private double _blendFromFov = IvaLookRules.DefaultFovDegrees;
+    private bool _handCursor;
+
+    /// <summary>The window camera the view is at (an index of <see cref="InteriorNodes.Windows"/>), or -1 when it is at the seat's eye.</summary>
+    public int WindowIndex => _window;
+
+    /// <summary>The window whose collider the mouse is over, or -1.</summary>
+    public int HoveredWindow => _hover;
+
+    /// <summary>Harness: a screen position used for the hover and the click in place of the mouse's, or null.</summary>
+    public Vector2? MouseOverride { get; set; }
+
+    /// <summary>True while the camera is still moving between the seat and a window.</summary>
+    public bool InTransition => _blend < 1.0;
+
     /// <summary>The seat index in <see cref="Seats"/> the camera is in, or <see cref="IvaCycle.External"/>.</summary>
     public int SeatIndex { get; private set; } = IvaCycle.External;
 
@@ -151,6 +176,12 @@ public sealed partial class IvaView : Node
     {
         if (_session.PrimaryKind != VesselKind.Craft)
             return Active ? Leave() : "A person outside has no seat to look out of";
+        // From a window camera the key goes back to the seat (plan 683).
+        if (_window >= 0)
+        {
+            ToSeat();
+            return null;
+        }
         RefreshSeats();
         if (_seats.Count == 0)
             return Active ? Leave() : "No one aboard sits in a part with an interior";
@@ -184,6 +215,7 @@ public sealed partial class IvaView : Node
         }
         SeatIndex = index;
         _person = seat.PersonName;
+        ResetWindow();
         if (_builtPartId != seat.PartInstanceId || !IsBuilt())
             BuildFor(seat);
         // The viewer's own figure is made now (the eye is on it); the others one a frame.
@@ -209,6 +241,7 @@ public sealed partial class IvaView : Node
         if (!Active && _interior is null)
             return null;
         FreeInterior();
+        ResetWindow();
         foreach (var template in _propTemplates.Values)
         {
             if (template is not null && GodotObject.IsInstanceValid(template))
@@ -287,6 +320,7 @@ public sealed partial class IvaView : Node
 
     private void FreeInterior()
     {
+        ResetWindow();
         foreach (var seated in _figures)
         {
             if (GodotObject.IsInstanceValid(seated.Figure))
@@ -373,6 +407,9 @@ public sealed partial class IvaView : Node
             UpdateHeads();
         }
         TickFigures(deltaSeconds);
+        if (_blend < 1.0)
+            _blend = Math.Min(1.0, _blend + deltaSeconds / TransitionSeconds);
+        UpdateHover();
         PlaceCamera();
         LastUpdateMicroseconds = Time.GetTicksUsec() - started;
     }
@@ -401,6 +438,15 @@ public sealed partial class IvaView : Node
 
     private void PlaceCamera()
     {
+        if (SeatPose() is not { } seatPose)
+            return;
+        var windowPose = _window >= 0 && _interior is { } interior && _window < interior.Windows.Count && interior.Windows[_window] is { Usable: true } w ? w.CameraPose() : (Transform3D?)null;
+        PlaceCamera(seatPose, windowPose);
+    }
+
+    /// <summary>The pose of the seat's eye now, with the head turn (null before a seat is entered).</summary>
+    public Transform3D? SeatPose()
+    {
         Transform3D? frame = null;
         var offset = Vector3.Zero;
         if (_seats.Count > SeatIndex && SeatIndex >= 0)
@@ -422,9 +468,155 @@ public sealed partial class IvaView : Node
             }
         }
         if (frame is not { } g)
+            return null;
+        return EyePose(g, offset, _yaw, _pitch);
+    }
+
+    private void PlaceCamera(Transform3D seatPose, Transform3D? windowPose)
+    {
+        var target = windowPose ?? seatPose;
+        var targetFov = windowPose is null ? _fov : IvaLookRules.DefaultFovDegrees;
+        var shown = target;
+        var shownFov = targetFov;
+        if (_blend < 1.0 && _shown is not null && _interior is { } room)
+        {
+            // The move between the seat and a window: from where the camera was when it began to the target, both in the room's frame, eased.
+            var fraction = Math.Clamp(_blend, 0.0, 1.0);
+            var eased = (float)(fraction * fraction * (3.0 - 2.0 * fraction));
+            var toLocal = room.Root.GlobalTransform.AffineInverse();
+            var toBasis = toLocal.Basis;
+            var end = (Origin: toLocal * target.Origin, Forward: (toBasis * (-target.Basis.Z)).Normalized(), Up: (toBasis * target.Basis.Y).Normalized());
+            var from = _blendFrom;
+            var origin = from.Origin.Lerp(end.Origin, eased);
+            var forward = from.Forward.Slerp(end.Forward, eased);
+            var up = from.Up.Slerp(end.Up, eased);
+            var world = room.Root.GlobalTransform;
+            var f = (world.Basis * forward).Normalized();
+            var u = (world.Basis * up).Normalized();
+            shown = new Transform3D(Basis.LookingAt(f, u), world * origin);
+            shownFov = _blendFromFov + (targetFov - _blendFromFov) * eased;
+        }
+        _camera.FirstPersonPose = DebugPose ?? shown;
+        _camera.Fov = (float)shownFov;
+        _shownFov = shownFov;
+        RememberShown(shown);
+    }
+
+    private double _shownFov = IvaLookRules.DefaultFovDegrees;
+
+    /// <summary>Keeps the camera's pose in the room's frame, the start of the next move.</summary>
+    private void RememberShown(Transform3D pose)
+    {
+        if (_interior is not { } room || !GodotObject.IsInstanceValid(room.Root))
             return;
-        _camera.FirstPersonPose = DebugPose ?? EyePose(g, offset, _yaw, _pitch);
-        _camera.Fov = (float)_fov;
+        var toLocal = room.Root.GlobalTransform.AffineInverse();
+        _shown = (toLocal * pose.Origin, (toLocal.Basis * (-pose.Basis.Z)).Normalized(), (toLocal.Basis * pose.Basis.Y).Normalized());
+    }
+
+    private void ResetWindow()
+    {
+        SetHover(-1);
+        _window = -1;
+        _blend = 1.0;
+        _shown = null;
+    }
+
+    private void StartMove()
+    {
+        if (_shown is { } shown)
+        {
+            _blendFrom = shown;
+            _blendFromFov = _shownFov;
+            _blend = 0.0;
+        }
+    }
+
+    /// <summary>Moves the camera to window camera <paramref name="index"/> of the built room (a double-click on its collider). False when there is no such usable window.</summary>
+    public bool ToWindow(int index)
+    {
+        if (!Active || _interior is null || index < 0 || index >= _interior.Windows.Count || !_interior.Windows[index].Usable)
+            return false;
+        if (index == _window)
+            return true;
+        StartMove();
+        _window = index;
+        SetHover(-1);
+        return true;
+    }
+
+    /// <summary>Moves the camera back to the seat's eye (a double-click, or the camera key).</summary>
+    public void ToSeat()
+    {
+        if (_window < 0)
+            return;
+        StartMove();
+        _window = -1;
+    }
+
+    /// <summary>The window whose collider the ray (<paramref name="origin"/>, unit <paramref name="direction"/>, world space) hits first, or -1; <paramref name="distance"/> is how far along it.</summary>
+    public int PickWindow(Vector3 origin, Vector3 direction, out double distance)
+    {
+        distance = double.MaxValue;
+        var best = -1;
+        if (_interior is null)
+            return best;
+        foreach (var window in _interior.Windows)
+        {
+            if (window.TryHit(origin, direction, out var d) && d < distance)
+            {
+                distance = d;
+                best = window.Index;
+            }
+        }
+        return best;
+    }
+
+    private (Vector3 Origin, Vector3 Direction) MouseRay(Vector2 screen) => (_camera.ProjectRayOrigin(screen), _camera.ProjectRayNormal(screen));
+
+    private void SetHover(int index)
+    {
+        if (index == _hover)
+            return;
+        if (_interior is { } interior)
+        {
+            if (_hover >= 0 && _hover < interior.Windows.Count)
+                interior.Windows[_hover].Hover = false;
+            if (index >= 0 && index < interior.Windows.Count)
+                interior.Windows[index].Hover = true;
+        }
+        _hover = index;
+        var hand = index >= 0;
+        if (hand != _handCursor)
+        {
+            _handCursor = hand;
+            Input.SetDefaultCursorShape(hand ? Input.CursorShape.PointingHand : Input.CursorShape.Arrow);
+        }
+    }
+
+    /// <summary>The hover of this frame: the window under the mouse, none while the head is being turned.</summary>
+    private void UpdateHover()
+    {
+        if (_turning || _interior is null || !IsInsideTree())
+        {
+            SetHover(-1);
+            return;
+        }
+        var screen = MouseOverride ?? GetViewport().GetMousePosition();
+        var (origin, direction) = MouseRay(screen);
+        SetHover(PickWindow(origin, direction, out _));
+    }
+
+    /// <summary>A double-click at <paramref name="screen"/>: on a window's collider goes to its camera, anywhere else from a window goes back to the seat.</summary>
+    public void DoubleClick(Vector2 screen)
+    {
+        if (!Active)
+            return;
+        var (origin, direction) = MouseRay(screen);
+        var hit = PickWindow(origin, direction, out _);
+        if (hit >= 0 && hit != _window)
+            ToWindow(hit);
+        else if (_window >= 0)
+            ToSeat();
     }
 
     /// <summary>
@@ -453,6 +645,15 @@ public sealed partial class IvaView : Node
             return;
         switch (@event)
         {
+            // Plan 683: a double-click on a window's collider moves to its camera; another double-click (or the camera key) returns to the seat.
+            case InputEventMouseButton { Pressed: true, DoubleClick: true, ButtonIndex: MouseButton.Left } click:
+                DoubleClick(MouseOverride ?? click.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right or MouseButton.Left } when _window >= 0:
+                _turning = false;
+                break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } when _window >= 0:
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right } button:
                 _turning = button.Pressed;
                 break;

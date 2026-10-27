@@ -29,8 +29,15 @@ public sealed class IvaCheck
     /// </summary>
     public const string SpacesScenario = "iva-spaces";
 
+    /// <summary>
+    /// The <c>iva-windows</c> scenario (plan 683): in the first seat, every window collider of the room is aimed at (the ray must hit that collider or one nearer), double-clicked through the
+    /// real event path, and the camera must settle on the window camera node's own pose; the camera key then returns to the seat's eye. Pictures: <c>iva-window-hover.png</c> (the hover
+    /// highlight) and <c>iva-window-&lt;n&gt;.png</c> (the view from a window camera).
+    /// </summary>
+    public const string WindowsScenario = "iva-windows";
+
     public static bool IsScenario(string? scenario) =>
-        string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, SpacesScenario, StringComparison.OrdinalIgnoreCase);
+        string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, SpacesScenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase);
 
     private static readonly (string Name, double Yaw, double Pitch)[] Looks = { ("front", 0, 0), ("left", 75, 0), ("right", -75, 0), ("down", 0, -50), ("up", 0, 45) };
 
@@ -241,6 +248,160 @@ public sealed class IvaCheck
             });
         }));
         _queue.Enqueue((2, () => _finish()));
+    }
+
+    // ---- iva-windows (plan 683) ----
+
+    private readonly List<Dictionary<string, object?>> _windowRows = new();
+    private Vector3 _seatEye;
+
+    private void PlanWindows()
+    {
+        _planned = true;
+        _hud.Visible = false;
+        _queue.Enqueue((45, () => Press()));
+        _queue.Enqueue((45, () =>
+        {
+            _seatEye = _camera.GlobalPosition;
+            if (_view.Interior is not { } interior)
+            {
+                Problem("no interior built");
+                return;
+            }
+            var windows = interior.Windows;
+            _windowRows.Add(new Dictionary<string, object?>
+            {
+                ["step"] = "room",
+                ["space"] = interior.Space.Name,
+                ["switches"] = windows.Count,
+                ["usable"] = windows.Count(w => w.Usable),
+                ["colliderNodes"] = windows.Count(w => w.Collider is not null),
+                ["cameraNodes"] = windows.Count(w => w.Camera is not null),
+                ["shapes"] = windows.Select(w => w.Shapes.Count).ToList(),
+            });
+            if (windows.Count != interior.Space.CameraSwitches.Count)
+                Problem("a camera switch has no window entry");
+            if (!windows.Any(w => w.Usable))
+                Problem("the room has no usable window");
+            var shots = 0;
+            foreach (var window in windows.Where(w => w.Usable))
+            {
+                var w = window;
+                var number = shots++;
+                var first = number == 0;
+                // The head is turned to the collider (as the player's would be), so it is on screen for the mouse.
+                _queue.Enqueue((4, () =>
+                {
+                    var local = _camera.GlobalBasis.Inverse() * (w.Centre() - _camera.GlobalPosition).Normalized();
+                    var yaw = Mathf.RadToDeg(Math.Atan2(-local.X, -local.Z));
+                    var pitch = Mathf.RadToDeg(Math.Atan2(local.Y, Math.Sqrt(local.X * local.X + local.Z * local.Z)));
+                    _view.SetLook(_view.Look.Yaw + yaw, _view.Look.Pitch + pitch);
+                }));
+                _queue.Enqueue((3, () =>
+                {
+                    var centre = w.Centre();
+                    var screen = _camera.UnprojectPosition(centre);
+                    var onScreen = !_camera.IsPositionBehind(centre) && screen.X > 0 && screen.Y > 0 && screen.X < _camera.GetViewport().GetVisibleRect().Size.X && screen.Y < _camera.GetViewport().GetVisibleRect().Size.Y;
+                    var origin = _camera.GlobalPosition;
+                    var direction = (centre - origin).Normalized();
+                    var hit = _view.PickWindow(origin, direction, out var hitDistance);
+                    var own = w.TryHit(origin, direction, out var ownDistance);
+                    var row = new Dictionary<string, object?>
+                    {
+                        ["step"] = "window", ["index"] = w.Index, ["collider"] = w.ColliderName, ["camera"] = w.CameraName,
+                        ["centreOnScreen"] = onScreen, ["centreBehind"] = _camera.IsPositionBehind(centre), ["screenAt"] = screen.ToString("F0"), ["centreDistance"] = Math.Round(origin.DistanceTo(centre), 3), ["rayHit"] = hit, ["ownHitDistance"] = own ? Math.Round(ownDistance, 3) : -1.0, ["hitDistance"] = Math.Round(hitDistance, 3),
+                    };
+                    _windowRows.Add(row);
+                    // The aimed-at collider must be hit, or one nearer than it (windows that overlap along the ray).
+                    if (!own || hit < 0 || (hit != w.Index && hitDistance > ownDistance + 1e-4f))
+                        Problem($"window {w.Index}: a ray at its centre hit {hit} at {hitDistance:0.000}, its own at {(own ? ownDistance : -1f):0.000}");
+                    if (!onScreen)
+                    {
+                        row["viaDoubleClick"] = false;
+                        _view.ToWindow(w.Index);
+                        return;
+                    }
+                    row["viaDoubleClick"] = true;
+                    // The real path: the mouse over the collider, then a double-click event at it.
+                    _view.MouseOverride = screen;
+                    row["screen"] = screen.ToString("F0");
+                }));
+                _queue.Enqueue((3, () =>
+                {
+                    var row = _windowRows.Last();
+                    if (row["viaDoubleClick"] is true)
+                    {
+                        row["hovered"] = _view.HoveredWindow;
+                        row["highlightShown"] = w.Shapes.Any(s => s.Highlight is { Visible: true });
+                        if (first)
+                            Shot("iva-window-hover");
+                        var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, DoubleClick = true, Position = _view.MouseOverride ?? Vector2.Zero };
+                        _view._UnhandledInput(click);
+                        _view.MouseOverride = null;
+                        row["windowAfterClick"] = _view.WindowIndex;
+                        if (_view.WindowIndex < 0)
+                            Problem($"window {w.Index}: the double-click did not switch");
+                        if (_view.HoveredWindow != w.Index && _view.HoveredWindow >= 0)
+                            row["hoverElsewhere"] = _view.HoveredWindow;
+                    }
+                }));
+                // The move takes 0.35 s; wait for it to settle, then compare the camera with the window camera node's own pose.
+                _queue.Enqueue((45, () => { }));
+                _queue.Enqueue((2, () =>
+                {
+                    var row = _windowRows.Last();
+                    if (!_view.Active || _view.WindowIndex < 0)
+                        return;
+                    var expected = _view.Interior!.Windows[_view.WindowIndex].CameraPose();
+                    var actual = _camera.GlobalTransform;
+                    row["pose"] = _view.WindowIndex;
+                    row["originError"] = Math.Round(actual.Origin.DistanceTo(expected.Origin), 5);
+                    row["forwardDot"] = Math.Round((-actual.Basis.Z).Dot(-expected.Basis.Z), 6);
+                    row["upDot"] = Math.Round(actual.Basis.Y.Dot(expected.Basis.Y), 6);
+                    row["fov"] = Math.Round(_camera.Fov, 2);
+                    row["inTransition"] = _view.InTransition;
+                    if (actual.Origin.DistanceTo(expected.Origin) > 1e-3f || (-actual.Basis.Z).Dot(-expected.Basis.Z) < 0.9999f || actual.Basis.Y.Dot(expected.Basis.Y) < 0.9999f)
+                        Problem($"window {_view.WindowIndex}: the camera is not at the window camera node's pose");
+                    if (number < 3)
+                        Shot("iva-window-" + _view.WindowIndex);
+                }));
+                _queue.Enqueue((45, () => Press()));
+                _queue.Enqueue((4, () =>
+                {
+                    var row = _windowRows.Last();
+                    var seatError = _view.SeatPose() is { } sp ? _camera.GlobalPosition.DistanceTo(sp.Origin) : 1e9;
+                    row["backAtSeat"] = _view.WindowIndex < 0 && seatError < 1e-3;
+                    row["originErrorSeat"] = Math.Round(seatError, 5);
+                    if (_view.WindowIndex >= 0 || seatError > 1e-3)
+                        Problem($"window {w.Index}: the camera key did not return to the seat's eye");
+                    _view.SetLook(0, 0);
+                }));
+                _queue.Enqueue((4, () => { }));
+            }
+            _queue.Enqueue((1, () =>
+            {
+                // The second double-click returns too: in a window, then double-click anywhere.
+                var usable = _view.Interior?.Windows.FirstOrDefault(x => x.Usable);
+                if (usable is null)
+                    return;
+                _view.ToWindow(usable.Index);
+            }));
+            _queue.Enqueue((45, () =>
+            {
+                _view.MouseOverride = new Vector2(1, 1);
+                _view._UnhandledInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, DoubleClick = true, Position = new Vector2(1, 1) });
+                _view.MouseOverride = null;
+            }));
+            _queue.Enqueue((45, () =>
+            {
+                var back = _view.WindowIndex < 0 && _view.SeatPose() is { } sp && _camera.GlobalPosition.DistanceTo(sp.Origin) < 1e-3;
+                _windowRows.Add(new Dictionary<string, object?> { ["step"] = "double-click away returns", ["backAtSeat"] = back });
+                if (!back)
+                    Problem("a double-click away from any window did not return to the seat");
+                Press(); // out of the seat
+            }));
+            _queue.Enqueue((5, () => _finish()));
+        }));
     }
 
     // ---- iva-spaces ----
@@ -542,6 +703,8 @@ public sealed class IvaCheck
         {
             if (string.Equals(_scenario, SpacesScenario, StringComparison.OrdinalIgnoreCase))
                 PlanSpaces();
+            else if (string.Equals(_scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase))
+                PlanWindows();
             else
                 Plan();
         }
@@ -570,6 +733,8 @@ public sealed class IvaCheck
     /// <summary>The scenario's JSON object.</summary>
     public object Report()
     {
+        if (string.Equals(_scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase))
+            return new { rows = _windowRows, problems = _problems, failed = Failed };
         var after = _steps.LastOrDefault(s => (string?)s["step"] == "after");
         if (_spaces.Count > 0)
         {

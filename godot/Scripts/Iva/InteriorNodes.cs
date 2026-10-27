@@ -60,6 +60,12 @@ public sealed class InteriorNodes
         var q = InteriorFrame.InteriorToPart;
         result.Root.Transform = GodotFrames.ModelNodeTransform(Vector3.Zero, new Quaternion(q.X, q.Y, q.Z, q.W), Vector3.One);
 
+        // Plan 683: a window's collider may be a collision mesh (kept hidden by the builder) or a primitive (read from the object tree below).
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var camera in space.CameraSwitches)
+            wanted.Add(camera.ColliderTransformName);
+        var primitives = new Dictionary<string, (Mesh Mesh, Transform3D Local)>(StringComparer.Ordinal);
+        models.BuildColliders = wanted.Count > 0;
         foreach (var (block, path) in InternalSpaceCatalogue.ModelFiles(space, gameData))
         {
             if (path is null)
@@ -72,12 +78,17 @@ public sealed class InteriorNodes
                 var extract = MuMeshExtractor.ExtractFile(path);
                 var clone = models.Build(extract, Path.GetDirectoryName(path)!, 1.0, null, false, TextureMap(block, gameData));
                 result.Root.AddChild(Placed("Model", block, clone));
+                if (wanted.Count > 0 && extract.RootObject is { } rootObject)
+                    CollectPrimitives(rootObject, wanted, primitives);
             }
             catch (Exception ex)
             {
                 log($"[Periapsis.Godot] interior '{space.Name}': model '{path}' failed ({ex.GetType().Name}: {ex.Message})");
             }
         }
+
+        models.BuildColliders = false;
+        result.BuildWindows(space, primitives);
 
         foreach (var placed in space.Props)
         {
@@ -112,6 +123,56 @@ public sealed class InteriorNodes
         result.MeshCount = result.Root.FindChildren("*", "MeshInstance3D", true, false).Count;
         result.BuildMilliseconds = (Time.GetTicksUsec() - started) / 1000.0;
         return result;
+    }
+
+    private static void CollectPrimitives(ObjectNode node, HashSet<string> wanted, Dictionary<string, (Mesh Mesh, Transform3D Local)> found)
+    {
+        if (wanted.Contains(node.Name ?? "") && !found.ContainsKey(node.Name ?? "") && IvaWindow.FromPrimitive(node) is { } shape)
+            found[node.Name ?? ""] = shape;
+        foreach (var child in node.Children)
+            CollectPrimitives(child, wanted, found);
+    }
+
+    /// <summary>The window cameras of the space in file order (plan 683); one entry per <c>InternalCameraSwitch</c>, usable or not.</summary>
+    public IReadOnlyList<IvaWindow> Windows => _windows;
+
+    private readonly List<IvaWindow> _windows = new();
+
+    private void BuildWindows(InternalSpaceDefinition space, Dictionary<string, (Mesh Mesh, Transform3D Local)> primitives)
+    {
+        var index = 0;
+        foreach (var camera in space.CameraSwitches)
+        {
+            var collider = FindRoomNode(camera.ColliderTransformName);
+            var window = new IvaWindow(index++, camera.ColliderTransformName, camera.CameraTransformName, collider, FindRoomNode(camera.CameraTransformName));
+            if (collider is not null)
+            {
+                // A collision mesh the builder kept (hidden), the mesh of a collider that is drawn, or the primitive the node carries.
+                foreach (var child in collider.GetChildren())
+                {
+                    if (child is MeshInstance3D { Mesh: { } mesh } instance && child.Name != "WindowHighlight" && (instance.HasMeta(ModelBuilder.ColliderMeta) || instance.Visible))
+                        window.AddShape(mesh, instance.Transform);
+                }
+                if (window.Shapes.Count == 0 && primitives.TryGetValue(camera.ColliderTransformName, out var primitive))
+                    window.AddShape(primitive.Mesh, primitive.Local);
+            }
+            _windows.Add(window);
+        }
+    }
+
+    /// <summary>A node of the room's own models by model object name (the props' models are not searched: their object names repeat).</summary>
+    private Node3D? FindRoomNode(string name)
+    {
+        foreach (var child in Root.GetChildren())
+        {
+            if (child.Name.ToString().StartsWith("Prop_", StringComparison.Ordinal))
+                continue;
+            if (child is Node3D n && n.HasMeta(ModelBuilder.ModelNodeNameMeta) && n.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() == name)
+                return n;
+            if (FindModelNode(child, name) is { } hit)
+                return hit;
+        }
+        return null;
     }
 
     /// <summary>The first node under <paramref name="node"/> (depth first, props included) whose model object name is <paramref name="name"/>; the wrapper nodes of this class have none.</summary>

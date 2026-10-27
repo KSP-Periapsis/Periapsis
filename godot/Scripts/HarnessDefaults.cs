@@ -66,6 +66,7 @@ public static class HarnessDefaults
         ["messages"] = new("Ships/VAB/Ariane 5.craft", null),
         ["landing"] = new("Ships/VAB/Two-Stage Lander.craft", "orbit"),
         ["iva"] = new("Ships/VAB/Kerbal 1.craft", null),
+        ["iva-windows"] = new("Ships/VAB/Kerbal 1.craft", null),
     };
 
     /// <summary>The default for a (lower-case) scenario name, or null when the scenario has none.</summary>
