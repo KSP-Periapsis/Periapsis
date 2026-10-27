@@ -261,6 +261,14 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckOpen);
         Do(() => Shot("tracking-open"));
 
+        // C2 (plan 692): the overlay switch in the right-hand column. Hidden until a body is surveyed; then it lists the resource overlay, a press switches the map's sphere.
+        Do(CheckOverlaysHidden);
+        DoThenWait(() => S.MarkSurveyed(S.World.Bodies.First(b => b.Id == S.PadBodyId).Name ?? "", MapView.AbundanceResource), 12);
+        Do(CheckOverlaysShown);
+        DoThenWait(() => Press(T.View.Overlays.ButtonFor(MapView.ResourceOverlayId(MapView.AbundanceResource))), 4);
+        Do(CheckOverlaysSwitched);
+        DoThenWait(() => Press(T.View.Overlays.ButtonFor(MapView.ResourceOverlayId(MapView.AbundanceResource))), 4);
+
         // D. The list against the model, under every filter.
         Do(CheckList);
         for (var f = 0; f < 5; f++)
@@ -641,6 +649,40 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(!flight.Hub.View.Visible && !flight.Hub.Picker.Enabled && !flight.FlightCamera.InputEnabled, "the hub's overlay, picker and camera must be off in the station");
         Check(S.Frozen, "the session stays frozen in the station");
         Check(flight.Tracking.SelectedKey is not null, "the first row is selected when the station opens");
+    }
+
+    private void CheckOverlaysHidden()
+    {
+        var visible = T.View.Overlays.Visible;
+        _report["overlaysBeforeSurvey"] = new Dictionary<string, object?> { ["panelVisible"] = visible };
+        Check(!visible, "the station's Overlays panel must stay hidden while no overlay is on offer");
+    }
+
+    private void CheckOverlaysShown()
+    {
+        var panel = T.View.Overlays;
+        var row = panel.ButtonFor(MapView.ResourceOverlayId(MapView.AbundanceResource));
+        var rect = panel.GetGlobalRect();
+        var info = T.View.Panels[2].GetGlobalRect();
+        var viewport = Flight.GetViewport().GetVisibleRect();
+        _report["overlaysAfterSurvey"] = new Dictionary<string, object?>
+        {
+            ["panelVisible"] = panel.Visible, ["rows"] = panel.RowIds.ToArray(), ["rect"] = new[] { rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y },
+            ["overlapsInfoPanel"] = rect.Intersects(info), ["insideViewport"] = viewport.Encloses(rect),
+        };
+        Check(panel.Visible && row is not null, "the station's Overlays panel must list the resource overlay once a body is surveyed");
+        Check(!panel.RowIds.Contains(MapView.NetworkOverlayId), "the network row is not offered in the station (it draws no network lines)");
+        Check(!rect.Intersects(info), "the Overlays panel must not overlap the info panel");
+        Check(!rect.Intersects(T.View.Panels[3].GetGlobalRect()), "the Overlays panel must not overlap the bodies strip");
+        Check(info.End.Y <= T.View.Panels[3].GetGlobalRect().Position.Y + 1f, "the info panel must still end above the bodies strip with the Overlays panel shown");
+        Check(viewport.Encloses(rect), "the Overlays panel must lie inside the window");
+    }
+
+    private void CheckOverlaysSwitched()
+    {
+        var map = Flight.StationMap!;
+        _report["overlaysPressed"] = new Dictionary<string, object?> { ["on"] = map.AbundanceOn, ["meshVisible"] = map.AbundanceMeshOf(S.PadBodyId)?.Visible };
+        Check(!map.AbundanceOn && map.AbundanceMeshOf(S.PadBodyId) is { Visible: false }, "a press on the row must switch the overlay off in the station");
     }
 
     private Button FilterButton(TrackingFilter filter) => (Button)T.View.FilterRow.GetChild((int)filter);

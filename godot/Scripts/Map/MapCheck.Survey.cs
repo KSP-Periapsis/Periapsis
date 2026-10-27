@@ -71,8 +71,11 @@ public sealed partial class MapCheck
                 if (Hud?.Overlays is { Visible: false } panel)
                     Hud.TogglePanel(panel, Periapsis.GodotHead.Ui.ToolRail.OverlaysId);
                 _map.Camera.OrbitMetres = 1.9e6;
-                _map.Camera.Pitch = 0.45;
-                _map.Camera.Yaw = 0.9;
+                // Plan 692: look from the sun's side (a little to the left and above) so the shot shows the lit terrain, not the night side.
+                var sun = _map.SunDirection;
+                _map.Camera.Yaw = Math.Atan2(sun.X, sun.Z) + 0.45;
+                _map.Camera.Pitch = Math.Clamp(Math.Asin(Math.Clamp(sun.Y, -1f, 1f)), 0.0, 1.0) + 0.3;
+                _sv["sunDirection"] = sun.X.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Y.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Z.ToString("0.00", CultureInfo.InvariantCulture);
                 _nextAt = t + 1.0;
                 _step = 223;
                 break;
@@ -154,6 +157,15 @@ public sealed partial class MapCheck
                     if (OverlayRow() is null)
                         Fail("the Overlays tool does not list the resource overlay");
                 }
+                // The panel stood over the body in the shot (plan 692): the shot is of the globe, so the panel is closed for it (its row still works while hidden).
+                if (Hud?.Overlays is { Visible: true } open)
+                    Hud.TogglePanel(open, Periapsis.GodotHead.Ui.ToolRail.OverlaysId);
+                _nextAt = t + 0.5;
+                _step = 224;
+                break;
+            }
+            case 224:
+            {
                 _saveShot(System.IO.Path.Combine(_outDir, "survey-overlay.png"));
                 _nextAt = t + 0.2;
                 _step = 225;

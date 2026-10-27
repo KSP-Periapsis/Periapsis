@@ -326,7 +326,12 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodiesPanel = UiKit.Panel(_bodies);
         _bodiesPanel.Name = "BodiesPanel";
         _warpBar = new TimeWarpBar(rate => WarpRequested?.Invoke(rate));
+        // Plan 692: the map's overlay switches, in the right-hand column under the info panels (the station has no tool rail).
+        Overlays = new OverlaysPanel { WindowKey = "overlays-station", Visible = false };
     }
+
+    /// <summary>Plan 692: the overlay switches (the same panel as the rail's Overlays tool); shown only while the map offers an overlay.</summary>
+    public OverlaysPanel Overlays { get; }
 
     /// <summary>Raised when Space Centre is pressed.</summary>
     public event Action? BackRequested;
@@ -586,6 +591,8 @@ public sealed partial class TrackingStationView : CanvasLayer
         _root.AddChild(_bodyPanel);
         _root.AddChild(_waypointPanel);
         _root.AddChild(_bodiesPanel);
+        _root.AddChild(Overlays);
+        Overlays.Resized += Place;
         _root.AddChild(_top);
         _notice.ZIndex = 20; // plan 427: a toast is over the windows
         _root.AddChild(_notice);
@@ -916,21 +923,30 @@ public sealed partial class TrackingStationView : CanvasLayer
         _listPanel.Size = new Vector2(UiTheme.Px(UiTheme.StationPanelWidth), Mathf.Max(UiTheme.Px(120f), listBottom - listTop));
 
         var infoWidth = UiTheme.Px(UiTheme.StationInfoWidth);
+        // Plan 692: the overlay switches are the top of the right-hand column (unless the player moved the window); the vessel panels sit under them and give up that height.
+        var columnTop = margin;
+        if (Overlays.Visible && !Overlays.Moved)
+        {
+            Overlays.Size = new Vector2(infoWidth, 0);
+            Overlays.Size = new Vector2(infoWidth, Overlays.GetCombinedMinimumSize().Y);
+            Overlays.Position = new Vector2(size.X - margin - infoWidth, margin);
+            columnTop = (float)(margin + Overlays.Size.Y + gap);
+        }
         _infoScroll.CustomMinimumSize = Vector2.Zero;
         _infoPanel.Size = new Vector2(infoWidth, 0);
         var chrome = _infoPanel.GetCombinedMinimumSize().Y - _infoScroll.GetCombinedMinimumSize().Y;
         var contentHeight = _infoColumn.GetCombinedMinimumSize().Y;
-        var room = _bodiesPanel.Position.Y - gap - margin - chrome;
+        var room = _bodiesPanel.Position.Y - gap - columnTop - chrome;
         _infoScroll.CustomMinimumSize = new Vector2(0, Mathf.Max(UiTheme.Px(120f), Mathf.Min(contentHeight, room)));
         _infoPanel.Size = new Vector2(infoWidth, 0);
         _infoPanel.Size = new Vector2(infoWidth, _infoPanel.GetCombinedMinimumSize().Y);
-        _infoPanel.Position = new Vector2(size.X - margin - infoWidth, margin);
+        _infoPanel.Position = new Vector2(size.X - margin - infoWidth, columnTop);
         _bodyPanel.Size = new Vector2(infoWidth, 0);
         _bodyPanel.Size = new Vector2(infoWidth, _bodyPanel.GetCombinedMinimumSize().Y);
-        _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
+        _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, columnTop + _infoPanel.Size.Y + gap);
         _waypointPanel.Size = new Vector2(infoWidth, 0);
         _waypointPanel.Size = new Vector2(infoWidth, _waypointPanel.GetCombinedMinimumSize().Y);
-        _waypointPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
+        _waypointPanel.Position = new Vector2(size.X - margin - infoWidth, columnTop + _infoPanel.Size.Y + gap);
 
         // Plan 477: the bottom left corner, above the body strip (it was the middle of the bottom edge).
         _notice.GrowUp = true;

@@ -206,6 +206,17 @@ public sealed partial class TrackingStationController : Node
             return;
         _view.SetClock(TrackingStationModel.FormatUniversalTime(_session.UniversalTime));
         _view.Tick(deltaSeconds);
+        // Plan 692: the overlay switches, shown while the map offers an overlay.
+        var overlays = _view.Overlays;
+        overlays.Source = _map.Overlays;
+        var offered = _map.Overlays.Entries.Any(e => e.Available());
+        if (overlays.Visible != offered)
+        {
+            overlays.Visible = offered;
+            _view.CallDeferred(nameof(TrackingStationView.Place));
+        }
+        if (offered)
+            overlays.Refresh();
         // The map's own click can have focused a body: the list then shows no selection and the strip marks the body.
         if (_map.FocusBodyId >= 0 && _map.FocusBodyId != _focusedBody)
         {

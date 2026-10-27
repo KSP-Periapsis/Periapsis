@@ -408,8 +408,10 @@ exact local value when landed. The original's accuracy-per-biome text (`#autoLOC
 **Plan 689 (owner observations, 2026-10-27).** The overlay is not a new button: it is a row of the rail's Overlays tool (the network's mode is another; a new overlay is one
 `OverlayRegistry.Register`), with a scale legend at the top centre while it is on. Owner observation: the original draws the abundance in stripes, bands with gaps between
 them, and the bands are themselves somewhat transparent, so terrain shows both in the gaps and through the colour. Ours: a shader over the raster, diagonal screen-space stripes
-(`MapView.AbundanceStripePeriod` 14 px, `AbundanceStripeDuty` 0.55) at `AbundanceBandOpacity` 0.55 on top of the ramp's own alpha. The pattern and its exact numbers are `[H]`
-(only "stripes, see-through" is the owner's observation).
+(`MapView.AbundanceStripePeriod` 14 px, `AbundanceStripeDuty` 0.55) at `AbundanceBandOpacity` 0.3 (plan 692; it was 0.55) on top of the ramp's own alpha. The pattern and its exact numbers are `[H]`
+(only "stripes, see-through" is the owner's observation). **Plan 692:** the blend is in linear light, so over dark terrain 0.55 made an opaque-looking stripe (a sea pixel 12,33,60 became
+44,130,84); the gaps were measured pixel-identical to the view without the overlay, so the overlay sphere does not hide or darken anything (unshaded, no depth write). The dark body of
+plan 689's shot was the night side: the harness now looks from the sun's side. The tracking station has no rail: its right-hand column starts with the same Overlays panel.
 
 ### 11.10 What is still open
 

@@ -34,9 +34,10 @@ public sealed partial class MapView
 
     /// <summary>
     /// How opaque the coloured bands are, on top of the ramp's own alpha (<see cref="AbundanceOverlayMap.Alpha"/>, 165 of 255): the terrain shows through the bands as well as the gaps.
-    /// Owner observation 2026-10-27 (the original's bands are somewhat transparent); the exact value is [H], our choice.
+    /// Owner observation 2026-10-27 (the original's bands are somewhat transparent); the exact value is [H], our choice. Plan 692: 0.55 to 0.3, because the blend is in linear light and a band over dark
+    /// terrain (ocean, linear 0.01) at 0.36 read as an opaque green stripe (measured: a sea pixel 12,33,60 became 44,130,84); the terrain must show through the bands as well as the gaps.
     /// </summary>
-    public const float AbundanceBandOpacity = 0.55f;
+    public const float AbundanceBandOpacity = 0.3f;
 
     /// <summary>Period of the stripe pattern along the screen diagonal, in unscaled pixels. Owner observation 2026-10-27: the original draws bands with gaps; the exact numbers are [H].</summary>
     public const float AbundanceStripePeriod = 14f;

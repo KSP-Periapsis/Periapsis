@@ -77,7 +77,7 @@ public sealed partial class MapView
             Id = NetworkOverlayId,
             Group = "Network",
             Label = "Communication links",
-            Available = () => _session.CommNetEnabled,
+            Available = () => _session.CommNetEnabled && !StationMode, // the tracking station draws no network lines (plan 429)
             IsOn = () => _networkMode != NetworkOverlayMode.Off,
             Toggle = () => NetworkMode = NextMode(_networkMode),
             Detail = () => ModeText(_networkMode) + " (press to change)",

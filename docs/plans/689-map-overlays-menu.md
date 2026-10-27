@@ -13,4 +13,4 @@
 
 ## Not covered
 
-The tracking station reuses `MapView` but has no rail, so there the overlay stays on and its legend shows; a switch for it there is not built.
+The tracking station reuses `MapView` but has no rail, so there the overlay stays on and its legend shows; a switch for it there is not built (plan 692 adds it).
