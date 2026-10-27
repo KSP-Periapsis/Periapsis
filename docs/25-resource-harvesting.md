@@ -228,12 +228,15 @@ No other part stores `Ore`; the two processors and the two drills have no `RESOU
 
 ## 8. Open and `[H]`
 
-1. How a distribution becomes an abundance at a position (the original draws from a seeded field this install does
-   not contain). Not derivable from the data `[H]`.
+1. How a distribution becomes an abundance at a position. Not derivable from the data `[H]`; what the data does fix
+   (the per-save `GameSeed`, percent display, threshold as a fraction) and what it does not is in §11, the readings
+   that would settle it in `observations/QUEUE.md` Q-25-abundance. *(Corrected 2026-10-27: this item said the
+   install does not contain the seed. It does — every save with resource state stores one, §11.1; the earlier census
+   read part configs and craft only, never `.sfs` files.)*
 2. `FillAmount` default for the processors (absent on all 8 modules) `[H]`.
 3. Whether a drill's running requires its animation group deployed, and landed state: not data `[H]`.
-4. Unit and meaning of `Efficiency` (0.3 / 1.5), `Variance`, `Dispersal`, `HarvestThreshold`, `ImpactRange`: stated as
-   numbers only `[H]`.
+4. Unit and meaning of `Efficiency` (0.3 / 1.5), `Variance`, `Dispersal`: stated as numbers only `[H]`.
+   `HarvestThreshold` (a fraction shown as percent) and `ImpactRange` (metres) are `[P]` in §11.3–11.4.
 5. Saved form of a drill and an ore processor: unobserved in stock craft (§7).
 
 ## 9. Corpus claim
@@ -259,3 +262,113 @@ What the install does not give, chosen here `[H]` (a reading of a running drill'
 3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
 4. Not modelled: heat passing from the core into the part (`CoreToPartRatio`, `HeatRadiantMultiplier`), `TemperatureModifier`,
    `MaxCoolant`; the core temperature is not saved.
+
+## 11. From distribution to abundance at a position (2026-10-27, Q-25-abundance)
+
+**Derived from:** the bytes of every `.sfs` under the install's `saves/` (**75** files: 16 under `saves/scenarios`, 14
+under `saves/training`, 45 in the owner's own careers, some modded, counted apart below), the `Missions` folder (1 file,
+`steam_autocloud.vdf`, no save), every `.cfg` under `GameData` (`Squad`, `SquadExpansion`), a byte search of every file
+under `GameData`, file names under `GameData`, and the `en-us` strings in `dictionary.cfg`. Read by throwaway scripts that
+take the install path as an argument. No loader, assembly or decompiled source consulted.
+
+**Summary: the install stores one integer seed per save and the distribution numbers. It stores no field, map, per-body
+or per-biome value, and no rule that joins the seed and the numbers.**
+
+### 11.1 The seed in saves `[C]`
+
+Resource state in a save is one `SCENARIO` node, `name = ResourceScenario` (`scene = 7, 6, 5, 8`), with exactly one
+child node `RESOURCE_SETTINGS`. Full key census, 58 of 58 nodes:
+
+| Key | Present | Values |
+|---|---|---|
+| `GameSeed` | 58 of 58 | non-negative integers below 2^31; **15 distinct** |
+| `MaxDeltaTime` | 58 of 58 | `21600` on all 58 |
+| `ROCMissionSeed` | 45 of 58 | owner careers only; equal to `GameSeed` in 3 of 4 career lineages |
+
+The node is in 11 of 16 stock scenarios, 2 of 14 training saves and 45 of 45 owner saves. Every save and backup of one
+career carries the same `GameSeed` (16 of 16, 16 of 16, 12 of 12, 1 of 1 per lineage); two scenarios that are the
+same flight at two moments share one, as do two training saves; every other scenario's differs. Nothing else is in
+`ResourceScenario`: **no per-body, per-biome or per-position value, no survey state, no map** `[C]`. No key named for
+a survey or resource scan appears elsewhere in the stock saves (searched by key name, so "nowhere" is `[P]`).
+
+`GAME/PARAMETERS/DIFFICULTY/ResourceAbundance` is `1` in 63 of 63 saves that have it (the 12 without are training
+saves) `[C]`: a game-wide multiplier with one observed value, its effect not measurable from data `[H]`.
+
+Reading `[P]`: the abundance at a position is recomputed from (`GameSeed`, body, position, the `Distribution` numbers),
+not stored. That `GameSeed` enters it at all is not shown by data; Q-25-abundance step A tests it.
+
+### 11.2 Distribution nodes and `ResourceType` `[C]`
+
+`GLOBAL_RESOURCE`, `PLANETARY_RESOURCE` and `BIOME_RESOURCE` occur, as bytes, in no file under `GameData` except
+`Ore.cfg` (3 nodes, §5; bundles included in the search). `ResourceType` occurs in no other `.cfg`. The module
+siblings: `HarvesterType = 0` on 2 of 2 `ModuleResourceHarvester`, `ScannerType = 0` on 2 of 2
+`ModuleResourceScanner`. `0` is the only value observed for all three, so the data cannot say what others select
+`[H]`. "0 = the surface/crust kind" is `[P]` from co-occurrence with ground drills; the surface module's text names
+"soil, atmospheric, and oceanic" sampling (`#autoLOC_500677`), hinting at kinds stock data never uses `[H]`.
+
+### 11.3 Units: percent on screen, fraction in the threshold `[P]`
+
+- `MiniDrill` stores `HarvestThreshold = 0.025`; its description (`#autoLOC_500659`) says it suits concentrations above
+  2.5 %. `RadialDrill` has no `HarvestThreshold` (1 of 2 drills carry it) `[C]`.
+- Strings: `Resource Abundance: <<1>>%` (`#autoLOC_189847`), `Insufficient resource abundance - need at least <<1>>%`
+  (`#autoLOC_6001069`), `insufficient abundance` (`#autoLOC_259819`) `[C]`.
+
+So abundance is a fraction of 1 shown ×100 `[P]` (two independent texts agree; no reading has tested it).
+`MinAbundance = 1` and `MaxAbundance = 15` are then most likely percent, 0.01–0.15 as fractions `[P]`: the 0.025
+threshold falls inside that range, as a working drill threshold must. "Percent of what" is not stated `[H]`.
+`Variance = 50` and `Dispersal = 3`: no key, comment or text names their meaning `[H]`.
+
+Saved module values: `ModuleAnalysisResource` (4 blocks in 2 stock scenarios, all `resourceName = Ore`) saves
+`abundance = 0` and `displayAbundance = 0` on 4 of 4 — the slot for a sampled value exists, no stock save holds a
+nonzero one `[C]`. `ModuleAsteroidResource` (10 blocks) saves fractions (0.84 ×7, 1 ×3) but belongs to the asteroid
+system, not the surface field.
+
+### 11.4 Scanner and drill keys bearing on position `[C]`
+
+| Module (part) | Keys |
+|---|---|
+| `ModuleResourceScanner` (`OrbitalScanner`) | `ScannerType = 0`, `ResourceName = Ore`, `MaxAbundanceAltitude = 500000`, `RequiresUnlock = true` |
+| `ModuleResourceScanner` (`SurfaceScanner`) | `ScannerType = 0`, `ResourceName = Ore`, `MaxAbundanceAltitude = 1000`, `RequiresUnlock = false` |
+| `ModuleOrbitalSurveyor` (`SurveyScanner`) | `ScanTime = 5`, `SciBonus = 10` |
+| `ModuleBiomeScanner` / `ModuleAnalysisResource` (`SurfaceScanner`) | none / `resourceName = Ore` |
+| `ModuleGPS` (both scanners) | none |
+| `ModuleKerbNetAccess` (`OrbitalScanner`) | `DISPLAY_MODES/Mode = Resources,…`, `MinimumFoV 5`, `MaximumFoV 90`, `RequiresAnimation = True` |
+| `ModuleResourceHarvester` (`MiniDrill` / `RadialDrill`) | `ImpactRange` 1.08 / 5.42, `Efficiency` 0.3 / 1.5, `HarvestThreshold` 0.025 / absent |
+
+`MaxAbundanceAltitude` is metres by magnitude (500 km orbital, 1 km surface) `[P]` and bounds where a scanner reads,
+not the field. `ImpactRange` sits beside `ImpactTransform` and is the ground-contact probe distance in metres `[P]`; it
+does not enter the field. Stock saves hold these modules with `isEnabled`/`stagingEnabled` only (`ModuleResourceScanner`
+10, `ModuleGPS` 10, `ModuleOrbitalSurveyor` 6, `ModuleBiomeScanner` 4 blocks): no stored reading. No stock save or
+craft carries a `ModuleResourceHarvester` (0 of 75 saves, 0 of 59 craft).
+
+What the strings say (descriptions of behaviour, `[P]`): an orbital survey needs a stable polar orbit in a band whose
+bounds are filled at run time (`#autoLOC_6001056`); the narrow-band scanner reads "the spot directly below"
+(`#autoLOC_500665`); landing a surface scanner enhances "data accuracy for a biome" (`#autoLOC_439019`). So **biomes
+enter the knowledge model** (accuracy per biome); whether they enter the field itself is not stated `[H]`. Nothing in
+the data ties abundance to altitude or latitude `[C]` (no key, no curve).
+
+### 11.5 No stored map
+
+`Overlay.cfg` holds three `RESOURCE_OVERLAY_CONFIGURATION_*` nodes (solid, lines, dots), each with `MapResolution = 256`
+("should be power of 2"), `InterpolationLevel = 4`, `CapPixels = 32` ("to extrapolate polar caps"), `FilterMode`, and
+opacity and contrast keys; `ResourceDefaults.cfg` picks one (`OverlayStyle = 1`). A resolution, an interpolation count
+and polar-cap patching only make sense for a latitude–longitude raster **generated at run time** `[P]`. No file under
+`GameData` is named for a resource map (file-name search, `[P]`); the matches are part icons, `Overlay.cfg`, and seven
+`kspedia_resources*.ksp` bundles (`UnityFS`, engine 2019.2.2f1) whose payloads are not parsed (`08`). Those may hold
+explanatory pictures or text — an open lead, not a map source.
+
+### 11.6 Negative results (do not redo)
+
+- No `BIOME_RESOURCE`, no other resource with a distribution (0 of the 9 other `RESOURCE_DEFINITION`s), no per-body
+  override but the two of §5 — byte search of all of `GameData`.
+- No per-body, per-biome or per-position resource value in any of 75 saves. 5 of 16 scenarios and 12 of 14 training
+  saves have no `ResourceScenario` at all.
+- No config giving a field's frequency, octave count or biome weighting; no texture named for resources.
+
+### 11.7 What Periapsis must choose
+
+Fixed by data, for a compatible save: the seed lives at `ResourceScenario/RESOURCE_SETTINGS/GameSeed`, an integer per
+game `[C]`; a body with `PresenceChance = 0` and `MaxAbundance = 0` has none anywhere `[C]`; values plausibly span
+1–15 % `[P]`; a drill with a `HarvestThreshold` refuses below it `[P]`. Not in the data `[H]`, so an owner design
+choice unless Q-25-abundance settles it: the noise function, what `Variance` and `Dispersal` do, whether biomes
+modulate the field, whether the seed enters it, and the difficulty multiplier's effect.

@@ -287,6 +287,20 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 | **Measure** | Rotation period vs orbital period vs the stored value in `15` §11.2a. |
 | **Promote to** | `15` §11.2a meaning `[H]` → `[C]`; the generator then keys synchronous rotation on the flag, not on the value `100`. |
 
+## Ready — resource abundance field (`25` §11) — **P1**
+
+### Q-25-abundance — How does a distribution become an abundance at a position?
+
+| | |
+|---|---|
+| **Question** | Is the abundance at a place a function of the save's `GameSeed`? How does it vary across a body (correlation length, range, biome steps, altitude), and does a drill's rate follow it? |
+| **Hypothesis** | Seeded, smooth field over latitude–longitude, values within 1–15 % on a body using the global entry, not stepping at biome edges, independent of altitude **[H]** (`25` §11.7). |
+| **Setup** | Sandbox, debug menu allowed (set orbit / move vessel). One small airless body: the home body's second moon (`Minmus`) — short trips, flat ground. Craft: probe core, battery, solar, `SurveyScanner`, `OrbitalScanner`, `SurfaceScanner`, `MiniDrill`, `RadialDrill`, `SmallTank`, antenna, legs. Run the orbital survey once (polar orbit) so the map overlay and cursor readout work. Note each game's `GameSeed` from `persistent.sfs`. |
+| **Procedure** | **A. Seed** (≈10 min): in game 1 read the overlay/cursor abundance at the 8 fixed points (lat, lon) = (0, 0), (0, 90), (0, 180), (0, -90), (45, 45), (-45, -45), (70, 0), (-70, 180). Make game 2 (new sandbox, different `GameSeed`), survey, read the same 8. Then quit and reload game 1 and re-read 3 of them. **B. Transects** (≈20 min, game 1): cursor readings along the equator every 5° of longitude (72) and along the 0° meridian every 5° of latitude (37); for each write the biome name the map shows. **C. Ground truth** (≈30 min): land at 4 places — two in the same biome ~20 km apart, one in another biome, one where the overlay shows below 2.5 %. At each: surface scanner reading, narrow-band (`OrbitalScanner`) reading if shown, terrain altitude, then run each drill 60 s at its working temperature and note Ore gained (or the refusal text). **D. Multiplier** (≈5 min): at one landed place, set difficulty `ResourceAbundance` to 0.5 (or the nearest the menu allows) and re-read scanner and drill. |
+| **Measure** | CSV: `game, GameSeed, lat, lon, biome, altitude_m, source (overlay/narrowband/surface), abundance_pct, drill, ore_per_s, note`. About 140 rows; one play session. |
+| **Falsifies** | A: game 1 = game 2 at all 8 points refutes seed dependence; any change on reload refutes determinism. B: values outside 1–15 % refute §11.3's unit reading; a step coinciding with biome edges in ≥ 2/3 of crossings supports biome modulation; the autocorrelation length along the transects is what `Dispersal` is fitted against. C: surface ≠ overlay at the same spot quantifies the "accuracy" step; drill rate / abundance constant across the 3 working places supports rate ∝ abundance (refuted if the ratio spreads more than 10 %); the low place tests `HarvestThreshold` (`MiniDrill` should refuse, `RadialDrill` has none). |
+| **Promote to** | `25` §11 `[P]`/`[H]` → `[C]`; inputs for Periapsis's seeded field (owner design choice where it stays open). |
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |
