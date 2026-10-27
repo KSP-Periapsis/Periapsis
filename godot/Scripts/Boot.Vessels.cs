@@ -35,6 +35,9 @@ public partial class Boot
     /// <summary>The other vessels drawn (the harness counts them and reads their nodes).</summary>
     public OtherVesselNodes? OtherVessels => _others;
 
+    /// <summary>The asteroids drawn (plan 688; the harness counts them).</summary>
+    public AsteroidNodes? Asteroids => _asteroids;
+
     /// <summary>The force-vector overlay (the harness reads its arrows).</summary>
     public ForceOverlayNodes? ForceOverlay => _forces;
 

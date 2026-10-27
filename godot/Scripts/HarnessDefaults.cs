@@ -51,6 +51,7 @@ public static class HarnessDefaults
         ["manoeuvre"] = new(KerbalX, "orbit"),
         ["deploy"] = new(KerbalX, "orbit"),
         ["eva"] = new(KerbalX, "orbit"),
+        ["asteroids"] = new(KerbalX, "orbit"), // plan 688
         // A docking port, in orbit.
         ["docking"] = new(StationCore, "orbit"),
         ["targeting"] = new(StationCore, "orbit"),

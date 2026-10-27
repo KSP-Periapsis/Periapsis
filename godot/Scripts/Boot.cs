@@ -67,6 +67,7 @@ public partial class Boot : Node3D
     private BodyNodes? _bodies;
     private VesselNodes? _vessel;
     private FlagNodes? _flags;
+    private AsteroidNodes? _asteroids; // plan 688
     private EvaChuteNodes? _evaChute;
     private OtherVesselNodes? _others;
     private ForceOverlayNodes? _forces;
@@ -614,6 +615,9 @@ public partial class Boot : Node3D
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
                 BodyId = FlightSessionBootstrap.HomeBodyId,
+                // Plan 688: a real game spawns asteroids; a harness run does not, except the scenario about them (its counts would move otherwise).
+                // (ExternalOpen.Stub is the flag of a scripted run: the hub and tracking scenarios reach this through the start menu with no harness scenario of their own.)
+                SpawnSpaceObjects = (Request is not null && !ExternalOpen.Stub) || harnessScenario == VesselsCheck.AsteroidsScenario,
                 // Plan 420: the install-wide reads are preloaded (while the menu was up) and run at once; PERIAPSIS_LOADING=off reads them one after another, as before.
                 Data = LoadingMode.Legacy || Request is null ? null : BootstrapData.Preload(roots.InstallRoot),
                 Log = msg => GD.Print(msg),
@@ -735,6 +739,7 @@ public partial class Boot : Node3D
         _sound.Others = _others;
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
+        _asteroids = new AsteroidNodes(this, () => _bodies?.SharedCatalog, Log); // plan 688
         _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
         // Plan 264: the clamp towers unfold against the drawn facility surfaces, along the pad's radial up.
@@ -1374,6 +1379,8 @@ public partial class Boot : Node3D
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);
+        if (_asteroids is not null && _session is not null)
+            _asteroids.Update(frame, _session.World); // plan 688
         // Plan 362: the primary vessel's layout first, so a craft a person has just left is handed to the other-vessel entry that now draws it instead of being built again.
         if (frame.Vessels.Count > 0)
             _vessel?.Prepare(frame.Vessels[0]);

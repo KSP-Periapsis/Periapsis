@@ -74,6 +74,7 @@ public static class VesselsToolModel
         VesselKind.Eva => "person",
         VesselKind.Flag => "flag",
         VesselKind.GroundFixture => "clamp",
+        VesselKind.SpaceObject => "asteroid",
         _ => "craft",
     };
 

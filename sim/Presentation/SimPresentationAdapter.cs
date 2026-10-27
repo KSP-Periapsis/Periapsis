@@ -64,6 +64,13 @@ public static class SimPresentationAdapter
             var inertial = VesselInertialPosition(world, entry.Vessel);
             var local = CameraProjection.ProjectToCameraLocal(inertial, origin);
 
+            // Plan 688: an asteroid is a position and a name here (no airflow, sun or part work for a rock that is mostly nowhere near).
+            if (entry.Kind == Periapsis.Sim.World.VesselKind.SpaceObject)
+            {
+                vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, partNames: entry.PartNames, cameraLocalPositionExact: inertial - origin));
+                continue;
+            }
+
             Float3 forward;
             Float3 up;
             if (primaryAttitude is Quat attitude && i == primaryVesselIndex)

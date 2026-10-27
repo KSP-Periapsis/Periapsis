@@ -119,6 +119,10 @@ public static class FlightSave
             out var t) ? System.Math.Clamp(t, 0.0, 1.0) : null;
         var partCrew = ExtractPartCrew(vessel);
         var kind = ExtractKind(vessel);
+        // Plan 688: an asteroid keeps its whole node (a vessel typed SpaceObject that does not read as one stays a plain craft, as before).
+        var spaceObjectNode = Periapsis.Sim.SpaceObjects.AsteroidState.TryFromNode(vessel, out _) ? vessel : null;
+        if (spaceObjectNode is not null)
+            kind = VesselKind.SpaceObject;
         var thrustLimits = ExtractThrustLimits(vessel);
         var deployStates = ExtractDeployStates(vessel);
         double? lastEcAdvanceUt = double.TryParse(FirstPair(vessel, "PERIAPSIS_LAST_EC_ADVANCE_UT"),
@@ -158,7 +162,10 @@ public static class FlightSave
             inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)),
             partSkinTemperatures: ExtractPartSkinTemperatures(vessel),
             angularVelocity: TryParseVec3(FirstPair(vessel, "PERIAPSIS_ANG_VEL") ?? ""),
-            coreEnergies: ExtractPartDoubles(vessel, "PERIAPSIS_CORE_ENERGY"));
+            coreEnergies: ExtractPartDoubles(vessel, "PERIAPSIS_CORE_ENERGY"))
+        {
+            SpaceObjectNode = spaceObjectNode,
+        };
         return true;
     }
 

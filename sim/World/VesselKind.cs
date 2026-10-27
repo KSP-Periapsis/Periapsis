@@ -20,4 +20,10 @@ public enum VesselKind
     /// control of. Removed once the active vessel is far away, and never saved.
     /// </summary>
     GroundFixture,
+
+    /// <summary>
+    /// Plan 688 (docs/41): an asteroid (saved <c>type = SpaceObject</c>). It stays on rails on fixed elements, is listed by the tracking station and drawn when near, and is saved
+    /// as the <c>VESSEL</c> node it was read as (<see cref="WorldVessel.SpaceObject"/>). It is not a craft: no control, no parts, no physics of its own.
+    /// </summary>
+    SpaceObject,
 }

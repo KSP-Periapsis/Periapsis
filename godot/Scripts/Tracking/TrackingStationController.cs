@@ -109,6 +109,7 @@ public sealed partial class TrackingStationController : Node
         _view.BodyPressed += FocusBody;
         _view.FlyPressed += Fly;
         _view.TargetPressed += ToggleVesselTarget;
+        _view.TrackPressed += ToggleTracking; // plan 688
         _view.BodyTargetPressed += ToggleBodyTarget;
         _view.RecoverPressed += () => AskToRemove(VesselRemoval.Recover);
         _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
@@ -250,7 +251,7 @@ public sealed partial class TrackingStationController : Node
         if (force || signature != _signature)
         {
             _signature = signature;
-            var views = _visible.Select(row => new TrackingRowView(_keys[row.Index], row.Name, TrackingStationModel.SubtitleText(row),
+            var views = _visible.Select(row => new TrackingRowView(_keys[row.Index], TrackingStationModel.DisplayName(row), TrackingStationModel.SubtitleText(row),
                 TrackingStationModel.TypeText(row), row.IsControlled)).ToList();
             _view.SetFilter(_filter, TrackingStationModel.Counts(_rows));
             _view.SetRows(views, _selectedKey, _rows.Count == 0 ? TrackingStationModel.EmptyText : TrackingStationModel.EmptyFilterText);
@@ -285,14 +286,24 @@ public sealed partial class TrackingStationController : Node
         }
         UpdateBodyTarget();
         _view.SetInfo(new TrackingInfoView(
-            row.Name,
+            TrackingStationModel.DisplayName(row),
             TrackingStationModel.TypeText(row),
             TrackingStationModel.InfoRows(row, info),
             TrackingStationRules.Fly(row),
             TrackingStationRules.Recover(row, _session.PadBodyId),
             TrackingStationRules.Terminate(row),
             TrackingStationRules.Retype(row) is null ? row.TypeName ?? VesselTypes.Ship : null,
-            TrackingStationRules.Target(row), row.IsTarget));
+            TrackingStationRules.Target(row), row.IsTarget,
+            TrackingStationRules.TrackText(row)));
+    }
+
+    /// <summary>Plan 688: Track / Stop tracking for the selected asteroid (the station's list then reads its new state at once).</summary>
+    public void ToggleTracking()
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || row.SpaceObject is not { } rock)
+            return;
+        _session.SetSpaceObjectTracked(row.Index, !rock.Tracked);
+        Refresh(force: true);
     }
 
     // ---- the target (Plan 416) -----------------------------------------------------------------------------------------------

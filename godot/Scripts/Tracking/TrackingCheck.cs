@@ -271,7 +271,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
         // D. The list against the model, under every filter.
         Do(CheckList);
-        for (var f = 0; f < 5; f++)
+        for (var f = 0; f < TrackingStationModel.FilterCount; f++)
         {
             var filter = (TrackingFilter)f;
             DoThenWait(() => Press(FilterButton(filter)), 3);
@@ -454,6 +454,21 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckBackToHub);
         DoThenWait(() => ClickStationBuilding("reopen2"), 4);
         WaitUntil(StationUp, 30, "the station again");
+
+        // Q. Plan 688: asteroids. Three rocks are added with the station open (the spawner is off in this run): they are listed as unknown objects under All and under the Asteroids filter, the info panel
+        // says what a sighting says and offers Track (not Fly, Recover or Terminate), pressing Track gives the rock its name and its numbers and the button reads Stop tracking, pressing that undoes it.
+        Do(AddFixtureAsteroids);
+        DoThenWait(() => Press(FilterButton(TrackingFilter.Asteroids)), 4);
+        Do(CheckAsteroidRows);
+        DoThenWait(() => Press(T.View.RowButtons[T.View.RowButtons.Keys.First()]), 4);
+        Do(CheckUnknownObjectPanel);
+        Do(() => Shot("tracking-asteroids-unknown"));
+        DoThenWait(() => Press(T.View.TrackButton), 4);
+        Do(CheckTrackedObjectPanel);
+        Do(() => Shot("tracking-asteroids-tracked"));
+        DoThenWait(() => Press(T.View.TrackButton), 4);
+        Do(CheckUntrackedAgain);
+        DoThenWait(() => Press(FilterButton(TrackingFilter.All)), 3);
 
         // O. Back: the hub works again, and the flight resumes from the pad.
         DoThenWait(() => Press(T.View.BackButton), 3);
@@ -734,7 +749,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(T.View.RowButtons.Count == nonClamp, $"the list has {T.View.RowButtons.Count} rows, the vessel list minus clamps is {nonClamp}");
         CompareRows(modelRows, "all");
         var counts = TrackingStationModel.Counts(modelRows);
-        var expectedTexts = Enumerable.Range(0, 5).Select(i => TrackingStationModel.FilterLabel((TrackingFilter)i, counts[i])).ToArray();
+        var expectedTexts = Enumerable.Range(0, TrackingStationModel.FilterCount).Select(i => TrackingStationModel.FilterLabel((TrackingFilter)i, counts[i])).ToArray();
         Check(T.View.FilterTexts.SequenceEqual(expectedTexts), "the filter buttons must read the model's counts: " + string.Join(", ", T.View.FilterTexts));
         Check(modelRows.Count(r => r.IsControlled) == 1 && modelRows.First(r => r.IsControlled).Name == Orbiter, "the orbiter is the one controlled row");
     }
@@ -1288,7 +1303,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var before = (Craft: (int)_renameBefore["craft"]!, Debris: (int)_renameBefore["debris"]!);
         _report["retypedDebris"] = new Dictionary<string, object?> { ["craft"] = craft, ["debris"] = debris, ["craftBefore"] = before.Craft, ["debrisBefore"] = before.Debris, ["filterTexts"] = T.View.FilterTexts.ToArray() };
         Check(craft == before.Craft - 1 && debris == before.Debris + 1, "retyped to Debris, the vessel moves from the Craft count to the Debris count");
-        Check(T.View.FilterTexts.SequenceEqual(Enumerable.Range(0, 5).Select(n => TrackingStationModel.FilterLabel((TrackingFilter)n, TrackingStationModel.Counts(T.Rows)[n]))), "the filter buttons show the new counts at once");
+        Check(T.View.FilterTexts.SequenceEqual(Enumerable.Range(0, TrackingStationModel.FilterCount).Select(n => TrackingStationModel.FilterLabel((TrackingFilter)n, TrackingStationModel.Counts(T.Rows)[n]))), "the filter buttons show the new counts at once");
         T.SetFilter(TrackingFilter.Debris);
         Check(T.View.RowButtons.ContainsKey(KeyOfName(LanderRenamed)) && T.View.RowButtons.Count == debris, "the Debris filter lists it");
         T.SetFilter(TrackingFilter.All);
@@ -1491,6 +1506,59 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         _report["satellitesAdded"] = added;
         _report["vesselsNow"] = S.VesselCount;
         Check(S.VesselList().Count(r => r.Kind != VesselKind.GroundFixture) >= 30, "the station must hold 30 vessels for the cost check");
+    }
+
+    // ---- plan 688: asteroids -----------------------------------------------------------------------------------------------------
+
+    private void AddFixtureAsteroids()
+    {
+        var home = S.World.Bodies.First(b => b.Id == S.PadBodyId);
+        var sma = home.Ephemeris!.Value.Elements.SemiMajorAxis;
+        var star = home.ParentId!.Value;
+        for (var i = 0; i < 3; i++)
+            S.AddSpaceObject(Periapsis.Sim.SpaceObjects.AsteroidGenerator.Generate(688, i, S.UniversalTime, star, sma));
+        T.Refresh(force: true);
+        _report["asteroidsAdded"] = S.UntrackedSpaceObjectCount();
+        Check(S.UntrackedSpaceObjectCount() == 3, "three untracked asteroids must have been added");
+    }
+
+    private void CheckAsteroidRows()
+    {
+        var counts = TrackingStationModel.Counts(TrackingStationModel.Rows(S.VesselList()));
+        Check(T.Filter == TrackingFilter.Asteroids, "the Asteroids filter must be the one held");
+        Check(counts[(int)TrackingFilter.Asteroids] == 3, $"the asteroid count is {counts[(int)TrackingFilter.Asteroids]}, not 3");
+        Check(T.VisibleRows.Count == 3 && T.View.RowButtons.Count == 3, $"the Asteroids filter must list 3 rows, lists {T.VisibleRows.Count} and draws {T.View.RowButtons.Count}");
+        Check(T.View.FilterTexts.Count == TrackingStationModel.FilterCount && T.View.FilterTexts[(int)TrackingFilter.Asteroids] == "Asteroids 3", "the filter button must read Asteroids 3: " + string.Join(", ", T.View.FilterTexts));
+        var rows = T.View.FilterRow.GetChildren().OfType<Button>().ToList();
+        var bar = T.View.FilterRow.GetGlobalRect();
+        Check(rows.All(b => b.GetGlobalRect().End.X <= bar.End.X + 1f), "the six filter buttons must fit the list's width");
+        _report["asteroidRows"] = new Dictionary<string, object?> { ["rows"] = T.VisibleRows.Select(r => TrackingStationModel.DisplayName(r) + " | " + TrackingStationModel.SubtitleText(r)).ToArray(), ["filterTexts"] = T.View.FilterTexts.ToArray() };
+    }
+
+    private void CheckUnknownObjectPanel()
+    {
+        var lines = T.View.InfoLinesShown;
+        Check(T.View.InfoTitleShown == "Unknown Object", "an untracked rock's panel must be titled Unknown Object, is " + T.View.InfoTitleShown);
+        Check(lines.Any(l => l.Caption == "Mass" && l.Value == "unknown") && lines.Any(l => l.Caption == "Size class"), "the panel must say the mass is unknown and give the size class");
+        Check(T.View.TrackButton.Visible && T.View.TrackButton.Text == "Track", "Track must be offered, is " + T.View.TrackButton.Text);
+        Check(T.View.FlyButton.TooltipText == "an asteroid cannot be controlled", "Fly must be refused: " + T.View.FlyButton.TooltipText);
+        Check(T.View.TerminateButton.TooltipText.Contains("asteroid", StringComparison.Ordinal) && T.View.RecoverButton.TooltipText.Contains("asteroid", StringComparison.Ordinal), "Terminate and Recover must be refused for an asteroid");
+        _report["unknownPanel"] = lines.Select(l => l.Caption + "=" + l.Value).ToArray();
+    }
+
+    private void CheckTrackedObjectPanel()
+    {
+        var lines = T.View.InfoLinesShown;
+        Check(T.View.InfoTitleShown is { } title && title.StartsWith("Ast. ", StringComparison.Ordinal), "a tracked rock's panel must carry its name, is " + T.View.InfoTitleShown);
+        Check(lines.Any(l => l.Caption == "Mass" && l.Value.EndsWith(" t", StringComparison.Ordinal)) && lines.Any(l => l.Caption == "Period"), "a tracked rock's panel must give its mass and orbit");
+        Check(T.View.TrackButton.Text == "Stop tracking", "the button must read Stop tracking, reads " + T.View.TrackButton.Text);
+        Check(S.UntrackedSpaceObjectCount() == 2, "one rock must be tracked now");
+        _report["trackedPanel"] = lines.Select(l => l.Caption + "=" + l.Value).ToArray();
+    }
+
+    private void CheckUntrackedAgain()
+    {
+        Check(T.View.InfoTitleShown == "Unknown Object" && T.View.TrackButton.Text == "Track" && S.UntrackedSpaceObjectCount() == 3, "Stop tracking must give the rock back as an unknown object");
     }
 
     private int _rebuildsAtStart;

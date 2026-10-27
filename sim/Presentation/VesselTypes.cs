@@ -43,6 +43,7 @@ public static class VesselTypes
         VesselKind.Eva => "EVA",
         VesselKind.Flag => Flag,
         VesselKind.GroundFixture => "Unknown",
+        VesselKind.SpaceObject => Periapsis.Sim.SpaceObjects.SpaceObjectRules.VesselType,
         _ => Canonical(given) ?? (DemoFreePlaySession.IsDebrisName(name) ? Debris : Ship),
     };
 

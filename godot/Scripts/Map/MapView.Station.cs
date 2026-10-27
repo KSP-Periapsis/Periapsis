@@ -212,6 +212,7 @@ public sealed partial class MapView
     {
         VesselKind.Eva => UiTheme.StationCrew,
         VesselKind.Flag => UiTheme.StationFlag,
+        VesselKind.SpaceObject => UiTheme.TextDim, // plan 688
         _ => VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris ? UiTheme.StationDebris : UiTheme.StationCraft,
     };
 
@@ -235,7 +236,7 @@ public sealed partial class MapView
                 continue;
             var selected = i == FocusVesselIndex;
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
-                entry.Vessel.Name ?? ("Vessel " + i), dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);
+                entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i), dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);
         }
 
         // A name only for a body the view is about, as in the flight's map.

@@ -44,7 +44,7 @@ public sealed partial class VesselsCheck
     public const double DirectionToleranceDegrees = 1.0;
 
     public static bool IsScenario(string? scenario) =>
-        scenario is DockingScenario or VesselsScenario or ReportScenario or ForcesScenario or TargetingScenario or BurnBandsScenario or NavballArcScenario or GrappleScenario;
+        scenario is DockingScenario or VesselsScenario or ReportScenario or ForcesScenario or TargetingScenario or BurnBandsScenario or NavballArcScenario or GrappleScenario or AsteroidsScenario;
 
     private readonly string _scenario;
     private readonly Boot _boot;
@@ -107,6 +107,7 @@ public sealed partial class VesselsCheck
             BurnBandsScenario => BurnBandsScript(),
             NavballArcScenario => NavballArcScript(),
             GrappleScenario => GrappleScript(),
+            AsteroidsScenario => AsteroidsScript(),
             _ => ForcesScript(),
         };
         if (_wait > 0)

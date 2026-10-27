@@ -407,3 +407,25 @@ key for it was found.
 
 Owner observation for 1, 5, 6 and 7: `observations/QUEUE.md` **Q-ast-spawn**. Defaults for Periapsis where the data
 is silent are owner design choices; the recommended defaults are the `[P]` readings above.
+
+---
+
+## 8. What Periapsis does with it (plan 688, 2026-10-27)
+
+Not data: the implementation's choices, one place per value (`sim/SpaceObjects/SpaceObjectRules.cs`), so a reading that replaces a `[H]` changes one file.
+
+| Used | Source |
+|---|---|
+| Untracked limits 3 to 10 around the home body | §2.1 `[C]` |
+| Star orbit at 0.997 to 1.25 of the home SMA, ecc at most 0.2, inc under 3 degrees | §3.4 `[P]`; the draw inside is ours `[H]` (ecc and inc squared toward 0: the saved medians are 0.053 and 0.79 degrees, not the half of the range) |
+| Size class by weights 18, 10, 44, 24, 35, 2, 3, 4, 2 | §3.2 `[P]`: the 142 distinct saved objects (not the `sizeCurve`, whose mapping is hidden) |
+| `lifetime` between 98,196 s and `refTime` 1,728,000 s, clock from `lastObservedTime`; an untracked rock is removed when it runs out, a tracked one never is | §3.2 `[P]` |
+| Next spawn a draw in 626 to 25,626 s | §2.4 `[C]` band, draw `[H]` |
+| `DISCOVERY.state` 1 untracked, 29 tracked; tracking sets the clock to now | §3.2 `[H]` (the two values the saves use for the two situations) |
+| Drag cube of class `n` is `Type` + letter `n` | §1.1 `[P]` |
+| Radius per class 2.6, 5.5, 8.5, 15, 24, 50, 85, 115, 125 m; mass = `density 0.03 x sphere x fill`, fill 0.10 to 1.0 by seed | `[H]`: from the class texts of §5; fill spans the four loaded masses (0.13 to 0.93 of the sphere of their class's radius) |
+| An unloaded rock keeps its stub and the shipped `mass 150`; a loaded one its saved `currentMass` | §3.3 `[C]` |
+| The rock's shape: an icosphere (642 vertices) pushed to an ellipsoid and roughened from the seed | `[H]`: `PA_*` are not files (§3.3) |
+| An untracked rock shows as "Unknown Object" with its size class; speed, altitude, object type and mass read unknown | §5 `[P]` |
+
+**Two corrections and a finding.** `PartDatabase.cfg` rounds class H's size to 162.1 where the part's own `.cfg` says 162.12 (§1.1's table is the `.cfg`; the database is four figures). The install's `saves/` holds 89 `.sfs` files, not 75: the owner's own `default` (1 asteroid), `test` and `test2` (70 and 47) and the `Backup` folders came later, so §3's census of 269 asteroids in 75 saves is of the shipped ones; all 387 read and write back. **The install's own asteroid material** is two textures of `resources.assets`, `proceduralAsteroidDiffuse` (2048 and 1024 square) and `proceduralAsteroidNRM` (1024, Unity's DXT5nm packing); the `Asteroid_D`/`Asteroid_N` strings `grep` finds in `sharedassets0.assets` are the tail of a body-specific asteroid's textures (`<body>_Asteroid_D` and `_N`, 2048), not the procedural rock's. No mesh named `PotatoRoid` or `PA_*` ships as a file.

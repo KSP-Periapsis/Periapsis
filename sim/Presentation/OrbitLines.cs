@@ -1231,6 +1231,9 @@ public sealed class OrbitLines
                 var entry = world.Vessels[i];
                 if (entry.Kind == VesselKind.GroundFixture)
                     continue;
+                // Plan 688: an object nobody tracks has no known orbit (docs/41 §5 [P]): no line for it, and it is not sampled.
+                if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is not { IsTracked: true })
+                    continue;
                 var onGround = entry.LandedBodyFixed is not null || (query.LandedVessels?.Contains(i) ?? false)
                     || (i == index && query.VesselLandedOrCrashed);
                 vesselKeep.Add(i);

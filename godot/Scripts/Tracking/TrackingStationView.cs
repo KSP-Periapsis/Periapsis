@@ -24,7 +24,7 @@ public sealed record TrackingRowView(string Key, string Title, string Subtitle, 
 /// <param name="RecoverRefusal">Null when Recover is offered, else why not.</param>
 /// <param name="TerminateRefusal">Null when Terminate is offered, else why not.</param>
 /// <param name="CurrentType">The craft's type name (Ship, Probe, ...) when the name and type can be edited (plan 344), else null: the type selector is hidden and the name is not editable.</param>
-public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null, string? TargetRefusal = null, bool IsTarget = false);
+public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null, string? TargetRefusal = null, bool IsTarget = false, string? TrackText = null);
 
 /// <summary>Plan 484: what the panel of a selected survey waypoint says.</summary>
 /// <param name="Title">The contract's number and title ("#7 Survey near Highlands").</param>
@@ -72,6 +72,7 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly Button _recover;
     private readonly Button _terminate;
     private readonly Button _target;
+    private readonly Button _track; // plan 688: Track / Stop tracking, for an asteroid
     private readonly PanelContainer _bodyPanel;
     private readonly Label _bodyTitle;
     private readonly Button _bodyTarget;
@@ -120,7 +121,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         var listColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         listColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         listColumn.AddChild(UiKit.Section("Vessels"));
-        _filters = UiKit.Segmented(FilterLabels(new int[5]), 0, index => FilterChosen?.Invoke((TrackingFilter)index));
+        _filters = UiKit.Segmented(FilterLabels(new int[TrackingStationModel.FilterCount]), 0, index => FilterChosen?.Invoke((TrackingFilter)index));
         _filters.Name = "Filters";
         _filters.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         foreach (var child in _filters.GetChildren())
@@ -255,7 +256,11 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Plan 416: the target, set from here for the vessel the player flies.
         _target = UiKit.ActionButton("Set as target", "Make this vessel the target of the vessel you fly");
         _target.Name = "TargetBtn";
+        _track = UiKit.ActionButton("Track", "Track this object: its orbit and mass become known and it stays");
+        _track.Name = "TrackBtn";
+        _track.Visible = false;
         _infoBody.AddChild(_fly);
+        _infoBody.AddChild(_track);
         _infoBody.AddChild(_target);
         _infoBody.AddChild(_recover);
         _infoBody.AddChild(_terminate);
@@ -358,6 +363,12 @@ public sealed partial class TrackingStationView : CanvasLayer
 
     /// <summary>Plan 416: Set as target / Clear target was pressed, for the vessel (<see cref="TargetPressed"/>) or the focused body (<see cref="BodyTargetPressed"/>).</summary>
     public event Action? TargetPressed;
+
+    /// <summary>Plan 688: Track / Stop tracking was pressed for the selected asteroid.</summary>
+    public event Action? TrackPressed;
+
+    /// <summary>Plan 688: the Track button (visible for an asteroid only).</summary>
+    public Button TrackButton => _track;
     public event Action? BodyTargetPressed;
 
     /// <summary>Raised with the rate a step button of the warp bar asks for.</summary>
@@ -575,8 +586,8 @@ public sealed partial class TrackingStationView : CanvasLayer
 
     private static string[] FilterLabels(int[] counts)
     {
-        var labels = new string[5];
-        for (var i = 0; i < 5; i++)
+        var labels = new string[TrackingStationModel.FilterCount];
+        for (var i = 0; i < labels.Length; i++)
             labels[i] = TrackingStationModel.FilterLabel((TrackingFilter)i, counts[i]);
         return labels;
     }
@@ -602,6 +613,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _recover.Pressed += () => RecoverPressed?.Invoke();
         _terminate.Pressed += () => TerminatePressed?.Invoke();
         _target.Pressed += () => TargetPressed?.Invoke();
+        _track.Pressed += () => TrackPressed?.Invoke();
         _bodyTarget.Pressed += () => BodyTargetPressed?.Invoke();
         _clearHighlight.Pressed += () => HighlightClearPressed?.Invoke();
         _waypointOpen.Pressed += () => OpenContractPressed?.Invoke();
@@ -854,6 +866,9 @@ public sealed partial class TrackingStationView : CanvasLayer
                     _lineLabels[i].Value.Text = info.Lines[i].Value;
             }
         }
+        _track.Visible = info.TrackText is not null;
+        if (info.TrackText is not null && _track.Text != info.TrackText)
+            _track.Text = info.TrackText;
         _target.Text = info.IsTarget ? "Clear target" : "Set as target";
         SetAction(_target, "Make this vessel the target of the vessel you fly", info.TargetRefusal);
         SetAction(_fly, "Take control of this vessel and go to the flight", info.FlyRefusal);

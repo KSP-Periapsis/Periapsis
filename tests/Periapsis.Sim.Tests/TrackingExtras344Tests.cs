@@ -173,11 +173,11 @@ public sealed class TrackingExtras344Tests
         Assert.Equal("probe", TrackingStationModel.TypeText(row));
         Assert.Equal(TrackingClass.Craft, TrackingStationModel.ClassOf(row));
         // The pad craft and the probe are craft, nothing is debris any more.
-        Assert.Equal(new[] { 2, 2, 0, 0, 0 }, TrackingStationModel.Counts(TrackingStationModel.Rows(s.VesselList())));
+        Assert.Equal(new[] { 2, 2, 0, 0, 0, 0 }, TrackingStationModel.Counts(TrackingStationModel.Rows(s.VesselList())));
 
         Assert.Null(s.SetVesselTypeTo(piece, "debris"));
         Assert.Equal(TrackingClass.Debris, TrackingStationModel.ClassOf(s.VesselList().First(r => r.Index == piece)));
-        Assert.Equal(new[] { 2, 1, 1, 0, 0 }, TrackingStationModel.Counts(TrackingStationModel.Rows(s.VesselList())));
+        Assert.Equal(new[] { 2, 1, 1, 0, 0, 0 }, TrackingStationModel.Counts(TrackingStationModel.Rows(s.VesselList())));
         Assert.Equal("not a vessel type", s.SetVesselTypeTo(piece, "Spaceship"));
     }
 

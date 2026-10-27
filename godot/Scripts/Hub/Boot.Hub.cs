@@ -218,6 +218,7 @@ public partial class Boot
         // removed (terminated in the tracking station) gives its nodes back.
         _others?.ReleaseAll();
         _flags?.HideAll();
+        _asteroids?.HideAll(); // plan 688
         if (_session.VesselCount == 0)
             _vessel?.Clear();
         _rcsPuffs?.Clear();

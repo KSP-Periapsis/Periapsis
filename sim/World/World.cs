@@ -361,6 +361,15 @@ public sealed class World
     }
 
     /// <summary>Set the ladder a person outside is holding (plan 214), or null when they let go.</summary>
+    /// <summary>Plan 688: replace the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its discovery state changed). Nothing else of the entry changes.</summary>
+    public void SetSpaceObject(int index, Periapsis.Sim.SpaceObjects.AsteroidState state)
+    {
+        Guard.ThrowIfNull(state);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { SpaceObject = state };
+    }
+
     public void SetEvaHold(int index, Physics.EvaLadderHold? hold)
     {
         if (index < 0 || index >= _vessels.Count)
@@ -656,6 +665,13 @@ public sealed class World
                     _vessels[i] = entry with { Vessel = pinned };
                 continue;
             }
+            // Plan 688: an asteroid's elements are fixed (docs/41 §3.1: 29 of 29 repeat sightings are byte-identical), so only its clock moves: no stepping, however far the warp jumps.
+            if (entry.Kind == VesselKind.SpaceObject)
+            {
+                if (entry.Vessel.UniversalTime < targetUt)
+                    _vessels[i] = entry with { Vessel = new RailsVessel(entry.Vessel.DominantBodyId, entry.Vessel.Elements, targetUt, entry.Vessel.Name) };
+                continue;
+            }
             // Physics-integrated vessels can sit ahead of the shared world clock.
             // Propagate throws if timeEnd < vessel UT; skip rather than abort the step
             // (which left the Unity host without a CaptureFrame and a blank planet).
@@ -852,10 +868,16 @@ public sealed class World
                 PlaqueText: snap.PlaqueText,
                 ActionAssignmentsByPart: snap.ActionAssignmentsByPart,
                 ActionGroups: snap.ActionGroups,
-                Target: snap.Target));
-            if (!any || snap.Orbit.Epoch > maxEph)
-                maxEph = snap.Orbit.Epoch;
-            any = true;
+                Target: snap.Target,
+                SpaceObject: snap.Kind == VesselKind.SpaceObject && snap.SpaceObjectNode is { } asteroidNode
+                    && Periapsis.Sim.SpaceObjects.AsteroidState.TryFromNode(asteroidNode, out var asteroid) ? asteroid : null));
+            // Plan 688: an asteroid's orbit epoch is when it was last written, not a time the flight has reached; it never moves the clock.
+            if (snap.Kind != VesselKind.SpaceObject)
+            {
+                if (!any || snap.Orbit.Epoch > maxEph)
+                    maxEph = snap.Orbit.Epoch;
+                any = true;
+            }
         }
 
         // Read roster from ROSTER node (plan 071a).
@@ -2664,6 +2686,9 @@ public sealed class World
 
     private ConfigNode BuildVesselNode(WorldVessel entry)
     {
+        // Plan 688: an asteroid is written back as the node it was read as (or generated as): the orbit is fixed, the discovery state edits a copy.
+        if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { } asteroid)
+            return asteroid.Node;
         var kids = new List<ConfigElement>();
         if (!string.IsNullOrEmpty(entry.Vessel.Name))
             kids.Add(new ConfigPair("name", entry.Vessel.Name));
@@ -3311,7 +3336,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, string>? InventoryStates = null,
     IReadOnlyDictionary<string, double>? PartSkinTemperatures = null,
     Vec3? AngularVelocity = null,
-    IReadOnlyDictionary<string, double>? CoreEnergies = null); // plan 687: core thermal energy (kJ) by part instance id
+    IReadOnlyDictionary<string, double>? CoreEnergies = null, // plan 687: core thermal energy (kJ) by part instance id
+    Periapsis.Sim.SpaceObjects.AsteroidState? SpaceObject = null); // plan 688: the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its VESSEL node, whole)
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

@@ -56,7 +56,8 @@ public sealed record VesselListEntry(
     string? SwitchRefusal,
     bool CanTarget,
     string? Biome = null,
-    string? TypeName = null);
+    string? TypeName = null,
+    SpaceObjectRow? SpaceObject = null);
 
 public sealed partial class DemoFreePlaySession
 {
@@ -73,6 +74,8 @@ public sealed partial class DemoFreePlaySession
             return "a flag cannot be controlled";
         if (World.Vessels[index].Kind == VesselKind.GroundFixture)
             return "a released clamp cannot be controlled";
+        if (World.Vessels[index].Kind == VesselKind.SpaceObject)
+            return "an asteroid cannot be controlled";
         if (IsUncontrollableVessel(index))
             return "debris cannot be controlled";
         return null;
@@ -134,8 +137,9 @@ public sealed partial class DemoFreePlaySession
                 refusal is null,
                 refusal,
                 !controlled && entry.Kind != VesselKind.GroundFixture,
-                BiomeOfVessel(i)?.DisplayName,
-                VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName)));
+                entry.Kind == VesselKind.SpaceObject ? null : BiomeOfVessel(i)?.DisplayName,
+                VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName),
+                SpaceObjectRowOf(i)));
         }
 
         rows.Sort((a, b) =>

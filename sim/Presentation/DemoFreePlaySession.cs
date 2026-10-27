@@ -3448,6 +3448,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TickContracts();
             TickStrategies();
             TickCommNet();
+            TickSpaceObjects(); // plan 688
         }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
@@ -5747,6 +5748,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 continue;
 
             var entry = World.Vessels[i];
+            if (entry.Kind == VesselKind.SpaceObject)
+            {
+                // Plan 688: an asteroid stays on its fixed rails (grabbing and drilling it are a later plan).
+                _unpacked.Remove(i);
+                continue;
+            }
             if (entry.LandedBodyFixed is not null)
             {
                 // Held on the surface by World's rails step; integrating it would drop it (plan 064).

@@ -265,6 +265,9 @@ public static class FlightSessionBootstrap
         if (data.Abundance.OrThrow().Value is { } abundance)
             session.ResourceAbundance = abundance;
 
+        // Plan 688: a real game spawns asteroids around the home body (docs/41); a scripted run asks for it.
+        session.SpaceObjectSpawning = request.SpawnSpaceObjects;
+
         // Plan 404: the science definitions and each body's multipliers and thresholds, read once (no gameplay yet; the debug window shows the subject).
         // Plan 408: the crew traits (what each trait does at a level). Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
         var definitionsRead = data.DefinitionsRead;
@@ -482,6 +485,9 @@ public sealed class FlightSessionRequest
 
     /// <summary>Altitude above the surface, metres, for an orbital spawn.</summary>
     public double AltitudeMetres { get; set; } = 100_000;
+
+    /// <summary>Plan 688: the game spawns asteroids around the home body (docs/41 §2.1). Off by default so a fixture's vessel list is its own; the Godot host turns it on for a real game and leaves it off for a harness run unless the scenario is about asteroids.</summary>
+    public bool SpawnSpaceObjects { get; set; }
 
     /// <summary>Spawn parked on the launch pad instead of in a circular orbit.</summary>
     public bool SpawnOnPad { get; set; }

@@ -101,6 +101,8 @@ public sealed class OtherVesselNodes
             var vessel = frame.Vessels[i];
             if (vessel.Parts is { Count: 1 } parts && parts[0].PartName == DemoFreePlaySession.FlagPartName)
                 continue;
+            if (world.Vessels[i].Kind == VesselKind.SpaceObject)
+                continue; // plan 688: AsteroidNodes draws the rocks
             var p = vessel.CameraLocalPosition;
             var distance = Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z);
             if (distance <= MaxRangeMetres)

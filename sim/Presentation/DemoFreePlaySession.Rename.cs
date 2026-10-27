@@ -48,6 +48,9 @@ public sealed partial class DemoFreePlaySession
         if (entry.TypeName is null && IsDebrisName(entry.Vessel.Name) != IsDebrisName(cleaned))
             World.SetVesselType(index, VesselTypes.Effective(entry.Kind, entry.Vessel.Name, null));
         World.RenameVessel(index, cleaned);
+        // Plan 688: an asteroid is saved as its own node, so the name goes there too.
+        if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { } rock)
+            World.SetSpaceObject(index, rock.WithName(cleaned));
         if (index == PrimaryVesselIndex && _flight is not null)
             _flight = _flight.WithName(cleaned);
         return null;

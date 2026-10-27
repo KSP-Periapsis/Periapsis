@@ -71,7 +71,7 @@ public sealed class TrackingStation334Tests
         var rows = TrackingStationModel.Rows(Fixture());
         var counts = TrackingStationModel.Counts(rows);
 
-        Assert.Equal(new[] { 6, 3, 1, 1, 1 }, counts);
+        Assert.Equal(new[] { 6, 3, 1, 1, 1, 0 }, counts);
         foreach (TrackingFilter filter in System.Enum.GetValues(typeof(TrackingFilter)))
             Assert.Equal(counts[(int)filter], TrackingStationModel.Filter(rows, filter).Count);
         Assert.Equal(new[] { 0, 3, 6 }, TrackingStationModel.Filter(rows, TrackingFilter.Craft).Select(r => r.Index).OrderBy(i => i).ToArray());

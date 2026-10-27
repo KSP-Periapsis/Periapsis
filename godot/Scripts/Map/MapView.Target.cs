@@ -287,6 +287,9 @@ public sealed partial class MapView
             if (i == primary || entry.Kind == VesselKind.GroundFixture || !_session.TryVesselInertialPosition(i, out var inertial))
                 continue;
             var isTarget = _session.TargetVesselIndex == i;
+            // Plan 688: an asteroid nobody tracks is not marked in the flight map (it is an unknown object until it is tracked), unless it is the target.
+            if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is not { IsTracked: true } && !isTarget)
+                continue;
             var debris = VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris;
             var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? "Vessel " + i : entry.Vessel.Name!;
             _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, name,

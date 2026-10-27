@@ -20,6 +20,9 @@ public enum TrackingClass
 
     /// <summary>A planted flag.</summary>
     Flag,
+
+    /// <summary>Plan 688: an asteroid (an unknown object until it is tracked).</summary>
+    Asteroid,
 }
 
 /// <summary>The station's list filters, in the order of the segmented control (plan 334).</summary>
@@ -30,6 +33,9 @@ public enum TrackingFilter
     Debris,
     Crew,
     Flags,
+
+    /// <summary>Plan 688: asteroids (the original's "Toggle Space Objects" is a filter here).</summary>
+    Asteroids,
 }
 
 /// <summary>
@@ -40,6 +46,9 @@ public enum TrackingFilter
 public static class TrackingStationModel
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>How many filters the segmented control has (the members of <see cref="TrackingFilter"/>).</summary>
+    public const int FilterCount = 6;
 
     /// <summary>The list's text when nothing is in flight.</summary>
     public const string EmptyText = "No vessels in flight";
@@ -62,6 +71,7 @@ public static class TrackingStationModel
         VesselKind.GroundFixture => null,
         VesselKind.Flag => TrackingClass.Flag,
         VesselKind.Eva => TrackingClass.Crew,
+        VesselKind.SpaceObject => TrackingClass.Asteroid,
         _ => (row.TypeName is not null ? row.TypeName == VesselTypes.Debris : IsDebris(row.Name)) ? TrackingClass.Debris : TrackingClass.Craft,
     };
 
@@ -70,6 +80,8 @@ public static class TrackingStationModel
     {
         if (ClassOf(row) is not { } cls)
             return "clamp";
+        if (row.SpaceObject is { Tracked: false })
+            return UnknownObjectType; // plan 688: docs/41 §5 [P], hidden until tracked
         if (cls != TrackingClass.Craft && cls != TrackingClass.Debris)
             return ClassText(cls);
         return (row.TypeName ?? (cls == TrackingClass.Debris ? VesselTypes.Debris : VesselTypes.Ship)).ToLowerInvariant();
@@ -81,8 +93,15 @@ public static class TrackingStationModel
         TrackingClass.Debris => "debris",
         TrackingClass.Crew => "crew",
         TrackingClass.Flag => "flag",
+        TrackingClass.Asteroid => "asteroid",
         _ => "craft",
     };
+
+    /// <summary>Plan 688: the type word of an asteroid nobody tracks (the install's "Unknown Object" text, <c>#autoLOC_6002224</c>).</summary>
+    public const string UnknownObjectType = "unknown object";
+
+    /// <summary>Plan 688: the name a row is listed under: an asteroid nobody tracks is "Unknown Object" (docs/41 §5 [P]), anything else its own name.</summary>
+    public static string DisplayName(VesselListEntry row) => row.SpaceObject is { Tracked: false } ? "Unknown Object" : row.Name;
 
     /// <summary>The filter's label, without its count.</summary>
     public static string FilterText(TrackingFilter filter) => filter switch
@@ -91,6 +110,7 @@ public static class TrackingStationModel
         TrackingFilter.Debris => "Debris",
         TrackingFilter.Crew => "Crew",
         TrackingFilter.Flags => "Flags",
+        TrackingFilter.Asteroids => "Asteroids",
         _ => "All",
     };
 
@@ -130,6 +150,7 @@ public static class TrackingStationModel
             TrackingFilter.Craft => cls == TrackingClass.Craft,
             TrackingFilter.Debris => cls == TrackingClass.Debris,
             TrackingFilter.Crew => cls == TrackingClass.Crew,
+            TrackingFilter.Asteroids => cls == TrackingClass.Asteroid,
             _ => cls == TrackingClass.Flag,
         };
     }
@@ -149,7 +170,7 @@ public static class TrackingStationModel
     /// <summary>The count under each filter, indexed by <see cref="TrackingFilter"/> (All first).</summary>
     public static int[] Counts(IReadOnlyList<VesselListEntry> rows)
     {
-        var counts = new int[5];
+        var counts = new int[FilterCount];
         foreach (var row in rows)
         {
             if (ClassOf(row) is not { } cls)
@@ -160,6 +181,7 @@ public static class TrackingStationModel
                 TrackingClass.Craft => (int)TrackingFilter.Craft,
                 TrackingClass.Debris => (int)TrackingFilter.Debris,
                 TrackingClass.Crew => (int)TrackingFilter.Crew,
+                TrackingClass.Asteroid => (int)TrackingFilter.Asteroids,
                 _ => (int)TrackingFilter.Flags,
             }]++;
         }
@@ -167,7 +189,9 @@ public static class TrackingStationModel
     }
 
     /// <summary>The second line of a row: "Home, landed" (the body's name, then the situation in the Vessels tool's words).</summary>
-    public static string SubtitleText(VesselListEntry row) => row.BodyName + ", " + VesselsToolModel.SituationText(row.Situation);
+    public static string SubtitleText(VesselListEntry row) => row.SpaceObject is { } rock
+        ? "Class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass) + ", " + row.BodyName + " orbit" // plan 688
+        : row.BodyName + ", " + VesselsToolModel.SituationText(row.Situation);
 
     /// <summary>
     /// A row's identity across indices, which shift whenever control moves or a vessel is removed: the name, and for a name that more than one vessel carries the place among them by
@@ -194,7 +218,7 @@ public static class TrackingStationModel
         foreach (var row in rows)
         {
             sb.Append(keys[row.Index]).Append('|').Append((int)row.Kind).Append('|').Append(row.TypeName).Append('|').Append(row.BodyId).Append('|')
-                .Append((int)row.Situation).Append('|').Append(row.IsControlled ? 'c' : '-').Append(';');
+                .Append((int)row.Situation).Append('|').Append(row.IsControlled ? 'c' : '-').Append(row.SpaceObject is { } rock ? (rock.Tracked ? "t" : "u") + rock.SizeClass : "").Append(';');
         }
         return sb.ToString();
     }
@@ -253,12 +277,46 @@ public static class TrackingStationModel
         return string.Format(Inv, "Year {0}, Day {1}, {2:00}:{3:00}:{4:00}", year, day, secondOfDay / 3600, secondOfDay % 3600 / 60, secondOfDay % 60);
     }
 
+    /// <summary>
+    /// Plan 688: an asteroid's info lines. Untracked, only what a sighting gives (body, size class, the time it has left) and the four the install's text calls unknown (<c>#autoLOC_6002226-9</c>:
+    /// speed, altitude, object type, mass); tracked, the class, the radius [H] and mass, then the orbit like any vessel's.
+    /// </summary>
+    private static IReadOnlyList<(string Caption, string Value)> AsteroidInfoRows(VesselListEntry row, SpaceObjectRow rock, TrackingInfo info, List<(string, string)> lines)
+    {
+        lines.Add(("Body", row.BodyName));
+        lines.Add(("Size class", Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass).ToString()));
+        if (!rock.Tracked)
+        {
+            lines.Add(("Speed", "unknown"));
+            lines.Add(("Altitude", "unknown"));
+            lines.Add(("Object type", "unknown"));
+            lines.Add(("Mass", "unknown"));
+            if (rock.SecondsLeft is double left)
+                lines.Add(("Time left", HudText.FormatSpan(left)));
+            return lines;
+        }
+        lines.Add(("Radius", "about " + rock.RadiusMetres.ToString("0.#", Inv) + " m"));
+        lines.Add(("Mass", rock.MassTonnes.ToString("N1", Inv) + " t"));
+        if (info.HasOrbit)
+        {
+            lines.Add(("Apoapsis", info.ApoapsisAltitudeMetres is double ap ? HudText.FormatDistance(ap) : "none"));
+            lines.Add(("Periapsis", info.PeriapsisAltitudeMetres is double pe ? HudText.FormatDistance(pe) : "none"));
+            lines.Add(("Period", info.PeriodSeconds is double period ? HudText.FormatSpan(period) : "none"));
+            lines.Add(("Eccentricity", info.Eccentricity.ToString("F4", Inv)));
+            lines.Add(("Inclination", info.InclinationDegrees.ToString("F2", Inv) + "°"));
+            lines.Add(("Speed", HudText.FormatSpeed(info.SpeedMetresPerSecond)));
+        }
+        return lines;
+    }
+
     /// <summary>The info panel's lines (caption, value) for a row; <paramref name="info"/> is the session's reading for it.</summary>
     public static IReadOnlyList<(string Caption, string Value)> InfoRows(VesselListEntry row, TrackingInfo info)
     {
         var lines = new List<(string, string)>();
         var cls = ClassOf(row);
         lines.Add(("Type", TypeText(row)));
+        if (row.SpaceObject is { } rock)
+            return AsteroidInfoRows(row, rock, info, lines);
         lines.Add(("Body", row.BodyName));
         lines.Add(("Situation", VesselsToolModel.SituationText(row.Situation)));
         if (!string.IsNullOrEmpty(row.Biome))
