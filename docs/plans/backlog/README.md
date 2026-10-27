@@ -8,6 +8,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
+| [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Asteroids and comets as vessels (owner, 2026-10-27); unblocks the size-class drag cubes |
 | [`pod-collect-all`](pod-collect-all.md) | Idea for later (owner, 2026-10-27: not for implementation now): a crewed pod gathers the craft's science, unlocked by a building level. Not in the original (plan 673) |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, a seeded abundance field and scanner, the rest of core heat (plan 394 did the rest) |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (only comet/asteroid `TypeA`..`TypeI` left, waits for asteroid vessels) |
