@@ -36,4 +36,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>The multiplier on aerodynamic heating (the difficulty's re-entry heating; 1 = unchanged).</summary>
     public double ReentryHeatScale => _difficulty.ReentryHeatScale;
+
+    /// <summary>The multiplier on ore abundance (plan 684; 1 = unchanged).</summary>
+    public double ResourceAbundanceMultiplier => System.Math.Max(0.0, _difficulty.ResourceAbundance);
 }

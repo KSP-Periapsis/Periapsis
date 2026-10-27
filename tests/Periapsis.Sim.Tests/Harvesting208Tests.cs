@@ -220,7 +220,8 @@ public class Harvesting208Tests
         + "\nPART\n{\npart = demo.tank_6\npos = 0,-2,0\nrot = 0,0,0,1\nlink = demo.decoupler_5\nlink = demo.drill_7\n}\n"
         + "\nPART\n{\npart = demo.drill_7\npos = 0.5,-2,0\nrot = 0,0,0,1\nlink = demo.tank_6\n}\n";
 
-    private static ResourceAbundanceTable StockOre() => ResourceAbundanceTable.Create("Ore", (1, 15));
+    // Plan 684: the position-dependent field has no single stock value; a flat 8 % (min = max) keeps these fixtures' arithmetic exact.
+    private static ResourceAbundanceTable StockOre() => ResourceAbundanceTable.Create("Ore", (8, 8));
 
     private static DemoFreePlaySession Session(
         string craftText, bool orbit = false, ResourceAbundanceTable? abundance = null)
@@ -788,5 +789,61 @@ public class Harvesting208Tests
         Assert.Equal(2, states.Count);
         Assert.True(states[Drill + "#h0"]);
         Assert.True(states[Isru + "#1"]);
+    }
+
+    // ── Plan 684: the field at the vessel's position, the threshold, the difficulty ────────────────────
+
+    [Fact]
+    public void A_drill_below_its_threshold_makes_nothing_and_says_so_plan684()
+    {
+        // MiniDrill HarvestThreshold 0.025; a flat 1 % ground is below it.
+        var poor = Session(Craft(), abundance: ResourceAbundanceTable.Create("Ore", (1, 1)));
+        DeployAndStart(poor);
+        var before = poor.Messages.Count;
+        Run(poor, 2.0);
+        Assert.Equal(0.0, Amount(poor, "Ore"), 12);
+        var status = poor.GetDrillStatus(P, Drill)!.Value;
+        Assert.Equal(0.01, status.Abundance, 9);
+        Assert.Equal(MiniDrillThreshold, status.HarvestThreshold, 12);
+        Assert.Contains("insufficient abundance - need at least 2.5%", PartWindowModel.DrillText(status));
+
+        // Switching it on again posts the message (the install's text with 2.5 in it).
+        Assert.Null(poor.ExecuteAction(P, Drill, DemoFreePlaySession.ActionToggleDrill)); // off
+        Assert.Null(poor.ExecuteAction(P, Drill, DemoFreePlaySession.ActionToggleDrill)); // on
+        Assert.True(poor.Messages.Count > before);
+        Assert.Contains("2.5%", poor.Messages.NewestFirst()[0].Body);
+
+        // 3 % is above it: ore comes at efficiency x abundance.
+        var rich = Session(Craft(), abundance: ResourceAbundanceTable.Create("Ore", (3, 3)));
+        DeployAndStart(rich);
+        Run(rich, 1.0);
+        Assert.Equal(MiniDrillEfficiency * 0.03, Amount(rich, "Ore"), 6);
+    }
+
+    [Fact]
+    public void The_difficulty_multiplier_scales_the_abundance_a_drill_finds_plan684()
+    {
+        var s = Session(Craft());
+        Assert.Equal(StockAbundance, s.GetDrillStatus(P, Drill)!.Value.Abundance, 9);
+        s.Difficulty = new Periapsis.Sim.Career.GameDifficulty { ResourceAbundance = 2.0 };
+        Assert.Equal(StockAbundance * 2.0, s.GetDrillStatus(P, Drill)!.Value.Abundance, 9);
+        s.Difficulty = new Periapsis.Sim.Career.GameDifficulty { ResourceAbundance = 0.0 };
+        Assert.Equal(0.0, s.GetDrillStatus(P, Drill)!.Value.Abundance, 12);
+    }
+
+    [Fact]
+    public void A_drill_reads_the_seeded_field_where_it_sits_plan684()
+    {
+        var table = ResourceAbundanceTable.Create("Ore", (1, 15));
+        var a = Session(Craft(), abundance: table);
+        a.SetResourceSeed(111);
+        var b = Session(Craft(), abundance: table);
+        b.SetResourceSeed(111);
+        var c = Session(Craft(), abundance: table);
+        c.SetResourceSeed(222);
+        var va = a.GetDrillStatus(P, Drill)!.Value.Abundance;
+        Assert.Equal(va, b.GetDrillStatus(P, Drill)!.Value.Abundance, 12); // same seed, same place, same value
+        Assert.InRange(va, 0.01, 0.15);
+        Assert.NotEqual(va, c.GetDrillStatus(P, Drill)!.Value.Abundance, 9); // another game, another field
     }
 }

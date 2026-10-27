@@ -91,6 +91,10 @@ public static class FlightResume
         if (loadedWorld.TechState is { } tech)
             session.Tech.LoadFrom(tech, session.TechTree);
 
+        // Plan 684: and the resource scenario with the abundance seed (a save without one gets a new game's seed when first asked).
+        if (loadedWorld.ResourceScenario is { } resourceScenario)
+            session.LoadResourceScenario(resourceScenario);
+
         // Set the mission clock to the save's UT. SetUniversalTime is the right call here precisely because it "does not
         // re-propagate vessels": the loaded vessels already carry the orbital elements they had at the save epoch, so they
         // are correct where they stand.

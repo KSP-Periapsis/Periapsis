@@ -266,8 +266,12 @@ public sealed partial class PartWindowModel
     public static string DrillText(DrillStatus d)
     {
         var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.Landed ? "on, not landed" : "running";
-        return string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
+        var text = string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
             state, d.OrePerSecond, d.EcPerSecond, d.Abundance * 100.0);
+        // Plan 684: a drill that needs more than the ground gives says so (the percent is the install's text "need at least <<1>>%").
+        if (d.On && d.Landed && d.HarvestThreshold > 0.0 && d.Abundance < d.HarvestThreshold)
+            text += string.Format(CultureInfo.InvariantCulture, ", insufficient abundance - need at least {0:0.##}%", d.HarvestThreshold * 100.0);
+        return text;
     }
 
     /// <summary>The hibernation line: "Hibernation: asleep, 0.00500 EC/s, in warp: on".</summary>

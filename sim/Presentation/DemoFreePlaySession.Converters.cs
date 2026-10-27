@@ -36,7 +36,8 @@ public readonly record struct DrillStatus(
     double Abundance,
     double Fraction,
     double OrePerSecond,
-    double EcPerSecond);
+    double EcPerSecond,
+    double HarvestThreshold = 0.0);
 
 /// <summary>
 /// Plan 195 and 208: resource converters (the fuel cells, the ore processors) and surface drills.
@@ -197,6 +198,15 @@ public sealed partial class DemoFreePlaySession
         if (!TryFindPart(entry, partInstanceId, out var part) || !IsDrillPart(part.PartName))
             return "not a drill";
         SetSwitchKey(vesselIndex, ConverterKey.Harvester(partInstanceId, 0), on);
+        // Plan 684: a drill whose threshold is above the abundance here runs nothing; say so (the original's text) when it is switched on.
+        if (on && part.PartName is { } drillName && HarvesterEntriesByPartName.TryGetValue(drillName, out var drillModules) && drillModules.Count > 0
+            && IsLandedForHarvest(vesselIndex, entry))
+        {
+            var module = drillModules[0];
+            if (module.HarvestThreshold > 0.0 && AbundanceAt(entry, module.ResourceName) < module.HarvestThreshold)
+                PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning,
+                    PartTitleOf(drillName), BelowThresholdText(module.HarvestThreshold));
+        }
         return null;
     }
 
@@ -248,22 +258,6 @@ public sealed partial class DemoFreePlaySession
         vesselIndex == PrimaryVesselIndex
             ? IsLanded && !IsCrashed
             : string.Equals(entry.Sit, "LANDED", StringComparison.Ordinal);
-
-    /// <summary>Abundance of a resource where a vessel sits: the table's fraction for the vessel's body (0 with no table).</summary>
-    private double AbundanceAt(WorldVessel entry, string resource)
-    {
-        if (ResourceAbundance is not { } table)
-            return 0.0;
-        string? name = null;
-        var bodyId = entry.Vessel.DominantBodyId;
-        foreach (var body in World.Bodies)
-            if (body.Id == bodyId)
-            {
-                name = body.Name;
-                break;
-            }
-        return table.Fraction(resource, name);
-    }
 
     /// <summary>A drill part is deployed once its animation group has finished deploying (plan 208).</summary>
     private static bool IsDeployedState(WorldVessel entry, string partInstanceId) =>
@@ -423,6 +417,6 @@ public sealed partial class DemoFreePlaySession
             if (string.Equals(input.ResourceName, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
                 ec += input.Ratio;
         var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
-        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * thermal, f * ec);
+        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * thermal, f * ec, module.HarvestThreshold);
     }
 }

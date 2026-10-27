@@ -230,7 +230,7 @@ No other part stores `Ore`; the two processors and the two drills have no `RESOU
 
 1. How a distribution becomes an abundance at a position. Not derivable from the data `[H]`; what the data does fix
    (the per-save `GameSeed`, percent display, threshold as a fraction) and what it does not is in §11, the readings
-   that would settle it in `observations/QUEUE.md` Q-25-abundance. *(Corrected 2026-10-27: this item said the
+   that would settle it in `observations/QUEUE.md` Q-25-abundance. Periapsis uses an owner-designed seeded field meanwhile (§11.8, plan 684). *(Corrected 2026-10-27: this item said the
    install does not contain the seed. It does — every save with resource state stores one, §11.1; the earlier census
    read part configs and craft only, never `.sfs` files.)*
 2. `FillAmount` default for the processors (absent on all 8 modules) `[H]`.
@@ -372,3 +372,19 @@ game `[C]`; a body with `PresenceChance = 0` and `MaxAbundance = 0` has none any
 1–15 % `[P]`; a drill with a `HarvestThreshold` refuses below it `[P]`. Not in the data `[H]`, so an owner design
 choice unless Q-25-abundance settles it: the noise function, what `Variance` and `Dispersal` do, whether biomes
 modulate the field, whether the seed enters it, and the difficulty multiplier's effect.
+
+### 11.8 What Periapsis does (plan 684, 2026-10-27): an owner design `[H]`
+
+**Everything in this section is the owner's design choice, not a reading of the original. Refit it from the Q-25-abundance readings when they exist.**
+The tuning numbers are in one place, `ResourceAbundanceField.Design` (`sim/Resources/ResourceAbundanceField.cs`).
+
+From the data (§11.7): the seed is `SCENARIO ResourceScenario / RESOURCE_SETTINGS / GameSeed` (read from a save, a random one written for a new
+game; `MaxDeltaTime = 21600`, `ROCMissionSeed` and any other key round-trip because the node is kept whole); `PresenceChance = 0` or
+`MaxAbundance = 0` means none anywhere on that body; values lie in `MinAbundance`..`MaxAbundance` percent, stored as a fraction and shown x100.
+
+Our design: the value at a point is smooth three-dimensional value noise on the body-fixed unit vector (no seam at the poles or the date line), three
+octaves, deterministic for (seed, body, resource, position). `Dispersal` is the lattice frequency (`max(0.5, Dispersal)` cells per radius), `Variance` the share of
+the Min..Max span used (50 = all, 0 = the midpoint, more saturates), `PresenceChance` under 100 one roll per (seed, body, resource). No biome or altitude term.
+The difficulty `ResourceAbundance` multiplies the result `[H]` (`GameDifficulty.ResourceAbundance`, default 1). A drill reads the value at its
+vessel's position when a run is stepped (cached while the vessel sits still) and makes nothing below its `HarvestThreshold`; switching it on there posts
+`#autoLOC_6001069`. A scanner is not built.

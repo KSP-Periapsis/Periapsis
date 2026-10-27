@@ -211,7 +211,7 @@ public class ElectricChargePartTwo394Tests
             externalPartCatalogue: catalogue,
             externalResourceDensities: densities,
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
-        s.ResourceAbundance = ResourceAbundanceTable.Create("Ore", (1, 15));
+        s.ResourceAbundance = ResourceAbundanceTable.Create("Ore", (8, 8));
         return s;
     }
 

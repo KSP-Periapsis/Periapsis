@@ -85,6 +85,12 @@ public sealed class World
     /// <summary>The researched tech nodes as a config node (plan 407), saved with the flight like <see cref="ScienceArchive"/>: a quickload puts the points and the research back together. The session keeps it current.</summary>
     public Periapsis.Data.Config.ConfigNode? TechState { get; set; }
 
+    /// <summary>
+    /// The resource scenario as a config node (plan 684): <c>SCENARIO</c> <c>name = ResourceScenario</c> with <c>RESOURCE_SETTINGS/GameSeed</c>, the seed of the ore abundance field. Kept whole, so every
+    /// other key of a save from the original round-trips. Null until a game has one (the session makes it for a new game); read from file scope or from a <c>GAME</c> node.
+    /// </summary>
+    public Periapsis.Data.Config.ConfigNode? ResourceScenario { get; set; }
+
     /// <summary>Sets or clears the revert record (plan 324).</summary>
     public void SetRevert(Save.RevertRecord? revert) => Revert = revert;
 
@@ -850,12 +856,16 @@ public sealed class World
         Save.RevertRecord? revert = null;
         Periapsis.Data.Config.ConfigNode? scienceArchive = null;
         Periapsis.Data.Config.ConfigNode? techState = null;
+        Periapsis.Data.Config.ConfigNode? resourceScenario = null;
         var parseResult = ConfigParser.Parse(configText);
         if (parseResult.Success && parseResult.File is not null)
         {
             revert = Save.RevertRecord.FromSaveFile(parseResult.File);
             scienceArchive = parseResult.File.Nodes.FirstOrDefault(n => n.Name == Periapsis.Sim.Science.ScienceLedger.NodeName);
             techState = parseResult.File.Nodes.FirstOrDefault(n => n.Name == Periapsis.Sim.Career.TechState.NodeName);
+            resourceScenario = parseResult.File.Nodes.FirstOrDefault(Periapsis.Sim.Resources.ResourceScenarioNode.Is)
+                ?? parseResult.File.Nodes.Where(g => g.Name == "GAME")
+                    .SelectMany(g => g.Nodes).FirstOrDefault(Periapsis.Sim.Resources.ResourceScenarioNode.Is);
             var rosterNode = TryFindRosterNode(parseResult.File);
             if (rosterNode is not null)
                 roster = CrewRosterConfig.Read(rosterNode);
@@ -873,6 +883,7 @@ public sealed class World
             Revert = revert,
             ScienceArchive = scienceArchive,
             TechState = techState,
+            ResourceScenario = resourceScenario,
             AgencyFlag = agencyFlag,
         };
         foreach (var v in loaded)
@@ -999,6 +1010,9 @@ public sealed class World
         // Plan 407: and the researched tech nodes.
         if (TechState is not null)
             elements.Add(TechState);
+        // Plan 684: and the resource scenario (the abundance field's seed).
+        if (ResourceScenario is not null)
+            elements.Add(ResourceScenario);
         var file = new ConfigFile(elements);
         return ConfigWriter.WriteToString(file);
     }

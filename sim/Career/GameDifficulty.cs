@@ -72,6 +72,13 @@ public sealed class GameDifficulty
     [JsonProperty("reentryHeatScale")]
     public double ReentryHeatScale { get; set; } = 1.0;
 
+    /// <summary>
+    /// Multiplier on the ore abundance a drill or scanner finds (the shipped <c>ResourceAbundance</c>, 1 in 63 of 63 saves; plan 684). Its effect is not measurable from data, so it multiplies the field [H].
+    /// Stored with the game; no option row (the original's label is not in the dictionary's new-game page).
+    /// </summary>
+    [JsonProperty("resourceAbundance")]
+    public double ResourceAbundance { get; set; } = 1.0;
+
     /// <summary>Crew pass out under sustained high g (the shipped <c>GKerbalLimits</c>, plan 668; false in the install's default saves, true in 5 of 8 saves with a block); off: g never affects a person.</summary>
     [JsonProperty("gKerbalLimits")]
     public bool GKerbalLimits { get; set; }
