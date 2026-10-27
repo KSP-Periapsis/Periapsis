@@ -181,6 +181,12 @@ modelled property. Prototype and profile at 50 / 150 / 300 / 600 parts **before*
 - Documented fallback: constrained rigid bodies with stiff joints, i.e. the original's approach done
   carefully. Choosing the fallback is not a failure.
 
+**Owner decision, 2026-10-27: no wobbly rockets.** The owner always flew the original with a joint-reinforcement
+mod, because "adding a hundred struts to make it playable is not fun". Whatever structural model is built, a
+stack must stay stiff by default, with no struts needed to fly; any flex is cosmetic or off by default. Today the
+vessel is one rigid body (servo joints aside, plans 449/503), which meets this. Fun and frame rate come before
+realism here (same reasoning as the robotics choice in `plans/backlog/robotics-aero-on-links.md`).
+
 ---
 
 ## ADR-009 — Trademark-avoidant naming, with a data-identifier exception
