@@ -116,7 +116,7 @@ plus godot, commit with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **600-part benchmark craft:** `tools/bench/CPU Test 600 v23_5.craft`, a CurseForge shareable made for CPU testing. Its
   source and licence note are in `tools/bench/README.md`. Point `PERIAPSIS_BENCH_CRAFT` or `-craft` at it.
 - **Reference launch distances:** Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2551.73 m (2585.14 m before plan 677's burning
-  dropped stages, 2587.33 m before plan 639's separation collisions; plans 662 and 680 checked the changes are legitimate). Re-check them after physics or performance changes.
+  dropped stages, 2587.33 m before plan 639's separation collisions; plans 662 and 680 checked the changes are legitimate; plan 693's chute safety left it unchanged). Re-check them after physics or performance changes.
 - **Full suite:** about 20 minutes with the install set. Long runs mean load, not a hang (plan 444).
 - **Wiki values:** use them only when the owner opens a page in the browser pane. Read it with `get_page_text`, and label
   the values `[P]` with the URL.

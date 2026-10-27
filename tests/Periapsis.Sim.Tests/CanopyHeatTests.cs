@@ -328,7 +328,8 @@ public class CanopyHeatTests
             _out.WriteLine($"cut after {burnt:F2} s; message: {s.LastOverheat?.Message}; crashed {s.IsCrashed}");
             Assert.True(opened, "never opened");
             Assert.True(burnt >= 0, "never cut");
-            Assert.EndsWith(" canopy burned", s.LastOverheat!.Value.Message);
+            // Plan 693: at 1,800 m/s the air load is far past the canopy's limit, so the chute is destroyed by aero forces and heat before its own heating burns it.
+            Assert.Equal(ParachuteSafety.DestroyedMessage, s.LastOverheat!.Value.Message);
             Assert.Empty(s.ChutesWaitingForSafeOpen);
         }
         finally { Directory.Delete(dir, recursive: true); }
@@ -390,7 +391,8 @@ public class CanopyHeatTests
                 cut = s.ParachuteStates![ChuteId].Phase == ParachutePhase.Cut;
             }
             Assert.True(cut, "never cut");
-            Assert.EndsWith(" canopy burned", s.LastOverheat!.Value.Message);
+            // Plan 693: the air load destroys it first (see Session_ManualDeploy_AtReentrySpeed_OpensAtOnce_AndBurns); the canopy's own burn is Session_CanopyAboveItsLimit_IsCutWithAMessage_AndThePartStays.
+            Assert.Equal(ParachuteSafety.DestroyedMessage, s.LastOverheat!.Value.Message);
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

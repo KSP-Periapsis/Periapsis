@@ -459,7 +459,7 @@ Key names are the evidence; what each key means is a reading.
 | `deploymentSpeed` | 0.12 main, 0.16667 drogue | Semi → fully deployed transition, fraction per second (8.3 s / 6 s) `[H]` |
 | `autoCutSpeed` | 0.5 | Speed (m/s) below which a landed chute is cut `[P]` |
 | `stowedDrag` / `semiDeployedDrag` / `fullyDeployedDrag` | 0.22 / 1–2 / 100–500 | Scalars of an older drag model; the per-state cubes supersede them. Not used `[P]` |
-| `chuteMaxTemp`, `machHeatMultBase`, … | | Chute heating and destruction. Not implemented; see §1.4.4c |
+| `chuteMaxTemp`, `machHeatMultBase`, … | | Canopy heating (plan 119) and the safety and destruction rules of plan 693 `[H]`; see §1.4.4c "Implementation" |
 
 **Drag.** Each chute ships `PACKED`, `SEMIDEPLOYED` and `DEPLOYED` cubes in `PartDatabase.cfg`. The
 sim flies the cube of the chute's state; across each opening transition it blends face areas,
@@ -642,6 +642,13 @@ combined trigger, or heat alone is not in the data.**
 
 `Q-chute` covers items 1–3 and 6. A Periapsis that keeps chutes indestructible meets the data. A Periapsis
 that adds failure must label the rule `[H]` until `Q-chute` reports.
+
+**Implementation (plan 693, owner preferences: the original where the data says it, otherwise fun over realism). Every rule below is `[H]`, in `sim/Craft/ParachuteSafety.cs`, to be replaced by the `Q-chute` readings.**
+
+- *Safety:* load ratio = the larger of dynamic pressure over `34.5 Pa/K x chuteMaxTemp` (Mk16 22.4 kPa, Mk12-R 37.9, Mk25 55.2) and the flow's recovery temperature over `chuteMaxTemp`; under 0.75 Safe, 0.75 to 1 Risky, 1 and over Unsafe.
+- *Deploy Mode* (saved `automateSafeDeploy`; 0 = When Safe `[P]`, 1 = When Risky and 2 = Immediate `[H]`): a staged chute arms and opens when the mode allows the safety (When Safe: Safe; When Risky: not Unsafe; Immediate: always). A hand deploy ignores the wait.
+- *Max Safe Deploy Speed at Home* (editor part info): the speed at which sea-level home air (1.225 kg/m^3) gives ratio 0.75: Mk16 / Mk16-XL / Mk2-R 166, Mk12-R 216, Mk25 260 m/s.
+- *Failure:* a canopy that is out while dynamic pressure is at or over its limit is destroyed: `Cut`, the part stays, "Chute destroyed by aero forces and heat". Heat alone does not destroy it at once; an Unsafe heat reading holds a staged chute, and one opened anyway burns by plan 119's canopy temperature ("canopy burned"). `ModuleDragModifier` is not applied again on the cubes.
 
 #### 1.4.5 `ModuleReactionWheel` and `ModuleRCSFX` part modules **[C]**
 

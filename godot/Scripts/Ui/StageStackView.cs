@@ -190,7 +190,7 @@ public sealed partial class StageStackView : VBoxContainer
         var groups = row.IconGroups ?? System.Array.Empty<StageIconGroup>();
         var signature = new StringBuilder();
         foreach (var g in groups)
-            signature.Append((int)g.Kind).Append(':').Append((int)g.EngineState).Append(':').Append((int)g.ChuteState).Append(':').Append(g.Count).Append(';');
+            signature.Append((int)g.Kind).Append(':').Append((int)g.EngineState).Append(':').Append((int)g.ChuteState).Append(':').Append(g.Count).Append(':').Append(g.Safety is { } sf ? (int)sf : -1).Append(';');
         var text = signature.ToString();
         if (text == card.Signature)
             return;
@@ -214,7 +214,8 @@ public sealed partial class StageStackView : VBoxContainer
                 tile.Kind = g.Kind;
                 tile.Icon.Texture = _atlas.IconFor(g.Kind);
             }
-            tile.Icon.Modulate = TintFor(g.EngineState, g.ChuteState);
+            tile.Icon.Modulate = TintFor(g.EngineState, g.ChuteState, g.Safety);
+            tile.Panel.TooltipText = g.Kind + (g.Count > 1 ? " x" + g.Count : "") + (g.Safety is { } tipSafety ? ": " + ParachuteSafety.SafetyText(tipSafety) : "");
             SetBadge(tile, g.Count);
         }
         for (var i = card.TileNodes.Count - 1; i >= groups.Count; i--)
@@ -265,7 +266,7 @@ public sealed partial class StageStackView : VBoxContainer
             TooltipText = group.Kind + (group.Count > 1 ? " x" + group.Count : ""),
         };
         tile.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
-        var icon = UiKit.Icon(_atlas.IconFor(group.Kind), UiTheme.TileSize - 6f, TintFor(group.EngineState, group.ChuteState));
+        var icon = UiKit.Icon(_atlas.IconFor(group.Kind), UiTheme.TileSize - 6f, TintFor(group.EngineState, group.ChuteState, group.Safety));
         icon.StretchMode = TextureRect.StretchModeEnum.Scale;
         tile.AddChild(icon);
         var nodes = new TileNodes { Panel = tile, Icon = icon, Kind = group.Kind };
@@ -274,8 +275,11 @@ public sealed partial class StageStackView : VBoxContainer
     }
 
     /// <summary>The icon tint of a state: an engine by its burn state, a chute by its phase (the Unity tile builder's rule).</summary>
-    public static Color TintFor(EngineIconState engine, ChuteIconState chute)
+    public static Color TintFor(EngineIconState engine, ChuteIconState chute, ChuteSafety? safety = null)
     {
+        // Plan 693: a chute not yet out (stowed or armed) shows how safe it is to open now: green, yellow, red.
+        if (engine == EngineIconState.NotFired && safety is { } s && chute is ChuteIconState.Stowed or ChuteIconState.Armed)
+            return s switch { ChuteSafety.Risky => UiTheme.TintChuteRisky, ChuteSafety.Unsafe => UiTheme.TintChuteUnsafe, _ => UiTheme.TintChuteSafe };
         switch (engine)
         {
             case EngineIconState.Burning: return UiTheme.TintBurning;

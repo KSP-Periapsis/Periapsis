@@ -65,6 +65,14 @@ public sealed class ParachuteData
         return new ParachuteData(entries, totalModules);
     }
 
+    /// <summary>The parachute keys of one part, or false when it carries no valid <c>ModuleParachute</c> (plan 693: the editor's part info).</summary>
+    public static bool TryRead(PartDefinition part, out ParachuteEntry entry)
+    {
+        var found = TryParse(part, out var parsed);
+        entry = parsed.GetValueOrDefault();
+        return found && parsed is not null;
+    }
+
     private static bool TryParse(PartDefinition part, out ParachuteEntry? entry)
     {
         Guard.ThrowIfNull(part);

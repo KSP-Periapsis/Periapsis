@@ -72,6 +72,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Cut the parachute canopy.</summary>
     public const string ActionParachuteCut = "ParachuteCut";
 
+    /// <summary>Plan 693: cycle the parachute's Deploy Mode (When Safe, When Risky, Immediate).</summary>
+    public const string ActionChuteMode = "ChuteDeployMode";
+
     /// <summary>Extend a deployable solar panel.</summary>
     public const string ActionDeployPanel = "DeployPanel";
 
@@ -296,6 +299,14 @@ public sealed partial class DemoFreePlaySession
                 "Cut parachute",
                 isControlled && isOpen,
                 !isControlled ? "not controlled" : !isOpen ? "not deployed" : null));
+
+            // Plan 693: the Deploy Mode, one button that names the current mode and cycles on a click.
+            var chuteMode = entry.ParachuteStates is { } modeStates && modeStates.TryGetValue(partInstanceId, out var modeState) ? modeState.Mode : ChuteDeployMode.WhenSafe;
+            actions.Add(new PartAction(
+                ActionChuteMode,
+                "Deploy mode: " + ParachuteSafety.ModeText(chuteMode),
+                isControlled && !isOpen,
+                !isControlled ? "not controlled" : isOpen ? "already deployed" : null));
         }
 
         // One toggle per deployable (plan 072c): Deploy while retracted or retracting, Retract
@@ -659,7 +670,7 @@ public sealed partial class DemoFreePlaySession
         var isPanel = IsDeployablePanelName(partName);
         var isLeg = IsLegName(partName);
 
-        if ((actionId == ActionParachuteDeploy || actionId == ActionParachuteCut) && !isChute)
+        if ((actionId == ActionParachuteDeploy || actionId == ActionParachuteCut || actionId == ActionChuteMode) && !isChute)
             return "not a parachute";
         if ((actionId == ActionDeployPanel || actionId == ActionRetractPanel) && !isPanel)
             return "not a deployable panel";
@@ -714,6 +725,14 @@ public sealed partial class DemoFreePlaySession
         if (string.Equals(actionId, ActionParachuteCut, StringComparison.Ordinal))
         {
             return CutParachuteAtPart(vesselIndex, partInstanceId);
+        }
+
+        // Plan 693: the Deploy Mode; value 0 cycles, 1 to 3 sets When Safe / When Risky / Immediate.
+        if (string.Equals(actionId, ActionChuteMode, StringComparison.Ordinal))
+        {
+            return value >= 1.0 && value <= 3.0
+                ? SetChuteMode(vesselIndex, partInstanceId, (ChuteDeployMode)((int)value - 1))
+                : SetChuteMode(vesselIndex, partInstanceId, null);
         }
 
         // DeployPanel / RetractPanel
@@ -1153,11 +1172,39 @@ public sealed partial class DemoFreePlaySession
             var forced = entry.ParachuteStates is { } existing
                 ? new Dictionary<string, ParachuteState>(existing, StringComparer.Ordinal)
                 : new Dictionary<string, ParachuteState>(StringComparer.Ordinal);
-            forced[partInstanceId] = new ParachuteState(ParachutePhase.Armed, 0.0, Forced: true);
+            forced[partInstanceId] = new ParachuteState(ParachutePhase.Armed, 0.0, Forced: true,
+                Mode: entry.ParachuteStates is { } kept && kept.TryGetValue(partInstanceId, out var keptState) ? keptState.Mode : ChuteDeployMode.WhenSafe);
             World.SetParachuteStates(vesselIndex, forced);
         }
         return null;
     }
+
+    /// <summary>
+    /// Plan 693: set a chute's Deploy Mode, or cycle it when <paramref name="mode"/> is null. A chute that has no state yet gets one
+    /// (stowed, the chosen mode). Returns null on success.
+    /// </summary>
+    private string? SetChuteMode(int vesselIndex, string partInstanceId, ChuteDeployMode? mode)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (!HasPart(entry, partInstanceId))
+            return "part not found";
+        var next = entry.ParachuteStates is { } existing
+            ? new Dictionary<string, ParachuteState>(existing, StringComparer.Ordinal)
+            : new Dictionary<string, ParachuteState>(StringComparer.Ordinal);
+        next.TryGetValue(partInstanceId, out var state);
+        if (state.IsOpen)
+            return "already deployed";
+        next[partInstanceId] = state with { Mode = mode ?? ParachuteSafety.NextMode(state.Mode) };
+        World.SetParachuteStates(vesselIndex, next);
+        return null;
+    }
+
+    /// <summary>Plan 693: a chute's stored state (phase, Deploy Mode, last evaluated safety), or null when the part has none.</summary>
+    public ParachuteState? ChuteStateOf(int vesselIndex, string partInstanceId) =>
+        vesselIndex >= 0 && vesselIndex < World.Vessels.Count && World.Vessels[vesselIndex].ParachuteStates is { } states
+            && states.TryGetValue(partInstanceId, out var state) ? state : null;
 
     /// <summary>Cut a parachute canopy.</summary>
     private string? CutParachuteAtPart(int vesselIndex, string partInstanceId)

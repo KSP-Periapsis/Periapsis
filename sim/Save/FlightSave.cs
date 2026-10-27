@@ -484,7 +484,12 @@ public static class FlightSave
                     System.Globalization.CultureInfo.InvariantCulture, out var f))
                 fraction = f;
 
-            result[partId] = new Craft.ParachuteState(phase, fraction);
+            var mode = Craft.ChuteDeployMode.WhenSafe;
+            if (int.TryParse(FirstPair(parachuteChild, "automateSafeDeploy"), System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var modeValue) && modeValue is >= 0 and <= 2)
+                mode = (Craft.ChuteDeployMode)modeValue;
+
+            result[partId] = new Craft.ParachuteState(phase, fraction, Mode: mode);
         }
 
         return result.Count > 0 ? result : null;

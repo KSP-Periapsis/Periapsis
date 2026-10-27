@@ -270,7 +270,7 @@ public sealed partial class DemoFreePlaySession
             return refusal;
         var next = new Dictionary<string, ParachuteState>(World.Vessels[vesselIndex].ParachuteStates!, StringComparer.Ordinal)
         {
-            [partInstanceId] = new ParachuteState(),
+            [partInstanceId] = World.Vessels[vesselIndex].ParachuteStates!.TryGetValue(partInstanceId, out var repacked) ? new ParachuteState(Mode: repacked.Mode) : new ParachuteState(),
         };
         World.SetParachuteStates(vesselIndex, next);
         return null;

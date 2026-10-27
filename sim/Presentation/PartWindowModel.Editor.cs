@@ -172,6 +172,10 @@ public sealed partial class PartWindowModel
         if (part.UnsupportedModules.Count > 0)
             m.Info.Add(new PartWindowInfoRow("Unsupported", string.Join(", ", part.UnsupportedModules) + " (inert)"));
 
+        // Plan 693: a chute's safe deploy speed in the home planet's sea-level air, from the same rule the flight uses.
+        if (Periapsis.Data.Parts.ParachuteData.TryRead(part, out var chuteModule))
+            m.Info.Add(new PartWindowInfoRow("Max safe deploy speed", Periapsis.Sim.Craft.ParachuteSafety.MaxSafeSpeedText(chuteModule)));
+
         if (part.Variants is { } variants)
         {
             var active = variants.Active(settings.SelectedVariant);

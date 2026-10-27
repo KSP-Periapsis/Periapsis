@@ -2732,6 +2732,8 @@ public sealed class World
                     new ConfigPair("partId", partId),
                     new ConfigPair("phase", chuteState.Phase.ToString()),
                     new ConfigPair("deployFraction", ConfigWriter.FormatFloat(chuteState.DeployFraction)),
+                    // Plan 693: the install's key for the Deploy Mode (0 = When Safe).
+                    new ConfigPair("automateSafeDeploy", ((int)chuteState.Mode).ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 }));
             }
             kids.Add(new ConfigNode("PERIAPSIS_PARACHUTE_STATES", parachuteKids));

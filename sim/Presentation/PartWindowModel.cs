@@ -340,7 +340,12 @@ public sealed partial class PartWindowModel
         if (info.Engine.HasValue)
             m.Info.Add(new PartWindowInfoRow("Engine", EngineText(info.Engine.Value)));
         if (info.ParachutePhase.HasValue)
+        {
             m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));
+            // Plan 693: how safe it is to open now, and the mode that decides when a staged chute opens (the button below cycles it).
+            if (session?.ChuteStateOf(info.VesselIndex, info.PartInstanceId) is { } chute)
+                m.Info.Add(new PartWindowInfoRow("Safe to deploy?", "Safe to deploy?: " + ParachuteSafety.SafetyText(chute.Safety) + " (" + ParachuteSafety.ModeText(chute.Mode) + ")"));
+        }
         m.Crew.AddRange(info.CrewNames);
         // Plan 395: who each person aboard is (trait, courage, stupidity), from the roster.
         if (session is not null)

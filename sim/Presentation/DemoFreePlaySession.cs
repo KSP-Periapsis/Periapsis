@@ -320,7 +320,7 @@ public sealed partial class DemoFreePlaySession
             return -1;
         long x = 0;
         foreach (var (id, state) in states)
-            x ^= id.GetHashCode() * 31L + (int)state.Phase;
+            x ^= id.GetHashCode() * 31L + (int)state.Phase + ((int)state.Safety << 4) + ((int)state.Mode << 8);
         return ((long)states.Count << 32) ^ x;
     }
 
@@ -10638,8 +10638,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ? World.Vessels[vesselIndex].ParachuteStates
             : null;
         Dictionary<string, Craft.ParachuteState>? next = null;
-        double pressureAtm = 0, radarM = 0, surfaceSpeed = 0, recoveryKelvin = 0;
+        double pressureAtm = 0, radarM = 0, surfaceSpeed = 0, recoveryKelvin = 0, dynamicPressurePa = 0;
         var inputsReady = false;
+        List<string>? destroyed = null;
         HashSet<string>? waiting = null;
         HashSet<string>? aligned = null;
 
@@ -10664,8 +10665,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 // Plan 119 §6: the recovery temperature here, which bounds what a canopy opened now could reach.
                 if (atmosphere is { } rAtm)
                 {
-                    var ambient = AmbientKelvin(rAtm, phys, out _, out var rAlt);
+                    var ambient = AmbientKelvin(rAtm, phys, out var airDensity, out var rAlt);
                     var vAtm = (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Magnitude;
+                    dynamicPressurePa = 0.5 * airDensity * vAtm * vAtm; // plan 693: the load a canopy opened now would take
                     recoveryKelvin = Thermal.PartThermalModel.RecoveryTemperature(ambient, vAtm,
                         PhysicsIntegrator.ComputeMach(rAtm, rAlt, vAtm),
                         _physicsConfig?.MachTemperatureScalar ?? 21.0, _physicsConfig?.MachTemperatureVelocityExponent ?? 0.75,
@@ -10678,6 +10680,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             Craft.ParachuteState state = default;
             previous?.TryGetValue(part.PartInstanceId, out state);
+            // Plan 693 [H]: the chute's safety here and now, from the dynamic pressure and the flow's heat; a staged chute waits for the level its Deploy Mode allows.
+            var safety = Craft.ParachuteSafety.Classify(dynamicPressurePa, recoveryKelvin, module);
             state = Craft.ParachuteState.Step(
                 state, module,
                 isStaged: activatedPartIds?.Contains(part.PartInstanceId) ?? false,
@@ -10687,7 +10691,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 isSplashed: vesselIndex == PrimaryVesselIndex && isLanded is null && IsSplashed,
                 surfaceSpeedMetresPerSecond: surfaceSpeed,
                 dt: deltaTime,
-                safeToOpen: Thermal.CanopyThermalModel.IsSafeToOpen(recoveryKelvin, module));
+                safeToOpen: Craft.ParachuteSafety.Allows(state.Mode, safety));
+            state = state with { Safety = safety };
+            // Plan 693 [H]: a canopy that is out while the air load is past its limit is destroyed (the part stays, cut, as the heat burn does).
+            if (state.IsOpen && dynamicPressurePa >= Craft.ParachuteSafety.MaxDynamicPressure(module))
+            {
+                state = state.ManualCut() with { Safety = safety };
+                (destroyed ??= new List<string>()).Add(part.PartInstanceId);
+            }
             if (state.Phase == Craft.ParachutePhase.Armed && pressureAtm >= module.MinAirPressureToOpen && !state.Forced)
                 (waiting ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
             (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
@@ -10705,6 +10716,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             _chutesWaitingForSafeOpen = waiting ?? EmptyIdSet;
             _flowAlignedChutes = aligned;
+            if (destroyed is not null)
+                _lastOverheat = (UniversalTime, destroyed, Craft.ParachuteSafety.DestroyedMessage);
         }
 
         return overrides;

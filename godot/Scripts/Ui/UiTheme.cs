@@ -129,6 +129,11 @@ public static class UiTheme
     public static Color TintDry { get; } = new(0.85f, 0.42f, 0.42f);
     public static Color TintChuteOpen { get; } = new(0.4f, 0.92f, 0.52f);
 
+    /// <summary>Plan 693: a chute not yet out, by how safe it is to open now (the install shows it as the icon's background).</summary>
+    public static Color TintChuteSafe { get; } = new(0.4f, 0.92f, 0.52f);
+    public static Color TintChuteRisky { get; } = new(0.98f, 0.82f, 0.2f);
+    public static Color TintChuteUnsafe { get; } = new(0.95f, 0.3f, 0.3f);
+
     /// <summary>The fill tint of a resource row's bar and icon: solid fuel orange, liquid fuel cyan, oxidizer grey, electric charge green; anything else the accent.</summary>
     public static Color ResourceTint(string resourceName) => resourceName switch
     {

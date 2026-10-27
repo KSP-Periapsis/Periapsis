@@ -45,8 +45,28 @@ public enum ParachutePhase
 public readonly record struct ParachuteState(
     ParachutePhase Phase = ParachutePhase.Stowed,
     double DeployFraction = 0.0,
-    bool Forced = false)
+    bool Forced = false,
+    ChuteDeployMode Mode = ChuteDeployMode.WhenSafe,
+    ChuteSafety Safety = ChuteSafety.Safe)
 {
+    /// <summary>
+    /// Plan 693: advance one step and keep the per-chute setting (<see cref="Mode"/>) and the last evaluated
+    /// <see cref="Safety"/> across every phase change. See <see cref="StepCore"/> for the phase rules.
+    /// </summary>
+    public static ParachuteState Step(
+        ParachuteState current,
+        ParachuteEntry module,
+        bool isStaged,
+        double ambientPressureAtm,
+        double heightAboveGroundMetres,
+        bool isLanded,
+        double surfaceSpeedMetresPerSecond,
+        double dt,
+        bool safeToOpen = true,
+        bool isSplashed = false)
+        => StepCore(current, module, isStaged, ambientPressureAtm, heightAboveGroundMetres, isLanded,
+            surfaceSpeedMetresPerSecond, dt, safeToOpen, isSplashed) with { Mode = current.Mode, Safety = current.Safety };
+
     /// <summary>True in any phase where the canopy is out (semi-deploying through deployed).</summary>
     public bool IsOpen => Phase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
         or ParachutePhase.Deploying or ParachutePhase.Deployed;
@@ -68,7 +88,7 @@ public readonly record struct ParachuteState(
     /// Plan 119 §6: whether the canopy's equilibrium temperature here is below its safe-open limit. An Armed chute that
     /// is not <see cref="Forced"/> waits, staying Armed, until this is true.
     /// </param>
-    public static ParachuteState Step(
+    private static ParachuteState StepCore(
         ParachuteState current,
         ParachuteEntry module,
         bool isStaged,
@@ -77,8 +97,8 @@ public readonly record struct ParachuteState(
         bool isLanded,
         double surfaceSpeedMetresPerSecond,
         double dt,
-        bool safeToOpen = true,
-        bool isSplashed = false)
+        bool safeToOpen,
+        bool isSplashed)
     {
         var s = current;
         var remaining = System.Math.Max(0.0, dt);
@@ -144,7 +164,7 @@ public readonly record struct ParachuteState(
     }
 
     /// <summary>Cut by hand: any phase goes to <see cref="ParachutePhase.Cut"/>.</summary>
-    public ParachuteState ManualCut() => new(ParachutePhase.Cut, 0.0);
+    public ParachuteState ManualCut() => this with { Phase = ParachutePhase.Cut, DeployFraction = 0.0, Forced = false };
 
     // An open chute is cut once the vessel is down and nearly still (autoCutSpeed, [P]). Any open
     // phase, not only Deployed: a chute staged just above the ground can land half-open.

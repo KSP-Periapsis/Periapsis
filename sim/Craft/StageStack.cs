@@ -50,7 +50,8 @@ public readonly record struct StageIconGroup(
     StageIconKind Kind,
     EngineIconState EngineState,
     ChuteIconState ChuteState,
-    int Count);
+    int Count,
+    ChuteSafety? Safety = null);
 
 /// <summary>
 /// Per-stage snapshot of stageable parts and their status for the flight HUD (plan 051 Block 4).
@@ -252,7 +253,7 @@ public static class StageStack
         IReadOnlyDictionary<string, ParachuteState>? parachuteStates)
     {
         // Key: (kind, engineState, chuteState) → count
-        var groups = new Dictionary<(StageIconKind, EngineIconState, ChuteIconState), int>();
+        var groups = new Dictionary<(StageIconKind, EngineIconState, ChuteIconState, ChuteSafety?), int>();
 
         // Engines: group by kind and state
         foreach (var (partId, kind) in counts.EnginePartKindById)
@@ -270,7 +271,7 @@ public static class StageStack
             else
                 state = EngineIconState.FiredIdle;
 
-            var key = (kind, state, ChuteIconState.Stowed);
+            var key = (kind, state, ChuteIconState.Stowed, (ChuteSafety?)null);
             groups.TryGetValue(key, out var c);
             groups[key] = c + 1;
         }
@@ -278,7 +279,7 @@ public static class StageStack
         // Decouplers: always NotFired (they have no state beyond fired/unfired)
         if (counts.DecouplerCount > 0)
         {
-            var key = (counts.DecouplerKind, EngineIconState.NotFired, ChuteIconState.Stowed);
+            var key = (counts.DecouplerKind, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
             groups.TryGetValue(key, out var c);
             groups[key] = c + counts.DecouplerCount;
         }
@@ -287,8 +288,12 @@ public static class StageStack
         foreach (var partId in counts.ParachutePartIds)
         {
             var chuteState = ChuteIconState.Stowed;
+            ChuteSafety? chuteSafety = null;
             if (parachuteStates != null && parachuteStates.TryGetValue(partId, out var ps))
             {
+                // Plan 693: a chute not yet out shows how safe it would be to open now (the icon's background in the install).
+                if (ps.Phase is ParachutePhase.Stowed or ParachutePhase.Armed)
+                    chuteSafety = ps.Safety;
                 chuteState = ps.Phase switch
                 {
                     ParachutePhase.Stowed => ChuteIconState.Stowed,
@@ -305,7 +310,7 @@ public static class StageStack
                 chuteState = ChuteIconState.Armed;
             }
 
-            var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState);
+            var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState, chuteSafety);
             groups.TryGetValue(key, out var c);
             groups[key] = c + 1;
         }
@@ -324,7 +329,7 @@ public static class StageStack
                 StageIconKind.Parachute => 4,
                 _ => 5,
             })
-            .Select(g => new StageIconGroup(g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Value))
+            .Select(g => new StageIconGroup(g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Value, g.Key.Item4))
             .ToList();
 
         return ordered;

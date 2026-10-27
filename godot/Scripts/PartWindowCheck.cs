@@ -495,6 +495,28 @@ public sealed class PartWindowCheck
             _saveShot(System.IO.Path.Combine(_outDir, "partwindow-goo.png"));
             return 1;
         }));
+        // Plan 693: a chute's window shows how safe it is to open now and the Deploy Mode button, which cycles.
+        _script.Add(("chute window", () =>
+        {
+            _hud.Windows!.CloseAll();
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            _hud.Windows.Open(0, _chuteId, new Vector2(view.X * 0.3f, UiTheme.Px(UiTheme.WindowTopInset)));
+            return 6;
+        }));
+        _script.Add(("chute window shot", () =>
+        {
+            var model = PartWindowModel.Build(_session, _session.GetPartInfo(0, _chuteId)!.Value);
+            Check("chute window: a Safe to deploy? line", model.Info.Any(r => r.Text.StartsWith("Safe to deploy?: Safe", StringComparison.Ordinal)), string.Join(" | ", model.Info.Select(r => r.Text)));
+            Check("chute window: a Deploy mode button", model.Actions.Any(a => a.Label == "Deploy mode: When Safe"), string.Join(" | ", model.Actions.Select(a => a.Label)));
+            _session.ExecuteAction(0, _chuteId, DemoFreePlaySession.ActionChuteMode);
+            Check("chute window: a click cycles the mode", PartWindowModel.Build(_session, _session.GetPartInfo(0, _chuteId)!.Value).Actions.Any(a => a.Label == "Deploy mode: When Risky"), "");
+            return 6;
+        }));
+        _script.Add(("chute window picture", () =>
+        {
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-chute.png"));
+            return 1;
+        }));
         AddEvaSteps();
     }
 
