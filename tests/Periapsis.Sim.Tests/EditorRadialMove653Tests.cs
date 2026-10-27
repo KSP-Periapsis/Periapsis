@@ -62,7 +62,15 @@ public class EditorRadialMove653Tests
     [Fact]
     public void Nudging_one_Radial_twin_moves_and_turns_the_other_as_its_reflection_for_gear_tank_wing_and_control_surface()
     {
-        var parts = new List<PartDefinition> { Tube };
+        // Synthetic, asymmetric stand-ins (plan 672) so the test needs no install; the install's real parts are added when present.
+        var parts = new List<PartDefinition>
+        {
+            Tube,
+            Part("synthGear", " node_stack_top = 0,0.5,0,0,1,0,1\n node_attach = 0,0.5,0.1,0,0,-1,1"),
+            Part("synthTank", " node_stack_top = 0,1,0,0,1,0,1\n node_stack_bottom = 0,-1,0,0,-1,0,1\n node_attach = 0.9,0.2,0,1,0,0,1"),
+            Part("synthWing", " node_attach = 0.1,0,0.7,0,0,1,1", "0,1,0,0,1"),
+            Part("synthCtrlSrf", " node_attach = -0.2,0.1,0,0,1,0,1", "0,1,0,0,1"),
+        };
         if (KspCorpus.InstallRoot != null)
         {
             var cat = PartCatalogue.FromDirectory(Path.Combine(KspCorpus.InstallRoot, "GameData")).Catalogue;
