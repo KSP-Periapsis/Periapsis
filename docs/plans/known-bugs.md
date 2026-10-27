@@ -17,6 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Flaky: `TerrainChunkSchedulerTests.MeshCache_NeverExceedsCapacity_AndEvictsOldestFirst` - [found 2026-10-27, plan 687 full run]
+
+Failed once in a full `dotnet test Periapsis.sln` run with the install set (Data 1 of 1514), passes alone. Not investigated; likely order or timing dependence on shared state in the full run.
+
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
 Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held
