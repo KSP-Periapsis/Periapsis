@@ -13,5 +13,5 @@ The large-craft CPU benchmark used since plan 391: about 600 stock parts, built 
 - **Use:**
   - Tests: `PERIAPSIS_BENCH_CRAFT=<repo>/tools/bench/CPU Test 600 v23_5.craft`.
   - Harness: `-craft "<repo>/tools/bench/CPU Test 600 v23_5.craft"`.
-- **Reference results:** `launch` with a stage press every 2 s ends at about 2585.14 m (2587.33 m in plans 456, 468, 474, 498, before plan 639's separation collisions; see plan 662; 2551.73 m since plan 677, where a stage dropped with its engine lit keeps burning). Re-check
+- **Reference results:** `launch` with a stage press every 2 s ends at about 2551.73 m (112.52 m/s) since plan 677, where a stage dropped with its engine lit keeps burning, thrusts, tumbles and hits the rocket (plan 680 traced it: the primary's mass and thrust are unchanged, the difference is collisions with the burning stages, 12.3 m/s at the largest). Before that 2585.14 m (2587.33 m in plans 456, 468, 474, 498, before plan 639's separation collisions; see plan 662). Re-check
   this after physics or performance changes.
