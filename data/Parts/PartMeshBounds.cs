@@ -72,14 +72,29 @@ public static class PartMeshBounds
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
             if (FromModel(extract, part.ModelScale, defaultActive) is { } cube)
                 result[part.JoinKey] = cube;
-            if (variants is null)
-                continue;
-            foreach (var option in variants.Options)
+            if (variants is not null)
+                foreach (var option in variants.Options)
+                {
+                    if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                        continue;
+                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantCube)
+                        result[PartExtentKey.Of(part.JoinKey, saved)] = variantCube;
+                }
+            // Plan 679: the objects another B9 subtype shows are another box, for the default variant and for each variant that shows or hides objects.
+            foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
-                if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                var altKey = alt.B9ExtentKey;
+                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
+                    result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altCube;
+                if (variants is null)
                     continue;
-                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantCube)
-                    result[PartExtentKey.Of(part.JoinKey, saved)] = variantCube;
+                foreach (var option in variants.Options)
+                {
+                    if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                        continue;
+                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantCube)
+                        result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantCube;
+                }
             }
         }
         return result;

@@ -85,6 +85,8 @@ public readonly record struct AttachmentNode(
         // Plan 380: the bound variant (else the default one) moves nodes of its own (the single-bell Poodle's bottom node, the Terrier's shroud).
         if (part.Variants is { } variants)
             raw = PartVariantsData.ApplyNodes(raw, variants.Active(part.VariantName));
+        if (part.B9State is { NodeEdits: { Count: > 0 } b9Edits }) // plan 679: the bound B9 subtypes' node edits
+            raw = B9PartSwitch.ApplyNodeEdits(raw, b9Edits);
         var k = part.NodeScale;
         if (Math.Abs(k - 1.0) < 1e-12)
             return raw;

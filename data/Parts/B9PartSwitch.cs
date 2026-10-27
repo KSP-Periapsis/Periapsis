@@ -8,7 +8,26 @@ namespace Periapsis.Data.Parts;
 /// <summary>One resource of a B9 tank type: <c>unitsPerVolume</c> units of it per unit of tank volume.</summary>
 public sealed record B9TankResource(string Name, double UnitsPerVolume, double? PercentFilled);
 
-/// <summary>A <c>B9_TANK_TYPE</c> node: the structural mass and cost per unit of volume and the resources the volume holds.</summary>
+/// <summary>
+/// A <c>TEXTURE</c> node of a subtype (plan 679, <b>[H]</b>: the keys are those the mod's public README names as best we read them; no sample config was available to check them against).
+/// <c>texture</c> (or <c>mainTextureURL</c>) is the main picture, a GameData-rooted path without extension; <c>normalMap</c> (or <c>_BumpMap</c>) the normal map (this head draws the main picture only);
+/// each <c>transform</c> limits it to a model object (none: the whole part).
+/// </summary>
+public sealed record B9TextureEdit(string? MainUrl, string? BumpUrl, IReadOnlyList<string> Transforms);
+
+/// <summary>
+/// A <c>MATERIAL</c> node of a subtype (plan 679, <b>[H]</b>): <c>shader</c> (parsed, not drawn: the install's shaders are not found by name, docs/27), <c>color</c> or <c>_Color</c> (<c>r, g, b[, a]</c>, drawn
+/// as the surface colour), each <c>transform</c> limits it to a model object (none: the whole part).
+/// </summary>
+public sealed record B9MaterialEdit(string? Shader, string? Colour, IReadOnlyList<string> Transforms);
+
+/// <summary>
+/// A <c>NODE</c> node of a subtype (plan 679, <b>[H]</b>): moves, turns or resizes the attachment node <c>name</c> (the id <c>top</c> is the part's <c>node_stack_top</c>; <c>srfAttach</c> its <c>node_attach</c>; a
+/// full key is taken as written). Positions are config units like the part's own node lines. A node a subtype does not list keeps the part's own values; adding or disabling a node is not read.
+/// </summary>
+public sealed record B9NodeEdit(string Id, (double X, double Y, double Z)? Position, (double X, double Y, double Z)? Orientation, int? Size);
+
+/// <summary>A <c>B9_TANK_TYPE</c> node:the structural mass and cost per unit of volume and the resources the volume holds.</summary>
 public sealed record B9TankType(string Name, double TankMass, double TankCost, double? PercentFilled, IReadOnlyList<B9TankResource> Resources);
 
 /// <summary>One <c>SUBTYPE</c> of a switcher module.</summary>
@@ -27,7 +46,10 @@ public sealed record B9Subtype(
     double? PercentFilled,
     double DefaultPriority,
     IReadOnlyList<string> Transforms,
-    IReadOnlyList<B9TankResource> Resources);
+    IReadOnlyList<B9TankResource> Resources,
+    IReadOnlyList<B9TextureEdit>? TextureEdits = null,
+    IReadOnlyList<B9MaterialEdit>? MaterialEdits = null,
+    IReadOnlyList<B9NodeEdit>? NodeEdits = null);
 
 /// <summary>A <c>ModuleB9PartSwitch</c> module of a part.</summary>
 public sealed record B9SwitchModule(string ModuleId, string? ParentId, string? Description, double BaseVolume, string? TankType, IReadOnlyList<B9Subtype> Subtypes)
@@ -55,7 +77,20 @@ public sealed record B9Resolved(
     IReadOnlyList<B9ResolvedResource> Resources,
     IReadOnlyCollection<string> ShownTransforms,
     IReadOnlyCollection<string> HiddenTransforms,
-    IReadOnlyDictionary<string, string> Chosen);
+    IReadOnlyDictionary<string, string> Chosen,
+    IReadOnlyList<B9TextureEdit>? Textures = null,
+    IReadOnlyList<B9MaterialEdit>? Materials = null,
+    IReadOnlyList<B9NodeEdit>? NodeEdits = null)
+{
+    /// <summary>The texture edits of the bound subtypes, module order (never null).</summary>
+    public IReadOnlyList<B9TextureEdit> TextureList => Textures ?? Array.Empty<B9TextureEdit>();
+
+    /// <summary>The material edits of the bound subtypes, module order (never null).</summary>
+    public IReadOnlyList<B9MaterialEdit> MaterialList => Materials ?? Array.Empty<B9MaterialEdit>();
+
+    /// <summary>The attachment node edits of the bound subtypes, module order (never null).</summary>
+    public IReadOnlyList<B9NodeEdit> NodeEditList => NodeEdits ?? Array.Empty<B9NodeEdit>();
+}
 
 /// <summary>A resource a switcher gives the part: <c>maxAmount</c> and the starting <c>amount</c>.</summary>
 public sealed record B9ResolvedResource(string Name, double MaxAmount, double Amount);
@@ -119,6 +154,107 @@ public static class B9PartSwitch
         return list;
     }
 
+    private static List<string> TransformsOf(ConfigNode n)
+    {
+        var list = new List<string>();
+        foreach (var t in n.GetValues("transform"))
+            if (t.Trim() is { Length: > 0 } tt)
+                list.Add(tt);
+        return list;
+    }
+
+    private static string? FirstOf(ConfigNode n, params string[] keys)
+    {
+        foreach (var k in keys)
+            if (Text(n, k) is { } t)
+                return t;
+        return null;
+    }
+
+    private static (double X, double Y, double Z)? Vector(ConfigNode n, string key)
+    {
+        var parts = Text(n, key)?.Split(',');
+        if (parts is null || parts.Length < 3)
+            return null;
+        var v = new double[3];
+        for (var i = 0; i < 3; i++)
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) || double.IsNaN(v[i]) || double.IsInfinity(v[i]))
+                return null;
+        return (v[0], v[1], v[2]);
+    }
+
+    private static List<B9TextureEdit> ReadTextureEdits(ConfigNode subtype)
+    {
+        var list = new List<B9TextureEdit>();
+        foreach (var t in subtype.Nodes)
+            if (string.Equals(t.Name, "TEXTURE", StringComparison.Ordinal))
+            {
+                var main = FirstOf(t, "texture", "mainTextureURL", "_MainTex");
+                var bump = FirstOf(t, "normalMap", "_BumpMap");
+                if (main is not null || bump is not null)
+                    list.Add(new B9TextureEdit(main, bump, TransformsOf(t)));
+            }
+        return list;
+    }
+
+    private static List<B9MaterialEdit> ReadMaterialEdits(ConfigNode subtype)
+    {
+        var list = new List<B9MaterialEdit>();
+        foreach (var m in subtype.Nodes)
+            if (string.Equals(m.Name, "MATERIAL", StringComparison.Ordinal))
+            {
+                var shader = Text(m, "shader");
+                var colour = FirstOf(m, "color", "_Color");
+                if (shader is not null || colour is not null)
+                    list.Add(new B9MaterialEdit(shader, colour, TransformsOf(m)));
+            }
+        return list;
+    }
+
+    private static List<B9NodeEdit> ReadNodeEdits(ConfigNode subtype)
+    {
+        var list = new List<B9NodeEdit>();
+        foreach (var n in subtype.Nodes)
+            if (string.Equals(n.Name, "NODE", StringComparison.Ordinal) && FirstOf(n, "name", "id") is { } id)
+            {
+                int? size = Num(n, "size") is { } sz ? (int)Math.Round(sz) : null;
+                var position = Vector(n, "position");
+                var orientation = Vector(n, "orientation");
+                if (position is not null || orientation is not null || size is not null)
+                    list.Add(new B9NodeEdit(id, position, orientation, size));
+            }
+        return list;
+    }
+
+    /// <summary>
+    /// The part's attachment nodes with the bound subtypes' node edits applied (plan 679, <b>[H]</b>: see <see cref="B9NodeEdit"/>). The edited node keeps what an edit does not set; an edit naming a node
+    /// the part does not have changes nothing. Positions stay in config units.
+    /// </summary>
+    public static IReadOnlyList<AttachmentNode> ApplyNodeEdits(IReadOnlyList<AttachmentNode> raw, IReadOnlyList<B9NodeEdit> edits)
+    {
+        if (edits.Count == 0)
+            return raw;
+        var list = new List<AttachmentNode>(raw);
+        foreach (var edit in edits)
+        {
+            var key = edit.Id.StartsWith("node_", StringComparison.Ordinal) ? edit.Id
+                : string.Equals(edit.Id, "srfAttach", StringComparison.OrdinalIgnoreCase) || string.Equals(edit.Id, "attach", StringComparison.OrdinalIgnoreCase) ? "node_attach"
+                : "node_stack_" + edit.Id;
+            var at = list.FindIndex(n => string.Equals(n.Key, key, StringComparison.Ordinal));
+            if (at < 0)
+                continue;
+            var node = list[at];
+            if (edit.Position is { } p)
+                node = node with { PosX = p.X, PosY = p.Y, PosZ = p.Z };
+            if (edit.Orientation is { } o)
+                node = node with { DirX = o.X, DirY = o.Y, DirZ = o.Z };
+            if (edit.Size is { } size)
+                node = node with { SizeClass = size };
+            list[at] = node;
+        }
+        return list;
+    }
+
     /// <summary>The switcher modules of a part's config, in file order (none for a part without any).</summary>
     public static IReadOnlyList<B9SwitchModule> ReadModules(ConfigNode partNode)
     {
@@ -138,7 +274,8 @@ public static class B9PartSwitch
                         transforms.Add(tt);
                 subtypes.Add(new B9Subtype(
                     sname, Text(s, "title"), Text(s, "tankType"), Num(s, "addedMass") ?? 0.0, Num(s, "addedCost") ?? 0.0,
-                    Num(s, "volumeAddedToParent") ?? 0.0, Num(s, "percentFilled"), Num(s, "defaultSubtypePriority") ?? 0.0, transforms, ReadResources(s)));
+                    Num(s, "volumeAddedToParent") ?? 0.0, Num(s, "percentFilled"), Num(s, "defaultSubtypePriority") ?? 0.0, transforms, ReadResources(s),
+                    ReadTextureEdits(s), ReadMaterialEdits(s), ReadNodeEdits(s)));
             }
             list.Add(new B9SwitchModule(Text(m, "moduleID") ?? "", Text(m, "parentID"), Text(m, "switcherDescription"), Num(m, "baseVolume") ?? 0.0, Text(m, "tankType"), subtypes));
         }
@@ -347,7 +484,59 @@ public static class B9PartSwitch
         var list = new List<B9ResolvedResource>(amounts.Count);
         foreach (var (name, v) in amounts)
             list.Add(new B9ResolvedResource(name, v.Max, v.Amount));
-        return new B9Resolved(Math.Max(0.0, mass), baseCost is null && !contributed ? null : cost, list, shown, hidden, chosen);
+        // Plan 679: the texture, material and attachment node edits of the active subtypes, module order.
+        var textures = new List<B9TextureEdit>();
+        var materials = new List<B9MaterialEdit>();
+        var nodeEdits = new List<B9NodeEdit>();
+        for (var i = 0; i < modules.Count; i++)
+            if (active[i] is { } chosenSubtype)
+            {
+                if (chosenSubtype.TextureEdits is { } te)
+                    textures.AddRange(te);
+                if (chosenSubtype.MaterialEdits is { } me)
+                    materials.AddRange(me);
+                if (chosenSubtype.NodeEdits is { } ne)
+                    nodeEdits.AddRange(ne);
+            }
+        return new B9Resolved(Math.Max(0.0, mass), baseCost is null && !contributed ? null : cost, list, shown, hidden, chosen,
+            textures.Count == 0 ? null : textures, materials.Count == 0 ? null : materials, nodeEdits.Count == 0 ? null : nodeEdits);
+    }
+
+    /// <summary>The most subtype combinations <see cref="HiddenAlternatives"/> tries for one part (a part with several big switchers keeps the default's boxes for the rest).</summary>
+    public const int MaxCombinations = 64;
+
+    /// <summary>
+    /// The part bound to every combination of its switchers' subtypes whose hidden objects differ from the default's (plan 679), one per distinct <see cref="PartDefinition.B9ExtentKey"/>:
+    /// what the per-subtype hull, extent box and computed drag cube are built for. Empty for a part with no switcher or whose subtypes all hide the same objects. At most
+    /// <see cref="MaxCombinations"/> combinations are tried.
+    /// </summary>
+    public static IReadOnlyList<PartDefinition> HiddenAlternatives(PartDefinition part)
+    {
+        var modules = part.B9Modules;
+        var result = new List<PartDefinition>();
+        if (modules.Count == 0)
+            return result;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var counts = modules.Select(m => Math.Max(1, m.Subtypes.Count)).ToArray();
+        long total = 1;
+        foreach (var c in counts)
+            total = Math.Min(total * c, MaxCombinations);
+        for (long n = 0; n < total; n++)
+        {
+            var choices = new Dictionary<string, string>(StringComparer.Ordinal);
+            var rest = n;
+            for (var i = 0; i < modules.Count; i++)
+            {
+                var at = (int)(rest % counts[i]);
+                rest /= counts[i];
+                if (modules[i].Subtypes.Count > 0)
+                    choices[modules[i].ModuleId] = modules[i].Subtypes[at].Name;
+            }
+            var bound = part.WithB9Choices(choices);
+            if (bound.B9ExtentKey is { } key && seen.Add(key))
+                result.Add(bound);
+        }
+        return result;
     }
 
     /// <summary>The names of every resource any subtype of the modules can hold (the part's own <c>RESOURCE</c> of those names is the switcher's to set).</summary>

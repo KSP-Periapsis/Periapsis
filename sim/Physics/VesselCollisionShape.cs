@@ -137,7 +137,7 @@ public static class VesselCollisionShape
             var spheres = new List<CollisionSphere>();
             foreach (var p in parts)
             {
-                if (p.PartName is not { } name || !Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, out var cube))
+                if (p.PartName is not { } name || !Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, p.B9Key, out var cube))
                     continue;
 
                 var extent = new Vec3(cube.Extent.X, cube.Extent.Y, cube.Extent.Z);
@@ -244,7 +244,7 @@ public static class VesselCollisionShape
                 }
 
                 var origin = Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
-                if (p.PartName is { } name && Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, out var cube))
+                if (p.PartName is { } name && Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, p.B9Key, out var cube))
                 {
                     anyCube = true;
                     var centreReach = System.Math.Sqrt(cube.Centre.X * cube.Centre.X + cube.Centre.Y * cube.Centre.Y + cube.Centre.Z * cube.Centre.Z) * upLength;
@@ -276,7 +276,7 @@ public static class VesselCollisionShape
                     continue;
                 var p = parts[i];
                 var name = p.PartName!;
-                Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, out var cube);
+                Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, p.B9Key, out var cube);
                 var rot = p.LocalPose.Rotation;
                 var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
                 var centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(p.Flipped(centreLocal)) - com), up);
@@ -325,7 +325,7 @@ public static class VesselCollisionShape
         {
             if (excludedPartInstanceIds is not null && excludedPartInstanceIds.Contains(p.PartInstanceId))
                 continue;
-            if (p.PartName is not { } name || !Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, out var cube))
+            if (p.PartName is not { } name || !Data.Parts.PartExtentKey.TryGet(partExtentsByPartName, name, p.Variant, p.B9Key, out var cube))
                 continue;
 
             var rot = p.LocalPose.Rotation;

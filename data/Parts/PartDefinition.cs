@@ -152,6 +152,14 @@ public sealed class PartDefinition
     /// <summary>The model objects the bound B9 subtypes show and hide (plan 673); both empty for a part with no switcher.</summary>
     public B9Resolved? B9State { get; private set; }
 
+    private string? _b9DefaultKey;
+
+    /// <summary>
+    /// Plan 679: the extent key suffix (<see cref="PartExtentKey.B9KeyOf"/>) of the objects the bound subtypes hide, or null when they hide what the default subtypes hide (the plain extent
+    /// entries then apply). Placed parts carry it as <c>CraftAssemblyPart.B9Key</c>.
+    /// </summary>
+    public string? B9ExtentKey { get; private set; }
+
     /// <summary>The names of the child objects the part's B9 switchers hide in the bound state (plan 673).</summary>
     public IReadOnlyCollection<string> B9HiddenTransforms => B9State?.HiddenTransforms ?? Array.Empty<string>();
 
@@ -175,6 +183,9 @@ public sealed class PartDefinition
         var b = _b9!;
         var resolved = B9PartSwitch.Resolve(b.Modules, b.TankTypes, b.Mass ?? 0.0, b.Cost, choices);
         B9State = resolved;
+        var key = PartExtentKey.B9KeyOf(resolved.HiddenTransforms);
+        _b9DefaultKey ??= key; // the first bind is the default subtypes'
+        B9ExtentKey = key == _b9DefaultKey ? null : key;
         SourceNode = B9PartSwitch.ApplyToNode(b.Node, b.Managed, resolved);
         MassTonnes = b.Mass is null && resolved.MassTonnes <= 0.0 ? null : resolved.MassTonnes;
         Cost = resolved.Cost;

@@ -92,6 +92,112 @@ public sealed class PartVariantSkin
     }
 
     /// <summary>
+    /// Plan 679 <b>[H]</b>: the texture and material edits of the part's bound B9 subtypes (<see cref="B9TextureEdit"/>, <see cref="B9MaterialEdit"/>), applied to a freshly built model after
+    /// <see cref="PartVisibility"/> has hidden the objects the subtypes hide (hidden objects are not skinned). A texture edit without <c>transform</c> swaps the picture that carries most of the
+    /// model, as a variant's does; with <c>transform</c>s every surface under those objects takes it. A material edit sets the colour of the surfaces under its objects (or all). The normal map and
+    /// the shader are parsed, not drawn (this head draws the main picture only, docs/27). Returns how many surfaces changed.
+    /// </summary>
+    public int ApplyB9(Node3D clone, PartDefinition definition, IReadOnlyDictionary<string, string>? b9Choices)
+    {
+        if (definition.WithB9Choices(b9Choices).B9State is not { } state)
+            return 0;
+        var changed = 0;
+        foreach (var edit in state.TextureList)
+        {
+            if (edit.MainUrl is not { } url)
+                continue;
+            var full = Path.Combine(_gameData, url.Replace('/', Path.DirectorySeparatorChar));
+            if (_textures.Get(Path.GetDirectoryName(full) ?? _gameData, Path.GetFileName(full)) is not { } texture)
+                continue;
+            var surfaces = SurfacesUnder(clone, edit.Transforms);
+            Texture2D? dominant = null;
+            if (edit.Transforms.Count == 0)
+            {
+                var weight = new Dictionary<Texture2D, int>();
+                foreach (var s in surfaces)
+                    if (s.Material.AlbedoTexture is { } t)
+                        weight[t] = weight.GetValueOrDefault(t) + s.Vertices;
+                var best = -1;
+                foreach (var pair in weight)
+                    if (pair.Value > best)
+                    {
+                        best = pair.Value;
+                        dominant = pair.Key;
+                    }
+                if (dominant is null)
+                    continue;
+            }
+            foreach (var s in surfaces)
+            {
+                if (dominant is not null && !ReferenceEquals(s.Material.AlbedoTexture, dominant))
+                    continue;
+                var key = (s.Material.GetInstanceId(), url);
+                if (!_materials.TryGetValue(key, out var skinned))
+                {
+                    skinned = (StandardMaterial3D)s.Material.Duplicate();
+                    skinned.AlbedoTexture = texture;
+                    skinned.AlbedoColor = Colors.White;
+                    _materials[key] = skinned;
+                }
+                s.Instance.SetSurfaceOverrideMaterial(s.Surface, skinned);
+                changed++;
+            }
+        }
+        foreach (var edit in state.MaterialList)
+        {
+            if (ParseColour(edit.Colour) is not { } colour)
+                continue;
+            var tag = "#colour=" + colour.ToHtml();
+            foreach (var s in SurfacesUnder(clone, edit.Transforms))
+            {
+                var key = (s.Material.GetInstanceId(), tag);
+                if (!_materials.TryGetValue(key, out var tinted))
+                {
+                    tinted = (StandardMaterial3D)s.Material.Duplicate();
+                    tinted.AlbedoColor = colour;
+                    _materials[key] = tinted;
+                }
+                s.Instance.SetSurfaceOverrideMaterial(s.Surface, tinted);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static List<(MeshInstance3D Instance, int Surface, StandardMaterial3D Material, int Vertices)> SurfacesUnder(Node3D clone, IReadOnlyList<string> transforms)
+    {
+        var surfaces = new List<(MeshInstance3D Instance, int Surface, StandardMaterial3D Material, int Vertices)>();
+        if (transforms.Count == 0)
+        {
+            Collect(clone, surfaces);
+            return surfaces;
+        }
+        foreach (var name in transforms)
+            if (GodotClipTree.Find(clone, name) is { } root && root.Visible)
+            {
+                if (root is MeshInstance3D { Mesh: { } mesh } own)
+                    for (var i = 0; i < mesh.GetSurfaceCount(); i++)
+                        if (own.GetActiveMaterial(i) is StandardMaterial3D material && mesh is ArrayMesh array)
+                            surfaces.Add((own, i, material, array.SurfaceGetArrayLen(i)));
+                Collect(root, surfaces);
+            }
+        return surfaces;
+    }
+
+    /// <summary>A <c>r, g, b[, a]</c> colour (components 0 to 1), or null when it does not read.</summary>
+    public static Color? ParseColour(string? text)
+    {
+        var parts = text?.Split(',');
+        if (parts is null || parts.Length < 3)
+            return null;
+        var v = new float[4] { 0f, 0f, 0f, 1f };
+        for (var i = 0; i < parts.Length && i < 4; i++)
+            if (!float.TryParse(parts[i].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i]))
+                return null;
+        return new Color(v[0], v[1], v[2], v[3]);
+    }
+
+    /// <summary>
     /// Plan 485: a fairing base's variant also paints the base ring: the variant's <c>EXTRA_INFO</c> names the ring's picture (<c>BaseTextureName</c>) and its material
     /// (<c>BaseMaterialName</c>, the ring's own <c>FairingBase</c>); that material's picture is swapped. The shell's panels take the variant's <c>FairingsTextureURL</c>
     /// where they are built (<see cref="FairingShellNodes"/>).

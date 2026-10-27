@@ -60,14 +60,29 @@ public static class PartHullPoints
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
             if (FromModel(extract, part.ModelScale, defaultActive) is { } points)
                 result[part.JoinKey] = points;
-            if (variants is null)
-                continue;
-            foreach (var option in variants.Options)
+            if (variants is not null)
+                foreach (var option in variants.Options)
+                {
+                    if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                        continue;
+                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantPoints)
+                        result[PartExtentKey.Of(part.JoinKey, saved)] = variantPoints;
+                }
+            // Plan 679: the points of the objects another B9 subtype shows (see PartMeshBounds.Build).
+            foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
-                if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                var altKey = alt.B9ExtentKey;
+                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altPoints)
+                    result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altPoints;
+                if (variants is null)
                     continue;
-                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantPoints)
-                    result[PartExtentKey.Of(part.JoinKey, saved)] = variantPoints;
+                foreach (var option in variants.Options)
+                {
+                    if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
+                        continue;
+                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantPoints)
+                        result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantPoints;
+                }
             }
         }
         return result;

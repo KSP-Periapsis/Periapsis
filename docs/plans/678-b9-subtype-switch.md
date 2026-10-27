@@ -31,7 +31,7 @@ implemented** (editor only); if a per-module flight key turns up in a config it 
 
 ## Not done
 
-Hull, drag cube and mesh bounds of a placed part still read the default subtype's objects; texture, material and node modifiers; a switch in flight; no mod corpus was available here
+A switch in flight (the hull, drag cube, mesh bounds, textures, materials and node modifiers were done by plan 679); no mod corpus was available here
 (`PERIAPSIS_MOD_CORPUS` unset), so everything is checked on hand-written fixtures.
 
 ## Tests

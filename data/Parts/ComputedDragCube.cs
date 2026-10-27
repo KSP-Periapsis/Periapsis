@@ -112,6 +112,10 @@ public static class ComputedDragCube
                 var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";
                 extra.Add(new PartDragCubes(folder + "/" + part.Name, new[] { cube }));
                 added?.Add(part.Name);
+                // Plan 679: the cube of the objects another B9 subtype shows, an entry of its own beside the part's (the aero sampler tries the part name joined to the B9 key first).
+                foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
+                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
+                        extra.Add(new PartDragCubes(folder + "/" + part.Name + "~" + alt.B9ExtentKey, new[] { altCube }));
             }
             catch (Exception)
             {

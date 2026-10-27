@@ -181,7 +181,7 @@ public sealed class MassBlocks
             s.InertiaMass += m;
             s.First += point * m;
             s.Second += m * point.SqrMagnitude;
-            if (extents is not null && p.PartName is not null && Data.Parts.PartExtentKey.TryGet(extents, p.PartName, p.Variant, out var cube))
+            if (extents is not null && p.PartName is not null && Data.Parts.PartExtentKey.TryGet(extents, p.PartName, p.Variant, p.B9Key, out var cube))
             {
                 var ext = cube.Extent;
                 s.Shape += (1.0 / 18.0) * m * (ext.X * ext.X + ext.Y * ext.Y + ext.Z * ext.Z);

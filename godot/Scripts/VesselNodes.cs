@@ -1386,7 +1386,7 @@ public sealed class VesselNodes
                 // the deploy pose, chute, light and heat are posed each frame.
                 PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.visibility", ref lapR);
-                SkinVariant(clone, def, part.VariantName); // plan 380: the variant's texture
+                SkinVariant(clone, def, part.VariantName, part.B9Choices); // plan 380: the variant's texture; plan 679: the B9 subtypes'
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.skin", ref lapR);
                 var linked = mask.Linked ? LinkedMeshNodes.Capture(clone, def) : null;
                 linked?.Apply(part.LinkedMesh);
@@ -1466,12 +1466,14 @@ public sealed class VesselNodes
     /// </summary>
     /// <summary>Plan 357 harness: one engine part built under <paramref name="parent"/> with its plume nodes, or null when the catalogue has no such engine.</summary>
     /// <summary>Plan 380: swaps the texture of a part model for the selected variant's (the saved name, else the default); the objects it shows are <see cref="PartVisibility"/>'s.</summary>
-    private void SkinVariant(Node3D clone, PartDefinition def, string? variantName)
+    private void SkinVariant(Node3D clone, PartDefinition def, string? variantName, IReadOnlyDictionary<string, string>? b9Choices = null)
     {
-        if (_gameDataDirectory is null || def.Variants is null)
+        if (_gameDataDirectory is null || (def.Variants is null && def.B9Modules.Count == 0))
             return;
         _skin ??= new PartVariantSkin(_models.Textures, _gameDataDirectory);
         _skin.Apply(clone, def, variantName);
+        if (def.B9Modules.Count > 0)
+            _skin.ApplyB9(clone, def, b9Choices); // plan 679: the saved B9 subtypes' textures and colours
     }
 
     /// <summary>Plan 385 harness: <see cref="BuildEnginePart"/> that also returns the part's gimbal poses (null when it has none).</summary>

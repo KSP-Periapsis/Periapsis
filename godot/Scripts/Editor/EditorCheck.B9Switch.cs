@@ -65,6 +65,10 @@ public sealed partial class EditorCheck
                     title = Truss mount
                     transform = TallShroud
                     transform = LgTruss
+                    TEXTURE
+                    {
+                        texture = Squad/Parts/Command/mk1pod_v2/Mk1_v2
+                    }
                 }
             }
             MODULE
@@ -127,6 +131,7 @@ public sealed partial class EditorCheck
             Check(window.SelectedB9Subtype("Mount") == "Short" && window.SelectedB9Subtype("Tank") == "Fuel", "the defaults are the first subtype of each");
             Check(ObjectShown(_b9A, "ShortShroud") == true && ObjectShown(_b9A, "TallShroud") == false, "by default the short shroud is drawn, the tall one is not");
             Check(Math.Abs(Editor.Draft.Entries.First(e => e.EntryId == _b9A).MassTonnes!.Value - 0.04) < 1e-9, "the default tank weighs 400 x 0.0001 t");
+            Check(!Draws(_b9A, "Squad/Parts/Command/mk1pod_v2/Mk1_v2"), "plan 679: by default the part is not drawn with the Truss subtype's texture");
         });
         Do(() =>
         {
@@ -142,6 +147,7 @@ public sealed partial class EditorCheck
                 Check(saved.TryGetValue("Mount", out var mount) && mount == "Truss mount", $"{id}: the draft keeps the Truss mount as its currentSubtype");
                 Check(ObjectShown(id, "TallShroud") == true && ObjectShown(id, "LgTruss") == true && ObjectShown(id, "ShortShroud") == false && ObjectShown(id, "SmTruss") == false,
                     $"{id}: the truss mount objects are drawn, the short ones are not");
+                Check(Draws(id, "Squad/Parts/Command/mk1pod_v2/Mk1_v2"), $"plan 679: {id} is drawn with the Truss subtype's TEXTURE");
             }
             var window = Editor.PartWindows.Find(_b9A)!;
             Check(window.SelectedB9Subtype("Mount") == "Truss", "the window shows the chosen mount");
@@ -188,6 +194,7 @@ public sealed partial class EditorCheck
             foreach (var entry in Editor.Draft.Entries)
             {
                 Check(ObjectShown(entry.EntryId, "TallShroud") == true && ObjectShown(entry.EntryId, "ShortShroud") == false, "a loaded part is drawn in its saved mount");
+                Check(Draws(entry.EntryId, "Squad/Parts/Command/mk1pod_v2/Mk1_v2"), "plan 679: a loaded part is drawn with its saved subtype's texture");
                 Check(Math.Abs(entry.MassTonnes!.Value - 0.04) < 1e-9, "a loaded part weighs its saved tank");
             }
         });

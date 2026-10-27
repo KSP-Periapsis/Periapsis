@@ -138,7 +138,7 @@ public sealed class SupportPointCache
     }
 
     private static bool SamePart(CraftAssemblyPart a, CraftAssemblyPart b) =>
-        string.Equals(a.PartName, b.PartName, StringComparison.Ordinal) && string.Equals(a.Variant, b.Variant, StringComparison.Ordinal) && a.MirrorAxis == b.MirrorAxis
+        string.Equals(a.PartName, b.PartName, StringComparison.Ordinal) && string.Equals(a.Variant, b.Variant, StringComparison.Ordinal) && string.Equals(a.B9Key, b.B9Key, StringComparison.Ordinal) && a.MirrorAxis == b.MirrorAxis
         && SameBits(a.LocalPose.Position.X, b.LocalPose.Position.X) && SameBits(a.LocalPose.Position.Y, b.LocalPose.Position.Y) && SameBits(a.LocalPose.Position.Z, b.LocalPose.Position.Z)
         && SameBits(a.LocalPose.Rotation.X, b.LocalPose.Rotation.X) && SameBits(a.LocalPose.Rotation.Y, b.LocalPose.Rotation.Y)
         && SameBits(a.LocalPose.Rotation.Z, b.LocalPose.Rotation.Z) && SameBits(a.LocalPose.Rotation.W, b.LocalPose.Rotation.W);
@@ -163,6 +163,20 @@ public sealed class SupportPointCache
         points = Array.Empty<Data.Geometry.Vec3d>();
         if (_hulls is null || p.PartName is not { } name)
             return false;
+        // Plan 679: the points of the objects the part's saved B9 subtypes show (with its variant's, else alone).
+        if (p.B9Key is { } b9)
+        {
+            if (!string.IsNullOrWhiteSpace(p.Variant) && _hulls.TryGetValue(Data.Parts.PartExtentKey.Of(name, p.Variant, b9), out var b9VariantPoints) && b9VariantPoints.Length > 0)
+            {
+                points = b9VariantPoints;
+                return true;
+            }
+            if (_hulls.TryGetValue(Data.Parts.PartExtentKey.Of(name, null, b9), out var b9Points) && b9Points.Length > 0)
+            {
+                points = b9Points;
+                return true;
+            }
+        }
         if (!string.IsNullOrWhiteSpace(p.Variant) && _hulls.TryGetValue(Data.Parts.PartExtentKey.Of(name, p.Variant), out var variantPoints) && variantPoints.Length > 0)
         {
             points = variantPoints;
@@ -191,11 +205,11 @@ public sealed class SupportPointCache
         {
             var rot = p.LocalPose.Rotation;
             // A point of the mesh that lies outside the part's box (a deployed dish, a fairing's whole shell, a leg's foot) is held to the box: the contact never reaches farther than the box did.
-            var hasBox = p.PartName is { } boxName && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, boxName, p.Variant, out _);
+            var hasBox = p.PartName is { } boxName && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, boxName, p.Variant, p.B9Key, out _);
             Data.Parts.DragCube? box = null;
             if (hasBox)
             {
-                Data.Parts.PartExtentKey.TryGet(_extents!, p.PartName!, p.Variant, out var found);
+                Data.Parts.PartExtentKey.TryGet(_extents!, p.PartName!, p.Variant, p.B9Key, out var found);
                 box = found;
             }
             foreach (var h in hull)
@@ -210,7 +224,7 @@ public sealed class SupportPointCache
                 _scratch[at++] = p.LocalPose.Position + rot.Rotate(p.Flipped(new Vec3(x, y, z)));
             }
         }
-        else if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, out var cube))
+        else if (p.PartName is { } name && _extents is not null && Data.Parts.PartExtentKey.TryGet(_extents, name, p.Variant, p.B9Key, out var cube))
         {
             var rot = p.LocalPose.Rotation;
             var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);

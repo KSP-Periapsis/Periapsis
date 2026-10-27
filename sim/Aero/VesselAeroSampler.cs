@@ -412,7 +412,11 @@ public static class VesselAeroSampler
     private static DragCube? ResolveCube(CraftAssemblyPart part, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         string dragCubeLabel, VesselDragOcclusion? dragOcclusion)
     {
-        if (!dragCubesByPartName.TryGetValue(part.PartName, out var partCubes))
+        // Plan 679: the computed cube of the objects the part's saved B9 subtypes show is an entry of its own (<c>name~b9=hidden,objects</c>).
+        PartDragCubes? partCubes = null;
+        if (part.B9Key is { } b9 && dragCubesByPartName.TryGetValue(part.PartName + "~" + b9, out var b9Cubes))
+            partCubes = b9Cubes;
+        if (partCubes is null && !dragCubesByPartName.TryGetValue(part.PartName, out partCubes))
             return null;
         DragCube? cube = null;
         // A closed payload fairing flies its shell (plan 131), whatever else would override its cube.

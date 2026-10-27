@@ -82,6 +82,8 @@ public sealed class EditorPartModels
         {
             PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices);
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
+            if (definition.B9Modules.Count > 0)
+                _skin.ApplyB9(clone, definition, b9Choices); // plan 679: the B9 subtypes' textures and colours
         }
         if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
             FlagLibrary.PaintDecals(clone, decal.QuadNames, FlagProvider?.Invoke(), flagShown, flagMirrored);

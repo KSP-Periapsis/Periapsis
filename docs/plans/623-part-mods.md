@@ -159,7 +159,7 @@ and science-definition packs beyond what part modules reference, Workshop/zip in
    *Done in part: plan 673 (`docs/plans/673-b9-part-switch.md`, `data/Parts/B9PartSwitch`).* The B9 part switch is reimplemented from its configs and public docs (tank types, subtype
    mass, cost, resources, parent volume, hidden and shown transforms); the catalogue binds every switched part to its default subtype, a craft's saved `currentSubtype` sets the launched
    mass, the module is known to `ModuleSupport` and its saved node is kept. *The player's own subtype switch in the editor (part window dropdown per module, symmetry set, save, drawing in
-   editor and flight): plan 678.* **Not done:** a switch in flight, texture/material/node modifiers, module switching inside a subtype, drag cube updates.
+   editor and flight): plan 678. Hull, extent box and drag cube per subtype, texture/material/node modifiers ([H] keys): plan 679.* **Not done:** a switch in flight, module switching inside a subtype.
 
 ## Owner answers (owner, 2026-10-24; plan approved, phase 1 is plan 624)
 
