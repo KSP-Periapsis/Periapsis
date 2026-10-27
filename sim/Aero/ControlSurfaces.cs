@@ -250,7 +250,8 @@ public static class ControlSurfaces
         double mach,
         double density,
         PhysicsConfig physics,
-        IReadOnlyDictionary<string, Vec3>? centresOfLift = null)
+        IReadOnlyDictionary<string, Vec3>? centresOfLift = null,
+        IReadOnlyDictionary<string, LinkMotion>? partLinks = null)
     {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(physics);
@@ -261,10 +262,12 @@ public static class ControlSurfaces
 
         var part = parts[surface.PartIndex];
         Vec3? col = centresOfLift is not null && centresOfLift.TryGetValue(surface.PartInstanceId, out var o) ? o : null;
+        // plan 682: a surface on a moving hinge or piston is measured in the air its link moves it through, as the physics applies it.
+        LinkMotion? link = partLinks is not null && partLinks.TryGetValue(surface.PartInstanceId, out var moving) ? moving with { MachPerSpeed = mach / speed } : null;
         var plus = VesselAeroSampler.SampleLiftingSurface(
-            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians, col);
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians, col, default, link);
         var minus = VesselAeroSampler.SampleLiftingSurface(
-            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, -surface.RangeRadians, col);
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, -surface.RangeRadians, col, default, link);
         return 0.5 * (plus.Torque - minus.Torque);
     }
 
@@ -285,7 +288,8 @@ public static class ControlSurfaces
         double mach,
         double density,
         PhysicsConfig physics,
-        IReadOnlyDictionary<string, Vec3>? centresOfLift = null)
+        IReadOnlyDictionary<string, Vec3>? centresOfLift = null,
+        IReadOnlyDictionary<string, LinkMotion>? partLinks = null)
     {
         Guard.ThrowIfNull(surfaces);
         var kInv = controlFrame.Inverse;
@@ -300,7 +304,7 @@ public static class ControlSurfaces
                 continue;
 
             // Body-frame torque, then into the control frame: the law's pitch is about the control frame's X.
-            var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics, centresOfLift));
+            var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics, centresOfLift, partLinks));
             responses[i] = response;
 
             var ax = System.Math.Abs(response.X);

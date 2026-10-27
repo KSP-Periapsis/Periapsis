@@ -166,7 +166,8 @@ public static class VesselAeroSampler
         double mach,
         double density,
         PhysicsConfig physics,
-        Vec3 angularVelocityBody = default)
+        Vec3 angularVelocityBody = default,
+        LinkMotion? link = null)
     {
         if (speed <= 0 || density <= 0)
             return (Vec3.Zero, Vec3.Zero);
@@ -177,6 +178,9 @@ public static class VesselAeroSampler
         var centre = part.Flipped(new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z)); // plan 653: a flipped part's own numbers are read in its flipped frame
         var lever =part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
         var localFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, lever);
+        // plan 682: and the air its own hinge or piston link moves it through (nothing without a link: bit for bit what it was).
+        if (link is { } moving)
+            localFlow += moving.VelocityAt(lever);
         var localSpeed = localFlow.Magnitude;
         if (localSpeed <= 0)
             return (Vec3.Zero, Vec3.Zero);
@@ -693,6 +697,9 @@ public static class VesselAeroSampler
                         // The air at the canopy moves with respect to it at the vessel's velocity plus the point's own turning speed, which
                         // is what damps the swing.
                         var wind = velocityRelativeToAtmosphere + Vec3.Cross(angularVelocityBody, part.LocalPose.Position);
+                        // plan 682: and the part's own link velocity at that point.
+                        if (dragOcclusion?.PartLinks is { } windLinks && windLinks.TryGetValue(part.PartInstanceId, out var windLink))
+                            wind += windLink.VelocityAt(part.LocalPose.Position);
                         if (wind.SqrMagnitude < 1e-12)
                             wind = velocityRelativeToAtmosphere;
                         sample = new DragCubeSample(
@@ -799,9 +806,12 @@ public static class VesselAeroSampler
             {
                 double[]? bodyReductions = null;
                 dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out bodyReductions);
+                LinkMotion? bodyLink = null;
+                if (dragOcclusion?.PartLinks is { } bodyLinks && bodyLinks.TryGetValue(part.PartInstanceId, out var onBodyLink))
+                    bodyLink = onBodyLink;
                 var (bodyForce, bodyTorque) = SampleBodyLift(
                     part, partCube, bodyReductions, bodyCurves, orientation, velocityRelativeToAtmosphere, speed,
-                    mach, density, physics, angularVelocityBody);
+                    mach, density, physics, angularVelocityBody, bodyLink);
                 liftForce += bodyForce;
                 netForce += bodyForce;
                 liftTorque += bodyTorque;

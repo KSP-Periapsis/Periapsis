@@ -780,7 +780,7 @@ public sealed class FlightSession
                     if (surfaceFade > 0)
                         surfaceAuthority = ControlSurfaces.Measure(
                             surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
-                            dragOcclusion?.CentreOfLiftOffsets);
+                            dragOcclusion?.CentreOfLiftOffsets, dragOcclusion?.PartLinks);
                 }
                 // plan 463: what the steering blades of the rotors offer, measured in the air they turn through (a hovering rotor has no airspeed, so the surfaces' airflow gate does not apply).
                 var rotorAuthority = Vec3.Zero;

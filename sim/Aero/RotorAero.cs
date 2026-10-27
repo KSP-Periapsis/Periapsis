@@ -186,7 +186,7 @@ public static class RotorBladeAero
             var deflection = CollectiveDeflection(rotor, part, entry, control);
             var steer = Steers(entry, control) && set.SteerCommand.SqrMagnitude > 0;
             var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, steer, control,
-                ks[r], ref turns[r]);
+                CarrierOf(occlusion, part.PartInstanceId, set.MachPerSpeed), ks[r], ref turns[r]);
             force[r] += f;
             torque[r] += t;
         }
@@ -220,11 +220,11 @@ public static class RotorBladeAero
     private static (Vec3 Force, Vec3 Torque) SampleBlade(
         RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet,
         Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody, bool steer, BladeControl? control,
-        int k, ref Quat[]? turns)
+        LinkMotion? carrier, int k, ref Quat[]? turns)
     {
         var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
         turns ??= TurnsOf(rotor, set.AzimuthSamples);
-        var linkBase = stopped ? (LinkMotion?)null : new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed);
+        var linkBase = stopped ? carrier : Compose(new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed), carrier);
         // A blade with a displaced velocity (displaceVelocity and velocityOffset, in its own axes) meets the air at that point, not at its lift point.
         Vec3? displaced = !stopped && entry.DisplaceVelocity && entry.VelocityOffset is { Length: 3 } vo ? CraftAssembly.AssemblyToBodyPosition(new Vec3(vo[0], vo[1], vo[2])) : null;
         var force = Vec3.Zero;
@@ -253,6 +253,13 @@ public static class RotorBladeAero
         }
         return (force / k, torque / k);
     }
+
+    /// <summary>plan 682: the motion of the hinge or piston link the blade (and so its rotor) hangs on, null when it hangs on none that moves.</summary>
+    private static LinkMotion? CarrierOf(VesselDragOcclusion? occlusion, string partId, double machPerSpeed) =>
+        occlusion?.PartLinks is { } links && links.TryGetValue(partId, out var link) ? link with { MachPerSpeed = machPerSpeed } : null;
+
+    /// <summary>plan 682: the blade's spin with the carrier's velocity added at the same point (<see cref="LinkMotion.Outer"/>); the spin alone with no carrier.</summary>
+    private static LinkMotion Compose(LinkMotion spin, LinkMotion? carrier) => carrier is { } c ? spin with { Outer = new[] { c } } : spin;
 
     /// <summary>The rotation of the rotor's blades about its axis at each of the <paramref name="k"/> azimuths of a revolution.</summary>
     private static Quat[] TurnsOf(RotorBladeSet rotor, int k)
@@ -336,11 +343,11 @@ public static class RotorBladeAero
     }
 
     /// <summary>The blade of <paramref name="part"/> at azimuth step <paramref name="s"/> of its revolution (turned rigidly about the axis through the pivot) and the link motion it meets the air with (null for a stopped rotor).</summary>
-    private static (Pose Posed, LinkMotion? Link) BladeAt(RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, int s, bool stopped, Quat[] turns)
+    private static (Pose Posed, LinkMotion? Link) BladeAt(RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, int s, bool stopped, Quat[] turns, LinkMotion? carrier)
     {
         if (stopped)
-            return (part.LocalPose, null);
-        var linkBase = new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed);
+            return (part.LocalPose, carrier);
+        var linkBase = Compose(new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed), carrier);
         // A blade with a displaced velocity (displaceVelocity and velocityOffset, in its own axes) meets the air at that point, not at its lift point.
         Vec3? displaced = entry.DisplaceVelocity && entry.VelocityOffset is { Length: 3 } vo ? CraftAssembly.AssemblyToBodyPosition(new Vec3(vo[0], vo[1], vo[2])) : null;
         var turn = turns[s];
@@ -424,11 +431,12 @@ public static class RotorBladeAero
             var collective = CollectiveDeflection(rotor, part, entry, control);
             Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
             var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
+            var carrier = CarrierOf(occlusion, part.PartInstanceId, set.MachPerSpeed);
             var k = ks[r];
             turns[r] ??= TurnsOf(rotor, set.AzimuthSamples);
             for (var s = 0; s < k; s++)
             {
-                var (posed, link) = BladeAt(set, rotor, part, entry, s * (set.AzimuthSamples / k), stopped, turns[r]);
+                var (posed, link) = BladeAt(set, rotor, part, entry, s * (set.AzimuthSamples / k), stopped, turns[r], carrier);
                 var response = Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, collective);
                 var signs = AxisSigns(entry, response, control);
                 sum += new Vec3(signs.X != 0 ? System.Math.Abs(response.X) : 0.0, signs.Y != 0 ? System.Math.Abs(response.Y) : 0.0, signs.Z != 0 ? System.Math.Abs(response.Z) : 0.0) / k;
