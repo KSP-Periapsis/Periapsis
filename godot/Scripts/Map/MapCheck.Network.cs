@@ -159,14 +159,14 @@ public sealed partial class MapCheck
             case 206:
             {
                 ShowFixtureNote();
-                _map.NetworkButton.EmitSignal(BaseButton.SignalName.Pressed);
+                _map.Overlays.Find(MapView.NetworkOverlayId)!.Toggle();
                 _nextAt = t + 0.6;
                 _step = 207;
                 break;
             }
             case 208:
             {
-                _map.NetworkButton.EmitSignal(BaseButton.SignalName.Pressed); // off
+                _map.Overlays.Find(MapView.NetworkOverlayId)!.Toggle(); // off
                 _nextAt = t + 0.6;
                 _step = 209;
                 break;
@@ -174,7 +174,7 @@ public sealed partial class MapCheck
             case 210:
             {
                 ShowFixtureNote();
-                _map.NetworkButton.EmitSignal(BaseButton.SignalName.Pressed); // back to this vessel's links
+                _map.Overlays.Find(MapView.NetworkOverlayId)!.Toggle(); // back to this vessel's links
                 // The network goes away: the deep space network's power is not recorded (the shipped table's empty row).
                 _session.Facilities = null;
                 _nextAt = t + 4.0;
@@ -246,7 +246,7 @@ public sealed partial class MapCheck
                 var dots = _map.Markers.Screen.Keys.Count(k => k.StartsWith("net-", StringComparison.Ordinal));
                 if (_map.Network.Segments.Count != 0 || dots != 0)
                     Fail($"the overlay is off but draws {_map.Network.Segments.Count} lines and {dots} station dots");
-                _nw["off"] = new Dictionary<string, object?> { ["lines"] = _map.Network.Segments.Count, ["stationDots"] = dots, ["button"] = _map.NetworkButton.Text };
+                _nw["off"] = new Dictionary<string, object?> { ["lines"] = _map.Network.Segments.Count, ["stationDots"] = dots, ["button"] = _map.NetworkModeText };
                 _nextAt = t + 0.2;
                 _step = 210;
                 break;
@@ -355,7 +355,7 @@ public sealed partial class MapCheck
         _nw[mode] = new Dictionary<string, object?>
         {
             ["modelLinks"] = model.Links.Count, ["blockedPairs"] = model.Links.Count(l => l.Blocked), ["lines"] = segments.Count, ["pathLines"] = path, ["dashedLines"] = dashed,
-            ["colours"] = bands, ["stationDots"] = stationDots, ["summary"] = _map.NetworkSummary, ["button"] = _map.NetworkButton.Text, ["buttonVisible"] = _map.NetworkButton.Visible,
+            ["colours"] = bands, ["stationDots"] = stationDots, ["summary"] = _map.NetworkSummary, ["button"] = _map.NetworkModeText, ["buttonVisible"] = _map.NetworkAvailable,
         };
         if (segments.Count == 0)
             Fail($"{mode}: the map draws no link line");
@@ -365,15 +365,15 @@ public sealed partial class MapCheck
             Fail($"{mode}: the blocked direct link is not drawn dashed");
         if (!_map.NetworkSummary.Contains("path via", StringComparison.Ordinal) && !_map.NetworkSummary.Contains("direct to", StringComparison.Ordinal))
             Fail($"{mode}: the caption has no path summary ({_map.NetworkSummary})");
-        if (!_map.NetworkButton.Visible)
-            Fail($"{mode}: the network button is not shown");
+        if (_map.Overlays.Find(MapView.NetworkOverlayId) is not { } netRow || !netRow.Available())
+            Fail($"{mode}: the network is not listed in the Overlays tool");
         if (_map.NetworkInfoText != _map.NetworkSummary)
             Fail($"{mode}: the pill beside the button says '{_map.NetworkInfoText}', not the summary '{_map.NetworkSummary}'");
         if (stationDots == 0)
             Fail($"{mode}: no ground station dot is shown on the near side of the home body");
         // The button and the signal pill overlap no HUD control and stay on screen.
         var screen = Hud?.GetViewport().GetVisibleRect() ?? new Rect2(0, 0, 1280, 720);
-        var mine = new[] { ("button", _map.NetworkButton.GetGlobalRect()), ("info", _map.NetworkInfoRect) };
+        var mine = new[] { ("info", _map.NetworkInfoRect) };
         var hudControls = new List<(string Name, Rect2 Rect)>();
         if (Hud is { } hud)
         {

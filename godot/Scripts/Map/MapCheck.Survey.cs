@@ -25,6 +25,13 @@ public sealed partial class MapCheck
 
     private readonly Dictionary<string, object?> _sv = new();
 
+    /// <summary>The resource overlay's row in the Overlays tool (after a refresh of the panel), or null.</summary>
+    private Button? OverlayRow()
+    {
+        Hud?.Overlays?.Refresh();
+        return Hud?.Overlays?.ButtonFor(MapView.ResourceOverlayId(MapView.AbundanceResource));
+    }
+
     private void SurveyDrive(double t)
     {
         if (t < _nextAt - 1e-9)
@@ -60,6 +67,9 @@ public sealed partial class MapCheck
             case 222:
             {
                 _map.FocusBody(Home().Id);
+                // Plan 689: the overlay is switched from the rail's Overlays tool; open it for the shot.
+                if (Hud?.Overlays is { Visible: false } panel)
+                    Hud.TogglePanel(panel, Periapsis.GodotHead.Ui.ToolRail.OverlaysId);
                 _map.Camera.OrbitMetres = 1.9e6;
                 _map.Camera.Pitch = 0.45;
                 _map.Camera.Yaw = 0.9;
@@ -69,14 +79,14 @@ public sealed partial class MapCheck
             }
             case 225:
             {
-                _map.AbundanceButton.EmitSignal(BaseButton.SignalName.Pressed); // off
+                OverlayRow()?.EmitSignal(BaseButton.SignalName.Pressed); // off
                 _nextAt = t + 0.6;
                 _step = 226;
                 break;
             }
             case 227:
             {
-                _map.AbundanceButton.EmitSignal(BaseButton.SignalName.Pressed); // on again
+                OverlayRow()?.EmitSignal(BaseButton.SignalName.Pressed); // on again
                 _nextAt = t + 0.6;
                 _step = 228;
                 break;
@@ -106,7 +116,8 @@ public sealed partial class MapCheck
                 var section = new Dictionary<string, object?>
                 {
                     ["body"] = home.Name, ["overlayBodies"] = _map.AbundanceBodies.Count, ["otherBodiesWithOverlay"] = others,
-                    ["buttonVisible"] = _map.AbundanceButton.Visible, ["buttonText"] = _map.AbundanceButton.Text,
+                    ["overlayRowListed"] = OverlayRow() is not null, ["panelVisible"] = Hud?.Overlays?.Visible, ["legend"] = _map.LegendText,
+                    ["rows"] = Hud?.Overlays?.RowIds.ToArray(),
                     ["meshVisible"] = mesh?.Visible, ["raster"] = map is null ? null : map.Width + "x" + map.Height,
                 };
                 _sv["on"] = section;
@@ -137,9 +148,11 @@ public sealed partial class MapCheck
                         Fail("an overlay texel differs from the field by " + worst.ToString("G3", CultureInfo.InvariantCulture));
                     section["low"] = map.LowFraction;
                     section["high"] = map.HighFraction;
-                    var text = _map.AbundanceButton.Text;
+                    var text = _map.LegendText;
                     if (!text.Contains("1 - 15 %", StringComparison.Ordinal))
-                        Fail("the button should name the scale 1 - 15 %: " + text);
+                        Fail("the legend should name the scale 1 - 15 %: " + text);
+                    if (OverlayRow() is null)
+                        Fail("the Overlays tool does not list the resource overlay");
                 }
                 _saveShot(System.IO.Path.Combine(_outDir, "survey-overlay.png"));
                 _nextAt = t + 0.2;
@@ -149,7 +162,7 @@ public sealed partial class MapCheck
             case 226:
             {
                 var mesh = _map.AbundanceMeshOf(Home().Id);
-                _sv["off"] = new Dictionary<string, object?> { ["meshVisible"] = mesh?.Visible, ["buttonText"] = _map.AbundanceButton.Text, ["on"] = _map.AbundanceOn };
+                _sv["off"] = new Dictionary<string, object?> { ["meshVisible"] = mesh?.Visible, ["legend"] = _map.LegendText, ["on"] = _map.AbundanceOn };
                 if (mesh is { Visible: true } || _map.AbundanceOn)
                     Fail("the button did not switch the overlay off");
                 _saveShot(System.IO.Path.Combine(_outDir, "survey-overlay-off.png"));

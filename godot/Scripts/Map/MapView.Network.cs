@@ -16,10 +16,8 @@ namespace Periapsis.GodotHead.Map;
 public sealed partial class MapView
 {
     private NetworkOverlay _network = null!;
-    private Button _networkButton = null!;
     private NetworkOverlayMode _networkMode = NetworkOverlayMode.ActiveVessel;
     private string _networkSummary = "";
-    private bool _networkButtonShown;
 
     /// <summary>The model drawn at the last update (empty with the network off).</summary>
     public NetworkOverlayModel NetworkModel { get; private set; } = NetworkOverlayModel.Empty;
@@ -27,8 +25,11 @@ public sealed partial class MapView
     /// <summary>The lines overlay.</summary>
     public NetworkOverlay Network => _network;
 
-    /// <summary>The button that cycles <see cref="NetworkMode"/>; visible only while the game's network is on.</summary>
-    public Button NetworkButton => _networkButton;
+    /// <summary>The words for the network's mode, as the Overlays tool shows them under the Network row (plan 689; it was the text of the network button).</summary>
+    public string NetworkModeText => ModeText(_networkMode);
+
+    /// <summary>True while the game's network is on (the overlay is listed then).</summary>
+    public bool NetworkAvailable => _session.CommNetEnabled;
 
     /// <summary>The caption text the network adds (the active vessel's summary), empty when none.</summary>
     public string NetworkSummary => _networkSummary;
@@ -45,8 +46,6 @@ public sealed partial class MapView
             if (value == _networkMode)
                 return;
             _networkMode = value;
-            if (_networkButton is not null)
-                _networkButton.Text = ButtonText(value);
             NetworkModeChanged?.Invoke(value);
         }
     }
@@ -59,7 +58,7 @@ public sealed partial class MapView
         _ => NetworkOverlayMode.ActiveVessel,
     };
 
-    private static string ButtonText(NetworkOverlayMode mode) => mode switch
+    private static string ModeText(NetworkOverlayMode mode) => mode switch
     {
         NetworkOverlayMode.All => "Network: all links",
         NetworkOverlayMode.Off => "Network: off",
@@ -72,14 +71,18 @@ public sealed partial class MapView
         _network = new NetworkOverlay();
         _overlay.AddChild(_network);
         _overlay.MoveChild(_network, 0);
-        _networkButton = UiKit.ActionButton(ButtonText(_networkMode));
-        _networkButton.Name = "NetworkButton";
-        _networkButton.ClipText = false;
-        _networkButton.CustomMinimumSize = new Vector2(UiTheme.Px(190f), UiTheme.Px(UiTheme.ActionButtonHeight));
-        _networkButton.Visible = false;
-        _networkButton.Pressed += () => NetworkMode = NextMode(_networkMode);
-        _overlay.AddChild(_networkButton);
-        // The controlled vessel's signal and path home, beside the button (the caption pill is already long with the facility notes).
+        // Plan 689: the network's mode is switched from the rail's Overlays tool (a row that cycles this vessel, all, off), not by a button of its own.
+        Overlays.Register(new OverlayEntry
+        {
+            Id = NetworkOverlayId,
+            Group = "Network",
+            Label = "Communication links",
+            Available = () => _session.CommNetEnabled,
+            IsOn = () => _networkMode != NetworkOverlayMode.Off,
+            Toggle = () => NetworkMode = NextMode(_networkMode),
+            Detail = () => ModeText(_networkMode) + " (press to change)",
+        });
+        // The controlled vessel's signal and path home, at the top centre (the caption pill is already long with the facility notes).
         var info = UiKit.Pill("", UiTheme.FontBody, active: false);
         _networkInfo = info.Pill;
         _networkInfoLabel = info.Label;
@@ -105,11 +108,6 @@ public sealed partial class MapView
     private void UpdateNetwork(Vector2 viewportSize)
     {
         var on = _session.CommNetEnabled;
-        if (on != _networkButtonShown)
-        {
-            _networkButtonShown = on;
-            _networkButton.Visible = on;
-        }
         _network.Begin();
         NetworkModel = on ? _session.NetworkOverlayNow(_networkMode) : NetworkOverlayModel.Empty;
         _networkSummary = on && _session.CommNetHud() is { Enabled: true } hud ? hud.Summary : "";
@@ -190,9 +188,6 @@ public sealed partial class MapView
     {
         _networkViewport = viewportSize;
         _networkTop = TopBandBottom?.Invoke() ?? 0f;
-        _networkButton.ResetSize();
-        var top = _networkTop > 0f ? _networkTop + UiTheme.Px(UiTheme.Gap) : UiTheme.Px(UiTheme.Margin);
-        _networkButton.Position = new Vector2((viewportSize.X - _networkButton.Size.X) * 0.5f, top);
         PlaceNetworkInfo();
     }
 
@@ -206,7 +201,8 @@ public sealed partial class MapView
         _networkInfoLabel.CustomMinimumSize = new Vector2(wide ? limit - UiTheme.Px(2f * UiTheme.PanelPadding) : 0f, 0f);
         _networkInfo.ResetSize();
         _networkInfo.Size = _networkInfo.GetCombinedMinimumSize();
-        _networkInfo.Position = new Vector2((_networkViewport.X - _networkInfo.Size.X) * 0.5f, _networkButton.Position.Y + _networkButton.Size.Y + UiTheme.Px(UiTheme.Gap));
+        _networkInfo.Position = new Vector2((_networkViewport.X - _networkInfo.Size.X) * 0.5f, (_networkTop > 0f ? _networkTop + UiTheme.Px(UiTheme.Gap) : UiTheme.Px(UiTheme.Margin))
+            + (_legend.Visible ? _legend.Size.Y + UiTheme.Px(UiTheme.Gap) : 0f)); // under the overlay's scale legend (plan 689)
     }
 
     /// <summary>Shows the active vessel's signal and path in the pill beside the button, laid out again only when its text changes.</summary>

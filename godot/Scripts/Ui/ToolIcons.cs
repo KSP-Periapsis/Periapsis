@@ -13,7 +13,7 @@ public static class ToolIcons
 {
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
-        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels",
+        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
         Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash";
@@ -43,6 +43,7 @@ public static class ToolIcons
         [CentreOfThrust] = Head + "<path d='M32 6v34M20 20l12-14 12 14'/><path d='M20 48c4 4 8 6 12 10 4-4 8-6 12-10' stroke-width='4'/><circle cx='32' cy='44' r='3' fill='white'/></svg>",
         [CentreOfLift] = Head + "<path d='M6 38c10-6 18-20 26-22 8 2 16 16 26 22-8 4-18 4-26 8-8-4-18-4-26-8z'/><circle cx='32' cy='34' r='4' fill='white'/></svg>",
         [Trash] = Head + "<path d='M10 16h44M24 16V8h16v8M16 16l3 40h26l3-40M28 26v22M36 26v22'/></svg>",
+        [Overlays] = Head + "<path d='M32 8 6 22l26 14 26-14z'/><path d='M6 34l26 14 26-14M6 44l26 14 26-14'/></svg>",
         [Vessels] =Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
     };
 

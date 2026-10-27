@@ -868,6 +868,9 @@ public partial class Boot : Node3D
         AddChild(_map);
         // Plan 429: which network links the map draws is a setting of the player (the shared settings file, the Godot head's section).
         _map.TopBandBottom = () => _hud?.CareerBarBottom ?? 0f;
+        // Plan 689: the rail's Overlays tool lists what the map registered.
+        if (_hud.Overlays is { } overlaysPanel)
+            overlaysPanel.Source = _map.Overlays;
         if (Settings is { } mapSettings)
         {
             _map.NetworkMode = mapSettings.NetworkOverlayMode;

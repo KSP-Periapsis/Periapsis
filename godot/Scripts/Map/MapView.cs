@@ -177,8 +177,8 @@ public sealed partial class MapView : Node3D
         _canvas = new CanvasLayer { Layer = 0, Visible = false };
         _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        CreateAbundanceUi(); // plan 685 (listed first in the Overlays tool)
         CreateNetworkUi(); // plan 429: the link lines go under the markers
-        CreateAbundanceUi(); // plan 685
         _arrows = new ManoeuvreOverlay();
         _overlay.AddChild(_arrows);
         _markers = new MapMarkers();
@@ -768,10 +768,8 @@ public sealed partial class MapView : Node3D
             // Plan 429: the tracking station draws no network lines; what the flight map drew is cleared.
             _network.Begin();
             _network.End();
-            _networkButton.Visible = false;
             _networkInfo.Visible = false;
             _networkInfoText = "";
-            _networkButtonShown = false;
             UpdateStationOverlay(world);
             return;
         }

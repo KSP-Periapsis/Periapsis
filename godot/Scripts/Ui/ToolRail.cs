@@ -30,6 +30,9 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the vessels tool (plan 286).</summary>
     public const string VesselsId = "vessels";
 
+    /// <summary>The id of the overlays tool (plan 689): the map's overlay switches, one registration each.</summary>
+    public const string OverlaysId = "overlays";
+
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
@@ -48,6 +51,7 @@ public sealed partial class ToolRail : VBoxContainer
         new(DockingId, "Docking", ToolIcons.Docking, "Docking: the target, its distance and closing speed, and dock (Enter); Y cycles the target", true),
         new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
         new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
+        new(OverlaysId, "Overlays", ToolIcons.Overlays, "Overlays: what the map draws over the bodies and the network (resource abundance, communication links); a new overlay is listed here", true),
         new(MessagesId, "Messages", ToolIcons.Message, "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones", true),
     };
 

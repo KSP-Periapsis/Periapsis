@@ -68,6 +68,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The docking tool's panel (plan 286); null until the node is in the tree.</summary>
     public DockingPanel? Docking { get; private set; }
 
+    /// <summary>Plan 689: the panel the rail's Overlays tool opens (the map's overlay switches); its <see cref="OverlaysPanel.Source"/> is set by the host.</summary>
+    public OverlaysPanel? Overlays { get; private set; }
+
     /// <summary>The vessels tool's panel (plan 286); null until the node is in the tree.</summary>
     public VesselsPanel? Vessels { get; private set; }
 
@@ -282,6 +285,8 @@ public partial class Hud : CanvasLayer
         root.AddChild(Crew);
         Docking = new DockingPanel(_session);
         root.AddChild(Docking);
+        Overlays = new OverlaysPanel();
+        root.AddChild(Overlays);
         Vessels = new VesselsPanel(_session, () => TakeControlKeyName());
         root.AddChild(Vessels);
         Transfer = new TransferPanel(_session);
@@ -302,6 +307,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(ContractTracker, id);
             else if (id == ToolRail.DockingId)
                 TogglePanel(Docking, id);
+            else if (id == ToolRail.OverlaysId)
+                TogglePanel(Overlays, id);
             else if (id == ToolRail.VesselsId)
                 TogglePanel(Vessels, id);
             else if (id == ToolRail.TransferId)
@@ -369,6 +376,7 @@ public partial class Hud : CanvasLayer
         Resources.Resized += Place;
         Crew.Resized += Place;
         Docking.Resized += Place;
+        Overlays.Resized += Place;
         Vessels.Resized += Place;
         Transfer.Resized += Place;
         Inbox.Resized += Place;
@@ -437,6 +445,9 @@ public partial class Hud : CanvasLayer
             case VesselsPanel vessels:
                 vessels.Refresh();
                 break;
+            case OverlaysPanel overlays:
+                overlays.Refresh();
+                break;
             case TransferPanel transfer:
                 transfer.Refresh(deltaSeconds);
                 break;
@@ -461,8 +472,8 @@ public partial class Hud : CanvasLayer
 
     /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>
     private Control[] ToolPanels() => ContractTracker is null
-        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox! }
-        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, ContractTracker };
+        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays! }
+        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, ContractTracker };
 
     /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
     private static void SetPlace(Control panel, Vector2 position)
@@ -724,6 +735,8 @@ public partial class Hud : CanvasLayer
             Docking.Refresh();
         if (Vessels is { Visible: true })
             Vessels.Refresh();
+        if (Overlays is { Visible: true })
+            Overlays.Refresh();
         if (ContractTracker is { Visible: true })
             ContractTracker.Refresh();
         // Plan 364: the unread count on the rail's Messages button.

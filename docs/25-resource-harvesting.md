@@ -405,6 +405,12 @@ the poles so `CapPixels` is not needed), drawn blue (the distribution's minimum)
 button that names the scale. The narrow-band scanner reads the value below as a percent up to its altitude once the body is surveyed; the surface scanner reads the
 exact local value when landed. The original's accuracy-per-biome text (`#autoLOC_439019`) is not modelled: the field has no biome term.
 
+**Plan 689 (owner observations, 2026-10-27).** The overlay is not a new button: it is a row of the rail's Overlays tool (the network's mode is another; a new overlay is one
+`OverlayRegistry.Register`), with a scale legend at the top centre while it is on. Owner observation: the original draws the abundance in stripes, bands with gaps between
+them, and the bands are themselves somewhat transparent, so terrain shows both in the gaps and through the colour. Ours: a shader over the raster, diagonal screen-space stripes
+(`MapView.AbundanceStripePeriod` 14 px, `AbundanceStripeDuty` 0.55) at `AbundanceBandOpacity` 0.55 on top of the ramp's own alpha. The pattern and its exact numbers are `[H]`
+(only "stripes, see-through" is the owner's observation).
+
 ### 11.10 What is still open
 
 Whether the original's overlay and survey progress match this (the survey's duration, the "polar" and band limits, the colour scale): needs shipped-game readings.
