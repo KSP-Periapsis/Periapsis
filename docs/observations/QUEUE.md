@@ -319,6 +319,21 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 |---|---|---|---|
 | Q-33-lab | The lab's science rate, its time base, what scientist level/count and the three bonuses do, and the saved lab state | P1 | **One session, sandbox or science game.** Craft: the large crewed lab + pod, batteries and solar enough for 15 charge/s, an antenna, 2 goo canisters, 1 thermometer. (1) On the pad, one level-1 scientist: run goo and thermometer, store in the lab, process both. Screenshot the lab panel (data held, "Data = Science", "sci/day", "Time w/ Data"). Quicksave; time-warp exactly 1 game day; read the stored science; quicksave again. (2) Repeat with a level-0 scientist (expect 0), then two scientists (sum of stars), changing one thing at a time. (3) In low home orbit, same experiments: compare with the pad (`SurfaceBonus`, `homeworldMultiplier`). (4) If possible, data from the moon processed in moon orbit (`ContextBonus`). (5) Watch the charge rate while idle-with-data vs researching (10 vs 5/s). Send: screenshots, and the two quicksaves' lab `MODULE` blocks (any `ScienceData` nodes in them) — the delta gives the rate. Time to read: game clock at each save |
 
+## Ready — space objects (`41`) — **P1 for Periapsis asteroid/comet vessels**
+
+### Q-ast-spawn — Asteroid spawning, tracking states, and one grab-and-drill test
+
+| | |
+|---|---|
+| **Question** | `41` §7: the spawn interval, what each `DISCOVERY.state` bit means, when untracked objects vanish, how size class relates to mass, how a comet is saved, and how drilling changes the rock's saved state. |
+| **Hypothesis** | `41` §3.2 `[P]`: lifetime counts from `lastObservedTime`, tracking resets it; `state` is a bit field (1 = detected only). §3.3 `[P]`: `massThreshold` = non-ore mass, drilling stops there. |
+| **Procedure** | One session, career or science save with the tracking station upgraded and a grabbing unit + small drill + battery unlocked. **A. Watch (≈20 min):** 1. Copy `persistent.sfs` aside (`S0`). In the tracking station note every Unknown Object: name, signal strength, size class, and which fields read Unknown. 2. Time-warp **2 game days**; save (`S1`). Note objects gained/lost. 3. Track one object (note it); save (`S2`). Untrack a different one; save (`S3`). 4. Warp until any untracked object disappears, or 20 game days; save (`S4`). If a comet appears at any point, track it and save (`S5`). **B. Grab and drill (≈30 min):** 5. Launch to one tracked asteroid (or use cheats/debug to place a craft beside one), save just before contact (`S6`). 6. Grab it; note the rock's mass and the grabbing unit's right-click fields; save (`S7`). 7. Run the drill 1 game hour; note Ore gained and the rock's mass; save (`S8`). Release; save (`S9`). |
+| **Measure** | Paste or keep `S0`–`S9`. From them: `SentinelScenario.NextSpawnTime` vs `UT` per save (spawn interval); `DISCOVERY.state`/`lifetime`/`lastObservedTime` before/after track/untrack; which object vanished and its `lastObservedTime + lifetime` vs the UT it vanished; module keys on the grabbed rock before/after drilling (`currentMass`, `abundance`, any new key marking "disturbed"); a comet's full `VESSEL` node if one appeared. |
+| **Promote to** | `41` §3.2 (state bits, lifetime rule), §3.3 (drilling, disturbance flag), §2.4 (spawn interval), §7 items 1, 5, 6, 7. |
+| **Priority** | P1 — Periapsis can ship asteroids from `41`'s `[P]` readings; this closes them. |
+
+---
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |
