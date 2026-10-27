@@ -494,6 +494,9 @@ public sealed partial class VesselEditor : Node
     /// <summary>The part models (the harness reads the definitions through it).</summary>
     public EditorPartModels Models => _models;
 
+    // Plan 700: the templates are models outside the tree; only the editor that built them can free them.
+    public override void _ExitTree() => _models.FreeTemplates();
+
     /// <summary>Env <c>PERIAPSIS_EDITOR_TIER=1..3</c> (harness): builds that tier's room whatever the game's level is.</summary>
     public const string TierVariable = "PERIAPSIS_EDITOR_TIER";
 

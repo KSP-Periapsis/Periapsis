@@ -71,6 +71,9 @@ public partial class BootFlow : Node
     /// <summary>The install folder in use ("" before the picker was confirmed).</summary>
     public string InstallRoot => _installRoot;
 
+    // Plan 700: the process is quitting; the statics' engine resources go before the servers do.
+    public override void _ExitTree() => ShutdownRelease.Run(this);
+
     public override void _Ready()
     {
         // Plan 641: the log is kept in memory from the first moment ("Report bug" reads its tail); its first line is the build's version and the machine.

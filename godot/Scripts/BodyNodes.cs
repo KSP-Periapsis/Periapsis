@@ -114,7 +114,12 @@ public sealed class BodyNodes
     {
         _relief.Stop();
         foreach (var entry in _nodes.Values)
+        {
             entry.Terrain?.Bake?.Stop();
+            // Plan 700: the chunks the scheduler holds (hidden, pooled or in flight) are not all under the tree; the engine's teardown crashed on the ones left.
+            entry.Terrain?.FreeAll();
+            entry.Terrain = null;
+        }
     }
 
     /// <summary>The spin root of a body id (its origin is the body centre), or null before its first frame.</summary>

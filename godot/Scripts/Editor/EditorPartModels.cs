@@ -40,6 +40,17 @@ public sealed class EditorPartModels
         _skin = new PartVariantSkin(_builder.Textures, gameDataDirectory);
     }
 
+    /// <summary>Plan 700: frees the part templates (models outside the tree that the editor copies); call it once, when the editor is leaving.</summary>
+    public void FreeTemplates()
+    {
+        foreach (var template in _templates.Values)
+        {
+            if (GodotObject.IsInstanceValid(template) && template.GetParent() == null)
+                template.Free();
+        }
+        _templates.Clear();
+    }
+
     /// <summary>The extracted model of a part whose template has been built (plan 332: the deploy preview needs its animation clips), or null.</summary>
     public ModelExtract? Extract(string partName)
     {

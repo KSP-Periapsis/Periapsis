@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Periapsis.Data.Audio;
@@ -58,6 +59,16 @@ public sealed partial class MusicPlayer : Node
     /// <summary>Length of the loaded track in seconds, 0 with none (harness).</summary>
     public double LengthSeconds => _player.Stream is AudioStreamWav w ? w.Data.Length / (double)(w.Stereo ? 4 : 2) / w.MixRate : 0.0;
 
+    // Plan 700: the clip loads make an engine object on a worker; one still running when the engine tears down crashed it (exit code 5 after a passed scenario).
+    private volatile bool _stopping;
+
+    public override void _ExitTree()
+    {
+        _stopping = true;
+        try { System.Threading.Tasks.Task.WaitAll(new Task?[] { _loading, _ambienceLoading }.OfType<Task>().ToArray(), TimeSpan.FromSeconds(20)); }
+        catch (AggregateException) { /* a load that failed has nothing to free */ }
+    }
+
     public override void _Ready()
     {
         AudioBuses.Ensure();
@@ -106,7 +117,7 @@ public sealed partial class MusicPlayer : Node
         {
             var loader = new InstallAudioLoader(root);
             var result = loader.Load(clip);
-            if (!result.IsLoaded || result.Audio is not { } audio)
+            if (_stopping || !result.IsLoaded || result.Audio is not { } audio)
                 return (clip, (AudioStreamWav?)null);
             return (clip, new AudioStreamWav
             {
@@ -161,7 +172,7 @@ public sealed partial class MusicPlayer : Node
             {
                 _loader ??= new InstallAudioLoader(root);
                 var result = _loader.Load(clip);
-                if (!result.IsLoaded || result.Audio is not { } audio)
+                if (_stopping || !result.IsLoaded || result.Audio is not { } audio)
                     return (clip, (AudioStreamWav?)null);
                 return (clip, new AudioStreamWav
                 {

@@ -367,7 +367,12 @@ public sealed partial class CrewPanel : DraggablePanel
     {
         _page = Math.Clamp(page, 0, PageCount - 1);
         foreach (var child in _grid.GetChildren())
+        {
             _grid.RemoveChild(child);
+            // Plan 700: an empty slot is not a tile that is kept; a removed one was never freed (a leaked canvas item at exit).
+            if (child is not CrewPortraitTile)
+                child.QueueFree();
+        }
         var first = _page * PageSize;
         for (var i = first; i < Math.Min(_aboard.Count, first + PageSize); i++)
         {

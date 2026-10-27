@@ -883,6 +883,17 @@ public sealed class VesselNodes
         _layoutParts = null;
     }
 
+    /// <summary>Plan 700: frees the part templates (models outside the tree that the vessels copy); they are shared, so call it once, when the game is leaving.</summary>
+    public void FreeTemplates()
+    {
+        foreach (var template in _templates.Values)
+        {
+            if (GodotObject.IsInstanceValid(template) && template.GetParent() == null)
+                template.Free();
+        }
+        _templates.Clear();
+    }
+
     /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
     public void Release()
     {
