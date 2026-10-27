@@ -165,6 +165,37 @@ One part (the large crewed lab). Lab: `containerModuleIndex = 0`, `dataStorage =
 
 The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboard and charge works through the data its container holds at `dataProcessingMultiplier x (1 + scientistBonus x scientists) / researchTime` Mits per second (a scientist counts as one star, `[H]`), paying `powerRequirement` per second; a datum finished is worth `scienceMultiplier` science per Mit, stored up to `scienceCap`, and is transmitted at its full value afterwards; the lab stops at the cap, without charge or crew. The surface, context and homeworld bonuses, the nearby-reset keys and the `RESOURCE_PROCESS` draw are read and not used. Owner observation needed: the lab's rate and what a processed result is worth.
 
+### 11.1 Census, units and what the data does not say (2026-10-27)
+
+**Derived from:** every `.cfg` (755), `.craft` (220) and `.sfs` (75) under the reference install, `Localization/dictionary.cfg` and `Experience/Traits.cfg`. No code consulted.
+
+**Census `[C]`.** `ModuleScienceLab` and `ModuleScienceConverter` appear in **1 of 755** config files (the large crewed lab, `CrewCapacity = 2`, preceded by a `ModuleScienceContainer` — the `containerModuleIndex = 0` target — with `evaOnlyStorage`, `storageRange = 2`, `allowRepeatedSubjects = True`). The keys and values are exactly those of section 11; no other part, expansion or mod config names either module. One more mention: `Contracts.cfg` `PART_REQUEST` (part `Large_Crewed_Lab`, module `ModuleScienceLab`, `MinimumScience = 15`), a station/outpost contract condition, not lab behaviour. **0 of 220** craft files carry the lab.
+
+**Saved state: none in the install `[C]`.** 10 of 75 saves mention the lab, all 14 mentions inside a contract `PartRequestParameter` (`partNames`, `moduleNames`); **0 of 75** hold a vessel with a lab part, so the original's saved lab keys, stored data and processed science cannot be censused, and no pair of saves gives a rate from a delta.
+
+**What the localised text ties to keys.** No key carries its own `#autoLOC` for meaning; the strings below are tied by wording and by their position in the dictionary among lab messages (`#autoLOC_6001028`–`6001038`, "Not Enough Crew", "The lab is full of data", "already has this data"), so each tie is `[P]` unless stated.
+
+| Key | Text | Reading |
+|---|---|---|
+| `crewsRequired` | `#autoLOC_239317` "Crews Required: <<1>>"; `6001028` "Not Enough Crew (<<1>>/<<2>>)" | crew aboard the lab part, a count `[P]` |
+| `dataStorage` | `239318` "Data Storage: <<1>>"; `239144` "not enough data storage to research <<2>>"; `239163` "Lab Analysis on <<1>> Complete (<<2>> data stored)"; `6001035/6` "full of data" | capacity in data units; data elsewhere is shown as "Data Size: <<1>> Mits" (`419739`), so Mits `[P]` |
+| (one subject per lab) | `239150` "experiment <<2>> has already been researched in this lab"; `6001037/8` | a subject is accepted once per lab `[P]` |
+| `scienceMultiplier` | `6001023` "<<1>> Data = <<2>> Science"; file comment "How much science does data turn into?" | data-to-science ratio shown per lab `[P]` |
+| converter rate | `6001025` "<<1>> sci/day"; `6001024` "<<1>>\nTime w/<<2>> Data:\n<<3>>" | **the UI states the rate in science per day** `[P]`; which day (home-world or 24 h) is not in the data |
+| `scienceCap` | `237928` "Science Full"; comment "How much science can we store before having to transmit?" | processed science is stored in the lab up to the cap, then must be sent `[P]` |
+| `powerRequirement`, `RESOURCE_PROCESS` | `237911` "No Power"; comment "EC/Sec to research" | charge per second while researching (5); the lab's own 10 is a second, separate draw whose trigger is unstated `[H]` |
+| crew | `237902` "Research stopped, no scientists present!"; Traits.cfg gives Scientist the `ScienceSkill` and `ScienceResetSkill` effects | research needs a scientist; resetting experiments in range is a scientist skill `[P]` |
+| transmit | `238985` "Received science lab research data from <<1>>"; `239337` "not enough useful findings"; `239331` "lab is already transmitting" | results go home by transmission; a minimum amount gates it, value not in data `[H]` |
+| `SurfaceBonus`, `ContextBonus`, `homeworldMultiplier`, `researchTime`, `dataProcessingMultiplier`, `interactionRange`, `canReset*` | **no string found** | meanings only from key names and comments |
+
+**Scientist bonus: the shipped comment contradicts section 11's model `[P]`.** The comment reads "Bonus per scientist star - need at least one! So 0.25x - 2.5x". With 0.25 per star, stars 0–5 and at most 2 crew in the part, 0.25x is one scientist at one star and 2.5x is two scientists at five stars (2 × 5 × 0.25). So the factor is **`scientistBonus × Σ stars over scientists aboard`**, not `1 + scientistBonus × scientists`; a zero-star scientist contributes nothing ("need at least one"). The arithmetic fit is the evidence; the reading of "star" as experience level is `[P]` (`35-crew-experience.md`).
+
+**`researchTime` `[H]`.** "Larger = slower. Exponential!" means the rate falls exponentially with the key (e.g. a factor `b^-researchTime`); the base is not in the data. The linear `/ researchTime` of section 11 is contradicted by that comment.
+
+**Bonuses `[H]`.** `SurfaceBonus = 0.1` (presumably while landed), `ContextBonus = 0.25` (by name: data from the body the lab is at), `homeworldMultiplier = 0.1` (by name: a reduction at the home world). The data says neither what each multiplies nor whether they add or multiply. No text, no comment.
+
+**Not in the data, stated plainly:** the rate formula and its time base; whether the rate depends on data still unprocessed (the "Time w/ <<2>> Data" string suggests the time depends on the amount held `[H]`); how bonuses combine; what triggers the 10/s draw; what data enters the lab worth (full Mits or reduced by earlier returns); the saved form. All go to `Q-33-lab` (`observations/QUEUE.md`).
+
 ## 12. Result texts, values and the save form
 
 **Result text.** The `RESULTS` keys of `ScienceDefs.cfg` are `<Body><token><Biome>` and coarser forms; counted over Kerbin, the Mun, Minmus, the star and two more planets: `SrfLanded` 47, `SrfLanded<Biome>` 38, `InSpace` 16, `InSpaceLow` 10, `FlyingLow<Biome>` 10, `FlyingLow` 9, `InSpaceHigh` 8, `InSpace<Biome>` 7, `Srf` 6, `FlyingHigh` 6, `SrfSplashed<Biome>` 5, and a few single oddities. The pick (`ScienceResultText`, `[H]`): the first key present of `Body+token+Biome`, `Body+Srf|Flying|InSpace+Biome`, `Body+token`, `Body+Srf|Flying|InSpace`, `default`, compared without case; among a repeated key a stable pick per subject id.
@@ -182,7 +213,7 @@ The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboa
 | Usage mask bits (section 9.2) | `[H]` | Which experiments the pod, a probe and a person outside offer in the original |
 | Reset of the goo from inside, and what a reset costs (`resourceToReset`, `resourceResetCost` are read and not charged) | `[H]` | Reset a goo canister in the original with and without a person outside |
 | The range rule (section 9.3) | `[H]` | The distance at which a person can take or store data |
-| Lab rate and result (section 11) | `[P]` | A lab's science over a few minutes with and without a scientist |
+| Lab rate and result (section 11, 11.1) | `[P]`; scientist factor contradicted by data | `Q-33-lab` |
 | Value of a transmitted and a recovered result (section 12) | `[P]` | The first return panel of three experiments, recovered and transmitted |
 | Where a boarding person's data goes | `[H]` | Board a pod after an EVA report |
 | The points curve and the subject cap (section 14) | `[P]` | One experiment at one situation: the value yielded by the first, second and third recovery, and by a transmission then a recovery |

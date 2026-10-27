@@ -313,6 +313,12 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 | **Falsifies** | Fit `ln(goal − T)` against t: not a straight line refutes exponential warm-up; its slope gives the time constant. Core not settling at the goal without a radiator refutes "goal is where it holds". `CoreThermalEnergy` / core temp equal on both saves and ≈ part mass × 800 supports §12.5's heat capacity; unequal refutes it. Editor `Core Heat xFer` for `foldingRadSmall` = 2.5 settles `maxEnergyTransfer` ÷1000. |
 | **Promote to** | `25` §10 time constants and §12.5–12.6 `[H]` → `[P]`/`[C]`; `CoreHeatModel.WarmSeconds`/`CoolSeconds`. |
 
+## Ready — science lab (`33` §11.1) — **P1 for the lab's rate**
+
+| Id | Question | Priority | Notes |
+|---|---|---|---|
+| Q-33-lab | The lab's science rate, its time base, what scientist level/count and the three bonuses do, and the saved lab state | P1 | **One session, sandbox or science game.** Craft: the large crewed lab + pod, batteries and solar enough for 15 charge/s, an antenna, 2 goo canisters, 1 thermometer. (1) On the pad, one level-1 scientist: run goo and thermometer, store in the lab, process both. Screenshot the lab panel (data held, "Data = Science", "sci/day", "Time w/ Data"). Quicksave; time-warp exactly 1 game day; read the stored science; quicksave again. (2) Repeat with a level-0 scientist (expect 0), then two scientists (sum of stars), changing one thing at a time. (3) In low home orbit, same experiments: compare with the pad (`SurfaceBonus`, `homeworldMultiplier`). (4) If possible, data from the moon processed in moon orbit (`ContextBonus`). (5) Watch the charge rate while idle-with-data vs researching (10 vs 5/s). Send: screenshots, and the two quicksaves' lab `MODULE` blocks (any `ScienceData` nodes in them) — the delta gives the rate. Time to read: game clock at each save |
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |
