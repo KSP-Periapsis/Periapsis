@@ -409,6 +409,14 @@ public sealed class World
         _vessels[index] = entry with { PanelAngles = angles };
     }
 
+    /// <summary>Plan 687: set the saved core thermal energy (kJ) of a vessel's drills, ore processors and RTGs, part instance id to energy. Null clears them.</summary>
+    public void SetCoreEnergies(int index, IReadOnlyDictionary<string, double>? energies)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { CoreEnergies = energies };
+    }
+
     /// <summary>Set per-part deploy states on a vessel (plan 072c). Null clears all states.</summary>
     public void SetDeployStates(int index, IReadOnlyDictionary<string, Craft.DeployState>? states)
     {
@@ -839,6 +847,7 @@ public sealed class World
                 TypeName: snap.TypeName,
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
+                CoreEnergies: snap.CoreEnergies,
                 DockedNames: snap.DockedNames,
                 PlaqueText: snap.PlaqueText,
                 ActionAssignmentsByPart: snap.ActionAssignmentsByPart,
@@ -1082,6 +1091,7 @@ public sealed class World
         var bHibernationStates = RenameKeys(b.HibernationStates, renamed);
         var bHibernateOnWarp = RenameKeys(b.HibernateOnWarp, renamed);
         var bPanelAngles = RenameKeys(b.PanelAngles, renamed);
+        var bCoreEnergies = RenameKeys(b.CoreEnergies, renamed);
         var merged = MergeInventories(a.Inventory, bInventory);
 
         // Plan 094: remember which vessel each joined port arrived with, so undocking can name the pieces.
@@ -1136,6 +1146,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(MergeById(a.WheelSteerAutoAdjust, RenameKeys(b.WheelSteerAutoAdjust, renamed)), asmParts),
             GrappleFreePivot: KeepForParts(MergeById(a.GrappleFreePivot, RenameKeys(b.GrappleFreePivot, renamed)), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
+            CoreEnergies: KeepForParts(MergeById(a.CoreEnergies, bCoreEnergies), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts), ActionAssignmentsByPart: KeepForParts(MergeById(a.ActionAssignmentsByPart, RenameKeys(b.ActionAssignmentsByPart, renamed)), asmParts), ActionGroups: a.ActionGroups ?? b.ActionGroups);
 
@@ -1997,6 +2008,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
+            CoreEnergies: KeepForParts(parent.CoreEnergies, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
             PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts),
@@ -2048,6 +2060,7 @@ public sealed class World
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
+                CoreEnergies: KeepForParts(parent.CoreEnergies, compParts),
                 DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
                 PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts),
                 AngularVelocity: pieceOmega[i].SqrMagnitude > 0 ? pieceOmega[i] : null));
@@ -2577,6 +2590,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
+            CoreEnergies: KeepForParts(parent.CoreEnergies, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups,
             PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, primaryParts));
@@ -2614,6 +2628,7 @@ public sealed class World
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 GrappleFreePivot: KeepForParts(parent.GrappleFreePivot, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
+                CoreEnergies: KeepForParts(parent.CoreEnergies, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
                 PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
             debrisCount++;
@@ -2810,6 +2825,9 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_EVA_HOLD", EvaLadderHoldCodec.Format(evaHold)));
         if (entry.PanelAngles is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_PANEL_ANGLES", FormatPartDoubles(entry.PanelAngles)));
+        // Plan 687: the core thermal energy (kJ) of each drill, ore processor and RTG (the original's CoreThermalEnergy, docs/25 12.5).
+        if (entry.CoreEnergies is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_CORE_ENERGY", FormatPartDoubles(entry.CoreEnergies)));
 
         // Plan 094: which vessel each docked port arrived with (escaped portId=name pairs)
         if (entry.DockedNames is { Count: > 0 })
@@ -3290,7 +3308,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null,
     IReadOnlyDictionary<string, string>? InventoryStates = null,
     IReadOnlyDictionary<string, double>? PartSkinTemperatures = null,
-    Vec3? AngularVelocity = null);
+    Vec3? AngularVelocity = null,
+    IReadOnlyDictionary<string, double>? CoreEnergies = null); // plan 687: core thermal energy (kJ) by part instance id
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

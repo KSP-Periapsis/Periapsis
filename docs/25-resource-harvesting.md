@@ -255,14 +255,13 @@ curve (§2, §4.2) whose maximum is 1. The reader is `CoreHeatData` and the curv
 
 What the install does not give, chosen here `[H]` (a reading of a running drill's core temperature against time would replace them):
 
-1. The core relaxes exponentially, 20 s time constant toward `max(goal, part temperature)` while a module of the part runs, 60 s toward
-   the part's temperature otherwise (`CoreHeatModel.WarmSeconds`, `CoolSeconds`).
+1. (Plan 394's two time constants, 20 s and 60 s, were replaced by a heat balance in plan 687: §12.7.)
 2. Efficiency = the module's curve (Hermite, automatic tangents, clamped to 0..1) at the core temperature. It scales what a module
    **makes** and not what it takes, so a cold ore processor draws its full charge and ore for a fraction of the fuel.
 3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
-4. Not modelled: heat passing from the core into the part (`CoreToPartRatio`, `HeatRadiantMultiplier`), `TemperatureModifier`,
-   `MaxCoolant`; the core temperature is not saved. Full key, radiator and saved-state census, and what the data
-   does not give: §12.
+4. Plan 687 now models the core-to-part flow (`CoreToPartRatio`), `TemperatureModifier`, `MaxCoolant`, radiators and the saved core
+   (§12.7). Still not modelled: `HeatRadiantMultiplier`, `CoreTempGoalAdjustment`. Full key, radiator and saved-state census, and what the
+   data does not give: §12.
 
 ## 11. From distribution to abundance at a position (2026-10-27, Q-25-abundance)
 
@@ -537,4 +536,27 @@ the core a steady 248 K. It gives 389 K and 6129 K for the other two values; the
 3. The scale of `maxEnergyTransfer` against the kW shown; what `CoreTempGoalAdjustment` and `MaxCalculationWarp` do.
 4. Whether a radiator draws `ElectricCharge` while it has nothing to cool.
 
-Q-25-coreheat (`observations/QUEUE.md`) is the reading that replaces §10's 20 s / 60 s `[H]`.
+Q-25-coreheat (`observations/QUEUE.md`) is the reading that replaces the `[H]` numbers of §12.7.
+
+### 12.7 What the engine does with it (plan 687) `[H]` except where it reads a key
+
+Every key and curve of §12.1 to §12.3 is read from the install (`CoreHeatData`, `CoreRadiatorData`); the numbers below are the engine's `[H]`, all in
+`CoreHeatModel`, none per part.
+
+1. Heat capacity: the saved energy is temperature times the part's mass times 800 (`standardSpecificHeatCapacity`), the one convention §12.5 supports;
+   the core's own temperature moves against 1 % of that (`CoreShareOfPartCapacity`), which warms a mini drill from 300 K in about two minutes.
+2. Units: `TemperatureModifier`, `PassiveEnergy` and `maxEnergyTransfer` are read as watts (x 0.001 = kW), the scale where the mini drill's modifier at its
+   goal (2500) equals the smallest radiator's transfer (2500, 2.5 kW).
+3. Balance in kW into the core: modifier of every running module + passive (`PassiveEnergy` x `CoreEnergyMultiplier`) - flow to the part
+   (`CoreToPartRatio` x 0.01 kW/K x temperature difference) - radiators.
+4. A radiator takes nothing at or below its target (goal while a module runs, part temperature while idle) and its full transfer at `overcoolFactor` x goal
+   above it, linearly between; all radiators of a core together at most `MaxCoolant` (kW); a radiator's transfer is shared by the cores it serves
+   (`parentCoolingOnly`: the cores attached to it; otherwise every core with a `MaxCoolant` above 0). A folding radiator must be deployed; a broken
+   radiator or an empty electric pool cools nothing. The radiators' electric draw stays the constant line of plan 394 (§12.6 item 4 is unobserved).
+5. Result for a mini drill: with a 12.5 kW radiator the core settles about 20 K above its goal (efficiency above 0.85); with none it settles near
+   730 K (efficiency below 0.2). Shutdown at `CoreShutdownTemp` ends the module until the core is below it, with `Core Overheating - shutting down`; the
+   install's curves go to 0 heat at the shutdown temperature of a drill, so only an externally heated core (or the mini processor, whose modifier stays
+   at 2500 up to 2000 K) reaches it.
+6. Saved as `PERIAPSIS_CORE_ENERGY` (part id = kJ), the original's `CoreThermalEnergy`; an original save's RTG value (about 15848) reads as 248 K.
+7. Not modelled: the heat that leaves the core does not warm the part's own temperature (under 1 kW), `CoreTempGoalAdjustment`,
+   `MaxCalculationWarp`, `HeatRadiantMultiplier`, `radiatorCoolingFactor`, `radiatorHeatingFactor`, `DefaultShutoffTemp`.

@@ -295,7 +295,7 @@ public sealed partial class DemoFreePlaySession
     {
         var runs = RunningConverters(entry);
         var harvesters = RunningHarvesters(entry, landed);
-        ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters); // plan 394
+        ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters, announce: recordReadout, powered: !recordReadout || !IsOutOfPower); // plans 394, 687
         if ((runs.Count == 0 && harvesters.Count == 0) || deltaTime <= 0)
         {
             if (recordReadout && (_lastConverterFractions.Count > 0 || _lastModuleFractions.Count > 0))

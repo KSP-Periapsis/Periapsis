@@ -67,8 +67,8 @@ public class ElectricChargePartTwo394Tests
             RESOURCE
             {
                 name = ElectricCharge
-                amount = 500
-                maxAmount = 1000
+                amount = 20000
+                maxAmount = 40000
                 flowMode = ALL_VESSEL
             }
             RESOURCE
@@ -127,9 +127,47 @@ public class ElectricChargePartTwo394Tests
         }
         PART
         {
+            name = demo.radpanel
+            title = Demo Core Radiator
+            category = Utility
+            mass = 0.03
+            MODULE
+            {
+                name = ModuleActiveRadiator
+                maxEnergyTransfer = 12500
+                overcoolFactor = 0.25
+                isCoreRadiator = true
+                RESOURCE
+                {
+                    name = ElectricCharge
+                    rate = 0.125
+                }
+            }
+        }
+        PART
+        {
+            name = demo.foldrad
+            title = Demo Folding Radiator
+            category = Utility
+            mass = 0.25
+            MODULE
+            {
+                name = ModuleActiveRadiator
+                maxEnergyTransfer = 12500
+                overcoolFactor = 0.25
+                isCoreRadiator = true
+            }
+            MODULE
+            {
+                name = ModuleDeployableRadiator
+                animationName = Deploy
+            }
+        }
+        PART
+        {
             name = demo.drill
             title = Demo Drill
-            mass = 0.05
+            mass = 0.25
             MODULE
             {
                 name = ModuleResourceHarvester
@@ -143,6 +181,14 @@ public class ElectricChargePartTwo394Tests
                 {
                     ResourceName = ElectricCharge
                     Ratio = 3
+                }
+                TemperatureModifier
+                {
+                    key = 0 10000
+                    key = 250 5000
+                    key = 500 2500
+                    key = 750 250
+                    key = 1000 0
                 }
                 ThermalEfficiency
                 {
@@ -158,6 +204,9 @@ public class ElectricChargePartTwo394Tests
                 name = ModuleCoreHeat
                 CoreTempGoal = 500
                 CoreShutdownTemp = 1000
+                CoreToPartRatio = 0.1
+                CoreEnergyMultiplier = 0.1
+                MaxCoolant = 50
             }
             MODULE
             {
@@ -184,23 +233,25 @@ public class ElectricChargePartTwo394Tests
 
     private const string Drill = "demo.drill_3";
 
-    private static string Craft() =>
+    private static string Craft(string? extraPart = null) =>
         "ship = EC Test\nversion = periapsis-test\ntype = VAB\n"
-        + "\nPART\n{\npart = demo.probe_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = demo.tank_2\nlink = demo.drill_3\nlink = demo.lamp_4\nlink = demo.rtg_5\nlink = demo.radiator_6\n}\n"
+        + "\nPART\n{\npart = demo.probe_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = demo.tank_2\nlink = demo.drill_3\nlink = demo.lamp_4\nlink = demo.rtg_5\nlink = demo.radiator_6\n"
+        + (extraPart is null ? "" : "link = " + extraPart + "_7\n") + "}\n"
+        + (extraPart is null ? "" : "\nPART\n{\npart = " + extraPart + "_7\npos = 0,-1,0\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n")
         + "\nPART\n{\npart = demo.tank_2\npos = 0,1,0\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n"
         + "\nPART\n{\npart = demo.drill_3\npos = 0.5,0,0\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n"
         + "\nPART\n{\npart = demo.lamp_4\npos = -0.5,0,0\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n"
         + "\nPART\n{\npart = demo.rtg_5\npos = 0,0,0.5\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n"
         + "\nPART\n{\npart = demo.radiator_6\npos = 0,0,-0.5\nrot = 0,0,0,1\nlink = demo.probe_1\n}\n";
 
-    private static DemoFreePlaySession Session(bool pad)
+    private static DemoFreePlaySession Session(bool pad, string? extraPart = null)
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-394-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "ec394.craft");
-        File.WriteAllText(craftPath, Craft());
+        File.WriteAllText(craftPath, Craft(extraPart));
         var s = DemoFreePlaySession.Create(
             bodyId: 2,
             altitudeAboveSurface: pad ? 0 : 200_000,
@@ -297,18 +348,120 @@ public class ElectricChargePartTwo394Tests
 
     // ── Core heat: the model ──────────────────────────────────────────────────────
 
+    private static IReadOnlyList<Periapsis.Sim.Curves.Keyframe> DrillCurve() =>
+        Assert.Single(ResourceHarvesterData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_drill"])).ThermalEfficiency!;
+
+    private static CoreHeatSpec DrillSpec() => CoreHeatData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_drill"])!.Value;
+
+    /// <summary>The offer of one radiator of the fixture (<c>maxEnergyTransfer</c> 12500, read as 12.5 kW, shared with no other core).</summary>
+    private static readonly RadiatorOffer[] OneRadiator = { new(12.5, 0.25) };
+
     [Fact]
-    public void A_running_core_closes_sixty_three_percent_of_the_gap_in_one_time_constant_and_never_overshoots()
+    public void The_core_reads_every_key_from_the_config_and_none_from_the_code()
     {
-        var t = CoreHeatModel.Step(300, 300, 500, running: true, CoreHeatModel.WarmSeconds);
-        Assert.Equal(300 + 200 * 0.6321205588, t, 6);
-        var settled = CoreHeatModel.Step(300, 300, 500, running: true, 1e6);
-        Assert.Equal(500.0, settled, 9);
-        // Stopped, it cools toward the part's temperature, with its own constant.
-        var cooled = CoreHeatModel.Step(500, 300, 500, running: false, CoreHeatModel.CoolSeconds);
-        Assert.Equal(300 + 200 * 0.3678794412, cooled, 6);
-        // A part hotter than the goal pulls the core past it.
-        Assert.Equal(700.0, CoreHeatModel.Step(300, 700, 500, running: true, 1e6), 9);
+        var spec = DrillSpec();
+        Assert.Equal(500.0, spec.GoalKelvin);
+        Assert.Equal(1000.0, spec.ShutdownKelvin);
+        Assert.Equal(0.1, spec.CoreToPartRatio, 12);
+        Assert.Equal(50.0, spec.MaxCoolantKw);
+        Assert.Equal(0.25, spec.MassTonnes, 12);
+        Assert.Equal(2500.0, CoreHeatModel.ModuleHeatKw(spec, 500, 1) * 1000.0, 6); // the curve's 2500 at the goal, as 2.5 kW
+        var radiator = CoreRadiatorData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_radpanel"])!.Value;
+        Assert.Equal(new CoreRadiatorSpec(12500, 0.25, false, true, false), radiator);
+        var folding = CoreRadiatorData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_foldrad"])!.Value;
+        Assert.True(folding.Deployable);
+        Assert.Null(CoreRadiatorData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_radiator"])); // no maxEnergyTransfer: an EC draw only
+    }
+
+    [Fact]
+    public void A_running_drill_warms_at_its_curve_heat_over_the_core_capacity()
+    {
+        // 300 K: the curve gives 4500, read as 4.5 kW; the core's capacity is 0.25 t x 800 x 1 % = 2 kJ/K; the loss to a part at 300 K is 0.
+        var t = CoreHeatModel.Step(DrillSpec(), 300, 300, 1, null, 1.0);
+        Assert.Equal(300 + 4.5 / 2.0, t, 1);
+    }
+
+    [Fact]
+    public void With_a_radiator_that_is_enough_the_core_reaches_its_goal_and_holds_there()
+    {
+        var spec = DrillSpec();
+        var t = CoreHeatModel.Step(spec, 300, 300, 1, OneRadiator, 1500.0);
+        Assert.InRange(t, 500.0, 530.0);
+        Assert.InRange(CoreHeatModel.Efficiency(DrillCurve(), t), 0.85, 1.0);
+        var later = CoreHeatModel.Step(spec, t, 300, 1, OneRadiator, 600.0);
+        Assert.Equal(t, later, 0); // held to within a kelvin
+    }
+
+    [Fact]
+    public void Without_a_radiator_the_core_runs_hot_and_its_efficiency_collapses()
+    {
+        var spec = DrillSpec();
+        var t = CoreHeatModel.Step(spec, 300, 300, 1, null, 3000.0);
+        Assert.InRange(t, 650.0, 800.0);
+        Assert.True(CoreHeatModel.Efficiency(DrillCurve(), t) < 0.5);
+    }
+
+    [Fact]
+    public void Radiators_together_take_no_more_than_the_cores_max_coolant()
+    {
+        var spec = DrillSpec();
+        var huge = new[] { new RadiatorOffer(1e6, 0.25) };
+        Assert.Equal(50.0, CoreHeatModel.RadiatorCoolingKw(spec, 900, 300, true, huge), 9);
+        // At the goal and below it a running core is not cooled.
+        Assert.Equal(0.0, CoreHeatModel.RadiatorCoolingKw(spec, 500, 300, true, huge), 9);
+        // An idle core is cooled down to its part's temperature, not to its goal.
+        Assert.True(CoreHeatModel.RadiatorCoolingKw(spec, 450, 300, false, OneRadiator) > 0.0);
+    }
+
+    [Fact]
+    public void A_long_warp_step_stays_between_the_part_and_the_hottest_the_curves_allow()
+    {
+        var spec = DrillSpec();
+        var t = CoreHeatModel.Step(spec, 300, 300, 1, null, 1e7);
+        Assert.InRange(t, 300.0, 1000.0);
+        var cooled = CoreHeatModel.Step(spec, 900, 300, 0, OneRadiator, 1e7);
+        Assert.InRange(cooled, 299.0, 301.0);
+    }
+
+    [Fact]
+    public void The_saved_energy_is_the_temperature_times_the_parts_heat_capacity()
+    {
+        var spec = DrillSpec();
+        Assert.Equal(400.0 * 0.25 * 800.0, CoreHeatModel.SavedEnergyKj(spec, 400), 6);
+        Assert.Equal(400.0, CoreHeatModel.KelvinOfSavedEnergy(spec, 80000.0), 9);
+    }
+
+    [Fact]
+    public void A_passive_core_is_heated_by_its_energy_curve_times_the_multiplier()
+    {
+        var rtg = CoreHeatData.ReadPart(PartCatalogue.FromText("""
+            PART
+            {
+                name = demo.rtgcore
+                mass = 0.08
+                MODULE
+                {
+                    name = ModuleCoreHeat
+                    CoreTempGoal = 350
+                    CoreShutdownTemp = 10000
+                    CoreEnergyMultiplier = 0.01
+                    MaxCoolant = 0
+                    PassiveEnergy
+                    {
+                        key = 0 25000
+                        key = 200 10000
+                        key = 250 50
+                        key = 300 25
+                        key = 350 0
+                    }
+                }
+            }
+            """).ByName["demo_rtgcore"])!.Value;
+        Assert.Equal(0.0, rtg.MaxCoolantKw);
+        Assert.Equal(50.0 * 0.01 * 0.001, CoreHeatModel.PassiveHeatKw(rtg, 250), 9);
+        Assert.Equal(0.0, CoreHeatModel.PassiveHeatKw(rtg, 400), 9);
+        // No radiator can cool it, whatever is offered.
+        Assert.Equal(0.0, CoreHeatModel.RadiatorCoolingKw(rtg, 600, 300, false, OneRadiator), 9);
     }
 
     [Fact]
@@ -323,8 +476,9 @@ public class ElectricChargePartTwo394Tests
         Assert.Equal(0.0, CoreHeatModel.Efficiency(entry.ThermalEfficiency, 1000), 9);
         Assert.Equal(0.0, CoreHeatModel.Efficiency(entry.ThermalEfficiency, 2000), 9); // clamps past the last key
         Assert.Equal(1.0, CoreHeatModel.Efficiency(null, 300), 12);
-        var core = CoreHeatData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_drill"]);
-        Assert.Equal(new CoreHeatSpec(500, 1000), core);
+        var core = CoreHeatData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_drill"])!.Value;
+        Assert.Equal(500.0, core.GoalKelvin);
+        Assert.Equal(1000.0, core.ShutdownKelvin);
     }
 
     [Fact]
@@ -353,7 +507,7 @@ public class ElectricChargePartTwo394Tests
     [Fact]
     public void A_cold_drill_draws_full_charge_and_digs_little_then_warms_to_full_rate()
     {
-        var s = Session(pad: true);
+        var s = Session(pad: true, extraPart: "demo.radpanel");
         Assert.NotNull(s.GetCoreHeatStatus(P, Drill));
         DeployAndStart(s);
 
@@ -364,20 +518,91 @@ public class ElectricChargePartTwo394Tests
         Assert.True(firstSecondOre > 0, "the drill digs a little while cold");
         Assert.True(firstSecondOre < 0.25 * 0.3 * 0.08, $"cold drill dug {firstSecondOre}, expected under a quarter of 0.024/s");
 
-        // A hundred seconds of running: five time constants, the core is at its goal and the drill at full rate.
-        Run(s, 100.0);
+        // Fifteen minutes of running with a radiator: the core is at its goal and held there, the drill near full rate.
+        Run(s, 900.0, dt: 0.5);
         var core = s.GetCoreHeatStatus(P, Drill)!.Value;
-        Assert.InRange(core.CoreKelvin, 495.0, 500.5);
-        Assert.InRange(core.Efficiency, 0.99, 1.0);
+        Assert.InRange(core.CoreKelvin, 495.0, 535.0);
+        Assert.InRange(core.Efficiency, 0.85, 1.0);
+        Assert.True(core.HeatKw > 0.0 && core.CoolingKw > 0.0 && core.MaxCoolingKw > 0.0);
         var ore1 = Amount(s, "Ore");
         Run(s, 10.0);
-        Assert.Equal(0.3 * 0.08 * 10.0, Amount(s, "Ore") - ore1, 3); // 0.024 units/s, docs/25 §2 and the 8 % abundance
+        var rate = (Amount(s, "Ore") - ore1) / 10.0;
+        Assert.InRange(rate, 0.85 * 0.3 * 0.08, 0.3 * 0.08 + 1e-9); // up to 0.024 units/s, docs/25 §2 and the 8 % abundance
+    }
+
+    [Fact]
+    public void Without_a_radiator_the_drill_runs_hot_and_digs_little()
+    {
+        var s = Session(pad: true);
+        DeployAndStart(s);
+        Run(s, 1500.0, dt: 0.5);
+        var core = s.GetCoreHeatStatus(P, Drill)!.Value;
+        Assert.InRange(core.CoreKelvin, 650.0, 800.0);
+        Assert.True(core.Efficiency < 0.5, $"efficiency {core.Efficiency}");
+        Assert.Equal(0.0, core.CoolingKw, 9);
+        Assert.Equal(0.0, core.MaxCoolingKw, 9);
+    }
+
+    [Fact]
+    public void A_folding_radiator_cools_only_once_it_is_deployed()
+    {
+        var s = Session(pad: true, extraPart: "demo.foldrad");
+        var radiator = "demo.foldrad_7";
+        var status = s.GetCoreRadiatorStatus(P, radiator);
+        Assert.NotNull(status);
+        Assert.False(status!.Value.Working);
+        Assert.Equal(12.5, status.Value.MaxKw, 9);
+        DeployAndStart(s);
+        Run(s, 600.0, dt: 0.5);
+        var core = s.GetCoreHeatStatus(P, Drill)!.Value;
+        Assert.Equal(0.0, core.MaxCoolingKw, 9); // folded: it offers nothing
+        Assert.True(core.CoreKelvin > 600.0);
+        Assert.Contains("not working", PartWindowModel.CoreRadiatorText(s.GetCoreRadiatorStatus(P, radiator)!.Value));
+    }
+
+    [Fact]
+    public void The_part_window_says_the_core_temperature_goal_and_the_radiators_cooling_in_kilowatts()
+    {
+        var s = Session(pad: true, extraPart: "demo.radpanel");
+        DeployAndStart(s);
+        Run(s, 600.0, dt: 0.5);
+        var drillText = PartWindowModel.CoreText(s.GetCoreHeatStatus(P, Drill)!.Value);
+        Assert.Contains("goal 500 K", drillText);
+        Assert.Contains("kW", drillText);
+        var radiatorText = PartWindowModel.CoreRadiatorText(s.GetCoreRadiatorStatus(P, "demo.radpanel_7")!.Value);
+        Assert.StartsWith("Radiator: cooling ", radiatorText);
+        Assert.Contains("of 12.5 kW", radiatorText);
+        var cooling = s.GetCoreRadiatorStatus(P, "demo.radpanel_7")!.Value.CoolingKw;
+        Assert.True(cooling > 0.0 && cooling <= 12.5, $"cooling {cooling} kW");
+    }
+
+    [Fact]
+    public void A_warm_core_survives_a_save_and_load()
+    {
+        var s = Session(pad: true, extraPart: "demo.radpanel");
+        DeployAndStart(s);
+        Run(s, 300.0, dt: 0.5);
+        var warm = s.GetCoreHeatStatus(P, Drill)!.Value.CoreKelvin;
+        Assert.True(warm > 400.0, $"core {warm}");
+
+        s.PrepareWorldForSave();
+        var text = s.World.ToFlightSaveText();
+        Assert.Contains("PERIAPSIS_CORE_ENERGY", text);
+        var fresh = Session(pad: true, extraPart: "demo.radpanel");
+        Assert.True(fresh.GetCoreHeatStatus(P, Drill)!.Value.CoreKelvin < warm - 100.0); // a new session's core is cold (its part's temperature)
+        var loaded = SimWorld.FromFlightSave(text, fresh.World.Bodies);
+        while (fresh.World.Vessels.Count > 0)
+            fresh.World.RemoveVessel(fresh.World.Vessels.Count - 1);
+        foreach (var v in loaded.Vessels)
+            fresh.World.AddVessel(v);
+        fresh.ApplyLoadedVesselState();
+        Assert.Equal(warm, fresh.GetCoreHeatStatus(P, Drill)!.Value.CoreKelvin, 3);
     }
 
     [Fact]
     public void A_drill_stops_above_its_shutdown_temperature_and_resumes_once_the_core_has_cooled()
     {
-        var s = Session(pad: true);
+        var s = Session(pad: true, extraPart: "demo.radpanel");
         DeployAndStart(s);
         Assert.True(s.SetCoreTemperature(P, Drill, 1100));
         var ore0 = Amount(s, "Ore");
@@ -386,21 +611,21 @@ public class ElectricChargePartTwo394Tests
         Assert.True(s.GetCoreHeatStatus(P, Drill)!.Value.ShutDown);
         Assert.Contains("shut down", PartWindowModel.CoreText(s.GetCoreHeatStatus(P, Drill)!.Value));
 
-        Run(s, 30.0); // 1100 K cools through 1000 K in about eight seconds at a 60 s time constant
+        Run(s, 60.0, dt: 0.5); // the radiator takes 12.5 kW from a 2 kJ/K core: well below 1000 K within a minute
         Assert.False(s.GetCoreHeatStatus(P, Drill)!.Value.ShutDown);
         // The curve reads 0 between about 800 K and its last key at 1000 K, so the core must cool on to the curve's working range first.
-        Run(s, 60.0);
+        Run(s, 120.0, dt: 0.5);
         Assert.True(Amount(s, "Ore") > ore0);
     }
 
     [Fact]
     public void A_core_that_has_cooled_to_its_part_leaves_no_state_behind()
     {
-        var s = Session(pad: true);
+        var s = Session(pad: true, extraPart: "demo.radpanel");
         DeployAndStart(s);
         Run(s, 5.0);
         Assert.Null(s.ExecuteAction(P, Drill, DemoFreePlaySession.ActionToggleDrill)); // stop
-        Run(s, 600.0, dt: 0.5); // ten cooling time constants
+        Run(s, 600.0, dt: 0.5); // the radiator cools an idle core to its part's temperature
         var core = s.GetCoreHeatStatus(P, Drill)!.Value;
         Assert.True(core.CoreKelvin < 300.0, $"core {core.CoreKelvin} K should be back at its part's temperature");
     }

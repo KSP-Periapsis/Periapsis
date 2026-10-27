@@ -257,10 +257,25 @@ public sealed partial class PartWindowModel
     }
 
     /// <summary>Plan 394: "Core: 480 K (goal 500 K), efficiency 100%", or "Core: 1020 K, shut down (overheated)".</summary>
-    public static string CoreText(CoreHeatStatus c) =>
-        c.ShutDown
+    public static string CoreText(CoreHeatStatus c)
+    {
+        var text = c.ShutDown
             ? string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K, shut down (overheated)", c.CoreKelvin)
             : string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K (goal {1:0} K), efficiency {2:0}%", c.CoreKelvin, c.GoalKelvin, c.Efficiency * 100.0);
+        // Plan 687: the heat made and the cooling taken, in the install's kW (docs/25 section 12.4); a core with no radiator offers none.
+        if (c.HeatKw > 0.0 || c.CoolingKw > 0.0 || c.MaxCoolingKw > 0.0)
+            text += string.Format(CultureInfo.InvariantCulture, ", heat {0:0.0} kW, cooling {1:0.0} of {2:0.0} kW", c.HeatKw, c.CoolingKw, c.MaxCoolingKw);
+        return text;
+    }
+
+    /// <summary>Plan 687: "Radiator: cooling 1.8 of 12.5 kW" (the part's own take, and its largest), with "folded" or "no charge" when it cannot work, and its reach.</summary>
+    public static string CoreRadiatorText(CoreRadiatorStatus r)
+    {
+        var text = string.Format(CultureInfo.InvariantCulture, "Radiator: cooling {0:0.0} of {1:0.0} kW", r.CoolingKw, r.MaxKw);
+        if (!r.Working)
+            text += " (not working: folded, broken or no charge)";
+        return text + (r.ParentCoolingOnly ? ", cools only nearby parts" : ", cools every core");
+    }
 
     /// <summary>The drill line: its state, ore rate, charge draw and abundance.</summary>
     public static string DrillText(DrillStatus d)
@@ -386,6 +401,9 @@ public sealed partial class PartWindowModel
         var core = session.GetCoreHeatStatus(vi, pid);
         if (core.HasValue)
             m.Info.Add(new PartWindowInfoRow("Core", CoreText(core.Value)));
+        var radiatorStatus = session.GetCoreRadiatorStatus(vi, pid);
+        if (radiatorStatus.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Core cooling", CoreRadiatorText(radiatorStatus.Value)));
         var drill = session.GetDrillStatus(vi, pid);
         if (drill.HasValue)
             m.Info.Add(new PartWindowInfoRow("Drill", DrillText(drill.Value)));

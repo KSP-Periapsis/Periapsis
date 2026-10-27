@@ -65,7 +65,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, string>? inventoryStates = null,
         IReadOnlyDictionary<string, double>? partSkinTemperatures = null,
         IReadOnlyDictionary<string, bool>? grappleFreePivot = null,
-        Periapsis.Sim.Math.Vec3? angularVelocity = null)
+        Periapsis.Sim.Math.Vec3? angularVelocity = null,
+        IReadOnlyDictionary<string, double>? coreEnergies = null)
     {
         AngularVelocity = angularVelocity;
         GrappleFreePivot = grappleFreePivot;
@@ -100,6 +101,7 @@ public sealed class FlightVesselSnapshot
         DockedNames = dockedNames;
         LightStates = lightStates;
         PanelAngles = panelAngles;
+        CoreEnergies = coreEnergies;
         ConverterStates = converterStates;
         HibernationStates = hibernationStates;
         HibernateOnWarp = hibernateOnWarp;
@@ -251,6 +253,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Saved sun-tracking angles in radians by tracking-panel part id, or null (plan 121).</summary>
     public IReadOnlyDictionary<string, double>? PanelAngles { get; }
+
+    /// <summary>Plan 687: core thermal energy (kJ) by part instance id, from <c>PERIAPSIS_CORE_ENERGY</c>.</summary>
+    public IReadOnlyDictionary<string, double>? CoreEnergies { get; }
 
     /// <summary>Docking-port part id to the name of the vessel that port arrived with, or null (plan 094).</summary>
     public IReadOnlyDictionary<string, string>? DockedNames { get; }

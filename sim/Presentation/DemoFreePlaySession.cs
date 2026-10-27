@@ -1550,6 +1550,8 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 121: the panels' tracking angles go onto the world record with the rest.
         SyncPanelAnglesToWorld();
+        // Plan 687: the cores' thermal energy goes onto the world records the same way.
+        SyncCoreEnergiesToWorld();
         // Plan 375: the group switches the sim keeps itself (SAS, RCS, brakes, gear, lights).
         SyncActionGroupsToWorld();
 
@@ -1602,6 +1604,7 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
         var vessel = World.Vessels[PrimaryVesselIndex];
+        LoadCoreEnergiesFromWorld(); // plan 687
 
         // The session's flight state still describes the craft it was created with. Rebuild it
         // from the loaded record: physics from the saved orbit (a craft saved mid-ascent is still
