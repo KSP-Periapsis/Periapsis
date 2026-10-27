@@ -17,6 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Mainsail v2 plume is wider than its bell - [owner, 2026-10-27, from plan 690's glow screenshot]
+
+In plan 690's `glow-warm.png` (a single Mainsail v2, camera 7 m out, full throttle) the flame at the nozzle exit is larger than the bell's mouth; it should start at the bell's exit diameter. Likely the plume's scale or anchor for this part (the plume config's size against the model's exit transform, or the scale applied twice). Owner's method: photograph every engine firing at ground level (one shot each, same framing) and compare the flame's start against the bell; fix every mismatch, not only the Mainsail.
+
 ### Flaky: `TerrainChunkSchedulerTests.MeshCache_NeverExceedsCapacity_AndEvictsOldestFirst` - [found 2026-10-27, plan 687 full run]
 
 Failed once in a full `dotnet test Periapsis.sln` run with the install set (Data 1 of 1514), passes alone. Not investigated; likely order or timing dependence on shared state in the full run.
