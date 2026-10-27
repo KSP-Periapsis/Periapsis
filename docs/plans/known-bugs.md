@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: a part aimed at a flat wing face can mount with the normal 61 degrees off - [verified, plan 702 sweep; not today's merges]
+
+`-harness editor-fixes` fails "the mount normal must be the face's, the worst dot is 0.481" (`wingFaceSweep`: 15 cursor points on a `structuralWing`, one has the hit normal 61 degrees from the drawn face's; mount point error 5 mm, wrong parent 0). Bisected (the check printed 1.0 before): two independent causes, both yesterday. Plan 655 (`b9cde47f`): the added `SquareNormalToAxis(..., 180.0)` after the meridian snap in `EditorSurfaceAttach.Resolve` (removing that line gives 1.0 at that commit; limiting it to 25 degrees did not, so the flat-wing case is not the angle test alone). Plan 665 (`609887ac`): `EdgeFaceDot` 0.97 (with 0.8 and no 655 line the sweep prints 1.0; with 0.97 and no 655 line 0.487), a cursor point on the wing's bevel region now counts as an edge and the normal is flattened into the plane. Fix: make the 655 squaring apply to a round hull only, and have the sweep skip cursor points whose drawn normal is within the bevel (below `EdgeFaceDot` of the thin axis).
+
+### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
+
+`editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
+
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
 Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
