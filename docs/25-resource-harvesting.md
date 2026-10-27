@@ -261,7 +261,8 @@ What the install does not give, chosen here `[H]` (a reading of a running drill'
    **makes** and not what it takes, so a cold ore processor draws its full charge and ore for a fraction of the fuel.
 3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
 4. Not modelled: heat passing from the core into the part (`CoreToPartRatio`, `HeatRadiantMultiplier`), `TemperatureModifier`,
-   `MaxCoolant`; the core temperature is not saved.
+   `MaxCoolant`; the core temperature is not saved. Full key, radiator and saved-state census, and what the data
+   does not give: §12.
 
 ## 11. From distribution to abundance at a position (2026-10-27, Q-25-abundance)
 
@@ -409,3 +410,131 @@ exact local value when landed. The original's accuracy-per-biome text (`#autoLOC
 
 Whether the original's overlay and survey progress match this (the survey's duration, the "polar" and band limits, the colour scale): needs shipped-game readings.
 The narrow-band scanner's own readout in the original (a KerbNet window) is not built; the part window row stands for it.
+
+## 12. Core heat and radiators: full census (2026-10-27, Q-25-coreheat)
+
+**Derived from:** every `.cfg` under `GameData` (`Squad`, `SquadExpansion`), the `en-us` strings in `dictionary.cfg`,
+`Physics.cfg`, and every `.sfs` and `.craft` in the install (**295** files), read by throwaway scripts taking the
+install path as an argument. No loader, assembly or decompiled source consulted. This extends §10; §10's `[H]` rules
+stand until Q-25-coreheat is run.
+
+**Summary: the data fixes every key and curve, the on-screen units (K, kW, %) and one saved energy number per core.
+It does not fix the time constants, the core's heat capacity, or how energy moves core → part → radiator.**
+
+### 12.1 `ModuleCoreHeat` key census `[C]`
+
+5 parts carry it (5 of 358, one block each); all 5 blocks have the same 14 scalar keys:
+
+| Key | `rtg` | `MiniDrill` | `RadialDrill` | `MiniISRU` | `ISRU` |
+|---|---|---|---|---|---|
+| `CoreTempGoal` | 350 | 500 | 500 | 1000 | 1000 |
+| `CoreShutdownTemp` | 10000 | 1000 | 1000 | 1500 | 4000 |
+| `CoreToPartRatio` | 0.1 | 0.1 | 0.1 | 0.1 | 0.1 |
+| `CoreTempGoalAdjustment` | 0 | 0 | 0 | 0 | 0 |
+| `CoreEnergyMultiplier` | 0.01 | 0.1 | 0.1 | 0.1 | 0.1 |
+| `HeatRadiantMultiplier` | 0.01 | 0.25 | 0.25 | 0.25 | 0.05 |
+| `CoolingRadiantMultiplier` | 0 | 0 | 0 | 0 | 0 |
+| `HeatTransferMultiplier` | 0 | 0 | 0 | 0 | 0 |
+| `CoolantTransferMultiplier` | 0 | 0.01 | 0.01 | 0.01 | 0.01 |
+| `radiatorCoolingFactor` | 0 | 1 | 1 | 1 | 1 |
+| `radiatorHeatingFactor` | 0 | 0.05 | 0.05 | 0.05 | 0.05 |
+| `MaxCalculationWarp` | 1000 | 1000 | 1000 | 1000 | 1000 |
+| `MaxCoolant` | 0 | 50 | 100 | 75 | 200 |
+| curve | `PassiveEnergy` 0→25000, 200→10000, 250→50, 300→25, 350→0 | — | — | — | — |
+
+Part fields beside it: `mass` 0.08 / 0.25 / 1.25 / 1.25 / 4.25 t; `maxTemp` 1200 / 2000 ×4; none of the 5 sets
+`thermalMassModifier` or `heatConductivity`. `Physics.cfg`: `standardSpecificHeatCapacity = 800` ("kJ / tonne-K").
+
+Negative results `[C]`: **no `TemperatureModifier` or `ThermalEfficiency` curve inside any `ModuleCoreHeat`** — both
+live on the converter/harvester modules (§12.3). No key is named for a time constant, a core heat capacity or a warm-up
+rate. Only `rtg` has `PassiveEnergy`. `M3X_Reactor` (one craft block, §4.3) has no config in the install; its keys
+are unknown.
+
+### 12.2 Radiator modules `[C]`
+
+6 parts. Every `ModuleActiveRadiator` has `overcoolFactor = 0.25`, `isCoreRadiator = true` and one `RESOURCE`
+`ElectricCharge` node:
+
+| Part | `maxEnergyTransfer` | EC `rate` | `parentCoolingOnly` | `ModuleDeployableRadiator` | `mass` t |
+|---|---|---|---|---|---|
+| `foldingRadSmall` | 2500 | 0.025 | absent | yes | 0.05 |
+| `foldingRadMed` | 12500 | 0.125 | absent | yes | 0.25 |
+| `foldingRadLarge` | 50000 | 0.5 | absent | yes | 1.0 |
+| `radPanelSm` | 2500 | 0.025 | true | no | 0.01 |
+| `radPanelEdge` | 7500 | 0.025 | true | no | 0.03 |
+| `radPanelLg` | 10000 | 0.025 | true | no | 0.05 |
+
+All six: `maxTemp = 2500`, `emissiveConstant = 0.90`, `heatConductivity = 0.001` (config comment: built-in
+insulators), `skinInternalConductionMult = 2000`; `thermalMassModifier` 2.5 (folding) / 5 (panels). On the 3 folding
+parts EC `rate` / `maxEnergyTransfer` = 1/100000; the panels do not follow it. `ModuleDeployableRadiator` carries the
+solar-panel tracking keys (`pivotName`, `raycastTransformName`, `trackingSpeed = 0.1`, `windResistance = 2.5`,
+`retractable = true`). `isCoreRadiator = false` and `parentCoolingOnly = false` never occur, so those cases are unobserved.
+
+Saved form: 24 `ModuleActiveRadiator` blocks (`IsCooling` `False` ×23, `True` ×1) and 2 `ModuleDeployableRadiator`
+blocks (`deployState = RETRACTED`, `storedAnimationTime`, `storedAnimationSpeed`, `currentRotation`) in 2 `.sfs` files.
+No saved energy or temperature key on a radiator.
+
+### 12.3 Converter and harvester curves `[C]`
+
+All 14 heat-generating modules (`ISRU` 4, `MiniISRU` 4, and on each drill the harvester, asteroid drill and comet drill)
+have `GeneratesHeat = true`, `UseSpecialistHeatBonus = true`, `SpecialistHeatFactor = 0.1`, `TemperatureModifier` and
+`ThermalEfficiency`; the 8 processor modules also have `DefaultShutoffTemp = .8`. The 2 `FuelCell` converters have
+`GeneratesHeat = false` and neither curve. Curves are identical on every module of a part:
+
+| Part | `TemperatureModifier` | `ThermalEfficiency` |
+|---|---|---|
+| `MiniDrill` | 0→10000, 250→5000, 500→2500, 750→250, 1000→0 | 0→0.1, 250→0.1, 500→1, 750→0.1, 1000→0 |
+| `RadialDrill` | 0→10000, 250→7500, 500→5000, 750→500, 1000→0 | as `MiniDrill` |
+| `MiniISRU`, `ISRU` | §4.2 table | §4.2 table |
+
+Readings `[P]`: each `ThermalEfficiency` peaks at 1 exactly at its part's `CoreTempGoal` (500 / 1000). Each
+`TemperatureModifier` falls monotonically and reaches 0 at a temperature ≥ `CoreShutdownTemp`. That is the shape of a
+heat input that is large while the core is cold and vanishes when it is hot: the module's heat output against core
+temperature. That it is a power in kW is suggested only by magnitude and by `Req'd cooling: <<1>>kW` `[H]`.
+`DefaultShutoffTemp = .8` reads as a fraction (of `CoreShutdownTemp`?) `[H]`.
+
+### 12.4 What the on-screen text says (strings `[C]`, mapping to keys `[P]`/`[H]`)
+
+| Tag | Text | Likely key |
+|---|---|---|
+| `#autoLOC_205093` | `Optimum Temp: <<1>>K` | `CoreTempGoal` `[P]` |
+| `#autoLOC_205094` | `Shutdown Temp: <<1>>K` | `CoreShutdownTemp` `[P]` |
+| `#autoLOC_205095` | `Insulation: <<1>>%` | `CoreToPartRatio` (0.1 → 10 %?) or `HeatRadiantMultiplier` `[H]` |
+| `#autoLOC_205100` | `Req'd cooling: <<1>>kW` | `TemperatureModifier` at the goal `[H]` |
+| `#autoLOC_205103` | `Max Cooling: <<1>>kW` | radiator capacity reaching the core `[H]` |
+| `#autoLOC_232038` | `Core Heat xFer: <<1>>kW` | `maxEnergyTransfer`; scale unknown (2500 → 2.5 kW if ÷1000) `[H]` |
+| `#autoLOC_232057`, `232060` | `Max Cooling: <<1>>kW`, `Transfer Rate: <<1>>%` | radiator part cooling `[H]` |
+| `#autoLOC_232065` | `Cools up to <<1>>x part temp.` | `overcoolFactor` `[P]` |
+| `#autoLOC_232067`, `232071` | `Active cooling for all parts`, `- Cools only nearby parts.` | `parentCoolingOnly` absent / true `[P]` |
+| `#autoLOC_204715` | `Core Overheating - shutting down` | `CoreShutdownTemp` reached `[P]` |
+
+Displayed units are kelvin for temperatures and kW for heat flows `[C]`. The drill and processor descriptions
+(`#autoLOC_500653`, `500659`, `500662`, `500668`) say they "operate best at their ideal operating temperatures", shut
+down automatically on overheating, and that radiators help — qualitative only.
+
+### 12.5 Saved core state `[C]`
+
+39 `ModuleCoreHeat` blocks in 295 files (21 in 10 `.craft`, 18 in 3 `.sfs`). Keys on 39 of 39: `name`, `isEnabled`,
+`stagingEnabled`, `CoreThermalEnergy`, `CoreTempGoalAdjustment`, `lastUpdateTime`. `CoreTempGoalAdjustment = 0` on 39
+of 39; on `.craft` all three values are 0. **All 18 `.sfs` blocks belong to `rtg`; 0 of 75 saves hold a drill or
+processor core**, so no pair of saves of a running drill or processor exists.
+
+`.sfs` values: `lastUpdateTime` equals the save's `UT` on 10 of 18 and is earlier (by 595–11517 s) on 8, those on
+other vessels than the active one `[P]`. `CoreThermalEnergy` is **15848.53 ± 0.01** on 11 of 18 and 15852.23–.24 on 3,
+across three unrelated scenarios whose part `temp` spans 203–311 K: the core value does not follow the part temperature
+`[C]`. The other 4: 24884.81 ×2 (part 95 K) and 392277.15 ×2 (part 203 K).
+
+Arithmetic, not evidence `[H]`: `rtg` thermal mass by `Physics.cfg` is 0.08 × 800 = 64 kJ/K, and 15848.53 / 64 =
+247.6 K, on the knee of `PassiveEnergy` (250 → 50). That would make energy = core temperature × part thermal mass and
+the core a steady 248 K. It gives 389 K and 6129 K for the other two values; the second is unexplained, as is why a
+350 K goal sits above the steady value. One part type and one hypothesis do not fix a heat capacity.
+
+### 12.6 Not in the data
+
+1. Time constants of warm-up and cool-down, and the core's heat capacity (§12.5 is one hypothesis on one part).
+2. How `TemperatureModifier`, `CoreEnergyMultiplier`, `HeatRadiantMultiplier`, `CoreToPartRatio`,
+   `CoolantTransferMultiplier`, `radiatorCoolingFactor`, `radiatorHeatingFactor` and `MaxCoolant` combine.
+3. The scale of `maxEnergyTransfer` against the kW shown; what `CoreTempGoalAdjustment` and `MaxCalculationWarp` do.
+4. Whether a radiator draws `ElectricCharge` while it has nothing to cool.
+
+Q-25-coreheat (`observations/QUEUE.md`) is the reading that replaces §10's 20 s / 60 s `[H]`.

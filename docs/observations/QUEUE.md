@@ -301,6 +301,18 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 | **Falsifies** | A: game 1 = game 2 at all 8 points refutes seed dependence; any change on reload refutes determinism. B: values outside 1–15 % refute §11.3's unit reading; a step coinciding with biome edges in ≥ 2/3 of crossings supports biome modulation; the autocorrelation length along the transects is what `Dispersal` is fitted against. C: surface ≠ overlay at the same spot quantifies the "accuracy" step; drill rate / abundance constant across the 3 working places supports rate ∝ abundance (refuted if the ratio spreads more than 10 %); the low place tests `HarvestThreshold` (`MiniDrill` should refuse, `RadialDrill` has none). |
 | **Promote to** | `25` §11 `[P]`/`[H]` → `[C]`; inputs for Periapsis's seeded field (owner design choice where it stays open). |
 
+### Q-25-coreheat — How fast does a drill or processor core heat, and what does a radiator do?
+
+| | |
+|---|---|
+| **Question** | Core temperature against time for a running drill and ore processor, with and without a radiator; what the part window's cooling numbers are. |
+| **Hypothesis** | Exponential approach to `CoreTempGoal`, ~20 s time constant, held there by radiators and overshooting without **[H]** (`25` §10, §12). |
+| **Setup** | Sandbox, debug menu allowed. Home body's second moon (`Minmus`), landed, flat ground, Ore present. Craft A: probe core, large battery bank, solar or `rtg`s, `RadialDrill`, `MiniISRU`, `SmallTank` with ~300 Ore, legs, no radiator. Craft B: same plus one `foldingRadSmall`, deployed. Turn on the part-window core temperature readout (right-click the part; enable advanced thermal info in settings if needed). Before running: screenshot the editor info panel of `RadialDrill`, `MiniISRU`, `foldingRadSmall`, `radPanelSm`. |
+| **Procedure** | (≈30 min). For each craft: 1. Read core temp and part temp at rest. 2. Start the drill only; read core temp, part temp, efficiency/status line at 0, 30 s, 60 s, 120 s (video and step through is easiest). 3. Stop it; read again at +30 s, +60 s, +120 s. 4. Repeat 2–3 with the `MiniISRU` (one recipe). 5. On craft B also read the radiator's part window (cooling kW, `IsCooling`). 6. Quicksave after step 2's 120 s reading and once after step 3; keep both `persistent.sfs`/quicksave files. |
+| **Measure** | CSV: `craft, part, phase (run/stop), t_s, core_K, part_K, efficiency_or_status, radiator_kW`. Plus the 4 editor screenshots and the 2 saves per craft (`CoreThermalEnergy` at two known core temperatures). |
+| **Falsifies** | Fit `ln(goal − T)` against t: not a straight line refutes exponential warm-up; its slope gives the time constant. Core not settling at the goal without a radiator refutes "goal is where it holds". `CoreThermalEnergy` / core temp equal on both saves and ≈ part mass × 800 supports §12.5's heat capacity; unequal refutes it. Editor `Core Heat xFer` for `foldingRadSmall` = 2.5 settles `maxEnergyTransfer` ÷1000. |
+| **Promote to** | `25` §10 time constants and §12.5–12.6 `[H]` → `[P]`/`[C]`; `CoreHeatModel.WarmSeconds`/`CoolSeconds`. |
+
 ## Ready — presentation (`10`) — **P1**
 
 | Id | Question | Priority |
