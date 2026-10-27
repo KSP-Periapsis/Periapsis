@@ -76,7 +76,8 @@ public sealed class ModuleSupport
     /// <summary>Builds the table from a part list: the stock parts' module names are known, any other part's remaining names are unsupported.</summary>
     public static ModuleSupport Build(IEnumerable<PartDefinition> parts)
     {
-        var known = new HashSet<string>(StringComparer.Ordinal);
+        // Plan 673: the plugin modules this project reimplements from their configs (phase 7) count as known whichever folder declares them.
+        var known = new HashSet<string>(B9PartSwitch.ImplementedModules, StringComparer.Ordinal);
         var list = parts as IReadOnlyList<PartDefinition> ?? parts.ToList();
         foreach (var part in list)
             if (!IsModPart(part))
@@ -132,9 +133,17 @@ public sealed class ModuleSupport
     /// The <c>MODULE</c> nodes of a craft part (or saved part) this build does not implement: those whose name a part of the catalogue declares and no stock part does
     /// (<see cref="Unsupported"/>). The list is the nodes themselves, kept verbatim, in file order; null when there are none.
     /// </summary>
-    public IReadOnlyList<ConfigNode>? UnsupportedNodesOf(IEnumerable<ConfigNode> childNodes)
+    public IReadOnlyList<ConfigNode>? UnsupportedNodesOf(IEnumerable<ConfigNode> childNodes) => KeptNodes(childNodes, includeImplemented: false);
+
+    /// <summary>
+    /// Plan 673: the nodes <see cref="UnsupportedNodesOf"/> keeps plus those of the plugin modules this build implements but writes no state for (the B9 part switch: its
+    /// <c>currentSubtype</c> is read, never changed by the editor, and must survive a save). The editor draft and the saved part keep these.
+    /// </summary>
+    public IReadOnlyList<ConfigNode>? KeptNodesOf(IEnumerable<ConfigNode> childNodes) => KeptNodes(childNodes, includeImplemented: true);
+
+    private IReadOnlyList<ConfigNode>? KeptNodes(IEnumerable<ConfigNode> childNodes, bool includeImplemented)
     {
-        if (Unsupported.Count == 0)
+        if (Unsupported.Count == 0 && !includeImplemented)
             return null;
         List<ConfigNode>? kept = null;
         foreach (var node in childNodes)
@@ -142,7 +151,10 @@ public sealed class ModuleSupport
             if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
                 continue;
             var values = node.GetValues("name");
-            if (values.Count == 0 || !_unsupportedNames.Contains(values[0].Trim()))
+            if (values.Count == 0)
+                continue;
+            var name = values[0].Trim();
+            if (!_unsupportedNames.Contains(name) && !(includeImplemented && B9PartSwitch.ImplementedModules.Contains(name)))
                 continue;
             (kept ??= new List<ConfigNode>()).Add(node);
         }

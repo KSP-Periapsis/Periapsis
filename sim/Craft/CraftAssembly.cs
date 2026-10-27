@@ -213,6 +213,8 @@ public sealed class CraftAssembly
             double? dryMassKg = null;
             if (catalogue is not null && catalogue.TryGetValue(cp.GetPartName(), out var foundDef))
             {
+                // Plan 673: a B9 switcher's saved subtype (currentSubtype) decides the part's mass and resources; the catalogue's definition is the default subtype's.
+                foundDef = foundDef.WithB9Choices(B9PartSwitch.SavedChoices(cp.ChildNodes));
                 def = foundDef;
                 if (foundDef.MassTonnes is double m && m > 0)
                 {
@@ -259,7 +261,7 @@ public sealed class CraftAssembly
                 Variant: PartVariantsData.SavedSelection(cp),
                 CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
                 MirrorAxis: cp.MirrorAxis,
-                KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).UnsupportedNodesOf(cp.ChildNodes)));
+                KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).KeptNodesOf(cp.ChildNodes)));
 
             foreach (var link in cp.Links)
             {

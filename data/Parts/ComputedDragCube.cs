@@ -106,7 +106,7 @@ public static class ComputedDragCube
             {
                 var extract = ModelExtractCache.ExtractFile(path);
                 var variants = PartVariantsData.ReadPart(part);
-                Func<string, bool>? active = variants is null ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+                Func<string, bool>? active = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
                 if (extract is null || FromModel(extract, part.ModelScale, active) is not { } cube)
                     continue;
                 var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";

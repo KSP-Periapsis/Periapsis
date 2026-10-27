@@ -57,7 +57,7 @@ public static class PartHullPoints
             if (extract?.RootObject is null)
                 continue;
             var variants = PartVariantsData.ReadPart(part);
-            Func<string, bool>? defaultActive = variants is null ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+            Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
             if (FromModel(extract, part.ModelScale, defaultActive) is { } points)
                 result[part.JoinKey] = points;
             if (variants is null)

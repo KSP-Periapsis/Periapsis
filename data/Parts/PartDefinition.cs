@@ -58,7 +58,7 @@ public sealed class PartDefinition
     public string? TechRequired { get; }
 
     /// <summary>The part's <c>cost</c> in funds, or null when the file states none.</summary>
-    public double? Cost { get; }
+    public double? Cost { get; private set; }
 
     /// <summary>The funds a career game charges once to unlock the part inside its node (<c>entryCost</c>), or null when the file states none.</summary>
     public double? EntryCost { get; }
@@ -110,7 +110,7 @@ public sealed class PartDefinition
     public string Name { get; }
 
     /// <summary>Dry mass from config key <c>mass</c> in tonnes (stock config units). Never converted in place — use <see cref="Periapsis.Sim.Units.MassUnits"/> at sim boundaries.</summary>
-    public double? MassTonnes { get; }
+    public double? MassTonnes { get; private set; }
 
     /// <summary>Raw <c>title</c> string (may be <c>#autoLOC_…</c>; not expanded).</summary>
     public string? Title { get; }
@@ -137,8 +137,69 @@ public sealed class PartDefinition
     /// </summary>
     public IReadOnlyList<string> UnsupportedModules { get; internal set; } = Array.Empty<string>();
 
-    /// <summary>Full PART config node (opaque retention).</summary>
-    public ConfigNode SourceNode { get; }
+    /// <summary>Full PART config node (opaque retention). With a B9 switcher (plan 673) its <c>mass</c>, <c>cost</c> and <c>RESOURCE</c> nodes are the switcher's, set for the bound subtypes.</summary>
+    public ConfigNode SourceNode { get; private set; }
+
+    private sealed record B9Base(
+        ConfigNode Node, double? Mass, double? Cost, IReadOnlyList<B9SwitchModule> Modules,
+        IReadOnlyDictionary<string, B9TankType> TankTypes, HashSet<string> Managed);
+
+    private B9Base? _b9;
+
+    /// <summary>The part's <c>ModuleB9PartSwitch</c> modules (plan 673), empty when it has none.</summary>
+    public IReadOnlyList<B9SwitchModule> B9Modules => _b9?.Modules ?? Array.Empty<B9SwitchModule>();
+
+    /// <summary>The model objects the bound B9 subtypes show and hide (plan 673); both empty for a part with no switcher.</summary>
+    public B9Resolved? B9State { get; private set; }
+
+    /// <summary>The names of the child objects the part's B9 switchers hide in the bound state (plan 673).</summary>
+    public IReadOnlyCollection<string> B9HiddenTransforms => B9State?.HiddenTransforms ?? Array.Empty<string>();
+
+    /// <summary>
+    /// Plan 673: binds the part's B9 switchers to their default subtypes (called once by <see cref="PartCatalogue"/>, which knows the tank types): <see cref="MassTonnes"/>, <see cref="Cost"/>
+    /// and the <c>RESOURCE</c> nodes of <see cref="SourceNode"/> then describe the part as the switcher leaves it. No-op for a part with no switcher.
+    /// </summary>
+    internal void BindB9(IReadOnlyDictionary<string, B9TankType> tankTypes)
+    {
+        if (_b9 is not null)
+            return;
+        var modules = B9PartSwitch.ReadModules(SourceNode);
+        if (modules.Count == 0)
+            return;
+        _b9 = new B9Base(SourceNode, MassTonnes, Cost, modules, tankTypes, B9PartSwitch.ManagedResources(modules, tankTypes));
+        ApplyB9(null);
+    }
+
+    private void ApplyB9(IReadOnlyDictionary<string, string>? choices)
+    {
+        var b = _b9!;
+        var resolved = B9PartSwitch.Resolve(b.Modules, b.TankTypes, b.Mass ?? 0.0, b.Cost, choices);
+        B9State = resolved;
+        SourceNode = B9PartSwitch.ApplyToNode(b.Node, b.Managed, resolved);
+        MassTonnes = b.Mass is null && resolved.MassTonnes <= 0.0 ? null : resolved.MassTonnes;
+        Cost = resolved.Cost;
+        _variants = null;
+        _variantsRead = false;
+        _robotics = null;
+        _roboticsRead = false;
+        _attachmentNodes = null;
+    }
+
+    /// <summary>
+    /// A copy bound to the subtypes a placed part saved (plan 673: <c>moduleID</c> to <c>currentSubtype</c>, see <see cref="B9PartSwitch.SavedChoices"/>). A part with no switcher, and
+    /// choices that change nothing, return this instance.
+    /// </summary>
+    public PartDefinition WithB9Choices(IReadOnlyDictionary<string, string>? choices)
+    {
+        if (_b9 is null || choices is null || choices.Count == 0)
+            return this;
+        var wanted = B9PartSwitch.Resolve(_b9.Modules, _b9.TankTypes, _b9.Mass ?? 0.0, _b9.Cost, choices).Chosen;
+        if (B9State is { } now && wanted.Count == now.Chosen.Count && wanted.All(p => now.Chosen.TryGetValue(p.Key, out var v) && v == p.Value))
+            return this;
+        var copy = (PartDefinition)MemberwiseClone();
+        copy.ApplyB9(choices);
+        return copy;
+    }
 
     private PartVariantsEntry? _variants;
     private bool _variantsRead;

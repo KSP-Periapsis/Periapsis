@@ -245,6 +245,9 @@ public static class PartVariantsData
     public static bool IsObjectActive(PartDefinition part, string? variantName, string objectName)
     {
         Guard.ThrowIfNull(part);
+        // Plan 673: an object a B9 switcher of the part hides in its bound subtype is not part of the part.
+        if (part.B9HiddenTransforms.Contains(objectName))
+            return false;
         if (ReadPart(part) is not { } entry)
             return true;
         foreach (var pair in entry.Active(variantName).GameObjects)

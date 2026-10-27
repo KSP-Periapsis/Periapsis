@@ -291,7 +291,7 @@ public static class EditorAssemblyDraftCraftLoader
         // Plan 663: the modules of the file this build does not implement stay inert and are written back as read.
         var modules = Periapsis.Data.Parts.ModuleSupport.For(catalogue);
         foreach (var (partIndex, kept) in entryIdByPartIndex)
-            if (modules.UnsupportedNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptNodes)
+            if (modules.KeptNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptNodes)
                 draft.SetKeptModules(kept, keptNodes);
 
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.

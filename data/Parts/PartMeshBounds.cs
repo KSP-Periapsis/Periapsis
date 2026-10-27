@@ -69,7 +69,7 @@ public static class PartMeshBounds
             // Plan 514: a part whose variants show or hide objects takes the box of the objects its default variant shows under its own key, and of each other variant's objects under
             // PartExtentKey.Of(key, variant): a double-bell engine is not the box of the single-bell one's extended bell.
             var variants = PartVariantsData.ReadPart(part);
-            Func<string, bool>? defaultActive = variants is null ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+            Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
             if (FromModel(extract, part.ModelScale, defaultActive) is { } cube)
                 result[part.JoinKey] = cube;
             if (variants is null)

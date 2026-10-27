@@ -36,6 +36,15 @@ public sealed class PartCatalogue
     /// <c>zDeprecated</c> tree; they resolve like any other but are excluded from <see cref="ListedParts"/>.
     /// </summary>
     public PartCatalogue(IReadOnlyList<PartDefinition> parts, IReadOnlyCollection<PartDefinition>? deprecatedParts)
+        : this(parts, deprecatedParts, null)
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="b9TankTypes"/> (plan 673) are the <c>B9_TANK_TYPE</c> nodes of the same game data: every part with a <c>ModuleB9PartSwitch</c> is bound to its default subtypes here,
+    /// so its mass, cost and resources are the switcher's.
+    /// </summary>
+    public PartCatalogue(IReadOnlyList<PartDefinition> parts, IReadOnlyCollection<PartDefinition>? deprecatedParts, IReadOnlyDictionary<string, B9TankType>? b9TankTypes)
     {
         Guard.ThrowIfNull(parts);
         var deprecatedSet = new HashSet<PartDefinition>();
@@ -67,12 +76,19 @@ public sealed class PartCatalogue
         ByName = map;
         _deprecatedKeys = deprecatedKeys;
 
+        B9TankTypes = b9TankTypes ?? new Dictionary<string, B9TankType>(StringComparer.Ordinal);
+        foreach (var p in unique)
+            p.BindB9(B9TankTypes);
+
         // Plan 663: the modules this build leaves inert, per part (the stock parts' module names are the implemented ones).
         var support = ModuleSupport.Build(unique);
         foreach (var p in unique)
             p.UnsupportedModules = support.UnsupportedOf(p);
         Modules = support;
     }
+
+    /// <summary>Plan 673: the <c>B9_TANK_TYPE</c> nodes the part switchers draw their resources from, by name.</summary>
+    public IReadOnlyDictionary<string, B9TankType> B9TankTypes { get; }
 
     /// <summary>Plan 663: which part modules are implemented and which stay inert (the boot report and a part's notice read it).</summary>
     public ModuleSupport Modules { get; }
@@ -96,7 +112,7 @@ public sealed class PartCatalogue
         Guard.ThrowIfNull(file);
         var list = new List<PartDefinition>();
         Collect(file.Nodes, list, null);
-        return new PartCatalogue(list);
+        return new PartCatalogue(list, null, B9PartSwitch.ReadTankTypes(file.Nodes));
     }
 
     /// <summary>Parse config text and collect PART definitions. Skips PART nodes without <c>name</c>.</summary>
@@ -136,6 +152,7 @@ public sealed class PartCatalogue
         var parts = new List<PartDefinition>();
         var deprecated = new List<PartDefinition>();
         var errors = new List<PartCatalogueFileError>();
+        var tankNodes = new List<ConfigNode>();
         var ordered = database.Files.Where(f => !f.IsDeprecated).Concat(database.Files.Where(f => f.IsDeprecated));
         foreach (var file in ordered)
         {
@@ -146,6 +163,7 @@ public sealed class PartCatalogue
             }
             try
             {
+                tankNodes.AddRange(file.File!.Nodes);
                 var before = parts.Count;
                 Collect(file.File!.Nodes, parts, file.Directory);
                 if (file.IsDeprecated)
@@ -158,7 +176,7 @@ public sealed class PartCatalogue
             }
         }
 
-        return (new PartCatalogue(parts, deprecated), errors);
+        return (new PartCatalogue(parts, deprecated, B9PartSwitch.ReadTankTypes(tankNodes)), errors);
     }
 
     private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, string? configDirectory)

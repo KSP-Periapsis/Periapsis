@@ -71,6 +71,16 @@ public static class PartVisibility
             if (GodotClipTree.Find(clone, name) is { } shroud)
                 shroud.Visible = bottomOccupied;
         }
+        // Plan 673: the objects a B9 part switcher shows or hides in the bound subtype (a name the model does not contain is skipped).
+        if (definition.B9State is { } b9)
+        {
+            foreach (var name in b9.HiddenTransforms)
+                if (GodotClipTree.Find(clone, name) is { } hidden)
+                    hidden.Visible = false;
+            foreach (var name in b9.ShownTransforms)
+                if (GodotClipTree.Find(clone, name) is { } shown)
+                    shown.Visible = true;
+        }
         // Plan 330: a part with variants and no saved selection takes the default variant (before, none was applied and every object of every variant showed together:
         // the Terrier drew its tall and short shrouds, both trusses and the toroid at once, a grey shell round the bell).
         if (PartVariantsData.ReadPart(definition) is not { } variants)
