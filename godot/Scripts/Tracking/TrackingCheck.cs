@@ -1559,6 +1559,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(T.View.InfoTitleShown == "Unknown Object", "an untracked rock's panel must be titled Unknown Object, is " + T.View.InfoTitleShown);
         Check(lines.Any(l => l.Caption == "Mass" && l.Value == "unknown") && lines.Any(l => l.Caption == "Size class"), "the panel must say the mass is unknown and give the size class");
         Check(T.View.TrackButton.Visible && T.View.TrackButton.Text == "Track", "Track must be offered, is " + T.View.TrackButton.Text);
+        Check(!T.View.RenameButton.Visible, "an untracked rock has no Rename button (plan 699: it cut the title off)");
         Check(T.View.FlyButton.TooltipText == "an asteroid cannot be controlled", "Fly must be refused: " + T.View.FlyButton.TooltipText);
         Check(T.View.TerminateButton.TooltipText.Contains("asteroid", StringComparison.Ordinal) && T.View.RecoverButton.TooltipText.Contains("asteroid", StringComparison.Ordinal), "Terminate and Recover must be refused for an asteroid");
         _report["unknownPanel"] = lines.Select(l => l.Caption + "=" + l.Value).ToArray();
@@ -1571,6 +1572,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(lines.Any(l => l.Caption == "Mass" && l.Value.EndsWith(" t", StringComparison.Ordinal)) && lines.Any(l => l.Caption == "Period"), "a tracked rock's panel must give its mass and orbit");
         Check(T.View.TrackButton.Text == "Stop tracking", "the button must read Stop tracking, reads " + T.View.TrackButton.Text);
         Check(S.UntrackedSpaceObjectCount() == 2, "one rock must be tracked now");
+        Check(T.View.RenameButton.Visible, "a tracked rock can be renamed");
         _report["trackedPanel"] = lines.Select(l => l.Caption + "=" + l.Value).ToArray();
     }
 

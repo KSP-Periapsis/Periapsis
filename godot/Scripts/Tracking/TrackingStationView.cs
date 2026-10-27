@@ -823,7 +823,9 @@ public sealed partial class TrackingStationView : CanvasLayer
     {
         _infoBody.Visible = info is not null;
         _infoHint.Visible = info is null;
-        _canEdit = info is not null; // plan 627: every vessel can be renamed; only a craft has a type to choose
+        // Plan 627: every vessel can be renamed; only a craft has a type to choose. Plan 699: an untracked rock ("Unknown Object", its button says Track) has no name to change
+        // (the original renames a rock once it is tracked), and its Rename button cut the title off.
+        _canEdit = info is not null && info.TrackText != "Track";
         if (!_canEdit && _editing)
             EndRename(false);
         _renameButton.Visible = _canEdit && !_editing;

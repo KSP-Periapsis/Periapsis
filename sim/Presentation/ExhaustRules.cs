@@ -310,11 +310,13 @@ public static class ExhaustRules
     /// <param name="thrustRadiusMetres">The thrust-based nozzle radius.</param>
     /// <param name="widestAnywhere">Diagnostic: the pre-plan-385 rule (the widest vertex anywhere below the transform), for the before pictures.</param>
     public static bool TryMeasureBellExit(IReadOnlyList<(double Below, double Lateral)> vertices, double thrustRadiusMetres,
-        out double exitOffsetMetres, out double exitRadiusMetres, bool widestAnywhere = false)
+        out double exitOffsetMetres, out double exitRadiusMetres, bool widestAnywhere = false, double minReachMetres = 0.6)
     {
         exitOffsetMetres = 0.0;
         exitRadiusMetres = 0.0;
-        var reach = SysMath.Max(0.6, 2.0 * thrustRadiusMetres);
+        // Plan 699: minReachMetres is how far from the axis a vertex may be and still count; the afterburning turbofan's nacelle is 0.625 m from its axis, over the 0.6 default,
+        // so its bell end (1 m below the smoke point) was ignored and the flame started on the ring 0.25 m below the smoke point, 0.75 m inside the nacelle.
+        var reach = SysMath.Max(minReachMetres, 2.0 * thrustRadiusMetres);
         var maxBelow = 0.0;
         foreach (var (below, lateral) in vertices)
         {

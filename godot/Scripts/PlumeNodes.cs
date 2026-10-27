@@ -256,7 +256,7 @@ public sealed class PlumeNodes
                     exitOffset = -lipAbove;
                 }
             }
-            if (!ring && ExhaustRules.TryMeasureBellExit(points, radius, out var offset, out var exitRadius, WidestVertexBell))
+            if (!ring && ExhaustRules.TryMeasureBellExit(points, radius, out var offset, out var exitRadius, WidestVertexBell, flames[0].Style == PlumeStyle.AfterburnerFlame ? 0.8 : 0.6))
             {
                 measured = true;
                 exitOffset = offset;

@@ -17,9 +17,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Plume fit: the Whiplash's afterburner starts inside its nacelle - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
+### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
-Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) leaves five nozzles flagged. One is a real mismatch: `turboFanEngine` (the afterburning turbofan) draws its afterburner flame from its `smokePoint`, 0.75 m inside the nacelle, so the flame is hidden for its first 0.75 m (`widths 0.01/0.01/0.01/0.87`). The other four are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
+Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
 
 ### Flaky: `TerrainChunkSchedulerTests.MeshCache_NeverExceedsCapacity_AndEvictsOldestFirst` - [found 2026-10-27, plan 687 full run]
 
