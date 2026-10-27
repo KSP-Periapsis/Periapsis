@@ -36,14 +36,20 @@ public sealed partial class MapView
     /// How opaque the coloured bands are, on top of the ramp's own alpha (<see cref="AbundanceOverlayMap.Alpha"/>, 165 of 255): the terrain shows through the bands as well as the gaps.
     /// Owner observation 2026-10-27 (the original's bands are somewhat transparent); the exact value is [H], our choice. Plan 692: 0.55 to 0.3, because the blend is in linear light and a band over dark
     /// terrain (ocean, linear 0.01) at 0.36 read as an opaque green stripe (measured: a sea pixel 12,33,60 became 44,130,84); the terrain must show through the bands as well as the gaps.
+    /// Plan 695: 0.3 to 0.2 (owner: "very trippy", a little more transparent).
     /// </summary>
-    public const float AbundanceBandOpacity = 0.3f;
+    public const float AbundanceBandOpacity = 0.2f;
 
     /// <summary>Period of the stripe pattern along the screen diagonal, in unscaled pixels. Owner observation 2026-10-27: the original draws bands with gaps; the exact numbers are [H].</summary>
     public const float AbundanceStripePeriod = 14f;
 
     /// <summary>The share of each period that is coloured band (the rest is gap). [H], see <see cref="AbundanceStripePeriod"/>.</summary>
     public const float AbundanceStripeDuty = 0.55f;
+
+    /// <summary>
+    /// The share of each period a band takes to fade in, and again to fade out (plan 695, owner: the edges were too hard). Keep <see cref="AbundanceStripeDuty"/> + this at or below 1. [H], our choice.
+    /// </summary>
+    public const float AbundanceStripeSoftness = 0.3f;
 
     private const string StripeShaderCode = @"
 shader_type spatial;
@@ -52,11 +58,12 @@ uniform sampler2D abundance : source_color, filter_linear;
 uniform float band_opacity;
 uniform float period;
 uniform float duty;
+uniform float softness;
 void fragment() {
     vec2 uv = vec2(0.5 - UV.x, 1.0 - UV.y);
     vec4 c = texture(abundance, uv);
     float s = fract((FRAGCOORD.x + FRAGCOORD.y) / period);
-    float edge = 1.0 / period;
+    float edge = max(softness, 1.0 / period);
     float band = smoothstep(0.0, edge, s) * (1.0 - smoothstep(duty, duty + edge, s));
     ALBEDO = c.rgb;
     ALPHA = c.a * band_opacity * band;
@@ -130,6 +137,7 @@ void fragment() {
         material.SetShaderParameter("band_opacity", AbundanceBandOpacity);
         material.SetShaderParameter("period", UiTheme.Px(AbundanceStripePeriod));
         material.SetShaderParameter("duty", AbundanceStripeDuty);
+        material.SetShaderParameter("softness", AbundanceStripeSoftness);
         return material;
     }
 
