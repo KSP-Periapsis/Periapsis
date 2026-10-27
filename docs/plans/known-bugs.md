@@ -72,13 +72,6 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
-## Map `network` harness phase fails: the fixture craft has no connection (found 2026-10-27, plan 689)
-
-`PERIAPSIS_MAP_PHASE=network PERIAPSIS_QUALITY=0 -harness map -site orbit` (Kerbal X, 1280x720) reports **11 failures**, identical on `cbee1565` (before plan 689)
-and after it, so they are not from the overlay menu change. All are connectivity, none are layout: the active craft reads "no connection (blocked by Kerbin)" (no relay
-path, no line on the path home, no path summary, indicator "No Signal" instead of partial control, stage stack not dimmed), and "no link may reach a station when no DSN
-power is recorded" fails. Either the fixture's orbit/relay geometry no longer connects (a sim change since plan 429) or the sim's line-of-sight is wrong; not yet diagnosed.
-
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

@@ -520,6 +520,28 @@ public partial class Hud : CanvasLayer
         var stackBottom = WarpBar.Position.Y - gap;
         // Plan 321: the readouts first (the data panel right of the clear centre); a stack that would reach up into the data panel starts under it, its cards closing up to make the room.
         Readouts?.PlacePanels();
+        // Plan 429: the signal indicator under the status readout at the top left (the top right is too narrow at 1280 x 720 beside the data panel, whatever its text); the manoeuvre panel
+        // moves down under it. Hidden, it takes no room.
+        // Plan 691: on a narrow screen the altitude box also sits under the status panel, and the pill ("Partial Control" is the widest line) ran into it, so the box goes under the pill.
+        double signalBottom = 0.0;
+        if (Signal is not null)
+        {
+            double signalTop = UiTheme.Px(UiTheme.ToastTop);
+            if (Readouts is not null)
+                signalTop = Mathf.Max(signalTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
+            Signal.Position = new Vector2(margin, (float)signalTop);
+            if (Signal.Shown)
+            {
+                signalBottom = signalTop + Signal.PillSize.Y + gap;
+                if (Readouts is not null)
+                {
+                    var altitudeBox = Readouts.AltitudePanel;
+                    var pillRect = new Rect2(margin, (float)signalTop, Signal.PillSize.X, Signal.PillSize.Y);
+                    if (pillRect.Grow(gap).Intersects(new Rect2(altitudeBox.Position, altitudeBox.Size)))
+                        altitudeBox.Position = new Vector2(altitudeBox.Position.X, (float)signalBottom);
+                }
+            }
+        }
         // Plan 427: the career bar at the top centre. It sits between the altitude box and the data panel when it fits there; a wider bar (or a narrow screen) goes under whichever panel it would touch.
         if (Career is { Visible: true } career)
         {
@@ -589,18 +611,6 @@ public partial class Hud : CanvasLayer
         if (Career is { Visible: true } placedBar)
             toastTop = placedBar.Position.Y + placedBar.Size.Y + gap;
         Messages.Position = new Vector2((size.X - UiTheme.Px(UiTheme.ToastWidth)) * 0.5f, (float)toastTop);
-        // Plan 429: the signal indicator under the status readout at the top left (the top right is too narrow at 1280 x 720 beside the data panel, whatever its text); the manoeuvre panel
-        // moves down under it. Hidden, it takes no room.
-        double signalBottom = 0.0;
-        if (Signal is not null)
-        {
-            double signalTop = UiTheme.Px(UiTheme.ToastTop);
-            if (Readouts is not null)
-                signalTop = Mathf.Max(signalTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
-            Signal.Position = new Vector2(margin, (float)signalTop);
-            if (Signal.Shown)
-                signalBottom = signalTop + Signal.PillSize.Y + gap;
-        }
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
             BoardPrompt.Position = new Vector2(Navball.Position.X + (footprint.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);

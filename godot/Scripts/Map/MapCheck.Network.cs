@@ -8,6 +8,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.CommNet;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
@@ -79,8 +80,16 @@ public sealed partial class MapCheck
         var speed = Math.Sqrt(mu / radius);
         var velocity = new Vec3(-speed * Math.Sin(angle), speed * Math.Cos(angle), 0.0);
         var elements = TwoBody.ElementsFromState(mu, new StateVector(position, velocity), _session.UniversalTime, bodyId);
-        _session.World.AddVessel(new RailsVessel(bodyId, elements, _session.UniversalTime, name: name), primary.Inventory, primary.PartNames, null, primary.AssemblyParts);
+        // Plan 691: since plan 444 two craft with only direct or built-in antennas never link and only a craft with a relay antenna passes a signal on, so each relay copy
+        // carries a fixed relay antenna (RelayAntenna5, not deployable) beside the craft's own parts.
+        var parts = new List<CraftAssemblyPart>(primary.AssemblyParts ?? Array.Empty<CraftAssemblyPart>())
+        {
+            new CraftAssemblyPart("relay-fixture-" + name, RelayAntennaPart, Pose.Identity, 0.0),
+        };
+        _session.World.AddVessel(new RailsVessel(bodyId, elements, _session.UniversalTime, name: name), primary.Inventory, primary.PartNames, null, parts);
     }
+
+    private const string RelayAntennaPart = "RelayAntenna5";
 
     private void NetworkDrive(double t)
     {
@@ -108,9 +117,11 @@ public sealed partial class MapCheck
                 SetCircular(body.Id, body.Mu, 1.7 * radius, phi + 160.0 * Math.PI / 180.0, DemoFreePlaySession.PrimaryVesselIndex, phys.Mass);
                 var summary = _session.AntennaSummaryOf(DemoFreePlaySession.PrimaryVesselIndex);
                 var best = summary.BestCombinedMetres;
-                // Antennas scaled to a 7 Mm range between relays, the DSN to 4.5 Mm against them: figures made up for the picture, derived from the craft's own antennas.
-                var multiplier = 7_000_000.0 / Math.Max(1.0, best);
-                var dsn = 4_500_000.0 * 4_500_000.0 / 7_000_000.0;
+                // Antennas scaled so the active craft (its own antennas) reaches a relay (the relay antenna) at 7 Mm (a link's range is the geometric mean of its two ends' powers), the DSN to
+                // 4.5 Mm against a relay: figures made up for the picture, derived from the antennas.
+                var relayPower = _session.AntennaSummaryOf(_session.World.Vessels.Count - 1).Relay.CombinedMetres;
+                var multiplier = 7_000_000.0 * 7_000_000.0 / Math.Max(1.0, best * relayPower);
+                var dsn = 4_500_000.0 * 4_500_000.0 / Math.Max(1.0, multiplier * relayPower);
                 _session.GameMode = "Career"; // a career game, so the HUD carries its career bar at the top centre as it does in play
                 var difficulty = DifficultyPresets.ForMode("Career");
                 difficulty.CommNet.Enabled = true;
@@ -175,8 +186,12 @@ public sealed partial class MapCheck
             {
                 ShowFixtureNote();
                 _map.Overlays.Find(MapView.NetworkOverlayId)!.Toggle(); // back to this vessel's links
-                // The network goes away: the deep space network's power is not recorded (the shipped table's empty row).
-                _session.Facilities = null;
+                // The network goes away: a facility table with no DSN power row. Plan 691: dropping the facilities (null) falls back to the shipped table, which has had a DSN power
+                // for every tracking station level since plan 444, so the craft would still be connected.
+                // Plan 691: a crewed command module keeps full control without a signal (plan 444), and the Kerbal X is flown with a crew, so the probe case needs it uncrewed.
+                _session.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, null);
+                var noDsn = new FacilityLimitsTable(Array.Empty<FacilityLimitRow>()); // no rows at all: no DSN power (Parse would lay the text over the default's wiki figures)
+                _session.Facilities = new FacilityLevels("Career", CareerState.ForNewGame("Career", _session.Difficulty), 3, FacilityPrices.None, null, null, noDsn);
                 _nextAt = t + 4.0;
                 _step = 211;
                 break;
