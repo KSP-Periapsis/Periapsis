@@ -17,12 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Landing gear default placement orientation is wrong (low priority) - [owner 2026-10-25]
-
-After plan 638 the Radial twin of a gear is a correct reflection (owner confirmed), but a freshly picked gear's default
-orientation is still not the original's. Owner: "not important". Check which way the original holds LY-01 when picked
-in the SPH (wheel down, rolling along the craft's forward axis) and match it.
-
 ### Editor: the service bay's top node did not take a part - [reported, owner 2026-10-22; not reproduced, plan 521]
 
 Plan 521 found every node declared (358 parts, 0 mismatches) and the top node offered and snapped. `[H]` A part held

@@ -1654,7 +1654,9 @@ public sealed class VesselNodes
             _templates[partName] = template;
         }
         using var dupScope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("tpl.duplicate");
-        return (Node3D)template.Duplicate();
+        var copy = (Node3D)template.Duplicate();
+        SkinNodes.CopyFor(template, copy); // plan 672 (as 664 in the editor): its own skinned meshes, not the template's
+        return copy;
     }
 
     private Node3D BuildTemplate(string partName)
