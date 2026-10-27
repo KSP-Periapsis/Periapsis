@@ -91,7 +91,10 @@ public sealed partial class DemoFreePlaySession
         // Plan 608: the piece turns. It keeps the rate it had at separation (a stored body-frame rate, plus whatever the push of a decoupler gave),
         // and in air the aerodynamic torque turns it (the heavy end leads, as in the original), damped by the config's angular drag.
         var omega0 = entry.AngularVelocity ?? Vec3.Zero;
-        var turning = omega0.SqrMagnitude > 0 || aeroReady;
+        // Plan 677: a piece with a lit engine, propellant and a throttle (or a solid motor) burns: thrust along its own attitude, its propellant used.
+        var burning = TryPrepareDebrisBurn(entry, out var burnGroups, out var burnAxis, out var burnGate);
+        var burnInventory = burning ? entry.Inventory : null;
+        var turning = omega0.SqrMagnitude > 0 || aeroReady || burning;
         var att = new AttitudeState(attitude, omega0);
         var inertia = turning ? DebrisInertia(index, parts) : 1.0;
         var angularDrag = _physicsConfig?.AngularDragMultiplier ?? 0.0;
@@ -100,7 +103,27 @@ public sealed partial class DemoFreePlaySession
         while (remaining > 0)
         {
             var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
-            if (aeroReady)
+            if (burnInventory is not null && ActiveEngines.LiveGroups(burnGroups, burnInventory).Count > 0)
+            {
+                var thrustDirection = att.Orientation.Rotate(burnAxis);
+                if (aeroReady)
+                {
+                    (phys, burnInventory, _, att, _, _, _) = PoweredPhysics.StepWithAttitude(
+                        phys, burnInventory, body.Mu, dt, att, bodyParts!, _dragCubesByPartName!, _physicsConfig!, inertia,
+                        Vec3.Zero, burnGroups[0].Thruster, firing: true, atmosphere: atmosphere, throttle: burnGate,
+                        thrustDirectionOverride: thrustDirection, rotationPeriodSeconds: body.RotationPeriod,
+                        liftingSurfacesByPartName: _liftingSurfacesByPartName, dragOcclusion: occlusion, thrusterGroups: burnGroups);
+                }
+                else
+                {
+                    (phys, burnInventory, _) = PoweredPhysics.Step(
+                        phys, burnInventory, body.Mu, dt, burnGroups[0].Thruster, firing: true, throttle: burnGate,
+                        thrustDirectionOverride: thrustDirection, rotationPeriodSeconds: body.RotationPeriod, thrusterGroups: burnGroups);
+                    if (turning)
+                        att = AttitudeState.Integrate(att, Vec3.Zero, inertia, dt);
+                }
+            }
+            else if (aeroReady)
             {
                 (phys, att, _) = PhysicsIntegrator.StepWithAttitude(
                     phys, att, body.Mu, dt, mass,
@@ -129,6 +152,19 @@ public sealed partial class DemoFreePlaySession
         }
 
         DebrisLaps.Lap(4, ref dbLap);
+        if (burning && burnInventory is not null && parts is { Count: > 0 })
+        {
+            var stepBefore = entry.Inventory!;
+            var live = LiveDebrisEngineIds(burnGroups, burnInventory, parts);
+            if (live is not null)
+                _debrisBurning[index] = live;
+            else if (_debrisEngineScans.TryGetValue(parts, out var scan))
+                scan.Dry = true; // the last of the propellant went in this step
+            if (!UnlimitedPropellant && !ReferenceEquals(burnInventory, stepBefore) && index < World.Vessels.Count)
+                World.ReplaceInventory(index, burnInventory);
+            else if (UnlimitedPropellant)
+                phys = phys with { Mass = stepBefore.TotalMassKg };
+        }
         if (turning && index < World.Vessels.Count)
         {
             var omegaOut = att.AngularVelocity.SqrMagnitude > 1e-12 ? att.AngularVelocity : (Vec3?)null;

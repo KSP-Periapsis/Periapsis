@@ -292,7 +292,7 @@ public sealed partial class FlightSound : Node
             if (part.Parachute is { } chute && ChuteSpecOf(part.PartName, vessel.PartDefinitionAt(i)) is { } chuteSpec)
                 _chutes.Add(new ChuteSoundInput(id, chuteSpec, chute.Phase));
         }
-        AddOtherVessels(frame, vessel);
+        AddOtherVessels(frame, vessel, session);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.inputs", ref lap);
 
         var sound = _director.Step(_engines, session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers,
@@ -384,9 +384,9 @@ public sealed partial class FlightSound : Node
 
     /// <summary>
     /// The engines and chutes of the vessels that are drawn besides the controlled one (plan 399): keyed by vessel and part, placed at the part, played through the director's
-    /// distance rule (the player does not attenuate again). Burning is taken as full throttle (what another vessel's throttle is is not in the frame; project choice).
+    /// distance rule (the player does not attenuate again). Plan 677: a piece that burns plays at the throttle it was left at (a solid motor at full power whatever it is).
     /// </summary>
-    private void AddOtherVessels(RenderFrameSnapshot frame, VesselNodes controlled)
+    private void AddOtherVessels(RenderFrameSnapshot frame, VesselNodes controlled, DemoFreePlaySession session)
     {
         RemoteVoices.Clear();
         if (Others is null || !GodotObject.IsInstanceValid(controlled.Root) || !controlled.Root.IsInsideTree())
@@ -414,7 +414,7 @@ public sealed partial class FlightSound : Node
                 if (source is not null)
                 {
                     var burning = part.EngineRunning || ForceRemoteBurn;
-                    _engines.Add(new EngineSoundInput(key, source, burning, 1.0, distance, Remote: true));
+                    _engines.Add(new EngineSoundInput(key, source, burning, ForceRemoteBurn ? 1.0 : session.OtherVesselThrottle(index), distance, Remote: true));
                     _partNodes[key] = node;
                     for (var v = 0; v < source.Spec.Voices.Count; v++)
                         RemoteVoices[key + "/" + v] = (source.Spec.Voices[v], distance, burning);

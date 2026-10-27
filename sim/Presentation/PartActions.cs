@@ -1017,6 +1017,7 @@ public sealed partial class DemoFreePlaySession
         // The split places both pieces, and gives the debris its attitude, from the world
         // record's attitude. Sync the live attitude first, as TryDockWithTarget does.
         World.SetAttitude(vesselIndex, EffectiveAttitude);
+        SyncThrottleToWorld(vesselIndex); // plan 677: a piece with a lit engine keeps burning at the throttle it was left at
         var pieces = World.DecouplerSplit(vesselIndex, cutPartIds,
             ejectionImpulseByDecouplerId: ejection,
             dryMassByPartId: stagingDryMass,

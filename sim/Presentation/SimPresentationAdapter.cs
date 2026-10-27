@@ -39,7 +39,8 @@ public static class SimPresentationAdapter
         Quat? primaryControlFrame = null,
         Func<int, IReadOnlyDictionary<string, Pose>?>? servoJointPosesOfVessel = null,
         Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null,
-        Func<int, IReadOnlyDictionary<string, WheelState>?>? wheelStatesOfVessel = null)
+        Func<int, IReadOnlyDictionary<string, WheelState>?>? wheelStatesOfVessel = null,
+        Func<int, HashSet<string>?>? burningPartsOfVessel = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -96,7 +97,7 @@ public static class SimPresentationAdapter
                 renderPartsOfVessel?.Invoke(i) ?? entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
                 // Plume = burning THIS step, not merely activated: an activated engine whose
                 // section is dry, or one riding away on debris, must not show exhaust.
-                i == primaryVesselIndex ? primaryBurningPartIds : null,
+                i == primaryVesselIndex ? primaryBurningPartIds : burningPartsOfVessel?.Invoke(i), // plan 677: a loaded piece beside it burns too
                 parachuteStatesByInstanceId: entry.ParachuteStates,
                 deployStatesByInstanceId: entry.DeployStates,
                 selectedVariantsByInstanceId: entry.SelectedVariants,

@@ -49,6 +49,9 @@ public sealed class OtherVesselNodes
     /// <summary>What the person a vessel is is doing (plan 348); set by <see cref="Boot"/>.</summary>
     public Func<int, Periapsis.Sim.Presentation.CrewMotion>? CrewMotion { get; set; }
 
+    /// <summary>The throttle another vessel burns at, by its index in the frame (plan 677: a dropped stage keeps the throttle it was left at); set by <see cref="Boot"/>.</summary>
+    public Func<int, double>? ThrottleOf { get; set; }
+
     public OtherVesselNodes(Node3D parent, VesselNodes shared)
     {
         _parent = parent;
@@ -121,6 +124,7 @@ public sealed class OtherVesselNodes
                 entry = new Entry { Nodes = new VesselNodes(_parent, _shared) };
                 entry.Nodes.Root.Name = "OtherVessel";
                 var holder = entry;
+                entry.Nodes.ThrottleProvider = () => ThrottleOf?.Invoke(holder.Index) ?? 0.0;
                 entry.Nodes.CrewRole = () => CrewRole?.Invoke(holder.Index);
                 entry.Nodes.CrewFemale = () => CrewFemale?.Invoke(holder.Index) == true;
                 entry.Nodes.CrewMotion = () => CrewMotion?.Invoke(holder.Index) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;

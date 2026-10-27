@@ -2014,6 +2014,7 @@ public sealed class World
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
+                Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677: a piece with a lit engine keeps the throttle it was left at
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
@@ -2579,6 +2580,7 @@ public sealed class World
             _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
+                Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
                 ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),

@@ -844,6 +844,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         RecordDestruction(PrimaryVesselIndex, null, ids, primary: false); // plan 480
+        SyncThrottleToWorld(PrimaryVesselIndex); // plan 677
         var thermalPieces = World.RemoveParts(PrimaryVesselIndex, ids, BuildDryMassByInstanceId());
         ClassifyNewPieces(World.Vessels.Count - thermalPieces); // plan 626
         RecordCrewLoss(World.LastLostCrew);

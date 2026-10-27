@@ -731,7 +731,7 @@ public partial class Boot : Node3D
         _vessel.CrewFemale = () => CrewFemaleOf(DemoFreePlaySession.PrimaryVesselIndex);
         _vessel.CrewMotion = () => _session?.CrewMotionOf(DemoFreePlaySession.PrimaryVesselIndex) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
-        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing };
+        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing, ThrottleOf = i => _session?.OtherVesselThrottle(i) ?? 0.0 };
         _sound.Others = _others;
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };

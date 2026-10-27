@@ -3471,6 +3471,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Only a powered step below refills this; any other path (rails, warp, frozen) burns nothing.
         if (_burningEnginePartIds.Count > 0)
             _burningEnginePartIds = new HashSet<string>(StringComparer.Ordinal);
+        if (_debrisBurning.Count > 0)
+            _debrisBurning.Clear(); // plan 677: the same for the pieces that burn beside it
 
         // Plan 091: the jet and intake readouts describe the last powered step only; a rails or frozen step has none.
         ResetJetReadouts();
@@ -4202,7 +4204,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ControlFrame,
             ServoParts.HasServos || ServoParts.HasRotors ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null,
             ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null,
-            LeftWheelSnapshot);
+            LeftWheelSnapshot,
+            _debrisBurning.Count > 0 ? burnIndex => BurningEnginesOfVessel(burnIndex) : null);
     }
 
     /// <summary>
@@ -5726,6 +5729,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private HashSet<int> MaintainNearbyPhysics(double deltaTime)
     {
         var skip = new HashSet<int>();
+        if (_debrisBurning.Count > 0)
+            _debrisBurning.Clear(); // plan 677: refilled by the pieces that burn in this step
         var lapN = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (World.Vessels.Count <= 1 || !TryGetPrimaryRelativeState(out var self, out var body))
         {
@@ -11053,6 +11058,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var dryMassByInstanceId = BuildDryMassByInstanceId();
         RecordDestruction(PrimaryVesselIndex, phys.Position, destroyedIds, primary: false); // plan 480: parts torn off by the ground are a fireball too (the sound is the head's)
+        SyncThrottleToWorld(PrimaryVesselIndex); // plan 677
         var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
         RecordCrewLoss(World.LastLostCrew);
         ClassifyNewPieces(World.Vessels.Count - debrisPieces); // plan 626
