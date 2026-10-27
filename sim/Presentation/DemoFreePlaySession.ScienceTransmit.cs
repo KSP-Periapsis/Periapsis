@@ -401,6 +401,8 @@ public sealed partial class DemoFreePlaySession
         var crew = entry.Crew is { } c && c.TryGetValue(partId, out var names) ? names.Count : 0;
         if (crew < lab.CrewsRequired)
             return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+        if (ScientistsIn(entry, partId) <= 0)
+            return "needs a scientist with at least one star in the lab"; // plan 686 [P]: a level-0 scientist adds nothing
         if (!ScienceStateOf(vesselIndex, partId).Stored.Any(d => d.LabBoost < 1.0 - 1e-9))
             return "no data to research";
         if (entry.Inventory is null || entry.Inventory.PoolElectricCharge <= ElectricalSystem.Epsilon)

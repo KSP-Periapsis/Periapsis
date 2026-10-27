@@ -520,8 +520,8 @@ public sealed partial class DemoFreePlaySession
             return 0;
         var n = 0;
         foreach (var name in names)
-            if (World.Roster.Find(name)?.Role == Crew.CrewRole.Scientist)
-                n++;
+            if (World.Roster.Find(name) is { Role: Crew.CrewRole.Scientist } m)
+                n += ExperienceOf(m).Level; // plan 686: the total experience stars (a level-0 scientist adds none)
         return n;
     }
 

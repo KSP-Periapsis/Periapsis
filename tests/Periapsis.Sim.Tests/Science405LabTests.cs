@@ -105,6 +105,8 @@ public class Science405LabTests
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
         s.ScienceExperiments = ExperimentCatalogue.FromText(
             "EXPERIMENT_DEFINITION\n{\n id = probe\n title = Probe\n baseValue = 10\n scienceCap = 13\n dataScale = 1\n situationMask = 63\n biomeMask = 0\n}\n");
+        // Plan 686: the lab's rate comes from the scientists' stars, so the crew member is a scientist (a sandbox game: everyone is top level, 5 stars).
+        s.World.Roster.Add(new Periapsis.Sim.Crew.CrewMember("Tester", Periapsis.Sim.Crew.CrewRole.Scientist, Periapsis.Sim.Crew.CrewStatus.Available));
         return s;
     }
 
@@ -129,11 +131,11 @@ public class Science405LabTests
         Assert.Null(s.ToggleLab(P, lab));
         Assert.True(s.ScienceStateOf(P, lab).Lab!.Running);
 
-        // 10 Mits at 0.5 / 7 = 0.0714 Mits per second (no scientist): 140 s.
-        for (var i = 0; i < 100 * 2; i++)
+        // One 5-star scientist (sandbox): 0.5 x (0.25 x 5) / 7 = 0.0893 Mits per second, so 10 Mits take 112 s.
+        for (var i = 0; i < 50 * 2; i++)
             s.Step(0.5);
         var half = s.ScienceStateOf(P, lab);
-        Assert.True(half.Stored[0].LabBoost > 0.6 && half.Stored[0].LabBoost < 0.8, "after 100 s about 0.714 of the way: " + half.Stored[0].LabBoost);
+        Assert.True(half.Stored[0].LabBoost > 0.35 && half.Stored[0].LabBoost < 0.55, "after 50 s about 0.446 of the way: " + half.Stored[0].LabBoost);
         Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.LabProcessed));
         for (var i = 0; i < 100 * 2; i++)
             s.Step(0.5);
@@ -143,9 +145,9 @@ public class Science405LabTests
         Assert.Equal(50.0, done.Lab.StoredScience, 6); // 10 Mits x scienceMultiplier 5
         var processed = Assert.Single(s.StubLedger.Events, e => e.Kind == ScienceEventKind.LabProcessed);
         Assert.Equal(50.0, processed.ValueEstimate, 6);
-        // Charge was paid for the working time: 140 s at 5 EC/s, give or take the chunk.
+        // Charge was paid for the working time: 112 s at 5 EC/s, give or take the chunk.
         var spent = ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge;
-        Assert.InRange(spent, 690.0, 720.0);
+        Assert.InRange(spent, 540.0, 580.0);
         Assert.Contains("0 to research", s.GetScienceInfoLines(P, lab).First(l => l.Key == "ScienceLab").Value);
 
         // A researched datum transmits at the full value; a vessel recovered brings the stored science home as well.

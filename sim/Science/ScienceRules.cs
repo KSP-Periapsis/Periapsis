@@ -134,13 +134,14 @@ public readonly record struct ScienceTransmission(double Mits, int Packets, doub
 public static class ScienceLabRules
 {
     /// <summary>
-    /// Mits of data worked through per second: <c>dataProcessingMultiplier x (1 + scientistBonus x scientists) / researchTime</c>, with each scientist counted as one
-    /// star (the sim has no experience levels, <c>[H]</c>). Zero for a non-positive research time.
+    /// Mits of data worked through per second: <c>dataProcessingMultiplier x (scientistBonus x total stars) / researchTime</c>, where the stars are the experience levels of
+    /// the scientists aboard summed (plan 686, <c>[P]</c>: the config comment "need at least one! So 0.25x - 2.5x" fits 2 seats x 5 stars x 0.25; a level-0 scientist
+    /// adds nothing, so a lab with only level-0 scientists works at 0). Zero for a non-positive research time.
     /// </summary>
-    public static double MitsPerSecond(ScienceConverterModule converter, int scientists) =>
+    public static double MitsPerSecond(ScienceConverterModule converter, int scientistStars) =>
         converter.ResearchTime <= 0
             ? 0.0
-            : converter.DataProcessingMultiplier * (1.0 + converter.ScientistBonus * System.Math.Max(0, scientists)) / converter.ResearchTime;
+            : converter.DataProcessingMultiplier * (converter.ScientistBonus * System.Math.Max(0, scientistStars)) / converter.ResearchTime;
 
     /// <summary>Science stored for <paramref name="mits"/> processed: <c>scienceMultiplier</c> per Mit (the file's own comment: "how much science does data turn into").</summary>
     public static double ScienceFor(ScienceConverterModule converter, double mits) => System.Math.Max(0.0, mits) * converter.ScienceMultiplier;
