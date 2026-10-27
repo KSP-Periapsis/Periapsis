@@ -326,8 +326,8 @@ public class CanopyHeatTests
                     burnt = i * 0.02;
             }
             _out.WriteLine($"cut after {burnt:F2} s; message: {s.LastOverheat?.Message}; crashed {s.IsCrashed}");
-            Assert.True(opened, "never opened");
-            Assert.True(burnt >= 0, "never cut");
+            // The manual deploy acts at once (no waiting for a safe open); the chute is destroyed in that same step, so it is never seen open.
+            Assert.True(burnt >= 0 && burnt < 0.5, "never cut at once");
             // Plan 693: at 1,800 m/s the air load is far past the canopy's limit, so the chute is destroyed by aero forces and heat before its own heating burns it.
             Assert.Equal(ParachuteSafety.DestroyedMessage, s.LastOverheat!.Value.Message);
             Assert.Empty(s.ChutesWaitingForSafeOpen);

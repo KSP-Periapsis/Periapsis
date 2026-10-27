@@ -166,11 +166,12 @@ public class PartWindowModelTests
         var model = PartWindowModel.Build(f.Session, f.Info);
 
         Assert.Equal(
-            new[] { DemoFreePlaySession.ActionActivatePart, DemoFreePlaySession.ActionParachuteDeploy, DemoFreePlaySession.ActionParachuteCut },
+            new[] { DemoFreePlaySession.ActionActivatePart, DemoFreePlaySession.ActionParachuteDeploy, DemoFreePlaySession.ActionParachuteCut, DemoFreePlaySession.ActionChuteMode },
             model.Actions.Select(a => a.Id));
-        Assert.Equal(new[] { "Arm parachute", "Deploy parachute", "Cut parachute" }, model.Actions.Select(a => a.Label));
-        // Stowed on the pad: arm and deploy are available, cut says why it is not.
-        Assert.Equal(new[] { true, true, false }, model.Actions.Select(a => a.Enabled));
+        // Plan 693: the last row is the Deploy mode button, named for the current mode (When Safe by default).
+        Assert.Equal(new[] { "Arm parachute", "Deploy parachute", "Cut parachute", "Deploy mode: When Safe" }, model.Actions.Select(a => a.Label));
+        // Stowed on the pad: arm, deploy and the mode are available, cut says why it is not.
+        Assert.Equal(new[] { true, true, false, true }, model.Actions.Select(a => a.Enabled));
         Assert.Equal("not deployed", model.Actions[2].DisabledReason);
         // A stowed chute has no phase entry in the session yet, so the window has no Parachute line until it is armed.
         Assert.DoesNotContain(model.Info, i => i.Key == "Parachute");
