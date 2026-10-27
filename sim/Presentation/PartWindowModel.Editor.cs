@@ -68,6 +68,54 @@ public sealed partial class PartWindowModel
         return string.Join(", ", parts);
     }
 
+    /// <summary>A part switch option's action id is this prefix, the module's id, <see cref="B9ActionSeparator"/> and the subtype's name (plan 678).</summary>
+    public const string EditorActionB9Prefix = "editor.b9:";
+
+    /// <summary>Between a module id and a subtype name in a part switch action id (neither holds it).</summary>
+    public const char B9ActionSeparator = '\u001f';
+
+    /// <summary>The action id that sets part switch <paramref name="moduleId"/> to the subtype named <paramref name="subtypeName"/>.</summary>
+    public static string B9Action(string moduleId, string subtypeName) => EditorActionB9Prefix + moduleId + B9ActionSeparator + subtypeName;
+
+    private static string ResolveText(string raw, LocalizationDictionary? localization)
+    {
+        if (localization is not null && LocalizationDictionary.IsAutoLocReference(raw) && localization.KeyExists(PartNameResolver.DefaultLanguage, raw)
+            && localization.Resolve(PartNameResolver.DefaultLanguage, raw) is { } resolved && !string.IsNullOrWhiteSpace(resolved))
+            return resolved;
+        return raw;
+    }
+
+    /// <summary>The label of a subtype in a switch: its title (else its name) through the language file; a key nothing resolves shows without its marks.</summary>
+    public static string B9SubtypeLabel(B9Subtype subtype, LocalizationDictionary? localization)
+    {
+        var text = ResolveText(subtype.Title ?? subtype.Name, localization);
+        return text.StartsWith('#') ? text.TrimStart('#') : text;
+    }
+
+    /// <summary>The label of a switch: its <c>switcherDescription</c> through the language file, else "Subtype" (the module's own id says what it is when there are several).</summary>
+    public static string B9ModuleLabel(B9SwitchModule module, LocalizationDictionary? localization)
+    {
+        if (!string.IsNullOrWhiteSpace(module.Description))
+        {
+            var text = ResolveText(module.Description!, localization);
+            return text.StartsWith('#') ? text.TrimStart('#') : text;
+        }
+        return string.IsNullOrWhiteSpace(module.ModuleId) ? "Subtype" : module.ModuleId;
+    }
+
+    /// <summary>The dim line under a switch: the part's mass and cost as the subtypes leave it and what its tanks hold.</summary>
+    public static string B9DetailText(B9Resolved state)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var parts = new List<string> { "mass " + state.MassTonnes.ToString("0.#####", ci) + " t" };
+        if (state.Cost is { } cost && cost > 0.0)
+            parts.Add("cost " + cost.ToString("0.##", ci));
+        foreach (var resource in state.Resources)
+            if (resource.MaxAmount > 0.0)
+                parts.Add(resource.Name + " " + resource.MaxAmount.ToString("0.##", ci));
+        return string.Join(", ", parts);
+    }
+
     /// <summary>True when the part has anything to deploy: a deployable wheel or leg, or a panel, antenna or radiator module.</summary>
     public static bool IsEditorDeployable(PartDefinition part) =>
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
@@ -114,6 +162,7 @@ public sealed partial class PartWindowModel
         Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null)
     {
         var settings = SettingsOf(draft, entryId);
+        part = EditorB9Rules.BoundPart(draft, entryId, part); // plan 678: the part as its saved subtypes leave it (resources, mass)
         var m = new PartWindowModel { Title = title };
         // Plan 415: in a career game the part's cost (dry, and with what its tanks hold) is the first line.
         if (!string.IsNullOrEmpty(costLine))
@@ -130,6 +179,21 @@ public sealed partial class PartWindowModel
             foreach (var option in variants.Options)
                 options.Add(new PartWindowVariantOption(option.Name, VariantLabel(option, localization), ReferenceEquals(option, active)));
             m.Variant = new PartWindowVariantRow(options, VariantDeltaText(active));
+        }
+
+        // Plan 678: one switch per B9 part switcher with a choice to make (a module with one subtype has nothing to switch).
+        if (part.B9State is { } b9State)
+        {
+            var switchable = part.B9Modules.Where(module => module.Subtypes.Count >= 2).ToList();
+            foreach (var module in switchable)
+            {
+                b9State.Chosen.TryGetValue(module.ModuleId, out var chosenName);
+                var options = new List<PartWindowVariantOption>();
+                foreach (var subtype in module.Subtypes)
+                    options.Add(new PartWindowVariantOption(subtype.Name, B9SubtypeLabel(subtype, localization), string.Equals(subtype.Name, chosenName, StringComparison.Ordinal)));
+                // The detail line is about the whole part (every switch changes it), so it stands under the last switch only.
+                m.B9Switches.Add(new PartWindowB9Row(module.ModuleId, B9ModuleLabel(module, localization), options, ReferenceEquals(module, switchable[^1]) ? B9DetailText(b9State) : string.Empty));
+            }
         }
 
         if (IsEditorDeployable(part))
@@ -198,6 +262,7 @@ public sealed partial class PartWindowModel
     {
         if (!draft.TryGetEntry(entryId, out _))
             return "no such part in the draft";
+        part = EditorB9Rules.BoundPart(draft, entryId, part); // plan 678: a fill is capped by the part as its subtypes leave it
         if (IsEditorInventoryAction(actionId))
             return ApplyInventoryEditor(draft, entryId, part, SettingsOf(draft, entryId), actionId, inventory);
         if (IsEditorServoAction(actionId))
@@ -211,6 +276,12 @@ public sealed partial class PartWindowModel
         var settings = SettingsOf(draft, entryId);
         if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
             return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));
+        if (actionId.StartsWith(EditorActionB9Prefix, StringComparison.Ordinal))
+        {
+            var rest = actionId.Substring(EditorActionB9Prefix.Length);
+            var at = rest.IndexOf(B9ActionSeparator);
+            return at < 0 ? "a part switch action names a module and a subtype" : EditorB9Rules.Select(draft, entryId, part, rest.Substring(0, at), rest.Substring(at + 1));
+        }
         if (actionId == EditorActionDeploy)
         {
             if (!IsEditorDeployable(part))

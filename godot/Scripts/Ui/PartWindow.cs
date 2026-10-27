@@ -112,6 +112,30 @@ public sealed partial class PartWindow : DraggablePanel
         return true;
     }
 
+    private readonly Dictionary<string, (OptionButton Choice, List<string> Names)> _b9Choices = new(StringComparer.Ordinal);
+
+    /// <summary>The module ids of the part switches the window shows, in order drawn (plan 678); empty for a part with none.</summary>
+    public IReadOnlyCollection<string> B9ModuleIds => _b9Choices.Keys;
+
+    /// <summary>The subtype names of part switch <paramref name="moduleId"/>, in the order drawn (plan 678); empty when the window has no such switch.</summary>
+    public IReadOnlyList<string> B9SubtypeNames(string moduleId) => _b9Choices.TryGetValue(moduleId, out var c) ? c.Names : Array.Empty<string>();
+
+    /// <summary>The name of the subtype part switch <paramref name="moduleId"/> shows now, or null.</summary>
+    public string? SelectedB9Subtype(string moduleId) => _b9Choices.TryGetValue(moduleId, out var c) && c.Choice.Selected >= 0 && c.Choice.Selected < c.Names.Count ? c.Names[(int)c.Choice.Selected] : null;
+
+    /// <summary>Chooses a subtype by name as the player does in the dropdown; false when the switch or the subtype is not listed (the harness uses it).</summary>
+    public bool ChooseB9(string moduleId, string subtypeName)
+    {
+        if (!_b9Choices.TryGetValue(moduleId, out var c))
+            return false;
+        var index = c.Names.IndexOf(subtypeName);
+        if (index < 0)
+            return false;
+        c.Choice.Select(index);
+        c.Choice.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        return true;
+    }
+
     /// <summary>The variant selector's names, in the order drawn (plan 380); empty for a part with no variants.</summary>
     public IReadOnlyList<string> VariantNames => _variantOrder;
 
@@ -283,6 +307,7 @@ public sealed partial class PartWindow : DraggablePanel
         _buttonOrder.Clear();
         _variantChoice = null;
         _variantOrder.Clear();
+        _b9Choices.Clear();
         _deploy = null;
         _thrust = null;
         _thrustText = null;
@@ -324,9 +349,38 @@ public sealed partial class PartWindow : DraggablePanel
                 _body.AddChild(UiKit.Text(variant.Detail, UiTheme.FontCaption, UiTheme.TextDim));
         }
 
+        // Plan 678: one dropdown per B9 part switch, showing the subtype in use (the same pattern as the variant's); choosing one sets it on the part and its symmetry set.
+        foreach (var b9 in m.B9Switches)
+        {
+            Section(b9.Label);
+            var choice = new OptionButton { Name = "B9Choice_" + b9.ModuleId, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The part's subtype" };
+            choice.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+            var names = new List<string>();
+            var selectedIndex = 0;
+            foreach (var option in b9.Options)
+            {
+                if (option.Selected)
+                    selectedIndex = names.Count;
+                choice.AddItem(option.Label);
+                names.Add(option.Name);
+            }
+            choice.Select(selectedIndex);
+            var moduleId = b9.ModuleId;
+            choice.ItemSelected += index =>
+            {
+                UiKit.Clicked?.Invoke();
+                if (index >= 0 && index < names.Count)
+                    Execute?.Invoke(PartWindowModel.B9Action(moduleId, names[(int)index]), 0.0);
+            };
+            _body.AddChild(choice);
+            _b9Choices[moduleId] = (choice, names);
+            if (!string.IsNullOrEmpty(b9.Detail))
+                _body.AddChild(UiKit.Text(b9.Detail, UiTheme.FontCaption, UiTheme.TextDim));
+        }
+
         if (m.Deploy is { } deploy)
         {
-            if (m.Variant is not null)
+            if (m.Variant is not null || m.B9Switches.Count > 0)
                 Divider();
             Section("Deploy");
             _deploy = UiKit.ActionButton(deploy.Text);

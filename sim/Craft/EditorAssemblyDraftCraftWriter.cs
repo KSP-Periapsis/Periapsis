@@ -387,6 +387,7 @@ public static class EditorAssemblyDraftCraftWriter
 
         if (catalogue.TryGet(entry.PartName, out var def) && def is not null)
         {
+            def = def.WithSavedB9(entry.KeptModules); // plan 678: the resources a fill is written against are the saved subtypes'
             // Wheel deploy (legs/gear)
             if (WheelPartData.TryParseWheel(def, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel))
             {

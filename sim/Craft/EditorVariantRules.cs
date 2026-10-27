@@ -74,7 +74,7 @@ public static class EditorVariantRules
         draft.UpdateLaunchSettings(entryId, s => s.WithSelectedVariant(saved));
         foreach (var m in members)
         {
-            if (part.MassTonnes is double own)
+            if (EditorB9Rules.BoundPart(draft, m.EntryId, part).MassTonnes is double own) // plan 678: a part switch's subtype is part of the part's own mass
                 draft.SetEntryMass(m.EntryId, own + massDelta);
         }
 

@@ -42,28 +42,31 @@ public static class PartVisibility
         public bool Valid;
         public string? Variant;
         public bool BottomOccupied;
+        public IReadOnlyDictionary<string, string>? B9;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, AppliedState> Applied = new();
 
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
-    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied)
+    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null)
     {
         if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied
-            && string.Equals(memo.Variant, variantName, StringComparison.Ordinal))
+            && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
-        Apply(clone, definition, variantName, bottomOccupied);
+        Apply(clone, definition, variantName, bottomOccupied, b9Choices);
     }
 
     /// <summary>Applies the shroud rule and then the variant to a freshly built part model. Names the model does not contain are skipped.</summary>
     /// <param name="clone">The part model's clone node.</param>
     /// <param name="variantName">The part's selected variant, or null for a part with none.</param>
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
-    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied)
+    /// <param name="b9Choices">The part's saved B9 part switch subtypes (module id to <c>currentSubtype</c>, plan 678), or null for the defaults.</param>
+    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null)
     {
         var memo = Applied.GetOrCreateValue(clone);
         memo.Variant = variantName;
         memo.BottomOccupied = bottomOccupied;
+        memo.B9 = b9Choices;
         memo.Valid = true;
         var shrouds = ShroudNames(definition);
         foreach (var name in shrouds)
@@ -72,7 +75,7 @@ public static class PartVisibility
                 shroud.Visible = bottomOccupied;
         }
         // Plan 673: the objects a B9 part switcher shows or hides in the bound subtype (a name the model does not contain is skipped).
-        if (definition.B9State is { } b9)
+        if (definition.WithB9Choices(b9Choices).B9State is { } b9)
         {
             foreach (var name in b9.HiddenTransforms)
                 if (GodotClipTree.Find(clone, name) is { } hidden)

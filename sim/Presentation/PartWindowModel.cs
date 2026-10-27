@@ -63,6 +63,12 @@ public readonly record struct PartWindowVariantOption(string Name, string Label,
 /// <summary>The variant selector of an editor part window (plan 380): a part with <c>ModulePartVariants</c> lists its variants; <see cref="Detail"/> is the dim line under them (mass and cost change), empty for none.</summary>
 public readonly record struct PartWindowVariantRow(IReadOnlyList<PartWindowVariantOption> Options, string Detail);
 
+/// <summary>
+/// One <c>ModuleB9PartSwitch</c> of an editor part window (plan 678): the switch's label (its <c>switcherDescription</c>, else its id), the subtypes to choose between
+/// (<see cref="PartWindowVariantOption.Name"/> is the subtype's <c>name</c>, <see cref="PartWindowVariantOption.Label"/> its title) and the dim line under them (mass, cost and what the tanks hold).
+/// </summary>
+public readonly record struct PartWindowB9Row(string ModuleId, string Label, IReadOnlyList<PartWindowVariantOption> Options, string Detail);
+
 /// <summary>A plain action button; <see cref="Id"/> is what the session executes.</summary>
 public readonly record struct PartWindowActionRow(string Id, string Label, bool Enabled, string? DisabledReason)
 {
@@ -117,6 +123,9 @@ public sealed partial class PartWindowModel
     /// <summary>The variant selector (plan 380, editor only), or null for a part with no variants.</summary>
     public PartWindowVariantRow? Variant { get; set; }
 
+    /// <summary>Plan 678 (editor only): one subtype switch per <c>ModuleB9PartSwitch</c> of the part that has more than one subtype, in module order. Empty for any other part.</summary>
+    public List<PartWindowB9Row> B9Switches { get; } = new();
+
     /// <summary>Plan 432 (editor only): the sliders of a servo or rotor, in order. Empty for any other part.</summary>
     public List<PartWindowSliderRow> Sliders { get; } = new();
 
@@ -158,6 +167,12 @@ public sealed partial class PartWindowModel
             sb.Append("V:");
             foreach (var o in v.Options) sb.Append(o.Name).Append(o.Selected ? "*" : "").Append(',');
             sb.Append(v.Detail).Append('|');
+        }
+        foreach (var b in B9Switches)
+        {
+            sb.Append("B9:").Append(b.ModuleId).Append(b.Label).Append(':');
+            foreach (var o in b.Options) sb.Append(o.Name).Append(o.Selected ? "*" : "").Append(',');
+            sb.Append(b.Detail).Append('|');
         }
         foreach (var i in Info) sb.Append("I:").Append(i.Key).Append('|');
         foreach (var c in Crew) sb.Append("C:").Append(c).Append('|');

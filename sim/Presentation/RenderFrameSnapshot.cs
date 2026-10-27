@@ -88,8 +88,10 @@ public readonly struct RenderPartSnapshot
         bool fairingDeployed = false,
         bool broken = false,
         Pose? servoJoint = null,
-        int mirrorAxis = -1)
+        int mirrorAxis = -1,
+        IReadOnlyDictionary<string, string>? b9Choices = null)
     {
+        B9Choices = b9Choices;
         MirrorAxis = mirrorAxis;
         ServoJoint = servoJoint;
         Broken = broken;
@@ -123,6 +125,9 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>Plan 678: the B9 part switch subtypes this part is set to (module id to the saved <c>currentSubtype</c>), or null for the defaults. Decides which model objects the head shows.</summary>
+    public IReadOnlyDictionary<string, string>? B9Choices { get; }
 
     /// <summary>Plan 638: the part's own axis (0 to 2) its drawn model is negated along before the part's rotation turns it (a Radial twin is a true reflection); -1 for a part that is not flipped.</summary>
     public int MirrorAxis { get; }

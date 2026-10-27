@@ -397,7 +397,8 @@ public static class SimPresentationAdapter
                 p.Fairing is not null && deployedPartIds is not null && deployedPartIds.Contains(p.PartInstanceId),
                 brokenPartIds is not null && brokenPartIds.TryGetValue(p.PartInstanceId, out var isBroken) && isBroken,
                 servoJointPoses is not null && servoJointPoses.TryGetValue(p.PartInstanceId, out var servoJoint) ? servoJoint : null,
-                p.MirrorAxis));
+                p.MirrorAxis,
+                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules)));
         }
         return render;
     }

@@ -209,6 +209,7 @@ public sealed class VesselNodes
                 return false;
             var was = oldParts[o];
             if (!string.Equals(part.PartName, was.PartName, StringComparison.Ordinal) || !string.Equals(part.VariantName, was.VariantName, StringComparison.Ordinal)
+                || !Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices) // plan 678: another subtype is another part to draw
                 || CrewFigureRules.IsCrewOrFlagPart(part.PartName))
                 return false;
             kept[o] = true;
@@ -254,14 +255,14 @@ public sealed class VesselNodes
         {
             var part = parts[j];
             var was = oldParts[map[j]];
-            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow;
+            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow || !Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices);
             var linkChanged = !Equals(part.LinkedMesh, was.LinkedMesh);
             if (!visibilityChanged && !linkChanged)
                 continue;
             if (_definitions[map[j]] is { } def && holders[j].GetChildCount() > 0 && holders[j].GetChild(0) is Node3D clone)
             {
                 if (visibilityChanged)
-                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow);
+                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
                 if (linkChanged)
                     linked[j]?.Apply(part.LinkedMesh);
             }
@@ -425,7 +426,7 @@ public sealed class VesselNodes
         // What can change while the part stays: the shrouds that hide under a stack child, and the linked mesh.
         if (stash.Definitions[i] is { } def && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D clone)
         {
-            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow);
+            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.visibility", ref lapTake);
             stash.Linked[i]?.Apply(part.LinkedMesh);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.linked", ref lapTake);
@@ -1383,7 +1384,7 @@ public sealed class VesselNodes
 
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
                 // the deploy pose, chute, light and heat are posed each frame.
-                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow);
+                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.visibility", ref lapR);
                 SkinVariant(clone, def, part.VariantName); // plan 380: the variant's texture
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.skin", ref lapR);
@@ -1676,7 +1677,7 @@ public sealed class VesselNodes
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
-                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def));
+                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def));
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.models-build", ref tplLap);
                     PartLightNodes.PrepareTemplate(built, def, model);
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.lights-prep", ref tplLap);

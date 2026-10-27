@@ -292,7 +292,13 @@ public static class EditorAssemblyDraftCraftLoader
         var modules = Periapsis.Data.Parts.ModuleSupport.For(catalogue);
         foreach (var (partIndex, kept) in entryIdByPartIndex)
             if (modules.KeptNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptNodes)
+            {
                 draft.SetKeptModules(kept, keptNodes);
+                // Plan 678: a part saved in another B9 subtype weighs what that subtype says.
+                if (catalogue.TryGet(craft.Parts[partIndex].GetPartName(), out var switched) && switched is { B9Modules.Count: > 0 }
+                    && switched.WithSavedB9(keptNodes) is { MassTonnes: > 0 } bound && !ReferenceEquals(bound, switched))
+                    draft.SetEntryMass(kept, bound.MassTonnes);
+            }
 
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
         ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);

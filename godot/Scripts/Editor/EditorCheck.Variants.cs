@@ -312,6 +312,8 @@ public sealed partial class EditorCheck
         Add(() => _stepSeconds > 0.3);
         Do(() => Shot("editor-variants-structural.png"));
 
+        AddB9SwitchScript();
+
         // 6. The stock Ariane 5 loads with the variants its file saves, and the engines hang where its file put them.
         Do(() =>
         {

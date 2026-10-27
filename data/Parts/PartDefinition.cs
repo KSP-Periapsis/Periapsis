@@ -201,6 +201,13 @@ public sealed class PartDefinition
         return copy;
     }
 
+    /// <summary>
+    /// A copy bound to the subtypes a placed part keeps in its saved module nodes (plan 678; a flight part's or a draft entry's <c>KeptModules</c>); this instance for a part with no switcher
+    /// or nodes that hold no choice.
+    /// </summary>
+    public PartDefinition WithSavedB9(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules) =>
+        _b9 is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules));
+
     private PartVariantsEntry? _variants;
     private bool _variantsRead;
 

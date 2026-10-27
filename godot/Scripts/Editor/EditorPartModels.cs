@@ -68,7 +68,9 @@ public sealed class EditorPartModels
     /// under the part (<paramref name="bottomOccupied"/>), as in flight. <paramref name="fairing"/> is the craft's fairing shell (plan 378; null takes the part config's default).
     /// </summary>
     /// <param name="variantName">The part's saved variant (plan 380), or null for its default: the objects shown, the texture drawn.</param>
-    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null, FairingShell? fairing = null)
+    /// <param name="b9Choices">The part's saved B9 part switch subtypes (plan 678), or null for the defaults: the objects shown.</param>
+    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null, FairingShell? fairing = null,
+        IReadOnlyDictionary<string, string>? b9Choices = null)
     {
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
@@ -78,7 +80,7 @@ public sealed class EditorPartModels
         SkinNodes.CopyFor(template, clone); // plan 664: its own skinned meshes, posed by its own bones (a duplicate shares the template's mesh)
         if (Definition(partName) is { } definition)
         {
-            PartVisibility.Apply(clone, definition, variantName, bottomOccupied);
+            PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices);
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
         }
         if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
@@ -256,7 +258,7 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path);
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def));
+                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
                     PartLightNodes.PrepareTemplate(built, def, model);
                     return built;

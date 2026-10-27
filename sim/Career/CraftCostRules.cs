@@ -59,7 +59,7 @@ public static class PartCostRules
 }
 
 /// <summary>One part of a craft for costing: its name, its variant, what its tanks hold (null: full) and the funds the items stored in its slots are worth (plan 447, joins the dry cost).</summary>
-public readonly record struct CostedPart(string PartName, string? Variant, IReadOnlyDictionary<string, double>? Amounts, double Items = 0.0);
+public readonly record struct CostedPart(string PartName, string? Variant, IReadOnlyDictionary<string, double>? Amounts, double Items = 0.0, IReadOnlyDictionary<string, string>? B9Choices = null); // plan 678: the B9 subtypes the part is set to (module id to saved text; null: the defaults)
 
 /// <summary>The cost of a craft (plan 415): what it is without fuel, the fuel and other contents, and the launch clamps' share of the total.</summary>
 /// <param name="Dry">Cost with empty tanks, variants included.</param>
@@ -97,6 +97,7 @@ public static class CraftCostRules
                 unpriced++;
                 continue;
             }
+            def = def.WithB9Choices(p.B9Choices); // plan 678: the cost and content of the saved subtypes
             var partDry = PartCostRules.Dry(def, p.Variant, unitCosts) + p.Items;
             var content = p.Amounts is null
                 ? PartCostRules.FullResourceValue(def, unitCosts)
@@ -130,6 +131,8 @@ public static class CraftCostRules
     {
         var items = lookup is null ? 0.0 : Periapsis.Sim.Inventory.EditorInventory.ItemsCost(entry.LaunchSettings?.InventoryModule, lookup);
         IReadOnlyDictionary<string, double>? amounts = null;
+        var b9 = B9PartSwitch.ChoicesOf(entry.KeptModules);
+        definition = definition?.WithB9Choices(b9);
         if (entry.LaunchSettings?.ResourceFills is { } fills && definition is not null)
         {
             var map = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -137,7 +140,7 @@ public static class CraftCostRules
                 map[spec.Name] = fills.TryGetValue(spec.Name, out var fill) ? System.Math.Max(0.0, System.Math.Min(spec.MaxAmount, fill)) : spec.MaxAmount;
             amounts = map;
         }
-        return new CostedPart(entry.PartName, entry.LaunchSettings?.SelectedVariant, amounts, items);
+        return new CostedPart(entry.PartName, entry.LaunchSettings?.SelectedVariant, amounts, items, b9);
     }
 
     /// <summary>The cost of a craft file's text: each part's own <c>RESOURCE</c> amounts (else the definition's full tanks) and its saved variant.</summary>
@@ -173,7 +176,7 @@ public static class CraftCostRules
                 if (chosen.Count > 0 && !string.IsNullOrWhiteSpace(chosen[0]))
                     variant = chosen[0].Trim();
             }
-            parts.Add(new CostedPart(name, variant, amounts, items));
+            parts.Add(new CostedPart(name, variant, amounts, items, B9PartSwitch.SavedChoices(p.ChildNodes) is { Count: > 0 } b9 ? b9 : null));
         }
         return Compute(parts, lookup, unitCosts);
     }
@@ -203,7 +206,7 @@ public static class CraftCostRules
                 : vessel.Inventory is not null ? new Dictionary<string, double>() : null;
             string? stored = null;
             vessel.InventoryStates?.TryGetValue(part.PartInstanceId, out stored);
-            parts.Add(new CostedPart(part.PartName, variant, amounts, Periapsis.Sim.Inventory.EditorInventory.ItemsCost(stored, lookup)));
+            parts.Add(new CostedPart(part.PartName, variant, amounts, Periapsis.Sim.Inventory.EditorInventory.ItemsCost(stored, lookup), B9PartSwitch.ChoicesOf(part.KeptModules)));
         }
         return Compute(parts, lookup, unitCosts);
     }

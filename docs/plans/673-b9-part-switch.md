@@ -36,8 +36,7 @@ Corpus numbers: 68 parts with a switcher, 54 with a tank, 43 hold resources by d
 ## Not done (inert, labelled)
 
 Texture, material, node and transform-offset modifiers of a subtype, module switching inside a subtype (`MODULE`/`IDENTIFIER`), drag cube updates, `upgradeRequired` gating, the PAW
-groups and **the player's own subtype switch in the editor and in flight** (no UI; a placed part keeps what the craft saved, a fresh part takes the default subtype). Cost is **[H]**.
-The saved choice is applied to mass and resources (launch assembly), not yet to the drawn objects of one placed part (the drawing binds the catalogue definition's default).
+groups and **the player's own subtype switch in flight**. Cost is **[H]**. *The editor switch and the drawing of a saved non-default subtype were done by plan 678.*
 
 ## Tests
 

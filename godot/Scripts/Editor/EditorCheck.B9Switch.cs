@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Plan 678, a step of the <c>editor-variants</c> scenario: the player switches a B9 part switch subtype in the part window. No mod corpus is needed: a fixture part with two switchers
+/// (the mount, which shows other objects of the stock twin-shroud engine model, and the tank, which holds fuel and weighs by its volume) is added to the editor's catalogue with the stock
+/// model's file names. A symmetry pair is switched through the window's dropdowns; the objects drawn, the masses, the fills and the saved <c>currentSubtype</c> are checked, the
+/// craft is saved and loaded back, and one picture is taken (<c>editor-b9-switch.png</c>).
+/// </summary>
+public sealed partial class EditorCheck
+{
+    private const string B9Fixture = "b9Fixture678";
+
+    private const string B9FixtureConfig = """
+        B9_TANK_TYPE
+        {
+            name = Fixture678Fuel
+            tankMass = 0.0001
+            tankCost = 0.375
+            RESOURCE
+            {
+                name = LiquidFuel
+                unitsPerVolume = 1
+            }
+        }
+        PART
+        {
+            name = b9Fixture678
+            title = B9 fixture
+            MODEL
+            {
+                model = Squad/Parts/Engine/liquidEngineLV-909_v2/TerrierV2
+            }
+            rescaleFactor = 1
+            node_stack_top = 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1
+            node_stack_bottom = 0.0, -0.83, 0.0, 0.0, -1.0, 0.0, 1
+            mass = 0.5
+            cost = 100
+            MODULE
+            {
+                name = ModuleB9PartSwitch
+                moduleID = Mount
+                switcherDescription = Mount
+                SUBTYPE
+                {
+                    name = Short
+                    title = Short shroud
+                    transform = ShortShroud
+                    transform = SmTruss
+                }
+                SUBTYPE
+                {
+                    name = Truss
+                    title = Truss mount
+                    transform = TallShroud
+                    transform = LgTruss
+                }
+            }
+            MODULE
+            {
+                name = ModuleB9PartSwitch
+                moduleID = Tank
+                switcherDescription = Tank
+                baseVolume = 400
+                SUBTYPE
+                {
+                    name = Fuel
+                    title = Liquid Fuel
+                    tankType = Fixture678Fuel
+                    addedMass = -0.5
+                }
+                SUBTYPE
+                {
+                    name = Empty
+                    title = Structural
+                }
+            }
+        }
+        """;
+
+    private string _b9A = "", _b9B = "";
+
+    private PartDefinition RegisterB9Fixture()
+    {
+        var fixture = PartCatalogue.FromText(B9FixtureConfig).ByName[B9Fixture];
+        // The editor's catalogue is built from the install; the fixture joins it as a loaded mod part would (the dictionary behind ByName).
+        ((Dictionary<string, PartDefinition>)Editor.PartCatalogue.ByName)[B9Fixture] = fixture;
+        return fixture;
+    }
+
+    private void AddB9SwitchScript()
+    {
+        // Two fixture parts as a symmetry pair, each with the pack's default subtypes.
+        Do(() =>
+        {
+            Editor.Placement.Cancel();
+            Editor.PartWindows.CloseAll();
+            Editor.Draft.Clear();
+            var part = RegisterB9Fixture();
+            // Stacked (a craft that is not one piece cannot be saved), and one symmetry set so the window's choice reaches both.
+            _b9A = Editor.Draft.PlaceRoot(B9Fixture, part.MassTonnes);
+            _b9B = Editor.Draft.Attach(_b9A, part.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom"), B9Fixture, part.GetAttachmentNodes().First(n => n.Key == "node_stack_top"), part.MassTonnes);
+            Editor.Draft.FormGroup(new[] { _b9A, _b9B });
+            Editor.Scene.Rebuild(Editor.Draft);
+            VAim(_b9A, 9);
+        });
+        Add(() => _stepSeconds > 0.6);
+        Do(() =>
+        {
+            Check(Editor.PartWindows.Open(_b9A, new Vector2(40, 140)) == "opened", "the B9 fixture's window opens");
+            var window = Editor.PartWindows.Find(_b9A)!;
+            var modules = window.B9ModuleIds.ToArray();
+            _variantsReport["b9Switches"] = modules;
+            Check(modules.SequenceEqual(new[] { "Mount", "Tank" }), "the window has one switch per B9 module: " + string.Join(",", modules));
+            Check(window.B9SubtypeNames("Mount").SequenceEqual(new[] { "Short", "Truss" }), "the mount switch lists its subtypes");
+            Check(window.SelectedB9Subtype("Mount") == "Short" && window.SelectedB9Subtype("Tank") == "Fuel", "the defaults are the first subtype of each");
+            Check(ObjectShown(_b9A, "ShortShroud") == true && ObjectShown(_b9A, "TallShroud") == false, "by default the short shroud is drawn, the tall one is not");
+            Check(Math.Abs(Editor.Draft.Entries.First(e => e.EntryId == _b9A).MassTonnes!.Value - 0.04) < 1e-9, "the default tank weighs 400 x 0.0001 t");
+        });
+        Do(() =>
+        {
+            var window = Editor.PartWindows.Find(_b9A)!;
+            Check(window.ChooseB9("Mount", "Truss"), "the mount's Truss is chosen in the dropdown");
+        });
+        Add(() => _stepSeconds > 0.8);
+        Do(() =>
+        {
+            foreach (var id in new[] { _b9A, _b9B })
+            {
+                var saved = B9PartSwitch.SavedChoices(Editor.Draft.KeptModulesOf(id) ?? Array.Empty<Periapsis.Data.Config.ConfigNode>());
+                Check(saved.TryGetValue("Mount", out var mount) && mount == "Truss mount", $"{id}: the draft keeps the Truss mount as its currentSubtype");
+                Check(ObjectShown(id, "TallShroud") == true && ObjectShown(id, "LgTruss") == true && ObjectShown(id, "ShortShroud") == false && ObjectShown(id, "SmTruss") == false,
+                    $"{id}: the truss mount objects are drawn, the short ones are not");
+            }
+            var window = Editor.PartWindows.Find(_b9A)!;
+            Check(window.SelectedB9Subtype("Mount") == "Truss", "the window shows the chosen mount");
+            _variantsReport["b9TankMassBefore"] = Editor.Draft.Entries.First(e => e.EntryId == _b9A).MassTonnes;
+            Check(window.ChooseB9("Tank", "Empty"), "the tank's Structural is chosen");
+        });
+        Add(() => _stepSeconds > 0.5);
+        Do(() =>
+        {
+            foreach (var id in new[] { _b9A, _b9B })
+                Check(Math.Abs(Editor.Draft.Entries.First(e => e.EntryId == id).MassTonnes!.Value - 0.5) < 1e-9, $"{id}: the structural subtype weighs the part's own 0.5 t");
+            Check(PartWindowModel.BuildEditor(Editor.Draft, _b9A, Editor.PartCatalogue.ByName[B9Fixture], "x").Resources.Count == 0, "the structural subtype holds no fuel");
+            Check(Editor.PartWindows.Find(_b9A)!.ChooseB9("Tank", "Fuel"), "back to the fuel tank");
+        });
+        Add(() => _stepSeconds > 0.5);
+        Do(() =>
+        {
+            foreach (var id in new[] { _b9A, _b9B })
+                Check(Math.Abs(Editor.Draft.Entries.First(e => e.EntryId == id).MassTonnes!.Value - 0.04) < 1e-9, $"{id}: the fuel subtype weighs 0.04 t again");
+            var rows = PartWindowModel.BuildEditor(Editor.Draft, _b9A, Editor.PartCatalogue.ByName[B9Fixture], "x").Resources;
+            Check(rows.Count == 1 && rows[0].Name == "LiquidFuel" && Math.Abs(rows[0].MaxAmount - 400) < 1e-9, "the fuel subtype holds 400 units of fuel");
+            _variantsReport["b9FuelUnits"] = rows.Select(r => r.Name + "=" + r.MaxAmount).ToArray();
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-b9-switch.png"));
+
+        // Saved and loaded back: the choice is the craft's currentSubtype and the part is drawn in it again.
+        Do(() =>
+        {
+            var path = Editor.Save("B9 switch harness");
+            var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
+            _variantsReport["b9SavedCraft"] = path;
+            Check(text.Split("currentSubtype = Truss mount").Length - 1 == 2 && text.Contains("currentSubtype = Liquid Fuel"), "the saved craft carries both parts' currentSubtype of both switches");
+            Editor.PartWindows.CloseAll();
+            Editor.Placement.Cancel();
+            Editor.Draft.Clear();
+            Editor.Scene.Rebuild(Editor.Draft);
+            Check(path is not null && Editor.LoadFile(path), "the saved B9 craft loads back");
+        });
+        Add(() => _stepSeconds > 0.8);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 2, "both fixture parts load back");
+            foreach (var entry in Editor.Draft.Entries)
+            {
+                Check(ObjectShown(entry.EntryId, "TallShroud") == true && ObjectShown(entry.EntryId, "ShortShroud") == false, "a loaded part is drawn in its saved mount");
+                Check(Math.Abs(entry.MassTonnes!.Value - 0.04) < 1e-9, "a loaded part weighs its saved tank");
+            }
+        });
+    }
+}

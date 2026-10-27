@@ -247,7 +247,7 @@ public sealed partial class EditorPartWindows : Control
             GD.PushWarning($"[Periapsis.Godot] editor part window {actionId}: {error}");
         else
         {
-            if (actionId.StartsWith(PartWindowModel.EditorActionVariantPrefix, StringComparison.Ordinal))
+            if (actionId.StartsWith(PartWindowModel.EditorActionVariantPrefix, StringComparison.Ordinal) || actionId.StartsWith(PartWindowModel.EditorActionB9Prefix, StringComparison.Ordinal))
                 VariantChanged?.Invoke(window.PartId);
             SettingChanged?.Invoke(window.PartId);
         }

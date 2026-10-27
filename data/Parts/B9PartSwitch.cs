@@ -183,6 +183,84 @@ public static class B9PartSwitch
         || string.Equals(Localized(subtype.Name), saved, StringComparison.Ordinal)
         || string.Equals(Localized(subtype.Title), saved, StringComparison.Ordinal);
 
+    /// <summary>
+    /// The text a craft or save keeps as <c>currentSubtype</c> for a subtype (plan 678): what the pack's own craft files hold is the subtype's displayed text, its title (through the language
+    /// file when it is a key), else its name; <see cref="Matches"/> reads that back, and the name too.
+    /// </summary>
+    public static string SavedText(B9Subtype subtype) => Localized(subtype.Title) ?? Localized(subtype.Name) ?? subtype.Name;
+
+    /// <summary>True when two sets of saved choices bind a part alike (both null or empty count as the same).</summary>
+    public static bool SameChoices(IReadOnlyDictionary<string, string>? a, IReadOnlyDictionary<string, string>? b)
+    {
+        if ((a?.Count ?? 0) != (b?.Count ?? 0))
+            return false;
+        if (a is null || b is null)
+            return true;
+        foreach (var pair in a)
+            if (!b.TryGetValue(pair.Key, out var other) || !string.Equals(pair.Value, other, StringComparison.Ordinal))
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The saved choices of a part's kept module nodes (plan 678), or null when it keeps none. The result is shared per list of nodes (a flight frame asks for every part's choices).
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? ChoicesOf(IReadOnlyList<ConfigNode>? keptModules)
+    {
+        if (keptModules is null || keptModules.Count == 0)
+            return null;
+        var choices = ChoicesCache.GetValue(keptModules, k => SavedChoices(k));
+        return choices.Count == 0 ? null : choices;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ConfigNode>, IReadOnlyDictionary<string, string>> ChoicesCache = new();
+
+    /// <summary>
+    /// The kept module nodes of a part with the switcher <paramref name="moduleId"/> set to <paramref name="subtype"/> (plan 678): the module's node gets (or keeps) its <c>currentSubtype</c> as
+    /// <see cref="SavedText"/>, every other child of the node and every other node stays as it was; a part that kept no node for the module gets one. Returns new nodes; the input is not edited.
+    /// </summary>
+    public static IReadOnlyList<ConfigNode> WithChoice(IReadOnlyList<ConfigNode>? keptModules, string moduleId, B9Subtype subtype)
+    {
+        var result = new List<ConfigNode>(keptModules?.Count ?? 0);
+        var text = SavedText(subtype);
+        var done = false;
+        foreach (var node in keptModules ?? Array.Empty<ConfigNode>())
+        {
+            if (!done && string.Equals(node.Name, "MODULE", StringComparison.Ordinal) && string.Equals(Text(node, "name"), SwitchModuleName, StringComparison.Ordinal)
+                && string.Equals(Text(node, "moduleID") ?? "", moduleId, StringComparison.Ordinal))
+            {
+                var children = new List<ConfigElement>(node.Children.Count + 1);
+                var written = false;
+                foreach (var child in node.Children)
+                {
+                    if (child is ConfigPair p && string.Equals(p.Key, "currentSubtype", StringComparison.Ordinal))
+                    {
+                        if (!written)
+                            children.Add(new ConfigPair("currentSubtype", text));
+                        written = true;
+                        continue;
+                    }
+                    children.Add(child);
+                }
+                if (!written)
+                    children.Add(new ConfigPair("currentSubtype", text));
+                result.Add(new ConfigNode(node.Name, children) { SourceFile = node.SourceFile, Line = node.Line });
+                done = true;
+                continue;
+            }
+            result.Add(node);
+        }
+        if (!done)
+        {
+            var fresh = new List<ConfigElement> { new ConfigPair("name", SwitchModuleName) };
+            if (moduleId.Length > 0)
+                fresh.Add(new ConfigPair("moduleID", moduleId));
+            fresh.Add(new ConfigPair("currentSubtype", text));
+            result.Add(new ConfigNode("MODULE", fresh));
+        }
+        return result;
+    }
+
     /// <summary>Works out mass, cost, resources and objects of a part from its base values and the subtype each module is set to (a module with no choice takes its default).</summary>
     public static B9Resolved Resolve(
         IReadOnlyList<B9SwitchModule> modules,
