@@ -221,6 +221,16 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 
 ---
 
+### Q-chute — Parachute safe-speed bands, failure, and saved states *(2026-10-27)*
+
+| | |
+|---|---|
+| **Question** | At what speeds does a chute show Safe, Risky or Unsafe? Does an opening chute, or a fully open one, get destroyed by speed? What remains on the vessel afterwards, and how are armed, semi-deployed and deployed saved? |
+| **Hypothesis** | The safe speed is computed (`09` §1.4.4c, `#autoLOC_214899`), is lower for mains than drogues, and falls with density. A destroyed chute goes to `CUT` and the part stays **[H]**. |
+| **Procedure (one session)** | 1. **Editor.** Read *Max Safe Deploy Speed at Home* from the part info of Mk16, Mk2-R, Mk25 and Mk12-R. Note all four. 2. **Craft.** Pod, Mk16 on top, one Mk2-R radial on the side, a small liquid engine and tank below. Put each chute in its own stage and leave Deploy Mode as loaded. 3. **Bands.** Fly to about 8 km, cut the engine, and dive. Note speed and altitude each time a chute's icon background changes (Safe/Risky/Unsafe), going down and coming back. 4. **Open-state drag and save.** Stage both chutes below the safe speed. Quicksave once when armed, once when semi-deployed and once when fully open, and keep the three `.sfs` files. Note the descent speed at 500 m with only the Mk16 open, then with only the Mk2-R (cut the other). 5. **Torn off while open.** Revert. Open the Mk16 fully, then go to full throttle so speed rises under the canopy. Note the speed, altitude and message when it fails (if it fails), whether the part is still attached, and quicksave. 6. **Opened too fast.** Revert. Set the Mk2-R to `Immediate` and stage it in the Unsafe band. Note the outcome, then quicksave. |
+| **Measure** | Four safe speeds. Band edges with speed and altitude. Three save snapshots (`persistentState`, `animTime`). Two descent speeds. Failure speed, message and remaining part for steps 5–6. |
+| **Promote to** | `09` §1.4.4c (a)–(e), the Periapsis chute failure model, and the `ModuleDragModifier` double-count question (step 4 descent speeds against the cube prediction). |
+
 ## Ready — atmosphere (`16`) — **P0 for Periapsis `019-atmosphere-and-drag`**
 
 ### Q-16-pressure-model — Does the original read pressure from the stored pressure curve? *(reframed 2026-10-10)*

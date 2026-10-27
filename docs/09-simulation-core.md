@@ -459,7 +459,7 @@ Key names are the evidence; what each key means is a reading.
 | `deploymentSpeed` | 0.12 main, 0.16667 drogue | Semi → fully deployed transition, fraction per second (8.3 s / 6 s) `[H]` |
 | `autoCutSpeed` | 0.5 | Speed (m/s) below which a landed chute is cut `[P]` |
 | `stowedDrag` / `semiDeployedDrag` / `fullyDeployedDrag` | 0.22 / 1–2 / 100–500 | Scalars of an older drag model; the per-state cubes supersede them. Not used `[P]` |
-| `chuteMaxTemp`, `machHeatMultBase`, … | | Chute heating and destruction. Not implemented |
+| `chuteMaxTemp`, `machHeatMultBase`, … | | Chute heating and destruction. Not implemented; see §1.4.4c |
 
 **Drag.** Each chute ships `PACKED`, `SEMIDEPLOYED` and `DEPLOYED` cubes in `PartDatabase.cfg`. The
 sim flies the cube of the chute's state; across each opening transition it blends face areas,
@@ -476,6 +476,172 @@ matches the original game's landing speed is not established here; see `known-bu
 
 **Cut `[H]`.** A cut chute stays on the vessel with its `PACKED` cube; nothing detaches. Staging a
 chute while landed opens and cuts it in the same step.
+
+#### 1.4.4c Parachute deploy safety, drag per state, and failure **[P]** (2026-10-27)
+
+*Derived from the shipped data files only: the five chute part `.cfg` files, the crew-figure part files,
+`PartDatabase.cfg`, `Physics.cfg`, `GameData/Squad/Localization/dictionary.cfg`, and every `.sfs` / `.craft`
+under the install. No decompiled source was read.* The question was how chutes deploy, how much drag each
+state gives, and when a chute fails. **Short answer: the data gives the inputs and names the rules, but not
+the safe-speed formula or the failure rule.** Those need the observation `Q-chute` (`observations/QUEUE.md`).
+
+**(a) Module key census `[C]`, 5 of 5 `ModuleParachute` blocks** (one per chute part; no other stock part
+carries the module). Every block has `invertCanopy = true`, `autoCutSpeed = 0.5`, `capName = cap`,
+`canopyName = canopy`, `stowedDrag = 0.22`, `semiDeploymentSpeed = 0.5`, and
+`clampMinAirPressure` equal to its `minAirPressureToOpen`. The rest:
+
+| Part (`name`) | semi / full anim | `semiDeployedDrag` | `fullyDeployedDrag` | `minAirPressureToOpen` | `deployAltitude` | `deploymentSpeed` | `chuteMaxTemp` | `machHeatMultBase` | `chuteThermalMassPerArea` | part `maxTemp` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `parachuteSingle` (Mk16) | `semiDeploySmall` / `fullyDeploySmall` | 1 | 500 | 0.04 | 1000 | 0.12 | 650 | — | — | 2500 |
+| `parachuteLarge` (Mk16-XL) | `…Large` | 1 | 500 | 0.04 | 1000 | 0.12 | 650 | — | — | 2500 |
+| `parachuteRadial` (Mk2-R) | `…Large` | 1 | 500 | 0.04 | 1000 | 0.12 | 650 | — | — | 2500 |
+| `parachuteDrogue` (Mk25) | `…Large` | 4 | 170 | 0.02 | 2500 | 0.16667 | 1600 | 0.25 | 0.09 | 2500 |
+| `radialDrogue` (Mk12-R) | `…Large` | 2 | 100 | 0.02 | 2500 | 0.16667 | 1100 | 0.5 | 0.08 | 2500 |
+
+Each part also carries two `ModuleDragModifier` blocks, one with `dragCubeName = SEMIDEPLOYED`, one with
+`dragCubeName = DEPLOYED`:
+
+| Part | `SEMIDEPLOYED` modifier | `DEPLOYED` modifier |
+|---|---|---|
+| Mk16 | 1.25 | 12 |
+| Mk16-XL | 0.67 | 25 |
+| Mk2-R | 1 | 58 |
+| Mk25 | 0.67 | 3.5 |
+| Mk12-R | 2.5 | 8 |
+
+The crew-figure part files (8 of 8 `kerbalEVA*`) carry a sibling module, `ModuleEvaChute`, with the
+main-chute values above except `deploymentSpeed = semiDeploymentSpeed = 1.0`, plus steering keys
+(`chutePitchRate`, `chuteYawRateAt{Min,Max}Speed`, `chuteMaxSpeedForYawRate = 50`, `rotationSpeedDPS = 180`,
+…) and `stagingEnabled = false`.
+
+**Negative results `[C]`, across all 5 + 8 blocks:** no key named `semiDeployedAltitude`,
+`semiDeployedPressure`, `spreadAngle`, `rotationSpeed`, or anything with `safe`, `risk`, `fail`, `destroy`,
+`break`, `maxSpeed` or `maxQ` in it. **No stored number is a safe deploy speed.** `Physics.cfg` has no chute
+key either. The three mains carry no `machHeatMultBase` or `chuteThermalMassPerArea`. Whatever values those
+take for the mains are code defaults, and the data does not give them.
+
+**(b) Drag cubes per state `[C]` for the values.** Each chute has exactly three cube variants in
+`PartDatabase.cfg`, named `PACKED`, `SEMIDEPLOYED` and `DEPLOYED`. None of them is `STOWED`, although that
+is the saved state name (d). The table gives the **Y-axis face pair** (slots 2/3, the canopy axis: the
+largest extent in every deployed cube) as `area m² / coefficient`, using the §1.5.1 layout:
+
+| Part | `PACKED` | `SEMIDEPLOYED` | `DEPLOYED` | `DEPLOYED` X / Z faces | `DEPLOYED` extent (x, y, z) m |
+|---|---|---|---|---|---|
+| Mk16 | 0.277 / 0.642 | 0.527 / 1.225 | 52.78 / 8.568 | 72.8 / 7.57, 73.5 / 7.51 | 8.26, 17.83, 8.21 |
+| Mk16-XL | 1.108 / 0.733 | 9.335 / 0.655 | 115.0 / 22.31 | 52.6 / 13.2 | 12.15, 18.61, 12.15 |
+| Mk2-R | 0.084 / 0.692 | 2.625 / 0.976 | 32.22 / 51.81 | 14.9 / 30.6, 15.1 / 31.3 | 6.45, 10.07, 6.45 |
+| Mk25 | 1.108 / 0.781 | 1.108 / 0.624 | 12.23 / 3.131 | 6.08 / 1.87 | 3.96, 10.54, 3.96 |
+| Mk12-R | 0.021 / 0.692 | 0.656 / 2.44 | 8.056 / 7.146 | 3.72 / 4.23, 3.78 / 4.31 | 3.23, 5.04, 3.23 |
+
+**The cube coefficient is the `ModuleDragModifier` value times a near-constant `[P]`.** On the canopy
+face, divide the coefficient by that state's modifier:
+
+| | Mk16 | Mk16-XL | Mk2-R | Mk25 | Mk12-R |
+|---|---|---|---|---|---|
+| `SEMIDEPLOYED` coeff ÷ modifier | 0.980 | 0.978 | 0.976 | 0.931 | 0.976 |
+| `DEPLOYED` coeff ÷ modifier | **0.714** | 0.892 | 0.893 | 0.895 | 0.893 |
+
+Nine of the ten ratios fall between 0.93 and 0.98, or between 0.89 and 0.90. Modifiers that span 0.67 to
+58 do not produce that by chance. This is why the 26 cubes with coefficient > 1 in §1.4.2 / §1.5.1 are
+chute canopies: **the precomputed cubes already contain the modifier.** It follows `[H]` that a reader
+taking cubes from `PartDatabase.cfg` must not multiply by `ModuleDragModifier` again. Whether the original
+applies the modifier at runtime to a cube it renders itself is not in the data. Mk16's 0.714 is unexplained.
+
+**One anomaly, recorded and not resolved.** Take raw canopy-face drag area (area × coefficient) in the
+deployed state. Mk2-R gives 32.22 × 51.81 = 1669 m². Mk16 gives 52.78 × 8.568 = 452 m², and Mk16-XL gives
+115 × 22.31 = 2566 m². So the cubes make the Mk2-R 3.7× the Mk16, yet its description calls it
+"comparable". The description is flavour text, not a measurement, so this does not refute the cubes. It is
+a reason to observe the Mk16 and Mk2-R side by side (`Q-chute` step 4). The remaining drogue values: Mk25
+38.3 m², Mk12-R 57.6 m².
+
+**Drag at a given q.** The cubes are only an input. Force = q × (the §2.6 assembly over the six faces, the
+`DRAG_*` curves and the global multipliers), and that assembly is not closed (§1.4.2: a 1.57× gap remains).
+The implementation's own measurements show the size of the factor between raw cube products and flown
+drag area. They are not corpus findings:
+
+- Mk16-XL `DEPLOYED`: 93.7 m² flown against 2566 m² raw, a factor of 0.037 (§1.4.4b).
+- Mk2-R, from plan 680: 570 kN at 123 m/s and 1.127 kg/m³ is q ≈ 8.53 kPa, so 66.9 m² per chute, against
+  1669 m² raw, a factor of 0.040.
+
+The two factors agree within 10%. That supports one shared pipeline and argues against any chute-specific
+term `[P]`.
+
+**The legacy scalars `[P]`.** `stowedDrag = 0.22` and `semiDeployedDrag` / `fullyDeployedDrag` do not
+follow the cubes. They rank Mk16 = Mk16-XL = Mk2-R (500), while the cubes rank them 452 / 2566 / 1669. They
+remain "not used" as in §1.4.4b.
+
+**(c) Localised text `[C]` for the strings. What the strings imply is labelled per line.** The dictionary
+search covered "chute", "parachute", "deploy", "safe", "risky", "unsafe", "cut", "destroy" and "shred".
+Strings a loader or UI must match are quoted as code literals:
+
+| Key | Text | What it establishes |
+|---|---|---|
+| `#autoLOC_7003409/10/11` | `Safe`, `Risky`, `Unsafe` | Three safety states `[C]` |
+| `#autoLOC_6001342` | `Safe to deploy?` | Per-chute UI field showing that state `[C]` |
+| `#autoLOC_6001343–46` | `Deploy Mode`: `When Safe` / `When Risky` / `Immediate` | A user setting: how bad conditions may be before an armed chute opens `[P]` |
+| `#autoLOC_6001340/41/53` | `Min Pressure`, `Spread Angle`, `Deploy Limit` | Adjustable fields. `Spread Angle` is the saved `spreadAngle` (d) `[P]` |
+| `#autoLOC_6001347–51` | `Cut Chute`, `Deploy Chute`, `Cut Parachute`, `Repack Chute`, `Disarm` | Actions. A chute can be disarmed after staging and repacked after a cut `[C]` |
+| `#autoLOC_214899` | `Max Safe Deploy Speed at Home: Approx <<1>> m/s` | A safe speed exists and is **computed** for the home body. It is approximate, and no file stores it (a) `[C]` |
+| `#autoLOC_214897/98` | `Semi-Depl. Effective Diam`, `Fully-Depl. Effective Diam` | Per-state diameters, also computed `[C]` |
+| `#autoLOC_214903–08` | Stowed / Semi / Fully-Deployed Drag, `Full Deployment Altitude … m`, `Semi Deploy Min Pressure … atm` | The legacy scalars are shown in the part info. `deployAltitude` is in metres and the pressure in atm, which settles both units in §1.4.4b `[C]` |
+| `#autoLOC_215326/27` | `Chute destroyed by aero forces and heat.` | Destruction exists, and one message names **both causes together** `[C]` |
+| `#autoLOC_214578` | `Cannot deploy while stowed!` | "Stowed" here is a cargo/inventory condition `[P]` |
+| tutorial `#autoLOC_314627` | *by default parachutes will not deploy when unsafe, even if you stage them* | The default mode blocks opening while `Unsafe` `[P]` |
+| tutorial `#autoLOC_314629` | Icon background shows Safe / Risky / Unsafe. Icon foreground shows Armed, Deployed, Cut/shredded | Four post-staging states; shredding shows as cut `[P]` |
+| tutorial `#autoLOC_314692`, `314734` | Once red, an armed chute will not deploy until clear; it deploys itself once low and slow enough | An armed chute waits for safe conditions `[P]` |
+| tutorial `#autoLOC_314857`, `315776` | Staged *while still going too fast*, the chute *ripped up* | Speed at opening causes failure `[P]` |
+| tutorial `#autoLOC_316452` | A failed drogue *goes to the cut state* (red icon on any background) | **A destroyed chute shows as cut. Whether the part is also removed is not stated** `[H]` |
+| `#autoLOC_8004228` | `Cannot deploy parachute while speed is less than 1.0m/s` | Crew-figure chute only `[C]` |
+
+No string names a heat or temperature threshold for chutes. No string says that an open chute fails when
+the vessel speeds up afterwards. The destruction message is the only failure string, and its wording does
+not say when it fires.
+
+**(d) Saved state `[C]`.** `persistentState` takes only `STOWED`, `ACTIVE` or `CUT`:
+
+| Corpus | Module blocks | `STOWED` | `ACTIVE` | `CUT` |
+|---|---|---|---|---|
+| Stock `.sfs` (`saves/scenarios` + `saves/training`, 14 of 30 files) | 38 | 31 | 2 | 5 |
+| Other `.sfs` (multiplayer and modded saves) | 55 | 53 | 2 | 0 |
+| `.craft`, install-wide (72 of 220 files) | 153 | 153 | 0 | 0 |
+| `ModuleEvaChute`, all `.sfs` | 261 | 261 | 0 | 0 |
+
+**Negative `[C]`: no file in the corpus has `SEMIDEPLOYED`, `DEPLOYED`, `ARMED` or `DESTROYED` as a saved
+value.** Armed, semi-deployed and deployed must therefore be either `ACTIVE` with `animTime` telling them
+apart, or values none of these saves happened to catch `[H]`. `animTime` is 0 or 1 in every block (stock:
+22 × 0, 5 × 1). The other saved keys:
+
+- `automateSafeDeploy = 0` in every block that has it: 12 of 38 stock, 55 of 55 other, 152 of 153 craft.
+  The older stock saves predate the key. Reading 0 as the first option, `When Safe`, fits the tutorial's
+  "by default" `[P]`.
+- `spreadAngle = 7` in 206 of 206 blocks that have it (absent from stock `.sfs`). It is a per-instance
+  field, not a part key.
+- Edited `deployAltitude` (50 to 5000) and `minAirPressureToOpen` (0.01 to 0.75) values both occur, which
+  confirms both are per-instance settings.
+
+The data cannot say whether a destroyed chute leaves a `CUT` part or no part.
+
+**(e) Heat `[P]` for what is tied, `[H]` for how.** `chuteMaxTemp` is 650 / 1100 / 1600 K on parts whose
+`maxTemp` is 2500 in all five. The canopy therefore has a temperature limit well below the part's own,
+and the two drogues are rated higher. Only the drogues carry `machHeatMultBase` (0.25, 0.5) and
+`chuteThermalMassPerArea` (0.08, 0.09). Read by name `[H]`, these are a separate canopy temperature with
+thermal mass = canopy area × `chuteThermalMassPerArea`, heated by a Mach-scaled term weighted by
+`machHeatMultBase`. It would sit on the `Physics.cfg` shock-heating scalars (`machTemperatureScalar = 21`,
+`machTemperatureVelocityExponent = 0.75`). The only data link between heat and destruction is the
+message in (c), which names "aero forces and heat" together. **Whether these are two triggers, one
+combined trigger, or heat alone is not in the data.**
+
+**What is not in the data, stated plainly:**
+
+1. The safe-speed formula, and the Risky and Unsafe bands.
+2. Whether a fully open chute fails when the vessel later speeds up.
+3. Whether destruction removes the part or leaves it `CUT`.
+4. The heating model, and the defaults the mains use for the two missing thermal keys.
+5. Whether a semi-deployed chute can be destroyed.
+6. Whether `ModuleDragModifier` is applied again on top of the `PartDatabase` cubes.
+
+`Q-chute` covers items 1–3 and 6. A Periapsis that keeps chutes indestructible meets the data. A Periapsis
+that adds failure must label the rule `[H]` until `Q-chute` reports.
 
 #### 1.4.5 `ModuleReactionWheel` and `ModuleRCSFX` part modules **[C]**
 

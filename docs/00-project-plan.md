@@ -542,6 +542,7 @@ false`, `14` §3 and §8 item 2) has not been done.
 - [x] Quicksave / quickload (plan 056, `9d55821`): F5 saves to a fixed "Quicksave" slot, F9 resumes it
       through the normal resume path, on-screen confirmation; the debug bindings that sat on F5/F9 moved to
       an Esc-menu Debug section.
+- [x] Chute deploy safety, drag per state, failure (`09` §1.4.4c, 2026-10-27, data only): 5 of 5 `ModuleParachute` and 8 of 8 `ModuleEvaChute` blocks censused. **No stored safe speed, and no failure key** `[C]`. The cube coefficient on the canopy face equals the `ModuleDragModifier` value times 0.89 to 0.98 on 9 of 10 states, so the modifier is already in `PartDatabase.cfg` `[P]`. Saved `persistentState` takes only `STOWED`/`ACTIVE`/`CUT`: 38 stock, 55 other and 153 craft blocks. The UI names Safe/Risky/Unsafe, three deploy modes and "destroyed by aero forces and heat". The safe-speed rule and the failure rule are not in the data, so they go to observation `Q-chute`.
 - [x] Chute attach (plan 057, `6a9588d`): Mk2-R surface-attaches to a pod; radial chutes sit the right way
       round on round tanks. Data and sim suites green with new attach-rule tests.
 - [x] Quadtree terrain LOD (plan 058, `2f9be77`): the 64-sub globe stage is gone — textured sphere far out,
