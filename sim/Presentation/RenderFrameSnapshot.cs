@@ -89,8 +89,12 @@ public readonly struct RenderPartSnapshot
         bool broken = false,
         Pose? servoJoint = null,
         int mirrorAxis = -1,
-        IReadOnlyDictionary<string, string>? b9Choices = null)
+        IReadOnlyDictionary<string, string>? b9Choices = null,
+        int rockSeed = -1,
+        double rockRadiusMetres = 0.0)
     {
+        RockSeed = rockSeed;
+        RockRadiusMetres = rockRadiusMetres;
         B9Choices = b9Choices;
         MirrorAxis = mirrorAxis;
         ServoJoint = servoJoint;
@@ -125,6 +129,12 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>Plan 697: for a held asteroid (a part the craft carries, docs/41 §9) the seed its shape is made from; -1 for any other part. The head draws the rock, which has no model file.</summary>
+    public int RockSeed { get; }
+
+    /// <summary>Plan 697: for a held asteroid, its radius in metres (its class's); 0 for any other part.</summary>
+    public double RockRadiusMetres { get; }
 
     /// <summary>Plan 678: the B9 part switch subtypes this part is set to (module id to the saved <c>currentSubtype</c>), or null for the defaults. Decides which model objects the head shows.</summary>
     public IReadOnlyDictionary<string, string>? B9Choices { get; }

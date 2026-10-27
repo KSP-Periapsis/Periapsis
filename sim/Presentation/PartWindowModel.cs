@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.SpaceObjects;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -289,6 +290,19 @@ public sealed partial class PartWindowModel
         return text;
     }
 
+    /// <summary>Plan 697: the asteroid drill's line: its state, ore rate and why it makes less than it could.</summary>
+    public static string AsteroidDrillText(AsteroidDrillStatus d)
+    {
+        var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.HoldsRock ? "on, no asteroid detected" : d.Fraction > 0 ? "running" : "on, idle";
+        var text = string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s", state, d.OrePerSecond);
+        return d.On && d.HoldsRock && d.Stop is { } why ? text + ", " + why : text;
+    }
+
+    /// <summary>Plan 697: the held rock's line: name, class, mass, the ore it still holds.</summary>
+    public static string HeldRockText(HeldRockInfo r) =>
+        string.Format(CultureInfo.InvariantCulture, "{0}, class {1}, {2:0.##} t, ore left {3:0.##} t (stops at {4:0.##} t)",
+            r.Name, SpaceObjectRules.Letter(r.SizeClass), r.MassTonnes, r.OreTonnes, r.ThresholdTonnes);
+
     /// <summary>The hibernation line: "Hibernation: asleep, 0.00500 EC/s, in warp: on".</summary>
     public static string HibernationText(HibernationStatus h)
     {
@@ -412,6 +426,13 @@ public sealed partial class PartWindowModel
         var drill = session.GetDrillStatus(vi, pid);
         if (drill.HasValue)
             m.Info.Add(new PartWindowInfoRow("Drill", DrillText(drill.Value)));
+        // Plan 697: an asteroid drill's state and the rock the craft holds.
+        var asteroidDrill = session.GetAsteroidDrillStatus(vi, pid);
+        if (asteroidDrill.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Asteroid drill", AsteroidDrillText(asteroidDrill.Value)));
+        foreach (var (rockPartId, rock) in session.HeldAsteroidsOf(vi))
+            if (string.Equals(rockPartId, pid, StringComparison.Ordinal))
+                m.Info.Add(new PartWindowInfoRow("Asteroid", HeldRockText(rock)));
         // Plan 685: a survey scanner's state and what a scanner reads here.
         foreach (var scanLine in session.GetScannerLines(vi, pid))
             m.Info.Add(new PartWindowInfoRow(scanLine.Label, scanLine.Text));

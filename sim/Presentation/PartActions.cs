@@ -443,6 +443,17 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Plan 697: an asteroid drill, Start / Stop (the rock it digs is the one the craft holds).
+        if (IsAsteroidDrillPart(partName))
+        {
+            var asteroidDrillOn = IsAsteroidDrillOn(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(
+                ActionToggleAsteroidDrill,
+                asteroidDrillOn ? "Stop asteroid harvester" : "Start asteroid harvester",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
         // Plan 432: servos (move to target, lock, motor, target steps, direction).
         AddServoActions(actions, vesselIndex, partInstanceId, partName, isControlled);
         // Plan 459: the KAL controller (play, pause, stop, direction).
@@ -608,6 +619,10 @@ public sealed partial class DemoFreePlaySession
         }
         if (string.Equals(actionId, ActionToggleDrill, StringComparison.Ordinal))
             return SetDrill(vesselIndex, partInstanceId, !IsDrillOn(vesselIndex, partInstanceId));
+
+        // Asteroid drill start / stop (plan 697)
+        if (string.Equals(actionId, ActionToggleAsteroidDrill, StringComparison.Ordinal))
+            return SetAsteroidDrill(vesselIndex, partInstanceId, !IsAsteroidDrillOn(vesselIndex, partInstanceId));
 
         // Orbital survey (plan 685)
         if (string.Equals(actionId, ActionSurvey, StringComparison.Ordinal))
@@ -1062,6 +1077,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 078, decision 1: a piece made of launch clamps alone is a ground fixture from this moment.
         MarkClampFixtures(World.Vessels.Count - pieces);
         ClassifyNewPieces(World.Vessels.Count - pieces); // plan 626: a piece with no pod or core is debris
+        ConvertReleasedRocks(World.Vessels.Count - pieces); // plan 697: a piece that is only a held asteroid is an asteroid again
         if (vesselIndex == PrimaryVesselIndex)
             RecordSeparatingPieces(World.Vessels.Count - pieces);
 

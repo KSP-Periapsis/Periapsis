@@ -124,7 +124,8 @@ public static class AsteroidGenerator
         return a.ToString("x16", CultureInfo.InvariantCulture) + b.ToString("x16", CultureInfo.InvariantCulture);
     }
 
-    private static ConfigNode BuildNode(string name, string pid, uint persistentId, uint partUid, OrbitalElements orbit, int size, double lifetime, double ut)
+    /// <param name="held">Plan 697: a rock that was held (and is let go): its part carries the module state and its mass, and its discovery state and clock are the ones it had.</param>
+    internal static ConfigNode BuildNode(string name, string pid, uint persistentId, uint partUid, OrbitalElements orbit, int size, double lifetime, double ut, HeldRock? held = null)
     {
         var inv = CultureInfo.InvariantCulture;
         var vessel = new ConfigNode("VESSEL");
@@ -153,14 +154,17 @@ public static class AsteroidGenerator
         Pair(part, "parent", "0");
         Pair(part, "position", "0,0,0");
         Pair(part, "rotation", "0,0,0,1");
-        Pair(part, "mass", ConfigWriter.FormatFloat(SpaceObjectRules.StubMassTonnes));
+        Pair(part, "mass", ConfigWriter.FormatFloat(held?.CurrentMassTonnes ?? SpaceObjectRules.StubMassTonnes));
+        if (held is not null)
+            foreach (var module in HeldAsteroid.ModulesOf(held))
+                part.Add(module);
         vessel.Add(part);
 
         var discovery = new ConfigNode("DISCOVERY");
-        Pair(discovery, "state", SpaceObjectRules.StateUntracked.ToString(inv));
+        Pair(discovery, "state", (held?.DiscoveryState ?? SpaceObjectRules.StateUntracked).ToString(inv));
         Pair(discovery, "lastObservedTime", ConfigWriter.FormatFloat(ut));
         Pair(discovery, "lifetime", ConfigWriter.FormatFloat(lifetime));
-        Pair(discovery, "refTime", ConfigWriter.FormatFloat(SpaceObjectRules.RefTimeSeconds));
+        Pair(discovery, "refTime", ConfigWriter.FormatFloat(held?.RefTime ?? SpaceObjectRules.RefTimeSeconds));
         Pair(discovery, "size", size.ToString(inv));
         vessel.Add(discovery);
         return vessel;

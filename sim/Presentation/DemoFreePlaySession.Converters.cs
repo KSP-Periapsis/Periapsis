@@ -296,6 +296,23 @@ public sealed partial class DemoFreePlaySession
         var runs = RunningConverters(entry);
         var harvesters = RunningHarvesters(entry, landed);
         ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters, announce: recordReadout, powered: !recordReadout || !IsOutOfPower); // plans 394, 687
+        // Plan 697: an asteroid drill digs the rock the craft holds (the primary only; its ore and the rock's mass go through the same inventory).
+        if (recordReadout && deltaTime > 0 && entry.ConverterStates is { Count: > 0 })
+        {
+            var rock = StepAsteroidDrills(entry, inventory, deltaTime);
+            if (rock.ChargeUnits > 0 || !ReferenceEquals(rock.Inventory, inventory))
+            {
+                inventory = rock.Inventory;
+                if (runs.Count == 0 && harvesters.Count == 0)
+                    return (inventory, 0.0, rock.ChargeUnits / deltaTime);
+                var rest = ResourceConverterSystem.Step(inventory, runs, deltaTime, harvesters);
+                _lastConverterFractions = new Dictionary<string, double>(rest.Fractions, StringComparer.Ordinal);
+                _lastModuleFractions = rest.ModuleFractions is { } rmf
+                    ? new Dictionary<string, double>(rmf, StringComparer.Ordinal)
+                    : new Dictionary<string, double>(StringComparer.Ordinal);
+                return (rest.Inventory, rest.ElectricChargeMade / deltaTime, (rest.ElectricChargeUsed + rock.ChargeUnits) / deltaTime);
+            }
+        }
         if ((runs.Count == 0 && harvesters.Count == 0) || deltaTime <= 0)
         {
             if (recordReadout && (_lastConverterFractions.Count > 0 || _lastModuleFractions.Count > 0))

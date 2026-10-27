@@ -429,3 +429,20 @@ Not data: the implementation's choices, one place per value (`sim/SpaceObjects/S
 | An untracked rock shows as "Unknown Object" with its size class; speed, altitude, object type and mass read unknown | §5 `[P]` |
 
 **Two corrections and a finding.** `PartDatabase.cfg` rounds class H's size to 162.1 where the part's own `.cfg` says 162.12 (§1.1's table is the `.cfg`; the database is four figures). The install's `saves/` holds 89 `.sfs` files, not 75: the owner's own `default` (1 asteroid), `test` and `test2` (70 and 47) and the `Backup` folders came later, so §3's census of 269 asteroids in 75 saves is of the shipped ones; all 387 read and write back. **The install's own asteroid material** is two textures of `resources.assets`, `proceduralAsteroidDiffuse` (2048 and 1024 square) and `proceduralAsteroidNRM` (1024, Unity's DXT5nm packing); the `Asteroid_D`/`Asteroid_N` strings `grep` finds in `sharedassets0.assets` are the tail of a body-specific asteroid's textures (`<body>_Asteroid_D` and `_N`, 2048), not the procedural rock's. No mesh named `PotatoRoid` or `PA_*` ships as a file.
+
+---
+
+## 9. Grab, hold, drill, release (plan 697, 2026-10-27)
+
+Not data: the implementation's choices (`sim/SpaceObjects/HeldAsteroid.cs`, `AsteroidDrillSystem.cs`, `SpaceObjectRules`).
+
+| Used | Source |
+|---|---|
+| A rock is a fixed sphere of its class radius for contact; the craft is pushed out of it | `[H]` (a bounding approximation; the shapes are not files, section 3.3) |
+| A grabbing unit grabs a rock it touches: armed, facing cos at least 0.733, closing at most 1 m/s | section 6.1 `[P]`, the part's own `captureMinFwdDot` and `captureMaxRvel` |
+| A held rock is a `PotatoRoid` part with `ModuleAsteroid`, `ModuleAsteroidInfo` (`currentMass`, `massThreshold`) and `ModuleAsteroidResource`; its mass is `currentMass`; a grabbed rock is tracked | section 3.3 `[C]` for the keys; the `periapsis*` keys on `ModuleAsteroid` are ours (class, id, discovery clock) |
+| A never-loaded rock gets module state from the rules on its first grab: threshold = mass x (1 - ore share) | section 3.3 `[P]` (3 of 4 saved) |
+| A release gives the rock back as an asteroid vessel on the orbit it was let go on | `[H]` |
+| Drill: ore units a second = `Efficiency` x ore share; charge = `PowerConsumption` a second; the rock loses the ore's mass and the drill stops at `massThreshold` | rates `[H]` (section 7 item 7), stop `[P]` |
+
+The asteroid sample experiment is not modelled: no part carries it (`33`), so which action takes it is ours to design.

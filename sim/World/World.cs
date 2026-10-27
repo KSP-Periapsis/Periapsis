@@ -165,6 +165,15 @@ public sealed class World
         _vessels[index] = entry with { AssemblyParts = parts };
     }
 
+    /// <summary>Replace the whole record at <paramref name="index"/> (plan 697: a released asteroid piece becomes an asteroid vessel again; a failed grab puts the asteroid's own record back).</summary>
+    public void ReplaceEntry(int index, WorldVessel entry)
+    {
+        Guard.ThrowIfNull(entry.Vessel);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = entry;
+    }
+
     /// <summary>Set the kind of the vessel at <paramref name="index"/> (plan 078: released clamps become fixtures).</summary>
     public void SetKind(int index, VesselKind kind)
     {

@@ -5750,7 +5750,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var entry = World.Vessels[i];
             if (entry.Kind == VesselKind.SpaceObject)
             {
-                // Plan 688: an asteroid stays on its fixed rails (grabbing and drilling it are a later plan).
+                // Plan 688: an asteroid stays on its fixed rails. Plan 697: the craft touches it by ResolveRockContacts (a fixed sphere) and a grabbing unit takes it into the vessel.
                 _unpacked.Remove(i);
                 continue;
             }
@@ -5875,6 +5875,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.docking", ref lapN);
         PruneSeparating();
         ResolveUnpackedCollisions(body);
+        ResolveRockContacts(body); // plan 697
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.collisions", ref lapN);
         ResolveHeldPieceCollisions(body, skip);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.held", ref lapN);
@@ -5893,6 +5894,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TryDockWithTarget();
         }
         ProcessPendingGrapple(); // plan 606
+        ProcessPendingRockGrab(); // plan 697
 
         return skip;
     }
@@ -8679,8 +8681,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     public bool RefreshLiveMass(bool force = false)
     {
+        // Plan 697: the mass a drill took from a held asteroid goes into its part first.
+        var rockMoved = ApplyPendingRockMass();
         // Plan 471: whoever sits in the parts is part of their mass; a change of crew is brought in first.
-        var crewMoved = SyncCrewMass();
+        var crewMoved = SyncCrewMass() || rockMoved;
         if (_dryMassByPartId is null || World.Vessels.Count <= PrimaryVesselIndex)
             return crewMoved;
         var entry = World.Vessels[PrimaryVesselIndex];
@@ -10948,6 +10952,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var activated = World.Vessels[vesselIndex].ActivatedPartIds;
         foreach (var part in parts)
         {
+            // Plan 697: a held asteroid weighs what it weighs (the catalogue's 150 t is a placeholder, docs/41 §1), so a split gives the piece its own mass.
+            if (Periapsis.Sim.SpaceObjects.HeldAsteroid.IsRock(part) && part.MassKg is { } rockKg)
+            {
+                result[part.PartInstanceId] = rockKg;
+                continue;
+            }
             if (_dryMassByPartId.TryGetValue(part.PartName, out var massKg))
             {
                 // Plan 378: a closed fairing still carries its panels' mass; a deployed one has dropped it already.

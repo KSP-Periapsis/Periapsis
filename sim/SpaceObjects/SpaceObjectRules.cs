@@ -122,6 +122,15 @@ public static class SpaceObjectRules
     /// <summary>Highest ore share in percent [C].</summary>
     public const double OreHighPercent = 95.0;
 
+    /// <summary>The non-ore mass of a rock, tonnes [P] (docs/41 §3.3: <c>massThreshold = mass x (1 - displayAbundance)</c> in 3 of the 4 saved rocks); drilling stops when the rock is down to it.</summary>
+    public static double ThresholdTonnes(double massTonnes, double oreFraction) => massTonnes * (1.0 - oreFraction);
+
+    /// <summary>
+    /// Ore units per second per point of the drill's <c>Efficiency</c>, at the rock's ore share 1 [H] (docs/41 §7 item 7: the rate is not in the data; <c>Q-ast-spawn</c> part C).
+    /// The surface drills make <c>Efficiency x abundance</c> units per second (docs/25 §2); the asteroid module has the same key, so the same product is used.
+    /// </summary>
+    public const double DrillUnitsPerSecondPerEfficiency = 1.0;
+
     /// <summary>The shipped placeholder part mass an unloaded asteroid keeps [C] (<c>mass = 150</c>, 260 of 269 saved).</summary>
     public const double StubMassTonnes = 150.0;
 

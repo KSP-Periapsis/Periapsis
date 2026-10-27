@@ -75,9 +75,29 @@ public static class VesselPartCollision
         out Vec3 positionChangeA,
         out Vec3 velocityChangeA,
         out Vec3 positionChangeB,
-        out Vec3 velocityChangeB)
+        out Vec3 velocityChangeB) =>
+        TrySphereAgainstBoxes(a, radiusA, b, boxesB, skipB, out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB, out _, out _);
+
+    /// <summary>
+    /// The same test, which also says which of B's parts the
+    /// sphere is deepest in (plan 697: the part of a craft that touches a rock, which decides whether a grabbing unit latches) and the contact normal (from the sphere to the box).
+    /// </summary>
+    public static bool TrySphereAgainstBoxes(
+        in PhysicsState a,
+        double radiusA,
+        in PhysicsState b,
+        IReadOnlyList<PartBox> boxesB,
+        ISet<string>? skipB,
+        out Vec3 positionChangeA,
+        out Vec3 velocityChangeA,
+        out Vec3 positionChangeB,
+        out Vec3 velocityChangeB,
+        out string? deepestPartB,
+        out Vec3 contactNormal)
     {
         positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
+        deepestPartB = null;
+        contactNormal = Vec3.Zero;
         var bestDepth = 0.0;
         var bestNormal = Vec3.Zero;
         foreach (var pb in boxesB)
@@ -134,10 +154,12 @@ public static class VesselPartCollision
             {
                 bestDepth = depth;
                 bestNormal = normal;
+                deepestPartB = pb.PartInstanceId;
             }
         }
         if (bestDepth <= 0)
             return false;
+        contactNormal = bestNormal;
 
         var massA = a.Mass > 0 ? a.Mass : 1.0;
         var massB = b.Mass > 0 ? b.Mass : 1.0;

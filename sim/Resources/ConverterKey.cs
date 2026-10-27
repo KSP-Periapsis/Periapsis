@@ -21,6 +21,9 @@ public static class ConverterKey
     public static string Harvester(string partInstanceId, int moduleIndex) =>
         partInstanceId + Separator + "h" + moduleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>The key of the asteroid drill of a part (plan 697): <c>id#a0</c>.</summary>
+    public static string AsteroidDrill(string partInstanceId) => partInstanceId + Separator + "a0";
+
     /// <summary>The part id a key belongs to: everything before the last separator, or the whole key when it has none.</summary>
     public static string PartOf(string key)
     {

@@ -801,6 +801,9 @@ public sealed class VesselNodes
     /// <summary>Radial up at the vessel's site in the Godot world, for the clamp towers; null until the head can answer.</summary>
     public Func<Vector3>? UpProvider { get; set; }
 
+    /// <summary>Plan 697: makes the node of a held asteroid from its shape seed and radius (the part has no model file); null draws nothing for it.</summary>
+    public Func<int, double, Node3D>? HeldRockBuilder { get; set; }
+
     /// <summary>
     /// Lowest point of the built vessel along the body's up axis, in metres relative to the root (negative: below the centre of
     /// mass). Measured from the rendered geometry once the parts are posed. NaN until the first update.
@@ -839,6 +842,7 @@ public sealed class VesselNodes
     public VesselNodes(Node3D parent, VesselNodes shared)
         : this(parent, shared._catalogue, shared._gameDataDirectory, shared._log, shared._models, shared._templates, shared._modelExtracts, shared._placeholderLogged, shared._handover)
     {
+        HeldRockBuilder = shared.HeldRockBuilder; // plan 697
     }
 
     private VesselNodes(Node3D parent, PartCatalogue? catalogue, string? gameDataDirectory, Action<string> log, ModelBuilder models,
@@ -1363,16 +1367,18 @@ public sealed class VesselNodes
             var holder = new Node3D { Name = part.PartName };
             Root.AddChild(holder);
             var figure = CrewFigureRules.IsCrewOrFlagPart(part.PartName);
+            // Plan 697: a held asteroid has no model file; its rock is drawn from the seed and the class radius.
+            var rock = !figure && part.RockSeed >= 0 && HeldRockBuilder is not null;
             var clone = figure
                 ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag(part.FlagUrl ?? FlagLibrary.Agency) : BuildCrew())
-                : InstancePart(part.PartName);
+                : rock ? HeldRockBuilder!(part.RockSeed, part.RockRadiusMetres) : InstancePart(part.PartName);
             holder.AddChild(clone);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.instance-part", ref lapR);
             if (figure)
                 _figureParts.Add(_partNodes.Count);
             _partNodes.Add(holder);
             _partIds.Add(part.PartInstanceId ?? string.Empty);
-            if (!figure && _catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
+            if (!figure && !rock && _catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
             {
                 _definitions.Add(def);
                 _modelExtracts.TryGetValue(part.PartName, out var model);

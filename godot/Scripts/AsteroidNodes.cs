@@ -83,10 +83,7 @@ public sealed class AsteroidNodes
                 node.Mesh = MeshFor(rock.ShapeSeed);
             node.SetMeta("seed", rock.ShapeSeed);
             var radius = (float)rock.RadiusMetres;
-            var turn = Basis.FromEuler(new Vector3(
-                (float)(SpaceObjectRules.Unit(rock.ShapeSeed, 0xB1UL) * Math.Tau),
-                (float)(SpaceObjectRules.Unit(rock.ShapeSeed, 0xB2UL) * Math.Tau),
-                (float)(SpaceObjectRules.Unit(rock.ShapeSeed, 0xB3UL) * Math.Tau)));
+            var turn = TurnOf(rock.ShapeSeed);
             node.Transform = new Transform3D(turn.Scaled(new Vector3(radius, radius, radius)), GodotFrames.Position(vessel));
             node.Visible = true;
             seen.Add(i);
@@ -99,6 +96,23 @@ public sealed class AsteroidNodes
         }
         Count = used;
     }
+
+    /// <summary>
+    /// Plan 697: a rock a craft holds, as a node the vessel's part loop poses (the held asteroid is a part with no model file): the seeded shape in the shared rock material, turned as a free
+    /// rock of that seed is and scaled to <paramref name="radiusMetres"/>. Its own node each call; the mesh and the material are shared.
+    /// </summary>
+    public Node3D BuildHeld(int seed, double radiusMetres)
+    {
+        var node = new MeshInstance3D { Name = "HeldAsteroid", Mesh = MeshFor(seed), MaterialOverride = Material() };
+        var radius = (float)radiusMetres;
+        node.Transform = new Transform3D(TurnOf(seed).Scaled(new Vector3(radius, radius, radius)), Vector3.Zero);
+        return node;
+    }
+
+    private static Basis TurnOf(int seed) => Basis.FromEuler(new Vector3(
+        (float)(SpaceObjectRules.Unit(seed, 0xB1UL) * Math.Tau),
+        (float)(SpaceObjectRules.Unit(seed, 0xB2UL) * Math.Tau),
+        (float)(SpaceObjectRules.Unit(seed, 0xB3UL) * Math.Tau)));
 
     /// <summary>Frees every node and mesh (the host leaves the flight scene).</summary>
     public void Release()
@@ -211,6 +225,7 @@ public sealed class AsteroidNodes
     /// <summary>Unity's DXT5nm keeps a normal's x in the alpha channel and y in green; Godot's normal map is the plain RGB vector. z is rebuilt from the two.</summary>
     private static void UnpackNormalMap(Image image)
     {
+        image.ClearMipmaps(); // plan 697: a decompressed image keeps its mip chain, and SetData below takes the top level only
         image.Convert(Image.Format.Rgba8);
         var data = image.GetData();
         for (var i = 0; i + 3 < data.Length; i += 4)

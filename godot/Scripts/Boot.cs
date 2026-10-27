@@ -740,6 +740,7 @@ public partial class Boot : Node3D
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
         _asteroids = new AsteroidNodes(this, () => _bodies?.SharedCatalog, Log); // plan 688
+        _vessel.HeldRockBuilder = _asteroids.BuildHeld; // plan 697: a held asteroid is a part with no model file
         _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
         // Plan 264: the clamp towers unfold against the drawn facility surfaces, along the pad's radial up.

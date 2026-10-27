@@ -384,6 +384,16 @@ public static class SimPresentationAdapter
                 && deployStatesByInstanceId.TryGetValue(p.PartInstanceId, out var deployState))
                 deployFraction = deployState.FractionTowardExtended;
 
+            // Plan 697: a held asteroid has no model; the head draws its rock from the seed and the class radius.
+            var rockSeed = -1;
+            var rockRadius = 0.0;
+            if (string.Equals(p.PartName, Periapsis.Sim.SpaceObjects.SpaceObjectRules.PartName, StringComparison.Ordinal)
+                && Periapsis.Sim.SpaceObjects.HeldAsteroid.TryRead(p, out var heldRock))
+            {
+                rockSeed = heldRock.Seed;
+                rockRadius = heldRock.RadiusMetres;
+            }
+
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
                 steering, spin, compression, engineRunning, hasChildBelowAt[i], chute,
                 p.PartInstanceId, deployFraction,
@@ -406,7 +416,8 @@ public static class SimPresentationAdapter
                 brokenPartIds is not null && brokenPartIds.TryGetValue(p.PartInstanceId, out var isBroken) && isBroken,
                 servoJointPoses is not null && servoJointPoses.TryGetValue(p.PartInstanceId, out var servoJoint) ? servoJoint : null,
                 p.MirrorAxis,
-                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules)));
+                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules),
+                rockSeed, rockRadius));
         }
         return render;
     }
