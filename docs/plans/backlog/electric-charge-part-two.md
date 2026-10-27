@@ -10,7 +10,5 @@ the items below is picked up, give it the next plan number and write a plan and 
 - **The lab.** `Large_Crewed_Lab` carries `ModuleScienceConverter` (`powerRequirement = 5`) and `ModuleScienceLab` with a nested
   `RESOURCE_PROCESS` drawing 10 EC/s (docs/22). The charge draw is simple; the part is only useful once the sim has science
   (`docs/plans/career/05-science-collection.md`), so it waits for that.
-- **A scanner.** The seeded field is plan 684 (an owner design, docs/25 section 11.8); a scanner reveals it. Needs researcher readings of a drill's shown
-  concentration at several places.
 - **Core heat, the rest.** Heat passing from a core into its part's temperature, `TemperatureModifier`, `MaxCoolant`, and saving the
   core temperature (plan 394, docs/25 section 10: the time constants are `[H]`).

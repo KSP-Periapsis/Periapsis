@@ -389,6 +389,9 @@ public sealed partial class PartWindowModel
         var drill = session.GetDrillStatus(vi, pid);
         if (drill.HasValue)
             m.Info.Add(new PartWindowInfoRow("Drill", DrillText(drill.Value)));
+        // Plan 685: a survey scanner's state and what a scanner reads here.
+        foreach (var scanLine in session.GetScannerLines(vi, pid))
+            m.Info.Add(new PartWindowInfoRow(scanLine.Label, scanLine.Text));
         var hibernation = session.GetHibernationStatus(vi, pid);
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));

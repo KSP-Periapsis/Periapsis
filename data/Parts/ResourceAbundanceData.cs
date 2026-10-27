@@ -52,6 +52,9 @@ public sealed class ResourceAbundanceTable
         return new ResourceAbundanceTable(d);
     }
 
+    /// <summary>The resources the table has a distribution for (plan 685: what an orbital survey maps), sorted.</summary>
+    public IReadOnlyList<string> ResourceNames => _entries.Keys.Select(k => k.Resource).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal).ToList();
+
     /// <summary>Number of distribution entries held (docs/25: 3 for <c>Ore</c>).</summary>
     public int Count => _entries.Count;
 

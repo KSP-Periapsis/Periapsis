@@ -407,6 +407,14 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Plan 685: a survey scanner surveys the body it orbits (the refusal says what orbit it needs).
+        if (IsSurveyPart(partName))
+            actions.Add(new PartAction(
+                ActionSurvey,
+                "Perform orbital survey",
+                isControlled,
+                isControlled ? null : "not controlled"));
+
         // Probe hibernation (plan 197): Hibernate / Wake, and Hibernate in warp on / off. Waking stays possible asleep.
         if (IsHibernationPart(partName))
         {
@@ -589,6 +597,10 @@ public sealed partial class DemoFreePlaySession
         }
         if (string.Equals(actionId, ActionToggleDrill, StringComparison.Ordinal))
             return SetDrill(vesselIndex, partInstanceId, !IsDrillOn(vesselIndex, partInstanceId));
+
+        // Orbital survey (plan 685)
+        if (string.Equals(actionId, ActionSurvey, StringComparison.Ordinal))
+            return PerformSurvey(vesselIndex, partInstanceId);
 
         // Probe hibernation (plan 197)
         if (string.Equals(actionId, ActionToggleHibernation, StringComparison.Ordinal))

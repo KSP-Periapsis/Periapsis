@@ -387,4 +387,25 @@ octaves, deterministic for (seed, body, resource, position). `Dispersal` is the 
 the Min..Max span used (50 = all, 0 = the midpoint, more saturates), `PresenceChance` under 100 one roll per (seed, body, resource). No biome or altitude term.
 The difficulty `ResourceAbundance` multiplies the result `[H]` (`GameDifficulty.ResourceAbundance`, default 1). A drill reads the value at its
 vessel's position when a run is stepped (cached while the vessel sits still) and makes nothing below its `HarvestThreshold`; switching it on there posts
-`#autoLOC_6001069`. A scanner is not built.
+`#autoLOC_6001069`.
+
+### 11.9 The scanners and the overlay (plan 685, 2026-10-27)
+
+From the install's keys `[C]`/`[P]` (§11.4, §11.5): `ModuleOrbitalSurveyor` (the survey scanner: `ScanTime = 5`, `SciBonus = 10`); `ModuleResourceScanner` with
+`RequiresUnlock = true` and `MaxAbundanceAltitude = 500000` (the narrow-band scanner, "limited to the spot directly below"); `RequiresUnlock = false` and
+`MaxAbundanceAltitude = 1000` (the surface scanner); `Overlay.cfg` `MapResolution = 256`, `InterpolationLevel = 4`, `CapPixels = 32`; the survey text
+`#autoLOC_6001056` ("a stable polar orbit between <<1>> km and <<2>> km", used with our band). The surveyor's `ScanTime` and `SciBonus` are read and not used `[H]`.
+
+What we built `[H]` (the rest is not in the data): an orbital survey (the part's "Perform orbital survey" action) of the body a vessel orbits needs a closed orbit within
+10 degrees of polar whose whole path lies between the band's floor (the atmosphere top, at least 10 km) and the largest scanner `MaxAbundanceAltitude` (500 km)
+(`OrbitalSurveyRules`); it completes at once and is saved per body and resource as a `SURVEY` child (`body`, `resource`) of the `ResourceScenario` node, so it
+round-trips with the seed and a save from the original keeps its keys. A surveyed body gets an overlay in the map: the field sampled on a 256 x 128 raster
+(`MapResolution` wide, 2:1; laid out like the colour and elevation maps), filtered by the GPU (our reading of `InterpolationLevel`; the field is seamless over
+the poles so `CapPixels` is not needed), drawn blue (the distribution's minimum) through green to red (its maximum) on a slightly larger unlit sphere, switched by a
+button that names the scale. The narrow-band scanner reads the value below as a percent up to its altitude once the body is surveyed; the surface scanner reads the
+exact local value when landed. The original's accuracy-per-biome text (`#autoLOC_439019`) is not modelled: the field has no biome term.
+
+### 11.10 What is still open
+
+Whether the original's overlay and survey progress match this (the survey's duration, the "polar" and band limits, the colour scale): needs shipped-game readings.
+The narrow-band scanner's own readout in the original (a KerbNet window) is not built; the part window row stands for it.

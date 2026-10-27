@@ -177,6 +177,12 @@ public sealed partial class MapCheck
                 break;
             case 0 when NetworkOnly:
                 break;
+            case 0 when SurveyOnly && t >= 1.0 - 1e-9:
+                // Plan 685: the abundance overlay alone.
+                _step = 220;
+                break;
+            case 0 when SurveyOnly:
+                break;
             case 0 when TargetingOnly:
                 break;
             case 0 when StartViewOnly && t >= 1.0 - 1e-9:
@@ -261,6 +267,9 @@ public sealed partial class MapCheck
             case >= 200 and < 220:
                 NetworkDrive(t);
                 break;
+            case >= 220 and < 230:
+                SurveyDrive(t);
+                break;
         }
     }
 
@@ -343,6 +352,9 @@ public sealed partial class MapCheck
                 break;
             case >= 200 and < 220:
                 NetworkSample(t);
+                break;
+            case >= 220 and < 231:
+                SurveySample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();
