@@ -71,17 +71,34 @@ public sealed class PartGlow
         internal HermiteCurve?[] Curves { get; }
     }
 
+    /// <summary>Where the project's own glow (plan 690) is drawn on a part whose model carries no glow clip.</summary>
+    public enum OwnGlowRegion
+    {
+        /// <summary>The channel is the model's own clip.</summary>
+        None,
+
+        /// <summary>An engine: the meshes in the lowest <see cref="GlowDesign.NozzleRegionFraction"/> of the part (the bell).</summary>
+        Nozzle,
+
+        /// <summary>Any other part (a nose cone): every mesh.</summary>
+        WholePart,
+    }
+
     /// <summary>One animation of the part: its driver, clip, owner object and the objects it colours.</summary>
     public sealed class Channel
     {
-        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets, int engineMode = AnyEngineMode)
+        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets, int engineMode = AnyEngineMode, OwnGlowRegion own = OwnGlowRegion.None)
         {
             Spec = spec;
             Clip = clip;
             OwnerPath = ownerPath;
             Targets = targets;
             EngineMode = engineMode;
+            Own = own;
         }
+
+        /// <summary>Not <see cref="OwnGlowRegion.None"/> for the project's own glow (plan 690): the model has no clip for this driver, so the channel carries a synthetic one (<see cref="GlowDesign.OwnClip"/>) and a head colours the region.</summary>
+        public OwnGlowRegion Own { get; }
 
         /// <summary>The engine mode the clip follows: <see cref="AnyEngineMode"/>, 0 for the primary or 1 for the secondary (plan 501).</summary>
         public int EngineMode { get; }
@@ -143,8 +160,9 @@ public sealed class PartGlow
     /// </summary>
     public sealed class MotionChannel
     {
-        internal MotionChannel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, int engineMode, bool movesTransforms, IReadOnlyList<LightTarget> lights)
+        internal MotionChannel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, int engineMode, bool movesTransforms, IReadOnlyList<LightTarget> lights, bool spins = false)
         {
+            Spins = spins;
             Spec = spec;
             Clip = clip;
             OwnerPath = ownerPath;
@@ -170,6 +188,15 @@ public sealed class PartGlow
 
         /// <summary>The lights the clip animates.</summary>
         public IReadOnlyList<LightTarget> Lights { get; }
+
+        /// <summary>
+        /// True for a looping spin (plan 690: the turbofan's fan, <c>affectTime = false</c>): <see cref="Position"/> is the phase of the loop (wraps 0..1) and advances at
+        /// <see cref="SpinSpeed"/> times <see cref="GlowDesign.FanSpinLoopsPerSecondAtFull"/> loops a second, instead of following the throttle.
+        /// </summary>
+        public bool Spins { get; }
+
+        /// <summary>The spin's speed, 0..1 of full (a spin only).</summary>
+        public double SpinSpeed { get; internal set; }
 
         /// <summary>The clip position, 0..1.</summary>
         public double Position { get; internal set; }
@@ -227,11 +254,13 @@ public sealed class PartGlow
         List<MotionChannel>? motions = null;
         foreach (var spec in specs)
         {
+            var found = false;
             foreach (var animation in animations)
             {
                 var clip = animation.FindClip(spec.ClipName);
                 if (clip is null)
                     continue;
+                found = true;
                 var mode = EngineModeOf(definition, spec);
                 var targets = TargetsOf(clip);
                 if (targets.Count > 0)
@@ -243,10 +272,35 @@ public sealed class PartGlow
                     if (moves || lights.Count > 0)
                         (motions ??= new List<MotionChannel>()).Add(new MotionChannel(spec, clip, animation.OwnerPath, mode, moves, lights));
                 }
+                else if (withMotion && !spec.PlaysByPosition && spec.Kind is GlowDriverKind.EngineThrottle or GlowDriverKind.EngineState
+                    && clip.Curves.Any(c => c.Kind == AnimationCurveKind.Transform && c.Keys.Count > 0))
+                {
+                    // Plan 690: a clip that sets a speed and not a position (the turbofan's fan) loops at a speed that follows the throttle.
+                    (motions ??= new List<MotionChannel>()).Add(new MotionChannel(spec, clip, animation.OwnerPath, mode, true, Array.Empty<LightTarget>(), spins: true));
+                }
                 break;
+            }
+            // Plan 690: the model has no clip of that name (eight stock parts): the part gets the project's own glow, driven the same way.
+            // A light's clip (withMotion false) is not replaced.
+            if (!found && withMotion && spec.PlaysByPosition)
+            {
+                var region = IsEngine(definition) ? OwnGlowRegion.Nozzle : OwnGlowRegion.WholePart;
+                var own = GlowDesign.OwnClip();
+                (channels ??= new List<Channel>()).Add(new Channel(spec, own, string.Empty, TargetsOf(own), EngineModeOf(definition, spec), region));
             }
         }
         return channels is null && motions is null ? null : new PartGlow(channels ?? new List<Channel>(), motions ?? new List<MotionChannel>());
+    }
+
+    private static bool IsEngine(PartDefinition definition)
+    {
+        foreach (var node in definition.SourceNode.Nodes)
+        {
+            if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal) && node.GetValues("name") is { Count: > 0 } names
+                && names[0].Trim().StartsWith("ModuleEngines", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -336,9 +390,9 @@ public sealed class PartGlow
         _ => HeatPosition(inputs.HeatRatio),
     };
 
-    /// <summary>The heat animation position for a temperature ratio: 0 up to <see cref="HeatTint.ThresholdRatio"/>, 1 at the limit.</summary>
+    /// <summary>The heat animation position for a temperature ratio: 0 up to <see cref="GlowDesign.HeatGlowStartRatio"/> (owner design, plan 690), 1 at the limit.</summary>
     public static double HeatPosition(double ratio) =>
-        SysMath.Clamp((ratio - HeatTint.ThresholdRatio) / (1.0 - HeatTint.ThresholdRatio), 0.0, 1.0);
+        SysMath.Clamp((ratio - GlowDesign.HeatGlowStartRatio) / (1.0 - GlowDesign.HeatGlowStartRatio), 0.0, 1.0);
 
     /// <summary>One lag step: the position moves toward the target by <c>1 - exp(-responseSpeed * 60 * dt)</c> of the gap.</summary>
     public static double Approach(double position, double target, double responseSpeed, double deltaSeconds)
@@ -358,13 +412,26 @@ public sealed class PartGlow
             var own = inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(channel.EngineMode, inputs.SecondaryMode) };
             var target = TargetPosition(channel.Spec.Kind, own);
             // A heat animation has no response speed: the temperature is already smooth.
+            // Plan 690 (owner design): the lag is the config's, warmed up and cooled down at the design's scales.
             channel.Position = channel.Spec.Kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch
                 ? target
-                : Approach(channel.Position, target, channel.Spec.ResponseSpeed, deltaSeconds);
+                : Approach(channel.Position, target, GlowDesign.EffectiveSpeed(channel.Spec.ResponseSpeed, target > channel.Position), deltaSeconds);
         }
         foreach (var motion in _motions)
         {
             var own = inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(motion.EngineMode, inputs.SecondaryMode) };
+            if (motion.Spins)
+            {
+                // Plan 690 (owner design): the fan idles while the engine runs and spins up with the throttle; the phase loops.
+                var wanted = own.EngineRunning ? SysMath.Max(GlowDesign.FanSpinIdleFraction, SysMath.Clamp(own.ThrustFraction, 0.0, 1.0)) : 0.0;
+                var tau = wanted > motion.SpinSpeed ? GlowDesign.FanSpinUpSeconds : GlowDesign.FanSpinDownSeconds;
+                motion.SpinSpeed = Approach(motion.SpinSpeed, wanted, 1.0 / (tau * TicksPerSecond), deltaSeconds);
+                if (motion.SpinSpeed < 1e-4)
+                    motion.SpinSpeed = 0.0;
+                var phase = motion.Position + motion.SpinSpeed * GlowDesign.FanSpinLoopsPerSecondAtFull * deltaSeconds;
+                motion.Position = phase - SysMath.Floor(phase);
+                continue;
+            }
             motion.Position = Approach(motion.Position, TargetPosition(motion.Spec.Kind, own), motion.Spec.ResponseSpeed, deltaSeconds);
         }
     }

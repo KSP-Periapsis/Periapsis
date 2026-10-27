@@ -54,11 +54,6 @@ It lifts off and holds a hover (a 30 s `-harness launch -site runway` at `PERIAP
 - **The altitude does not settle at a fixed throttle**: at a fixed collective the assist trim must carry the thrust's pitch moment (380 N m at rest), which grows with the craft's drift (1300 N m after 18 s at throttle 0.03, past the reaction wheels and the blades' 1.8 degrees), so the tilt grows from 5 to 20 degrees in every run (plan 495 trace, throttle 0.03: up 19 m in 10 s, down again as the tilt grows, over at 20 s), and a touchdown with thrust on tips the craft over. No rotor flapping is modelled (the speed stability a real disc has); a pilot's stick is not simulated by the harness.
 - `precessionControl` (saved True on the first rear rotor's blades) is read nowhere (`docs/39` section 5c).
 
-### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
-
-- Eight named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`, the deprecated LV-909's `HeatAnimatioEmissiveLiquidEngine3`), so those parts never glow. The turbofan's fan spin (`TF2FanSpin`, `affectTime = false`, `baseAnimSpeed 0.01`, `baseAnimSpeedMult 100`, `animWrapMode 2`) sets a speed, not a position, and is not played; how those three numbers make a spin rate is not in the install's files `[H]`.
-- The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit; `ModuleAnimateHeat` carries only `ThermalAnim`, no number to read) and sampling the clip at position times its length are chosen, not measured `[H]`. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live

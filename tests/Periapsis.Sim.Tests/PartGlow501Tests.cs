@@ -75,11 +75,11 @@ public class PartGlow501Tests
         Assert.Equal(0.0, glow.Motions.Single(m => m.Spec.ClipName == "TurboJetNozzleWet").Position, 12);
         Assert.True(glow.Motions.Single(m => m.Spec.ClipName == "TurboJetNozzleDry").Position > 0.9);
 
-        // Running in the Wet mode: the heat clip follows the lag of its 0.0005 (a time constant of 33.3 s).
+        // Running in the Wet mode: the heat clip follows the lag of its 0.0005 (a time constant of 33.3 s, warmed up by the design's scale 0.15 since plan 690: 5 s).
         var wetRunning = new GlowInputs(true, 1.0, 0.0, SecondaryMode: wet == 1);
         for (var i = 0; i < 60 * 10; i++)
             glow.Step(1.0 / 60.0, wetRunning);
-        Assert.Equal(1.0 - System.Math.Exp(-0.0005 * 60.0 * 10.0), heat.Position, 6);
+        Assert.Equal(1.0 - System.Math.Exp(-10.0 / 5.0), heat.Position, 6);
     }
 
     [Fact]
@@ -122,7 +122,9 @@ public class PartGlow501Tests
         Assert.False(spin.PlaysByPosition);
         Assert.Equal(0.05, spin.ResponseSpeed, 12);
         var glow = GlowOf(stock.Catalogue, stock.GameData, "turboFanSize2", out _);
-        Assert.DoesNotContain(glow.Motions, m => m.Spec.ClipName == "TF2FanSpin");
+        // Plan 690: the clip is played as a loop whose speed follows the throttle (owner design), not by position.
+        var fan = glow.Motions.Single(m => m.Spec.ClipName == "TF2FanSpin");
+        Assert.True(fan.Spins);
     }
 
     [Fact]

@@ -46,7 +46,7 @@ public class PartGlow295Tests
         Assert.Equal(1.0, PartGlow.TargetPosition(GlowDriverKind.EngineState, new GlowInputs(true, 0.1, 0)), 12);
         Assert.Equal(0.0, PartGlow.TargetPosition(GlowDriverKind.EngineState, new GlowInputs(false, 1.0, 0)), 12);
         // A heat animation ignores the engine.
-        Assert.Equal(0.5, PartGlow.TargetPosition(GlowDriverKind.Heat, new GlowInputs(true, 1.0, 0.75)), 12);
+        Assert.Equal(0.5, PartGlow.TargetPosition(GlowDriverKind.Heat, new GlowInputs(true, 1.0, 0.8)), 12);
     }
 
     [Fact]
@@ -54,7 +54,9 @@ public class PartGlow295Tests
     {
         Assert.Equal(0.0, PartGlow.HeatPosition(0.15), 12);
         Assert.Equal(0.0, PartGlow.HeatPosition(0.5), 12);
-        Assert.Equal(0.5, PartGlow.HeatPosition(0.75), 12);
+        // Plan 690 (owner design): the ramp starts at GlowDesign.HeatGlowStartRatio (0.6), not at the tint's 0.5.
+        Assert.Equal(0.0, PartGlow.HeatPosition(0.6), 12);
+        Assert.Equal(0.5, PartGlow.HeatPosition(0.8), 12);
         Assert.Equal(1.0, PartGlow.HeatPosition(1.0), 12);
         Assert.Equal(1.0, PartGlow.HeatPosition(2.5), 12);
     }
@@ -143,7 +145,7 @@ public class PartGlow295Tests
 
         glow.Step(0.02, new GlowInputs(false, 0, 0.3));
         Assert.False(glow.AnyActive);
-        glow.Step(0.02, new GlowInputs(false, 0, 0.75));
+        glow.Step(0.02, new GlowInputs(false, 0, 0.8));
         Assert.Equal(0.5, channel.Position, 12);
         // The clip is r, g from 0 at position 0 to 1 at position 1 (keys at 0 and 1 s, with slopes): half way is strictly between 0 and 1 (the slopes differ per component: about 0.65 red, 0.28 green).
         var color = channel.ColorOf(target);
@@ -169,10 +171,10 @@ public class PartGlow295Tests
         Assert.False(glow.AnyActive);
         Assert.Equal(new GlowColor(0, 0, 0), channel.ColorOf(target));
 
-        // Full throttle for one time constant: position 1 - e^-1, and the colour is the clip's at that position.
+        // Full throttle for 1000 ticks: the stock 0.001 warms up with the design's time constant (plan 690: 16.7 s x 0.15 = 2.5 s), and the colour is the clip's at that position.
         for (var i = 0; i < 1000; i++)
             glow.Step(1.0 / 60.0, new GlowInputs(true, 1.0, 0.2));
-        var expected = 1.0 - SysMath.Exp(-1000.0 / 60.0 * 0.06);
+        var expected = 1.0 - SysMath.Exp(-1000.0 / 60.0 / 2.5);
         Assert.Equal(expected, channel.Position, 9);
         Assert.Equal(channel.ColorAt(target, expected).R, channel.ColorOf(target).R);
         Assert.True(channel.ColorOf(target).R > 0.5f);
@@ -182,11 +184,11 @@ public class PartGlow295Tests
             glow.Step(1.0 / 60.0, new GlowInputs(true, 0.5, 0.2));
         Assert.Equal(0.5, channel.Position, 6);
 
-        // Cut-off: the engine stops, the glow decays by the same lag.
+        // Cut-off: the engine stops, the glow decays slower than it rose (the design's cool-down time constant 16.7 s x 0.4 = 6.67 s).
         var before = channel.Position;
         for (var i = 0; i < 1000; i++)
             glow.Step(1.0 / 60.0, new GlowInputs(false, 0.0, 0.2));
-        Assert.Equal(before * SysMath.Exp(-1.0), channel.Position, 6);
+        Assert.Equal(before * SysMath.Exp(-1000.0 / 60.0 / (50.0 / 7.5)), channel.Position, 6);
     }
 
     // ---- census of the stock install --------------------------------------------------------------------------------------------

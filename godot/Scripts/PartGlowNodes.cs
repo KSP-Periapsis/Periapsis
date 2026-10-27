@@ -121,6 +121,11 @@ public sealed class PartGlowNodes
         var bySurface = new Dictionary<(MeshInstance3D, int), Slot>();
         foreach (var channel in glow.Channels)
         {
+            if (channel.Own != PartGlow.OwnGlowRegion.None)
+            {
+                nodes.CaptureOwn(clone, channel, bySurface);
+                continue;
+            }
             var owner = ClipTargets.ResolveOwner(tree, clone, channel.OwnerPath);
             foreach (var target in channel.Targets)
             {
@@ -172,6 +177,91 @@ public sealed class PartGlowNodes
             nodes.CaptureMotion(tree, clone, motion);
         return nodes._slots.Count == 0 && nodes._motionSlots.Count == 0 ? null : nodes;
     }
+
+    /// <summary>
+    /// Plan 690: the project's own glow of a part whose model has no glow clip. The surfaces that glow are the ones that carry an emissive mask (the models have the masks of their
+    /// glow where only the clip that drives them is missing); a part with no mask glows on every mesh (a nose cone) or on the meshes whose centre lies in the lowest
+    /// <see cref="GlowDesign.NozzleRegionFraction"/> of its height (an engine), lit as a whole by their own texture. Each surface gets its own material copy, black until the channel lights it.
+    /// </summary>
+    private void CaptureOwn(Node3D clone, PartGlow.Channel channel, Dictionary<(MeshInstance3D, int), Slot> bySurface)
+    {
+        var meshes = new List<(MeshInstance3D Instance, double CentreY)>();
+        double minY = double.MaxValue, maxY = double.MinValue;
+        void Visit(Node node, Transform3D toClone)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (child is not Node3D spatial)
+                    continue;
+                var local = toClone * spatial.Transform;
+                if (spatial is MeshInstance3D { Mesh: { } mesh } instance)
+                {
+                    var box = local * mesh.GetAabb();
+                    minY = Math.Min(minY, box.Position.Y);
+                    maxY = Math.Max(maxY, box.End.Y);
+                    meshes.Add((instance, box.GetCenter().Y));
+                }
+                Visit(spatial, local);
+            }
+        }
+        Visit(clone, Transform3D.Identity);
+        if (meshes.Count == 0)
+            return;
+        var limit = minY + (maxY - minY) * GlowDesign.NozzleRegionFraction;
+        var target = channel.Targets[0];
+        // First choice: the surfaces that carry an emissive mask (the models have the masks of their glow even where the clip that drives them is missing).
+        // Second: with no mask on the part, every mesh of a nose cone, or the meshes in the nozzle region of an engine, lit as a whole by their own texture.
+        var masked = false;
+        var bellNamed = false;
+        foreach (var (instance, _) in meshes)
+        {
+            var mesh = instance.Mesh!;
+            for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+            {
+                if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is StandardMaterial3D { EmissionEnabled: true, EmissionTexture: not null })
+                {
+                    masked = true;
+                    // An engine glows on its bell: when a masked mesh is named for one (the Mainsail's "Nozzle"), only those meshes glow, not the pistons and cowls that share a mask.
+                    bellNamed |= IsBellName(instance.Name);
+                }
+            }
+        }
+        foreach (var (instance, centre) in meshes)
+        {
+            if (!masked && channel.Own == PartGlow.OwnGlowRegion.Nozzle && centre > limit)
+                continue;
+            if (masked && bellNamed && channel.Own == PartGlow.OwnGlowRegion.Nozzle && !IsBellName(instance.Name))
+                continue;
+            var mesh = instance.Mesh!;
+            for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+            {
+                if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is not StandardMaterial3D source)
+                    continue;
+                if (masked && (!source.EmissionEnabled || source.EmissionTexture is null))
+                    continue;
+                if (!bySurface.TryGetValue((instance, surface), out var slot))
+                {
+                    var copy = (StandardMaterial3D)source.Duplicate();
+                    if (!masked)
+                    {
+                        copy.EmissionEnabled = true;
+                        copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
+                        copy.EmissionTexture = source.AlbedoTexture;
+                    }
+                    copy.Emission = new Color(0, 0, 0);
+                    copy.EmissionEnergyMultiplier = (float)GlowDesign.OwnEmissionEnergy;
+                    instance.SetSurfaceOverrideMaterial(surface, copy);
+                    slot = new Slot { Material = copy, Mesh = instance, Surface = surface };
+                    bySurface[(instance, surface)] = slot;
+                    _slots.Add(slot);
+                }
+                slot.Sources.Add((channel, target));
+            }
+        }
+    }
+
+    private static bool IsBellName(string name) =>
+        name.Contains("nozzle", StringComparison.OrdinalIgnoreCase) || name.Contains("bell", StringComparison.OrdinalIgnoreCase);
 
     private void CaptureMotion(GodotClipTree tree, Node3D clone, PartGlow.MotionChannel motion)
     {
@@ -230,7 +320,20 @@ public sealed class PartGlowNodes
             if (Math.Abs(position - slot.AppliedPosition) < 1e-6)
                 continue;
             slot.AppliedPosition = position;
-            if (slot.Targets.Count > 0)
+            if (slot.Channel.Spins)
+            {
+                // Plan 690 (owner design): a spin turns each target about its own Z axis (the axis the stock fan clip rotates about) by the phase of the loop. The stock
+                // clip is not sampled: its keys are 160 degrees apart, which no interpolation of keys turns into a smooth spin.
+                foreach (var target in slot.Targets)
+                {
+                    var turned = target.Rest.Rotation * Periapsis.Sim.Math.Quat.FromAxisAngle(Periapsis.Sim.Math.Vec3.UnitZ, position * 2.0 * Math.PI);
+                    target.Node.Transform = GodotFrames.ModelNodeTransform(
+                        new Vector3(target.Rest.Position.X, target.Rest.Position.Y, target.Rest.Position.Z),
+                        new Quaternion((float)turned.X, (float)turned.Y, (float)turned.Z, (float)turned.W),
+                        new Vector3(target.Rest.Scale.X, target.Rest.Scale.Y, target.Rest.Scale.Z));
+                }
+            }
+            else if (slot.Targets.Count > 0)
             {
                 var rest = new Dictionary<string, ClipTransformPose>(StringComparer.Ordinal);
                 foreach (var target in slot.Targets)

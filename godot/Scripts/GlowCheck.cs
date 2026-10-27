@@ -26,7 +26,9 @@ public sealed class GlowCheck
     public const double StageAtSeconds = 1.0;
     public const double FullUntil = 21.0;
     public const double HalfUntil = 41.0;
-    public const double ScenarioSeconds = 61.0;
+    /// <summary>The scenario's length: 61 s, or PERIAPSIS_GLOW_SECONDS (plan 690: a shorter run to take the two pictures).</summary>
+    public static readonly double ScenarioSeconds =
+        double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_GLOW_SECONDS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 5 ? seconds : 61.0;
 
     private const int MotionKeyBase = 1000;
     private const double PositionTolerance = 1e-6;
@@ -35,7 +37,11 @@ public sealed class GlowCheck
 
     public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
 
-    private static readonly (string Name, double At)[] Reads = { ("rest", 0.9), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", ScenarioSeconds - 0.05) };
+    private static readonly (string Name, double At)[] Reads = { ("rest", 0.9), ("warm", StageAtSeconds + 4.0), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", ScenarioSeconds - 0.05) };
+
+    /// <summary>Plan 690: the cool-down shot is taken this long after the last engine stopped burning (cut off or out of fuel), whenever that is.</summary>
+    private const double CoolShotAfterSeconds = 4.0;
+    private double _lastRunningAt = -1, _noneRunningSince = -1;
 
     private readonly DemoFreePlaySession _session;
     private readonly VesselNodes _vessel;
@@ -124,12 +130,12 @@ public sealed class GlowCheck
                 {
                     case GlowDriverKind.EngineThrottle: target = running ? Math.Clamp(thrust, 0.0, 1.0) : 0.0; break;
                     case GlowDriverKind.EngineState: target = running ? 1.0 : 0.0; break;
-                    default: target = Math.Clamp((ratio - 0.5) / 0.5, 0.0, 1.0); break;
+                    default: target = Math.Clamp((ratio - GlowDesign.HeatGlowStartRatio) / (1.0 - GlowDesign.HeatGlowStartRatio), 0.0, 1.0); break;
                 }
                 if (channel.Spec.Kind == GlowDriverKind.Heat)
                     track.Reference = target;
                 else
-                    track.Reference += (target - track.Reference) * (1.0 - Math.Exp(-track.Speed * 60.0 * dt));
+                    track.Reference += (target - track.Reference) * (1.0 - Math.Exp(-GlowDesign.EffectiveSpeed(track.Speed, target > track.Reference) * 60.0 * dt));
                 if (Math.Abs(target - track.SegmentTarget) > 1e-9 || double.IsNaN(track.SegmentTarget))
                 {
                     track.SegmentTarget = target;
@@ -145,6 +151,8 @@ public sealed class GlowCheck
             for (var m = 0; m < nodes.Glow.Motions.Count; m++)
             {
                 var motion = nodes.Glow.Motions[m];
+                if (motion.Spins)
+                    continue;
                 live.Add((id, MotionKeyBase + m));
                 if (!_tracks.TryGetValue((id, MotionKeyBase + m), out var mtrack))
                 {
@@ -190,6 +198,18 @@ public sealed class GlowCheck
             var nodes = _vessel.Glows[first]!;
             _trace.Add(new { t = Math.Round(t, 2), throttle, part = parts[first].PartName, running = parts[first].EngineRunning, position = nodes.Glow.Channels.Select(ch => Math.Round(ch.Position, 5)).ToArray() });
         }
+        if (parts.Any(p => p.EngineRunning))
+        {
+            _lastRunningAt = t;
+            _noneRunningSince = -1;
+        }
+        else if (_lastRunningAt >= 0 && _noneRunningSince < 0)
+            _noneRunningSince = t;
+        if (_noneRunningSince >= 0 && t >= _noneRunningSince + CoolShotAfterSeconds && _taken.Add("cool4"))
+        {
+            _reads["cool4"] = Read("cool4", parts, frame, throttle, glowParts);
+            _saveShot(System.IO.Path.Combine(_outDir, "glow-cool4.png"));
+        }
         foreach (var (name, at) in Reads)
         {
             if (t >= at - 1e-9 && _taken.Add(name))
@@ -213,7 +233,9 @@ public sealed class GlowCheck
         if (side.LengthSquared() < 0.5)
             side = up.Cross(Vector3.Right).Normalized();
         var back = side.Cross(up).Normalized();
-        _camera!.SetFreeView(target + side * 11.0f + back * 4.0f + up * 1.0f, target, up);
+        // PERIAPSIS_GLOW_CAM_DIST: how far to the side the camera stands (default 11 m; plan 690 uses a close one for a single engine).
+        var distance = float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_GLOW_CAM_DIST"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0 ? d : 11.0f;
+        _camera!.SetFreeView(target + side * distance + back * (distance * 0.36f) + up * (distance * 0.09f), target, up);
     }
 
     private object Read(string phase, IReadOnlyList<RenderPartSnapshot> parts, RenderFrameSnapshot frame, double throttle, List<int> glowParts)
@@ -255,7 +277,7 @@ public sealed class GlowCheck
                 // Closed form for a part that held its target for a while: target + (start - target) e^(-k n dt).
                 double? closed = null;
                 if (channel.Spec.Kind != GlowDriverKind.Heat && (track.SegmentFrames - 1) * Harness.FixedStepSeconds >= ClosedFormMinSeconds)
-                    closed = track.SegmentTarget + (track.SegmentStart - track.SegmentTarget) * Math.Exp(-track.Speed * 60.0 * (track.SegmentFrames - 1) * Harness.FixedStepSeconds);
+                    closed = track.SegmentTarget + (track.SegmentStart - track.SegmentTarget) * Math.Exp(-GlowDesign.EffectiveSpeed(track.Speed, track.SegmentTarget > track.SegmentStart) * 60.0 * (track.SegmentFrames - 1) * Harness.FixedStepSeconds);
                 var slotColors = nodes.Slots.Where(sl => sl.Sources.Any(src => ReferenceEquals(src.Channel, channel))).Select(sl => sl.BaseColor ? sl.MaterialCopy.AlbedoColor : sl.MaterialCopy.Emission).ToList();
                 var brightest = slotColors.Count == 0 ? new Color(0, 0, 0) : slotColors.OrderByDescending(col => col.R + col.G + col.B).First();
                 maxSlot = Math.Max(maxSlot, Math.Max(brightest.R, Math.Max(brightest.G, brightest.B)));
