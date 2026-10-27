@@ -69,6 +69,27 @@ public class PartCatalogueQueryTests
         Assert.DoesNotContain(cat.ListedParts, p => p.HiddenFromCatalogue);
     }
 
+    /// <summary>Plan 681: the 76 parts under zDeprecated (absent from the original's patch cache, plan 669) are not listed or found by search, yet resolve by name.</summary>
+    [Fact]
+    public void Install_the_deprecated_parts_are_unlisted_and_unsearchable_but_still_resolve()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var (cat, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var deprecated = cat.Parts.Where(p => cat.IsDeprecated(p.Name)).ToList();
+        // 76 definitions sit under zDeprecated; 43 share a name with a current part (the current one wins, never a second row), 33 resolve only there.
+        Assert.Equal(33, deprecated.Count);
+        var listedNames = new HashSet<string>(cat.ListedParts.Select(p => p.Name));
+        foreach (var d in deprecated)
+        {
+            Assert.True(cat.TryGet(d.Name, out var found) && ReferenceEquals(found, d), d.Name + " resolves");
+            Assert.DoesNotContain(d.Name, listedNames);
+            Assert.DoesNotContain(PartCatalogueQuery.Filter(cat.ListedParts, p => p.Name, d.Name), p => ReferenceEquals(p, d));
+        }
+        Assert.Equal(cat.Parts.Count - deprecated.Count, cat.ListedParts.Count + cat.Parts.Count(p => !cat.IsDeprecated(p.Name) && p.HiddenFromCatalogue));
+    }
+
     [Fact]
     public void Categories_with_parts_come_in_the_fixed_order_with_Other_last()
     {
