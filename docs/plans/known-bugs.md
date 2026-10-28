@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Career: reverting a flight with tourists aboard loses the tourists - [owner, 2026-10-28]
+
+The owner launched a craft carrying tourists (from a tourism contract) and reverted the flight; afterwards the tourists were gone (not back in the roster/contract as available to fly). In the original a revert restores the game to its state before launch, so the tourists return with their contract still open. Check what revert restores for crew who are not the player's own (tourists are created by the contract, not hired), and whether the pre-launch snapshot includes them.
+
+### Flight: after reverting during a node burn, the burn bar right of the navball starts partly filled on the next launch - [owner, 2026-10-28]
+
+Reverted while burning a manoeuvre node; on the next launch the bar to the right of the navball (the node burn progress / delta-v remaining bar) was already partly filled although no node existed. Some per-flight burn state survives the revert (a static or a head node not reset on scene rebuild). A new flight should start with the bar empty and hidden until a node exists.
+
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
