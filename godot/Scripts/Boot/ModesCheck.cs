@@ -327,7 +327,7 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             var view = Flight.Hub!.View;
             _report["hubResources"] = new[] { view.ScienceText, view.FundsText, view.ReputationText };
             Check(view.ResourcePill.Visible && view.ScienceText == "0.0" && view.FundsText == "25,000" && view.ReputationText == "0", $"the career hub must show science 0.0, funds 25,000 and reputation 0 (read {view.ScienceText}, {view.FundsText}, {view.ReputationText})");
-            Check(view.ResourcePill.GetGlobalRect().GetCenter().X > 0 && Math.Abs(view.ResourcePill.GetGlobalRect().GetCenter().X - view.GetViewport().GetVisibleRect().Size.X * 0.5) < 3, "the pill is centred at the top");
+            Check(view.ResourcePill.GetGlobalRect().GetCenter().X > 0 &&Math.Abs(view.ResourcePill.GetGlobalRect().GetCenter().X - view.GetViewport().GetVisibleRect().Size.X * 0.5) < 3, "the pill is centred at the top");
             Shot("modes-hub.png");
         });
 
@@ -407,7 +407,11 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var row = _menu!.FindChild("Game_" + _slug, true, false);
-            var text = row?.GetChild(0) is Button b ? b.Text : null;
+            var tagLabel = row?.GetChild(1) as Label; // plan 713: the mode tag is its own label beside the name button
+            var text = tagLabel?.Text;
+            if (row?.GetChild(0) is Button nameButton)
+                nameButton.Text += " and a very long game name that cannot possibly fit in the list row";
+            Check(tagLabel is not null && tagLabel.GetGlobalRect().End.X <= ((Control)row!).GetGlobalRect().End.X + 1 && tagLabel.GetMinimumSize().X <= tagLabel.Size.X + 1, "the mode tag must stay whole beside a long name");
             _report["loadRowText"] = text;
             Check(text is not null && text.Contains("[Career]", StringComparison.Ordinal), "the Load list must show the game's mode");
             Shot("modes-load.png");

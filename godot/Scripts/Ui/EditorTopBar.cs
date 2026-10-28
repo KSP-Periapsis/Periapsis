@@ -345,6 +345,20 @@ public sealed partial class EditorTopBar : Control
         panel.GrowHorizontal = GrowDirection.Both;
         panel.OffsetTop = UiTheme.Px(UiTheme.EditorTopBarTop);
         AddChild(panel);
+        // Plan 713: on a narrow window the ship-name field gives up width so the bar stays inside the screen (it grows back when there is room).
+        void FitWidth()
+        {
+            var baseWidth = UiTheme.Px(UiTheme.EditorNameFieldWidth);
+            var current = _name!.CustomMinimumSize.X;
+            var available = GetViewportRect().Size.X - UiTheme.Px(UiTheme.Gap * 2f);
+            var needed = panel.GetCombinedMinimumSize().X - current; // everything but the name field
+            var wanted = Mathf.Clamp(available - needed, UiTheme.Px(60f), baseWidth);
+            if (Mathf.Abs(wanted - current) > 0.5f)
+                _name.CustomMinimumSize = new Vector2(wanted, 0);
+        }
+        panel.MinimumSizeChanged += () => Callable.From(FitWidth).CallDeferred();
+        GetViewport().SizeChanged += () => Callable.From(FitWidth).CallDeferred();
+        Callable.From(FitWidth).CallDeferred();
 
         var (pill, label) = UiKit.Pill("", UiTheme.FontChip);
         _status = label;

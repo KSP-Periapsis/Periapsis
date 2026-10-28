@@ -730,7 +730,7 @@ public sealed partial class StartMenu : Control
         {
             _listedGames.Add(game.Info.Name);
             var slug = game.Slug;
-            var button = UiKit.ActionButton((_folder.HasSave(slug) ? game.Info.Name : game.Info.Name + " (no save yet)") + ModeTag(game.Info.Mode));
+            var button = UiKit.ActionButton((_folder.HasSave(slug) ? game.Info.Name : game.Info.Name + " (no save yet)"), game.Info.Name);
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             button.Pressed += () => SelectGame(slug);
@@ -744,6 +744,12 @@ public sealed partial class StartMenu : Control
             var row = new HBoxContainer { Name = "Game_" + slug };
             row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
             row.AddChild(button);
+            // plan 713: the mode tag is its own label beside the name button, so a long name ends in an ellipsis and the tag stays whole
+            var tag = UiKit.Text(ModeTag(game.Info.Mode).Trim(), UiTheme.FontBody, UiTheme.TextDim);
+            tag.Name = "ModeTag_" + slug;
+            tag.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+            tag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(tag);
             row.AddChild(delete);
             _gameList.AddChild(row);
         }
