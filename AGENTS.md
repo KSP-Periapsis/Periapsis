@@ -421,7 +421,8 @@ means the user then tests the real code path rather than your temporary tweak.
   - Every Godot launch is in the background (`-harness`, or `-background` outside a harness run), including an exported build
     or an updater relaunch; plain launches put windows on the owner's desktop (plan 718's spike did, 2026-10-28). A short path
     for long-path problems may go under `C:\tmp\<unique name>` (owner, 2026-10-28) if the agent deletes it, and any drive
-    mapping it made, before it reports.
+    mapping it made, before it reports. The shell guard allows exactly that delete: one command,
+    `Remove-Item C:\tmp\<name> -Recurse -Force` (or `rm -rf /c/tmp/<name>`), nothing else in it, no wildcards.
   - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
     folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
   - No personal paths in committed files: write `<repo>`, `<scratchpad>` and the install as

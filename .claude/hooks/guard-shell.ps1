@@ -6,6 +6,12 @@ try { $payload = $raw | ConvertFrom-Json } catch { exit 0 }
 $cmd = [string]$payload.tool_input.command
 if ([string]::IsNullOrWhiteSpace($cmd)) { exit 0 }
 
+# An agent may delete its own short-path folder: one named child of C:\tmp, alone in the command,
+# no wildcards (owner, 2026-10-28; AGENTS.md 'Agent working rules').
+$tmpChild = '["'']?(?i:C:[\\/]tmp|/c/tmp)[\\/][A-Za-z0-9_-][A-Za-z0-9._-]*[\\/]?["'']?'
+$ownTmpDelete = '^\s*(Remove-Item(\s+-(Recurse|Force|LiteralPath|Path|Confirm:\$false))*\s+' + $tmpChild + '(\s+-(Recurse|Force|Confirm:\$false))*|rm\s+-(rf|fr)\s+' + $tmpChild + ')\s*$'
+if ($cmd -match $ownTmpDelete) { exit 0 }
+
 $rules = @(
     @{ Pattern = '\bsed\b[^|;&]*\s-i';                                    Reason = 'sed -i edits files in place' },
     @{ Pattern = '\bperl\b[^|;&]*\s-p?i';                                 Reason = 'perl -i edits files in place' },
