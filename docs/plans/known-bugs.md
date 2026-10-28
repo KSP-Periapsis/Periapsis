@@ -36,7 +36,7 @@ Near Mach 1 the condensation effect around the craft is drawn as a roughly spher
 ### Parts: the afterburning turbofan's nozzle does not vector - [owner, 2026-10-28; config read]
 
 The `J-404 "Panther"` (`jetEngineAfterburning.cfg`): the nozzle's mode change works (it moves when switching Dry to Wet, the
-`TurboJetNozzleDry`/`Wet` clips). Owner, later: it does pivot in Dry mode (named "Jetstream" by the owner; the only stock jet with a Dry mode is this one), so the open question is whether it also vectors in Wet mode, and whether the nozzle petals move with the pivot in both. The config has a `ModuleGimbal` (`gimbalTransformName = Gimbal`, range 10
+`TurboJetNozzleDry`/`Wet` clips). Owner, later: the exhaust plume does pivot with the gimbal (seen in Dry mode at least), but the nozzle itself does not, so the gimbal reaches the effects but not the drawn nozzle. Most likely the nozzle mesh hangs under `Nozzle`, which the original carries along with the gimballed `NozzlePoint` through `FXModuleConstrainPosition`; check Wet mode too. The config has a `ModuleGimbal` (`gimbalTransformName = Gimbal`, range 10
 degrees, `gimbalResponseSpeed = 8`, `useGimbalResponseSpeed = true`) and an `FXModuleConstrainPosition` (`Nozzle` follows
 `NozzlePoint`, position only; read nowhere in our code). Check whether the gimbal's thrust vectoring is applied in the sim for this part
 (engine with two modes) and whether the head turns the `Gimbal` node; if the nozzle mesh hangs under `Nozzle` rather than `Gimbal`, the
