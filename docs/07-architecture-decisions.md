@@ -298,6 +298,7 @@ ADR-016's "Unity stays the primary head" and ADR-003's primacy are superseded fo
 - Unity-side entries in `docs/plans/known-bugs.md` are won't-fix; they are marked "(Unity, frozen)".
 - The Unity sections in `AGENTS.md` are kept as historical; `unity/` stays in the tree for reference.
 - `sim/` or `data/` changes may break the Unity build; that is accepted.
+- **Plan 723 (2026-10-28, owner: main only needs to support Godot, Unity is someone else's problem):** the Unity head is removed from `main` (`unity/`, `sync-plugins`, the netstandard2.1 target of `sim/` and `data/`, Unity-only tests and docs). Last Unity state: branch `unity` / tag `unity-final`.
 
 ---
 

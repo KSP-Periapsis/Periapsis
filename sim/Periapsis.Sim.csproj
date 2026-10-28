@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;netstandard2.1</TargetFrameworks>
+    <TargetFramework>net8.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,7 +9,7 @@
     <AssemblyName>Periapsis.Sim</AssemblyName>
     <!-- Plan 391: the simulation core is always compiled optimised, Debug included: the Godot editor binary runs the Debug build, and the per-part work of a 600-part craft (aero, flow graph, thermal) ran several times slower unoptimised. Symbols are kept, so stepping through is still possible. -->
     <Optimize>true</Optimize>
-    <Description>Headless simulation core (float64 frames, two-body Kepler, rails). No engine types. netstandard2.1 for Unity plugins.</Description>
+    <Description>Headless simulation core (float64 frames, two-body Kepler, rails). No engine types.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,10 +23,6 @@
   -->
   <ItemGroup>
     <Compile Remove="Curves\**\*.cs" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
-    <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>
 
   <!-- Plan 641: the build's version (calendar version and git hash) made from git; BuildInfo reads the constants it writes. -->

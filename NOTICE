@@ -12,13 +12,7 @@ distributed with this project in any form.
 Every project-authored source file carries the same two-line header
 (SPDX-License-Identifier: Apache-2.0, and the copyright line above).
 
-Bundled third-party content, under its own terms and never relabelled:
-- unity/Assets/TextMesh Pro/: Unity Technologies' TextMesh Pro package content
-  (shaders, settings and resources), under the Unity Companion License.
-- The Liberation Sans font in that folder, under the SIL Open Font License
-  ("LiberationSans - OFL.txt").
-- The EmojiOne sprites in that folder, under the attribution terms in
-  "EmojiOne Attribution.txt".
+Third-party content (TextMesh Pro, Liberation Sans, EmojiOne) was bundled only in the removed Unity head, which survives on the `unity` branch with its own terms.
 
 - data/Scene/CrunchDecoder.cs: a C# port (an altered source version, marked as such in its header) of the DXT1 and DXT5 paths of crn_decomp.h, a texture
   transcoder for the public "crunch" format, under the zlib licence:

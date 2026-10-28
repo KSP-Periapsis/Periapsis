@@ -13,7 +13,7 @@ The model is OpenMW and OpenTTD: the engine is ours, the content is the player's
 
 **Specs + clean-room product in active development.** This directory holds the format
 specifications, observations and analysis tools, plus implementation-only docs (`plans/`, `TESTING.md`). Implementation lives in
-this repo's `sim/`, `data/`, `unity/`, `tools/` and `tests/` — clean-room only. For implementation status, see
+this repo's `sim/`, `data/`, `godot/`, `tools/` and `tests/` — clean-room only. For implementation status, see
 `00-project-plan.md` §3–§4 and `plans/`.
 
 | Format / layer | State |
@@ -24,7 +24,7 @@ this repo's `sim/`, `data/`, `unity/`, `tools/` and `tests/` — clean-room only
 | Audio (`.wav`, `.ogg`) | Standard formats, characterised |
 | Archives (`.ksp`) | Unity AssetBundles; directory reader 219/228; node payloads not yet parsed |
 | **Simulation core (Phase 2)** | **Requirements skeleton** in `09` — contracts and textbook maths; implemented in `sim/` (plans 001–062) |
-| **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; implemented in `unity/` |
+| **Presentation (Phase 3)** | **Requirements skeleton** in `10` — adapter, 27 shaders, UI functions, localization; implemented in `godot/` (the Unity head was removed by plan 723) |
 | Scene data / planetary textures (`KSP_x64_Data/*.assets`) | **Container specified.** `SerializedFile` header/type-table/object-table validated at zero anomalies across 39 files (`14`); texture pixels (`14` §7.3–§7.4), body catalogue and orbits (`15`), atmosphere (`16`), facilities (`17`) and the Unity mesh layout (`20`) since decoded. Open: SOI as a stored field (derivable) and the items in `15` §8 |
 
 ---
@@ -62,7 +62,6 @@ Read in this order.
 | 24 | [`24-air-intake-data.md`](24-air-intake-data.md) | Air intake data: the `ModuleResourceIntake` keys, the three Mach-curve shapes, the `IntakeAir` resource and its consumers, saved intake state; the supply law is left open (§7) |
 | 27 | [`27-compiled-shaders.md`](27-compiled-shaders.md) | Compiled shaders: where the 243 player-file and 184 bundle Shader objects ship, the 2019.4 Shader / type-tree / UnityFS-LZMA layouts, and a runtime procedure that wraps the user's own shaders into a bundle the target engine loads (243 loaded, 240 supported); provenance contract in §7, owner decision pending |
 | 28 | [`28-ladders.md`](28-ladders.md) | Ladders: the `Ladder` object tag (36 objects), the three small collider chunks they carry (tags 26 to 28), the climb axis, which ladders touch, telescopic ladders (`RetractableLadder`, clip direction, saved state) and where the stock craft have them |
-| — | [`TESTING.md`](TESTING.md) | Driving the running game in the Unity Editor over MCP: the flight harness, the tooling's ways of reporting "fine" without looking, and the measurement traps |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
 | — | [`analysis-tools/`](analysis-tools/) | The throwaway analysis instruments the specs cite (`muprobe`, `assetprobe`, `shaderprobe`, `decalfit`, the `.py`/`.ps1` censuses and their outputs). Paths in the specs are relative to this folder; each tool takes the install path as an argument |
 
@@ -90,11 +89,10 @@ preserved verbatim and quoted as literals, because renaming them would make the 
 - **`sim/`** — simulation core. Authoritative world state in float64/int64. **Zero engine types**, enforced in
   CI. Headless and unit-testable without a renderer.
 - **`data/`** — format loaders, written against the specifications in this directory.
-- **`unity/`** — presentation only. Consumes simulation state projected into a camera-local float32 frame.
+- **`godot/`** — presentation only. Consumes simulation state projected into a camera-local float32 frame.
 - **`tools/`** — analysis and validation harnesses.
 
-The layering exists so the engine choice stays reversible and the simulation stays testable. Target engine is
-Unity 6; the original's floating-origin problem is solved deliberately at the projection boundary rather than
+The layering exists so the engine choice stays reversible and the simulation stays testable. The head is Godot (ADR-016/017; Unity removed, plan 723); the original's floating-origin problem is solved deliberately at the projection boundary rather than
 retrofitted. See `07` for the reasoning on each decision.
 
 ---

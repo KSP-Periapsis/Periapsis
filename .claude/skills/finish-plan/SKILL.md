@@ -22,11 +22,6 @@ If an argument names a different plan or branch, use that one.
 
 - `dotnet test Periapsis.sln`, run in the background if needed (about 2 minutes). Report the pass counts. On any
   failure, **stop** and report the failing tests; do not merge.
-- If `sim/` or `data/` changed on the branch (`git diff --stat main...HEAD -- sim data`), run
-  `powershell -File unity/sync-plugins.ps1`.
-- If Unity scripts changed and the Unity MCP is connected: `AssetDatabase.Refresh` via `Unity_RunCommand`,
-  then check `Unity_ReadConsole` for errors. Stop on compile errors. If the MCP is not connected, say so and
-  continue.
 
 ## 3. Close out the plan docs
 
@@ -53,8 +48,7 @@ git add <the plan's files>
 git commit -m "<type>: <summary> (plan NNN)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
-`git add -A` is fine only when nothing in the working tree belongs to another plan. Include Unity `.meta` files
-for new scripts.
+`git add -A` is fine only when nothing in the working tree belongs to another plan.
 
 ## 5. Squash-merge, push, delete
 
@@ -86,7 +80,7 @@ new `main`: `git checkout <it>` then `git reset --hard main`. Only do this if
 ## 7. Report
 
 Tell the owner, briefly:
-- the test counts and whether the Unity compile check ran;
+- the test counts;
 - the squash commit hash and title on `main`, and that it was pushed;
 - that the branch was deleted (local, and remote if it existed);
 - doc updates made (status, known-bugs);

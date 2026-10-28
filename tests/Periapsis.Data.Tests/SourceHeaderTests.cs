@@ -13,11 +13,11 @@ public class SourceHeaderTests
     private const string Spdx = "SPDX-License-Identifier: Apache-2.0";
     private const string Copyright = "Copyright 2026 Onack and the Periapsis contributors";
 
-    private static readonly string[] Roots = { "sim", "data", "tests", "tools", "unity", ".githooks" };
+    private static readonly string[] Roots = { "sim", "data", "tests", "tools", ".githooks" };
     private static readonly string[] Extensions = { ".cs", ".shader", ".cginc", ".hlsl", ".ps1", ".sh", ".py" };
     private static readonly string[] SkippedSegments =
     {
-        "/bin/", "/obj/", "/unity/Library/", "/unity/Temp/", "/unity/Logs/", "/unity/Assets/TextMesh Pro/",
+        "/bin/", "/obj/",
         "/docs/analysis-tools/",
     };
 

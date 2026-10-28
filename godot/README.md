@@ -1,7 +1,7 @@
 # Periapsis — Godot presentation head (experimental)
 
-A second presentation head next to `unity/`, running the same `sim/` and `data/` (ADR-016, plan 258).
-Unity stays the primary head. This one currently renders a flight scene: bodies as textured spheres,
+The presentation head (the Unity head was removed from main by plan 723; its last state is branch `unity` / tag `unity-final`), running the same `sim/` and `data/` (ADR-016, plan 258).
+This one currently renders a flight scene: bodies as textured spheres,
 height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, the space-centre facilities from the install (plan 262), an orbit camera, flight keys
 and the flight HUD (navball, readouts, hold buttons; plan 266; stage stack, time-warp bar, tool rail and resources panel; plan 267; part windows, flight messages and the heat indicator; plan 268). A launch to orbit can be flown from the keyboard and screen alone (the `ascent` harness scenario flies it).
 
@@ -452,7 +452,7 @@ header of `Scripts/VesselNodes.cs` before changing either. Plan 278 added the ru
 
 ## C#
 
-Modern C# (`net8.0`, nullable on). The Unity head's C# 9 limit does not apply here. Node scripts are
+Modern C# (`net8.0`, nullable on). Node scripts are
 `public partial class`, one class per file.
 
 **Plan 486:** the sun is a disc in the starfield sky shader (`AtmosphereNodes.UpdateSunDisc`): its angular radius is `asin(R/d)` from the star's body data and the camera, with a faint wide glare that has no edge; the star's own sphere is beyond the flight camera's far plane from any planet, so the flight view had no sun before (the map keeps drawing the sphere, the disc is off there). `PERIAPSIS_ATMO_AT_SUN=1 -harness atmosphere -site pad -sun-elevation 30` aims every view at the star. The settings Cache page measures on a worker thread (rows read "measuring…"; `SettingsCachePage.IsMeasuring`) and its rows (Meshes, Textures, Terrain, Previews, Index, Other) add up to the Total (`CacheManager.GetStatistics` walks the tree once). A window opened from another hides its opener while open (`UiKit.HideOpenerWhileOpen`; the pause menu under Settings or a recover confirm). The loading screen of the editor stays up until the room is built and the first page's part pictures are drawn, the bar having reached its end (`VesselEditor.FirstFrameReady`, `LoadProgress`; `Boot.BeginTransition`'s `progress`); `-harness loading` reports `reveal-<load>` (the bar and what was still arriving when the screen went) and fails a screen that goes under a bar of 0.98.

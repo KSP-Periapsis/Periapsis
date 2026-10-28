@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.ModHost</RootNamespace>
     <AssemblyName>Periapsis.ModHost</AssemblyName>
-    <Description>Loads plugin assemblies into collectible AssemblyLoadContexts (plan 288). Engine-free; needs a runtime that can unload (.NET 8, not Unity's Mono).</Description>
+    <Description>Loads plugin assemblies into collectible AssemblyLoadContexts (plan 288). Engine-free; needs a runtime that can unload (.NET 8).</Description>
   </PropertyGroup>
 
   <ItemGroup>

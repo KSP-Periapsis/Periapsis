@@ -14,7 +14,7 @@ public enum SavesPlatform
 
 /// <summary>
 /// Where the saves root lives on each OS (ADR-015, plan 198). Pure path logic with the environment passed in, so
-/// all three platforms are testable on any machine; the Unity host picks the platform with <c>UNITY_STANDALONE_*</c>
+/// all three platforms are testable on any machine; the host picks the platform
 /// and supplies the real folders (<c>GameSaveService.SavesRoot</c>).
 /// <list type="bullet">
 /// <item>Windows: <c>%LOCALAPPDATA%\Periapsis\Saves</c></item>
@@ -26,7 +26,7 @@ public static class SavesLocation
 {
     /// <summary>
     /// Environment variable that replaces the saves root outright (tests and harness runs, so nothing touches the player's own games). Read by
-    /// <see cref="ResolveForCurrentOs"/>; the Unity host reads it in <c>GameSaveService.SavesRoot</c> too.
+    /// <see cref="ResolveForCurrentOs"/>; the host reads it too.
     /// </summary>
     public const string EnvSavesRoot = "PERIAPSIS_SAVES_ROOT";
 

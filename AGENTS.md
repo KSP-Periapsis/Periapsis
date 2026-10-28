@@ -4,11 +4,7 @@ This is the **product repo**: a clean-room, independently-implemented KSP-like e
 repository. Everything you need is inside it; do not look outside it (see Docs below). Read `README.md`
 first for layout, build, and test commands; this file is rules and workflow, not setup.
 
-> **Unity head frozen as of 2026-10-16 (ADR-017, owner decision: "we are not touching the unity implementation anymore").**
-> No edits under `unity/`; no Unity compile checks, parity runs or MCP verification; no `unity/sync-plugins` duty.
-> Godot is the only head developed. Shared rules may stay in `sim/`/`data/` but need not be kept in sync with Unity,
-> and Godot may diverge from and improve on Unity's look and behaviour. The Unity sections below (and the
-> "Unity is primary" wording anywhere in these docs) are **historical**.
+> **The Unity head was removed from `main` by plan 723 (ADR-017, owner decision 2026-10-28).** Godot is the only head. The last Unity state is on branch `unity` and tag `unity-final`; supporting it again is for whoever wants it. `sim/` and `data/` build for `net8.0` only (no netstandard2.1 plugin target, no `unity/sync-plugins`). Older plan docs under `docs/plans/` still mention Unity as history.
 
 ## Hard rules
 
@@ -26,12 +22,7 @@ first for layout, build, and test commands; this file is rules and workflow, not
   around it. `.githooks/pre-push` likewise blocks force-pushing or deleting `main`.
 - Never modify anything under `Kerbal Space Program/` (the reference install). Read-only corpus.
 - Never redistribute game content — no texture, icon, or asset in any commit or release artifact.
-- `sim/` has **zero references to `UnityEngine`** (ADR-002). Presentation-only in `unity/`.
-- (Historical, Unity frozen: do not edit `unity/`.) Unity scripts (`unity/Assets/**/*.cs`) compile as **C# 9**. Do not use C# 10+ syntax
-  there (`with` on structs, file-scoped namespaces, `global using`, raw string
-  literals, …). `sim/` and `data/` use `<LangVersion>latest</LangVersion>` and ship
-  into Unity as **netstandard2.1** plugins (`unity/sync-plugins.ps1`); that is an API
-  surface, not a language version — modern C# in those projects is fine.
+- `sim/` and `data/` have **zero references to any engine** (ADR-002). Presentation lives in `godot/`; modern C# is fine everywhere.
 - No decompiled or reverse-engineered source anywhere in this repo, in any form.
 - No trademarks (game title, abbreviation, crew species, celestial body names) in project-authored
   text — prose, identifiers, UI strings, file names. Substitutes: `docs/06-terminology.md`. Exception:
@@ -41,21 +32,11 @@ first for layout, build, and test commands; this file is rules and workflow, not
   `SPDX-License-Identifier: Apache-2.0` then `Copyright 2026 Onack and the Periapsis contributors`, one comment
   line each (`//` in `.cs`/`.shader`/`.cginc`/`.hlsl`, `#` in `.py`/`.ps1`/`.sh`). It goes on line 1, after any BOM
   and below a `#!` shebang, and above any existing top comment or `#pragma`. Never put it on third-party content
-  (`unity/Assets/TextMesh Pro/**`), and never remove or change another project's notices. Not needed in
+  (third-party content), and never remove or change another project's notices. Not needed in
   `docs/analysis-tools/` (temporary instruments) or in files without comment syntax (`.meta`, `.asset`, `.json`,
   `.csproj`, `.md`, …). Existing files get it in one pass: `docs/plans/backlog/source-file-headers.md`.
-- **Windows, macOS and Linux are all supported (ADR-015).** Platform-specific code (`#if UNITY_STANDALONE_*`,
-  P/Invoke, `.ps1`) needs a working counterpart for each platform, never a silent gap. Paths go through
-  `Path.Combine`; scripts come in `.ps1` + `.sh` pairs. Compile-check a platform branch against **netstandard2.1**,
-  not net8.0: the Editor never compiles another platform's branch, and net8.0 has APIs Unity lacks (plan 188:
-  `ProcessStartInfo.ArgumentList`).
-- **The install's own compiled part shaders are not found by name and not in the build** (plan 216, `docs/27`). They come
-  from `PartShaderLibrary.TryGet`, which loads a per-user cached bundle built by `data/Shaders/`. Never `Shader.Find`
-  them, never commit the bundle or its bytes, and keep the `Standard` path as the per-material fallback (Metal and Vulkan
-  have no programs). The AssetBundle module (`com.unity.modules.assetbundle`) must stay enabled.
-- **Every shader that code finds by name must be in `m_AlwaysIncludedShaders`** (`unity/ProjectSettings/GraphicsSettings.asset`).
-  The Editor finds any shader; a built player only has shaders a build scene uses or that list names, so
-  `Shader.Find` returns null there and `new Material(null)` throws (plan 189: players crashed on load).
+- **Windows, macOS and Linux are all supported (ADR-015).** Platform-specific code (P/Invoke, `.ps1`) needs a working
+  counterpart for each platform, never a silent gap. Paths go through `Path.Combine`; scripts come in `.ps1` + `.sh` pairs.
   `AlwaysIncludedShadersTests` enforces it; add new shaders to the list in the same change.
 - No hardcoded install path in tooling — always a runtime argument/setting.
 - **The install is always present at runtime. Do not write no-install fallbacks.** Periapsis ships
@@ -69,10 +50,8 @@ first for layout, build, and test commands; this file is rules and workflow, not
   or a helper like `Numeric.EpsilonEquals`. Floating-point arithmetic accumulates rounding errors,
   so exact equality checks fail unpredictably. Choose epsilon based on context (e.g., 1e-9 for angles,
   1e-6 for orbital elements).
-- **Harness runs never touch the owner's real saves or settings.** Before any run that launches, resumes or saves a game
-  (Unity play mode via MCP, or the Godot harness), point both heads at a temp folder: Unity
-  `PeriapsisHarness.UseSavesRoot(<temp>)`, Godot `-saves <temp> -content-settings <temp>` (or `PERIAPSIS_SAVES_ROOT`).
-  On 2026-10-15 a plan-270 parity run launched into the owner's game `sandbox-63` and Unity's autosave overwrote its
+  (the Godot harness), point it at a temp folder: `-saves <temp> -content-settings <temp>` (or `PERIAPSIS_SAVES_ROOT`).
+  On 2026-10-15 a plan-270 parity run launched into the owner's game `sandbox-63` and an autosave overwrote its
   `persistent.sfs`; there was no backup. Never call `UseGame` on an existing game name.
 
 ## Docs
@@ -124,7 +103,6 @@ first for layout, build, and test commands; this file is rules and workflow, not
 
 ```
 dotnet test Periapsis.sln
-powershell -File unity/sync-plugins.ps1
 ```
 
 Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
@@ -143,15 +121,15 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
 
 ### Second head: Godot (`godot/`, ADR-016)
 
-- `godot/` is an experimental second presentation head next to `unity/`. Unity is frozen (2026-10-16, ADR-017); Godot is the head. Setup,
+- `godot/` is the presentation head (ADR-016; the Unity head was removed by plan 723, ADR-017). Setup,
   run arguments and the harness are in `godot/README.md`.
 - It references `sim/` and `data/` as project references (`net8.0`), so there is **no sync step**, and
-  modern C# is allowed there. The Unity C# 9 rule does not apply under `godot/`, and vice versa.
+  modern C# is allowed there.
 - **New map or flight toggles go into the right-hand menu (the tool rail), not as new standalone buttons** (owner, 2026-10-27, plan 689). A map overlay is one `OverlayRegistry.Register` call (`MapView.Overlays`, listed by the rail's Overlays tool).
 - It needs the **double-precision** Godot build from `godot/build-engine.ps1`/`.sh`, whose packages land in
   `godot/.nuget-local/`. Never let it restore Godot packages from nuget.org: those are single-precision
   builds under the same version number. `godot/nuget.config` enforces this; do not loosen it.
-- Axes differ from Unity: sim → Godot is a rotation, not a mirror, and `.mu` meshes need one reflection on
+- Axes: sim → Godot is a rotation, not a mirror, and `.mu` meshes need one reflection on
   import. Read `docs/23` §1 before touching `godot/Scripts/GodotFrames.cs` or `VesselNodes.cs`.
 - A change to the `sim/Presentation` contract (snapshots, `FlightSessionBootstrap`) now has two consumers:
   build `godot/` too (`dotnet build godot/Periapsis.Godot.csproj`).
@@ -173,36 +151,7 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
 - **Version and bug reports (plan 641).** The build's version (`2026.10.25.3 (a1b2c3d)`, `-dirty` for uncommitted changes, `dev` without git) is generated by `eng/BuildVersion.targets` and read as `Periapsis.Sim.Diagnostics.BuildInfo.Display`. A harness scenario writes its report with `HarnessJson.Serialize(report, options)`, never `JsonSerializer.Serialize`, so the JSON carries `"version"`. A scripted run never opens a browser or folder (`ExternalOpen.Stub`); the pause menu's Report bug (`BugReporter`) goes through it. Anything that leaves the machine in a report passes `BugReport.ScrubPaths` first. New screens need nothing for the version label (one layer over all), but keep the strip below the panels (20 px above the window's bottom edge) free: `-harness version` fails when a button or readout covers the label.
 **`dotnet test Periapsis.sln` must print two `Passed!` lines (Data and Sim).** A test project that fails to compile
 prints no result line at all, and the other line then reads as "all green". Plan 193 nearly merged a Data test file
-that did not compile; the delegate reported "no failures" from the Sim line alone. Count the lines. For manual testing in the Unity Editor (MCP probes, the flight harness,
-console pitfalls), see `docs/TESTING.md`.
-
-Unity-side (`unity/Assets/**/*.cs`) has no equivalent automated check — `dotnet build` doesn't cover
-it, and headless `Unity.exe -batchmode` typically can't be driven from an agent shell (licensing IPC
-handshake fails even when the install is fine). Don't burn time retrying that; ask the user to verify
-in the Editor themselves — this project already treats visual/Editor verification as something that
-can't be delegated. Two caveats, both with recipes in "Verifying Unity-side changes" below:
-`unity/Assets/**/*.cs` **can** be compile-checked against the real Unity DLLs, and frame cost **can**
-be measured live over MCP. It is rendering/layout correctness that genuinely needs a human.
-
-**(Historical, Unity frozen 2026-10-16: the sync-plugins duty no longer applies.) Unity never sees `sim/`/`data/` source directly** — it references the precompiled
-`Periapsis.Sim.dll`/`Periapsis.Data.dll` sitting in `unity/Assets/Periapsis/Plugins/` (gitignored,
-per-checkout build output). `dotnet build`/`dotnet test` passing against the `net8.0` target does
-**not** refresh those — a new type or method added to `sim/`/`data/` will compile and test clean on
-the .NET side while Unity still throws `CS0246: The type or namespace name '...' could not be found`
-against the stale DLL. Whenever a change to `sim/`/`data/` is about to be verified in the Unity
-Editor, run `unity/sync-plugins.ps1` (or `.sh`) first — it rebuilds both projects for `netstandard2.1`
-and copies the DLLs into `Plugins/`. Do this before telling the user to test in Unity, not after they
-report a missing-type error.
-
-**A Unity compile error can be silent over MCP** (plan 150). After `AssetDatabase.Refresh`, a script that fails to
-compile leaves the old `unity/Library/ScriptAssemblies/Assembly-CSharp.dll` in place, `Unity_ReadConsole` may show
-nothing, and play mode keeps running the old code (a new harness method is then "not found"). Check the DLL's
-timestamp against your edit, and grep `%LOCALAPPDATA%/Unity/Editor/Editor.log` for `error CS`. Refresh while
-stopped: a recompile that lands after you press Play throws you back out of play mode.
-Git counts as editing: a `git checkout`, merge or squash that changes any file under `unity/Assets` while the Editor
-is in play mode triggers a recompile and domain reload mid-play, and the host's session is gone ("no session",
-`IsFlightReady` false, with no error logged). Stop play before branch work, or restart play after it.
-
+that did not compile; the delegate reported "no failures" from the Sim line alone. Count the lines. For harness runs see `godot/README.md`.
 ### Writing a flight test
 
 Three fixture facts, each of which has silently invalidated a test:
@@ -263,30 +212,6 @@ Past incidents, for recognising the symptom:
 - `CraftResourceBuilder` with the raw catalogue produced dry 1.465 + fuel 1,040 = 1,041.5 "kg" for a
   2,505 kg craft — tonnes + kg mixed. Fixed by converting at the boundary (plan 053).
 
-## Unity runtime gotchas (historical, Unity frozen 2026-10-16)
-
-Each of these cost a diagnosis round-trip at least once. Details in `docs/10-presentation-layer.md`.
-
-- **`LineRenderer.useWorldSpace` defaults to `true`.** Vessel-local `SetPosition` values are then
-  read as world coordinates and the line draws from the scene origin — parenting the object under
-  the vessel root has no effect on the line at all.
-- **Anything that must be visible inside solid part geometry uses the `Periapsis/DebugMarker`
-  shader** (`ZWrite Off`, `ZTest Always`) — CoM/CoT markers and the 025 force arrows both do. Do not
-  write a second always-on-top shader. **Its fragment returns `_Color` and ignores vertex colour**,
-  so `LineRenderer.startColor`/`endColor` cannot tint it; the colour must be set on the material, or
-  a whole colour-coded palette silently collapses to one colour.
-- **TMP world-space text has its own depth test.** To make a label ignore depth, set `_ZTestMode` on
-  `fontMaterial` (an instance) — never `fontSharedMaterial`, which leaks onto every other piece of
-  text in the game.
-- **`Camera.rect` is clamped to the screen.** A negative or oversized rect shrinks the rendered view
-  instead of cropping it, so "crop the bottom off" needs rect, orthographic size and content offset
-  moved together.
-- **A new `[SerializeField]` field takes its C# initializer**, but changing the default of a field
-  that already exists in a committed scene does nothing until `Periapsis/Build Scenes` regenerates it
-  (see the scene rule below). A component absent from a scene entirely is the other half of this: it
-  presents as a key that does nothing, indistinguishable from a broken binding — check the scene's
-  GUID references, not the class name, since scenes reference scripts by GUID.
-
 ## Presentation performance
 
 The sim is cheap; **drawing predictions of the sim is what costs frames.** Nearly every FPS
@@ -313,91 +238,6 @@ framerate when it did not need to.
 - **Suspect per-frame recomputation inside loops first.** `GetNodeBasisAtEpoch` folded the entire
   chained trajectory once *per node per frame* — O(N²). A batch method that folds once and returns
   every basis made it O(N).
-
-## Verifying Unity-side changes (historical, Unity frozen 2026-10-16)
-
-Two things the "no automated check" note above does *not* rule out. Both have saved a diagnosis
-round-trip.
-
-### Compile-checking without the Editor (historical, Unity frozen 2026-10-16)
-
-`unity/Assets/**/*.cs` can be compiled for real, with genuine references, without launching Unity —
-because the Editor has already been opened on this checkout, so `unity/Library/ScriptAssemblies/`
-holds built package DLLs and the Editor install holds the engine DLLs.
-
-Create the csproj **outside the repo** (e.g. `%TEMP%`) so `Periapsis.sln` cannot pick it up:
-
-- `TargetFramework` net8.0, `LangVersion` **9** — this is what actually enforces the C# 9 rule
-- `EnableDefaultCompileItems` false, `Nullable`/`ImplicitUsings` disable
-- `DefineConstants`: `UNITY_EDITOR;UNITY_STANDALONE_WIN`, so `#if UNITY_EDITOR` branches compile too
-- `Compile Include` the repo's `unity/Assets/Periapsis/Scripts/**/*.cs` and `.../Editor/**/*.cs` by
-  absolute path
-- References: `<UnityInstall>\Managed\UnityEngine\*.dll`; from `unity\Library\ScriptAssemblies\`:
-  `UnityEngine.UI.dll`, `Unity.TextMeshPro.dll`, `Unity.InputSystem.dll`,
-  `Unity.InputSystem.ForUI.dll`; Newtonsoft from
-  `unity\Library\PackageCache\com.unity.nuget.newtonsoft-json@<hash>\Runtime\`; and
-  `unity\Assets\Periapsis\Plugins\Periapsis.Data.dll` + `Periapsis.Sim.dll`
-
-Two traps:
-
-- **Do not reference both `Managed\UnityEditor.dll` and `Managed\UnityEditor\*.dll`.** They forward
-  the same types and every editor attribute becomes ambiguous (`CS0433`). In Unity 6.3 the modular
-  editor DLLs live *inside* `Managed\UnityEngine\`, so one glob picks up both.
-- **Referencing `Plugins\Periapsis.*.dll` makes the harness a stale-DLL detector.** Run
-  `unity/sync-plugins.ps1` after any `sim/`/`data/` change or the harness reports `CS0246` for types
-  that exist in source — the trap described above, surfaced as a build error instead of a mystery in
-  the Editor.
-
-It catches compilation only. Layout, rendering and runtime behaviour still need a human.
-
-### A clean console is not a compile check
-
-**Zero errors in the Unity console does not mean the scripts compiled.** In plan 082, `PeriapsisHarness.cs` did not
-compile at all. The console showed no errors, and the Editor kept running the previous assembly. A delegated
-implementer reported "compile check passed" on exactly that.
-
-After any change under `unity/Assets/`, and **always** when reviewing a subagent's claim:
-
-1. **Positive check.** From `Unity_RunCommand`, call something the change added (a new harness method, a new
-   field). `CS0117 ... does not contain a definition` means the Editor is on the stale assembly, whatever the
-   console says.
-2. **Get the real errors from the offline compile above.** A stale assembly or a quiet console is not an
-   answer.
-3. **Grep the changed files for broken string literals:** a line that starts with `"` or `'`. Sonnet
-   implementers wrote raw newlines inside string literals twice in one session (plans 081 and 082), once in tests
-   and once in the harness. `dotnet test` catches the test case; only the steps above catch it under
-   `unity/Assets/`.
-
-When delegating Unity-side work, put step 1 in the task's acceptance list.
-
-### Measuring frame cost (historical, Unity frozen 2026-10-16)
-
-The obvious tools do not work:
-
-- The Unity profiler MCP tools are **broken against Unity 6.3** — `HierarchyFrameDataView` columns
-  are ints now (not strings), there is no `GetSampleName`, and `ProfilerDriver.GetFrameTime` is gone.
-  They fail with a bare "Exception has been thrown by the target of an invocation".
-- `Unity_RunCommand` **cannot reference `Periapsis.Sim.dll`** (`CS0234`), so you cannot call sim
-  types directly to time them. `System.Reflection` is also blocked, and `System.Diagnostics.Stopwatch`
-  is unavailable.
-
-What works — **bisect by toggling one serialized field at a time during the live repro**:
-
-1. Find the component without reflection: `Object.FindObjectsByType<MonoBehaviour>(...)` then match
-   `mb.GetType().Name == "OrbitLineRenderer"`.
-2. Read/write its fields through `UnityEditor.SerializedObject` + `FindProperty(...)` +
-   `ApplyModifiedPropertiesWithoutUndo()`. This needs no assembly reference, and being runtime-only it
-   never touches the committed `.unity` file.
-3. Read frame cost from `Time.smoothDeltaTime` (not `unscaledDeltaTime`, which is a single noisy
-   frame). Take the reading in a *separate* command call — `smoothDeltaTime` lags, so measuring in the
-   same call that changed the field reports the old value.
-4. If you do want profiler frames, get a valid range from `ProfilerDriver.firstFrameIndex` /
-   `lastFrameIndex` — it is a rolling window of absolute indices (e.g. `87105..89104`), **not**
-   zero-based. Enable capture first with `Profiler.enabled = true`; opening
-   `Window/Analysis/Profiler` alone is not enough.
-
-Recompiling exits play mode, so any runtime field override is lost — which is what you want, since it
-means the user then tests the real code path rather than your temporary tweak.
 
 ## Workflow notes
 
@@ -428,7 +268,6 @@ means the user then tests the real code path rather than your temporary tweak.
   - No personal paths in committed files: write `<repo>`, `<scratchpad>` and the install as
     `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program` (or `<install>`), never a home folder or user name.
     The repo goes public.
-  - Unity is frozen: no `unity/` edits. Install content is read at runtime only and never committed.
   - Open design choices default to the original game's behaviour. Values come from install data or owner observations (labelled);
     owner design choices that improve on the original are recorded as such.
 
@@ -437,8 +276,3 @@ means the user then tests the real code path rather than your temporary tweak.
   is expected, not an error. Confirm with the user before `-D`.
 - If a "finish"/"ship it" signal arrives alongside a report that something in the plan's acceptance
   criteria doesn't work, ask which they mean rather than assuming.
-- Never hand-edit a `.unity` scene file. Scenes under `unity/Assets/Periapsis/Scenes/` are generated
-  by `unity/Assets/Periapsis/Editor/SceneBuilder.cs` (menu item `Periapsis/Build Scenes`) — a
-  serialized field value baked into a committed scene does not update just because a MonoBehaviour's
-  C# default changed. If a change requires the scene to be regenerated to take effect, say so and let
-  the user run the rebuild themselves; don't touch the `.unity` file directly.

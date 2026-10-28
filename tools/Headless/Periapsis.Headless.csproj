@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.Headless</RootNamespace>
     <AssemblyName>Periapsis.Headless</AssemblyName>
-    <Description>Headless session host: tick synthetic world on rails (no Unity).</Description>
+    <Description>Headless session host: tick synthetic world on rails.</Description>
   </PropertyGroup>
 
   <ItemGroup>

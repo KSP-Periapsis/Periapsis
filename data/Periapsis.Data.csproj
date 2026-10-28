@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;netstandard2.1</TargetFrameworks>
+    <TargetFramework>net8.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,7 +9,7 @@
     <AssemblyName>Periapsis.Data</AssemblyName>
     <!-- Plan 367: the data layer is always compiled optimised, Debug included: the editor binary runs the Debug build, and its software texture decoders (BC7 suit textures) took 3 to 7 s each unoptimised against 0.3 to 0.5 s optimised. Symbols are kept, so stepping through is still possible. -->
     <Optimize>true</Optimize>
-    <Description>Format loaders for Periapsis (config container, textures, .mu). Clean-room data layer. netstandard2.1 for Unity plugins.</Description>
+    <Description>Format loaders for Periapsis (config container, textures, .mu). Clean-room data layer.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,10 +26,6 @@
   -->
   <ItemGroup>
     <Compile Include="..\sim\Curves\**\*.cs" LinkBase="Curves" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
-    <PackageReference Include="Polyfill" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime;build;native;contentfiles;analyzers;buildtransitive" />
   </ItemGroup>
 
 </Project>

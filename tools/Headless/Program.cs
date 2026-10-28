@@ -338,7 +338,7 @@ public static class Program
             }
 
             contentSettings = ContentRootSettings.WithInstall(cliValidation.InstallRoot!);
-            // Save by default so headless / future Unity share the path (ADR-015).
+            // Save by default so headless and the game share the path (ADR-015).
             ContentRootSettingsStore.Save(contentSettings, settingsPath);
             Console.Error.WriteLine($"content-root: saved install path → {settingsPath}");
         }
