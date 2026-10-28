@@ -145,8 +145,19 @@ public sealed class BodyElevationSampler
         }
         if (weight <= 0)
             return mapMetres;
-        return mapMetres + weight * detail.DetailMetres(latitudeRadians, longitudeRadians, mapMetres);
+        // Plan 709: the relief belongs to dry land. Sea (map at or under 0 m) keeps its map height, so a lake or a bay is not
+        // raised into a puddle-ridden plain (the relief's mean is +240 m, which turned a map sea 200 m deep into land with water
+        // left only where the noise dipped); the relief fades in over CoastReliefFadeMetres above the shore, and dry land is never
+        // taken under its own map height, so a flat desert at sea level cannot be drawn with water showing through it.
+        if (mapMetres <= 0)
+            return mapMetres;
+        var coast = SmoothStep(mapMetres / CoastReliefFadeMetres);
+        var relief = mapMetres + weight * coast * detail.DetailMetres(latitudeRadians, longitudeRadians, mapMetres);
+        return relief < mapMetres ? mapMetres : relief;
     }
+
+    /// <summary>Plan 709: height above the shore (m) over which the procedural relief fades in.</summary>
+    public const double CoastReliefFadeMetres = 150.0;
 
     private BodyElevationSampler(
         Dictionary<string, HeightBinding> bindingsByMapName,

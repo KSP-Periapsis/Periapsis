@@ -41,11 +41,67 @@ public class TerrainDetailTests
         Assert.True(max > 2000, $"max {max}");
     }
 
+    private static BodyElevationSampler FlatMapSampler(double metres)
+    {
+        // One flat map: every texel 0, so the height is the offset B everywhere.
+        var map = new SceneMapAssetData("kerbin_height_new", "kerbin_height_new", 4, 2, 1, new byte[8]);
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { new HeightBinding(map, 5000, metres) }, Array.Empty<LaunchSiteDecalBinding>());
+        sampler.SetTerrainDetail(5, new TerrainDetail(256));
+        return sampler;
+    }
+
+    [Theory]
+    [InlineData(-1200)]
+    [InlineData(-230)]
+    [InlineData(-3)]
+    [InlineData(0)]
+    public void Plan709_SeaKeepsItsMapHeight_ReliefIsNotAddedUnderWater(double mapMetres)
+    {
+        // The relief's mean is +240 m: added to a sea 230 m deep it made land with puddles where the noise dipped.
+        var sampler = FlatMapSampler(mapMetres);
+        for (int lat = -60; lat <= 60; lat += 7)
+            for (int lon = -180; lon < 180; lon += 9)
+            {
+                Assert.True(sampler.TryGetElevationMetres(5, lat * Math.PI / 180, lon * Math.PI / 180, out var e));
+                Assert.Equal(mapMetres, e, 6);
+            }
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2)]
+    [InlineData(10)]
+    [InlineData(60)]
+    public void Plan709_DryLandIsNeverTakenUnderItsMapHeight_SoWaterCannotShowThroughIt(double mapMetres)
+    {
+        // The ridged layer is signed: on low ground it must not carry a vertex under the sea (blue crosses and blobs in a desert).
+        var sampler = FlatMapSampler(mapMetres);
+        for (int lat = -70; lat <= 70; lat += 1)
+            for (int lon = -180; lon < 180; lon += 2)
+            {
+                Assert.True(sampler.TryGetElevationMetres(5, lat * Math.PI / 180, lon * Math.PI / 180, out var e));
+                Assert.True(e >= mapMetres - 1e-9, $"lat {lat} lon {lon}: {e} under the map's {mapMetres}");
+            }
+    }
+
+    [Fact]
+    public void Plan709_ReliefFadesInOverTheCoastBand()
+    {
+        var shore = FlatMapSampler(1);
+        var inland = FlatMapSampler(400);
+        double ShoreGain(double lat, double lon) { shore.TryGetElevationMetres(5, lat, lon, out var e); return e - 1; }
+        double InlandGain(double lat, double lon) { inland.TryGetElevationMetres(5, lat, lon, out var e); return e - 400; }
+        double s = 0, i = 0;
+        for (int k = 0; k < 200; k++) { s += ShoreGain(k * 0.011, k * 0.037); i += InlandGain(k * 0.011, k * 0.037); }
+        Assert.True(s / 200 < 5, $"mean relief at the shore {s / 200}");
+        Assert.True(i / 200 > 100, $"mean relief inland {i / 200}");
+    }
+
     [Fact]
     public void Sampler_DetailIsZeroInsideSite_AndFingerprintChanges()
     {
         var map = new SceneMapAssetData("kerbin_height_new", "kerbin_height_new", 4, 2, 1, new byte[8]);
-        var sampler = BodyElevationSampler.BuildFromBindings(new[] { new HeightBinding(map, 5000, -1500) }, Array.Empty<LaunchSiteDecalBinding>());
+        var sampler = BodyElevationSampler.BuildFromBindings(new[] { new HeightBinding(map, 5000, 500) }, Array.Empty<LaunchSiteDecalBinding>());
         sampler.AddSiteFlatten(new BodyElevationSampler.SiteFlatten(5, 0, 0, 600_000, 1000, 5000));
         sampler.TryGetElevationMetres(5, 0, 0, out var before);
         sampler.TryGetElevationMetres(5, 0.5, 1.0, out var farBefore);

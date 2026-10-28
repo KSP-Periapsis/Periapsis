@@ -22,7 +22,7 @@ namespace Periapsis.Data.Scene;
 public sealed class TerrainDetail
 {
     /// <summary>Changing any constant must change this, so terrain caches rebuild.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     public const double RollingMeanMetres = 241.6;
     public const double RollingSdMetres = 52.9;

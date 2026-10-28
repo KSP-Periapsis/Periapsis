@@ -184,6 +184,10 @@ public partial class Boot : Node3D
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
     private CameraCollision? _cameraCollision;
+    private UnderwaterView? _underwater;
+
+    /// <summary>Plan 709: the under-the-sea view of the flight camera, for the harness.</summary>
+    public UnderwaterView? Underwater => _underwater;
 
     /// <summary>Plan 333: the camera's ground and building clearance rule (the harness reads it).</summary>
     public CameraCollision? CameraCollisionRule => _cameraCollision;
@@ -780,6 +784,9 @@ public partial class Boot : Node3D
             // The space centre's buildings stand on the launch body only.
             () => CollisionBodyId == _boot!.BodyId ? _siteNodes : null);
         _camera.Constrain = _cameraCollision.Constrain;
+        // Plan 709: the camera may go under the sea; under it the scene is tinted and fogged by distance.
+        _underwater = new UnderwaterView(world => Periapsis.Data.Geometry.TerrainDisplayRule.OceanBodyIds.Contains(CollisionBodyId) ? _cameraCollision.HeightAboveSea(world) : null);
+        _camera.AddChild(_underwater);
         // Plan 272: a resumed flight frames the craft as it was saved (distance and pitch; the yaw zero is each head's own).
         if (resumeContent?.Camera is { } savedCamera)
         {

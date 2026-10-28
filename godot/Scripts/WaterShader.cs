@@ -29,7 +29,7 @@ public static class WaterShader
 
     private static readonly string Code = @"
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
 
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec3 shallow_colour = vec3(0.03, 0.30, 0.30);
@@ -84,6 +84,13 @@ float waves(vec3 p, float footprint) {
 }
 
 void fragment() {
+    // Plan 709: the surface seen from below (the camera under the sea): a bright, mostly opaque ceiling in the water's own colour, no waves or foam.
+    if (!FRONT_FACING) {
+        float under_haze = clamp(length(VERTEX) / 60.0, 0.0, 1.0);
+        ALBEDO = mix(vec3(0.10, 0.42, 0.48), vec3(0.03, 0.16, 0.24), under_haze);
+        ROUGHNESS = 0.3;
+        ALPHA = 0.88;
+    } else {
     float depth = texture(depth_tex, SCREEN_UV).r;
     vec4 ndc = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
     vec3 behind = ndc.xyz / ndc.w;
@@ -128,6 +135,7 @@ void fragment() {
     SPECULAR = 0.6 * (1.0 - haze) * mix(1.0, 0.25, far_r);
     // Far away the water is opaque: any sea floor seen through the last few per cent (its coast-ring colour, in chunks that only reach part of the way) drew the polygon outlines along the coasts.
     ALPHA = mix(clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0), 1.0, far_water);
+    }
 }
 ";
 }

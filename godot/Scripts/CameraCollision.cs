@@ -11,8 +11,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// Plan 333: the head's side of <see cref="Periapsis.Sim.Presentation.CameraClearance"/>. It answers the rule's two questions in the home
-/// body's frame: the height of a point above the terrain (the shared elevation sampler, the surface the terrain mesh and the collision both
-/// use, with the sea as a floor) and the first building along a ray (the space centre's collision world). Godot world points go to the body's
+/// body's frame: the height of a point above the terrain (the shared elevation sampler, the surface the terrain mesh draws; plan 709: the sea is not a floor, the camera may go under water) and the first building along a ray (the space centre's collision world). Godot world points go to the body's
 /// spin node and from there to the sim's body-fixed axes, <c>(x, y, z)</c> to <c>(x, -z, y)</c>.
 /// </summary>
 public sealed class CameraCollision
@@ -40,7 +39,16 @@ public sealed class CameraCollision
             return null;
         var local = node.ToLocal(world);
         var (lat, lon, radius) = BodyFixedFrame.ToElevationSpherical(new SimVec3(local.X, -local.Z, local.Y));
-        return radius - SurfaceQuery.ContactRadius(body, sampler, lat, lon);
+        return radius - SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon);
+    }
+
+    /// <summary>Plan 709: height (m) of a Godot world point above the sea level of the home body (negative under water); null with no body to measure against.</summary>
+    public double? HeightAboveSea(Vector3 world)
+    {
+        if (_bodyNode() is not { } node || _body() is not { } body || body.EquatorialRadius is not > 0)
+            return null;
+        var local = node.ToLocal(world);
+        return new SimVec3(local.X, -local.Z, local.Y).Magnitude - body.EquatorialRadius.Value;
     }
 
     /// <summary>The camera position the rule allows for an orbit that wants <paramref name="desired"/> around <paramref name="target"/> (Godot world).</summary>
@@ -59,7 +67,8 @@ public sealed class CameraCollision
         double HeightAboveGround(SimVec3 p)
         {
             var (lat, lon, radius) = BodyFixedFrame.ToElevationSpherical(p);
-            return radius - SurfaceQuery.ContactRadius(body, sampler, lat, lon);
+            // Plan 709: the drawn ground, not the contact surface: the sea is no floor for the camera (it may go under water, as in the original).
+            return radius - SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon);
         }
 
         var targetSim = ToSim(target);
