@@ -217,7 +217,7 @@ public class EditorPlacementTests
     public void A_part_on_one_of_a_symmetric_set_is_copied_onto_each_sibling_by_the_parents_rigid_map()
     {
         // Three tanks standing 120 degrees round the root's axis (a symmetric set); a fin mounted on the first is copied onto the other two by the map taking
-        // the first tank's pose onto theirs, and only when the count equals the set's.
+        // the first tank's pose onto theirs, whatever the tool's count (plan 719).
         var draft = new EditorAssemblyDraft();
         var rootId = draft.PlaceRoot("tankA");
         var ids = new List<string>();
@@ -242,9 +242,33 @@ public class EditorPlacementTests
             var relative = target.Inverse.Compose(copies[i].Pose);
             Near(new Vec3(0.625, 0.3, 0), relative.Position, 1e-9);
         }
-        // A different count than the set's makes no copies.
+        // Plan 719: a different count than the set's still takes the set's count (every member); 1x is off.
         draft.RadialCount = 2;
+        Assert.Equal(2, EditorSymmetryCopies.Collect(draft, ids[0], surfaceAttach: true, primary, Vec3.UnitY).Count);
+        draft.RadialCount = 1;
         Assert.Empty(EditorSymmetryCopies.Collect(draft, ids[0], surfaceAttach: true, primary, Vec3.UnitY));
+    }
+
+    [Theory]
+    [InlineData(EditorSymmetryMethod.Mirror, 3)]
+    [InlineData(EditorSymmetryMethod.Mirror, 4)]
+    [InlineData(EditorSymmetryMethod.Radial, 2)]
+    public void Plan719_a_stack_mate_on_one_of_a_mirror_pair_goes_onto_both_whatever_the_held_count(EditorSymmetryMethod method, int count)
+    {
+        var draft = new EditorAssemblyDraft();
+        var rootId = draft.PlaceRoot("tankA");
+        var ids = new List<string>();
+        foreach (var x in new[] { 2.0, -2.0 })
+            ids.Add(draft.AttachAt(rootId, Node(Tank, "node_attach"), "tankA", Node(Tank, "node_attach"), new Pose(new Vec3(x, 0, 0), Quat.Identity)));
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.RadialCount = 2;
+        draft.FormGroup(ids, EditorSymmetryMethod.Mirror);
+        draft.ToolMethod = method;
+        draft.RadialCount = count;
+        var first = draft.Entries.First(e => e.EntryId == ids[0]).AssemblyPose;
+        var primary = EditorPlacement.StackGhostPose(first, Node(Tank, "node_stack_top"), Node(Tank, "node_stack_bottom"), Quat.Identity);
+        var copy = Assert.Single(EditorSymmetryCopies.Collect(draft, ids[0], surfaceAttach: false, primary, Vec3.UnitY));
+        Assert.Equal(ids[1], copy.DestParentId);
     }
 
     [Fact]

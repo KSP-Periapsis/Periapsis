@@ -555,7 +555,10 @@ public sealed partial class VesselEditor : Node
         _cataloguePanel.BackgroundPressed += () => _placement.Discard();
         _ui.AddChild(_cataloguePanel);
 
-        _symmetry = new SymmetryBar(() => _draft);
+        _symmetry = new SymmetryBar(() => _draft)
+        {
+            HoveredGroupSize = () => _placement.Placing && _placement.Candidate is { } c && _draft.GetGroupMembers(c.ParentEntryId).Count >= 2 ? _draft.GetGroupMembers(c.ParentEntryId).Count : null,
+        };
         _ui.AddChild(_symmetry);
 
         // Plan 592: the bodies the stage readout can be for (the home body first and chosen); the choice lasts for the editor session.

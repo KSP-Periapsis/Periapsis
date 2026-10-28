@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor: a 3x part attached to a Mirror 2x part places only one part - [owner, 2026-10-27]
-
-Holding a part at 3x over a part that was placed in Mirror mode (2x) and attaching it places a single part. The original (owner confirmed) takes the target's count: the held part goes onto every member of the target's Mirror group (2 parts). Radial is not affected (it is only 2x). This touches symmetry, so check the owner's rule on mirroring changes before fixing.
-
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.

@@ -22,6 +22,13 @@ public sealed partial class SymmetryBar : Control
 
     public SymmetryBar(Func<EditorAssemblyDraft> draft) => _draft = draft;
 
+    /// <summary>Plan 719: the size of the symmetry group the held part is hovering (2 or more), or null; while set the bar shows it instead of the chosen count (which stays).</summary>
+    public Func<int?>? HoveredGroupSize { get; set; }
+
+    /// <summary>The count the bar displays: the hovered group's size while placing onto a group, else the draft's chosen count.</summary>
+    public int ShownCount(EditorAssemblyDraft draft) =>
+        draft.RadialCount > 1 && HoveredGroupSize?.Invoke() is { } n && n >= 2 && Array.IndexOf(EditorSymmetry.CopyCounts, n) >= 0 ? n : draft.RadialCount;
+
     /// <summary>The state line (the harness reads it).</summary>
     public string StateText => _state?.Text ?? "";
 
@@ -93,7 +100,7 @@ public sealed partial class SymmetryBar : Control
             return;
         var draft = _draft();
         UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
-        UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, draft.RadialCount)));
+        UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, ShownCount(draft))));
         // Plan 561: Radial is the plane mirror, so only 1x and 2x exist; the other counts are greyed with the reason.
         var reason = "Radial is one twin across a plane: only 1x and 2x (Mirror has the larger counts)";
         for (var i = 0; i < _count.GetChildCount(); i++)
@@ -107,9 +114,10 @@ public sealed partial class SymmetryBar : Control
         UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         var about = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "reflected twin opposite the aim" : "turned evenly about the target";
         var word = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "Mirror" : "Radial";
-        _state.Text = draft.RadialCount <= 1
+        var shown = ShownCount(draft);
+        _state.Text = shown <= 1
             ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")
-            : $"{word} x{draft.RadialCount} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
+            : $"{word} x{shown} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
     }
 
     /// <summary>The method button row (the harness presses its buttons).</summary>

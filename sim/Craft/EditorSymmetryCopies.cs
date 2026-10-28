@@ -50,8 +50,8 @@ public static class EditorSymmetryCopies
         var members = draft.GetGroupMembers(candidateParentId!);
         if (members.Count >= 2)
         {
-            // On a grouped parent: only the same count as the group copies the tree onto each sibling.
-            if (draft.RadialCount != members.Count || !draft.TryGetEntry(candidateParentId!, out var from))
+            // On a grouped parent (plan 719): the held part takes the group's own count, so it goes onto every member whatever count the tool holds (1x is off).
+            if (!draft.TryGetEntry(candidateParentId!, out var from))
                 return copies;
             var fromPose = PoseOf(from);
             foreach (var member in members)
