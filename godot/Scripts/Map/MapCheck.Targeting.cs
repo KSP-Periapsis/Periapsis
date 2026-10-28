@@ -27,6 +27,7 @@ public sealed partial class MapCheck
 
     private int _tgMoonId = -1;
     private double _tgWaitUntil;
+    private double _tgClickT;
     private string _tgMoonName = "";
 
     private void TargetingDrive(double t)
@@ -61,6 +62,7 @@ public sealed partial class MapCheck
                     return;
                 }
                 ClickAt(at);
+                _tgClickT = t;
                 _tgWaitUntil = t + 6.0;
                 _step = 102;
                 _nextAt = t + 0.1;
@@ -205,6 +207,13 @@ public sealed partial class MapCheck
                 };
                 var key = _step switch { 102 => "targetMenuBody", 107 => "targetMenuVessel", _ => "targetMenuPath" };
                 _report[key] = section;
+                if (_step == 102)
+                {
+                    // Plan 705: the popup of a click opens at once, not after the double-click window (0.35 s).
+                    section["secondsFromClickToPopup"] = t - _tgClickT;
+                    if (menu.Visible && t - _tgClickT > 0.25)
+                        Fail($"{key}: the popup took {t - _tgClickT:F2} s to open after the click");
+                }
                 if (!menu.Visible)
                     Fail(key + ": the click did not open the target menu");
                 else if (menu.TitleText != expectedName)

@@ -133,7 +133,9 @@ public sealed partial class MapView
         if (radiusPixels >= BodyNameIconPixels)
         {
             var focused = body.Id == FocusBodyId;
-            var hovered = !_camera.IsPositionBehind(root.Position)
+            // Plan 705: no hover name on a body seen up close (its disc fills much of the view); a focused body keeps its name past the edge.
+            var hovered = MapCameraRules.HoverNameAllowed(radiusPixels, GetViewport().GetVisibleRect().Size.Y)
+                && !_camera.IsPositionBehind(root.Position)
                 && _camera.UnprojectPosition(root.Position).DistanceTo(GetViewport().GetMousePosition()) <= radiusPixels;
             var edgeX = _camera.IsPositionBehind(root.Position) ? float.MaxValue : _camera.UnprojectPosition(root.Position).X + radiusPixels;
             if ((!focused && !hovered) || edgeX > GetViewport().GetVisibleRect().Size.X - UiTheme.Px(120f))

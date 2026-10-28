@@ -216,6 +216,12 @@ public static class MapCameraRules
     /// <summary>The farthest from a double click a body or craft may sit on screen and still be the one focused, in pixels.</summary>
     public const double FocusClickPixels = 40.0;
 
+    /// <summary>Plan 705: a body whose disc radius is at least this fraction of the view height is seen up close and gets no name on hover.</summary>
+    public const double HoverNameMaxRadiusFraction = 0.25;
+
+    /// <summary>Plan 705: whether pointing at a body shows its name: only while the body is seen from afar (its disc radius under <see cref="HoverNameMaxRadiusFraction"/> of the view height).</summary>
+    public static bool HoverNameAllowed(double radiusPixels, double viewHeightPixels) => radiusPixels < HoverNameMaxRadiusFraction * viewHeightPixels;
+
     /// <summary>Longest time between the two clicks of a double click, in seconds.</summary>
     public const double DoubleClickSeconds = 0.35;
 

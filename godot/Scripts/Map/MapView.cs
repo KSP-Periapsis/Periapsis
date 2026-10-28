@@ -320,7 +320,6 @@ public sealed partial class MapView : Node3D
             _editor.CancelRetime();
             _menu.Close();
             _targetMenu.Close();
-            _pendingTargetMenu = null;
         }
         if (active)
             _camera.MakeCurrent();
@@ -573,7 +572,6 @@ public sealed partial class MapView : Node3D
             if (FocusAt(position))
             {
                 _editor.SuppressClick();
-                _pendingTargetMenu = null;
             }
             _lastClickMs = 0;
         }
@@ -681,13 +679,13 @@ public sealed partial class MapView : Node3D
         query.DragBudgetMs = (_editor.Retiming || _session.ManoeuvreDragActive) && !LegacyNodeDrag ? System.Math.Max(NodeDragBudgetMs, 0.25 * frameMs) : 0.0;
         query.LegacyNodeMarker = LegacyNodeDrag;
         query.Plan = _session.ManoeuvrePlan;
+        query.PinnedFirstPostBurn = _session.PinnedBurnPlannedState; // plan 705: the plan stays as planned while its first node is burned
         // Plan 417: a tracking station that does not draw patched conics yet shows the current orbit only.
         query.NoPatchedConics = !_session.PatchedConicsAllowed;
         // Plan 416: the target vessel's own orbit is drawn too, and the target lines in the target colour.
         query.TargetVessel = StationMode ? -1 : _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetBody = _session.TargetBodyId ?? -1;
-        UpdatePendingTargetMenu();
         PrepareContractQuery(ref query); // Plan 426
         if (StationMode)
             PrepareStationQuery(ref query, world);

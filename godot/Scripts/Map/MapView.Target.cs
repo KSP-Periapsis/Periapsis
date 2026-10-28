@@ -18,7 +18,6 @@ namespace Periapsis.GodotHead.Map;
 public sealed partial class MapView
 {
     private TargetMenu _targetMenu = null!;
-    private (Vector2 Position, TargetPick Pick, ulong DueMs)? _pendingTargetMenu;
 
     /// <summary>What a click picked: a body or a vessel.</summary>
     public readonly record struct TargetPick(TargetKind Kind, int Id);
@@ -44,21 +43,10 @@ public sealed partial class MapView
         _editor.BodyUnderPointer = position => PickTarget(position, includeLines: false) is not null;
         _editor.MarkerClicked += position =>
         {
+            // Plan 705: the popup opens at once; a second click of a double click closes it (every press does) and focuses instead (OnLeftPressed).
             if (PickTarget(position) is { } pick)
-            {
-                // A second click of a double click focuses it instead (OnLeftPressed): the menu waits out the double-click time.
-                _pendingTargetMenu = (position, pick, Time.GetTicksMsec() + (ulong)(UiTheme.MapDoubleClickSeconds * 1000.0) + 30);
-            }
+                OpenTargetMenu(position, pick);
         };
-    }
-
-    /// <summary>Opens a menu that was waiting out a double click, once the time has passed (called every frame).</summary>
-    private void UpdatePendingTargetMenu()
-    {
-        if (_pendingTargetMenu is not { } pending || Time.GetTicksMsec() < pending.DueMs)
-            return;
-        _pendingTargetMenu = null;
-        OpenTargetMenu(pending.Position, pending.Pick);
     }
 
     /// <summary>Opens the target menu for a body or a vessel at a screen position (the harness and a click call this).</summary>

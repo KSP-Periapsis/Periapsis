@@ -376,7 +376,8 @@ public sealed class ManoeuvrePlan
         RailsVessel vessel,
         IReadOnlyList<BodyRecord> bodies,
         IReadOnlyDictionary<int, Vec3> bodyPositions,
-        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities,
+        RailsVessel? pinnedFirstPostBurn = null)
     {
         var states = new List<RailsVessel> { vessel };
 
@@ -384,6 +385,12 @@ public sealed class ManoeuvrePlan
         {
             var node = _nodes[i];
             RailsVessel postBurn;
+            // Plan 705: while the first node is burned its planned result is the one made when the burn began, not what the burn has left of it from the vessel's changing state.
+            if (i == 0 && pinnedFirstPostBurn is not null)
+            {
+                states.Add(pinnedFirstPostBurn);
+                continue;
+            }
             try
             {
                 postBurn = RailsPropagator.PreviewManoeuvre(
@@ -557,8 +564,9 @@ public sealed class ManoeuvrePlan
         RailsVessel liveVessel,
         IReadOnlyList<BodyRecord> bodies,
         IReadOnlyDictionary<int, Vec3> bodyPositions,
-        IReadOnlyDictionary<int, Vec3>? bodyVelocities) =>
-        ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities,
+        RailsVessel? pinnedFirstPostBurn = null) =>
+        ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities, pinnedFirstPostBurn);
 
     /// <summary><see cref="GetChainedSegments(RailsVessel, IReadOnlyList{BodyRecord}, IReadOnlyDictionary{int, Vec3}, IReadOnlyDictionary{int, Vec3}, int)"/> from states already folded.</summary>
     public IReadOnlyList<ForwardOrbitPath.Result>? GetChainedSegments(

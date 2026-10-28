@@ -207,6 +207,12 @@ public struct OrbitLineQuery
     /// <summary>Camera distance from its focus in sim metres.</summary>
     public double OrbitMetres;
 
+    /// <summary>
+    /// Plan 705: while the first node is being burned, the vessel state right after that node as planned when the burn began. The planned path starts from it, so it stays as planned
+    /// while the current path changes with the burn (without it the plan was rebuilt from the vessel's changing state and the node's shrinking Δv, and its later patches drifted).
+    /// </summary>
+    public RailsVessel? PinnedFirstPostBurn;
+
     /// <summary>Plan 382: viewport height in pixels over twice the tangent of half the vertical field of view (0 when unknown: every moon orbit then counts as tiny on screen).</summary>
     public double PixelsPerRadian;
 
@@ -780,7 +786,7 @@ public sealed class OrbitLines
     /// Content hash of the plan: every node's burn epoch and all three Δv components. Any edit changes it, which is what forces the preview to be rebuilt
     /// (it used to key on the vessel and the node count alone, so editing a Δv never refreshed the line).
     /// </summary>
-    public static int ComputePlanHash(ManoeuvrePlan plan)
+    public static int ComputePlanHash(ManoeuvrePlan plan, RailsVessel? pinnedFirstPostBurn = null)
     {
         unchecked
         {
@@ -790,6 +796,13 @@ public sealed class OrbitLines
             {
                 var n = nodes[i];
                 h = h * 31 + n.UniversalTime.GetHashCode();
+                // Plan 705: a pinned first node is what the burn began with, whatever Δv it has left.
+                if (i == 0 && pinnedFirstPostBurn is not null)
+                {
+                    h = h * 31 + pinnedFirstPostBurn.Elements.GetHashCode();
+                    h = h * 31 + pinnedFirstPostBurn.UniversalTime.GetHashCode();
+                    continue;
+                }
                 h = h * 31 + n.DeltaVPrograde.GetHashCode();
                 h = h * 31 + n.DeltaVNormal.GetHashCode();
                 h = h * 31 + n.DeltaVRadial.GetHashCode();
@@ -867,9 +880,9 @@ public sealed class OrbitLines
         _ghostLaunchSeconds = double.NegativeInfinity;
     }
 
-    private void RefreshGhost(SimWorld world, ManoeuvrePlan plan, int index, RailsVessel vessel, double nowSeconds, double dragBudgetMs)
+    private void RefreshGhost(SimWorld world, ManoeuvrePlan plan, int index, RailsVessel vessel, double nowSeconds, double dragBudgetMs, RailsVessel? pinned = null)
     {
-        var hash = ComputePlanHash(plan);
+        var hash = ComputePlanHash(plan, pinned);
         var dragging = dragBudgetMs > 0.0;
         var samples = dragging ? DragSamplesPerSegment : GhostSamplesPerSegment;
         // Plan 385: a drag that ended leaves a cheap preview behind; the full-quality one is built at once.
@@ -878,7 +891,7 @@ public sealed class OrbitLines
             return;
         // Plan 331: the chain of planned orbits is Keplerian from the vessel's elements to the node and on, so while the plan and those elements are the same it is the
         // same whatever the clock says (the lines are anchored to the bodies' present places when drawn, not when built). The age limit only served to follow a changing vessel.
-        if (sameQuality && _ghostHaveResult && _ghostVessel == index && _ghostNodeCount == plan.Count && _ghostHash == hash && _ghostElements.Matches(vessel.Elements, vessel.DominantBodyId, 0))
+        if (sameQuality && _ghostHaveResult && _ghostVessel == index && _ghostNodeCount == plan.Count && _ghostHash == hash && (pinned is not null || _ghostElements.Matches(vessel.Elements, vessel.DominantBodyId, 0)))
             return;
         // While the plan keeps changing do not rebuild more often than the throttle; the old segments stay on screen unless the node count changed
         // (the markers would then index past the new plan). Plan 385: during a node drag the interval is the one the measured rebuild cost needs to stay within the per-frame
@@ -897,7 +910,7 @@ public sealed class OrbitLines
         try
         {
             // The chain is folded once and shared: the segments, the burn frames and the post-burn elements all start from it.
-            _ghostStates = plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities);
+            _ghostStates = plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, pinned);
             _ghostSegments = _ghostStates is null ? null : plan.GetChainedSegments(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities, samples);
             _ghostBases = _ghostStates is null ? null : plan.GetAllNodeBasesAtEpoch(_ghostStates, world.Bodies);
         }
@@ -941,13 +954,13 @@ public sealed class OrbitLines
         if (!double.IsNaN(_lastNowSeconds) && query.NowSeconds > _lastNowSeconds)
             _frameSeconds = 0.8 * _frameSeconds + 0.2 * System.Math.Min(query.NowSeconds - _lastNowSeconds, 0.1);
         _lastNowSeconds = query.NowSeconds;
-        RefreshGhost(world, plan, index, vessel, query.NowSeconds, query.DragBudgetMs);
+        RefreshGhost(world, plan, index, vessel, query.NowSeconds, query.DragBudgetMs, query.PinnedFirstPostBurn);
         var segments = _ghostSegments;
         if (segments is null || segments.Count == 0)
             return;
 
         var ut = world.UniversalTime;
-        var planHash = ComputePlanHash(plan);
+        var planHash = ComputePlanHash(plan, query.PinnedFirstPostBurn);
         var count = System.Math.Min(segments.Count, plan.Count);
         for (var i = 0; i < count; i++)
         {
@@ -1002,7 +1015,8 @@ public sealed class OrbitLines
                     direction = inertial / inertial.Magnitude;
             }
             set.NodeMarkers.Add(new ManoeuvreNodeMarker(i, i == plan.SelectedIndex, position, direction, dvMagnitude));
-            AddPlannedApsides(world, i, centre - query.Origin, set);
+            if (dvMagnitude >= UnchangedOrbitDeltaV)
+                AddPlannedApsides(world, i, centre - query.Origin, set);
         }
     }
 
@@ -1104,6 +1118,13 @@ public sealed class OrbitLines
 
     /// <summary>Metres within which two apsis markers are the same place.</summary>
     public const double SameMarkerMetres = 1.0;
+
+    /// <summary>
+    /// Plan 705: a node with less Δv than this (m/s) leaves the orbit as it is: it adds no apsis markers of its own. Its planned orbit is the one before it, rebuilt from a state a little older
+    /// or newer than the vessel's, and on a steep path (the periapsis deep inside the body) a metre of difference in the elements moves the apsides by far more than <see cref="SameMarkerMetres"/>,
+    /// so the duplicate markers came and went from frame to frame.
+    /// </summary>
+    public const double UnchangedOrbitDeltaV = 0.01;
 
     /// <summary>True when the orbit before node i (the vessel's own for <paramref name="previousNode"/> -1) has a marker of this kind at this place.</summary>
     private static bool AlreadyMarked(OrbitLineSet set, int previousNode, OrbitMarkerKind kind, Vec3 position)

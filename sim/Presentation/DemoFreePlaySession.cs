@@ -905,6 +905,14 @@ public sealed partial class DemoFreePlaySession
     private double _burnPausedUt;
 
     /// <summary>Plan 435: true when a paused burn can still be shown or resumed: the first node exists and holds exactly what is left of the original, and at least the removal threshold remains.</summary>
+    /// <summary>Plan 705: the vessel state right after the first node's burn as planned when its burn began (null when no burn of it is going or paused); the map draws the planned path from it, so the plan stays fixed while the burn changes the current path.</summary>
+    public RailsVessel? PinnedBurnPlannedState =>
+        _burnPinnedPostBurn is not null && _burnTargetNodeIndex == 0 && ManoeuvrePlan.Count > 0 && (_burnExecution.IsActive || PausedBurnValid())
+            ? _burnPinnedPostBurn
+            : null;
+
+    private RailsVessel? _burnPinnedPostBurn;
+
     private bool PausedBurnValid()
     {
         if (!_burnPaused || _burnTargetNodeIndex != 0 || ManoeuvrePlan.Count == 0)
@@ -3735,6 +3743,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     _burnOriginalNormal = node.DeltaVNormal;
                     _burnOriginalRadial = node.DeltaVRadial;
                     _burnAccumulatedDeltaV = 0;
+                    // Plan 705: what the burn is for, as planned from the state it starts from.
+                    _burnPinnedPostBurn = null;
+                    if (World.Vessels.Count > PrimaryVesselIndex
+                        && ManoeuvrePlan.GetChainedStates(World.Vessels[PrimaryVesselIndex].Vessel, World.Bodies, World.BodyPositions, World.BodyVelocities) is { Count: > 1 } chain)
+                        _burnPinnedPostBurn = chain[1];
                 }
                 _burnPaused = false;
                 _burnTargetNodeIndex = targetIndex;

@@ -41,22 +41,6 @@ Sending data home takes all the electric charge at once when the transmission co
 
 The owner can no longer store more than one crew report; it worked a few days ago. **Owner design choice, 2026-10-27:** crew reports may stack (the original allows it through the EVA, store, board, run-again routine; we skip the routine), so they are exempt from plan 418's one-result-per-subject rule; other experiments keep it, and the original's diminishing science per subject still applies. Record the exception in docs/33 section 11 (the paragraph starting 'Improving on the original'). Same flight: the craft's experiment storage unit no longer collects the crew report either (Collect All), which also worked a couple of days ago; likely the same cause, so fix both together. Find what changed: bisect the science commits since 2026-10-22, plan 648 first (an experiment posts a toast and opens no dialog; Review data on the part or pod), then plans 568/569 (Collect All discards duplicates) and 511.
 
-### Map: the body popup appears too late after a click - [owner, 2026-10-27]
-
-Clicking a body in map view opens its popup only after a noticeable delay. [H] The single click probably waits out the double-click window (a double-click focuses the body), so every popup is late by that window. Options: open the popup at once and let a double-click focus as well (closing or keeping the popup), or shorten the window. Measure the delay first.
-
-### Map: the planned node's path changes during the burn - [owner, 2026-10-27]
-
-During a transfer burn to the home planet's first moon, with the node made by the transfer planner, the node's planned path changed: the periapsis back at the home planet, after leaving the moon's sphere of influence, moved while burning. In the original the planned path stays as planned while the current path changes with the burn. [H] Candidates: the planned path is rebuilt each update from the vessel's live state plus the node's remaining delta-v (so it drifts with the burn's errors and with the remaining delta-v shrinking), instead of from the state the node was planned at; or the patched-conic chain past the moon is resampled at a coarser resolution while thrusting (the burning regime), which moves its later patches. A third: the transfer planner keeps re-solving its node during the burn. Record which: log the node's delta-v and epoch and the planned post-encounter periapsis per update during a harness transfer burn.
-
-### Map: the home planet's name label sits in the middle of the planet - [owner, 2026-10-27, reported before]
-
-In map view, when the mouse hovers over the home planet, its name label is drawn at the planet's centre, over the planet, instead of beside it like the other bodies' labels. The owner reported this before and it is still there (the earlier report was not found in this list). Owner: the hover label is nice to have, but not when viewing the planet up close (when the body fills much of the screen). Hide the hover label while the body is that large on screen (a threshold on its on-screen radius), and keep it for bodies seen from afar.
-
-### Map: a zero-delta-v node on a steep suborbital path makes Ap and Pe flicker - [owner, 2026-10-27]
-
-After launch, on a steep trajectory with a 100 km apoapsis, adding a manoeuvre node (no delta-v added yet) makes both the Ap and the Pe markers flicker. [H] Candidates: the current orbit and the node's (identical) planned orbit both draw their markers and win alternately; the planned orbit from the node's epoch gives slightly different elements each frame on a nearly radial, highly eccentric path (the periapsis deep inside the body); or the markers switch between two places as the path is resampled. Reproduce with the map harness on a suborbital vessel, and log the marker positions per frame.
-
 ### Staging: the body and atmosphere dropdowns do not match the UI style - [owner, 2026-10-27, visual]
 
 The staging panel's dropdowns for the reference body and the atmosphere (for the delta-v readout) look different from the rest of the interface. Restyle them through UiKit/UiTheme (an option button and popup in the kit's style), not per screen.
