@@ -17,6 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Flight: after the only cockpit explodes, Continue lets the player fly on - [owner, 2026-10-28]
+
+Flying the stock `Aeris 4A`, the owner overheated the cockpit and it exploded; on the flight-over dialog, Continue returned to flight and the remains could still be flown. In the original the wreck has no command part and no crew, so it has no control (no attitude, throttle or staging input; the remains fly on ballistically and the player can only revert, go to the space centre or switch vessel). Check what the session treats as controllable after the command part is destroyed (a stale control source, a probe-less wreck still counted as commanded, or the dialog's Continue resetting the control state), and that the remaining parts still behave physically.
+
 ### Tracking station: blue crosses and blotches of sea in the home planet's inland desert - [owner, 2026-10-28, after plan 709]
 
 Zoomed in on the home planet's desert in the tracking station (west of the second launch site, north of the bay), dozens of small blue crosses and blotches show inland, as if sea shows through the land in single texels or small pits. Plan 709 changed the flight terrain's sea (map height kept, relief fading in above the shore) and the owner's coordinates (1.405, -137.417) did not reproduce there; this is the tracking station's (map-scale) planet, so the cause is likely in the map body's own sea mask or colour/height sampling (nearest-texel holes below sea level, or the ocean shell poking through low land). Check both the tracking station and the flight map at this spot.
