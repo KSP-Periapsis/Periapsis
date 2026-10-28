@@ -19,7 +19,7 @@ Entries are marked with how much confidence to place in them:
 
 ### Career: reverting a flight with tourists aboard loses the tourists - [owner, 2026-10-28]
 
-The owner launched a craft carrying tourists (from a tourism contract) and reverted the flight; afterwards the tourists were gone (not back in the roster/contract as available to fly). In the original a revert restores the game to its state before launch, so the tourists return with their contract still open. Check what revert restores for crew who are not the player's own (tourists are created by the contract, not hired), and whether the pre-launch snapshot includes them.
+The owner launched a craft carrying tourists (from a tourism contract) and reverted the flight; afterwards the contract was still there, but its tourists were gone from the roster, so the contract can no longer be flown. In the original a revert restores the game to its state before launch, so the tourists return with their contract still open. Check what revert restores for crew who are not the player's own (tourists are created by the contract, not hired), and whether the pre-launch snapshot includes them.
 
 ### Flight: after reverting during a node burn, the burn bar right of the navball starts partly filled on the next launch - [owner, 2026-10-28]
 
