@@ -97,9 +97,9 @@ public sealed partial class EditorCheck
         {
             var zone = Column.ZoneOf(1)!;
             Check(zone._CanDropData(Vector2.Zero, "stage:2"), "a stage must be accepted over the engine's card");
-            Check(zone.LineEdge == 1, $"stage 2 dropped on card 1 (the column lists the top stage first) lands below it: the line is on its bottom edge, got {zone.LineEdge}");
-            Check(EditorStagingColumn.InsertionSide("stage:2", 1) == 1 && EditorStagingColumn.InsertionSide("stage:0", 1) == -1 && EditorStagingColumn.InsertionSide("stage:1", 1) == 0 && EditorStagingColumn.InsertionSide("part:x", 1) is null,
-                "the insertion side: a stage from a higher number lands below the card, from a lower one above, on itself none, a part joins");
+            Check(zone.LineEdge == -1, $"stage 2 (the bottom card) dropped on card 1 moves up and lands above it: the line is on its top edge, got {zone.LineEdge}");
+            Check(EditorStagingColumn.InsertionSide("stage:2", 1) == -1 && EditorStagingColumn.InsertionSide("stage:0", 1) == 1 && EditorStagingColumn.InsertionSide("stage:1", 1) == 0 && EditorStagingColumn.InsertionSide("part:x", 1) is null,
+                "the insertion side: a stage from a higher number (lower in the column) lands above the card, from a lower one below, on itself none, a part joins");
         });
         Add(() => _stepSeconds > 0.2);
         Do(() =>
@@ -110,6 +110,37 @@ public sealed partial class EditorCheck
             Check(zone.LineEdge == 0, "the line goes when the drag leaves the card");
             Check(zone._CanDropData(Vector2.Zero, "part:" + ChipId("radialDecoupler")) && zone.LineEdge == 0, "a part chip over a card shows no insertion line");
             zone.Notification((int)Control.NotificationMouseExit);
+        });
+
+        // Plan 707: the line above the top card (it has no gap above it, so the line is drawn on the card's own top edge, inside the scroll area), and the join highlight of a part chip.
+        Do(() =>
+        {
+            var top = Enumerable.Range(0, 12).Select(i => Column.ZoneOf(i)).First(z => z is not null && z.GetIndex() == 0)!;
+            var topRaw = Enumerable.Range(0, 12).First(i => Column.ZoneOf(i) == top);
+            var lower = Enumerable.Range(0, 12).Where(i => Column.ZoneOf(i) is not null && i != topRaw).DefaultIfEmpty(-1).Max();
+            Check(lower >= 0 && top._CanDropData(Vector2.Zero, "stage:" + lower) && top.LineEdge == -1, $"a stage dragged over the top card (stage {topRaw}) from {lower} must draw the line on its top edge, got {top.LineEdge}");
+            Check(top.Size.Y > 0 && top.GetRect().Position.Y >= 0, "the top card must lie inside the list so its own top edge is not clipped");
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            Shot("editor-staging-top-line.png");
+            var top = Enumerable.Range(0, 12).Select(i => Column.ZoneOf(i)).First(z => z is not null && z.GetIndex() == 0)!;
+            top.Notification((int)Control.NotificationMouseExit);
+            Check(top._CanDropData(Vector2.Zero, "part:" + ChipId("radialDecoupler")) && top.LineEdge == 0, "a part chip over the top card joins it (no line)");
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            Shot("editor-staging-join-highlight.png");
+            Enumerable.Range(0, 12).Select(i => Column.ZoneOf(i)).First(z => z is not null && z.GetIndex() == 0)!.Notification((int)Control.NotificationMouseExit);
+            Column.BodyChoice!.ShowPopup();
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            Shot("editor-staging-dropdown-open.png");
+            Column.BodyChoice!.GetPopup().Hide();
         });
 
         // Reorder: the decouplers' stage header dragged onto the engine's card (plan 411's layout: the engine is raw 1 and the stage the chips left, raw 0, is empty).

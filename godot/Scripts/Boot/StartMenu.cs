@@ -791,5 +791,6 @@ public sealed partial class StartMenu : Control
     private static string ModeTag(string? mode) => "   [" + GameModeRules.DisplayName(mode) + "]";
 
     private static string Describe(SavePointEntry point) =>
-        string.Format(CultureInfo.InvariantCulture, "{0}   {1}   {2} vessel(s)", point.Name, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(point.Meta.UniversalTime), point.Meta.VesselCount);
+        // Plan 707: two lines (name and vessel count, then the time), so the time is never cut off beside the picture.
+        string.Format(CultureInfo.InvariantCulture, "{0}   {2} vessel(s)\n{1}", point.Name, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(point.Meta.UniversalTime), point.Meta.VesselCount);
 }

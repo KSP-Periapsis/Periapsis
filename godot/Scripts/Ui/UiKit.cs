@@ -46,6 +46,30 @@ public static class UiKit
         theme.SetStylebox("pressed", "Button", ButtonStyle(ButtonLook.Active));
         theme.SetStylebox("disabled", "Button", ButtonStyle(ButtonLook.Disabled));
         theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
+        // Plan 707: the dropdown (OptionButton) is the button's look with its popup list on the window fill, an accent-tinted hover row, accent text on the chosen one.
+        foreach (var name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
+            theme.SetColor(name, "OptionButton", UiTheme.Text);
+        theme.SetColor("font_disabled_color", "OptionButton", UiTheme.TextDisabled);
+        theme.SetStylebox("normal", "OptionButton", ButtonStyle(ButtonLook.Idle));
+        theme.SetStylebox("hover", "OptionButton", ButtonStyle(ButtonLook.Idle, hover: true));
+        theme.SetStylebox("pressed", "OptionButton", ButtonStyle(ButtonLook.Active));
+        theme.SetStylebox("disabled", "OptionButton", ButtonStyle(ButtonLook.Disabled));
+        theme.SetStylebox("focus", "OptionButton", new StyleBoxEmpty());
+        theme.SetColor("icon_normal_color", "OptionButton", UiTheme.TextDim);
+        var popup = WindowStyle();
+        popup.BgColor = new Color(UiTheme.WindowBg.R, UiTheme.WindowBg.G, UiTheme.WindowBg.B, 1f);
+        SetMargins(popup, UiTheme.Gap);
+        theme.SetStylebox("panel", "PopupMenu", popup);
+        var rowHover = new StyleBoxFlat { BgColor = UiTheme.AccentFill };
+        SetRadius(rowHover, UiTheme.CornerRadius * 0.5f);
+        theme.SetStylebox("hover", "PopupMenu", rowHover);
+        theme.SetStylebox("separator", "PopupMenu", new StyleBoxEmpty());
+        theme.SetColor("font_color", "PopupMenu", UiTheme.Text);
+        theme.SetColor("font_hover_color", "PopupMenu", UiTheme.Text);
+        theme.SetColor("font_disabled_color", "PopupMenu", UiTheme.TextDisabled);
+        theme.SetConstant("v_separation", "PopupMenu", UiTheme.PxI(UiTheme.Gap));
+        theme.SetConstant("item_start_padding", "PopupMenu", UiTheme.PxI(UiTheme.Gap));
+        theme.SetConstant("item_end_padding", "PopupMenu", UiTheme.PxI(UiTheme.Gap));
         // Plan 272: the text field of the boot screens (the install path, the new game's name).
         // Plan 554: every tooltip sits on the near-opaque window fill, so the part tiles and craft behind it (very varied colours) do not show through its text.
         theme.SetStylebox("panel", "TooltipPanel", TooltipStyle());

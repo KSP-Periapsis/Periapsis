@@ -25,25 +25,9 @@ The flight camera is kept above the ground, which is right, but it is also kept 
 
 Over a desert area of the home planet, seen from altitude, the ground has many blue patches: cross-shaped (one vertex and its neighbours, a plus of quads) and larger blobs, in the ocean's colour. [H] The ground there lies at or just below sea level, so the ocean surface pokes through wherever a terrain vertex dips under it; the cross shape says single height-map samples. Where: viewed from latitude 1.405, longitude -137.417; the patches lie both northeast and southeast of that point. Check: the terrain height of those vertices against sea level (are they below 0?), and whether the original's desert is above sea level there (the height-map offset/scale, or the procedural layers adding a small negative noise). If the original also has ground below sea level there, check whether it hides the ocean over land (an ocean mask from the height map) rather than drawing water where the terrain is below it.
 
-### UI: large distances read as long km numbers - [owner, 2026-10-27]
-
-Distances such as Ap 21,781.9 km or 16,000 km are hard to read. Owner: switch to larger units: Mm (megametres) from 10,000 km, then Gm, with a few significant digits (21.78 Mm). Do it in the one shared distance formatter so the map markers, HUD, part windows and planner all change together; check the original's thresholds and keep them if it has them.
-
-### Staging: the body and atmosphere dropdowns do not match the UI style - [owner, 2026-10-27, visual]
-
-The staging panel's dropdowns for the reference body and the atmosphere (for the delta-v readout) look different from the rest of the interface. Restyle them through UiKit/UiTheme (an option button and popup in the kit's style), not per screen.
-
-### Staging: no drop line above the top stage while dragging - [owner, 2026-10-27, visual only]
-
-When dragging a stage to rearrange the stack, a line shows the drop place between stages, but none is drawn when the drop place is above the top stage. Dropping there works; only the line is missing. Likewise, dragging over the centre of a stage box (dropping into that stage) works but shows no indicator at all; it needs its own highlight (the box itself), distinct from the between-stages line.
-
 ### Editor: a 3x part attached to a Mirror 2x part places only one part - [owner, 2026-10-27]
 
 Holding a part at 3x over a part that was placed in Mirror mode (2x) and attaching it places a single part. The original (owner confirmed) takes the target's count: the held part goes onto every member of the target's Mirror group (2 parts). Radial is not affected (it is only 2x). This touches symmetry, so check the owner's rule on mirroring changes before fixing.
-
-### Load game: the preview's time is cut off - [owner, 2026-10-27]
-
-The load-save window's preview cuts off the save's time text. There is room on screen: make the window a little larger and give the text more width.
 
 ### Editor: a part aimed at a flat wing face can mount with the normal 61 degrees off - [verified, plan 702 sweep; not today's merges]
 

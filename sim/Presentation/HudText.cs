@@ -89,10 +89,15 @@ public static class HudText
         System.Math.Round(value, decimals, MidpointRounding.AwayFromZero) + 0.0;
 
     /// <summary>"12,345 m" below 100 km, "123.4 km" from there up. The threshold is applied to the rounded metres, so 99,999.6 m reads "100.0 km", never "100,000 m" (plan 296).</summary>
-    public static string FormatDistance(double metres) =>
-        System.Math.Round(System.Math.Abs(metres)) >= 100000.0
-            ? Rounded(metres / 1000.0, 1).ToString("#,##0.0", Inv) + " km"
-            : Rounded(metres, 0).ToString("#,##0", Inv) + " m";
+    public static string FormatDistance(double metres)
+    {
+        // Plan 707: "21.78 Mm" from 10,000 km, "12.35 Gm" from 10,000 Mm.
+        var abs = System.Math.Round(System.Math.Abs(metres));
+        if (abs >= 9_999_995_000.0) return Rounded(metres / 1.0e9, 2).ToString("#,##0.00", Inv) + " Gm";
+        if (abs >= 9_999_950.0) return Rounded(metres / 1.0e6, 2).ToString("#,##0.00", Inv) + " Mm";
+        if (abs >= 100000.0) return Rounded(metres / 1000.0, 1).ToString("#,##0.0", Inv) + " km";
+        return Rounded(metres, 0).ToString("#,##0", Inv) + " m";
+    }
 
     /// <summary>
     /// Plan 600: the situation line in the words science uses ("Landed, Grasslands", "Flying low over Shores", "In space low over Highlands",

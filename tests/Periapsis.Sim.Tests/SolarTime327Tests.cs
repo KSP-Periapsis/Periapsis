@@ -115,6 +115,12 @@ public class HudNegativeZero327Tests
     [InlineData(-0.4, "0 m")]
     [InlineData(-0.5, "-1 m")]
     [InlineData(-3.2, "-3 m")]
-    public void Distance_never_reads_minus_zero(double value, string expected) =>
+    [InlineData(9_999_900.0, "9,999.9 km")]
+    [InlineData(9_999_990.0, "10.00 Mm")]
+    [InlineData(21_781_900.0, "21.78 Mm")]
+    [InlineData(-16_000_000.0, "-16.00 Mm")]
+    [InlineData(12_345_000_000.0, "12.35 Gm")]
+    [InlineData(9_999_000_000.0, "9,999.00 Mm")]
+    public void Distance_uses_Mm_from_10000_km_and_Gm_from_10000_Mm_plan707(double value, string expected) =>
         Assert.Equal(expected, Periapsis.Sim.Presentation.HudText.FormatDistance(value));
 }

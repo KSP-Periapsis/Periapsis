@@ -330,7 +330,8 @@ public sealed partial class EditorStagingColumn : Control
         if (!payload.StartsWith("stage:", StringComparison.Ordinal)
             || !int.TryParse(payload.AsSpan(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out var from))
             return null;
-        return from == raw ? 0 : from < raw ? -1 : 1;
+        // Plan 707: raw numbers rise down the column (the raw-highest stage is at the bottom), so a stage from a higher number is dragged up and lands above the card.
+        return from == raw ? 0 : from > raw ? -1 : 1;
     }
 
     /// <summary>

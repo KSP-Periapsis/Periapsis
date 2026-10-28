@@ -52,7 +52,10 @@ public sealed partial class StagingDropZone : PanelContainer
         var insertion = side is { } s && s != 0;
         SetLine(insertion ? side!.Value : 0);
         // An insertion shows its line only: the stage under the cursor is not where the drop lands, so it does not glow. A stage dropped on itself shows nothing.
+        // Plan 707: a join (a part chip) gets the box highlight, distinct from the between-stages line.
         AddThemeStyleboxOverride("panel", ok && side is null ? _over : _rest);
+        _joining = ok && side is null;
+        QueueRedraw();
         return ok;
     }
 
@@ -61,6 +64,8 @@ public sealed partial class StagingDropZone : PanelContainer
         DropsLanded++;
         AddThemeStyleboxOverride("panel", _rest);
         SetLine(0);
+        _joining = false;
+        QueueRedraw();
         Dropped?.Invoke(data.AsString());
     }
 
@@ -71,6 +76,8 @@ public sealed partial class StagingDropZone : PanelContainer
         {
             AddThemeStyleboxOverride("panel", _rest);
             SetLine(0);
+            _joining = false;
+            QueueRedraw();
         }
     }
 
@@ -82,14 +89,19 @@ public sealed partial class StagingDropZone : PanelContainer
         QueueRedraw();
     }
 
+    private bool _joining;
+
     public override void _Draw()
     {
+        if (_joining)
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(UiTheme.Accent.R, UiTheme.Accent.G, UiTheme.Accent.B, 0.18f));
         if (LineEdge == 0)
             return;
         var thick = UiTheme.Px(3);
         var gap = UiTheme.Px(UiTheme.StageCardGap) * 0.5f;
-        // The line sits in the gap between this card and its neighbour, so it reads as "between two stages".
-        var y = LineEdge < 0 ? -gap : Size.Y + gap;
+        // The line sits in the gap between this card and its neighbour, so it reads as "between two stages". Above the first card there is no gap and the
+        // scroll area clips what is outside it (plan 707): the line is drawn on the card's own top edge then.
+        var y = LineEdge < 0 ? (GetIndex() == 0 ? thick * 0.5f : -gap) : Size.Y + gap;
         DrawRect(new Rect2(0, y - thick * 0.5f, Size.X, thick), UiTheme.Accent);
     }
 }

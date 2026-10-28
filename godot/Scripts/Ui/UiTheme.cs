@@ -247,7 +247,7 @@ public static class UiTheme
     /// <summary>Where the message stack starts from the top: below the status readout.</summary>
     public const float ToastTop = 124f;
     /// <summary>Plan 272: width of the boot screens' panel (the path picker and the start menu), and the height of the game and save-point lists.</summary>
-    public const float MenuWidth = 560f;
+    public const float MenuWidth = 640f;
     public const float MenuListHeight = 220f;
     public const float MenuButtonHeight = 36f;
     public const float ToastFadeSeconds = 0.5f;
