@@ -438,7 +438,7 @@ Not data: the implementation's choices (`sim/SpaceObjects/HeldAsteroid.cs`, `Ast
 
 | Used | Source |
 |---|---|
-| A rock is a fixed sphere of its class radius for contact; the craft is pushed out of it | `[H]` (a bounding approximation; the shapes are not files, section 3.3) |
+| A rock is fixed for contact and has the shape it is drawn with: the convex hull of the seeded mesh at the class radius (plan 711; plan 697 used a sphere of the class radius, which was 22 percent of the radius off on average and 52 percent at most; the hull is 2 and 20 percent); the craft is pushed out of it | `[H]` (the shapes are not files, section 3.3) |
 | A grabbing unit grabs a rock it touches: armed, facing cos at least 0.733, closing at most 1 m/s | section 6.1 `[P]`, the part's own `captureMinFwdDot` and `captureMaxRvel` |
 | A held rock is a `PotatoRoid` part with `ModuleAsteroid`, `ModuleAsteroidInfo` (`currentMass`, `massThreshold`) and `ModuleAsteroidResource`; its mass is `currentMass`; a grabbed rock is tracked | section 3.3 `[C]` for the keys; the `periapsis*` keys on `ModuleAsteroid` are ours (class, id, discovery clock) |
 | A never-loaded rock gets module state from the rules on its first grab: threshold = mass x (1 - ore share) | section 3.3 `[P]` (3 of 4 saved) |

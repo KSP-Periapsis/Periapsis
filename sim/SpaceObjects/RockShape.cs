@@ -19,6 +19,19 @@ public static class RockShape
     /// <summary>Vertex positions (unit scale, the farthest one at radius 1), outward normals, and triangles (counter-clockwise seen from outside).</summary>
     public sealed record Mesh(Vec3[] Positions, Vec3[] Normals, int[] Triangles);
 
+    /// <summary>
+    /// Plan 711: how a free rock of <paramref name="seed"/> is turned in the sim frame (fixed: a rock does not tumble). The head draws the mesh through it and <see cref="RockCollider"/> bakes it into the hull,
+    /// so what is drawn and what is touched are the same shape.
+    /// </summary>
+    public static Quat Turn(int seed)
+    {
+        var tau = System.Math.PI * 2.0;
+        var x = Quat.FromAxisAngle(Vec3.UnitX, SpaceObjectRules.Unit(seed, 0xB1UL) * tau);
+        var y = Quat.FromAxisAngle(Vec3.UnitY, SpaceObjectRules.Unit(seed, 0xB2UL) * tau);
+        var z = Quat.FromAxisAngle(Vec3.UnitZ, SpaceObjectRules.Unit(seed, 0xB3UL) * tau);
+        return (z * y * x).Normalized;
+    }
+
     /// <summary>The mesh for <paramref name="seed"/>.</summary>
     public static Mesh Build(int seed)
     {

@@ -67,7 +67,10 @@ public sealed partial class VesselsCheck
         var box = Session.PartBoxesOfControlled().First(b => b.PartInstanceId == claw).Box;
         var halfAlong = Math.Abs(Vec3.Dot(open, box.AxisX)) * box.HalfExtents.X + Math.Abs(Vec3.Dot(open, box.AxisY)) * box.HalfExtents.Y + Math.Abs(Vec3.Dot(open, box.AxisZ)) * box.HalfExtents.Z;
         var radius = SpaceObjectRules.Radius(GrabRockClass);
-        var centre = phys.Position + box.Centre + open * (halfAlong + radius + 0.4);
+        // Plan 711: the rock is touched as its hull, so its surface toward the craft is the hull's radius along that line, not the class radius.
+        var shapeSeed = AsteroidGenerator.GenerateAt(20261027, 9002, Session.UniversalTime, TwoBody.ElementsFromState(body.Mu, new StateVector(phys.Position, phys.Velocity), Session.UniversalTime, body.Id), GrabRockClass).ShapeSeed;
+        var hullRadius = radius * RockCollider.For(shapeSeed).RadiusAlong(open * -1.0);
+        var centre = phys.Position + box.Centre + open * (halfAlong + hullRadius + 0.4);
         var elements = TwoBody.ElementsFromState(body.Mu, new StateVector(centre, phys.Velocity - open * 0.3), Session.UniversalTime, body.Id);
         var rock = AsteroidGenerator.GenerateAt(20261027, 9002, Session.UniversalTime, elements, GrabRockClass);
         var rockKg = rock.MassTonnes * 1000.0;
@@ -92,6 +95,11 @@ public sealed partial class VesselsCheck
         _boot.FlightCamera.PitchDegrees = 6.0;
         _boot.FlightCamera.YawDegrees = 120.0;
         var startUt = Session.UniversalTime;
+        foreach (var wait in Until(() => Session.RockContactCount > 0, 40.0))
+            yield return wait;
+        _boot.FlightCamera.YawDegrees = GrabShotYaw;
+        yield return 1;
+        Shot("asteroid-contact.png"); // plan 711: the craft against the hull at first touch
         foreach (var wait in Until(() => Session.GrappleLatchCount > 0, 40.0))
             yield return wait;
         yield return 8;

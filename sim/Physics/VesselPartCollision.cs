@@ -177,6 +177,63 @@ public static class VesselPartCollision
     }
 
     /// <summary>
+    /// Plan 711: a rock (the convex hull <paramref name="rock"/> scaled by <paramref name="scale"/> metres about <paramref name="a"/>'s position) against vessel B's part boxes. Same contract and outputs as the
+    /// sphere version (the normal runs from the rock to the box), with the hull's own faces in place of a sphere. Boxes outside the rock's bounding sphere are skipped before the hull is asked.
+    /// </summary>
+    public static bool TryHullAgainstBoxes(
+        in PhysicsState a,
+        Periapsis.Sim.SpaceObjects.RockCollider rock,
+        double scale,
+        in PhysicsState b,
+        IReadOnlyList<PartBox> boxesB,
+        out Vec3 positionChangeA,
+        out Vec3 velocityChangeA,
+        out Vec3 positionChangeB,
+        out Vec3 velocityChangeB,
+        out string? deepestPartB,
+        out Vec3 contactNormal)
+    {
+        positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
+        deepestPartB = null;
+        contactNormal = Vec3.Zero;
+        var bestDepth = 0.0;
+        var bestNormal = Vec3.Zero;
+        foreach (var pb in boxesB)
+        {
+            var box = pb.Box;
+            var rel = box.Centre + (b.Position - a.Position);
+            var reach = box.HalfDiagonal + scale; // the hull's farthest point is at unit radius
+            if (rel.SqrMagnitude >= reach * reach)
+                continue;
+            if (!rock.TryBox(box with { Centre = rel }, scale, out var depth, out var normal))
+                continue;
+            if (depth > bestDepth)
+            {
+                bestDepth = depth;
+                bestNormal = normal;
+                deepestPartB = pb.PartInstanceId;
+            }
+        }
+        if (bestDepth <= 0)
+            return false;
+        contactNormal = bestNormal;
+
+        var massA = a.Mass > 0 ? a.Mass : 1.0;
+        var massB = b.Mass > 0 ? b.Mass : 1.0;
+        var invMassSum = 1.0 / massA + 1.0 / massB;
+        positionChangeA = -bestNormal * (bestDepth * (1.0 / massA) / invMassSum);
+        positionChangeB = bestNormal * (bestDepth * (1.0 / massB) / invMassSum);
+
+        var closing = Vec3.Dot(b.Velocity - a.Velocity, bestNormal);
+        if (closing >= 0)
+            return true;
+        var impulse = -(1.0 + VesselActivationRanges.Restitution) * closing / invMassSum;
+        velocityChangeA = -bestNormal * (impulse / massA);
+        velocityChangeB = bestNormal * (impulse / massB);
+        return true;
+    }
+
+    /// <summary>
     /// The deepest overlapping box pair between the two vessels, or null. The broad phase is the larger of the given
     /// radius and the boxes' own reach (centre distance plus half-diagonal), because the bounding-sphere radius is
     /// measured from part origins and does not cover a wide part.

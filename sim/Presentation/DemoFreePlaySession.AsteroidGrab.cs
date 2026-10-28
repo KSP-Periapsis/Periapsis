@@ -36,8 +36,8 @@ public readonly record struct AsteroidDrillStatus(bool On, bool Deployed, bool H
 /// <summary>
 /// Plan 697 (docs/41 §3.3, §6.1, §6.2, §9): an asteroid has a body to touch, a grabbing unit grabs it as it grabs a vessel, a drill mines it, and a release gives it back.
 /// <list type="bullet">
-/// <item><b>Collision.</b> A rock stays on its fixed rails (it never leaves them, it is not unpacked); the craft in physics is pushed out of it as out of a fixed sphere of the rock's class radius
-/// (<see cref="SpaceObjectRules.Radius"/>) by the sphere-against-part-boxes test the person uses (plan 323), a bounding approximation of the seeded shape [H]. The rock is immovable here: its mass is orders over the craft's
+/// <item><b>Collision.</b> A rock stays on its fixed rails (it never leaves them, it is not unpacked); the craft in physics is pushed out of it as out of the convex hull of the rock's drawn shape (plan 711, <see cref="RockCollider"/>, scaled to the class radius
+/// <see cref="SpaceObjectRules.Radius"/>) by the hull-against-part-boxes test (a sphere of that radius stood a craft off a flat rock by up to half the radius, plan 697) [H]. The rock is immovable here: its mass is orders over the craft's
 /// (2 to 1,100 t against a few), and the momentum it would take is the grab's, below.</item>
 /// <item><b>Grab.</b> The deepest part box the rock touches is an armed, unlatched grabbing unit that faces the rock squarely (<c>captureMinFwdDot</c>) and closes slowly enough (<c>captureMaxRvel</c>):
 /// the rock then joins the vessel by the dock-style union of plan 606 as a <c>PotatoRoid</c> part (<see cref="HeldAsteroid"/>) hanging under the claw, its mass from <c>currentMass</c>, its inventory the rock's mass as dry mass,
@@ -103,7 +103,7 @@ public sealed partial class DemoFreePlaySession
             if (boxes.Count == 0)
                 return;
             var rockState = new PhysicsState(body.Id, state.Position, state.Velocity, primary.UniversalTime, RockContactMassKg);
-            if (!VesselPartCollision.TrySphereAgainstBoxes(rockState, radius, primary, boxes, null,
+            if (!VesselPartCollision.TryHullAgainstBoxes(rockState, RockCollider.For(rock.ShapeSeed), radius, primary, boxes,
                     out _, out _, out var positionChange, out var velocityChange, out var partId, out var normal))
                 continue;
             RockContactCount++;

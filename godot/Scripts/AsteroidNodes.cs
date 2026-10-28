@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Scene;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.SpaceObjects;
 using Periapsis.Sim.World;
@@ -109,10 +110,18 @@ public sealed class AsteroidNodes
         return node;
     }
 
-    private static Basis TurnOf(int seed) => Basis.FromEuler(new Vector3(
-        (float)(SpaceObjectRules.Unit(seed, 0xB1UL) * Math.Tau),
-        (float)(SpaceObjectRules.Unit(seed, 0xB2UL) * Math.Tau),
-        (float)(SpaceObjectRules.Unit(seed, 0xB3UL) * Math.Tau)));
+    /// <summary>
+    /// Plan 711: the rock's fixed turn (<see cref="RockShape.Turn"/>, in the sim frame, the one <see cref="RockCollider"/> bakes into its hull) as a Godot basis over the mesh, which is already in
+    /// Godot axes: each Godot axis is the sim axis it stands for, turned, and mapped back.
+    /// </summary>
+    private static Basis TurnOf(int seed)
+    {
+        var q = RockShape.Turn(seed);
+        return new Basis(
+            GodotFrames.Direction(q.Rotate(new Vec3(1, 0, 0))),
+            GodotFrames.Direction(q.Rotate(new Vec3(0, 0, 1))),
+            GodotFrames.Direction(q.Rotate(new Vec3(0, -1, 0))));
+    }
 
     /// <summary>Frees every node and mesh (the host leaves the flight scene).</summary>
     public void Release()

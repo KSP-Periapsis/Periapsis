@@ -202,11 +202,14 @@ public class Asteroids697Tests
         var open = GrappleCapture.WorldOut(claw, attitude);
         var clawBox = s.PartBoxesOfControlled().First(b => b.PartInstanceId == claw.PartInstanceId).Box;
         var radius = given?.RadiusMetres ?? SpaceObjectRules.Radius(size);
+        // Plan 711: the rock is its hull, not a sphere, so its surface along the line to the craft is the hull's radius there.
+        var probe = given ?? AsteroidGenerator.GenerateAt(697, 1, s.UniversalTime, TwoBody.ElementsFromState(body.Mu, new StateVector(phys.Position, phys.Velocity), s.UniversalTime, body.Id), size);
+        var hull = RockCollider.For(probe.ShapeSeed);
         Vec3 centre;
         Vec3 inward; // the direction the rock moves to close on the craft
         if (!sideways)
         {
-            centre = phys.Position + clawBox.Centre + open * (0.15 + radius - 0.05);
+            centre = phys.Position + clawBox.Centre + open * (0.15 + radius * hull.RadiusAlong(open * -1.0) - 0.05);
             inward = open * -1.0;
         }
         else
@@ -214,7 +217,7 @@ public class Asteroids697Tests
             var side = Vec3.Cross(open, Vec3.UnitX).Normalized;
             if (side.SqrMagnitude < 0.5)
                 side = Vec3.Cross(open, Vec3.UnitY).Normalized;
-            centre = phys.Position + side * (0.625 + radius - 0.05);
+            centre = phys.Position + side * (0.625 + radius * hull.RadiusAlong(side * -1.0) - 0.05);
             inward = side * -1.0;
         }
         // The rock moves toward the craft at the closing speed, so the craft closes on it at that speed.
