@@ -17,6 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Tracking station: blue crosses and blotches of sea in the home planet's inland desert - [owner, 2026-10-28, after plan 709]
+
+Zoomed in on the home planet's desert in the tracking station (west of the second launch site, north of the bay), dozens of small blue crosses and blotches show inland, as if sea shows through the land in single texels or small pits. Plan 709 changed the flight terrain's sea (map height kept, relief fading in above the shore) and the owner's coordinates (1.405, -137.417) did not reproduce there; this is the tracking station's (map-scale) planet, so the cause is likely in the map body's own sea mask or colour/height sampling (nearest-texel holes below sea level, or the ocean shell poking through low land). Check both the tracking station and the flight map at this spot.
+
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
