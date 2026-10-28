@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Science: a weak-signal transmission still takes its charge in one chunk at the end - [owner, 2026-10-28, after plan 703]
-
-Plan 703 measured the Science Jr. transmitting goo at full signal and found charge drawn per packet (about 12 EC/s over 4 s), so it changed only the cancel. The owner then sent one crew report from near the home planet's first moon at 20 % signal: it took a long time with no visible drain, then took about half the battery at once and reported done. Reproduce that case exactly: a crew report (from the pod, not an experiment part), weak signal (20 %), no time warp (owner: none used, so warp is not the cause). Find where the charge is drawn when the packet interval grows with weak signal (the whole cost on the last packet, packets counted at the end) and make the drain follow the packets over the whole transmission time. Likely: a crew report is small (one or a few packets), so a per-packet draw is a single lump after a long weak-signal interval. **Owner design choice, 2026-10-28:** split the transmission finer than the antenna's packets, so the charge drains smoothly (per step, in proportion to the data sent) for the whole transmission time, and a cancel on empty charge can happen mid-packet. The total charge and time stay the original's.
-
 ### Editor: a 3x part attached to a Mirror 2x part places only one part - [owner, 2026-10-27]
 
 Holding a part at 3x over a part that was placed in Mirror mode (2x) and attaching it places a single part. The original (owner confirmed) takes the target's count: the held part goes onto every member of the target's Mirror group (2 parts). Radial is not affected (it is only 2x). This touches symmetry, so check the owner's rule on mirroring changes before fixing.

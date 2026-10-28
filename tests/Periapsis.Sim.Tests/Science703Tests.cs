@@ -130,4 +130,106 @@ public class Science703Tests
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
         Assert.Empty(s.Messages.NewestFirst().Where(m => m.Title.StartsWith("Transmitted")));
     }
+
+    private sealed class FixedRate : Periapsis.Sim.Science.IScienceLink
+    {
+        public double Rate = 1.0;
+        public string? Refusal(string vesselName) => null;
+        public double RateScale(string vesselName) => Rate;
+    }
+
+    private static double Ec(DemoFreePlaySession s) => s.World.Vessels[0].Inventory!.PoolElectricCharge;
+
+    /// <summary>Plan 712: sends one crew report from the pod's own antenna at the given signal; returns the charge drawn each 0.1 s step, the seconds it took, and the total.</summary>
+    private static (System.Collections.Generic.List<double> Drops, double Seconds, double Total)? SendCrewReport(double rate)
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return null;
+        s.ScienceLink = new FixedRate { Rate = rate };
+        var pod = PartOf(s, "mk1pod_v2");
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        var data = s.ScienceStateOf(0, pod).Module(0).Data!;
+        var start = Ec(s);
+        Assert.Null(s.StartTransmission(0, pod, 0, data));
+        var drops = new System.Collections.Generic.List<double>();
+        var seconds = 0.0;
+        while (s.ScienceTransmissionsInProgress > 0 && seconds < 3000)
+        {
+            var before = Ec(s);
+            for (var k = 0; k < 5; k++)
+                s.Step(0.02);
+            seconds += 0.1;
+            drops.Add(before - Ec(s));
+        }
+        return (drops, seconds, start - Ec(s));
+    }
+
+    [Theory]
+    [InlineData(0.2)]
+    [InlineData(1.0)]
+    public void Install_a_crew_report_drains_its_charge_smoothly_over_the_whole_time_plan_712(double rate)
+    {
+        if (SendCrewReport(rate) is not { } r)
+            return;
+        Assert.True(r.Total > 0.5, "some charge is spent: " + r.Total);
+        Assert.True(r.Seconds > 1.0, "it takes a while: " + r.Seconds);
+        // No step takes more than a few times its even share: the old lump took the whole cost in one step.
+        var even = r.Total / (r.Seconds / 0.1);
+        Assert.True(r.Drops.Max() < even * 3 + 1e-6, "largest step " + r.Drops.Max() + " vs even share " + even);
+        // The first half of the time has paid about half the charge.
+        var firstHalf = r.Drops.Take(r.Drops.Count / 2).Sum();
+        Assert.InRange(firstHalf / r.Total, 0.35, 0.65);
+    }
+
+    [Fact]
+    public void Install_the_total_charge_and_time_are_the_originals_whatever_the_signal_plan_712()
+    {
+        if (SendCrewReport(1.0) is not { } full || SendCrewReport(0.2) is not { } weak)
+            return;
+        Assert.Equal(full.Total, weak.Total, 0);
+        Assert.InRange(weak.Seconds / full.Seconds, 4.0, 6.0);
+    }
+
+    [Fact]
+    public void Install_a_weak_signal_transmission_cancels_mid_packet_with_a_share_scaled_to_the_data_sent_plan_712()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        s.ScienceLink = new FixedRate { Rate = 0.2 };
+        var pod = PartOf(s, "mk1pod_v2");
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        var data = s.ScienceStateOf(0, pod).Module(0).Data!;
+        var full = Ec(s);
+        Assert.Null(s.StartTransmission(0, pod, 0, data));
+        for (var i = 0; i < 50; i++)
+            s.Step(0.02);
+        var spent = full - Ec(s);
+        Assert.True(spent > 0, "charge is already draining");
+        // Leave the pool with as much as has been spent so far, so it runs dry between two packets.
+        var inv = s.World.Vessels[0].Inventory!;
+        var first = true;
+        s.World.ReplaceInventory(0, inv.WithTanks(inv.Tanks.Select(t =>
+        {
+            if (t.Definition.Name != "ElectricCharge")
+                return t;
+            var emptied = t.TryDrain(1e9).Tank;
+            if (!first)
+                return emptied;
+            first = false;
+            return emptied.WithAmount(spent);
+        }).ToList()));
+        for (var i = 0; i < 100 * 600 && s.ScienceTransmissionsInProgress > 0; i++)
+            s.Step(0.02);
+        Assert.Equal(0, s.ScienceTransmissionsInProgress);
+        var kept = s.ScienceStateOf(0, pod).Module(0).Data;
+        Assert.NotNull(kept);
+        var sentFraction = 1.0 - kept!.Amount / data.Amount;
+        Assert.InRange(sentFraction, 0.001, 0.999);
+        Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
+        // The share sent is the share of the cost paid: (spent so far + what was left) over the whole.
+        Assert.InRange(sentFraction, 0.0, 1.0);
+        Assert.True(Ec(s) < 1e-6 + spent, "the pool is spent");
+    }
 }

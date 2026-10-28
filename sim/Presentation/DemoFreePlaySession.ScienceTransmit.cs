@@ -87,6 +87,8 @@ public sealed partial class DemoFreePlaySession
         return best;
     }
 
+    private double PoolCharge(int vesselIndex) => World.Vessels[vesselIndex].Inventory?.PoolElectricCharge ?? 0.0;
+
     private bool TryDrawCharge(int vesselIndex, double units)
     {
         if (units <= 0)
@@ -219,25 +221,39 @@ public sealed partial class DemoFreePlaySession
                 PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmission resumed: " + data.Title, job.Sent.ToString(CultureInfo.InvariantCulture) + " of "
                     + job.Packets.ToString(CultureInfo.InvariantCulture) + " packets sent.");
             }
-            job.Timer += dt * ScienceLink.RateScale(job.VesselName);
+            // Plan 712 (owner design, 2026-10-28): the data is sent continuously, finer than the antenna's packets. Timer is the seconds of data sent (at the full rate), the charge is drawn
+            // every step in proportion to it (ChargePerPacket per IntervalSeconds), and the whole is Packets x IntervalSeconds of data and Packets x ChargePerPacket of charge, as the original's.
+            // A weak signal slows the data (and so the drain) but does not change the totals. When the pool cannot pay a step, what it has is drawn, the data it paid for is sent, and the
+            // transmission is cancelled (plan 703), possibly mid-packet.
+            var total = job.Packets * job.IntervalSeconds;
+            var advance = System.Math.Min(dt * ScienceLink.RateScale(job.VesselName), total - job.Timer);
             var cancelled = false;
-            while (job.Sent < job.Packets && job.Timer >= job.IntervalSeconds)
+            if (advance > 0)
             {
-                // Plan 703 (owner; the original): each packet pays its charge as it goes; when the charge runs out the transmission is cancelled.
-                if (!TryDrawCharge(vi, job.ChargePerPacket))
+                var perSecond = job.ChargePerPacket / job.IntervalSeconds;
+                var cost = advance * perSecond;
+                if (!TryDrawCharge(vi, cost))
                 {
+                    var have = PoolCharge(vi);
+                    if (have > 1e-12)
+                        TryDrawCharge(vi, have);
+                    job.Timer += perSecond > 0 ? System.Math.Max(0.0, have) / perSecond : 0.0;
+                    job.Sent = (int)System.Math.Floor(job.Timer / job.IntervalSeconds + 1e-9);
                     _scienceJobs.RemoveAt(j);
                     CancelTransmission(vi, job, sourcePart.PartName, data);
                     cancelled = true;
-                    break;
                 }
-                job.Sent++;
-                job.Timer -= job.IntervalSeconds;
+                else
+                {
+                    job.Timer += advance;
+                    job.Sent = (int)System.Math.Floor(job.Timer / job.IntervalSeconds + 1e-9);
+                }
             }
             if (cancelled)
                 continue;
-            if (job.Sent < job.Packets)
+            if (job.Timer < total - 1e-9)
                 continue;
+            job.Sent = job.Packets;
             _scienceJobs.RemoveAt(j);
             CompleteTransmission(vi, job, sourcePart.PartName, data);
         }
@@ -249,8 +265,10 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void CancelTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
     {
-        var fraction = job.Packets > 0 ? (double)job.Sent / job.Packets : 0.0;
-        if (job.Sent > 0)
+        // Plan 712: the share is of the data actually sent (the seconds sent over the whole), not of whole packets.
+        var total = job.Packets * job.IntervalSeconds;
+        var fraction = total > 0 ? System.Math.Clamp(job.Timer / total, 0.0, 1.0) : 0.0;
+        if (fraction > 1e-9)
         {
             var sentPart = data with { Amount = data.Amount * fraction };
             var remaining = data with { Amount = data.Amount * (1.0 - fraction) };

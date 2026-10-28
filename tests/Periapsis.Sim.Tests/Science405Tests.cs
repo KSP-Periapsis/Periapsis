@@ -303,7 +303,8 @@ public class Science405Tests
         // Plan 703: with no charge the transmission is cancelled (the data is kept), not left waiting.
         Assert.Equal(0, s.ScienceTransmissionsInProgress);
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
-        Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted));
+        // Plan 712: a trickle of generated charge may send a sliver (partial credit scaled to the data sent), never a real share.
+        Assert.All(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted), e => Assert.True(e.DataMits < data.Amount * 0.01, "sliver only: " + e.DataMits));
     }
 
     [Fact]
