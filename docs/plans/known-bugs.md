@@ -17,6 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Science: a weak-signal transmission still takes its charge in one chunk at the end - [owner, 2026-10-28, after plan 703]
+
+Plan 703 measured the Science Jr. transmitting goo at full signal and found charge drawn per packet (about 12 EC/s over 4 s), so it changed only the cancel. The owner then sent one crew report from near the home planet's first moon at 20 % signal: it took a long time with no visible drain, then took about half the battery at once and reported done. Reproduce that case exactly: a crew report (from the pod, not an experiment part), weak signal (20 %), and also under time warp. Find where the charge is drawn when the packet interval grows with weak signal (the whole cost on the last packet, packets counted at the end, or a warp step sending many packets in one tick) and make the drain follow the packets over the whole transmission time.
+
 ### Flight camera: cannot go below the water surface - [owner, 2026-10-27]
 
 The flight camera is kept above the ground, which is right, but it is also kept above the sea surface. Owner: it should be allowed under water (the original lets the camera dip below the sea). Clamp against the terrain only; check what the view looks like under water (the ocean surface seen from below, any underwater tint or fog) and add what is missing.
