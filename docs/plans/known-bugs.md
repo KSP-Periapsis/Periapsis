@@ -31,7 +31,7 @@ Driving a small craft on the space centre's paved road, the owner hit the elevat
 
 ### Flight: the transonic vapour cone looks like a ball, not a cone - [owner, 2026-10-28]
 
-Near Mach 1 the condensation effect around the craft is drawn as a roughly spherical cloud. It should be a cone (a bell/shock-collar shape) opening backwards from just behind the nose, around the craft's axis along the airflow, thin-walled and see-through in the middle, fading in and out around Mach 0.9 to 1.1. Check the effect's mesh/particle emission shape and its orientation to the airflow; the original draws it as a cone around the craft.
+Near Mach 1 the condensation effect around the craft is drawn as a roughly spherical cloud. Its position is right (owner: on a plane it starts at the front of the wings, as it does now); only the shape is wrong. It should be a cone (a bell/shock-collar shape) opening backwards from that point, around the craft's axis along the airflow, thin-walled and see-through in the middle, fading in and out around Mach 0.9 to 1.1. Check the effect's mesh/particle emission shape and its orientation to the airflow; the original draws it as a cone around the craft.
 
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
