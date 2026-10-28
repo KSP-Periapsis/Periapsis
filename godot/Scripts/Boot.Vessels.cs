@@ -19,7 +19,7 @@ namespace Periapsis.GodotHead;
 public partial class Boot
 {
     /// <summary>
-    /// Plan 360: whether the controlled craft flies with the plane layout (A/D roll, Q/E yaw) under the player's setting. A plane is a craft of vessel type Plane, or one with an air-breathing jet engine and no explicit type (<see cref="DemoFreePlaySession.PrimaryIsPlane"/>), read every frame.
+    /// Plan 360: whether the controlled craft flies with the plane layout (A/D roll, Q/E yaw) under the player's setting. A plane is a craft of vessel type Plane (plan 708: the launch site gives the type, the player may change it; the parts never decide) (<see cref="DemoFreePlaySession.PrimaryIsPlane"/>), read every frame.
     /// </summary>
     public bool PlaneLayoutActive()
     {

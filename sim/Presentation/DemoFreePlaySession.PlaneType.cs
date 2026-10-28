@@ -75,10 +75,8 @@ public sealed partial class DemoFreePlaySession
             var entry = World.Vessels[PrimaryVesselIndex];
             if (entry.Kind != VesselKind.Craft)
                 return false;
-            var given = VesselTypes.Canonical(entry.TypeName);
-            // Plan 704: the launch site decides (pad = rocket, runway = plane); the parts only when the site is unknown.
-            bool? fromRunway = Enum.TryParse<SpawnSite>(PrimaryLaunchSite, true, out var site) ? site.IsRunway() : null;
-            return Periapsis.Data.Settings.PlaneControlLayoutRules.IsPlane(given, PrimaryHasJetEngine, PrimaryHasPoweredWheels, fromRunway);
+            // Plan 708: the vessel type alone decides (Plane = plane layout, every other type = rocket layout); the launch site gave it.
+            return Periapsis.Data.Settings.PlaneControlLayoutRules.IsPlane(VesselTypes.Canonical(entry.TypeName));
         }
     }
 }

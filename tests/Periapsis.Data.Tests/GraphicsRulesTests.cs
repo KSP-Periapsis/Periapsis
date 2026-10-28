@@ -134,16 +134,12 @@ public sealed class GraphicsRulesTests
         Assert.Equal(expected, PlaneControlLayoutRules.ShouldSwap(mode, isPlane));
 
     [Theory]
-    [InlineData("Plane", false, false, true)]
-    [InlineData("Plane", false, true, true)]
-    [InlineData(null, true, false, true)]
-    [InlineData("Ship", true, false, true)]
-    [InlineData(null, true, true, false)] // a rover with a jet keeps the normal layout
-    [InlineData("Rover", true, true, false)]
-    [InlineData(null, false, false, false)] // a rocket
-    [InlineData(null, false, true, false)]
-    public void PlaneLayout_IsPlane(string? given, bool jet, bool wheels, bool expected) =>
-        Assert.Equal(expected, PlaneControlLayoutRules.IsPlane(given, jet, wheels));
+    [InlineData("Plane", true)]
+    [InlineData("Ship", false)]
+    [InlineData("Rover", false)]
+    [InlineData(null, false)]
+    public void PlaneLayout_IsPlane(string? given, bool expected) =>
+        Assert.Equal(expected, PlaneControlLayoutRules.IsPlane(given));
 
     [Fact]
     public void PlaneLayout_DefaultsToPlanesOnly_AndRoundTrips()

@@ -976,7 +976,12 @@ public sealed partial class DemoFreePlaySession
         set
         {
             if (World.Vessels.Count > PrimaryVesselIndex)
+            {
                 World.SetLaunchSite(PrimaryVesselIndex, value);
+                // Plan 708: the launch site gives the vessel its type (runway = Plane, any other site = Ship) when it has none; the steering layout follows the type.
+                if (World.Vessels[PrimaryVesselIndex] is { Kind: VesselKind.Craft, TypeName: null } && Enum.TryParse<SpawnSite>(value, true, out var site))
+                    World.SetVesselType(PrimaryVesselIndex, site.IsRunway() ? VesselTypes.Plane : VesselTypes.Ship);
+            }
         }
     }
 

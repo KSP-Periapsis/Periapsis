@@ -1,6 +1,6 @@
 # 704 - Flight controls and warp: plane layout by launch site, modifier-only refusal, warp ladder top
 
-**Status:** DONE (2026-10-28).
+**Status:** DONE (2026-10-28). The plane layout rule below was replaced by plan 708 (vessel type only).
 **Fixes:** known-bugs entries "Flight: landing gear makes a rocket fly as a plane (east/west on Q/E)", "Flight: a modifier key alone shows 'partial control only' without signal", "Time warp capped at 1000x high above the home planet" (all deleted from the list).
 
 ## Causes

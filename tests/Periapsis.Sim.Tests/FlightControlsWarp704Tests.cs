@@ -10,27 +10,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 704: the plane/rocket layout is decided by the launch site, a modifier alone is no refused control, and the warp ladder reaches the install's top rate.</summary>
 public sealed class FlightControlsWarp704Tests
 {
-    [Theory]
-    [InlineData(null, true, false, false, false)]  // a jet rocket launched from a pad flies as a rocket
-    [InlineData(null, false, false, true, true)]   // a gear-only craft on a runway is a plane
-    [InlineData(null, true, false, null, true)]    // unknown site: the parts decide (a jet)
-    [InlineData(null, false, false, null, false)]  // unknown site: a rocket
-    [InlineData("Plane", false, false, false, true)] // the type Plane always wins
-    public void Launch_site_decides_the_layout(string? type, bool jet, bool wheels, bool? runway, bool expected) =>
-        Assert.Equal(expected, PlaneControlLayoutRules.IsPlane(type, jet, wheels, runway));
-
-    [Theory]
-    [InlineData("Pad", false)]
-    [InlineData("Runway", true)]
-    [InlineData("IslandRunway", true)]
-    [InlineData("CovePad", false)]
-    public void Session_reads_the_launch_site(string site, bool expectedPlane)
-    {
-        var session = TestCraftHelper.CreateSession(spawnOnPad: true);
-        session.PrimaryLaunchSite = site;
-        Assert.Equal(expectedPlane, session.PrimaryIsPlane);
-    }
-
+    // Plan 708 replaced the launch-site/parts layout rule here; see SteeringByType708Tests.
     [Theory]
     [InlineData(false, false, false, false)] // AltGr alone: Ctrl+Alt
     [InlineData(false, true, true, false)]
