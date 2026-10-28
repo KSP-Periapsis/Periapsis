@@ -563,6 +563,9 @@ public sealed partial class DemoFreePlaySession
         }
         if (string.IsNullOrEmpty(actionId))
             return "no action";
+        // Plan 727: a wreck with no command part takes no part action.
+        if (vesselIndex == PrimaryVesselIndex && HasLostCommand)
+            return NoCommandNoControlMessage;
 
         // ToggleGear is vessel-wide: the G key passes no part.
         if (string.Equals(actionId, ActionToggleGear, StringComparison.Ordinal))

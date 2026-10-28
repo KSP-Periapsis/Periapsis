@@ -860,6 +860,25 @@ public sealed partial class DemoFreePlaySession
         _lastOverheat = (UniversalTime, ids, message);
     }
 
+    /// <summary>
+    /// Plan 727 test and harness seam: destroys every command part of the controlled craft the way an overheat does (the explosion, the loss of anybody aboard, the
+    /// flight-over event). Returns how many parts went.
+    /// </summary>
+    public int OverheatCommandParts()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return 0;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var ids = new List<string>();
+        foreach (var part in entry.AssemblyParts ?? (IReadOnlyList<CraftAssemblyPart>)Array.Empty<CraftAssemblyPart>())
+            if (part.PartName is { } name && _partCatalogueByName.TryGetValue(name, out var def) && CommandModuleData.HasCommandModule(def))
+                ids.Add(part.PartInstanceId);
+        if (ids.Count == 0)
+            return 0;
+        ApplyOverheat(ids, FindBody(World, entry.Vessel.DominantBodyId));
+        return ids.Count;
+    }
+
     /// <summary>"Mk1 Pod overheated", "2 × Tank, Engine overheated": the impact message's names and truncation.</summary>
     public string FormatOverheatMessage(IReadOnlyList<string> partInstanceIds, int maxParts = 3)
     {

@@ -75,7 +75,8 @@ public sealed partial class DemoFreePlaySession
     public ControlState PrimaryControlState => World.Vessels.Count <= PrimaryVesselIndex ? ControlState.Full : ControlStateOf(PrimaryVesselIndex);
 
     /// <summary>Null when the active vessel accepts a command of <paramref name="action"/>, else why not (the text a head shows).</summary>
-    public string? ControlRefusal(ControlAction action) => ControlRules.Refusal(PrimaryControlState, action);
+    public string? ControlRefusal(ControlAction action) =>
+        HasLostCommand ? NoCommandNoControlMessage : ControlRules.Refusal(PrimaryControlState, action); // plan 727
 
     /// <summary>
     /// Applies the control state to this step's controls (called from <see cref="ApplyControlAuthority"/> while the vessel has power): with partial control the throttle, staging, translation

@@ -65,6 +65,7 @@ public static class HarnessDefaults
         ["gearlights"] = new(Aeris, "runway"),
         ["mirror-parity"] = new(Aeris, "runway"),
         ["turns"] = new(Aeris, "orbit"),
+        ["wreck"] = new(Aeris, "orbit"), // plan 727
         // Others.
         ["rcs"] = new("Ships/VAB/Kerbal 2.craft", "orbit"),
         ["messages"] = new("Ships/VAB/Ariane 5.craft", null),

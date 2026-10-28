@@ -31,6 +31,19 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 197: control lost because every command part aboard is hibernating, not for want of charge.</summary>
     public const string HibernatingNoControlMessage = "Hibernating — no control";
 
+    /// <summary>Plan 727: control lost because the craft has no command part and nobody aboard (the cockpit or probe core is gone).</summary>
+    public const string NoCommandNoControlMessage = "No command part — no control";
+
+    /// <summary>
+    /// Plan 727: true when the controlled craft has neither a command part nor anybody aboard (judged by its parts when the catalogue models
+    /// command parts, as plan 626 does). Such a wreck takes no input at all: no attitude, throttle (it goes to zero, so engines cut: our choice,
+    /// the original keeps the throttle), staging, or action; it falls or glides, and the player can only watch, revert or switch vessel.
+    /// </summary>
+    public bool HasLostCommand =>
+        World.Vessels.Count > PrimaryVesselIndex
+        && World.Vessels[PrimaryVesselIndex].Kind == VesselKind.Craft
+        && LacksCommandAndCrew(World.Vessels[PrimaryVesselIndex]) is true;
+
     /// <summary>The HUD text when a staging request is refused for want of power (plan 121).</summary>
     public const string NoPowerStagingRefusedMessage = "No power — no control: staging refused";
 
@@ -56,6 +69,8 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return NoPowerNoControlMessage;
         var entry = World.Vessels[PrimaryVesselIndex];
+        if (HasLostCommand)
+            return NoCommandNoControlMessage;
         if (CrewAllUnconscious)
             return CrewUnconsciousNoControlMessage;
         PrimaryHasCommandPart(entry); // refreshes _commandParts for this part list
@@ -99,7 +114,13 @@ public sealed partial class DemoFreePlaySession
             if (World.Vessels.Count <= PrimaryVesselIndex)
                 return true;
             var entry = World.Vessels[PrimaryVesselIndex];
-            if (entry.Kind == VesselKind.Eva || UnlimitedPropellant || IsClampHeld)
+            if (entry.Kind == VesselKind.Eva)
+                return true;
+            // Plan 727: no command part and nobody aboard: no control, whatever charge or storage is left (a wreck with no
+            // charge storage at all used to count as "not judged" and kept full control).
+            if (HasLostCommand)
+                return false;
+            if (UnlimitedPropellant || IsClampHeld)
                 return true;
             if (entry.Crew is { Count: > 0 } crew)
             {
@@ -186,10 +207,14 @@ public sealed partial class DemoFreePlaySession
             PostControlMessage(ControlLossMessage());
         }
 
+        var lostCommand = HasLostCommand;
         if (_controls.StageRequested)
-            PostControlMessage(NoPowerStagingRefusedMessage);
+            PostControlMessage(lostCommand ? NoCommandNoControlMessage + ": staging refused" : NoPowerStagingRefusedMessage);
 
         // The throttle holds where it was when the power went; a craft that never had authority holds zero.
+        // Plan 727: with no command part left the engines cut (owner's choice, an improvement on the original).
+        if (lostCommand)
+            _heldThrottle = 0.0;
         var held = _heldThrottle ?? 0.0;
         _controls = _controls with
         {
@@ -201,6 +226,9 @@ public sealed partial class DemoFreePlaySession
             TranslateUp = 0,
             TranslateForward = 0,
             StageRequested = false,
+            // Plan 727: with no command part nothing steers the wheels or brakes either (a power loss leaves them to the pilot).
+            WheelSteer = lostCommand ? 0 : _controls.WheelSteer,
+            Brake = lostCommand ? 0 : _controls.Brake,
         };
     }
 
