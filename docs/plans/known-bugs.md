@@ -33,17 +33,15 @@ Driving a small craft on the space centre's paved road, the owner hit the elevat
 
 Near Mach 1 the condensation effect around the craft is drawn as a roughly spherical cloud. Its position is right (owner: on a plane it starts at the front of the wings, as it does now); only the shape is wrong. It should be a cone (a bell/shock-collar shape) opening backwards from that point, around the craft's axis along the airflow, thin-walled and see-through in the middle, fading in and out around Mach 0.9 to 1.1. Check the effect's mesh/particle emission shape and its orientation to the airflow; the original draws it as a cone around the craft.
 
-### Parts: the afterburning turbofan's nozzle does not move - [owner, 2026-10-28; config read]
+### Parts: the afterburning turbofan's nozzle does not vector - [owner, 2026-10-28; config read]
 
-The `J-404 "Panther"` (`jetEngineAfterburning.cfg`) should move its nozzle; it stays still. Its config declares three
-`FXModuleAnimateThrottle` modules on layers 1 to 3: `TurboJetNozzleDry` (follows the throttle while the `Dry` mode runs,
-`responseSpeed` 0.05), `TurboJetNozzleWet` (the same for `Wet`, 0.08) and `TurboJetHeat` (state, `Wet`). Each has `weightOnOperational`,
-so the active mode's clip carries the weight. It also has `FXModuleConstrainPosition` (`Nozzle` follows `NozzlePoint`, position only)
-and a `ModuleGimbal` (`Gimbal` transform, 10 degrees, response speed 8). Today `FXModuleAnimateThrottle` is read only for emissive glow
-(`data/Parts/PartGlowData.cs`, plan 295), so its transform tracks (the nozzle petals) never play, and `FXModuleConstrainPosition` is read
-nowhere. Fix: play the clips' transform tracks too (blended by layer and operational weight), apply the position constraint, and check
-that the gimbal moves the `Gimbal` node. Sweep the other stock parts that carry `FXModuleAnimateThrottle` transform tracks or
-`FXModuleConstrainPosition`.
+The `J-404 "Panther"` (`jetEngineAfterburning.cfg`): the nozzle's mode change works (it moves when switching Dry to Wet, the
+`TurboJetNozzleDry`/`Wet` clips), but it does not vector. The config has a `ModuleGimbal` (`gimbalTransformName = Gimbal`, range 10
+degrees, `gimbalResponseSpeed = 8`, `useGimbalResponseSpeed = true`) and an `FXModuleConstrainPosition` (`Nozzle` follows
+`NozzlePoint`, position only; read nowhere in our code). Check whether the gimbal's thrust vectoring is applied in the sim for this part
+(engine with two modes) and whether the head turns the `Gimbal` node; if the nozzle mesh hangs under `Nozzle` rather than `Gimbal`, the
+position constraint is what carries it with the gimballed point, so it needs implementing. Sweep the other stock parts with
+`FXModuleConstrainPosition` (and multi-mode engines with a gimbal).
 
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
