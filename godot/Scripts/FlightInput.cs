@@ -549,7 +549,8 @@ public sealed class FlightInput
             return;
         // Plan 444: partial control takes full throttle and cut (the session snaps the value); the up and down keys do nothing.
         var partial = state == Periapsis.Sim.CommNet.ControlState.Partial;
-        var rampKey = keys.ThrottleUp || keys.ThrottleDown;
+        // Plan 704: AltGr (Ctrl+Alt on Windows) alone is no throttle command and must not post the refusal.
+        var rampKey = Periapsis.Sim.CommNet.ControlRules.RampKeyIsDeliberate(keys.ThrottleUp, keys.ThrottleDown, Input.IsPhysicalKeyPressed(Key.Alt));
         var throttleKey = rampKey || keys.ThrottleMax || keys.ThrottleCut;
         _throttle = partial && keys.ThrottleMax ? 1.0 : partial && keys.ThrottleCut ? 0.0 : _session.CurrentControls.Throttle;
         if (partial ? !rampKey && !keys.Stage : !throttleKey && !keys.Stage)

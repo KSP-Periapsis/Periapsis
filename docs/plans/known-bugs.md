@@ -29,10 +29,6 @@ Over a desert area of the home planet, seen from altitude, the ground has many b
 
 Distances such as Ap 21,781.9 km or 16,000 km are hard to read. Owner: switch to larger units: Mm (megametres) from 10,000 km, then Gm, with a few significant digits (21.78 Mm). Do it in the one shared distance formatter so the map markers, HUD, part windows and planner all change together; check the original's thresholds and keep them if it has them.
 
-### Time warp capped at 1000x high above the home planet - [owner, 2026-10-27]
-
-The owner could not warp past 1000x in orbit of the home planet at 16,000 km altitude, far above every altitude limit the original has for that body, so the top rates should be open there. The original caps warp by altitude above the current body (each body's own altitude limit per warp rate, from its config), so 1000x can be correct low over a body; the higher rates open further out. Check: where the vessel was (body, altitude) when capped, whether our limits come from each body's own limits, and whether the cap lifts at the altitudes the original lifts it. Also check that a pending manoeuvre node, thrust, or the transmission do not hold the cap.
-
 ### Science: transmission takes its electric charge in one chunk at the end - [owner, 2026-10-27]
 
 Sending data home takes all the electric charge at once when the transmission completes. As in the original, it should work out the charge the whole transmission needs (the antenna's packet cost per packet, from its config) and draw it packet by packet over the transmission time; if the charge runs out, the transmission is cancelled (the original keeps the partial science already sent and the remaining data; check against the original and the antenna module's fields).
@@ -45,17 +41,9 @@ The owner can no longer store more than one crew report; it worked a few days ag
 
 The staging panel's dropdowns for the reference body and the atmosphere (for the delta-v readout) look different from the rest of the interface. Restyle them through UiKit/UiTheme (an option button and popup in the kit's style), not per screen.
 
-### Flight: a modifier key alone shows 'partial control only' without signal - [owner, 2026-10-27]
-
-On a probe with no connection, pressing AltGr alone posts the 'partial control only' message. AltGr is only a modifier and controls nothing, so the message should not appear. On Windows AltGr arrives as Ctrl+Alt, so a press of Ctrl or Alt alone is likely counted as a blocked control input too. The message should come only from a key that maps to a control that is actually refused.
-
 ### Staging: no drop line above the top stage while dragging - [owner, 2026-10-27, visual only]
 
 When dragging a stage to rearrange the stack, a line shows the drop place between stages, but none is drawn when the drop place is above the top stage. Dropping there works; only the line is missing. Likewise, dragging over the centre of a stage box (dropping into that stage) works but shows no indicator at all; it needs its own highlight (the box itself), distinct from the between-stages line.
-
-### Flight: landing gear makes a rocket fly as a plane (east/west on Q/E) - [owner, 2026-10-27]
-
-A rocket with a rover on top (landing gear as its wheels, rover wheels not yet unlocked) pitches north/south as expected, but turns east/west on Q/E instead of A/D. Owner's diagnosis: having landing gear makes the game treat the craft as a plane, which changes the key mapping. A rocket with landing gear on its payload must still fly as a rocket, at least when launched from the pad (owner). The parts cannot decide it: a single-stage-to-orbit plane carries rocket engines, and a rocket can carry gear. Decide by the launch site (pad = rocket, runway = plane), or by the editor it was built in. Find what classifies the craft as a plane (the presence of gear, a wheel module) and what it switches; if a plane mode is kept at all, base it on something the original uses (the original maps yaw and roll the same for every craft, as far as known; to check), not on carrying gear.
 
 ### Editor: picking up a part drops its attached wheel - [owner, 2026-10-27]
 

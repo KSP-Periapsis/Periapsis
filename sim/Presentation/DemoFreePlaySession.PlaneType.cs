@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Periapsis.Sim.Craft;
@@ -75,7 +76,9 @@ public sealed partial class DemoFreePlaySession
             if (entry.Kind != VesselKind.Craft)
                 return false;
             var given = VesselTypes.Canonical(entry.TypeName);
-            return Periapsis.Data.Settings.PlaneControlLayoutRules.IsPlane(given, PrimaryHasJetEngine, PrimaryHasPoweredWheels);
+            // Plan 704: the launch site decides (pad = rocket, runway = plane); the parts only when the site is unknown.
+            bool? fromRunway = Enum.TryParse<SpawnSite>(PrimaryLaunchSite, true, out var site) ? site.IsRunway() : null;
+            return Periapsis.Data.Settings.PlaneControlLayoutRules.IsPlane(given, PrimaryHasJetEngine, PrimaryHasPoweredWheels, fromRunway);
         }
     }
 }

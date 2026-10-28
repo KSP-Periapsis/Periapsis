@@ -131,13 +131,16 @@ public class FlightInputRulesTests
     [InlineData(10, 20)]
     [InlineData(100, 200)]
     [InlineData(500, 1000)]
-    [InlineData(1000, 1000)]
+    [InlineData(1000, 10000)]
+    [InlineData(10000, 100000)]
+    [InlineData(100000, 100000)]
     public void Warp_faster_steps_one_entry_up_the_ladder_and_stops_at_the_top(double from, double expected)
     {
         Near(expected, FlightInputRules.Evaluate(new FlightInputFrame { CurrentWarp = from, WarpFasterPressed = true }).Warp);
     }
 
     [Theory]
+    [InlineData(100000, 10000)]
     [InlineData(1000, 500)]
     [InlineData(10, 5)]
     [InlineData(5, 4)]

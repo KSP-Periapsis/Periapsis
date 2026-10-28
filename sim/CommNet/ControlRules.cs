@@ -89,6 +89,12 @@ public static class ControlRules
         return networkOn && crewed && !connected && !hasPilot ? "no connection: a pilot is needed to plan manoeuvres" : null;
     }
 
+    /// <summary>
+    /// Plan 704: whether a held throttle ramp key (Shift up, Ctrl down) is a deliberate throttle command worth a refusal message. A modifier alone is not: AltGr arrives on Windows as Ctrl+Alt,
+    /// so Ctrl with Alt held is the AltGr chord, not a throttle-down press.
+    /// </summary>
+    public static bool RampKeyIsDeliberate(bool throttleUp, bool throttleDown, bool altHeld) => throttleUp || (throttleDown && !altHeld);
+
     /// <summary>The message a head shows when a command is refused in <paramref name="state"/> (null when it is allowed).</summary>
     public static string? Refusal(ControlState state, ControlAction action) =>
         Allows(state, action) ? null : state == ControlState.None ? "no connection: the vessel cannot be commanded" : "no connection: partial control only";

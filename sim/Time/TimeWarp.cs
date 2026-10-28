@@ -24,7 +24,7 @@ public static class TimeWarp
     /// </summary>
     public static readonly double[] Steps =
     {
-        1, 2, 3, 4, 5, 10, 20, 50, 100, 200, 500, 1000
+        1, 2, 3, 4, 5, 10, 20, 50, 100, 200, 500, 1000, 10000, 100000
     };
 
     /// <summary>True when this rate may integrate physics / burns. 10× and above are rails-only.</summary>

@@ -68,7 +68,8 @@ public sealed class Plan436Tests
         Assert.Equal(10.0, FlightInputRules.NextWarp(1.0, true, false, false, false));
         Assert.Equal(10.0, FlightInputRules.NextWarp(3.0, true, false, false, false));
         Assert.Equal(20.0, FlightInputRules.NextWarp(10.0, true, false, false, false));
-        Assert.Equal(1000.0, FlightInputRules.NextWarp(1000.0, true, false, false, false));
+        Assert.Equal(10000.0, FlightInputRules.NextWarp(1000.0, true, false, false, false));
+        Assert.Equal(100000.0, FlightInputRules.NextWarp(100000.0, true, false, false, false));
         // Plain slower: down the rails rates, 10x to 1x, and a physics rate to 1x.
         Assert.Equal(10.0, FlightInputRules.NextWarp(20.0, false, true, false, false));
         Assert.Equal(1.0, FlightInputRules.NextWarp(10.0, false, true, false, false));

@@ -38,6 +38,15 @@ public static class PlaneControlLayoutRules
     public static bool IsPlane(string? givenType, bool hasJetEngine, bool hasPoweredWheels) =>
         string.Equals(givenType, PlaneType, System.StringComparison.Ordinal) || (hasJetEngine && !hasPoweredWheels);
 
+    /// <summary>
+    /// Plan 704 (owner): the same decision when the launch site is known. The parts cannot say plane or rocket (an SSTO plane carries rocket engines, a rocket may carry landing gear), so
+    /// the site does: vessel type Plane always wins; otherwise a craft launched from a runway is a plane and one launched from a pad a rocket. With no site (an old save) the parts decide as in
+    /// the three-argument overload.
+    /// </summary>
+    /// <param name="launchedFromRunway">True for a runway launch, false for a pad (or other surface site), null when unknown.</param>
+    public static bool IsPlane(string? givenType, bool hasJetEngine, bool hasPoweredWheels, bool? launchedFromRunway) =>
+        string.Equals(givenType, PlaneType, System.StringComparison.Ordinal) || (launchedFromRunway ?? IsPlane(givenType, hasJetEngine, hasPoweredWheels));
+
     /// <summary>True when yaw and roll swap their keys for this craft.</summary>
     public static bool ShouldSwap(int mode, bool isPlane) => Clamp(mode) switch
     {

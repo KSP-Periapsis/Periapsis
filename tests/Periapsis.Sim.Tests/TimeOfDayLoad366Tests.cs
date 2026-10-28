@@ -64,7 +64,7 @@ public class TimeOfDayLoad366Tests
         var first = Make(true);
         // The hub's warp: whole days on rails.
         for (var i = 0; i < 40; i++)
-            first.Step(21600.0, TimeWarp.Steps[^1]);
+            first.Step(21600.0, 1000.0);
         var ut = first.UniversalTime;
         Assert.True(ut > 500_000.0);
         var fraction = first.PadSolarDayFraction;
@@ -87,7 +87,7 @@ public class TimeOfDayLoad366Tests
         // The space centre: the hub warped the day on, then the game was saved with no craft in the world.
         var first = Make(true);
         for (var i = 0; i < 25; i++)
-            first.Step(21600.0, TimeWarp.Steps[^1]);
+            first.Step(21600.0, 1000.0);
         first.World.RemoveVessel(0);
         var ut = first.UniversalTime;
         var fraction = first.PadSolarDayFraction;

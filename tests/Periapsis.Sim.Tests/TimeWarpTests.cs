@@ -61,7 +61,7 @@ public class TimeWarpTests
     [Fact]
     public void Steps_ladder_physics_then_rails()
     {
-        Assert.Equal(new[] { 1.0, 2.0, 3.0, 4.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0 },
+        Assert.Equal(new[] { 1.0, 2.0, 3.0, 4.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 10000.0, 100000.0 },
             TimeWarp.Steps);
         Assert.True(TimeWarp.AllowsPhysics(1));
         Assert.True(TimeWarp.AllowsPhysics(5));
@@ -71,7 +71,8 @@ public class TimeWarpTests
         Assert.Equal(0, TimeWarp.StepIndex(1));
         Assert.Equal(4, TimeWarp.StepIndex(5));
         Assert.Equal(5, TimeWarp.StepIndex(10));
-        Assert.Equal(TimeWarp.Steps.Length - 1, TimeWarp.StepIndex(1000));
+        Assert.Equal(11, TimeWarp.StepIndex(1000));
+        Assert.Equal(TimeWarp.Steps.Length - 1, TimeWarp.StepIndex(100000));
     }
 
     [Fact]
