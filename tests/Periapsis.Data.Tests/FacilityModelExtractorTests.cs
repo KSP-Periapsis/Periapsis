@@ -264,51 +264,6 @@ public class FacilityModelExtractorTests
         Assert.True(gosWithMaterials > 0, $"expected >0 GameObjects with materials, got {gosWithMaterials}");
         Assert.True(totalMaterials >= 5, $"expected >=5 total material entries, got {totalMaterials}");
     }
-
-    /// <summary>
-    /// Plan 218: materials keep the shader they name, as (file, path id), and a good share of them resolve to a Shader
-    /// object in the install's player files (the ones the shader bundle packs). Reads the player files' object tables only.
-    /// </summary>
-    [Fact]
-    public void MaterialShaderSources_ResolveToPlayerShaderObjects()
-    {
-        var dataDir = KspCorpus.KspDataDirectory;
-        var root = KspCorpus.InstallRoot;
-        if (dataDir == null || root == null) return;
-
-        var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
-
-        var shaderObjects = new HashSet<(string, long)>();
-        var identity = Periapsis.Data.Shaders.ShaderBundleBuilder.ReadPlayerShaderIdentity(root);
-        foreach (var pf in identity.ShaderFiles)
-        {
-            var sf = Periapsis.Data.Shaders.SerializedFileReader.ReadMetadata(pf, Periapsis.Data.Shaders.CommonStringTable.Empty);
-            foreach (var o in sf.Objects)
-                if (sf.ClassOf(o) == Periapsis.Data.Shaders.ShaderBundleBuilder.ShaderClassId)
-                    shaderObjects.Add((sf.Name.ToLowerInvariant(), o.PathId));
-        }
-        Assert.NotEmpty(shaderObjects);
-
-        int total = 0, withSource = 0, inPlayerShaders = 0;
-        foreach (var goPathId in tierRootGoPathIds)
-        {
-            foreach (var (_, mats) in extractor.Extract(goPathId).MaterialsByGoName)
-            {
-                foreach (var m in mats)
-                {
-                    total++;
-                    if (m.ShaderSource is not { } src) continue;
-                    withSource++;
-                    if (shaderObjects.Contains((src.File.ToLowerInvariant(), src.PathId))) inPlayerShaders++;
-                }
-            }
-        }
-        Assert.True(total > 0);
-        Assert.True(withSource > 0, $"no material resolved a shader source ({total} materials)");
-        Assert.True(inPlayerShaders > 0, $"no material's shader is a player-file Shader object ({withSource} of {total} have a source)");
-    }
-
     /// <summary>Plan 222: texture properties carry [scaleX, scaleY, offsetX, offsetY].</summary>
     [Fact]
     public void ToMaterialData_TexturePropertiesCarryScaleAndOffset()

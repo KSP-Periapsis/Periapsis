@@ -106,9 +106,10 @@ public class EditorMirrorImage561Tests
         foreach (var method in new[] { EditorSymmetryMethod.Radial, EditorSymmetryMethod.Mirror })
         foreach (var normal in wideNormals.Concat(normals))
         foreach (var roll in new[] { 0.0, 90.0, 180.0, 270.0 })
-        foreach (var tilt in tilts)
+        foreach (var tiltIndex in Enumerable.Range(0, tilts.Length))
         {
-            var wide = !normals.Contains(normal) || !ReferenceEquals(tilt, tilts[0]);
+            var tilt = tilts[tiltIndex];
+            var wide = !normals.Contains(normal) || tiltIndex != 0;
             total++;
             var why = Check(facility, method, part, normal, roll, tilt, wide);
             if (why != null)

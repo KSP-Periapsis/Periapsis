@@ -60,7 +60,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The abundance (fraction of 1, difficulty multiplier applied) of a resource where a vessel sits; 0 with no table or none on the body.</summary>
-    private double AbundanceAt(WorldVessel entry, string resource)
+    public double AbundanceAt(WorldVessel entry, string resource)
     {
         if (ResourceAbundance is not { } table)
             return 0.0;
@@ -96,12 +96,14 @@ public sealed partial class DemoFreePlaySession
     {
         var vessels = World.Vessels;
         for (var i = 0; i < vessels.Count; i++)
-            if (ReferenceEquals(vessels[i], entry))
+            if (ReferenceEquals(vessels[i].Vessel, entry.Vessel)) // plan 728: WorldVessel is a record struct (a copy is never ReferenceEquals); its RailsVessel is the entry's identity
                 return i;
         return -1;
     }
 
-    private static Vec3 BodyFixedDirectionOf(WorldVessel entry, BodyRecord body)
+    public int AbundanceCacheCount => _abundanceCache.Count;
+
+    public static Vec3 BodyFixedDirectionOf(WorldVessel entry, BodyRecord body)
     {
         var fixedPoint = entry.LandedBodyFixed
             ?? BodyFixedFrame.FromInertial(entry.Vessel.RelativeState(body.Mu).Position, body.RotationAngleAt(entry.Vessel.UniversalTime));

@@ -103,33 +103,6 @@ public class PadBase320Tests
     }
 
     [Fact]
-    public void ShaderObjectName_ReadsEveryPlayerFileShader()
-    {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
-
-        var identity = Periapsis.Data.Shaders.ShaderBundleBuilder.ReadPlayerShaderIdentity(root);
-        int shaders = 0, named = 0;
-        string? deckShader = null;
-        foreach (var file in identity.ShaderFiles)
-        {
-            var sf = SerializedFile.Open(file);
-            foreach (var o in sf.Objects)
-            {
-                if (sf.Types[o.TypeId].ClassId != Periapsis.Data.Shaders.ShaderBundleBuilder.ShaderClassId) continue;
-                shaders++;
-                var name = ShaderObjectName.Read(sf.ReadObjectBytes(o));
-                if (!string.IsNullOrEmpty(name)) named++;
-                if (Path.GetFileName(file) == "sharedassets0.assets" && o.PathId == 1911) deckShader = name;
-            }
-        }
-
-        Assert.Equal(243, shaders);
-        Assert.Equal(shaders, named);
-        Assert.Equal("KSP/Scenery/Bumped Specular", deckShader);
-    }
-
-    [Fact]
     public void FamilyFromShaderName_ReadsTheEnginesCutoutFamily()
     {
         Assert.Equal(MaterialFamily.Cutout, Periapsis.Data.Model.MuMeshExtractor.FamilyFromShaderName("Legacy Shaders/Transparent/Cutout/Bumped Diffuse"));

@@ -259,11 +259,6 @@ public class CommNetSession429Tests
         if (s == null)
             return;
         var part = s.World.Vessels[0].AssemblyParts!.FirstOrDefault(p => p.PartName is not null && s.IsHibernationPart(p.PartName));
-        if (part == null)
-        {
-            _out.WriteLine("this craft has no hibernating core");
-            return;
-        }
         s.Difficulty = On();
         Dsn(s, true);
         Run(s, 3);

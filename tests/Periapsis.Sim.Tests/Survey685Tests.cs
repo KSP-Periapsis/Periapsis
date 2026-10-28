@@ -207,6 +207,27 @@ public class Survey685Tests
         Assert.Null(s.GetAbundanceOverlay("Earth", "Ore"));
     }
 
+    /// <summary>Plan 728: the per-vessel cache used to never hit (WorldVessel is a record struct, so the index lookup always failed). It now hits, and a hit is bit-identical to a fresh reading.</summary>
+    [Fact]
+    public void The_abundance_cache_hits_and_reads_bit_identical_to_the_field()
+    {
+        var table = ResourceAbundanceTable.CreateDistributions("Ore", new AbundanceDistribution(100, 1, 15, 50, 3));
+        var s = Session(table, pad: true);
+        var entry = s.World.Vessels[P];
+        var body = s.World.Bodies.First(b => b.Id == entry.Vessel.DominantBodyId);
+        Assert.True(table.TryGetDistribution("Ore", body.Name!, out var distribution));
+        var expected = ResourceAbundanceField.FractionAt(s.ResourceSeed, body.Name!, "Ore", distribution, DemoFreePlaySession.BodyFixedDirectionOf(entry, body))
+            * s.ResourceAbundanceMultiplier;
+
+        Assert.Equal(0, s.AbundanceCacheCount);
+        var first = s.AbundanceAt(entry, "Ore");   // a miss: computed and stored
+        Assert.Equal(1, s.AbundanceCacheCount);
+        var second = s.AbundanceAt(entry, "Ore");  // a hit
+        Assert.Equal(1, s.AbundanceCacheCount);
+        Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(first));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(first), BitConverter.DoubleToInt64Bits(second));
+    }
+
     // ── Saved state ───────────────────────────────────────────────────────────────
 
     [Fact]

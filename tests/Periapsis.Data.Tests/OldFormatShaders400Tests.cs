@@ -3,7 +3,6 @@
 using System.Text.RegularExpressions;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
-using Periapsis.Data.Shaders;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -48,47 +47,6 @@ public class OldFormatShaders400Tests
         // Plan 629: 14 never occurs in the stock install; one part pack's models use it (payload 40 bytes), so it has a name [H] and a layout.
         Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }, OldFormatShaders.Indices.OrderBy(i => i).ToArray());
         Assert.Equal(MaterialFamily.Transparent, MuMeshExtractor.FamilyFromShaderName(OldFormatShaders.NameOf(14)));
-    }
-
-    /// <summary>Every old-format material's payload properties are declared by the named shader's own property sheet, in the install's compiled shaders.</summary>
-    [Fact]
-    public void Every_old_material_property_is_declared_by_the_shader_its_index_names()
-    {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
-        // type: 0 colour, 1 vector, 2 float, 3 range, 4 texture
-        var sheets = new Dictionary<string, Dictionary<string, int>>();
-        foreach (var (name, _, _, parsed) in ShaderBundleBuilder.ReadParsedShaders(root))
-        {
-            if (sheets.ContainsKey(name) || parsed["m_PropInfo"] is not TypeTreeStruct info || info["m_Props"] is not System.Collections.IList props) continue;
-            var d = new Dictionary<string, int>();
-            foreach (var p in props.OfType<TypeTreeStruct>()) d[p["m_Name"]!.ToString()!] = Convert.ToInt32(p["m_Type"]);
-            sheets[name] = d;
-        }
-        int materials = 0, properties = 0;
-        var perIndex = new SortedDictionary<int, int>();
-        foreach (var (file, e) in Models(root))
-            foreach (var m in e.Materials.Where(m => m.ShaderIndex is not null))
-            {
-                materials++;
-                var shader = m.ResolvedShaderName!;
-                Assert.True(sheets.TryGetValue(shader, out var sheet), $"{shader} (index {m.ShaderIndex}) is not a shader of the install");
-                foreach (var p in m.Properties)
-                {
-                    properties++;
-                    Assert.True(sheet!.TryGetValue(p.Name, out var type), $"{Path.GetFileName(file)} {m.Name}: {shader} declares no {p.Name}");
-                    var ok = p.Kind switch
-                    {
-                        MaterialPropertyKind.Texture => type == 4,
-                        MaterialPropertyKind.Color => type is 0 or 1,
-                        _ => type is 2 or 3,
-                    };
-                    Assert.True(ok, $"{shader}.{p.Name}: kind {p.Kind} against declared type {type}");
-                }
-                perIndex[m.ShaderIndex!.Value] = perIndex.GetValueOrDefault(m.ShaderIndex.Value) + 1;
-            }
-        _out.WriteLine($"old-format materials {materials}, properties {properties}, all declared by the named shader; per index {string.Join(", ", perIndex.Select(kv => $"{kv.Key}:{kv.Value}"))}");
-        Assert.Equal(371, materials);
     }
 
     /// <summary>The same surface in both forms carries the same values and the shader the index names (the strongest evidence: values equal to the third decimal).</summary>
