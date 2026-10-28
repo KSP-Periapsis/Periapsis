@@ -537,6 +537,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 418: the result of <paramref name="subjectId"/> anywhere on the vessel (every module and container), or null.</summary>
     private ScienceData? HeldSubject(int vesselIndex, string subjectId)
     {
+        if (SubjectStacks(subjectId))
+            return null;
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ScienceStates is not { Count: > 0 } map)
             return null;
         foreach (var text in map.Values)
@@ -546,6 +548,14 @@ public sealed partial class DemoFreePlaySession
                         return d;
         return null;
     }
+
+    /// <summary>Plan 703 (owner): "Collect All" takes a crew report out of the pod's experiment as well as every <c>dataIsCollectable</c> result (the pod states no such flag).</summary>
+    private static bool CollectAllTakes(Periapsis.Data.Science.ScienceExperimentModule m) =>
+        m.DataIsCollectable || string.Equals(m.ExperimentId, CrewReportExperimentId, StringComparison.Ordinal);
+
+    /// <summary>Plan 703 (owner design choice): crew reports stack, so they are exempt from plan 418's one-result-per-subject rule (docs/33 section 11).</summary>
+    private static bool SubjectStacks(string subjectId) =>
+        subjectId.StartsWith(CrewReportExperimentId + "@", StringComparison.Ordinal);
 
     /// <summary>Plan 418: "You already have a crew report from flying low over the Shores aboard".</summary>
     private static string DuplicateMessage(ScienceData held)
@@ -724,13 +734,13 @@ public sealed partial class DemoFreePlaySession
             var state = ScienceStateOf(vesselIndex, p.PartInstanceId);
             var experiments = ExperimentModulesOf(p.PartName);
             for (var k = 0; k < experiments.Count; k++)
-                if (experiments[k].DataIsCollectable && state.Module(k).Data is { } d)
-                    list.Add((p.PartInstanceId, k, 0, d, !seen.Add(d.SubjectId)));
+                if (CollectAllTakes(experiments[k]) && state.Module(k).Data is { } d)
+                    list.Add((p.PartInstanceId, k, 0, d, !SubjectStacks(d.SubjectId) && !seen.Add(d.SubjectId)));
             // Plan 598 (owner): the collect action takes what any other container holds (an EVA report stored in a pod); the in-vessel transfer keys
             // only gate the one-result transfer, not this gathering.
             if (ContainerModulesOf(p.PartName).Count > 0)
                 for (var i = 0; i < state.Stored.Count; i++)
-                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !seen.Add(state.Stored[i].SubjectId)));
+                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !SubjectStacks(state.Stored[i].SubjectId) && !seen.Add(state.Stored[i].SubjectId)));
         }
         return list;
     }
@@ -751,7 +761,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var p in all)
                 if (p.PartInstanceId != partId && ExperimentModulesOf(p.PartName).Count > 0)
                     for (var k = 0; k < ExperimentModulesOf(p.PartName).Count; k++)
-                        if (!ExperimentModulesOf(p.PartName)[k].DataIsCollectable && ScienceStateOf(vesselIndex, p.PartInstanceId).Module(k).Data is not null)
+                        if (!CollectAllTakes(ExperimentModulesOf(p.PartName)[k]) && ScienceStateOf(vesselIndex, p.PartInstanceId).Module(k).Data is not null)
                             kept++;
         return kept > 0 ? "no data elsewhere on the craft to collect (" + kept + " result" + (kept == 1 ? "" : "s") + " stay in their instrument)" : "no data elsewhere on the craft";
     }

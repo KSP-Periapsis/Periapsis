@@ -29,14 +29,6 @@ Over a desert area of the home planet, seen from altitude, the ground has many b
 
 Distances such as Ap 21,781.9 km or 16,000 km are hard to read. Owner: switch to larger units: Mm (megametres) from 10,000 km, then Gm, with a few significant digits (21.78 Mm). Do it in the one shared distance formatter so the map markers, HUD, part windows and planner all change together; check the original's thresholds and keep them if it has them.
 
-### Science: transmission takes its electric charge in one chunk at the end - [owner, 2026-10-27]
-
-Sending data home takes all the electric charge at once when the transmission completes. As in the original, it should work out the charge the whole transmission needs (the antenna's packet cost per packet, from its config) and draw it packet by packet over the transmission time; if the charge runs out, the transmission is cancelled (the original keeps the partial science already sent and the remaining data; check against the original and the antenna module's fields).
-
-### Science: a second crew report can no longer be stored - [owner, 2026-10-27, regression]
-
-The owner can no longer store more than one crew report; it worked a few days ago. **Owner design choice, 2026-10-27:** crew reports may stack (the original allows it through the EVA, store, board, run-again routine; we skip the routine), so they are exempt from plan 418's one-result-per-subject rule; other experiments keep it, and the original's diminishing science per subject still applies. Record the exception in docs/33 section 11 (the paragraph starting 'Improving on the original'). Same flight: the craft's experiment storage unit no longer collects the crew report either (Collect All), which also worked a couple of days ago; likely the same cause, so fix both together. Find what changed: bisect the science commits since 2026-10-22, plan 648 first (an experiment posts a toast and opens no dialog; Review data on the part or pod), then plans 568/569 (Collect All discards duplicates) and 511.
-
 ### Staging: the body and atmosphere dropdowns do not match the UI style - [owner, 2026-10-27, visual]
 
 The staging panel's dropdowns for the reference body and the atmosphere (for the delta-v readout) look different from the rest of the interface. Restyle them through UiKit/UiTheme (an option button and popup in the kit's style), not per screen.

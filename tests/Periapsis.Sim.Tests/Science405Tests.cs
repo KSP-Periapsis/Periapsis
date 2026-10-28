@@ -300,7 +300,9 @@ public class Science405Tests
         Assert.Null(s.StartTransmission(0, thermometer, 0, data));
         Run(s, 5);
         Assert.NotNull(s.ScienceStateOf(0, thermometer).Module(0).Data);
-        Assert.Contains("waiting for charge", s.GetScienceInfoLines(0, thermometer).Last(l => l.Key == "ScienceTransmit").Value);
+        // Plan 703: with no charge the transmission is cancelled (the data is kept), not left waiting.
+        Assert.Equal(0, s.ScienceTransmissionsInProgress);
+        Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
         Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted));
     }
 

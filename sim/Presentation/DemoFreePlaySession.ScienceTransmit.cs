@@ -24,7 +24,6 @@ internal sealed class ScienceTransmitJob
     public double IntervalSeconds;
     public double ChargePerPacket;
     public double Timer;
-    public bool Stalled;
 
     /// <summary>Plan 429: the link is gone (no connection): the packets wait, nothing is lost, and the transmission resumes with the link.</summary>
     public bool Paused;
@@ -221,23 +220,57 @@ public sealed partial class DemoFreePlaySession
                     + job.Packets.ToString(CultureInfo.InvariantCulture) + " packets sent.");
             }
             job.Timer += dt * ScienceLink.RateScale(job.VesselName);
+            var cancelled = false;
             while (job.Sent < job.Packets && job.Timer >= job.IntervalSeconds)
             {
+                // Plan 703 (owner; the original): each packet pays its charge as it goes; when the charge runs out the transmission is cancelled.
                 if (!TryDrawCharge(vi, job.ChargePerPacket))
                 {
-                    job.Stalled = true;
-                    job.Timer = job.IntervalSeconds;
+                    _scienceJobs.RemoveAt(j);
+                    CancelTransmission(vi, job, sourcePart.PartName, data);
+                    cancelled = true;
                     break;
                 }
-                job.Stalled = false;
                 job.Sent++;
                 job.Timer -= job.IntervalSeconds;
             }
+            if (cancelled)
+                continue;
             if (job.Sent < job.Packets)
                 continue;
             _scienceJobs.RemoveAt(j);
             CompleteTransmission(vi, job, sourcePart.PartName, data);
         }
+    }
+
+    /// <summary>
+    /// Plan 703 (the original's behaviour, owner): the charge ran out mid-transmission. The packets already sent are banked as a partial transmission (their share of the data and of the value)
+    /// and the rest of the data stays in its holder; nothing is sent when no packet got out. A message says so.
+    /// </summary>
+    private void CancelTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
+    {
+        var fraction = job.Packets > 0 ? (double)job.Sent / job.Packets : 0.0;
+        if (job.Sent > 0)
+        {
+            var sentPart = data with { Amount = data.Amount * fraction };
+            var remaining = data with { Amount = data.Amount * (1.0 - fraction) };
+            var state = ScienceStateOf(vesselIndex, job.SourcePartId);
+            if (job.SourceModule == ScienceDialogRequest.ContainerModule)
+            {
+                var list = state.Stored.ToList();
+                list[IndexOfSubject(list, job.SubjectId)] = remaining;
+                SetScienceState(vesselIndex, job.SourcePartId, state.WithStored(list));
+            }
+            else if (job.SourceModule < ExperimentModulesOf(sourcePartName).Count)
+                SetScienceState(vesselIndex, job.SourcePartId, state.WithModule(state.Module(job.SourceModule) with { Data = remaining }));
+            var value = ScienceExperiments?.Find(data.ExperimentId) is { } def
+                ? ScienceValueEstimate.Transmitted(def, ScienceBodies, data.BodyName, data.Situation, data.TransmitScalar, data.LabBoost) * fraction
+                : 0.0;
+            RaiseScience(ScienceEventKind.Transmitted, job.VesselName, job.SourcePartId, sentPart, value);
+        }
+        PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: " + data.Title,
+            "Out of electric charge after " + job.Sent.ToString(CultureInfo.InvariantCulture) + " of " + job.Packets.ToString(CultureInfo.InvariantCulture)
+            + " packets" + (job.Sent > 0 ? "; the rest of the data is kept" : "; the data is kept"));
     }
 
     private void CompleteTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
@@ -270,7 +303,7 @@ public sealed partial class DemoFreePlaySession
             if (job.VesselName != name || (job.SourcePartId != partId && job.AntennaPartId != partId))
                 continue;
             return "Transmitting " + job.SubjectId + ": " + job.Sent.ToString(CultureInfo.InvariantCulture) + "/" + job.Packets.ToString(CultureInfo.InvariantCulture)
-                + " packets" + (job.Paused ? " (paused: " + job.PauseReason + ")" : job.Stalled ? " (waiting for charge)" : "");
+                + " packets" + (job.Paused ? " (paused: " + job.PauseReason + ")" : "");
         }
         return null;
     }

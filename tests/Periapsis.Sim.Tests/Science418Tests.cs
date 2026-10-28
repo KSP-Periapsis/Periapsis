@@ -73,11 +73,8 @@ public class Science418Tests
         s.DismissScienceDialog();
         Assert.Null(s.ScienceStateOf(0, pod).Module(0).Data);
         Assert.Single(s.ScienceStateOf(0, pod).Stored);
-        // The same subject again (same place) is refused with the message.
-        var refusal = s.ExperimentRunRefusal(0, pod, 0);
-        _out.WriteLine(refusal);
-        Assert.StartsWith("You already have a crew report from landed", refusal);
-        Assert.EndsWith("aboard", refusal);
+        // Plan 703: the crew report is exempt from the rule, so the same subject again (same place) runs.
+        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
         // A new situation is a new subject: it runs, and Keep stores a second result.
         var home = s.DebugBodies().First(b => b.Name == "Kerbin");
         Assert.True(s.DebugSetCircularOrbit(home.Id, 100_000, out var message), message);
@@ -87,7 +84,7 @@ public class Science418Tests
         Assert.Null(s.ExecuteScienceDialogAction(s.PendingScienceDialog!, 0, 0, "keep"));
         Assert.Equal(2, s.ScienceStateOf(0, pod).Stored.Count);
         Assert.NotEqual(s.ScienceStateOf(0, pod).Stored[0].SubjectId, s.ScienceStateOf(0, pod).Stored[1].SubjectId);
-        Assert.Contains("already have", s.ExperimentRunRefusal(0, pod, 0));
+        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
         // Moving a stored duplicate inside the vessel never creates a second copy, and a transmit-free vessel keeps both.
         Assert.Equal(2, s.ScienceDataOf(0).Count);
     }
