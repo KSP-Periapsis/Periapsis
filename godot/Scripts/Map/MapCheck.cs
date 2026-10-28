@@ -249,11 +249,18 @@ public sealed partial class MapCheck
                 break;
             case 9 when t >= _nextAt - 1e-9:
                 // Zoomed out so that the moon, the home body and the vessel are all on screen for the clicks.
-                _map.Camera.OrbitMetres = 4.0e7;
+                _map.Camera.OrbitMetres = ClickZooms[_zoomTry];
                 _nextAt = t + 0.1;
                 _step = 91;
                 break;
             case 91 when t >= _nextAt - 1e-9:
+                // Plan 715: at a small window the HUD (the navball) can sit over the vessel's dot, and a click there is the HUD's, rightly. Try another zoom first.
+                if (_zoomTry < ClickZooms.Length - 1 && _map.Markers.Screen.TryGetValue("vessel", out var dotAt) && CoveredBy(Viewport, dotAt))
+                {
+                    _zoomTry++;
+                    _step = 9;
+                    break;
+                }
                 ClickTests();
                 _step = 10;
                 break;
@@ -655,6 +662,25 @@ public sealed partial class MapCheck
 
     // ---- phase 5: clicks and leaving -----------------------------------------------------------------------------------------------
 
+    private static readonly double[] ClickZooms = { 4.0e7, 3.0e7, 5.5e7, 2.2e7, 7.0e7 };
+    private int _zoomTry;
+
+    /// <summary>Plan 715: true when a visible control that takes the mouse is drawn over the point.</summary>
+    private static bool CoveredBy(Node node, Vector2 point)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Control control && control.IsVisibleInTree() && control.MouseFilter != Control.MouseFilterEnum.Ignore
+                && control.GetGlobalRect().HasPoint(point))
+                return true;
+            if (child is CanvasItem { Visible: false })
+                continue;
+            if (CoveredBy(child, point))
+                return true;
+        }
+        return false;
+    }
+
     private void DoubleClick(Vector2 position)
     {
         for (var i = 0; i < 2; i++)
@@ -670,6 +696,7 @@ public sealed partial class MapCheck
         var section = new Dictionary<string, object?>();
         if (_map.Markers.Screen.TryGetValue("vessel", out var vessel))
         {
+            section["vesselScreen"] = $"{vessel.X:0},{vessel.Y:0}";
             DoubleClick(vessel);
             section["afterDoubleClickOnVessel"] = _map.CurrentFocusName;
             if (_map.FocusVesselIndex != DemoFreePlaySession.PrimaryVesselIndex)

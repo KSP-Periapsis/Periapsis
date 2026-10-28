@@ -40,6 +40,8 @@ public static class HarnessDefaults
         ["plumes"] = new(KerbalX, null),
         ["smoke"] = new(KerbalX, null),
         ["input"] = new(KerbalX, null),
+        ["pad-idle"] = new(KerbalX, null), // plan 715
+        ["launch"] = new(KerbalX, null), // plan 715
         // Kerbal X in orbit.
         ["report"] = new(KerbalX, "orbit"),
         ["vessels"] = new(KerbalX, "orbit"),
