@@ -134,11 +134,13 @@ public sealed partial class MapView
         {
             var focused = body.Id == FocusBodyId;
             // Plan 705: no hover name on a body seen up close (its disc fills much of the view); a focused body keeps its name past the edge.
-            var hovered = MapCameraRules.HoverNameAllowed(radiusPixels, GetViewport().GetVisibleRect().Size.Y)
+            // Plan 726: the same size rule for a focused body: on a wide view a disc of several hundred pixels still had its edge inside the margin and the name sat over the middle.
+            var smallEnough = MapCameraRules.HoverNameAllowed(radiusPixels, GetViewport().GetVisibleRect().Size.Y);
+            var hovered = smallEnough
                 && !_camera.IsPositionBehind(root.Position)
                 && _camera.UnprojectPosition(root.Position).DistanceTo(GetViewport().GetMousePosition()) <= radiusPixels;
             var edgeX = _camera.IsPositionBehind(root.Position) ? float.MaxValue : _camera.UnprojectPosition(root.Position).X + radiusPixels;
-            if ((!focused && !hovered) || edgeX > GetViewport().GetVisibleRect().Size.X - UiTheme.Px(120f))
+            if (!smallEnough || (!focused && !hovered) || edgeX > GetViewport().GetVisibleRect().Size.X - UiTheme.Px(120f))
                 name = ""; // a disc that fills the view has its edge off screen: no name rather than one over its middle
             else
                 shift = Mathf.Min(radiusPixels, 4000f) + UiTheme.Px(4f); // past the disc's edge, never over its middle

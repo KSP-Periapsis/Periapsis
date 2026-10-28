@@ -362,6 +362,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         // Plan 725: zoomed close to the home body, its name is not over its middle.
         ZoomSweep(false);
         ZoomSweep(true);
+        // Plan 726: the coast and a lake of the home planet at the closest body zoom, and the name label there.
+        CoastShot("coast-lake", -5.4, 68.25);
+        CoastShot("coast-desert", 1.405, -137.417);
+        CoastShot("coast-owner", 1.405, 90.0 + 137.417); // the owner's coordinates in the look convention (east grows with atan2(x, -z)): elevation longitude = 90 - lon
 
         // I. Terminate: cancel, then confirm on the person.
         DoThenWait(() => Press(T.View.RowButtons[KeyOfName(Person)]), 5);
@@ -1097,6 +1101,97 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
     private readonly List<object> _zoomRows = new();
 
+    /// <summary>Plan 726: how many separate sea-coloured patches under 40 px across (at quarter resolution, 10x10 cells at most) the map area of a picture holds. Sea is blue well over red and green (the globe's own test). Both pictures of a shore reported
+    /// 20 or more small patches before the fix, where single texels of sea showed inland as crosses; the report carries the number.</summary>
+    private static int CountSeaSpecks(Image image)
+    {
+        var w = image.GetWidth() / 4;
+        var h = image.GetHeight() / 4;
+        var sea = new bool[w * h];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                if (x * 4 < 400 || x * 4 > 1580 || y * 4 < 100 || y * 4 > 1030)
+                    continue; // the map's own area, clear of the panels
+                var c = image.GetPixel(x * 4, y * 4);
+                sea[y * w + x] = c.B - Math.Max(c.R * 1.5f, c.G) > 0.03f;
+            }
+        }
+        var seen = new bool[w * h];
+        var specks = 0;
+        var stack = new Stack<int>();
+        for (var start = 0; start < sea.Length; start++)
+        {
+            if (!sea[start] || seen[start])
+                continue;
+            var area = 0;
+            var touchesEdge = false;
+            seen[start] = true;
+            stack.Push(start);
+            while (stack.Count > 0)
+            {
+                var i = stack.Pop();
+                area++;
+                var x = i % w;
+                var y = i / w;
+                if (x * 4 <= 404 || x * 4 >= 1576 || y * 4 <= 104 || y * 4 >= 1026)
+                    touchesEdge = true;
+                foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                {
+                    var nx = x + dx;
+                    var ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                        continue;
+                    var n = ny * w + nx;
+                    if (sea[n] && !seen[n])
+                    {
+                        seen[n] = true;
+                        stack.Push(n);
+                    }
+                }
+            }
+            if (area <= 100 && !touchesEdge)
+                specks++;
+        }
+        return specks;
+    }
+
+    /// <summary>Plan 726: aims the station camera at a point of the home body (elevation-map latitude and longitude, degrees), zooms to the closest a body allows, takes a picture and checks no name sits over the disc.</summary>
+    private void CoastShot(string name, double latDegrees, double lonDegrees)
+    {
+        Do(() =>
+        {
+            if (Flight.StationMap!.AbundanceOn)
+                Press(T.View.Overlays.ButtonFor(MapView.ResourceOverlayId(MapView.AbundanceResource)));
+        });
+        WaitFrames(3);
+        Do(() =>
+        {
+            var unit = Periapsis.Sim.Frames.BodyFixedFrame.FromElevationSpherical(latDegrees * Math.PI / 180.0, lonDegrees * Math.PI / 180.0, 1.0);
+            Flight.StationMap!.AimAtWaypoints(S.PadBodyId, new[] { unit });
+        });
+        WaitFrames(3);
+        for (var i = 0; i < 12; i++)
+        {
+            Do(() => Flight.StationMap!.Zoom(+1));
+            WaitFrames(1);
+        }
+        WaitFrames(30);
+        Do(() =>
+        {
+            var map = Flight.StationMap!;
+            var disc = map.BodyDiscPixels(map.SphereRoot(S.PadBodyId));
+            var label = map.BodyNames.TryGetValue(S.PadBodyId, out var n) ? n : "";
+            var specks = CountSeaSpecks(map.GetViewport().GetTexture().GetImage());
+            _report[name] = new { disc, label, seaSpecks = specks };
+            Check(specks <= 6, $"{name}: {specks} separate specks of sea under 40 px in the map area (the coast's crosses and dashes); at most 6");
+            if (label.Length > 0 && !MapCameraRules.HoverNameAllowed(disc, map.GetViewport().GetVisibleRect().Size.Y))
+                Fail($"{name}: the home body's name \"{label}\" is shown with the disc {disc:F0} px in a view {map.GetViewport().GetVisibleRect().Size.Y:F0} px high");
+            Shot("tracking-" + name);
+        });
+    }
+
     /// <summary>Zooms in a notch at a time on the home body (or the orbiter) and records, per notch, the disc and the name its marker carries; a name is allowed only with the disc's whole edge on screen.</summary>
     private void ZoomSweep(bool onVessel)
     {
@@ -1125,7 +1220,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
                 var centre = behind ? new Vector2(-1e6f, -1e6f) : camera.UnprojectPosition(root.Position);
                 var width = map.GetViewport().GetVisibleRect().Size.X;
                 _zoomRows.Add(new { disc, name, centreX = centre.X, behind });
-                if (name.Length > 0 && (behind || centre.X + disc > width))
+                if (name.Length > 0 && (behind || centre.X + disc > width || !MapCameraRules.HoverNameAllowed(disc, map.GetViewport().GetVisibleRect().Size.Y)))
                     Fail($"the home body's name \"{name}\" is shown over its disc ({disc:F0} px, centre {centre.X:F0}, view {width:F0}, vessel focus {onVessel})");
             });
         }

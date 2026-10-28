@@ -47,10 +47,64 @@ public static class GlobeShader
     /// coast. <c>map_deoutline</c> returns the least cyan of the pixel and its four neighbours one and a half footprints away, so the coast meets the ocean with no line. The terrain and the globe both use it.
     /// </summary>
     public const string DeOutlineChunk = @"
+bool map_is_sea(vec3 c) { return c.b - max(c.r * 1.5, c.g) > 0.03; }
+
+// Plan 726: a texel of the map with its outline taken out: the least cyan of the texel and its eight neighbours, but only when it is clearly more cyan than that (a plain coast is left as it is).
+// p is a texel index (wrapped by the caller); the 4x4 block's texels are in blk[] (row major).
+vec3 map_clean_texel(vec3 blk[16], int ix, int iy) {
+    vec3 c = blk[iy * 4 + ix];
+    vec3 best = c;
+    float best_s = min(c.g, c.b);
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec3 n = blk[(iy + dy) * 4 + (ix + dx)];
+            float sc = min(n.g, n.b);
+            if (sc < best_s) { best_s = sc; best = n; }
+        }
+    }
+    if (min(c.g, c.b) - best_s > 0.08) { return best; }
+    // Plan 726: one or two texels of sea in a ring of land (or of land in a ring of sea) are noise in the map, not a lake: the texel takes the mean of the other kind in its ring, so no pit or speck shows when the texel is magnified.
+    bool c_sea = map_is_sea(c);
+    int same = 0;
+    vec3 ring_sum = vec3(0.0);
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) { continue; }
+            vec3 n = blk[(iy + dy) * 4 + (ix + dx)];
+            if (map_is_sea(n) == c_sea) { same++; } else { ring_sum += n; }
+        }
+    }
+    return same <= 1 ? ring_sum / float(8 - same) : c;
+}
+
 vec3 map_deoutline(sampler2D t, vec2 uv, vec3 c) {
-    vec2 tsz0 = vec2(textureSize(t, 0));
+    ivec2 isz = textureSize(t, 0);
+    vec2 tsz0 = vec2(isz);
     vec2 fp = vec2(length(dFdx(uv * tsz0)), length(dFdy(uv * tsz0)));
-    vec2 unit = max(max(fp.x, fp.y), 1.0) / tsz0;
+    float fpm = max(fp.x, fp.y);
+    // Plan 726: magnified (a texel is more than a pixel), the outline is taken out of each of the four texels around the point and the four are blended as the texture filter would: no neighbour is picked by
+    // position, so the coast has no cross-shaped dashes and no rows of rectangles.
+    vec3 near_c = c;
+    if (fpm < 1.6) {
+        vec2 q = uv * tsz0 - 0.5;
+        ivec2 p0 = ivec2(floor(q)) - 1;
+        vec2 w = fract(q);
+        vec3 blk[16];
+        for (int j = 0; j < 4; j++) {
+            for (int i = 0; i < 4; i++) {
+                ivec2 pp = p0 + ivec2(i, j);
+                pp = ((pp % isz) + isz) % isz;
+                blk[j * 4 + i] = texelFetch(t, pp, 0).rgb;
+            }
+        }
+        vec3 a = map_clean_texel(blk, 1, 1);
+        vec3 b = map_clean_texel(blk, 2, 1);
+        vec3 d = map_clean_texel(blk, 1, 2);
+        vec3 e = map_clean_texel(blk, 2, 2);
+        near_c = mix(mix(a, b, w.x), mix(d, e, w.x), w.y);
+    }
+    if (fpm < 0.8) { return near_c; }
+    vec2 unit = max(fpm, 1.0) / tsz0;
     vec3 best = c;
     float best_s = min(c.g, c.b);
     for (int ring = 1; ring <= 2; ring++) {
@@ -62,7 +116,7 @@ vec3 map_deoutline(sampler2D t, vec2 uv, vec3 c) {
             if (sc < best_s) { best_s = sc; best = taps[i]; }
         }
     }
-    return best;
+    return fpm < 1.6 ? mix(near_c, best, smoothstep(0.8, 1.6, fpm)) : best;
 }
 ";
 
