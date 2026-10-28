@@ -81,8 +81,10 @@ public sealed partial class EditorToolStrip : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _row = UiKit.Segmented(new[] { "Place", "Move", "Rotate", "Re-root" }, 0, i => Choose(Tools[i]));
         _row.Name = "Tools";
-        var strip = new HBoxContainer();
-        strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var strip = new HFlowContainer(); // plan 716: wraps to two rows where the room between the side panels is short
+        _strip = strip;
+        strip.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap));
+        strip.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap));
         strip.AddChild(_row);
         _clear = StripButton(ToolIcons.Trash, "Clear", "Clear: empty the craft (asks first)");
         _clear.Name = "Clear";
@@ -110,6 +112,7 @@ public sealed partial class EditorToolStrip : Control
         _lift.Pressed += () => LiftToggled?.Invoke();
         strip.AddChild(_lift);
         var panel = UiKit.Panel(strip);
+        _panel = panel;
         panel.Name = "ToolStripPanel";
         panel.MouseFilter = MouseFilterEnum.Stop;
         panel.SetAnchorsPreset(LayoutPreset.CenterTop);
@@ -127,6 +130,65 @@ public sealed partial class EditorToolStrip : Control
         _offsetPanel.Visible = false;
         AddChild(_offsetPanel);
         Refresh();
+    }
+
+    private PanelContainer? _panel;
+    private double _lastTop = double.NaN, _lastWidth = double.NaN, _lastX = double.NaN;
+    private Container? _strip;
+
+    /// <summary>Plan 716: the controls the row must not cover (the craft summary pill, the career bar); where it would, the row drops below them.</summary>
+    public Func<Control?[]>? Avoid { get; set; }
+
+    private void KeepClear()
+    {
+        if (_panel is null || Avoid is null)
+            return;
+        var baseTop = UiTheme.Px(UiTheme.EditorToolStripTop);
+        var gap = UiTheme.Px(UiTheme.Gap);
+        var screen = GetViewport().GetVisibleRect().Size.X;
+        // The width the row needs on one line.
+        double natural = _panel.GetThemeStylebox("panel").GetMinimumSize().X - gap;
+        foreach (var child in _strip!.GetChildren())
+            if (child is Control { Visible: true } c)
+                natural += c.GetCombinedMinimumSize().X + gap;
+        var left = (screen - natural) * 0.5;
+        double top = baseTop;
+        double clearBottom = 0;
+        foreach (var other in Avoid())
+        {
+            if (other is not { Visible: true })
+                continue;
+            var r = other.GetGlobalRect();
+            if (left < r.End.X + gap && left + natural > r.Position.X - gap && top < r.End.Y + gap && top + 50 > r.Position.Y)
+                clearBottom = Math.Max(clearBottom, r.End.Y + gap);
+        }
+        var dropped = clearBottom > 0;
+        // Dropped below them, the row sits between the catalogue and the staging column, wrapping to two rows when that is narrower than one line.
+        var sideLeft = UiTheme.Px(UiTheme.Margin + UiTheme.EditorCatalogueWidth) + gap;
+        var sideRight = screen - UiTheme.Px(UiTheme.Margin + UiTheme.EditorStagingWidth) - gap;
+        var width = dropped ? Math.Min(natural, sideRight - sideLeft) : natural; // a flow container is as narrow as its widest child unless told
+        var x = dropped ? sideLeft + (sideRight - sideLeft - width) * 0.5 : 0;
+        if (dropped)
+            top = clearBottom;
+        if (Math.Abs(top - _lastTop) < 0.01 && Math.Abs(width - _lastWidth) < 0.01 && Math.Abs(x - _lastX) < 0.01)
+            return;
+        (_lastTop, _lastWidth, _lastX) = (top, width, x);
+        if (dropped)
+        {
+            _panel.SetAnchorsPreset(LayoutPreset.TopLeft);
+            _panel.GrowHorizontal = GrowDirection.End;
+            _panel.OffsetLeft = x;
+            _panel.CustomMinimumSize = new Vector2(width, 0);
+        }
+        else
+        {
+            _panel.SetAnchorsPreset(LayoutPreset.CenterTop);
+            _panel.GrowHorizontal = GrowDirection.Both;
+            _panel.CustomMinimumSize = new Vector2(width, 0);
+        }
+        _panel.OffsetTop = top;
+        if (_offsetPanel is not null)
+            _offsetPanel.OffsetTop = top + UiTheme.Px(UiTheme.SettingsRowHeight) * (dropped ? 2 : 1) + UiTheme.Px(UiTheme.Gap) * 4;
     }
 
     private Label? _offsetLabel;
@@ -174,6 +236,7 @@ public sealed partial class EditorToolStrip : Control
     public override void _Process(double delta)
     {
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.tool-strip");
+        KeepClear();
         Refresh();
     }
 

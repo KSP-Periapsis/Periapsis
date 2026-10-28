@@ -327,7 +327,9 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             var view = Flight.Hub!.View;
             _report["hubResources"] = new[] { view.ScienceText, view.FundsText, view.ReputationText };
             Check(view.ResourcePill.Visible && view.ScienceText == "0.0" && view.FundsText == "25,000" && view.ReputationText == "0", $"the career hub must show science 0.0, funds 25,000 and reputation 0 (read {view.ScienceText}, {view.FundsText}, {view.ReputationText})");
-            Check(view.ResourcePill.GetGlobalRect().GetCenter().X > 0 &&Math.Abs(view.ResourcePill.GetGlobalRect().GetCenter().X - view.GetViewport().GetVisibleRect().Size.X * 0.5) < 3, "the pill is centred at the top");
+            var pillRect = view.ResourcePill.GetGlobalRect();
+            var viewSize = view.GetViewport().GetVisibleRect().Size;
+            Check(pillRect.Position.Y >= 0 && pillRect.Position.Y < viewSize.Y * 0.1f && pillRect.End.X <= viewSize.X + 0.5f && pillRect.End.X > viewSize.X * 0.8f, $"the pill sits in the top right corner (plan 485; rect {pillRect})");
             Shot("modes-hub.png");
         });
 

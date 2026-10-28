@@ -191,6 +191,20 @@ public sealed partial class CareerUiCheck
                 _report["statsPill"] = new { x = (int)statsRect.Position.X, width = (int)statsRect.Size.X, height = (int)statsRect.Size.Y };
                 Check(statsRect.Position.X >= 0 && statsRect.End.X <= view.Size.X - UiTheme.Px(UiTheme.EditorStagingWidth) && statsRect.End.X <= barRect.Position.X, "the summary pill lies in the top left, clear of the career bar");
             }
+            // Plan 716: the tool row (Place, Move, Rotate, Re-root, Clear, CoM, CoT, CoL) overlaps neither the summary pill nor the career bar.
+            var toolPanel = editor.ToolStrip.FindChild("ToolStripPanel", true, false) as Control;
+            if (toolPanel is { Visible: true } && stats is { Visible: true })
+            {
+                var toolRect = toolPanel.GetGlobalRect();
+                _report["toolRow"] = new { x = (int)toolRect.Position.X, right = (int)toolRect.End.X, y = (int)toolRect.Position.Y, bottom = (int)toolRect.End.Y };
+                Check(!toolRect.Intersects(stats.GetGlobalRect()), $"the tool row must not overlap the summary pill (tools {toolRect}, pill {stats.GetGlobalRect()})");
+                Check(!toolRect.Intersects(barRect), $"the tool row must not overlap the career bar (tools {toolRect}, bar {barRect})");
+                Check(toolRect.Position.X >= 0 && toolRect.End.X <= view.Size.X, $"the tool row lies inside the screen ({toolRect})");
+                if (toolRect.Position.Y > UiTheme.Px(UiTheme.EditorToolStripTop) + 1)
+                    Check(toolRect.Position.X >= UiTheme.Px(UiTheme.Margin + UiTheme.EditorCatalogueWidth), $"the dropped tool row must lie right of the parts catalogue ({toolRect})");
+                if (editor.FindChild("StagingPanel", true, false) is Control { Visible: true } staging)
+                    Check(!toolRect.Intersects(staging.GetGlobalRect()), $"the tool row must not overlap the staging column ({toolRect} vs {staging.GetGlobalRect()})");
+            }
             Shot("career-ui-editor-limits.png");
         });
         // At the top level the craft is inside every limit; the cost readout then shows the launch charge with the strategy's discount.

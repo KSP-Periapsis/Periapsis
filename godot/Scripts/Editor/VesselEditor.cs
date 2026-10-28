@@ -589,6 +589,7 @@ public sealed partial class VesselEditor : Node
                 _gizmo.ClearSelection();
             UpdateStatus();
         };
+        _toolStrip.Avoid = () => new Control?[] { _topBar?.StatsPill, _topBar?.Career };
         _ui.AddChild(_toolStrip);
         _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos, Inventory = InventoryContext };
         _partWindows.InventoryRefused += why => Note("Inventory: " + why);

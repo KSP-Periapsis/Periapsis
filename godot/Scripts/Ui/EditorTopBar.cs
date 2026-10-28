@@ -271,6 +271,9 @@ public sealed partial class EditorTopBar : Control
     /// <summary>The craft summary pill's tooltip (the limits with their buildings and the reasons).</summary>
     public string LimitsTooltip => _statsPill?.TooltipText ?? "";
 
+    /// <summary>The craft summary pill (top left; plan 716: the tool row keeps clear of it).</summary>
+    public Control? StatsPill => _statsPill;
+
     /// <summary>True while a limit is exceeded (a figure drawn in the danger colour).</summary>
     public bool LimitsOver => _limitsRow is { Visible: true } && _limitsTone == LimitTone.Over;
 
