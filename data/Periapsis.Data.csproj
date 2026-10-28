@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- Plan 399: NVorbis (MIT) decodes standard Ogg Vorbis; the FSB5 Vorbis banks are wrapped into an in-memory Ogg stream first (data/Audio/FsbVorbis). -->
     <PackageReference Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
