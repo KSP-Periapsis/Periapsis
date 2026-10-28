@@ -45,14 +45,6 @@ The staging panel's dropdowns for the reference body and the atmosphere (for the
 
 When dragging a stage to rearrange the stack, a line shows the drop place between stages, but none is drawn when the drop place is above the top stage. Dropping there works; only the line is missing. Likewise, dragging over the centre of a stage box (dropping into that stage) works but shows no indicator at all; it needs its own highlight (the box itself), distinct from the between-stages line.
 
-### Editor: picking up a part drops its attached wheel - [owner, 2026-10-27]
-
-In the VAB, a pod that is not the root part had an LY-05 wheel attached to it. Picking the pod up (making it the held ghost part) removed the wheel; the wheel should come along as the pod's child, like any other attached part. Check whether wheels (or surface-attached children generally) are left out of the held subtree.
-
-### Career: launching from the home planet completes the star's orbit and explore milestones - [owner, 2026-10-27]
-
-During an ordinary launch from the home planet the player was told they had reached orbit of the star and explored it (the 'orbit' and 'explore' records for the star). Likely the milestone check reads the vessel's reference body wrongly during launch (the star taken as the body, or the star's sphere of influence counted while still inside the home planet's). Owner: in the original these records need the vessel to be outside the home planet's sphere of influence, in orbit of the star. Check which body the progress tracker is handed on the pad and in the first seconds of flight.
-
 ### Editor: a 3x part attached to a Mirror 2x part places only one part - [owner, 2026-10-27]
 
 Holding a part at 3x over a part that was placed in Mirror mode (2x) and attaching it places a single part. The original (owner confirmed) takes the target's count: the held part goes onto every member of the target's Mirror group (2 parts). Radial is not affected (it is only 2x). This touches symmetry, so check the owner's rule on mirroring changes before fixing.

@@ -283,7 +283,8 @@ public sealed partial class DemoFreePlaySession
     {
         {
             var entry = World.Vessels[i];
-            if (entry.Kind is VesselKind.Flag or VesselKind.GroundFixture)
+            // Plan 706: an asteroid orbits the star and is nobody's vessel: seen here it completed the star's orbit and explore records on every launch.
+            if (entry.Kind is VesselKind.Flag or VesselKind.GroundFixture or VesselKind.SpaceObject)
                 return null;
             var body = FindBody(World, entry.Vessel.DominantBodyId);
             if (body.Name is not { Length: > 0 } bodyName)

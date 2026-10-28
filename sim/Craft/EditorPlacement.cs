@@ -684,6 +684,13 @@ public static class EditorPlacement
                 return true;
             }
         }
+        // Plan 706: a part with no surface node of its own that took a side-mount was attached to the generic surface node (EditorSurfaceAttach.EvaluateMount); the key is stored, the node is not
+        // in the definition, so re-attaching a picked-up branch dropped that child (a wheel on a pod).
+        if (AttachmentNode.IsSurfaceKey(nodeKey))
+        {
+            node = new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+            return true;
+        }
         return false;
     }
 
