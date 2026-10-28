@@ -39,6 +39,22 @@ public class GameSettingsStoreTests
     #region Path resolution
 
     [Fact]
+    public void ResolveSettingsPath_Folder_MeansTheFileInsideIt_AndSaveWorks()
+    {
+        // Plan 717: -game-settings given a folder crashed the boot (a save onto a folder threw).
+        var folder = Path.Combine(_dir, "asfolder");
+        Directory.CreateDirectory(folder);
+        var expected = Path.Combine(Path.GetFullPath(folder), GameSettingsStore.FileName);
+
+        Assert.Equal(expected, GameSettingsStore.ResolveSettingsPath(folder));
+        Assert.Equal(expected, GameSettingsStore.ResolveSettingsPath(Path.Combine(_dir, "notyet") + Path.DirectorySeparatorChar)
+            .Replace("notyet", "asfolder"));
+
+        GameSettingsStore.Save(GameSettingsFile.Default, folder);
+        Assert.True(File.Exists(expected));
+    }
+
+    [Fact]
     public void ResolveSettingsPath_ExplicitArgument_WinsOverEnvironment()
     {
         var previous = Environment.GetEnvironmentVariable(GameSettingsStore.EnvSettingsPath);

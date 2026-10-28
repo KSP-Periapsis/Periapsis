@@ -51,13 +51,22 @@ public static class GameSettingsStore
     public static string ResolveSettingsPath(string? explicitPath = null)
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
-            return Path.GetFullPath(explicitPath.Trim());
+            return FileInFolderOrSelf(explicitPath.Trim());
 
         var env = Environment.GetEnvironmentVariable(EnvSettingsPath);
         if (!string.IsNullOrWhiteSpace(env))
-            return Path.GetFullPath(env.Trim());
+            return FileInFolderOrSelf(env.Trim());
 
         return DefaultSettingsPath;
+    }
+
+    /// <summary>Plan 717: a folder given where the file belongs (an existing folder, or a name ending in a separator) means <see cref="FileName"/> inside it; saving onto a folder threw.</summary>
+    private static string FileInFolderOrSelf(string given)
+    {
+        var full = Path.GetFullPath(given);
+        return Directory.Exists(full) || given.EndsWith('/') || given.EndsWith('\\')
+            ? Path.Combine(full, FileName)
+            : full;
     }
 
     /// <summary>
