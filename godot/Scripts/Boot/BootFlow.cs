@@ -79,6 +79,12 @@ public partial class BootFlow : Node
         // Plan 641: the log is kept in memory from the first moment ("Report bug" reads its tail); its first line is the build's version and the machine.
         LogRing.Start();
         _args = OS.GetCmdlineUserArgs();
+        // Plan 718: a copy of this build started by the updater only swaps the builds and quits: no window, no menu.
+        if (Updates.UpdateApplyMode.TryRun(_args, out var applyExit))
+        {
+            GetTree().Quit(applyExit);
+            return;
+        }
         GD.Print($"[Periapsis.Godot] version {BuildInfo.Display} | {OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()} | Godot {Engine.GetVersionInfo()["string"]}");
         // A scripted run opens no folder and no browser: the target is only logged.
         ExternalOpen.Stub = ReadArg("-harness") is not null;
@@ -100,6 +106,10 @@ public partial class BootFlow : Node
         var harness = ReadArg("-harness");
         // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
         _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        // Plan 718: the self-updater (a scripted run checks nothing unless it names a fake server).
+        _updates = new Updates.UpdateService(_settings, Updates.UpdateEnvironment.Create(_args, _settings, harness is not null));
+        _updates.OfferFound += OnUpdateOffer;
+        AddChild(_updates);
         // Plan 345: a game that never chose a graphics quality starts on the preset the machine suits (Medium on an integrated GPU, High on a discrete one). A scripted run keeps the options it was given.
         // Plan 391: PERIAPSIS_QUALITY=0|1|2 sets the graphics preset (Low, Medium, High) for a run, harness included, so a CPU measurement can take the GPU out of it.
         if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_QUALITY"), out var forcedQuality) && forcedQuality is >= 0 and <= 2)
@@ -154,6 +164,18 @@ public partial class BootFlow : Node
                 return;
             }
             AddChild(mods);
+            return;
+        }
+        if (bootHarness && string.Equals(harness, Updates.UpdateCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+        {
+            // Plan 718: the updater scenario needs no install, no game and no boot screen.
+            var update = Updates.UpdateCheck.Create(this, _args);
+            if (update is null)
+            {
+                GetTree().Quit(2);
+                return;
+            }
+            AddChild(update);
             return;
         }
         if (bootHarness)
@@ -305,6 +327,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.MissingPartsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, Updates.UpdateCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, VersionCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, RevertDropCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -572,7 +595,26 @@ public partial class BootFlow : Node
             AddChild(new MenuShot(this, menu, _menuScene, shotPath, System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SHOT_PAGE")));
         if (message is not null)
             Callable.From(() => menu.ShowMessage(message, true)).CallDeferred();
+        _updates?.OnMenuShown(menu);
         _check?.OnScreen(menu);
+    }
+
+    private Updates.UpdateService? _updates;
+    private Updates.UpdateDialog? _updateDialog;
+
+    /// <summary>The self-updater (harness).</summary>
+    public Updates.UpdateService? UpdateService => _updates;
+
+    /// <summary>The update question on screen now, or null (harness).</summary>
+    public Updates.UpdateDialog? UpdateDialogNow => _updateDialog is not null && IsInstanceValid(_updateDialog) ? _updateDialog : null;
+
+    // Plan 718: a newer version was found: ask on the start menu (only there; a player who has gone on into a game is not interrupted, the Settings button stays).
+    private void OnUpdateOffer(Periapsis.Sim.Updates.UpdateOffer offer)
+    {
+        if (_screen is not StartMenu menu || UpdateDialogNow is not null || _updates is null)
+            return;
+        _updateDialog = new Updates.UpdateDialog(_updates, offer, _updates.Environment.CurrentVersion);
+        menu.AddChild(_updateDialog);
     }
 
     private void ClearScreen(bool keepBackdrop = false)

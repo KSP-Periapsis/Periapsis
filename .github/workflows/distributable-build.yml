@@ -1,7 +1,9 @@
 # Plan 651: distributable builds of the Godot head (Windows, Linux, macOS), started by hand.
 # Builds the double-precision Godot editor and release export template from source on each OS's runner (cached),
 # runs godot/build-export.{ps1,sh} (plan 650: install-content and personal-path checks included) and uploads the result.
-# No secrets are needed. The build holds no install content; install-backed tests are not run here.
+# The build holds no install content; install-backed tests are not run here. Plan 718: the optional secret UPDATE_READ_TOKEN (a fine-grained, read-only token for this repository)
+# is built into the game so its self-updater can read the releases of a private repository; without it the game's update check is anonymous (what a public repository needs).
+# Every archive carries update-manifest.json, and a release carries SHA256SUMS; release-weekly.yml calls this workflow once a week.
 name: Distributable build
 
 on:
@@ -20,9 +22,41 @@ on:
         type: boolean
         default: true
       release:
-        description: Make a draft pre-release with the builds attached (review and publish it on the Releases page)
+        description: Make a release with the builds attached (a draft pre-release unless "publish" is ticked)
         type: boolean
         default: false
+      publish:
+        description: With "release", publish it at once as a pre-release (dev channel) instead of leaving a draft (plan 718)
+        type: boolean
+        default: false
+      stable:
+        description: With "release" and "publish", publish it as a stable release instead of a pre-release (plan 718)
+        type: boolean
+        default: false
+  # Plan 718: the weekly release (release-weekly.yml) calls this workflow.
+  workflow_call:
+    inputs:
+      windows:
+        type: boolean
+        default: true
+      linux:
+        type: boolean
+        default: true
+      macos:
+        type: boolean
+        default: true
+      release:
+        type: boolean
+        default: false
+      publish:
+        type: boolean
+        default: false
+      stable:
+        type: boolean
+        default: false
+    secrets:
+      UPDATE_READ_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -38,6 +72,7 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
+      calendar: ${{ steps.version.outputs.calendar }}
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -65,6 +100,8 @@ jobs:
           count="$(git rev-list --count --since="${date}T00:00:00" --until="${date}T23:59:59" HEAD)"
           hash="$(git rev-parse --short=7 HEAD)"
           echo "version=${date//-/.}.${count}-${hash}" >> "$GITHUB_OUTPUT"
+          # Plan 718: the release's tag and the archives' names carry the calendar part alone; it is what the game's updater compares.
+          echo "calendar=${date//-/.}.${count}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -171,11 +208,15 @@ jobs:
       - name: Export (Windows)
         if: matrix.name == 'windows'
         shell: pwsh
+        env:
+          UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
         run: ./godot/build-export.ps1 -OutDir $env:OUT_DIR -TemplateDir "$env:ENGINE_DIR/export-templates" -GodotBin $env:GODOT_BIN *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/export.log"
 
       - name: Export (Linux, macOS)
         if: matrix.name != 'windows'
         shell: bash
+        env:
+          UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
         run: bash godot/build-export.sh "$OUT_DIR" "$ENGINE_DIR/export-templates" 2>&1 | tee "$RUNNER_TEMP/export.log"
 
       - name: Report contamination warnings
@@ -195,6 +236,14 @@ jobs:
       #     MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
       #   run: echo "import the certificate into a temporary keychain, unzip, codesign --deep --options runtime, notarytool submit, rezip"
 
+      # Plan 718: what the archive holds, for the updater to check against what it asked for. macOS gets its own beside the bundle, below.
+      - name: Write update manifest (Windows, Linux)
+        if: matrix.name != 'macos'
+        shell: bash
+        env:
+          CALENDAR: ${{ needs.plan.outputs.calendar }}
+        run: printf '{"version":"%s","platform":"%s"}\n' "$CALENDAR" "${{ matrix.name }}" > "$OUT_DIR/update-manifest.json"
+
       # Linux files lose their executable bit in an artifact, so Linux is archived first.
       - name: Archive Linux build
         if: matrix.name == 'linux'
@@ -205,7 +254,14 @@ jobs:
       - name: Archive macOS build
         if: matrix.name == 'macos'
         shell: bash
-        run: ditto -c -k --keepParent "$OUT_DIR/Periapsis.app" "$RUNNER_TEMP/periapsis-macos.zip"
+        env:
+          CALENDAR: ${{ needs.plan.outputs.calendar }}
+        run: |
+          # The zip's root holds Periapsis.app and update-manifest.json (what the updater unpacks and checks).
+          mkdir "$RUNNER_TEMP/macos-package"
+          ditto "$OUT_DIR/Periapsis.app" "$RUNNER_TEMP/macos-package/Periapsis.app"
+          printf '{"version":"%s","platform":"macos"}\n' "$CALENDAR" > "$RUNNER_TEMP/macos-package/update-manifest.json"
+          ditto -c -k "$RUNNER_TEMP/macos-package" "$RUNNER_TEMP/periapsis-macos.zip"
 
       - name: Upload (macOS)
         if: matrix.name == 'macos'
@@ -231,8 +287,10 @@ jobs:
           path: ${{ runner.temp }}/periapsis-linux.tar.gz
           if-no-files-found: error
 
-  # Plan 652: with "release" ticked, a draft pre-release tagged v<version> on the built commit, the builds attached.
-  # A draft is visible to the repository's writers only; the owner reviews it and presses Publish.
+  # Plan 652, 718: with "release" ticked, a release tagged v<calendar version> on the built commit, the builds and SHA256SUMS attached.
+  # By default a draft pre-release (visible to the repository's writers only; review it and press Publish). With "publish" it is published at once as a pre-release, which is the dev
+  # channel of the game's updater; with "publish" and "stable" it is a stable release. A dev release is promoted to stable by unticking "pre-release" on its page, or with
+  # `gh release edit v<calendar version> --prerelease=false`.
   release:
     needs: [plan, build]
     if: inputs.release
@@ -246,26 +304,37 @@ jobs:
       - name: Package files
         shell: bash
         env:
-          VERSION: ${{ needs.plan.outputs.version }}
+          CALENDAR: ${{ needs.plan.outputs.calendar }}
         run: |
           mkdir release
           shopt -s nullglob
-          for dir in artifacts/*-windows; do (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/periapsis-$VERSION-windows.zip" .); done
-          for f in artifacts/*-linux/periapsis-linux.tar.gz; do cp "$f" "release/periapsis-$VERSION-linux.tar.gz"; done
-          for f in artifacts/*-macos/periapsis-macos.zip; do cp "$f" "release/periapsis-$VERSION-macos.zip"; done
+          for dir in artifacts/*-windows; do (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/periapsis-$CALENDAR-windows.zip" .); done
+          for f in artifacts/*-linux/periapsis-linux.tar.gz; do cp "$f" "release/periapsis-$CALENDAR-linux.tar.gz"; done
+          for f in artifacts/*-macos/periapsis-macos.zip; do cp "$f" "release/periapsis-$CALENDAR-macos.zip"; done
+          # The updater checks every download against this file (sha256sum format).
+          (cd release && sha256sum periapsis-* > SHA256SUMS && cat SHA256SUMS)
           ls -l release
-      - name: Create draft release
+      - name: Create release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CALENDAR: ${{ needs.plan.outputs.calendar }}
           VERSION: ${{ needs.plan.outputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
         run: |
           cat > notes.md <<'EOF'
           Experimental build. Periapsis ships no game content: on first start it asks for the folder of your own copy of the original game.
+          The game checks this page for newer builds when it starts and offers to update itself (Settings, Updates).
 
           - Windows: unzip and run `Periapsis.exe`.
           - Linux: `tar -xzf` the archive and run `Periapsis.x86_64`.
           - macOS (Apple Silicon): unzip and open `Periapsis.app`. It is unsigned, so the first time right-click it and choose Open (or System Settings > Privacy & Security > Open Anyway).
           EOF
-          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Periapsis $VERSION" --notes-file notes.md --generate-notes --draft --prerelease
+          echo "Build $VERSION" >> notes.md
+          flags="--prerelease"
+          [ "$PUBLISH" = "true" ] || flags="$flags --draft"
+          if [ "$PUBLISH" = "true" ] && [ "$STABLE" = "true" ]; then flags=""; fi
+          # shellcheck disable=SC2086
+          gh release create "v$CALENDAR" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Periapsis $CALENDAR" --notes-file notes.md --generate-notes $flags

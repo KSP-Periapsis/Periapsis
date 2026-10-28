@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using Periapsis.Sim.Diagnostics;
+
+namespace Periapsis.Sim.Updates;
+
+/// <summary>What a check for updates came to.</summary>
+public enum UpdateCheckStatus
+{
+    /// <summary>A newer release exists (<see cref="UpdateCheckResult.Offer"/>).</summary>
+    Offer,
+
+    /// <summary>The running build is the newest for the channel, or the releases hold nothing for this platform.</summary>
+    UpToDate,
+
+    /// <summary>The check failed (no network, an HTTP error, a rate limit, a repository that cannot be read); <see cref="UpdateCheckResult.Message"/> says why.</summary>
+    Failed,
+}
+
+/// <summary>The result of <see cref="UpdateClient.CheckAsync"/>.</summary>
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateOffer? Offer, string Message, int HttpStatus = 0);
+
+/// <summary>
+/// The updater's HTTP side (plan 718): the releases list, the checksum file and the archive of a GitHub repository. While the repository is private a read-only token is sent as
+/// <c>Authorization: Bearer</c> on the requests to the API host; with no token the requests are anonymous, which is all a public repository needs. The token is never put into a message,
+/// is never sent to another host (the archive's redirect to the storage host is followed without it) and never leaves this class.
+/// </summary>
+public sealed class UpdateClient : IDisposable
+{
+    /// <summary>GitHub's API host.</summary>
+    public const string DefaultApiBase = "https://api.github.com";
+
+    private const int MaxRedirects = 5;
+
+    private readonly HttpClient _http;
+    private readonly string? _token;
+    private readonly string _userAgent;
+    private readonly Uri _apiBase;
+
+    /// <param name="apiBase">The API's base address (a test points it at a local server).</param>
+    /// <param name="token">The read-only token, or null/empty for anonymous requests.</param>
+    /// <param name="userAgent">The User-Agent header (GitHub requires one).</param>
+    /// <param name="handler">A message handler for tests; null makes the real one (redirects are followed by this class, not the handler).</param>
+    public UpdateClient(string apiBase, string? token, string userAgent, HttpMessageHandler? handler = null)
+    {
+        _apiBase = new Uri(apiBase.TrimEnd('/') + "/");
+        _token = string.IsNullOrWhiteSpace(token) ? null : token!.Trim();
+        _userAgent = userAgent;
+        _http = handler is null
+            ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan }
+            : new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    /// <summary>True when requests carry a token (the harness and the tests read this; the token itself is not readable).</summary>
+    public bool HasToken => _token is not null;
+
+    /// <summary>"owner/repo" of a GitHub repository address (<c>https://github.com/owner/repo</c>), or null when it is not one.</summary>
+    public static string? RepositorySlug(string? repositoryUrl)
+    {
+        if (!Uri.TryCreate(repositoryUrl, UriKind.Absolute, out var uri) || !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var parts = uri.AbsolutePath.Trim('/').Split('/');
+        if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0)
+            return null;
+        var repo = parts[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? parts[1].Substring(0, parts[1].Length - 4) : parts[1];
+        return parts[0] + "/" + repo;
+    }
+
+    /// <summary>Asks the repository's releases for the one to offer. Never throws: every failure is a <see cref="UpdateCheckStatus.Failed"/> result.</summary>
+    public async Task<UpdateCheckResult> CheckAsync(string repoSlug, UpdateChannel channel, UpdatePlatform platform, string currentVersion, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(new Uri(_apiBase, "repos/" + repoSlug + "/releases?per_page=10"), "application/vnd.github+json", ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return new UpdateCheckResult(UpdateCheckStatus.Failed, null, Describe(response.StatusCode), (int)response.StatusCode);
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            var offer = ReleaseSelector.Select(json, channel, platform, currentVersion);
+            return offer is null
+                ? new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, "You have the newest version.")
+                : new UpdateCheckResult(UpdateCheckStatus.Offer, offer, "Version " + offer.Version + " is available.");
+        }
+        catch (OperationCanceledException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, "The update check timed out.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, "Could not reach the update server.");
+        }
+    }
+
+    /// <summary>The text of a release asset (the checksum file). Throws <see cref="UpdateException"/> on any failure.</summary>
+    public async Task<string> GetAssetTextAsync(string assetUrl, CancellationToken ct)
+    {
+        using var response = await SendOrThrowAsync(new Uri(assetUrl), "application/octet-stream", ct).ConfigureAwait(false);
+        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Downloads a release asset to <paramref name="destination"/> (replacing it), reporting (bytes so far, total bytes or 0). A size different from <paramref name="expectedSize"/>
+    /// (when it is above 0) deletes the file and throws. Throws <see cref="UpdateException"/> on any failure.
+    /// </summary>
+    public async Task DownloadAssetAsync(string assetUrl, string destination, long expectedSize, IProgress<(long Done, long Total)>? progress, CancellationToken ct)
+    {
+        using var response = await SendOrThrowAsync(new Uri(assetUrl), "application/octet-stream", ct).ConfigureAwait(false);
+        var total = response.Content.Headers.ContentLength ?? expectedSize;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+        long done = 0;
+        try
+        {
+            using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using (var target = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await source.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                {
+                    await target.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                    done += read;
+                    progress?.Report((done, total));
+                }
+            }
+            if (expectedSize > 0 && done != expectedSize)
+                throw new UpdateException("The download is incomplete (" + done + " of " + expectedSize + " bytes).");
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException)
+        {
+            TryDelete(destination);
+            throw new UpdateException("The download failed.", ex);
+        }
+        catch
+        {
+            TryDelete(destination);
+            throw;
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private async Task<HttpResponseMessage> SendOrThrowAsync(Uri uri, string accept, CancellationToken ct)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = await SendAsync(uri, accept, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            throw new UpdateException("Could not reach the update server.", ex);
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = response.StatusCode;
+            response.Dispose();
+            throw new UpdateException(Describe(status));
+        }
+        return response;
+    }
+
+    // One GET with redirects followed by hand: the token goes only to the first request, which is on the API host. The storage host the archive redirects to gets none.
+    private async Task<HttpResponseMessage> SendAsync(Uri uri, string accept, CancellationToken ct)
+    {
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.UserAgent.ParseAdd(_userAgent);
+            request.Headers.Accept.ParseAdd(accept);
+            request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            if (hop == 0 && _token is not null && SameHost(uri, _apiBase))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var code = (int)response.StatusCode;
+            if (code is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+            {
+                response.Dispose();
+                uri = location.IsAbsoluteUri ? location : new Uri(uri, location);
+                continue;
+            }
+            return response;
+        }
+        throw new HttpRequestException("Too many redirects.");
+    }
+
+    private static bool SameHost(Uri a, Uri b) =>
+        string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) && a.Port == b.Port;
+
+    private static string Describe(HttpStatusCode status) => (int)status switch
+    {
+        401 or 403 or 404 => "Updates are not available (the release list cannot be read).",
+        429 => "The update server is busy; try again later.",
+        >= 500 => "The update server has a problem; try again later.",
+        _ => "The update check failed (" + (int)status + ").",
+    };
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
+/// <summary>An update step that failed for a reason the player can be told (the message never holds a token or a personal path).</summary>
+public sealed class UpdateException : Exception
+{
+    public UpdateException(string message)
+        : base(BugReport.ScrubPaths(message))
+    {
+    }
+
+    public UpdateException(string message, Exception inner)
+        : base(BugReport.ScrubPaths(message), inner)
+    {
+    }
+}

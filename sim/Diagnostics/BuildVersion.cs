@@ -69,4 +69,10 @@ public static class BuildInfo
 
     /// <summary>True when the working tree had uncommitted changes at build time.</summary>
     public static bool Dirty => GeneratedBuild.Dirty;
+
+    /// <summary>
+    /// Plan 718: the read-only repository token the updater sends while the repository is private, or "" (the update check is then anonymous). It comes from the CI secret
+    /// <c>UPDATE_READ_TOKEN</c> at build time and is never committed; it is never logged, never stored in settings and is scrubbed from bug reports (<see cref="BugReport.ScrubPaths"/>).
+    /// </summary>
+    public static string UpdateToken => GeneratedBuild.UpdateToken;
 }

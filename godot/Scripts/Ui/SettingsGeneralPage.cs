@@ -105,10 +105,108 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
             AddChild(UiKit.FormRow("Alt+F12", debug));
         }
 
+        if (Updates.UpdateService.Instance is { } updates)
+            AddUpdatesSection(updates);
+
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Settings file"));
         var path = new LineEdit { Text = _settings.Path, Editable = false, SelectingEnabled = true, Name = "SettingsPath" };
         AddChild(UiKit.FormRow("Stored in", path));
+    }
+
+    // ---- updates (plan 718) -------------------------------------------------------------------------------------------------------
+
+    private Updates.UpdateService? _updates;
+    private CheckBox? _updateCheck;
+    private OptionButton? _channel;
+    private Label? _updateStatus;
+    private Button? _checkNow;
+    private Button? _updateButton;
+    private Button? _restoreButton;
+
+    /// <summary>The "Check for updates at start" box (harness).</summary>
+    public CheckBox? UpdateCheckBox => _updateCheck;
+
+    /// <summary>The channel picker, Stable then Dev (harness).</summary>
+    public OptionButton? ChannelPicker => _channel;
+
+    /// <summary>The updates status line (harness).</summary>
+    public string UpdateStatusText => _updateStatus?.Text ?? "";
+
+    /// <summary>The Check now button (harness).</summary>
+    public Button? CheckNowButton => _checkNow;
+
+    /// <summary>The Update button, shown only while a newer version is known (harness).</summary>
+    public Button? UpdateButton => _updateButton;
+
+    /// <summary>The Restore previous version button, shown only while a previous build is kept (harness).</summary>
+    public Button? RestoreButton => _restoreButton;
+
+    private void AddUpdatesSection(Updates.UpdateService updates)
+    {
+        _updates = updates;
+        AddChild(UiKit.HorizontalDivider());
+        AddChild(UiKit.Section("Updates"));
+        AddChild(UiKit.FormRow("Installed version", UiKit.Text(Periapsis.Sim.Diagnostics.BuildInfo.Display, UiTheme.FontBody)));
+        _updateCheck = new CheckBox { Text = "Check for updates when the game starts", ButtonPressed = _settings.Updates.CheckAtStart, Name = "UpdateCheckAtStart", FocusMode = FocusModeEnum.None };
+        _updateCheck.Toggled += on => _settings.SetUpdates(_settings.Updates.WithCheckAtStart(on));
+        AddChild(UiKit.FormRow("Check", _updateCheck));
+        _channel = new OptionButton
+        {
+            Name = "UpdateChannel", FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(180), UiTheme.Px(UiTheme.SettingsRowHeight)),
+            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+        };
+        _channel.AddItem("Stable");
+        _channel.AddItem("Dev");
+        _channel.Select(_settings.Updates.DevChannel ? 1 : 0);
+        _channel.ItemSelected += index => _settings.SetUpdates(_settings.Updates.WithDevChannel(index == 1));
+        AddChild(UiKit.FormRow("Channel", _channel));
+        AddChild(UiKit.Text("Stable is a release that has been played and promoted; Dev is every weekly build. Asking for updates sends nothing but the request itself to GitHub.", UiTheme.FontCaption, UiTheme.TextDim));
+        _updateStatus = UiKit.Text("", UiTheme.FontBody);
+        _updateStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _updateStatus.Name = "UpdateStatus";
+        AddChild(_updateStatus);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _checkNow = UiKit.ActionButton("Check now");
+        _checkNow.Name = "UpdateCheckNow";
+        _checkNow.Pressed += () => updates.Check(manual: true);
+        _updateButton = UiKit.ActionButton("Update");
+        _updateButton.Name = "UpdateNow";
+        _updateButton.Pressed += updates.BeginInstall;
+        _restoreButton = UiKit.ActionButton("Restore previous version");
+        _restoreButton.Name = "UpdateRestore";
+        _restoreButton.Pressed += updates.RestorePrevious;
+        row.AddChild(_checkNow);
+        row.AddChild(_updateButton);
+        row.AddChild(_restoreButton);
+        AddChild(UiKit.FormRow("", row));
+        updates.StateChanged += RefreshUpdates;
+        TreeExiting += () => updates.StateChanged -= RefreshUpdates;
+        RefreshUpdates();
+    }
+
+    private void RefreshUpdates()
+    {
+        if (_updates is null || _updateStatus is null)
+            return;
+        var busy = _updates.Phase is Updates.UpdatePhase.Checking or Updates.UpdatePhase.Downloading or Updates.UpdatePhase.Preparing or Updates.UpdatePhase.Restarting;
+        var text = _updates.Message;
+        if (_updates.Phase == Updates.UpdatePhase.Downloading)
+            text += " " + Mathf.RoundToInt((float)(_updates.Progress * 100.0)) + " %";
+        if (text.Length == 0)
+            text = _updates.Offer is { } offer ? $"Version {offer.Version} is available." : (_updates.Updatable ? "" : "This is a developer build; it is not updated by the game.");
+        _updateStatus.Text = text;
+        _updateStatus.AddThemeColorOverride("font_color", _updates.MessageIsError ? UiTheme.Danger : UiTheme.TextDim);
+        _checkNow!.Disabled = busy;
+        _updateButton!.Visible = _updates.Offer is not null;
+        _updateButton.Text = _updates.Offer is { } o ? "Update to " + o.Version : "Update";
+        _updateButton.Disabled = busy;
+        var previous = _updates.PreviousVersion;
+        _restoreButton!.Visible = previous is not null;
+        if (previous is not null)
+            _restoreButton.Text = "Restore " + previous;
+        _restoreButton.Disabled = busy;
     }
 
     private HSlider _navballX = null!, _navballSize = null!;

@@ -189,12 +189,19 @@ process, which is written down and checkable in this repository.
 - The code in this repository contains no telemetry and no analytics, and makes no network requests of its own.
   The pause menu's bug-report button opens a prefilled GitHub issue page in your browser when you press it; you
   decide whether to submit it, and file paths are scrubbed from it first.
-- An update check is planned (plan 718, not yet merged); when it lands it will be the only network use and can be
-  turned off. This section will be updated then.
+- The one network use is the update check (plan 718, ADR-018): when the game starts it asks GitHub's releases API
+  (at most every 12 hours, in the background) whether a newer build exists for your channel (stable or dev) and, if so,
+  asks you Yes/No before downloading anything. The request carries only what any HTTPS request does (your IP address and
+  a `Periapsis/<version>` user agent): no identifiers, no telemetry. Turn it off in Settings (Updates), or set
+  `PERIAPSIS_NO_UPDATE_CHECK=1`. Developer builds, the editor and scripted runs never check. While the repository is
+  private, official builds carry a read-only repository token for this; builds you make yourself carry none and ask
+  anonymously.
 
 **Supply chain.**
 - Dependabot is configured (`.github/dependabot.yml`) for weekly grouped NuGet and GitHub Actions updates.
-- Release checksums are planned with plan 718 and are not yet published.
+- Every release carries a `SHA256SUMS` file (plan 718) for the Windows, Linux and macOS archives; the game's updater
+  checks each download against it, and you can check a manual download with `sha256sum -c SHA256SUMS`. The builds are
+  not code-signed (macOS is not notarised), so the checksums guard against damage, not against a compromised release.
 
 ## Contributing
 

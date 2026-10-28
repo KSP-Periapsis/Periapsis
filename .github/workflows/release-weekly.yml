@@ -1,0 +1,48 @@
+# Plan 718: the weekly release of Periapsis. Every Monday (or by hand) it builds Windows, Linux and macOS from the default branch through distributable-build.yml and publishes a
+# pre-release, tag v<YYYY.MM.DD.N>, with the three archives and SHA256SUMS attached: the "dev" channel of the game's self-updater. The owner promotes a build to stable by unticking
+# "pre-release" on its Releases page (or `gh release edit v<tag> --prerelease=false`); the stable channel offers only promoted releases.
+# Nothing is released when the commit already has a release tag (nothing changed since the last one).
+# Needs the repository secret UPDATE_READ_TOKEN while the repository is private (a fine-grained read-only token, Contents: read, this repository only; it expires, renew it).
+name: Weekly release
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+      - id: check
+        shell: bash
+        run: |
+          git fetch --tags --quiet
+          if git tag --points-at HEAD | grep -q '^v'; then
+            echo "This commit already has a release tag: nothing to release."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    uses: ./.github/workflows/distributable-build.yml
+    with:
+      windows: true
+      linux: true
+      macos: true
+      release: true
+      publish: true
+      stable: false
+    secrets:
+      UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}

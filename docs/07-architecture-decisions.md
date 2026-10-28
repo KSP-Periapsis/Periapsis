@@ -301,6 +301,34 @@ ADR-016's "Unity stays the primary head" and ADR-003's primacy are superseded fo
 
 ---
 
+## ADR-018 — The game updates itself from GitHub Releases
+
+**Status:** accepted (2026-10-28, owner decisions; plan 718)
+
+**Context.** Builds are published as GitHub releases (plans 651, 652). Players (a few testers now, the public later) should not have to find and unpack each build by hand.
+
+**Decision.**
+- **Source and channels.** The releases of the project's GitHub repository. One release a week is published automatically as a pre-release (the **dev** channel); the owner promotes one to **stable**
+  by unticking "pre-release". The player chooses the channel in Settings (stable by default).
+- **Asks, never silent.** On start the game checks once (at most every 12 hours, in the background, silently on any failure) and asks Yes/No. No records that version as declined; it is asked again only for a
+  newer one, and Settings has an Update button whenever one is known. There is an opt-out in Settings, and `PERIAPSIS_NO_UPDATE_CHECK=1`. A developer (`dev`, `-dirty`) build, the editor and a scripted run never check.
+- **Version.** The calendar version of plan 641 (`YYYY.MM.DD.N`), compared as four numbers; the hash is ignored. The release tag is `v<YYYY.MM.DD.N>`.
+- **Integrity.** Each release carries `SHA256SUMS`; the download must match it, and each archive carries `update-manifest.json` (version, platform) that must match what was asked for. No signing for now; this
+  guards against damage, not against a compromised repository.
+- **Replacing the running game.** The game copies its own build to the player's data folder and starts that copy, headless, in an apply mode (`--apply-update <request file>`); the copy waits for the game to exit,
+  moves the install aside as the one kept previous build, moves the staged build in, starts it and watches for its start marker (a build that exits without one is rolled back automatically). No second program is
+  built or shipped. Windows and Linux replace the install folder, macOS the `.app` bundle (`ditto`, quarantine attribute cleared). A folder the player cannot write is not updated in place: the release page is opened.
+- **Rollback.** "Restore previous version" in Settings runs the same swap backwards. Saves and settings live outside the install and are never touched; a newer build may write saves an older one cannot read (a
+  warning is a later item, not decided here).
+- **While the repository is private** a fine-grained read-only token (Contents: read, this repository only) from the CI secret `UPDATE_READ_TOKEN` is built into the game and sent as `Authorization` on the API request
+  only (never on the redirect to the storage host); without it (local builds, a public repository) the request is anonymous. It is never logged, stored or put in a bug report. It expires (at most a year) and anyone
+  who extracts it can read the repository's source; the owner accepts both.
+
+**Consequences.** `.github/workflows/release-weekly.yml` and a reusable `distributable-build.yml` make the releases; the first needs the secret while the repository is private. Deleting the secret and making the repository
+public changes nothing in the game.
+
+---
+
 ## Open
 
 | # | Question | Blocking |

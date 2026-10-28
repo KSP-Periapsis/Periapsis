@@ -32,6 +32,8 @@ public static class BugReport
     /// <summary>The longest log line kept in the issue body; longer ones are cut.</summary>
     public const int MaxLineLength = 160;
 
+    private static readonly Regex GitHubToken = new(@"\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{16,}", RegexOptions.CultureInvariant);
+
     private static readonly Regex WindowsUserFolder = new(@"[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s""'<>|]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex UnixUserFolder = new(@"(?<![A-Za-z0-9_.])/(?:Users|home)/[^/\s""'<>|]+", RegexOptions.CultureInvariant);
 
@@ -75,6 +77,10 @@ public static class BugReport
                     result = Regex.Replace(result, Regex.Escape(value.Replace("\\", "/")), "<home>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
         }
+        // Plan 718: a repository token never leaves the machine: the build's own, and anything shaped like a GitHub token.
+        if (BuildInfo.UpdateToken.Length >= 20)
+            result = result.Replace(BuildInfo.UpdateToken, "<token>");
+        result = GitHubToken.Replace(result, "<token>");
         result = WindowsUserFolder.Replace(result, "<home>");
         result = UnixUserFolder.Replace(result, "<home>");
         return result;

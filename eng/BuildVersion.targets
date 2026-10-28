@@ -54,6 +54,13 @@
       <_PvDirty Condition="'@(_PvStatusLine)' != ''">true</_PvDirty>
     </PropertyGroup>
 
+    <!-- Plan 718: the read-only token the updater sends while the repository is private, taken from the CI secret UPDATE_READ_TOKEN (the environment variable of that name) and written only
+         into the generated file in obj/, never committed. Empty when the variable is absent or not shaped like a token (local builds, forks): the updater then queries anonymously. -->
+    <PropertyGroup>
+      <_PvUpdateToken></_PvUpdateToken>
+      <_PvUpdateToken Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(UPDATE_READ_TOKEN)', '^[A-Za-z0-9_]{20,255}$'))">$(UPDATE_READ_TOKEN)</_PvUpdateToken>
+    </PropertyGroup>
+
     <PropertyGroup>
       <_PvCalendar Condition="'$(_PvDate)' != ''">$(_PvDate.Replace('-', '.')).$(_PvCount)</_PvCalendar>
       <_PvAssembly Condition="'$(_PvDate)' != ''">$(_PvCalendar)</_PvAssembly>
@@ -78,6 +85,7 @@
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const int Count = $(_PvCount)%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string Hash = &quot;$(_PvHash)&quot;%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const bool Dirty = $(_PvDirty)%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string UpdateToken = &quot;$(_PvUpdateToken)&quot;%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="} }" />
     </ItemGroup>
 
