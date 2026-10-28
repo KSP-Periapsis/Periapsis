@@ -74,7 +74,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       calendar: ${{ steps.version.outputs.calendar }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - id: matrix
@@ -118,15 +118,15 @@ jobs:
           echo "ENGINE_DIR=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
           echo "OUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4.3.0
+      - uses: actions/setup-dotnet@v6.0.0
         with:
           dotnet-version: 8.0.x
 
-      - uses: actions/setup-python@v5.4.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
 
@@ -145,7 +145,7 @@ jobs:
       # the editor with its GodotSharp folder (engine/godot/bin), the NuGet packages and the export templates.
       - name: Restore engine cache
         id: engine-cache
-        uses: actions/cache/restore@v4.2.0
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             ${{ env.ENGINE_DIR }}/godot/bin
@@ -175,7 +175,7 @@ jobs:
       # Saved straight after the build, so a later failure (export, upload) does not throw the hours of compiling away.
       - name: Save engine cache
         if: steps.engine-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4.2.0
+        uses: actions/cache/save@v6.1.0
         with:
           path: |
             ${{ env.ENGINE_DIR }}/godot/bin
@@ -265,7 +265,7 @@ jobs:
 
       - name: Upload (macOS)
         if: matrix.name == 'macos'
-        uses: actions/upload-artifact@v4.6.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: periapsis-${{ needs.plan.outputs.version }}-macos
           path: ${{ runner.temp }}/periapsis-macos.zip
@@ -273,7 +273,7 @@ jobs:
 
       - name: Upload (Windows)
         if: matrix.name == 'windows'
-        uses: actions/upload-artifact@v4.6.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: periapsis-${{ needs.plan.outputs.version }}-${{ matrix.name }}
           path: ${{ env.OUT_DIR }}
@@ -281,7 +281,7 @@ jobs:
 
       - name: Upload (Linux)
         if: matrix.name == 'linux'
-        uses: actions/upload-artifact@v4.6.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: periapsis-${{ needs.plan.outputs.version }}-linux
           path: ${{ runner.temp }}/periapsis-linux.tar.gz
@@ -298,7 +298,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4.1.8
+      - uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
       - name: Package files
