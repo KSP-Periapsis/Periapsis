@@ -348,6 +348,20 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         WaitUntil(() => _utTrace.Count >= 60, 60, "the 1000x trace");
         Do(CheckWarp1000);
         WarpTo(1.0);
+        // Plan 725: the warp keys work in the station (a key is held a few frames, the keys poll).
+        Do(() => FlowCheckInput.Key(Key.Period, true));
+        WaitFrames(3);
+        Do(() => FlowCheckInput.Key(Key.Period, false));
+        DoThenWait(() => { }, 3);
+        Do(() => CheckWarpKey("faster", FlightInputRules.FirstRailsRate));
+        Do(() => FlowCheckInput.Key(Key.Slash, true));
+        WaitFrames(3);
+        Do(() => FlowCheckInput.Key(Key.Slash, false));
+        DoThenWait(() => { }, 3);
+        Do(() => CheckWarpKey("reset", 1.0));
+        // Plan 725: zoomed close to the home body, its name is not over its middle.
+        ZoomSweep(false);
+        ZoomSweep(true);
 
         // I. Terminate: cancel, then confirm on the person.
         DoThenWait(() => Press(T.View.RowButtons[KeyOfName(Person)]), 5);
@@ -1070,6 +1084,52 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var errors = expected.Where((e, i) => i >= _cycleSeen.Count || _cycleSeen[i] != e).Count();
         _report["cycle"] = new Dictionary<string, object?> { ["slots"] = _cycleSlots.Count, ["start"] = _cycleSlots[_cycleStart], ["seen"] = _cycleSeen.ToArray(), ["expected"] = expected.ToArray(), ["errors"] = errors };
         Check(errors == 0, $"] and [ must walk the bodies and rows in the shared order ({errors} steps off)");
+    }
+
+    // ---- plan 725 -------------------------------------------------------------------------------------------------------------------
+
+    private void CheckWarpKey(string what, double expected)
+    {
+        _report["warpKey_" + what] = new Dictionary<string, object?> { ["rate"] = Flight.HubWarp, ["expected"] = expected, ["barLabel"] = T.View.WarpBar.StateText };
+        Check(Math.Abs(Flight.HubWarp - expected) < 1e-9, $"the {what} warp key must give {expected}x in the station (at {Flight.HubWarp}x)");
+        Check(T.View.WarpBar.StateText == Ui.TimeWarpBar.RateLabel(expected), $"the bar must show {expected}x after the {what} key");
+    }
+
+    private readonly List<object> _zoomRows = new();
+
+    /// <summary>Zooms in a notch at a time on the home body (or the orbiter) and records, per notch, the disc and the name its marker carries; a name is allowed only with the disc's whole edge on screen.</summary>
+    private void ZoomSweep(bool onVessel)
+    {
+        _steps.Add(() =>
+        {
+            if (onVessel)
+                Press(T.View.RowButtons[KeyOfName(Orbiter)]);
+            else
+                T.FocusBody(S.PadBodyId);
+            _zoomRows.Clear();
+            return true;
+        });
+        WaitFrames(3);
+        for (var i = 0; i < 70; i++)
+        {
+            Do(() => Flight.StationMap!.Zoom(+1));
+            WaitFrames(2);
+            Do(() =>
+            {
+                var map = Flight.StationMap!;
+                var root = map.SphereRoot(S.PadBodyId);
+                var disc = map.BodyDiscPixels(root);
+                var name = map.BodyNames.TryGetValue(S.PadBodyId, out var n) ? n : "";
+                var camera = map.GetViewport().GetCamera3D();
+                var behind = camera.IsPositionBehind(root.Position);
+                var centre = behind ? new Vector2(-1e6f, -1e6f) : camera.UnprojectPosition(root.Position);
+                var width = map.GetViewport().GetVisibleRect().Size.X;
+                _zoomRows.Add(new { disc, name, centreX = centre.X, behind });
+                if (name.Length > 0 && (behind || centre.X + disc > width))
+                    Fail($"the home body's name \"{name}\" is shown over its disc ({disc:F0} px, centre {centre.X:F0}, view {width:F0}, vessel focus {onVessel})");
+            });
+        }
+        Do(() => _report[onVessel ? "zoomSweepVessel" : "zoomSweepBody"] = _zoomRows.ToList());
     }
 
     // ---- H: warp --------------------------------------------------------------------------------------------------------------------

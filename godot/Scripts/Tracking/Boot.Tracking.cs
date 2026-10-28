@@ -133,11 +133,33 @@ public partial class Boot
         _elapsed += delta;
         TrackingFrames++;
         _session!.Frozen = true;
+        PollStationWarpKeys();
         StepHubClock(delta);
         _tracking!.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
         _tracking.Tick(delta);
         _tracking.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
         _map!.Update();
         CheckShotAndRun();
+    }
+
+    private readonly System.Collections.Generic.Dictionary<string, bool> _stationKeyWas = new();
+
+    /// <summary>Plan 725: the warp keys of the flight (as bound in the key settings) work in the station too, walking the same ladder through the bar's own request.</summary>
+    private void PollStationWarpKeys()
+    {
+        var bindings = SettingsOrOpen().Bindings();
+        bool Edge(string id)
+        {
+            var now = bindings.IsHeld(id);
+            _stationKeyWas.TryGetValue(id, out var was);
+            _stationKeyWas[id] = now;
+            return now && !was;
+        }
+        var faster = Edge("flight.warp_faster") | Edge("flight.warp_faster_alt");
+        var slower = Edge("flight.warp_slower");
+        var reset = Edge("flight.warp_reset") | Edge("flight.warp_reset_alt");
+        if (!faster && !slower && !reset)
+            return;
+        RequestHubWarp(Periapsis.Sim.Presentation.FlightInputRules.NextWarp(_hubWarp, faster, slower, reset, Input.IsPhysicalKeyPressed(Key.Alt)));
     }
 }
