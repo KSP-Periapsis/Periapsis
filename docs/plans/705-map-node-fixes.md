@@ -29,4 +29,4 @@ Four owner reports on the flight map, 2026-10-27 (details were in the known-bugs
 `secondsFromClickToPopup` and fails above 0.25 s.
 
 ## Outcome
-See the numbers above. Not changed: the closest-approach and landing predictions (`Target.cs`, `Landing.cs`) still fold the plan from the live vessel and so still move during a burn.
+See the numbers above. The closest-approach and landing predictions (`Target.cs`, `Landing.cs`) were left folding the plan from the live vessel; plan 710 pinned them the same way.

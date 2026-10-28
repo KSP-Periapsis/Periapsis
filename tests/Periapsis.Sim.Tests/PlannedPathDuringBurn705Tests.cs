@@ -215,4 +215,48 @@ public class PlannedPathDuringBurn705Tests
         var apsides = BurnAndRead(pinned: false, out _);
         Assert.True(apsides.Max() - apsides.Min() > 0.05 * apsides[0]);
     }
+
+    /// <summary>Plan 710: reads <paramref name="read"/> at every fifth step of a burn of a node 150 s ahead, burning from now.</summary>
+    private static List<double> BurnAndSample(double nodeProgradeDeltaV, System.Action<DemoFreePlaySession> setup, System.Func<DemoFreePlaySession, double?> read)
+    {
+        var s = Session();
+        setup(s);
+        Assert.True(s.TryAddManoeuvreNodeAtUt(s.UniversalTime + 150, out var reason), reason);
+        s.SetManoeuvreNodeDeltaV(nodeProgradeDeltaV, 0, 0);
+        s.TryPrimaryPhys(out var phys, out _);
+        var dir = s.BuildFlightHudSnapshot()!.Value.NavReference.ManoeuvreDirection!.Value;
+        s.SetPrimaryAttitude(Periapsis.Sim.Physics.FlightControls.LookRotation(dir, phys.Position));
+        var values = new List<double>();
+        if (read(s) is double first)
+            values.Add(first);
+        for (var i = 0; i < 3800; i++)
+        {
+            s.SetControls(s.CurrentControls with { Throttle = 1.0, StageRequested = i == 0 });
+            s.Step(0.05);
+            if (s.ManoeuvrePlan.Count == 0)
+                break;
+            if (i % 5 == 0 && read(s) is double v)
+                values.Add(v);
+        }
+        return values;
+    }
+
+    [Fact]
+    public void The_planned_landing_stays_where_it_was_planned_while_the_node_is_burned()
+    {
+        var times = BurnAndSample(-820, _ => { }, s => s.LandingAids.Nodes.Count > 0 && s.LandingAids.Nodes[0] is { } spot ? spot.UniversalTime : null);
+        _out.WriteLine($"{times.Count} readings, {times.Min():F1}..{times.Max():F1}");
+        Assert.True(times.Count > 500, "the node's landing was predicted through the burn");
+        Assert.True(times.Max() - times.Min() < 2.0,$"the planned impact moved {times.Max() - times.Min():F1} s");
+    }
+
+    [Fact]
+    public void The_planned_closest_approach_stays_where_it_was_planned_while_the_node_is_burned()
+    {
+        var distances = BurnAndSample(820, s => Assert.Null(s.SetTargetBody(30)),
+            s => s.MapTargetApproaches.Count > 0 ? s.MapTargetApproaches[0].DistanceMetres : null);
+        _out.WriteLine($"{distances.Count} readings, {distances.Min():F0}..{distances.Max():F0}");
+        Assert.True(distances.Count > 100, "the node's approach was predicted through the burn");
+        Assert.True(distances.Max() - distances.Min() < 0.001 * distances[0], $"the planned approach moved {distances.Max() - distances.Min():F0} m of {distances[0]:F0}");
+    }
 }

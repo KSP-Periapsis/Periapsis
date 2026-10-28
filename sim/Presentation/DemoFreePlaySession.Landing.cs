@@ -126,7 +126,7 @@ public sealed partial class DemoFreePlaySession
             IReadOnlyList<RailsVessel>? chain = null;
             try
             {
-                chain = plan.GetChainedStates(live, bodies, World.BodyPositions, World.BodyVelocities);
+                chain = plan.GetChainedStates(live, bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 710: as planned while the first node is burned
             }
             catch (ArgumentException)
             {

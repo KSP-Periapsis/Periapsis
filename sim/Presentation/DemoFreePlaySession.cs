@@ -5192,24 +5192,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     break;
 
                 // Compute burn start from the burn duration estimate.
-                var burnStartUt = node.UniversalTime;
-                if (World.Vessels.Count > PrimaryVesselIndex
-                    && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory warpInv)
-                {
-                    var dvMag = System.Math.Sqrt(
-                        node.DeltaVPrograde * node.DeltaVPrograde
-                        + node.DeltaVNormal * node.DeltaVNormal
-                        + node.DeltaVRadial * node.DeltaVRadial);
-                    if (dvMag > 1e-12 && _thruster is not null)
-                    {
-                        var warpFeedTanks = GetActivatedFeedTankIndices();
-                        var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag, warpFeedTanks);
-                        var warpDuration = FlightStageAnalysis.BurnDurationSeconds(
-                            GetOrRecomputeFlightAnalysis(), dvMag) ?? estimate.DurationSeconds;
-                        burnStartUt = BurnEstimate.BurnStartUniversalTime(
-                            node.UniversalTime, warpDuration);
-                    }
-                }
+                var burnStartUt = ManoeuvreBurnStartUt(node);
 
                 var timeToBurnStart = burnStartUt - now;
                 var window = System.Math.Max(10.0, requestedRate * 0.5);
@@ -5274,6 +5257,33 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     /// <summary>Plan 631: wall-clock seconds of one warp step the atmosphere-top lookahead allows for (a long frame).</summary>
     public const double AtmosphereWarpLookaheadSeconds = 0.25;
+
+    /// <summary>
+    /// Plan 710: when the burn of a node starts (the burn is centred on the node: the node's time less half the estimated burn duration); the node's own time when the craft has
+    /// no engine to estimate with. The warp-to-node of the map's node menu aims at this, so the warp ends (<see cref="WarpStopLeadSeconds"/>, and the node stop of <see cref="ClampWarpRate"/>)
+    /// ahead of the burn with time to turn the craft round, as the original's warp to manoeuvre does.
+    /// </summary>
+    public double ManoeuvreBurnStartUt(ManoeuvreNode node)
+    {
+        var burnStartUt = node.UniversalTime;
+        if (World.Vessels.Count > PrimaryVesselIndex
+            && World.Vessels[PrimaryVesselIndex].Inventory is ResourceInventory warpInv)
+        {
+            var dvMag = System.Math.Sqrt(
+                node.DeltaVPrograde * node.DeltaVPrograde
+                + node.DeltaVNormal * node.DeltaVNormal
+                + node.DeltaVRadial * node.DeltaVRadial);
+            if (dvMag > 1e-12 && _thruster is not null)
+            {
+                var warpFeedTanks = GetActivatedFeedTankIndices();
+                var estimate = BurnEstimate.Compute(_thruster, warpInv, dvMag, warpFeedTanks);
+                var warpDuration = FlightStageAnalysis.BurnDurationSeconds(
+                    GetOrRecomputeFlightAnalysis(), dvMag) ?? estimate.DurationSeconds;
+                burnStartUt = BurnEstimate.BurnStartUniversalTime(node.UniversalTime, warpDuration);
+            }
+        }
+        return burnStartUt;
+    }
 
     /// <summary>Plan 384: how long before a chosen warp time the warp stops (s), so the player is just before the point.</summary>
     public const double WarpStopLeadSeconds = 5.0;

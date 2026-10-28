@@ -190,6 +190,13 @@ public sealed partial class MapView : Node3D
         _menu = new NodeContextMenu();
         _menu.DeleteChosen += () => _session.RemoveSelectedManoeuvre();
         _menu.ExecuteChosen += () => _session.ExecuteSelectedManoeuvre();
+        // Plan 710: Warp to node aims at the start of the selected node's burn; Edit node opens the manoeuvre panel on it.
+        _menu.WarpChosen += () =>
+        {
+            if (_session.ManoeuvrePlan.SelectedNode is { } node)
+                WarpRequested?.Invoke(_session.ManoeuvreBurnStartUt(node));
+        };
+        _menu.EditChosen += () => NodePlaced?.Invoke();
         _overlay.AddChild(_menu);
         _pathMenu = new PathContextMenu();
         _pathMenu.WarpChosen += ut => WarpRequested?.Invoke(ut);
@@ -199,10 +206,13 @@ public sealed partial class MapView : Node3D
         _menuLayer.AddChild(_pathMenu);
         AddChild(_menuLayer);
         _editor = new ManoeuvreEditor(this, _session, _log);
-        _editor.ContextMenuRequested += (_, position) =>
+        _editor.ContextMenuRequested += (index, position) =>
         {
             _pathMenu.Close();
-            _menu.OpenAt(position);
+            var seconds = index >= 0 && index < _session.ManoeuvrePlan.Count
+                ? _session.ManoeuvreBurnStartUt(_session.ManoeuvrePlan.Nodes[index]) - _session.UniversalTime
+                : double.PositiveInfinity;
+            _menu.OpenAt(position, seconds);
         };
         _editor.PathClicked += (ut, position) =>
         {

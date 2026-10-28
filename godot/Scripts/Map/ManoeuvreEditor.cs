@@ -76,7 +76,7 @@ public sealed class ManoeuvreEditor
     /// <summary>Plan 571: true when a body's sphere lies between the camera and a map-space point.</summary>
     public Func<Vector3, bool>? PointIsHiddenByBody { get; set; }
 
-    /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
+    /// <summary>A click (left or right) on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
     public event Action<int, Vector2>? ContextMenuRequested;
 
     /// <summary>Plan 385 (harness): the retime calls, how many found the path under the pointer, and the last hit's UT and distance in pixels.</summary>
@@ -228,7 +228,9 @@ public sealed class ManoeuvreEditor
             return;
         if (grabbed >= 0)
         {
+            // Plan 710: a click on a node's dot selects it and opens its menu (Warp, Edit, Delete), as a right click does.
             _session.SelectManoeuvreNodeIndex(grabbed);
+            ContextMenuRequested?.Invoke(grabbed, position);
             return;
         }
         Place(position);

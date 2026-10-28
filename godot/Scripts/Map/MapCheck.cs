@@ -203,6 +203,15 @@ public sealed partial class MapCheck
             case >= 140 and < 150:
                 LinePickDrive(t);
                 break;
+            case 0 when NodeMenuOnly && t >= 1.0 - 1e-9:
+                // Plan 710: the node menu alone.
+                _step = 160;
+                break;
+            case 0 when NodeMenuOnly:
+                break;
+            case >= 160 and < 170:
+                NodeMenuDrive(t);
+                break;
             case 0 when ContractsOnly && t >= 1.0 - 1e-9:
                 // Plan 426: the contract orbit target alone.
                 _step = 120;
@@ -349,6 +358,9 @@ public sealed partial class MapCheck
                 break;
             case >= 150 and < 160:
                 StartViewSample(t);
+                break;
+            case >= 160 and < 170:
+                NodeMenuSample(t);
                 break;
             case >= 200 and < 220:
                 NetworkSample(t);
