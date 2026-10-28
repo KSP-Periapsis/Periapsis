@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Onack and the Periapsis contributors
+#
+# Weekly dependency update PRs, grouped into one PR per ecosystem so they stay few.
+# godot/ is left out on purpose: its Godot packages are the double-precision builds from
+# godot/.nuget-local (AGENTS.md), and nuget.org's packages of the same version are single-precision.
+# docs/analysis-tools/ holds temporary instruments and is left out too.
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directories:
+      - "/sim"
+      - "/data"
+      - "/api"
+      - "/modhost"
+      - "/tools/Headless"
+      - "/tools/Validate"
+      - "/tests/Periapsis.Sim.Tests"
+      - "/tests/Periapsis.Data.Tests"
+      - "/tests/Periapsis.Mods.DemoPlugin"
+      - "/tests/Periapsis.Mods.Fixtures"
+      - "/tests/Periapsis.Mods.FuturePlugin"
+      - "/tests/Periapsis.Mods.ThrowingPlugin"
+    schedule:
+      interval: "weekly"
+    ignore:
+      - dependency-name: "Godot*"
+    groups:
+      nuget:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
