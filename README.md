@@ -153,6 +153,49 @@ content/  Small synthetic demo fixtures (no game data)
 - `docs/plans/` — one plan per feature, numbered.
 - `docs/CONTRIBUTING.md` — how specifications are derived, and the provenance rules that apply.
 
+## How this is built
+
+Much of this code is written with AI assistance (Claude, by Anthropic). The owner directs the work and is the
+accountable reviewer: nothing reaches `main` without being read and approved. What keeps that trustworthy is the
+process, which is written down and checkable in this repository.
+
+**Process.**
+- Every non-trivial change starts as a written plan in `docs/plans/` (a plan and a task document), and the owner
+  approves the plan before any code is written. See `docs/plans/how-to-implement-a-plan.md`.
+- Work happens on feature branches, is reviewed as a diff, and is squash-merged to `main`. The git hooks in
+  `.githooks/` refuse commits on `main` and force-pushes to it.
+- Known problems are kept in `docs/plans/known-bugs.md`, which holds open problems only; solved entries are
+  deleted, not left as marked-off history.
+
+**Verification.**
+- An automated test suite of more than 5,800 test methods (counted from the `[Fact]` and `[Theory]` attributes
+  in `tests/`; theories run several cases each), run with `dotnet test Periapsis.sln`.
+- About 200 of those tests read a real game install and are skipped on machines without one, so a green run on
+  such a machine proves less; the test run prints a note when that is the case.
+- Harness scenarios in the Godot client start the real game, drive it, and write JSON measurements and
+  screenshots, so behaviour is checked in the running game and not only in unit tests.
+
+**Clean-room provenance.**
+- No decompiled or reverse-engineered source is used anywhere in this repository.
+- File-format specifications in `docs/` are derived from the bytes of the shipped data files, and carry
+  confidence labels: `[C]` confirmed by a test that was run, `[P]` probable, `[H]` hypothesis. Corrections are
+  recorded in place with the reason the earlier reading was wrong. See `docs/04-specification-standard.md` and
+  `docs/05-reverse-engineering-method.md`.
+- No game content is redistributed. It is read at runtime from your own install.
+
+**What it does on your machine.**
+- Your game install is only ever read, never modified. Derived data goes to a cache folder and saves to a saves
+  folder (see "Where files are written").
+- The code in this repository contains no telemetry and no analytics, and makes no network requests of its own.
+  The pause menu's bug-report button opens a prefilled GitHub issue page in your browser when you press it; you
+  decide whether to submit it, and file paths are scrubbed from it first.
+- An update check is planned (plan 718, not yet merged); when it lands it will be the only network use and can be
+  turned off. This section will be updated then.
+
+**Supply chain.**
+- Dependabot is configured (`.github/dependabot.yml`) for weekly grouped NuGet and GitHub Actions updates.
+- Release checksums are planned with plan 718 and are not yet published.
+
 ## Contributing
 
 Contributions are welcome, with one absolute constraint: **everything here is clean-room.**
