@@ -460,7 +460,7 @@ public class PartConfigIndex
                     }
                     else if (childData.Type == "Node" && childData.Name != null)
                     {
-                        var childNode = ReconstructNode(new SerializedNode { Name = childData.Name, Children = childData.Children });
+                        var childNode = ReconstructNode(new SerializedNode { Name = childData.Name, Children = childData.Children ?? new List<SerializedElement>() });
                         if (childNode != null)
                             children.Add(childNode);
                     }

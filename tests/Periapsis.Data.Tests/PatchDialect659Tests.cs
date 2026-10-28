@@ -243,7 +243,6 @@ public sealed class PatchDialect659Tests
     [InlineData("@k /= 2", DialectAssign.Divide)]
     [InlineData("@k += 2", DialectAssign.Add)]
     [InlineData("@k -= 2", DialectAssign.Subtract)]
-    [InlineData("@k *= 2", DialectAssign.Multiply)]
     [InlineData("%k += 1", DialectAssign.Add)]
     public void Arithmetic(string line, DialectAssign assign)
     {

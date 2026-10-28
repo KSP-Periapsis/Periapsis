@@ -121,7 +121,7 @@ public class Water333Tests
         var R = run.Body.EquatorialRadius!.Value;
         var ci = CultureInfo.InvariantCulture;
         var sb = new System.Text.StringBuilder();
-        double maxHeight = -1e9, minHeight = 1e9, lastJump = 0, prevH = double.NaN;
+        double maxHeight = -1e9, minHeight = 1e9, prevH = double.NaN;
         double maxRiseSpeed = 0;
         for (var i = 0; i < 60 * 50; i++)
         {

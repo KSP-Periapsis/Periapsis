@@ -202,7 +202,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckT1 when _frames >= 4:
                 Release(Key.T);
-                CheckToggle("T", flight!.Session!.StabilityAssistEnabled, !_wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
+                CheckToggle("T", flight!.Session!.StabilityAssistEnabled, !_wasAssist, "stability assist", flight.FlightHud!.Readouts!.HoldButton(StabilityHoldMode.Current));
                 Shot("input-sas-after-t.png");
                 Next(Step.PressT2);
                 break;
@@ -212,7 +212,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckT2 when _frames >= 4:
                 Release(Key.T);
-                CheckToggle("T again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
+                CheckToggle("T again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud!.Readouts!.HoldButton(StabilityHoldMode.Current));
                 _wasRcs = flight.Session.RcsEnabled;
                 _report["rcsAtStart"] = _wasRcs;
                 Next(Step.PressR1);
@@ -223,7 +223,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckR1 when _frames >= 4:
                 Release(Key.R);
-                CheckToggle("R", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                CheckToggle("R", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud!.Readouts!.RcsButton);
                 Shot("input-rcs-after-r.png");
                 Next(Step.PressR2);
                 break;
@@ -233,7 +233,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckR2 when _frames >= 4:
                 Release(Key.R);
-                CheckToggle("R again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                CheckToggle("R again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud!.Readouts!.RcsButton);
                 Next(Step.ClickRcs);
                 break;
             // Plan 327: the RCS button next to SAS and the SAS button are switches too (a click does what the key does).
@@ -242,21 +242,21 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 Next(Step.CheckClickRcs);
                 break;
             case Step.CheckClickRcs when _frames >= 4:
-                CheckToggle("RCS button", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                CheckToggle("RCS button", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud!.Readouts!.RcsButton);
                 Shot("input-rcs-button-on.png");
                 flight.FlightHud.Readouts.RcsButton.EmitSignal(BaseButton.SignalName.Pressed);
                 flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current).EmitSignal(BaseButton.SignalName.Pressed);
                 Next(Step.ClickSas);
                 break;
             case Step.ClickSas when _frames >= 4:
-                CheckToggle("RCS button again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                CheckToggle("RCS button again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud!.Readouts!.RcsButton);
                 CheckToggle("SAS button", flight.Session.StabilityAssistEnabled, !_wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
                 Shot("input-sas-button-off.png");
                 flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current).EmitSignal(BaseButton.SignalName.Pressed);
                 Next(Step.CheckClickSas2);
                 break;
             case Step.CheckClickSas2 when _frames >= 4:
-                CheckToggle("SAS button again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
+                CheckToggle("SAS button again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud!.Readouts!.HoldButton(StabilityHoldMode.Current));
                 _ut0 = flight.Session.UniversalTime;
                 Next(Step.RunBeforeEsc);
                 break;

@@ -176,7 +176,7 @@ public class OldFormatMaterialCorpusTests
             ModelExtract extract;
             try { extract = MuMeshExtractor.ExtractFile(f); }
             catch { continue; }
-            var modelDir = Path.GetDirectoryName(f);
+            var modelDir = Path.GetDirectoryName(f)!; // f is a file path from the corpus walk, never a root
 
             foreach (var mat in extract.Materials)
             {

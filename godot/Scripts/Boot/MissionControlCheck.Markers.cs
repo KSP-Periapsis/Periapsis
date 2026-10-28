@@ -306,7 +306,7 @@ public sealed partial class MissionControlCheck
             _report["ghostLabels"] = labels;
             Check(labels.Length == 2 && labels.Any(l => l.Contains("120", StringComparison.Ordinal)) && labels.Any(l => l.Contains("140", StringComparison.Ordinal)), $"the ghost orbit must label its periapsis and apoapsis (read {string.Join(" | ", labels)})");
             Shot("mc-map-orbit.png");
-            Flight.MapViewNode.SetShown(false);
+            Flight.MapViewNode?.SetShown(false);
         });
         DoThenWait(() => { }, 3);
         BuildWaypointTargetSteps();

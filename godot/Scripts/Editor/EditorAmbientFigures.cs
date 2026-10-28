@@ -52,7 +52,6 @@ public sealed partial class EditorAmbientFigures : Node3D
         public int AppliedVersion = -1;
         public bool Shown = true;
         public double Distance;
-        public bool Wanted;
         public double Priority;
         public (double X, double Z, double Yaw) Written = (double.NaN, 0, 0);
     }

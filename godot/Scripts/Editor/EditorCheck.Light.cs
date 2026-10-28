@@ -359,18 +359,18 @@ public sealed partial class EditorCheck
                     report["keyBlockers"] = KeyBlockers();
                 if (facility == CraftFacility.Vab && Editor.Interior.BuiltTier >= 2)
                 {
-                    var on = (double)report[$"buildCraftLuma{ys}"];
-                    var noShadow = (double)report[$"buildCraftLumaKeyNoShadow{ys}"];
-                    var off = (double)report[$"buildCraftLumaKeyOff{ys}"];
+                    var on = (double)report[$"buildCraftLuma{ys}"]!;
+                    var noShadow = (double)report[$"buildCraftLumaKeyNoShadow{ys}"]!;
+                    var off = (double)report[$"buildCraftLumaKeyOff{ys}"]!;
                     // The craft's own parts shade one another (8 to 10 % measured with the key's shadows on); a room structure's shadow over it is the rest.
                     // Plan 574: measured without the lamps' haze (which had added the same amount to both and hidden part of the gap): the view the key does not face (build1, its light grazing the far side) loses 28 %, the facing one 13 %.
                     Check(on >= (ys == 0 ? 0.85 : 0.65) * noShadow,$"{tag}: the craft must not be in a cast shadow of the room: build{ys} {on:F3} with the key's shadows, {noShadow:F3} without (plan 564)");
                     if (ys == 0)
-                        Check(((string[])report["keyBlockers"]).Length == 0, $"{tag}: no casting room mesh may stand between the key light and the craft (plan 564)");
+                        Check(((string[])report["keyBlockers"]!).Length == 0, $"{tag}: no casting room mesh may stand between the key light and the craft (plan 564)");
                     // The key stands on one side, so the better lit of the two views is the one checked; the other shows the craft's far side.
                     if (ys == 1)
                     {
-                        var best = Math.Max((double)report["buildCraftLuma0"] / (double)report["buildCraftLumaKeyOff0"], on / off);
+                        var best = Math.Max((double)report["buildCraftLuma0"]! / (double)report["buildCraftLumaKeyOff0"]!, on / off);
                         report["buildKeyLitRatio"] = Math.Round(best, 3);
                         Check(best >= 1.25, $"{tag}: the key light must visibly light the craft: the better build view is {best:F2} times the key-off one (plan 564)");
                     }

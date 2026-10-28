@@ -51,7 +51,7 @@ public sealed class PartStateCheck
     private double _noseClockwiseUnwrapped, _noseHeadingPrevious = double.NaN, _noseHeadingFirst = double.NaN;
     private double _steerNodeClockwiseMaxDeg;
     private readonly Dictionary<int, Basis> _spinLocalPrevious = new();
-    private double _spinAboutLeftSumRad, _spinAboutRightSumRad;
+    private double _spinAboutLeftSumRad;
     private int _spinSenseFrames;
 
     public bool Failed { get; private set; }

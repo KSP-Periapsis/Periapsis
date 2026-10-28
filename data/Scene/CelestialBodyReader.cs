@@ -205,10 +205,11 @@ public static class CelestialBodyReader
         bool aValid = groupA != null && IsRoundRadius(groupA.Value.RadiusMetres) && IsPlausibleGravity(groupA.Value.SurfaceGravityG);
         bool bValid = groupB != null && IsRoundRadius(groupB.Value.RadiusMetres) && IsPlausibleGravity(groupB.Value.SurfaceGravityG);
 
+        // aValid / bValid imply the group is non-null (the first conjunct above).
         if (aValid)
-            return new CelestialBodyData(name, groupA.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
+            return new CelestialBodyData(name, groupA!.Value.RadiusMetres, groupA.Value.SurfaceGravityG, objStart, customDataStart);
         if (bValid)
-            return new CelestialBodyData(name, groupB.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
+            return new CelestialBodyData(name, groupB!.Value.RadiusMetres, groupB.Value.SurfaceGravityG, objStart, customDataStart);
 
         // Neither group fully valid — return whichever has a round radius (may be a mod body)
         if (groupA != null && IsRoundRadius(groupA.Value.RadiusMetres))

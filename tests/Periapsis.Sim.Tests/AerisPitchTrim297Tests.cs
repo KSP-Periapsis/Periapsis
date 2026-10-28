@@ -42,7 +42,7 @@ public class AerisPitchTrim297Tests
         if (GearUp)
         {
             Place(s, 5800, 300, 0);
-            s.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, null, DemoFreePlaySession.ActionToggleGear);
+            s.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, null!, DemoFreePlaySession.ActionToggleGear); // no part: the whole craft (ExecuteAction takes null for that)
             for (var i = 0; i < 60 * 8; i++) { Place(s, 5800, 300, 0); s.Step(1.0 / 60); }
         }
         return s;

@@ -242,7 +242,7 @@ public class CommNet425Tests
         Assert.Equal(9.45 * System.Math.PI / 180.0, set.Stations[1].LatitudeRadians, 9);
         Assert.Equal(-172.11 * System.Math.PI / 180.0, set.Stations[1].LongitudeRadians, 9);
         Assert.Equal("Dish B", set.Stations[2].Name);
-        Assert.Equal(1, set.Active(includeRemote: false).Count);
+        Assert.Single(set.Active(includeRemote: false));
         Assert.Equal(3, set.Active().Count);
         Assert.Empty(GroundStationSet.FromInstall(null, new[] { Body() }).Stations);
         Assert.Empty(GroundStationSet.FromInstall(FakeInstallData(20.0), Array.Empty<BodyRecord>()).Stations);

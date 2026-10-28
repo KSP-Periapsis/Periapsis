@@ -391,7 +391,6 @@ public sealed partial class EvaCheck
     }
 
     private double _gapRightAfterKey = double.NaN;
-    private bool _finishedJets;
     private bool _boardButtonFound;
 
     /// <summary>The hatch: where the person should come out, from the craft as it is before going outside (the pod's sphere, as the sim's go-outside rule uses it).</summary>
@@ -924,7 +923,6 @@ public sealed partial class EvaCheck
         if (_jetIndex >= JetKeys.Length)
         {
             _saveShot(System.IO.Path.Combine(_outDir, "eva-orbit.png"));
-            _finishedJets = true;
             Go("pk_start"); // plan 358: the jetpack switch and the pack in use
             _kClips.Clear();
             return;

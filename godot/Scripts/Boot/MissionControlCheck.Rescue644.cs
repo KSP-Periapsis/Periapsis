@@ -151,7 +151,7 @@ public sealed partial class MissionControlCheck
             _report["rescueOrbit"] = line is not null;
             Check(line is not null, "the targeted stranded person's orbit must be drawn");
             Shot("mc-flight-rescue-map.png");
-            Flight.MapViewNode.SetShown(false);
+            Flight.MapViewNode?.SetShown(false);
             Session.ClearTarget();
             Check(Session.CancelContract(_rescueId) is null, "the rescue must be given up again");
         });

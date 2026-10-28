@@ -489,7 +489,7 @@ PART
 
             // Only the named part should be in the index
             Assert.True(index.TryGetPart("named_part", out _));
-            Assert.Equal(1, index.KeySet.Count);
+            Assert.Single(index.KeySet);
         }
         finally
         {

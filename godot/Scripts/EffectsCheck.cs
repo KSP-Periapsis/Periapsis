@@ -79,7 +79,6 @@ public sealed class EffectsCheck
     // plan 301: each nozzle's own pressure against the vessel's, and the centre nozzle's length on the pad over the first two seconds
     private int _pressureSamples, _pressureRegimeDiffers;
     private double _pressureMaxRelative, _pressureMaxLengthRelative;
-    private double _padFirstSeconds = double.NaN;
     private readonly List<object> _centreTrace = new();
     private double? _centreFirstLength;
     private double _maxAltitude;

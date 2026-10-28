@@ -24,7 +24,7 @@ public class LargeCraft391Tests
     // --- the profiler -------------------------------------------------------------------------
 
     [Fact]
-    public void FrameProfiler_records_scopes_and_laps_on_the_thread_that_enabled_it_and_nothing_when_off()
+    public async Task FrameProfiler_records_scopes_and_laps_on_the_thread_that_enabled_it_and_nothing_when_off()
     {
         using (FrameProfiler.Begin("off-scope"))
         {
@@ -43,13 +43,13 @@ public class LargeCraft391Tests
             FrameProfiler.Lap("lap-b", ref mark);
             FrameProfiler.Lap("lap-b", ref mark);
             // Another thread's work is not recorded (the totals are not thread-safe, and the main thread is what a frame is).
-            Task.Run(() =>
+            await Task.Run(() =>
             {
                 using (FrameProfiler.Begin("worker-scope"))
                 {
                 }
                 Assert.Equal(0, FrameProfiler.Mark());
-            }).Wait();
+            });
             FrameProfiler.EndFrame();
 
             var report = FrameProfiler.Report();

@@ -66,7 +66,7 @@ public sealed partial class EditorCheck
             var one = catalogue.ListedPartNames.Count;
             Check(catalogue.SelectedSizes.Contains("size1"), "the click switches the 1.25 m chip on");
             var expected = Editor.PartCatalogue.ListedParts.Count(p => PartCatalogueQuery.CategoryOf(p) == "FuelTank" && PartSizeRules.ProfilesOf(p).Contains("size1"));
-            Check(one == expected && one > 0 && one < (int)_report["fuelTanksAll"], $"the grid lists the {expected} 1.25 m fuel tanks, listed {one} of {_report["fuelTanksAll"]}");
+            Check(one == expected && one > 0 && one < (int)_report["fuelTanksAll"]!, $"the grid lists the {expected} 1.25 m fuel tanks, listed {one} of {_report["fuelTanksAll"]}");
             _report["fuelTanksSize1"] = one;
             Shot("editor-catalogue-size1.png");
             catalogue.SetSizeSelected("size2", true);
@@ -78,7 +78,7 @@ public sealed partial class EditorCheck
             Check(searched <= two, $"the search narrows what the chips left: {searched}");
             catalogue.SetSearch("");
             catalogue.ClearSizes();
-            Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"] && catalogue.SelectedSizes.Count == 0, "all sizes restores the whole category");
+            Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"]! && catalogue.SelectedSizes.Count == 0, "all sizes restores the whole category");
         });
         // Each category through its icon.
         for (var index = 0; index < 20; index++)

@@ -284,7 +284,7 @@ public sealed class PatchApply660Tests : IDisposable
     {
         var db = Db(("Mod/p.cfg", BaseParts));
         Assert.Equal(0, db.PatchReport.Statements);
-        Assert.Equal(0, db.PatchReport.Skips.Count);
+        Assert.Empty(db.PatchReport.Skips);
         Assert.Equal("2", Val(Part(db, "a"), "mass"));
         var unpatched = ConfigDatabase.Build(_root, applyPatches: false);
         Assert.Same(PatchReport.Empty, unpatched.PatchReport);
@@ -356,8 +356,8 @@ public sealed class PatchApply660Tests : IDisposable
             _output.WriteLine("  zero " + z);
         Assert.True(report.Statements > 0);
         Assert.Equal(0, report.UnexplainedSkips);
-        Assert.Equal(0, report.Skips.Count);
-        Assert.Equal(0, db.FailedFiles.Count());
+        Assert.Empty(report.Skips);
+        Assert.Empty(db.FailedFiles);
 
         // Evidence the references and the temporary-node idiom resolved: the B9 switch modules the fuel patches add have a numeric volume, no temp node is left.
         var parts = db.TopLevel("PART").Select(n => n.Node).ToList();

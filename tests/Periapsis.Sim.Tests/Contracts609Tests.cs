@@ -93,7 +93,7 @@ public class Contracts609Tests
         Assert.Equal(ContractTextKeys.CompoundOrbitSynopsis, compound.SynopsisKey);
         Assert.Equal(compound.Parameters.Single(p => p.Kind == ParameterKind.RescuePerson).PersonName, compound.SynopsisArgs[0]);
         // The compound pays more than the same body's part alone would (1.5 times, [H]).
-        Assert.Equal(compound.Prestige, ContractPrestige.Trivial);
+        Assert.Equal(ContractPrestige.Trivial, compound.Prestige);
     }
 
     [Fact]

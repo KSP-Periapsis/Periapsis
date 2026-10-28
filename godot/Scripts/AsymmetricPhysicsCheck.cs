@@ -57,7 +57,6 @@ public sealed class AsymmetricPhysicsCheck
     private readonly Action<string> _saveShot;
     private readonly string _outDir;
 
-    private object? _massRow;
     private double _massOffsetRight, _massOffsetMetres;
     private bool _massDone;
     private Vector3 _thrustAxisWorld, _thrustDirWorld;

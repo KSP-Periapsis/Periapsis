@@ -201,7 +201,7 @@ public static class MuMeshExtractor
         {
             var objectName = r.ReadString();
             var currentPath = string.IsNullOrEmpty(parentPath)
-                ? (objectName ?? "")
+                ? objectName
                 : parentPath + "/" + objectName;
             if (!TryReadTransform(r, out var position, out var rotation, out var scale, out error))
                 return false;
@@ -294,7 +294,7 @@ public static class MuMeshExtractor
             }
 
             node = new ObjectNode(
-                objectName ?? "",
+                objectName,
                 position ?? new float[3],
                 rotation ?? new float[4],
                 scale ?? new float[] { 1, 1, 1 },

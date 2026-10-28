@@ -265,8 +265,9 @@ public class ElectricalCatchUp076Tests
         Assert.Null(world.Vessels[0].LastEcAdvanceUt);
 
         world.SetLastEcAdvanceUt(0, 42.0);
-        Assert.NotNull(world.Vessels[0].LastEcAdvanceUt);
-        Assert.True(System.Math.Abs(world.Vessels[0].LastEcAdvanceUt.Value - 42.0) < 1e-9);
+        var lastEc = world.Vessels[0].LastEcAdvanceUt;
+        Assert.NotNull(lastEc);
+        Assert.True(System.Math.Abs(lastEc.Value - 42.0) < 1e-9);
     }
 
     // ── Catch-up integrator: sub-step accuracy ───────────────────────────────

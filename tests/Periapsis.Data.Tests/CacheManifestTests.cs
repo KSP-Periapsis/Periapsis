@@ -162,7 +162,7 @@ public class CacheManifestTests
     #region Concurrent registration tests
 
     [Fact]
-    public void ConcurrentRegistration_DistinctKeys_AllEntriesPresent()
+    public async Task ConcurrentRegistration_DistinctKeys_AllEntriesPresent()
     {
         // Arrange
         var manifest = new CacheManifest();
@@ -186,7 +186,7 @@ public class CacheManifestTests
             });
         }
 
-        Task.WaitAll(tasks);
+        await Task.WhenAll(tasks);
 
         // Assert: every entry is retrievable
         Assert.Equal(totalExpected, manifest.Entries.Count);
@@ -203,7 +203,7 @@ public class CacheManifestTests
     }
 
     [Fact]
-    public void ConcurrentRegistration_SameKey_OnlyOneEntryExists()
+    public async Task ConcurrentRegistration_SameKey_OnlyOneEntryExists()
     {
         // Arrange
         var manifest = new CacheManifest();
@@ -226,21 +226,21 @@ public class CacheManifestTests
             });
         }
 
-        Task.WaitAll(tasks);
+        await Task.WhenAll(tasks);
 
         // Assert: only one entry exists
-        Assert.Equal(1, manifest.Entries.Count);
+        Assert.Single(manifest.Entries);
         var retrieved = manifest.GetEntry(sharedKey);
         Assert.NotNull(retrieved);
         Assert.Equal(sharedKey, retrieved.Key);
     }
 
     [Fact]
-    public void ConcurrentLookups_DuringRegistration_DoNotThrow()
+    public async Task ConcurrentLookups_DuringRegistration_DoNotThrow()
     {
         // Arrange
         var manifest = new CacheManifest();
-        var exception = (Exception)null;
+        Exception? exception = null;
         var tasks = new Task[20];
         var doneRegistering = new ManualResetEvent(false);
 
@@ -295,7 +295,7 @@ public class CacheManifestTests
             }
         }
 
-        Task.WaitAll(tasks);
+        await Task.WhenAll(tasks);
 
         // Assert: no exception escaped
         Assert.Null(exception);
@@ -323,11 +323,11 @@ public class CacheManifestTests
         // Act: serialize and deserialize
         var json = JsonConvert.SerializeObject(manifest, Formatting.Indented);
         var deserialized = JsonConvert.DeserializeObject<CacheManifest>(json);
+        Assert.NotNull(deserialized);
         deserialized.RebuildIndex(); // Sync index after deserialization
 
         // Assert
-        Assert.NotNull(deserialized);
-        Assert.Equal(1, deserialized.Entries.Count);
+        Assert.Single(deserialized.Entries);
         var retrieved = deserialized.GetEntry("test_key");
         Assert.NotNull(retrieved);
         Assert.Equal("test_key", retrieved.Key);
@@ -355,6 +355,7 @@ public class CacheManifestTests
         // Act
         var json = JsonConvert.SerializeObject(manifest, Formatting.Indented);
         var deserialized = JsonConvert.DeserializeObject<CacheManifest>(json);
+        Assert.NotNull(deserialized);
         deserialized.RebuildIndex();
 
         // Assert

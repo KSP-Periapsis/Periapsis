@@ -170,7 +170,7 @@ public static class RotorBladeAero
         var torque = new Vec3[count];
         var speed = velocity.Magnitude;
         var mach = speed * set.MachPerSpeed;
-        var turns = new Quat[count][];
+        var turns = new Quat[]?[count];
         var ks = AzimuthsPerRotor(set, parts);
         for (var i = 0; i < parts.Count; i++)
         {

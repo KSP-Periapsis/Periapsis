@@ -176,11 +176,12 @@ public sealed partial class EditorCheck
             // The parked part is see-through at the stated opacity.
             var scene = Editor.Scene;
             var holder = scene.HolderAt(Editor.Draft.Entries.Count - 1);
-            var meshes = EditorPartModels.Meshes(holder).ToList();
+            var meshes = EditorPartModels.Meshes(holder!).ToList(); // the entry was just added, so its holder exists
             var worst = meshes.Max(m => Math.Abs(m.Transparency - EditorScene.ParkedTransparency));
             _report["parkedTransparency"] = EditorScene.ParkedTransparency;
             Check(meshes.Count > 0 && worst < 1e-4, "the parked part must be drawn at the parked transparency");
-            Check(EditorScene.ParkedTransparency is >= 0.30f and <= 0.40f, "parked parts must be 60 to 70 percent opaque");
+            float parkedTransparency = EditorScene.ParkedTransparency; // a local, so a change of the constant is still caught here
+            Check(parkedTransparency is >= 0.30f and <= 0.40f, "parked parts must be 60 to 70 percent opaque");
             Editor.Scene.Camera.ClearFreeView();
             Editor.FrameDraft();
             Editor.Scene.Camera.Distance = 8;

@@ -35,7 +35,7 @@ public class SceneMaterialTests
                 var bytes = sf.ReadObjectBytes(obj);
                 try
                 {
-                    var mat = SceneMaterial.Parse(bytes);
+                    var mat = SceneMaterial.Parse(bytes) ?? throw new System.IO.InvalidDataException("SceneMaterial.Parse returned null");
                     // A successful parse means we consumed the right number of bytes.
                     // The parser stops at known field boundaries, not at object end,
                     // so success implies zero slop against the object boundary.

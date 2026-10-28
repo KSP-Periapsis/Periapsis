@@ -41,7 +41,7 @@ public class DecoupleTests
         world.AddVessel(new RailsVessel(1, el, 0, "Primary"), inv);
 
         var m0 = inv.TotalMassKg;
-        Assert.Equal(1, world.Vessels.Count);
+        Assert.Single(world.Vessels);
 
         var result = world.Decouple(0, fractionMass: 0.5, separationDistance: 15);
         Assert.True(result.Success, result.Reason);

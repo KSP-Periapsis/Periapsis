@@ -3355,7 +3355,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 currentStage: maxIstg,
                 vesselName: vesselName);
         // Plan 078, decision 3: a pad craft is held by its clamps, so their mass is not the craft mass.
-        var craftInventory = spawnOnPad && externalPartCatalogue is not null
+        // externalPartCatalogue is non-null here (the early return above).
+        var craftInventory = spawnOnPad
             ? WithoutLaunchClampMass(spawn.Inventory, assemblyParts, externalPartCatalogue)
             : spawn.Inventory;
         world.AddVessel(spawn.Vessel, craftInventory, partNames, sit: null, assemblyParts: assemblyParts);
@@ -9650,9 +9651,6 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
     {
-        if (inventory is null)
-            return inventory;
-
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
             return inventory;

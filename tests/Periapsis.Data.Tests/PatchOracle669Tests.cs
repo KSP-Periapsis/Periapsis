@@ -171,7 +171,7 @@ public sealed class PatchOracle669Tests : IDisposable
         _output.WriteLine($"nodes below the entries {nodes}; values after a node {pairAfterNode}; patch-operator or :NEEDS node names {patchNames}; first parentUrl {firstUrl}; urls outside GameData {string.Join(",", outside)}");
         Assert.Equal(0, pairAfterNode);
         Assert.Equal(0, patchNames);
-        Assert.Equal(0, otherShape.Count);
+        Assert.Empty(otherShape);
         Assert.Equal("/Physics.cfg", firstUrl);
         Assert.Equal(new[] { "/Physics.cfg" }, outside);
     }
@@ -246,7 +246,7 @@ public sealed class PatchOracle669Tests : IDisposable
         Assert.Equal(76, deprecatedParts);
         Assert.Equal(0, absentOther);
         Assert.Equal(0, deprecatedInCache);
-        Assert.Equal(0, unequal.Count);
+        Assert.Empty(unequal);
         Assert.Equal(inCache, stockEqual + modEqual);
         Assert.Equal(inCache, equalAt[3]);
         Assert.True(equalAt[0] < equalAt[1] && equalAt[1] < equalAt[2] && equalAt[2] < equalAt[3], "each normalisation is needed");

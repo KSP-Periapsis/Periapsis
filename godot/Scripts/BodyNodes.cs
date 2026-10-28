@@ -679,7 +679,7 @@ public sealed class BodyNodes
         }
         using (LoadTimeline.Time("body texture catalogue"))
             _catalog = LoadingMode.Legacy ? BodyTextureCatalog.Build(_kspDataDirectory) : SharedBodyTextures.Get(_kspDataDirectory);
-        _log($"[Periapsis.Godot] body texture catalogue: {_catalog.Count} textures indexed");
+        _log($"[Periapsis.Godot] body texture catalogue: {_catalog?.Count ?? 0} textures indexed");
         return _catalog;
     }
 }

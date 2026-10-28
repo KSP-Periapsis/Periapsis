@@ -310,7 +310,7 @@ public class DvAudit387Tests
     private sealed class Phase387
     {
         public string Name = "";
-        public double T0, Dv, Mass0, ThrustImpulse, PropMass, Grav;
+        public double Dv, Mass0, ThrustImpulse, PropMass, Grav;
         public int Stages;
     }
 

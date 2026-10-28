@@ -158,7 +158,7 @@ public class InflatableShield493Tests
             Run(s, 0.5);
         }
         var parts = s.World.Vessels[P].AssemblyParts!;
-        Assert.Equal(1, s.World.Vessels.Count);
+        Assert.Single(s.World.Vessels);
         Assert.Equal(before, parts.Count);
         Assert.Contains(parts, p => p.PartInstanceId == f.ShieldId);
         Assert.Contains(f.EngineId, s.World.Vessels[P].ActivatedPartIds ?? (System.Collections.Generic.IReadOnlyCollection<string>)Array.Empty<string>());

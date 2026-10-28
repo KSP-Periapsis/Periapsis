@@ -85,7 +85,7 @@ public sealed class AssetWorkspace : IDisposable
     {
         Guard.ThrowIfNull(sourceFile);
 
-        SerializedFile targetFile;
+        SerializedFile? targetFile;
         if (fileId == 0)
         {
             targetFile = sourceFile;

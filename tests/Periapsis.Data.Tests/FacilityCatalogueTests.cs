@@ -196,7 +196,7 @@ public class FacilityCatalogueTests
         var byPathId = new Dictionary<long, string>();
         foreach (var (pathId, name) in FacilityCatalogue.FindTierPrefabsByName(sf)) byPathId[pathId] = name;
 
-        FacilityNode vab = null;
+        FacilityNode? vab = null;
         foreach (var node in catalogue.Nodes)
             if (node.Name == "VehicleAssemblyBuilding") { vab = node; break; }
 
@@ -227,7 +227,7 @@ public class FacilityCatalogueTests
         int found = 0;
         foreach (var name in connectorNames)
         {
-            FacilityNode node = null;
+            FacilityNode? node = null;
             foreach (var n in catalogue.Nodes)
                 if (n.Name == name) { node = n; break; }
             if (node == null) continue; // corpus content may vary; report what's found, don't assume presence

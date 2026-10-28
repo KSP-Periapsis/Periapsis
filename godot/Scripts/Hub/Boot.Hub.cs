@@ -445,7 +445,7 @@ public partial class Boot
                 Availability = () => _session?.PartAvailability,
                 FundsSession = () => _session,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
-                ShadowQuality = () => Settings.Graphics.ShadowQuality,
+                ShadowQuality = () => Settings!.Graphics.ShadowQuality, // Settings is opened (??=) before the hub is built
                 CrewStars = member => _session is { } s ? s.ExperienceOf(member).Stars : "",
                 LiveRoster = () => _session?.Roster, // plan 640: tourists of an accepted tour are in the live roster before any save
             };

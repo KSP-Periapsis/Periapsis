@@ -32,7 +32,7 @@ public sealed class AeroMomentScaleTests
     public void Real_drag_cubes_for_the_players_craft()
     {
         var dataDir = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
-        string root = null;
+        string? root = null;
         foreach (var c in new[] { dataDir, Path.GetDirectoryName(dataDir) })
             if (!string.IsNullOrEmpty(c) && File.Exists(Path.Combine(c, "PartDatabase.cfg")))
                 { root = c; break; }

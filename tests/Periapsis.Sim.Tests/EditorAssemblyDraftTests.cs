@@ -574,10 +574,11 @@ public class EditorAssemblyDraftTests
             vessels: new[] { vessel });
 
         Assert.Single(frame.Vessels);
-        Assert.NotNull(frame.Vessels[0].Parts);
-        Assert.Equal(2, frame.Vessels[0].Parts!.Count);
-        Assert.Equal("demo.probeCore", frame.Vessels[0].Parts[0].PartName);
-        Assert.Equal("demo.fuelTank", frame.Vessels[0].Parts[1].PartName);
+        var parts = frame.Vessels[0].Parts;
+        Assert.NotNull(parts);
+        Assert.Equal(2, parts.Count);
+        Assert.Equal("demo.probeCore", parts[0].PartName);
+        Assert.Equal("demo.fuelTank", parts[1].PartName);
         Assert.NotNull(frame.Vessels[0].PartNames);
         Assert.Equal(2, frame.Vessels[0].PartNames!.Count);
 
@@ -589,13 +590,13 @@ public class EditorAssemblyDraftTests
         // to body +Z.
         const double comY = 4.0 / 3.0;
 
-        Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.X, precision: 9);
-        Assert.Equal(0, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(-comY, frame.Vessels[0].Parts[0].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(0, parts[0].VesselBodyLocalPosition.X, precision: 9);
+        Assert.Equal(0, parts[0].VesselBodyLocalPosition.Y, precision: 9);
+        Assert.Equal(-comY, parts[0].VesselBodyLocalPosition.Z, precision: 9);
 
-        Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.X, precision: 9);
-        Assert.Equal(0, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Y, precision: 9);
-        Assert.Equal(2 - comY, frame.Vessels[0].Parts[1].VesselBodyLocalPosition.Z, precision: 9);
+        Assert.Equal(0, parts[1].VesselBodyLocalPosition.X, precision: 9);
+        Assert.Equal(0, parts[1].VesselBodyLocalPosition.Y, precision: 9);
+        Assert.Equal(2 - comY, parts[1].VesselBodyLocalPosition.Z, precision: 9);
     }
 
     [Fact]

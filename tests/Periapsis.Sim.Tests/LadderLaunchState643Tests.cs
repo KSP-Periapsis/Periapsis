@@ -61,6 +61,6 @@ public class LadderLaunchState643Tests
         var launchText = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "Ladder").ToConfigString();
         var back = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(launchText), catalogue)).Draft;
         Assert.False(PartWindowModel.EditorStartsExtended(def, back.Entries[0].LaunchSettings ?? default));
-        Assert.Equal(id.Length > 0, true);
+        Assert.True(id.Length > 0);
     }
 }

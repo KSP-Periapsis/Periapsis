@@ -124,7 +124,7 @@ PART
         var unknown = 0;
         var a = CraftActionGroups.ReadPart(craft.Parts[0], cat.ByName["fin"], ref unknown);
         Assert.Equal(0, unknown);
-        Assert.Equal(1, a.Overrides.Count);
+        Assert.Single(a.Overrides);
         Assert.Equal(ActionGroupFlags.Custom02 | ActionGroupFlags.Custom03, a.Overrides[new ActionKey("ModuleControlSurface", 0, "ActionExtend")]);
         var nodes = new List<ConfigNode>();
         var elements = new List<ConfigElement>();

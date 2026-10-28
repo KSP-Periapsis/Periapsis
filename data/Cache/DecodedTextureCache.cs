@@ -83,7 +83,7 @@ public static class DecodedTextureCache
 
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             // Clean up temp file if it exists
             if (!string.IsNullOrEmpty(cachePath))
@@ -99,7 +99,7 @@ public static class DecodedTextureCache
     /// Loads a DecodedTexture from a binary cache blob.
     /// Returns null on any format error, corruption, or revision mismatch — never throws.
     /// </summary>
-    public static DecodedTexture LoadTexture(string cachePath)
+    public static DecodedTexture? LoadTexture(string cachePath)
     {
         if (string.IsNullOrEmpty(cachePath) || !File.Exists(cachePath))
             return null;

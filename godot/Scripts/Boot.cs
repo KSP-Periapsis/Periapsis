@@ -306,7 +306,7 @@ public partial class Boot : Node3D
     public LoadingScreen? Loading { get; set; }
 
     /// <summary>Plan 420: called once when the scene is ready to use (the site and terrain built, the first frames posed); the boot flow takes its loading screen and the menu's backdrop away then.</summary>
-    public Action? Ready { get; set; }
+    public new Action? Ready { get; set; }
 
     /// <summary>True once <see cref="LoadSteps"/> has run to its end (the session, nodes, HUD and hub exist).</summary>
     private bool _loadComplete;
@@ -797,6 +797,9 @@ public partial class Boot : Node3D
         // Plan 363: the movable windows of this game keep their places in its folder.
         WindowLayoutStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
         yield return new LoadStep(0.66, "Building the flight screens", 0.80);
+        // The nullable analysis forgets what a field holds after a yield return of this iterator; _session and _bodies were assigned above and are not reset (Debug.Assert is only a statement to the analysis).
+        System.Diagnostics.Debug.Assert(_session is not null && _bodies is not null);
+        DemoFreePlaySession flightSession = _session;
         _hud = new Hud(roots.InstallRoot, mode =>
         {
             if (_session is not null)
@@ -865,7 +868,7 @@ public partial class Boot : Node3D
         _picker.OtherClicked += (vessel, partId, position, right) =>
         {
             // Plan 575 (owner): with a person outside controlled, a right click on a craft's part opens that part's window too, with the EVA actions (take data, run, reset, repair).
-            if (right && _session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
+            if (right && flightSession.PrimaryKind !=Periapsis.Sim.World.VesselKind.Eva)
             {
                 _hud?.Windows?.HandleWorldClick(vessel, null, position);
                 _hud?.OpenVesselMenu(vessel, position);
@@ -877,7 +880,7 @@ public partial class Boot : Node3D
             }
         };
         // Plan 269: the map view (M). While it is shown the flight camera, the part picker and the part windows step aside.
-        _map = new Map.MapView(_session, _bodies, Log);
+        _map = new Map.MapView(flightSession, _bodies, Log);
         AddChild(_map);
         // Plan 429: which network links the map draws is a setting of the player (the shared settings file, the Godot head's section).
         _map.TopBandBottom = () => _hud?.CareerBarBottom ?? 0f;
@@ -914,6 +917,8 @@ public partial class Boot : Node3D
         };
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         yield return new LoadStep(0.80, "Building the space centre", 0.88);
+        // As after the yield above: _session, _hud and _camera were assigned before it and are not reset.
+        System.Diagnostics.Debug.Assert(_session is not null && _hud is not null && _camera is not null);
         BuildHub();
         // Plan 283: a harness run may force the sun's shadows on (the frame cost with shadows in flight); a player's setting is never changed.
         if (string.Equals(ReadArg(args, "-shadows"), "on", StringComparison.OrdinalIgnoreCase))
@@ -1038,8 +1043,10 @@ public partial class Boot : Node3D
         _rcsPuffs.AttachTo(this);
         _destruction = new DestructionEffects(Log);
         _destruction.AttachTo(this);
+        // The `_hud is not null` tests above leave the analysis unsure of _hud again; it was assigned before the yield above and is not reset.
+        System.Diagnostics.Debug.Assert(_hud is not null);
         if (EffectsCheck.IsEffectsScenario(harnessScenario))
-            _effectsCheck = new EffectsCheck(harnessScenario!, _session, _vessel, _smoke, _rcsPuffs, _hud, _input, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            _effectsCheck =new EffectsCheck(harnessScenario!, _session, _vessel, _smoke, _rcsPuffs, _hud, _input, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         // Plan 278: the handedness views.
         if (MirrorParityCheck.IsScenario(harnessScenario))
             _mirrorCheck = new MirrorParityCheck(_session, _vessel, _camera, () => _siteNodes, () => _radialUp, this, roots.InstallRoot, ReadArg(args, "-parity-ref"), ReadArg(args, "-mp-views"),
@@ -2129,7 +2136,7 @@ public partial class Boot : Node3D
             }
         }
         // Plan 480: a fireball and a boom for what the ground destroyed this frame.
-        if (_bodies is not null)
+        if (_bodies is not null && _camera is not null)
             _destruction?.Update(_session, _bodies.NodeFor, _camera, _sound, paused ? 0.0 : realDelta);
         return (Time.GetTicksUsec() - start) / 1000.0;
     }

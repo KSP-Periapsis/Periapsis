@@ -178,7 +178,7 @@ public class CacheManagerTests
         var blobPath = manager.GetBodyTextureBlobCachePath(key);
 
         // Ensure the directory exists
-        var dir = Path.GetDirectoryName(blobPath);
+        var dir = Path.GetDirectoryName(blobPath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
@@ -243,7 +243,7 @@ public class CacheManagerTests
         var blobPath = manager.GetPartTextureBlobCachePath(key);
 
         // Ensure the directory exists
-        var dir = Path.GetDirectoryName(blobPath);
+        var dir = Path.GetDirectoryName(blobPath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
@@ -296,7 +296,7 @@ public class CacheManagerTests
         var blobPath = manager.GetFacilityTextureBlobCachePath(key);
 
         // Ensure the directory exists
-        var dir = Path.GetDirectoryName(blobPath);
+        var dir = Path.GetDirectoryName(blobPath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
@@ -558,7 +558,7 @@ public class CacheManagerTests
         var sourcePath = CreateTestSourceFile("mesh.mu");
         var cacheKey = manager.GenerateCacheKey(sourcePath);
         var cachePath = manager.GetMeshCachePath(cacheKey);
-        var dir = Path.GetDirectoryName(cachePath);
+        var dir = Path.GetDirectoryName(cachePath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
@@ -593,7 +593,7 @@ public class CacheManagerTests
         var sourcePath = CreateTestSourceFile("mesh2.mu");
         var cacheKey = manager.GenerateCacheKey(sourcePath);
         var cachePath = manager.GetMeshCachePath(cacheKey);
-        var dir = Path.GetDirectoryName(cachePath);
+        var dir = Path.GetDirectoryName(cachePath)!;
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 

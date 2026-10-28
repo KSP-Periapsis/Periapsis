@@ -65,7 +65,6 @@ public sealed class SurfaceObjectsCheck
     private readonly Func<string, (bool Ok, string Message, bool Landed, double DistanceMetres)> _goTo;
     private int _goToIndex;
     private int _goToFrames;
-    private bool _goToDone;
 
     /// <summary>The debug window's "go to site" entries the scenario ends with: a part of the site's label, and the picture's name.</summary>
     public static readonly IReadOnlyList<(string Label, string Picture)> GoTos = new[]

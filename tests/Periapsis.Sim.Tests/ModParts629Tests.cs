@@ -82,7 +82,7 @@ public class ModParts629Tests
             var parts = PartsOf(catalogue, folder).ToList();
             if (parts.Count == 0)
                 continue;
-            int listed = 0, noModel = 0, parseFail = 0, textures = 0, unresolved = 0, unknownResource = 0, unknownTech = 0, noTech = 0, noCube = 0, b9 = 0, inertModuleNames = 0;
+            int listed = 0, noModel = 0, parseFail = 0, textures = 0, unresolved = 0, unknownResource = 0, unknownTech = 0, noTech = 0, noCube = 0, b9 = 0;
             var knownModules = new HashSet<string>(StringComparer.Ordinal);
             foreach (var part in parts)
             {

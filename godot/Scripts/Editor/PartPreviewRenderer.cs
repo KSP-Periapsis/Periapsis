@@ -48,7 +48,7 @@ public sealed partial class PartPreviewRenderer : Node
     }
 
     /// <summary>Raised on the main thread with the name of a part whose picture is ready.</summary>
-    public event Action<string>? Ready;
+    public new event Action<string>? Ready;
 
     /// <summary>Parts waiting to be rendered or being rendered now.</summary>
     public int Pending

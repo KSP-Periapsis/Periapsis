@@ -309,7 +309,7 @@ public class EngineModesFlight092Tests
     {
         var doc = Periapsis.Data.Craft.CraftDocument.Parse(CraftText(runningPrimary: "False", autoSwitch: "False"));
         CraftDeployStates.ReadEngineModes(doc, out var modes, out var auto);
-        Assert.Equal(true, Assert.Single(modes).Value);
+        Assert.True(Assert.Single(modes).Value);
         Assert.Equal("test.rapier_2", Assert.Single(modes).Key);
         Assert.False(auto["test.rapier_2"]);
 

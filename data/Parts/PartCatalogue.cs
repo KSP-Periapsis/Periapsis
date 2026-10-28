@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System.Diagnostics.CodeAnalysis;
 using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Parts;
@@ -104,7 +105,7 @@ public sealed class PartCatalogue
     public IReadOnlyList<PartDefinition> Parts { get; }
     public IReadOnlyDictionary<string, PartDefinition> ByName { get; }
 
-    public bool TryGet(string name, out PartDefinition? def) => ByName.TryGetValue(name.Replace('.', '_'), out def);
+    public bool TryGet(string name, [NotNullWhen(true)] out PartDefinition? def) => ByName.TryGetValue(name.Replace('.', '_'), out def);
 
     /// <summary>All named PART nodes in a config file (any depth), document order.</summary>
     public static PartCatalogue FromConfigFile(ConfigFile file)

@@ -110,9 +110,9 @@ public class CacheLayoutTests
 
         var meshPath = layout.GetMeshCachePath("testhash");
 
-        Assert.True(meshPath.Contains("meshes"));
-        Assert.True(meshPath.StartsWith(_testCacheRoot));
-        Assert.True(meshPath.EndsWith(".mesh.bin"));
+        Assert.Contains("meshes", meshPath);
+        Assert.StartsWith(_testCacheRoot, meshPath);
+        Assert.EndsWith(".mesh.bin", meshPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(meshPath)));
     }
 
@@ -124,9 +124,9 @@ public class CacheLayoutTests
 
         var texPath = layout.GetTextureCachePath("testhash");
 
-        Assert.True(texPath.Contains("textures"));
-        Assert.True(texPath.StartsWith(_testCacheRoot));
-        Assert.True(texPath.EndsWith(".png"));
+        Assert.Contains("textures", texPath);
+        Assert.StartsWith(_testCacheRoot, texPath);
+        Assert.EndsWith(".png", texPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(texPath)));
     }
 
@@ -138,10 +138,10 @@ public class CacheLayoutTests
 
         var bodyTexPath = layout.GetBodyTextureBlobPath("testhash");
 
-        Assert.True(bodyTexPath.Contains("textures"));
-        Assert.True(bodyTexPath.Contains("bodies"));
-        Assert.True(bodyTexPath.StartsWith(_testCacheRoot));
-        Assert.True(bodyTexPath.EndsWith(".blob"));
+        Assert.Contains("textures", bodyTexPath);
+        Assert.Contains("bodies", bodyTexPath);
+        Assert.StartsWith(_testCacheRoot, bodyTexPath);
+        Assert.EndsWith(".blob", bodyTexPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(bodyTexPath)));
     }
 
@@ -153,10 +153,10 @@ public class CacheLayoutTests
 
         var partTexPath = layout.GetPartTextureBlobPath("testhash");
 
-        Assert.True(partTexPath.Contains("textures"));
-        Assert.True(partTexPath.Contains("parts"));
-        Assert.True(partTexPath.StartsWith(_testCacheRoot));
-        Assert.True(partTexPath.EndsWith(".blob"));
+        Assert.Contains("textures", partTexPath);
+        Assert.Contains("parts", partTexPath);
+        Assert.StartsWith(_testCacheRoot, partTexPath);
+        Assert.EndsWith(".blob", partTexPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(partTexPath)));
     }
 
@@ -192,9 +192,9 @@ public class CacheLayoutTests
 
         var indexPath = layout.GetPartConfigIndexPath("fingerprintHash");
 
-        Assert.True(indexPath.Contains("index"));
-        Assert.True(indexPath.StartsWith(_testCacheRoot));
-        Assert.True(indexPath.EndsWith(".index.json"));
+        Assert.Contains("index", indexPath);
+        Assert.StartsWith(_testCacheRoot, indexPath);
+        Assert.EndsWith(".index.json", indexPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(indexPath)));
     }
 
@@ -206,9 +206,9 @@ public class CacheLayoutTests
 
         var previewPath = layout.GetPreviewCachePath("partName");
 
-        Assert.True(previewPath.Contains("previews"));
-        Assert.True(previewPath.StartsWith(_testCacheRoot));
-        Assert.True(previewPath.EndsWith(".png"));
+        Assert.Contains("previews", previewPath);
+        Assert.StartsWith(_testCacheRoot, previewPath);
+        Assert.EndsWith(".png", previewPath);
         Assert.True(Directory.Exists(Path.GetDirectoryName(previewPath)));
     }
 
@@ -235,8 +235,8 @@ public class CacheLayoutTests
             "Path getter performed I/O (Directory.CreateDirectory) when it should be pure path composition");
 
         // The path returned should still be correct
-        Assert.True(secondPath.Contains("meshes"));
-        Assert.True(secondPath.StartsWith(_testCacheRoot));
+        Assert.Contains("meshes", secondPath);
+        Assert.StartsWith(_testCacheRoot, secondPath);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public class CacheLayoutTests
         var path2 = layout.GetMeshCachePath("hash2");
 
         Assert.NotEqual(path1, path2);
-        Assert.All(new[] { path1, path2 }, p => Assert.True(p.Contains("meshes")));
+        Assert.All(new[] { path1, path2 }, p => Assert.Contains("meshes", p));
     }
 
     [Fact]
@@ -402,7 +402,7 @@ public class CacheLayoutTests
         var path2 = layout.GetPreviewCachePath("part2");
 
         Assert.NotEqual(path1, path2);
-        Assert.All(new[] { path1, path2 }, p => Assert.True(p.Contains("previews")));
+        Assert.All(new[] { path1, path2 }, p => Assert.Contains("previews", p));
     }
 
     [Fact]
@@ -413,8 +413,8 @@ public class CacheLayoutTests
 
         var previewsDir = layout.GetPreviewsDirectoryPath();
 
-        Assert.True(previewsDir.Contains("previews"));
-        Assert.True(previewsDir.StartsWith(_testCacheRoot));
+        Assert.Contains("previews", previewsDir);
+        Assert.StartsWith(_testCacheRoot, previewsDir);
         Assert.True(Directory.Exists(previewsDir));
     }
 

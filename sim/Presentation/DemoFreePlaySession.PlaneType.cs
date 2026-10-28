@@ -33,7 +33,7 @@ public sealed partial class DemoFreePlaySession
                 {
                     foreach (var part in parts)
                     {
-                        if (part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def))
+                        if (part.PartName is null || _partCatalogueByName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def))
                             continue;
                         foreach (var node in def.SourceNode.Nodes)
                         {

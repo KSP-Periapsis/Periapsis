@@ -57,7 +57,6 @@ public class AscentDrag413Tests
         for (var b = 0; b < bands.Length; b++) bands[b] = new Band();
         double t = 0, lastStage = -10, peakThrust = 0, lastThr = 0, lastLog = -100;
         var phase = "ascent";
-        var kicked = false;
         double gravAll = 0, dvT = 0, gravT = 0, dragT = 0, steerT = 0, slT = 0, apo = 0, peri = 0;
         var nextProbe = new[] { 2_000.0, 5_000, 10_000, 20_000, 30_000 };
         var probeIdx = 0;
@@ -85,7 +84,6 @@ public class AscentDrag413Tests
                     if (alt < 250) pitch = 90.0;
                     else
                     {
-                        kicked = true;
                         var vsh = (vs - up * Vec3.Dot(vs, up)).Magnitude;
                         var fpa = System.Math.Atan2(Vec3.Dot(vs, up), vsh) * 180 / System.Math.PI;
                         pitch = System.Math.Min(84.0, fpa);

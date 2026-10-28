@@ -77,7 +77,6 @@ public sealed class TerrainShadingCheck
     private int _phaseFrames;
     private int _heightIndex;
     private int _modeIndex;
-    private bool _groundFound;
     private Vector3 _groundLocal;
     private Vector3 _camLocal;
     private string? _error;
@@ -155,7 +154,6 @@ public sealed class TerrainShadingCheck
         var elevation = Expected(_hill.Lat, _hill.Lon);
         _bodies.TerrainCameraOverrideBodyLocal = Local(_hill.Lat, _hill.Lon, elevation + PointAboveMetres);
         _camera.ClearFreeView();
-        _groundFound = false;
         Next(Phase.PointSettle);
     }
 

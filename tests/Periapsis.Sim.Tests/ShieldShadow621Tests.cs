@@ -66,7 +66,7 @@ public class ShieldShadow621Tests
         // 2,500 m/s, about 20 degrees below the horizon.
         var v0 = (east * System.Math.Cos(0.35) + down * System.Math.Sin(0.35)) * 2500.0;
         session.SetPrimaryPhysics(new PhysicsState(phys.DominantBodyId, phys.Position, v0, session.UniversalTime, phys.Mass));
-        double wheelPeak = 0, podPeak = 0, wheelLimit = 1, podLimit = 1, wheelArea = 0;
+        double wheelPeak = 0, podPeak = 0, wheelLimit = 1, wheelArea = 0;
         var t = 0.0;
         for (var i = 0; i < 4000 && t < 120; i++)
         {

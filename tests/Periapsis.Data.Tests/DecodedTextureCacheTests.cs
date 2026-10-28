@@ -143,7 +143,6 @@ public class DecodedTextureCacheTests
         var width = 16;
         var height = 16;
         var correctMipCount = 5;
-        var correctSize = (16*16 + 8*8 + 4*4 + 2*2 + 1*1) * 4; // 1364 bytes
         var wrongPayload = new byte[1000]; // Intentionally wrong size
         Random.Shared.NextBytes(wrongPayload);
 
@@ -370,7 +369,7 @@ public class DecodedTextureCacheTests
     public void SaveTexture_NullTexture_ReturnsFalse()
     {
         // Act
-        var result = DecodedTextureCache.SaveTexture(GetTestFilePath("test.blob"), null);
+        var result = DecodedTextureCache.SaveTexture(GetTestFilePath("test.blob"), null!); // deliberate null: the test is about null handling
 
         // Assert
         Assert.False(result);
@@ -383,7 +382,7 @@ public class DecodedTextureCacheTests
         var texture = new DecodedTexture(new byte[] { 1, 2, 3 }, 1, 1, DecodedFormat.RawBlockData, 0);
 
         // Act
-        var result = DecodedTextureCache.SaveTexture(null, texture);
+        var result = DecodedTextureCache.SaveTexture(null!, texture); // deliberate null
 
         // Assert
         Assert.False(result);
@@ -393,7 +392,7 @@ public class DecodedTextureCacheTests
     public void LoadTexture_NullPath_ReturnsMiss()
     {
         // Act
-        var result = DecodedTextureCache.LoadTexture(null);
+        var result = DecodedTextureCache.LoadTexture(null!); // deliberate null
 
         // Assert
         Assert.Null(result);

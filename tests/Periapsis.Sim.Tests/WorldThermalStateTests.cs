@@ -176,7 +176,8 @@ public class WorldThermalStateTests
         Assert.Null(world.Vessels[0].PartTemperatures);
 
         // Debris gets the temperatures
-        Assert.NotNull(world.Vessels[1].PartTemperatures);
-        Assert.Equal(2, world.Vessels[1].PartTemperatures.Count);
+        var debrisTemperatures = world.Vessels[1].PartTemperatures;
+        Assert.NotNull(debrisTemperatures);
+        Assert.Equal(2, debrisTemperatures.Count);
     }
 }

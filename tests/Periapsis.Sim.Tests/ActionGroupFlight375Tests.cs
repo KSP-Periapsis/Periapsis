@@ -248,7 +248,7 @@ public class ActionGroupFlight375Tests
         Assert.Equal(2, r.Ran);
         Assert.Equal(2, s.VesselCount);
         // The engine is on the piece that was cut away; the controlled craft keeps none of it.
-        Assert.False(s.World.Vessels[P].AssemblyParts!.Any(p => p.PartInstanceId == Engine));
+        Assert.DoesNotContain(s.World.Vessels[P].AssemblyParts!, p => p.PartInstanceId == Engine);
     }
 
     private static bool Running(DemoFreePlaySession s) => s.GetPartInfo(P, Engine)!.Value.Engine!.Value.IsActive;

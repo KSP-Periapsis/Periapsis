@@ -716,10 +716,10 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
     {
         var menu = Flight.OpenPauseMenuWindow;
         _report["pre324Revert"] = Flight.Session!.Revert is not null;
-        _report["pre324Buttons"] = new[] { menu?.ResumeButton.Text, menu?.SettingsButton.Text, menu?.SpaceCentreButton.Text, menu?.MainMenuButton?.Text, menu?.QuitButton.Text };
+        _report["pre324Buttons"] = new[] { menu?.ResumeButton.Text, menu?.SettingsButton.Text, menu?.SpaceCentreButton?.Text, menu?.MainMenuButton?.Text, menu?.QuitButton.Text };
         Check(Flight.Session.Revert is null, "a save written before plan 324 must load with no revert record");
         Check(Flight.Paused && menu is not null, "Escape must open the pause menu in the old save's flight");
-        Check(menu?.RevertToLaunchButton is null && menu.RevertToEditorButton is null, "the revert entries must be hidden for an old save");
+        Check(menu is { RevertToLaunchButton: null, RevertToEditorButton: null }, "the revert entries must be hidden for an old save");
         Check(menu?.QuitButton is not null && menu.MainMenuButton is not null, "the other entries stay for an old save");
     }
 
