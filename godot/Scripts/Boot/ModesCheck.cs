@@ -409,11 +409,11 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var row = _menu!.FindChild("Game_" + _slug, true, false);
-            var tagLabel = row?.GetChild(1) as Label; // plan 713: the mode tag is its own label beside the name button
+            var tagLabel = row?.FindChild("ModeTag_*", true, false) as Label; // plan 713: the mode tag is its own label (plan 724: inside the name button)
             var text = tagLabel?.Text;
             if (row?.GetChild(0) is Button nameButton)
                 nameButton.Text += " and a very long game name that cannot possibly fit in the list row";
-            Check(tagLabel is not null && tagLabel.GetGlobalRect().End.X <= ((Control)row!).GetGlobalRect().End.X + 1 && tagLabel.GetMinimumSize().X <= tagLabel.Size.X + 1, "the mode tag must stay whole beside a long name");
+            Check(tagLabel is not null && tagLabel.GetGlobalRect().End.X <= ((Control)tagLabel.GetParent()).GetGlobalRect().End.X + 1 && tagLabel.GetMinimumSize().X <= tagLabel.Size.X + 1, "the mode tag must stay whole beside a long name");
             _report["loadRowText"] = text;
             Check(text is not null && text.Contains("[Career]", StringComparison.Ordinal), "the Load list must show the game's mode");
             Shot("modes-load.png");

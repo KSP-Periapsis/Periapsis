@@ -744,12 +744,29 @@ public sealed partial class StartMenu : Control
             var row = new HBoxContainer { Name = "Game_" + slug };
             row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
             row.AddChild(button);
-            // plan 713: the mode tag is its own label beside the name button, so a long name ends in an ellipsis and the tag stays whole
+            // plan 713: the mode tag is its own label, so a long name ends in an ellipsis and the tag stays whole.
+            // Plan 724: it sits inside the name button's box at the right edge, in a column as wide for every row (the widest mode name), and the button keeps that column
+            // free of text, so the tags line up and never leave the box.
             var tag = UiKit.Text(ModeTag(game.Info.Mode).Trim(), UiTheme.FontBody, UiTheme.TextDim);
             tag.Name = "ModeTag_" + slug;
-            tag.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-            tag.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            row.AddChild(tag);
+            tag.HorizontalAlignment = HorizontalAlignment.Right;
+            tag.VerticalAlignment = VerticalAlignment.Center;
+            var tagWidth = ModeTagColumnWidth(tag);
+            var gap = UiTheme.Px(UiTheme.Gap);
+            tag.SetAnchorsPreset(LayoutPreset.RightWide);
+            tag.OffsetRight = -gap;
+            tag.OffsetLeft = -gap - tagWidth;
+            button.AddChild(tag);
+            foreach (var (state, look, hover) in new[]
+                     {
+                         ("normal", UiKit.ButtonLook.Idle, false), ("hover", UiKit.ButtonLook.Idle, true),
+                         ("pressed", UiKit.ButtonLook.Active, false), ("disabled", UiKit.ButtonLook.Disabled, false),
+                     })
+            {
+                var style = UiKit.ButtonStyle(look, hover);
+                style.ContentMarginRight = tagWidth + gap * 2;
+                button.AddThemeStyleboxOverride(state, style);
+            }
             row.AddChild(delete);
             _gameList.AddChild(row);
         }
@@ -794,6 +811,16 @@ public sealed partial class StartMenu : Control
     }
 
     /// <summary>Plan 402: the mode beside a game's name in the list, nothing for a sandbox game.</summary>
+    private static float ModeTagColumnWidth(Label sample)
+    {
+        var font = sample.GetThemeFont("font");
+        var size = sample.GetThemeFontSize("font_size");
+        var widest = 0f;
+        foreach (var mode in new[] { "Sandbox", "Science", "Career" })
+            widest = Math.Max(widest, (float)font.GetStringSize("[" + GameModeRules.DisplayName(mode) + "]", HorizontalAlignment.Left, -1, size).X);
+        return widest + 2;
+    }
+
     private static string ModeTag(string? mode) => "   [" + GameModeRules.DisplayName(mode) + "]";
 
     private static string Describe(SavePointEntry point) =>
