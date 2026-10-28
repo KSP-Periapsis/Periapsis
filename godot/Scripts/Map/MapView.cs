@@ -189,7 +189,6 @@ public sealed partial class MapView : Node3D
         _overlay.AddChild(_caption.Pill);
         _menu = new NodeContextMenu();
         _menu.DeleteChosen += () => _session.RemoveSelectedManoeuvre();
-        _menu.ExecuteChosen += () => _session.ExecuteSelectedManoeuvre();
         // Plan 710: Warp to node aims at the start of the selected node's burn; Edit node opens the manoeuvre panel on it.
         _menu.WarpChosen += () =>
         {

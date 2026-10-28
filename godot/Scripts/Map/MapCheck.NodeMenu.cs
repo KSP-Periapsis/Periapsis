@@ -9,7 +9,7 @@ namespace Periapsis.GodotHead.Map;
 
 /// <summary>
 /// Plan 710: a click on a manoeuvre node's dot opens its menu, run alone with <c>PERIAPSIS_MAP_PHASE=nodemenu</c> (<c>-site orbit</c>; steps 160 to 169). A node is placed 1200 s ahead on a
-/// 150 km circular orbit and read through the real input: a left click on its dot opens the menu (Warp to node, Edit node, Delete node, Execute; <c>node-menu.png</c>); Edit node closes it
+/// 150 km circular orbit and read through the real input: a left click on its dot opens the menu (Warp to node, Edit node, Delete node; <c>node-menu.png</c>); Edit node closes it
 /// and asks the host for the manoeuvre panel; Warp to node must leave the clock between the burn start and the warp's stop lead (plus the node stop's window) short of it, having run faster than
 /// 1x; Delete node must remove the node and close the menu.
 /// </summary>

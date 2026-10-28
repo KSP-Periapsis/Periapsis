@@ -8,17 +8,14 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.GodotHead.Map;
 
 /// <summary>
-/// The menu of a manoeuvre node (plans 270 and 710): Warp to node, Edit node, Delete node, and Execute, opened by a click on the node's dot (left or right, as the original's
+/// The menu of a manoeuvre node (plans 270, 710 and 720): Warp to node, Edit node and Delete node, opened by a click on the node's dot (left or right, as the original's
 /// node popup). Warp to node time-warps to just before the node's burn starts; Edit node opens the manoeuvre panel with the node selected (its Δv handles and time); Delete removes
-/// it; Execute applies the burn to the orbit at once (the session's <c>ExecuteSelectedManoeuvre</c>). A kit panel that stops the mouse; the map closes it on the next click elsewhere.
+/// it. There is no Execute (the original had none; plan 720). A kit panel that stops the mouse; the map closes it on the next click elsewhere.
 /// </summary>
 public sealed partial class NodeContextMenu : PanelContainer
 {
     /// <summary>Delete was chosen.</summary>
     public event Action? DeleteChosen;
-
-    /// <summary>Execute was chosen.</summary>
-    public event Action? ExecuteChosen;
 
     /// <summary>Warp to node was chosen.</summary>
     public event Action? WarpChosen;
@@ -29,7 +26,6 @@ public sealed partial class NodeContextMenu : PanelContainer
     public Button WarpButton { get; }
     public Button EditButton { get; }
     public Button DeleteButton { get; }
-    public Button ExecuteButton { get; }
 
     public NodeContextMenu()
     {
@@ -43,7 +39,6 @@ public sealed partial class NodeContextMenu : PanelContainer
         WarpButton = Entry(column, "Warp to node", "Time-warp to just before this node's burn starts", "WarpToNode", () => WarpChosen?.Invoke());
         EditButton = Entry(column, "Edit node", "Open the manoeuvre panel on this node", "EditNode", () => EditChosen?.Invoke());
         DeleteButton = Entry(column, "Delete node", "Remove this node from the plan", "Delete", () => DeleteChosen?.Invoke());
-        ExecuteButton = Entry(column, "Execute", "Apply this node's burn to the orbit at once", "Execute", () => ExecuteChosen?.Invoke());
         AddChild(column);
     }
 
