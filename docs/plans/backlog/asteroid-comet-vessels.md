@@ -2,7 +2,7 @@
 
 **Status:** asteroids are in (plan 688: saved and spawned, tracked in the station, drawn; [`../688-asteroid-vessels.md`](../688-asteroid-vessels.md), `docs/41` section 8). What is left, from `docs/41`:
 
-**Grab and drill:** in (plan 697, [`../697-asteroid-grab-drill.md`](../697-asteroid-grab-drill.md), `docs/41` section 9). Left: a rock shape for contact better than a sphere, drill heat, the drill rate `[H]`, and "undisturbed" for the contracts (a grabbed rock is tracked; which saved key records disturbance is unknown).
+**Grab and drill:** in (plan 697, [`../697-asteroid-grab-drill.md`](../697-asteroid-grab-drill.md), `docs/41` section 9). Left: a rock shape for contact better than a sphere (owner, 2026-10-27: make an asteroid's collision follow its drawn shape more closely; measure the collider against the mesh first, then a convex hull or a few convex pieces, performance first), drill heat, the drill rate `[H]`, and "undisturbed" for the contracts (a grabbed rock is tracked; which saved key records disturbance is unknown).
 
 **Science and contracts:** the `asteroidSample` experiment (60 base, 70 cap), the `ARM`, `Sentinel` and station-asteroid contracts, the infrared telescope's sentinel survey that finds untracked objects, a notification when one is found.
 
