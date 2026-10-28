@@ -418,6 +418,10 @@ means the user then tests the real code path rather than your temporary tweak.
     source files (use an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
   - Harness runs are silent: launch Godot with `--audio-driver Dummy` (the owner may be in a meeting). The `sound` scenario reads
     player state, not the audio device, so it works the same.
+  - Every Godot launch is in the background (`-harness`, or `-background` outside a harness run), including an exported build
+    or an updater relaunch; plain launches put windows on the owner's desktop (plan 718's spike did, 2026-10-28). A short path
+    for long-path problems may go under `C:\tmp\<unique name>` (owner, 2026-10-28) if the agent deletes it, and any drive
+    mapping it made, before it reports.
   - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
     folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
   - No personal paths in committed files: write `<repo>`, `<scratchpad>` and the install as
