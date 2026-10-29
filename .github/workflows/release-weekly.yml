@@ -1,4 +1,4 @@
-# Plan 718: the weekly release of Periapsis. Every Monday (or by hand) it builds Windows, Linux and macOS from the default branch through distributable-build.yml and publishes a
+# Plan 718: the weekly release of Periapsis. Every Friday at 03:00 UTC (owner, 2026-10-29: the weekend is there to fix a critical bug; was Monday), or by hand, it builds Windows, Linux and macOS from the default branch through distributable-build.yml and publishes a
 # pre-release, tag v<YYYY.MM.DD.N>, with the three archives and SHA256SUMS attached: the "dev" channel of the game's self-updater. The owner promotes a build to stable by unticking
 # "pre-release" on its Releases page (or `gh release edit v<tag> --prerelease=false`); the stable channel offers only promoted releases.
 # Nothing is released when the commit already has a release tag (nothing changed since the last one).
@@ -7,7 +7,7 @@ name: Weekly release
 
 on:
   schedule:
-    - cron: "0 3 * * 1"
+    - cron: "0 3 * * 5"
   workflow_dispatch:
 
 permissions:
