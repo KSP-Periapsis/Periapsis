@@ -64,7 +64,9 @@ the camera than that hit. The original behaves this way.
 A part surface-attached to the end of the `FL-TX900` tank follows the drawn rounded edge instead of lying flat on the
 collision mesh, as plan 593 made it for domed ends (the editor's surface hit and probes use the part's collider where
 it stands). Check why this tank (and which others) still hit the drawn skin: a collider missing or named differently,
-several colliders, or a mesh collider that is itself rounded. Sweep every tank's end cap.
+several colliders, or a mesh collider that is itself rounded. Sweep every tank's end cap. Owner, same day: it is every
+tank, not just this one, so suspect a regression of plan 593 itself (the collider path no longer used, or bypassed by a
+later editor change) before any per-part cause; bisect against plan 593's merge.
 
 ### Vapour cone sits beside the craft at any angle of attack - [reported, owner 2026-10-29, screenshot]
 
