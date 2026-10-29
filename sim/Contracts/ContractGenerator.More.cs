@@ -501,28 +501,32 @@ public sealed partial class ContractGenerator
             CompleteKey = ContractTextKeys.TourComplete,
             CompleteArgs = new List<string> { nameList },
         };
-        foreach (var stop in chosen)
+        // Plan 744: each tourist has their own visits and their own trip home; they complete whenever that tourist is aboard a vessel that meets them, on any flight, together with the others or not.
+        foreach (var person in names)
         {
+            foreach (var stop in chosen)
+            {
+                contract.Parameters.Add(new ContractParameter
+                {
+                    Id = contract.Parameters.Count + 1,
+                    Kind = ParameterKind.ReachSituation,
+                    Body = stop.Body.Name,
+                    Goal = stop.Goal,
+                    People = new List<string> { person },
+                    TitleKey = stop.Goal switch { SituationGoal.Landed => ContractTextKeys.LandOn, SituationGoal.Orbit => ContractTextKeys.OrbitOf, SituationGoal.Space => ContractTextKeys.SuborbitalOf, _ => ContractTextKeys.FlybyOf },
+                    TitleArgs = new List<string> { stop.Body.Name },
+                });
+            }
             contract.Parameters.Add(new ContractParameter
             {
                 Id = contract.Parameters.Count + 1,
-                Kind = ParameterKind.ReachSituation,
-                Body = stop.Body.Name,
-                Goal = stop.Goal,
-                People = new List<string>(names),
-                TitleKey = stop.Goal switch { SituationGoal.Landed => ContractTextKeys.LandOn, SituationGoal.Orbit => ContractTextKeys.OrbitOf, SituationGoal.Space => ContractTextKeys.SuborbitalOf, _ => ContractTextKeys.FlybyOf },
-                TitleArgs = new List<string> { stop.Body.Name },
+                Kind = ParameterKind.ReturnPeople,
+                Body = home,
+                People = new List<string> { person },
+                TitleKey = ContractTextKeys.TourReturnParameter,
+                TitleArgs = new List<string> { Id(1), "1", home },
             });
         }
-        contract.Parameters.Add(new ContractParameter
-        {
-            Id = contract.Parameters.Count + 1,
-            Kind = ParameterKind.ReturnPeople,
-            Body = home,
-            People = new List<string>(names),
-            TitleKey = ContractTextKeys.TourReturnParameter,
-            TitleArgs = new List<string> { Id(names.Count), "1", home },
-        });
         var bodyFactor = chosen.Max(c => c.Body.RewardFactor);
         var fundsFactor = _tuning.PrestigeFunds[prestige] * bodyFactor;
         var reputationFactor = _tuning.PrestigeReputation[prestige] * bodyFactor;

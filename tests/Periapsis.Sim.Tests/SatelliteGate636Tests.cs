@@ -72,9 +72,11 @@ public class SatelliteGate636Tests
             if (made is null)
                 continue;
             var stops = made.Parameters.Where(p => p.Kind == ParameterKind.ReachSituation).ToList();
-            Assert.Single(stops); // owner design choice: one destination and one kind of visit for the whole contract
-            var everyone = made.Parameters.First(p => p.Kind == ParameterKind.ReturnPeople).People!;
-            Assert.Equal(everyone.OrderBy(n => n), stops[0].People!.OrderBy(n => n));
+            // Owner design choice: one destination and one kind of visit for the whole contract; plan 744: one such parameter for each tourist.
+            var everyone = made.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople).SelectMany(p => p.People!).ToList();
+            Assert.Equal(everyone.Count, stops.Count);
+            Assert.Equal(everyone.OrderBy(n => n), stops.SelectMany(p => p.People!).OrderBy(n => n));
+            Assert.Single(stops.Select(p => p.Body + "|" + p.Goal).Distinct());
         }
     }
 

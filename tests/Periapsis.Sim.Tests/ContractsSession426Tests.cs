@@ -68,6 +68,28 @@ public class ContractsSession426Tests
     }
 
     [Fact]
+    public void A_tourist_no_active_tour_holds_leaves_the_roster_even_when_the_removal_was_forgotten_and_regular_crew_stays()
+    {
+        // Plan 744: the pending removal is memory only (lost by a save and load); the sweep reads the contracts instead.
+        var (s, state) = Session();
+        Assert.True(s.AddTourists(new[] { "Tina Tourist", "Tom Tourist" }));
+        s.World.Roster.Add(new CrewMember("Pat Pilot", CrewRole.Pilot, CrewStatus.Available));
+        var tour = Add(state, new Contract { TypeName = ContractTypes.Tour, Body = "Home", TitleKey = ContractTextKeys.TourTitle });
+        tour.SpawnedPeople = new List<string> { "Tom Tourist" };
+        s.Step(1.0);
+        s.Step(1.0);
+        Assert.Null(s.Roster.Find("Tina Tourist"));
+        Assert.NotNull(s.Roster.Find("Tom Tourist"));
+        Assert.NotNull(s.Roster.Find("Pat Pilot"));
+        tour.State = ContractState.Completed;
+        tour.SpawnedPeople = new List<string>();
+        s.Step(1.0);
+        s.Step(1.0);
+        Assert.Null(s.Roster.Find("Tom Tourist"));
+        Assert.NotNull(s.Roster.Find("Pat Pilot"));
+    }
+
+    [Fact]
     public void A_survey_waypoint_under_the_vessel_completes_from_the_experiment_event()
     {
         var (s, state) = Session();

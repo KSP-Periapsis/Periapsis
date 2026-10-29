@@ -209,11 +209,13 @@ public sealed partial class ContractEngine
             c.SpawnedPerson = rescue.PersonName;
         rescued:;
         }
-        if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.ReturnPeople) is { } tour)
+        if (c.Parameters.Any(p => p.Kind == ParameterKind.ReturnPeople))
         {
-            if (!Host!.AddTourists(tour.People))
+            // Plan 744: every tourist has own parameters; the roster takes all of them.
+            var tourists = c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople).SelectMany(p => p.People).Distinct().ToList();
+            if (!Host!.AddTourists(tourists))
                 return "The tourists cannot join the roster.";
-            c.SpawnedPeople = new List<string>(tour.People);
+            c.SpawnedPeople = new List<string>(tourists);
         }
         c.State = ContractState.Active;
         c.AcceptedUt = ut;

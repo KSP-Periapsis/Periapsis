@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Contracts;
+using Periapsis.Data.Science;
+using Periapsis.Data.Tests;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Contracts;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 744: a tour's funds are the install's fare (<c>Tour.Funds.DefaultFare</c>) times tourists times destinations times the prestige factor times the body's recovery slot, and the
+/// install states no advance, no failure fine and no science for a tour. The sweep prints every body and destination kind the generator offers against that expectation.
+/// </summary>
+public class TourismRewards744Tests
+{
+    private readonly ITestOutputHelper _out;
+
+    public TourismRewards744Tests(ITestOutputHelper output) => _out = output;
+
+    [Fact]
+    public void Every_tour_the_generator_offers_pays_the_install_fare_times_tourists_prestige_and_the_body_factor()
+    {
+        var root = KspCorpus.InstallRoot;
+        var data = KspCorpus.KspDataDirectory;
+        if (root == null || data == null)
+            return;
+        var catalogue = ContractsCatalogue.FromInstall(root);
+        var tour = catalogue.Find(ContractTypes.Tour)!;
+        var fare = tour.Block("Funds", "DefaultFare");
+        Assert.Equal(13000.0, fare);
+        Assert.Equal(0.0, tour.Block("Funds", "BaseAdvance"));
+        Assert.Equal(0.0, tour.Block("Funds", "BaseReward"));
+        Assert.Equal(0.0, tour.Block("Science", "BaseReward"));
+        Assert.Equal(20.0, tour.Block("Reputation", "BaseReward"));
+        Assert.Equal(10.0, tour.Block("Reputation", "BaseFailure"));
+
+        var table = BodyScienceReader.ReadFromDataDirectory(data);
+        // The home slot: the one body whose landed multiplier is 0.3 and recovery 1 (names are never written here).
+        var homeName = table.Values.Single(v => v.Recovery == 1.0 && System.Math.Abs(v.Landed - 0.3) < 1e-9).BodyName;
+        var infos = new List<ContractBodyInfo>();
+        foreach (var v in table.Values)
+        {
+            var home = v.BodyName == homeName;
+            infos.Add(new ContractBodyInfo(v.BodyName, home, false, home, home, 200_000, home ? 70_000 : 0, 1e9, v.Recovery, home ? (-0.1, -74.5) : null, true, home ? null : homeName));
+        }
+        var difficulty = DifficultyPresets.ForMode("Career");
+        var state = new CareerState { Funds = 100_000 };
+        var funds = new FundsAccount(state, () => difficulty);
+        var reputation = new ReputationAccount(state, () => difficulty);
+        var rewards = new CareerRewards(funds, reputation, _ => { }, () => difficulty);
+        var world = new ContractWorldInfo(
+            infos, Array.Empty<ContractTestPart>(), _ => true, name => name, s => "Person" + s.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            IsLand: (body, lat, lon) => true, PartHasModule: (part, module) => false, UnlockedPartHasModule: module => true);
+        state.Contracts = new ContractBook { Seed = 1 };
+        state.Contracts.Milestones.Add("Space");
+        foreach (var v in infos)
+        {
+            state.Contracts.Milestones.Add("Orbit:" + v.Name);
+            state.Contracts.Milestones.Add("Flyby:" + v.Name);
+            state.Contracts.Milestones.Add("Land:" + v.Name);
+        }
+        var engine = new ContractEngine(state, catalogue, rewards, () => difficulty, 1) { HomeBody = homeName, World = () => world };
+        var tuning = engine.Tuning;
+
+        var rows = new SortedDictionary<string, (double Funds, double Expected, int Tourists, ContractPrestige Prestige, double Rep, double Factor)>(StringComparer.Ordinal);
+        for (var salt = 0; salt < 4000; salt++)
+        {
+            var made = engine.Generator.TryMake(state.Contracts!, world, ContractTypes.Tour, new ContractRandom(salt + 1, 1, salt), 0.0, 0.9);
+            if (made is null)
+                continue;
+            var stop = made.Parameters.First(p => p.Kind == ParameterKind.ReachSituation);
+            var factor = infos.First(b => b.Name == stop.Body).RewardFactor;
+            var tourists = made.Parameters.SelectMany(p => p.People).Distinct().Count();
+            // The issuing agent's mentality then bends the stakes (plan 421, [H] size): funds up for a commercial one.
+            var agent = catalogue.Agents.First(a => a.Name == made.Agent);
+            var fundsScale = 1.0 + (agent.Has("Commercial") ? tuning.MentalityStrength * (agent.WeightOf("Commercial") <= 0.0 ? 1.0 : agent.WeightOf("Commercial")) : 0.0);
+            var expected = System.Math.Round(fare * tourists * tuning.PrestigeFunds[made.Prestige] * factor * fundsScale);
+            Assert.True(System.Math.Abs(expected - made.Rewards.RewardFunds) <= 1.0, expected + " vs " + made.Rewards.RewardFunds);
+            Assert.Equal(0.0, made.Rewards.AdvanceFunds);
+            Assert.Equal(0.0, made.Rewards.RewardScience);
+            if (fundsScale != 1.0)
+                continue;
+            rows[stop.Body + "|" + stop.Goal + "|" + made.Prestige] = (made.Rewards.RewardFunds, expected, tourists, made.Prestige, made.Rewards.RewardReputation, factor);
+        }
+        Assert.NotEmpty(rows);
+        foreach (var (key, r) in rows)
+            _out.WriteLine($"{key,-34} tourists {r.Tourists} factor {r.Factor,4} funds {r.Funds,8} expected {r.Expected,8} rep {r.Rep}");
+    }
+}

@@ -791,18 +791,17 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Takes the tourists whose tour ended and who have since got back out of the roster.</summary>
     private void SweepTourists()
     {
-        if (_touristsToRemove.Count == 0)
-            return;
-        foreach (var name in _touristsToRemove.ToList())
+        // Plan 744: stateless, so it also holds after a save and load (the pending set below is memory only): a tourist in the roster whom no active tour holds goes as soon as they are back (never any other role).
+        if (Contracts is { } engine)
         {
-            if (Roster.Find(name) is not { Role: CrewRole.Tourist } member)
-                _touristsToRemove.Remove(name);
-            else if (member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+            var held = new HashSet<string>(engine.Book.ActiveContracts.SelectMany(c => c.SpawnedPeople), StringComparer.Ordinal);
+            foreach (var member in Roster.Members.ToList())
             {
-                World.Roster.Remove(name);
-                _touristsToRemove.Remove(name);
+                if (member.Role == CrewRole.Tourist && !held.Contains(member.Name) && member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+                    World.Roster.Remove(member.Name);
             }
         }
+        _touristsToRemove.Clear();
     }
 
     /// <summary>Puts <paramref name="person"/> outside a vessel in a circular orbit of <paramref name="bodyName"/> at <paramref name="altitudeMetres"/>, on rails, in the roster as outside. False when the body is unknown.</summary>

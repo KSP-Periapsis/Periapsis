@@ -539,7 +539,8 @@ public sealed partial class ContractEngine
             // The tour comes home last: every visit has to be done first.
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople && p.State == ParameterState.Incomplete && p.People.Count > 0 && p.People.All(crew.Contains)).ToList())
             {
-                if (c.Parameters.Where(q => q != p && q.Kind != ParameterKind.ReturnPeople).All(q => q.State == ParameterState.Complete))
+                // Plan 744: a tourist comes home once that tourist's own visits are done, whatever the other tourists of the contract have done or whether they flew along.
+                if (c.Parameters.Where(q => q != p && q.Kind != ParameterKind.ReturnPeople && (q.People.Count == 0 || q.People.Any(p.People.Contains))).All(q => q.State == ParameterState.Complete))
                     MarkComplete(c, p, vessel, ut);
             }
         }
