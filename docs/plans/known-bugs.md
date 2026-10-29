@@ -25,6 +25,12 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Tracking station opens focused on an unknown object instead of the home body - [reported, owner 2026-10-29]
+
+Since asteroids (unknown objects) exist in the world, opening the tracking station focuses one of them rather than the home
+body. The original opens on the home body (or keeps the last focus within the session); an unknown object, debris or a
+flag is never the default focus. Likely the default pick takes the first vessel in the list, which is now an asteroid.
+
 ### Contracts: a station or base contract shows one checkmark, only when everything is met in orbit - [reported, owner 2026-10-29]
 
 A station/base contract has several requirements (crew capacity, docking port, power, antenna, a resource amount, the
