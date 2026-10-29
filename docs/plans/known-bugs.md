@@ -25,6 +25,13 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Editor: surface mounts on a tank's end still follow the drawn curve (FL-TX900 and possibly others) - [reported, owner 2026-10-29]
+
+A part surface-attached to the end of the `FL-TX900` tank follows the drawn rounded edge instead of lying flat on the
+collision mesh, as plan 593 made it for domed ends (the editor's surface hit and probes use the part's collider where
+it stands). Check why this tank (and which others) still hit the drawn skin: a collider missing or named differently,
+several colliders, or a mesh collider that is itself rounded. Sweep every tank's end cap.
+
 ### Vapour cone sits beside the craft at any angle of attack - [reported, owner 2026-10-29, screenshot]
 
 The cone is right when the craft points straight into the airflow, but with the nose off the flow it hangs to one side of
