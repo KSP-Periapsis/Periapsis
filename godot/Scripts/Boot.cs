@@ -2306,6 +2306,13 @@ public partial class Boot : Node3D
         _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
         _hud.Tick(deltaSeconds);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.tick", ref lap);
+        // Plan 740: the target vessel marker.
+        if (_hud.TargetMarker is { } targetMarker && _camera is not null && _focusFrame is { } markerFrame)
+        {
+            targetMarker.Visible = _map is not { Active: true };
+            if (targetMarker.Visible)
+                targetMarker.Update(_camera, markerFrame);
+        }
         // Plan 426: the survey waypoints near the vessel, over the ground.
         if (_hud.Waypoints is { } waypoints && _camera is not null && _focusFrame is { } waypointFrame && _map is not { Active: true })
             waypoints.Update(_camera, waypointFrame);

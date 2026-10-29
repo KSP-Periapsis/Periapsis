@@ -83,6 +83,9 @@ public partial class Hud : CanvasLayer
     /// <summary>Plan 426: the survey waypoints of the accepted contracts that are near, over the ground (career games with contracts only).</summary>
     public FlightWaypointMarkers? Waypoints { get; private set; }
 
+    /// <summary>Plan 740: the pink dot and distance on a target vessel 100 m to 1 km away.</summary>
+    public FlightTargetMarker? TargetMarker { get; private set; }
+
     /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
     public MessagesWindow? Inbox { get; private set; }
 
@@ -291,6 +294,9 @@ public partial class Hud : CanvasLayer
         root.AddChild(Vessels);
         Transfer = new TransferPanel(_session);
         root.AddChild(Transfer);
+        TargetMarker = new FlightTargetMarker(_session);
+        root.AddChild(TargetMarker);
+        root.MoveChild(TargetMarker, 0); // under every panel
         Inbox = new MessagesWindow(_session.Messages);
         root.AddChild(Inbox);
         if (_session.ContractsActive)

@@ -341,11 +341,13 @@ public partial class Boot
     }
 
     /// <summary>Spawns the docking pair from a craft file (the harness gives its own).</summary>
-    public bool SpawnDockingPair(string path)
+    public bool SpawnDockingPair(string path, double? separationMetres = null)
     {
         if (_session is null || _boot?.PartCatalogue is not { } catalogue)
             return false;
-        if (!_session.TrySpawnOrbitalDockingPair(path, catalogue, _boot.ResourceDensities))
+        if (!(separationMetres is double separation
+                ? _session.TrySpawnOrbitalDockingPair(path, catalogue, _boot.ResourceDensities, separationMetres: separation)
+                : _session.TrySpawnOrbitalDockingPair(path, catalogue, _boot.ResourceDensities)))
         {
             _hud?.Messages?.Show("Docking pair: the spawn failed for " + Path.GetFileName(path));
             return false;
