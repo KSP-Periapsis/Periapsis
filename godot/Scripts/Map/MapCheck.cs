@@ -171,6 +171,15 @@ public sealed partial class MapCheck
                 // Plan 416: the targeting phase alone.
                 _step = 100;
                 break;
+            case 0 when Markers739Only && t >= 1.0 - 1e-9:
+                // Plan 739: the target marker phase alone.
+                _step = 240;
+                break;
+            case 0 when Markers739Only:
+                break;
+            case 240:
+                Markers739Drive(t);
+                break;
             case 0 when NetworkOnly && t >= 1.0 - 1e-9:
                 // Plan 429: the network phase alone.
                 _step = 200;
@@ -374,6 +383,9 @@ public sealed partial class MapCheck
                 break;
             case >= 220 and < 231:
                 SurveySample(t);
+                break;
+            case 241:
+                Markers739Sample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();

@@ -481,8 +481,28 @@ public sealed partial class MapView : Node3D
                 OrbitMarkerKind.Encounter => UiTheme.MapEncounterMarker,
                 _ => UiTheme.MapEscapeMarker,
             };
-            _markers.Place(PatchMarkerKey(marker), MapPosition(marker.Position), _camera, colour, marker.Label, dot: true, pill: true);
+            _markers.Place(PatchMarkerKey(marker), MapPosition(marker.Position), _camera, colour, marker.Label, dot: true, pill: true, labelOutline: OpaqueRing(UiTheme.MapPatch));
         }
+    }
+
+    private static Color OpaqueRing(Color line) => new(line.R, line.G, line.B);
+
+    /// <summary>
+    /// Plan 739: the key, dot colour and label ring of a marker of a sampled vessel's orbit: the controlled vessel's keep "pe"/"ap"/"an"/"dn" and the vessel orbit colour, another vessel's
+    /// (the target) have the vessel index in the key and its own line colour.
+    /// </summary>
+    internal (string Key, Color Dot, Color Ring) VesselMarkerStyle(OrbitMarker marker)
+    {
+        var own = marker.VesselIndex < 0 || marker.VesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
+        var (prefix, dot) = marker.Kind switch
+        {
+            OrbitMarkerKind.Periapsis => ("pe", UiTheme.MapPeriapsis),
+            OrbitMarkerKind.Apoapsis => ("ap", UiTheme.MapApoapsis),
+            OrbitMarkerKind.AscendingNode => ("an", UiTheme.MapRelativeAscending),
+            _ => ("dn", UiTheme.MapRelativeDescending),
+        };
+        var ring = own ? UiTheme.MapVesselOrbit : _session.TargetVesselIndex == marker.VesselIndex ? UiTheme.MapTargetOrbit : UiTheme.MapOtherVessel;
+        return (own ? prefix : prefix + "-v" + marker.VesselIndex, dot, OpaqueRing(ring));
     }
 
     /// <summary>The marker key of a planned orbit's apsis: "pe3" / "ap3" for node 3 (the vessel's own are "pe" / "ap").</summary>
@@ -693,6 +713,7 @@ public sealed partial class MapView : Node3D
         query.NoPatchedConics = !_session.PatchedConicsAllowed;
         // Plan 416: the target vessel's own orbit is drawn too, and the target lines in the target colour.
         query.TargetVessel = StationMode ? -1 : _session.TargetVesselIndex ?? -1;
+        query.TargetBody = StationMode ? -1 : _session.TargetBodyId ?? -1; // plan 739: the relative nodes of a body target
         _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetBody = _session.TargetBodyId ?? -1;
         PrepareContractQuery(ref query); // Plan 426
@@ -783,9 +804,9 @@ public sealed partial class MapView : Node3D
         _markers.Begin();
         foreach (var marker in _set.Markers)
         {
-            var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
-            _markers.Place(isPe ? "pe" : "ap", MapPosition(marker.Position), _camera,
-                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+            // Plan 739: every vessel's apsides and nodes have a key of their own (the target's used to take the controlled vessel's) and a ring in its orbit's colour.
+            var (key, dot, ring) = VesselMarkerStyle(marker);
+            _markers.Place(key, MapPosition(marker.Position), _camera, dot, marker.Label, dot: true, pill: true, labelOutline: ring);
         }
 
         // Plan 331: the apsides of each planned orbit (after a manoeuvre node), as the vessel's own, keyed by node.
@@ -793,7 +814,7 @@ public sealed partial class MapView : Node3D
         {
             var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
             _markers.Place(PlannedKey(marker), MapPosition(marker.Position), _camera,
-                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true, labelOutline: OpaqueRing(UiTheme.MapVesselOrbit));
         }
 
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.patches"))

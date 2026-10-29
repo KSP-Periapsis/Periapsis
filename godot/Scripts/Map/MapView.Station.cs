@@ -228,9 +228,11 @@ public sealed partial class MapView
         {
             if (marker.VesselIndex != FocusVesselIndex)
                 continue;
+            if (marker.Kind is OrbitMarkerKind.AscendingNode or OrbitMarkerKind.DescendingNode)
+                continue;
             var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
             _markers.Place(isPe ? "pe" : "ap", MapPosition(marker.Position), _camera,
-                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true, labelOutline: OpaqueRing(UiTheme.MapVesselOrbit));
         }
         PlacePatchMarkers(FocusVesselIndex);
         for (var i = 0; i < world.Vessels.Count; i++)

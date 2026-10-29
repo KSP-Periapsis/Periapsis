@@ -24,6 +24,10 @@ public sealed partial class MapMarkers : Control
         // Plan 331: what the engine controls hold now, so a frame touches one only when its value changed (every call is a round trip into the engine).
         public StyleBoxFlat? DotStyle;
         public Color? Outline;
+        public Color? LabelOutline;
+        public StyleBoxFlat? LabelStyle;
+        public Color LabelBorderColor;
+        public int[] LabelBorderWidths = new int[4];
         public Color DotColor;
         public Vector2 DotPosition = new(float.NaN, float.NaN);
         public float DotSizeSet = -1f;
@@ -66,6 +70,7 @@ public sealed partial class MapMarkers : Control
         Screen.Clear();
         Texts.Clear();
         Outlines.Clear();
+        LabelOutlines.Clear();
         LabelRects.Clear();
         _order.Clear();
     }
@@ -82,7 +87,7 @@ public sealed partial class MapMarkers : Control
     /// <param name="outline">Plan 484: a ring round the dot in this colour (the waypoints of the chosen contract), or null for the thin dark edge every dot has.</param>
     /// <param name="labelShiftPixels">Plan 508: moves the label right of where it would sit (a body's name goes past the edge of its disc, not over its middle).</param>
     /// <param name="labelAlpha">Plan 515: the label's opacity, 0 to 1 (a body's name fading with its lines).</param>
-    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null, float labelShiftPixels = 0f, float labelAlpha = 1f)
+    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null, float labelShiftPixels = 0f, float labelAlpha = 1f, Color? labelOutline = null)
     {
         if (camera.IsPositionBehind(world))
             return;
@@ -92,6 +97,10 @@ public sealed partial class MapMarkers : Control
             return;
         PlaceAt(key, screen, color, text, dot, pill, dotPixels, outline, labelShiftPixels);
         var item = _items[key];
+        if (labelOutline is { } labelRing)
+            LabelOutlines[key] = labelRing;
+        if (pill && labelOutline != item.LabelOutline)
+            ApplyLabelOutline(item, labelOutline);
         if (System.Math.Abs(item.AlphaSet - labelAlpha) > 1e-3f)
         {
             item.Label.Modulate = new Color(1f, 1f, 1f, labelAlpha);
@@ -171,6 +180,9 @@ public sealed partial class MapMarkers : Control
 
     /// <summary>The outline each dot of this frame was placed with, by key (for the harness).</summary>
     public Dictionary<string, Color> Outlines { get; } = new();
+
+    /// <summary>Plan 739: the ring colour of each label placed this frame with one, by key (for the harness).</summary>
+    public Dictionary<string, Color> LabelOutlines { get; } = new();
 
     private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels, Color? outline = null, float labelShiftPixels = 0f)
     {
@@ -252,6 +264,33 @@ public sealed partial class MapMarkers : Control
                 item.Label.Size = item.LabelSize;
             }
             SetLabelPosition(item, screen + new Vector2((dotSize * 0.8f) + labelShiftPixels, -item.LabelSize.Y * 0.5f));
+        }
+    }
+
+    /// <summary>Plan 739: a ring round a pill label in the colour of the orbit it belongs to (null restores the kit border).</summary>
+    private static void ApplyLabelOutline(Item item, Color? outline)
+    {
+        if (item.Label.GetThemeStylebox("panel") is not StyleBoxFlat style)
+            return;
+        if (item.LabelStyle is null)
+        {
+            item.LabelStyle = style;
+            item.LabelBorderColor = style.BorderColor;
+            item.LabelBorderWidths = new[] { style.BorderWidthLeft, style.BorderWidthTop, style.BorderWidthRight, style.BorderWidthBottom };
+        }
+        item.LabelOutline = outline;
+        if (outline is { } ring)
+        {
+            style.BorderColor = ring;
+            style.SetBorderWidthAll(Mathf.Max(2, Mathf.RoundToInt(UiTheme.Px(2f))));
+        }
+        else
+        {
+            style.BorderColor = item.LabelBorderColor;
+            style.BorderWidthLeft = item.LabelBorderWidths[0];
+            style.BorderWidthTop = item.LabelBorderWidths[1];
+            style.BorderWidthRight = item.LabelBorderWidths[2];
+            style.BorderWidthBottom = item.LabelBorderWidths[3];
         }
     }
 

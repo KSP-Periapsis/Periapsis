@@ -269,6 +269,11 @@ public static class UiTheme
     public static Color MapPeriapsis { get; } = new(1.0f, 0.55f, 0.10f);
     public static Color MapApoapsis { get; } = new(0.20f, 0.75f, 1.0f);
 
+    /// <summary>Plan 739: the relative ascending and descending node markers of the orbit against the target's.</summary>
+    public static Color MapRelativeAscending { get; } = new(0.55f, 0.95f, 0.45f);
+
+    public static Color MapRelativeDescending { get; } = new(0.95f, 0.65f, 0.30f);
+
     /// <summary>Plan 384: the sphere-of-influence entry marker of an encounter patch.</summary>
     public static Color MapEncounterMarker { get; } = new(0.45f, 0.95f, 0.55f);
 

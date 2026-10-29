@@ -147,12 +147,10 @@ public static class TargetApproach
             distance[i + 1] = At(ut + i * step).Distance;
 
         var found = new List<Approach>();
-        for (var i = 0; i <= Samples; i++)
+        void Refine(int i)
         {
-            if (!(distance[i + 1] < distance[i] && distance[i + 1] <= distance[i + 2]))
-                continue;
             // Golden-section refinement between the neighbours.
-            var lo = ut + (i - 1) * step;
+            var lo = System.Math.Max(ut, ut + (i - 1) * step);
             var hi = ut + (i + 1) * step;
             const double invPhi = 0.6180339887498949;
             var c = hi - invPhi * (hi - lo);
@@ -181,6 +179,24 @@ public static class TargetApproach
             var t = 0.5 * (lo + hi);
             var (dist, self, other) = At(t);
             found.Add(new Approach(t, dist, self.Position, other.Position, (self.Velocity - other.Velocity).Magnitude));
+        }
+
+        for (var i = 0; i <= Samples; i++)
+        {
+            if (distance[i + 1] < distance[i] && distance[i + 1] <= distance[i + 2])
+                Refine(i);
+        }
+        // Plan 739: two orbits of the same shape and period (a burn that matched the target's) keep a near constant distance, so the samples hold no strict minimum and no approach was
+        // found: the marker and its distance vanished exactly when the player got close. The smallest sample of the revolution is then the approach.
+        if (!found.Exists(a => a.UniversalTime >= ut))
+        {
+            var best = 0;
+            for (var i = 1; i <= Samples; i++)
+            {
+                if (distance[i + 1] < distance[best + 1])
+                    best = i;
+            }
+            Refine(best);
         }
         // Only the ahead; and the same geometry met again a revolution on at the end of the scan is the same approach, not a second one.
         found.RemoveAll(a => a.UniversalTime < ut);

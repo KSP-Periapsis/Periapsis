@@ -67,6 +67,12 @@ public enum OrbitMarkerKind
 
     /// <summary>Plan 384: where the path leaves a sphere of influence.</summary>
     Escape,
+
+    /// <summary>Plan 739: where the vessel's orbit crosses the target's orbital plane going up (relative ascending node); the label carries the relative inclination.</summary>
+    AscendingNode,
+
+    /// <summary>Plan 739: the opposite crossing (relative descending node).</summary>
+    DescendingNode,
 }
 
 /// <summary>
@@ -276,6 +282,9 @@ public struct OrbitLineQuery
     /// <summary>Plan 416: another vessel whose own path is drawn as well (the target vessel in a flight's map); -1 for none. Without <see cref="AllVessels"/> only <see cref="VesselIndex"/> was sampled.</summary>
     public int TargetVessel;
 
+    /// <summary>Plan 739: the target body (-1 for none); its orbit about the vessel's own body gives relative nodes as a vessel target's does.</summary>
+    public int TargetBody;
+
     /// <summary>Plan 426: the orbits the contracts ask for, drawn as ghost orbits about their bodies with a marker at periapsis and apoapsis; null for none.</summary>
     public IReadOnlyList<ContractOrbitTarget>? ContractOrbits;
 
@@ -284,6 +293,7 @@ public struct OrbitLineQuery
         FocusBodyId = -1,
         VesselIndex = -1,
         TargetVessel = -1,
+        TargetBody = -1,
         CloseMultiplier = OrbitLines.DefaultCloseMultiplier,
         SoiMultiplier = OrbitLines.DefaultSoiMultiplier,
         CraftOrbitHideMetres = OrbitLines.DefaultCraftOrbitHideMetres,
@@ -1279,6 +1289,7 @@ public sealed class OrbitLines
             ResetGhost();
         }
         RemoveVesselPathsExcept(vesselKeep);
+        AddRelativeNodes(world, query, set);
         if (query.ContractOrbits is { Count: > 0 } contractOrbits)
             SampleContractOrbits(world, query, contractOrbits, set);
         return set;
@@ -1328,6 +1339,35 @@ public sealed class OrbitLines
                 set.ContractMarkers.Add(new ContractOrbitMarker("cv" + key + "_" + i, shift + state.Position, "", target.Matched, ContractMarkerKind.Direction, state.Velocity.Normalized));
             }
         }
+    }
+
+    /// <summary>Plan 739: the relative ascending and descending nodes of the controlled vessel's orbit against its target's (a vessel about the same body, or a body orbiting it), with the relative inclination.</summary>
+    private static void AddRelativeNodes(SimWorld world, in OrbitLineQuery query, OrbitLineSet set)
+    {
+        var index = query.VesselIndex;
+        if (index < 0 || index >= world.Vessels.Count || query.VesselLandedOrCrashed || world.Vessels[index].LandedBodyFixed is not null)
+            return;
+        var vessel = world.Vessels[index].Vessel;
+        if (Find(world.Bodies, vessel.DominantBodyId) is not BodyRecord attractor || attractor.Mu <= 0.0 || !world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var centre))
+            return;
+        var ut = world.UniversalTime;
+        Vec3 targetNormal;
+        if (query.TargetVessel >= 0 && query.TargetVessel != index && query.TargetVessel < world.Vessels.Count
+            && world.Vessels[query.TargetVessel].Kind != VesselKind.GroundFixture && world.Vessels[query.TargetVessel].LandedBodyFixed is null
+            && world.Vessels[query.TargetVessel].Vessel.DominantBodyId == vessel.DominantBodyId
+            && world.Vessels[query.TargetVessel].Vessel.Elements.Eccentricity < 1.0)
+            targetNormal = RelativeNodes.AngularMomentum(attractor.Mu, world.Vessels[query.TargetVessel].Vessel.Elements, ut);
+        else if (query.TargetBody >= 0 && Find(world.Bodies, query.TargetBody) is BodyRecord moon && moon.ParentId == vessel.DominantBodyId && moon.Ephemeris is BodyEphemeris eph)
+            targetNormal = RelativeNodes.AngularMomentum(attractor.Mu, eph.Elements, ut);
+        else
+            return;
+        if (RelativeNodes.Compute(attractor.Mu, vessel.Elements, targetNormal, ut) is not { } nodes)
+            return;
+        var shift = centre - query.Origin;
+        var degrees = nodes.RelativeInclinationRadians * 180.0 / System.Math.PI;
+        var angle = degrees.ToString(degrees < 10.0 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + "°";
+        set.Markers.Add(new OrbitMarker(OrbitMarkerKind.AscendingNode, shift + nodes.AscendingPosition, nodes.AscendingPosition.Magnitude - (attractor.EquatorialRadius ?? 0.0), "AN " + angle, VesselIndex: index));
+        set.Markers.Add(new OrbitMarker(OrbitMarkerKind.DescendingNode, shift + nodes.DescendingPosition, nodes.DescendingPosition.Magnitude - (attractor.EquatorialRadius ?? 0.0), "DN " + angle, VesselIndex: index));
     }
 
     private void SampleVessel(SimWorld world, in OrbitLineQuery query, OrbitLodTier tier, int index, OrbitLineSet set, bool landedOrCrashed)
