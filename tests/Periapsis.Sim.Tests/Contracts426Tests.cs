@@ -383,9 +383,9 @@ public class Contracts426Tests
         Assert.Equal(f.Tuning.TourDestinations[ContractPrestige.Trivial], visits.Count);
         Assert.Equal(ParameterKind.ReturnPeople, c.Parameters.Last().Kind);
         Assert.All(visits, v => Assert.Equal(c.Parameters.Last().People, v.People));
-        // The fare of 1300 per destination for each tourist; no advance; 20 reputation.
+        // Plan 748 (our own design): a one-tourist home orbit pays 16,000 (10,000 + 6,000 x 1, orbit 1.0, home 1); no advance; 20 reputation.
         Assert.Equal(0.0, c.Rewards.AdvanceFunds, 9);
-        Assert.Equal(1300.0 * visits.Count * c.Parameters.Last().People.Count, c.Rewards.RewardFunds, 9);
+        Assert.Equal(16_000.0, c.Rewards.RewardFunds, 9);
         Assert.Equal(20.0, c.Rewards.RewardReputation, 9);
         Assert.Equal(10.0, c.Rewards.FailureReputation, 9);
         Assert.Equal(ContractTextKeys.TourTitle, c.TitleKey);

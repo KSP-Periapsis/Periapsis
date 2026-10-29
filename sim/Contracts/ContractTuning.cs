@@ -167,6 +167,21 @@ public sealed class ContractTuning
     /// <summary>How many destinations a tour visits, by prestige (<c>[H]</c>).</summary>
     public Dictionary<ContractPrestige, int> TourDestinations { get; } = new() { [ContractPrestige.Trivial] = 1, [ContractPrestige.Significant] = 1, [ContractPrestige.Exceptional] = 2 };
 
+    /// <summary>Plan 748, our own design (an improvement on the original, <c>[H]</c> owner-chosen): a tour's fare per destination is body factor x (base + per tourist x tourists) x trip factor.</summary>
+    public double TourFareBase { get; set; } = 10_000;
+
+    /// <summary>Plan 748, our own design (<c>[H]</c> owner-chosen): the part of a tour's fare each tourist adds.</summary>
+    public double TourFarePerTourist { get; set; } = 6_000;
+
+    /// <summary>Plan 748, our own design (<c>[H]</c> owner-chosen): the fare and reputation factor of a trip by what it asks: suborbital hop 0.6, flyby 0.7, orbit 1.0, landing 2.5 (a landing implies the safe return every tour requires).</summary>
+    public double TourTripFactor(SituationGoal goal) => goal switch
+    {
+        SituationGoal.Space => 0.6,
+        SituationGoal.Flyby => 0.7,
+        SituationGoal.Landed => 2.5,
+        _ => 1.0,
+    };
+
     /// <summary>Seconds in a day: the home body's day, as the date display counts it.</summary>
     public double DaySeconds { get; set; } = TrackingStationModel.DaySeconds;
 
@@ -201,7 +216,9 @@ public sealed class ContractTuning
         new ContractTuningRow("buildCapabilities", BuildCapabilities[ContractPrestige.Exceptional], "[H]", "How many of antenna, docking port and power a new station or outpost needs: 1, 2 or 3 by prestige."),
         new ContractTuningRow("buildRequestChance", BuildRequestChance, "[H]", "How often a station or outpost contract carries one part, resource or crew request row (the rows and their weights are read)."),
         new ContractTuningRow("tourTourists", TourTourists[ContractPrestige.Exceptional], "[H]", "Tourists on a tour: 1, 2 or 3 by prestige."),
-        new ContractTuningRow("tourDestinations", TourDestinations[ContractPrestige.Exceptional], "[H]", "Destinations on a tour: 1, 1 or 2 by prestige; the fare per destination (DefaultFare) is read, paid for each tourist."),
+        new ContractTuningRow("tourDestinations", TourDestinations[ContractPrestige.Exceptional], "[H]", "Destinations on a tour: 1, 1 or 2 by prestige; the fare is plan 748's own design (owner-chosen), see tourFareBase."),
+        new ContractTuningRow("tourFareBase", TourFareBase, "[H]", "Plan 748, our own design (an improvement on the original, whose fare is a flat DefaultFare per tourist and destination): fare per destination = body factor x (base + per-tourist x tourists) x trip factor (suborbital 0.6, flyby 0.7, orbit 1.0, landing 2.5), summed over destinations, times the prestige factor; reputation scales by the same body x trip factors. Owner design decision 2026-10-29."),
+        new ContractTuningRow("tourFarePerTourist", TourFarePerTourist, "[H]", "Plan 748, our own design: what each tourist adds to the fare base."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

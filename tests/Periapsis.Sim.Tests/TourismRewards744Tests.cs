@@ -18,7 +18,26 @@ public class TourismRewards744Tests
 {
     private readonly ITestOutputHelper _out;
 
+    /// <summary>Plan 748's example table (owner design decision 2026-10-29): fare before the prestige factor, by (body factor, trip, tourists). Home 1, first moon 2, second moon 2.5.</summary>
+    private static readonly Dictionary<(double, SituationGoal, int), double> Examples = new()
+    {
+        [(1.0, SituationGoal.Space, 1)] = 9_600, [(1.0, SituationGoal.Space, 2)] = 13_200, [(1.0, SituationGoal.Space, 3)] = 16_800,
+        [(1.0, SituationGoal.Orbit, 1)] = 16_000, [(1.0, SituationGoal.Orbit, 2)] = 22_000, [(1.0, SituationGoal.Orbit, 3)] = 28_000,
+        [(2.0, SituationGoal.Flyby, 1)] = 22_400, [(2.0, SituationGoal.Flyby, 2)] = 30_800, [(2.0, SituationGoal.Flyby, 3)] = 39_200,
+        [(2.0, SituationGoal.Orbit, 1)] = 32_000, [(2.0, SituationGoal.Orbit, 2)] = 44_000, [(2.0, SituationGoal.Orbit, 3)] = 56_000,
+        [(2.0, SituationGoal.Landed, 1)] = 80_000, [(2.0, SituationGoal.Landed, 2)] = 110_000, [(2.0, SituationGoal.Landed, 3)] = 140_000,
+        [(2.5, SituationGoal.Landed, 1)] = 100_000, [(2.5, SituationGoal.Landed, 2)] = 137_500, [(2.5, SituationGoal.Landed, 3)] = 175_000,
+    };
+
     public TourismRewards744Tests(ITestOutputHelper output) => _out = output;
+
+    [Fact]
+    public void The_fare_formula_gives_the_owner_example_table_exactly()
+    {
+        var tuning = new ContractTuning(ContractsCatalogue.FromText(""));
+        foreach (var ((body, goal, tourists), expected) in Examples)
+            Assert.Equal(expected, body * (tuning.TourFareBase + tuning.TourFarePerTourist * tourists) * tuning.TourTripFactor(goal), 6);
+    }
 
     [Fact]
     public void Every_tour_the_generator_offers_pays_the_install_fare_times_tourists_prestige_and_the_body_factor()
@@ -29,8 +48,8 @@ public class TourismRewards744Tests
             return;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var tour = catalogue.Find(ContractTypes.Tour)!;
-        var fare = tour.Block("Funds", "DefaultFare");
-        Assert.Equal(13000.0, fare);
+        // Plan 748: the install's flat fare is no longer used (our own design, owner-chosen); it is still read, as the old figure.
+        Assert.Equal(13000.0, tour.Block("Funds", "DefaultFare"));
         Assert.Equal(0.0, tour.Block("Funds", "BaseAdvance"));
         Assert.Equal(0.0, tour.Block("Funds", "BaseReward"));
         Assert.Equal(0.0, tour.Block("Science", "BaseReward"));
@@ -65,6 +84,8 @@ public class TourismRewards744Tests
         var engine = new ContractEngine(state, catalogue, rewards, () => difficulty, 1) { HomeBody = homeName, World = () => world };
         var tuning = engine.Tuning;
 
+        var agentRatio = new Dictionary<string, double>();
+        var examplesSeen =new HashSet<(double, SituationGoal, int)>();
         var rows = new SortedDictionary<string, (double Funds, double Expected, int Tourists, ContractPrestige Prestige, double Rep, double Factor)>(StringComparer.Ordinal);
         for (var salt = 0; salt < 4000; salt++)
         {
@@ -77,7 +98,20 @@ public class TourismRewards744Tests
             // The issuing agent's mentality then bends the stakes (plan 421, [H] size): funds up for a commercial one.
             var agent = catalogue.Agents.First(a => a.Name == made.Agent);
             var fundsScale = 1.0 + (agent.Has("Commercial") ? tuning.MentalityStrength * (agent.WeightOf("Commercial") <= 0.0 ? 1.0 : agent.WeightOf("Commercial")) : 0.0);
-            var expected = System.Math.Round(fare * tourists * tuning.PrestigeFunds[made.Prestige] * factor * fundsScale);
+            var trip = tuning.TourTripFactor(stop.Goal!.Value);
+            var expected = System.Math.Round(factor * (10_000.0 + 6_000.0 * tourists) * trip * tuning.PrestigeFunds[made.Prestige] * fundsScale);
+            if (fundsScale == 1.0 && Examples.TryGetValue((factor, stop.Goal!.Value, tourists), out var example))
+            {
+                Assert.Equal(example, made.Rewards.RewardFunds / tuning.PrestigeFunds[made.Prestige], 3);
+                examplesSeen.Add((factor, stop.Goal!.Value, tourists));
+            }
+            var expectedRep = System.Math.Round(20.0 * tuning.PrestigeReputation[made.Prestige] * factor * trip);
+            // The issuing agent bends reputation too (plan 421), so the ratio to the plain figure must be one constant per agent.
+            var ratio = made.Rewards.RewardReputation / expectedRep;
+            if (agentRatio.TryGetValue(made.Agent, out var seen))
+                Assert.True(System.Math.Abs(seen - ratio) <= 0.1 * seen, made.Agent + " " + seen + " vs " + ratio);
+            else
+                agentRatio[made.Agent] = ratio;
             Assert.True(System.Math.Abs(expected - made.Rewards.RewardFunds) <= 1.0, expected + " vs " + made.Rewards.RewardFunds);
             Assert.Equal(0.0, made.Rewards.AdvanceFunds);
             Assert.Equal(0.0, made.Rewards.RewardScience);
@@ -86,6 +120,7 @@ public class TourismRewards744Tests
             rows[stop.Body + "|" + stop.Goal + "|" + made.Prestige] = (made.Rewards.RewardFunds, expected, tourists, made.Prestige, made.Rewards.RewardReputation, factor);
         }
         Assert.NotEmpty(rows);
+        Assert.NotEmpty(examplesSeen);
         foreach (var (key, r) in rows)
             _out.WriteLine($"{key,-34} tourists {r.Tourists} factor {r.Factor,4} funds {r.Funds,8} expected {r.Expected,8} rep {r.Rep}");
     }

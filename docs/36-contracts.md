@@ -157,7 +157,7 @@ An orbit target is drawn as a closed ghost orbit about its body (periapsis, apoa
 | Station and outpost seats and capabilities | 2, 4, 6 seats; 1, 2, 3 of three capabilities | `[H]` |
 | Chance of a request row | 0.6 | `[H]` |
 | Tourists and destinations | 1, 2, 3 tourists; 1, 1, 2 destinations | `[H]` |
-| Fare | `DefaultFare` for each tourist and destination | `[H]` |
+| Fare | Plan 748, our own design (an improvement on the original's flat `DefaultFare`), owner-chosen: per destination body factor x (10,000 + 6,000 x tourists) x trip factor (suborbital 0.6, flyby 0.7, orbit 1.0, landing 2.5), summed; reputation scales by the same body x trip factors | `[H]` |
 | What counts as a capability | modules named in 9.3 | `[H]` |
 | Reputation arrow | up or down from the last log entry, kept until the next change | `[H]` |
 
