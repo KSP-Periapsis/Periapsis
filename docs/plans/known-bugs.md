@@ -25,6 +25,14 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Contracts: a station or base contract shows one checkmark, only when everything is met in orbit - [reported, owner 2026-10-29]
+
+A station/base contract has several requirements (crew capacity, docking port, power, antenna, a resource amount, the
+orbit or place), but the contract window shows a single checkmark that ticks only once all are met at the target. Wanted
+(the original does this): each requirement its own line with its own checkmark, evaluated live against the active
+vessel, so the craft-shape requirements (seats, port, power, fuel, ...) tick already on the pad and only the
+place/orbit line waits for the flight. The contract completes when all lines hold at once at the target.
+
 ### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
 
 On a complex craft the editor shows every free attach node, including ones hidden behind other parts, and a held part
