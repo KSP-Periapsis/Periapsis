@@ -709,6 +709,9 @@ public sealed partial class ContractGenerator
             Kind = ParameterKind.RescuePerson,
             Body = body.Name,
             PersonName = person,
+            // Plan 742 (owner design decision, 2026-10-29, an improvement on the original, which stranded people inside cockpits and capsules): a stranded person is floating alone outside, or sits in a
+            // crewed part the game lists as having a usable EVA hatch and no cockpit (PartName set); never in a cockpit. A game that lists no such part draws nothing here.
+            PartName = world.CanSpawnCabinRescue && rng.Next(2) == 1 ? rng.Pick(world.RescueCabins!).PartName : null,
             TitleKey = ContractTextKeys.RescueParameter,
             TitleArgs = new List<string> { person },
         });

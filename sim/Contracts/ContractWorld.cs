@@ -88,8 +88,15 @@ public sealed record ContractWorldInfo(
     Func<string, bool>? PartCanWork = null,
     IReadOnlyList<ContractPartOption>? StrandableParts = null,
     Func<bool>? HasUnlockedProbeCore = null,
-    Func<string, bool>? HasUnlockedCapability = null)
+    Func<string, bool>? HasUnlockedCapability = null,
+    IReadOnlyList<ContractPartOption>? RescueCabins = null)
 {
+    /// <summary>
+    /// Plan 742 (owner design decision, 2026-10-29, an improvement on the original): true when a stranded person can also be put aboard a crewed part. The game lists only parts with seats that are not cockpits and
+    /// have a usable EVA hatch, so the person can always climb out. A person is never stranded inside a cockpit or capsule.
+    /// </summary>
+    public bool CanSpawnCabinRescue => RescueCabins is { Count: > 0 };
+
     /// <summary>Plan 636: true when a part giving <paramref name="capability"/> (<see cref="ContractCapabilities"/>) is unlocked; true when the game is not asked (a fixture).</summary>
     public bool CapabilityUnlocked(string capability) => HasUnlockedCapability?.Invoke(capability) ?? true;
 
@@ -122,6 +129,12 @@ public interface IContractHost
     /// and grabbing by it), or null when it cannot.
     /// </summary>
     string? SpawnStrandedPart(string vesselName, string partName, string body, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees) => null;
+
+    /// <summary>
+    /// Plan 742: strands a one-part craft called <paramref name="vesselName"/> of the crewed part <paramref name="partName"/> with <paramref name="person"/> seated aboard, in a circular orbit of
+    /// <paramref name="body"/> at <paramref name="altitudeMetres"/>. Returns the part's instance id, or null when it cannot.
+    /// </summary>
+    string? SpawnStrandedCabin(string vesselName, string partName, string person, string body, double altitudeMetres) => null;
 
     /// <summary>Plan 609: removes the stranded craft that still holds <paramref name="partId"/> as its only part (the contract did not finish); a part that is part of another vessel stays.</summary>
     void RemoveStrandedPart(string partId)

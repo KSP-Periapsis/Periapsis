@@ -189,12 +189,25 @@ public sealed partial class ContractEngine
         {
             var info = World();
             var body = info?.Find(rescue.Body ?? "");
+            // Plan 742: a rescue that names a part (never a cockpit, always one with a working EVA hatch) seats the person in it; one that names none (every contract saved before) puts them outside.
+            if (info is not null && body is not null && !string.IsNullOrEmpty(rescue.PartName) && c.SpawnedPartId is null)
+            {
+                var cabinVessel = info.PartTitle(rescue.PartName) + " (stranded)";
+                if (Host!.SpawnStrandedCabin(cabinVessel, rescue.PartName, rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)) is { } cabinId)
+                {
+                    c.SpawnedPartId = cabinId;
+                    c.SpawnedPartVessel = cabinVessel;
+                    c.SpawnedPerson = rescue.PersonName;
+                    goto rescued;
+                }
+            }
             if (info is null || body is null || !Host!.SpawnStranded(rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)))
             {
                 RemoveStrandedPart(c);
                 return "The stranded person cannot be placed.";
             }
             c.SpawnedPerson = rescue.PersonName;
+        rescued:;
         }
         if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.ReturnPeople) is { } tour)
         {

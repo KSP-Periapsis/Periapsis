@@ -432,7 +432,8 @@ public sealed partial class DemoFreePlaySession
             ContractPartCanWork,
             StrandableParts(),
             UnlockedProbeCore,
-            UnlockedCapability);
+            UnlockedCapability,
+            RescueCabins());
     }
 
     /// <summary>Plan 636: true when a part the player has unlocked gives the capability (antenna, docking port, power).</summary>
@@ -744,6 +745,9 @@ public sealed partial class DemoFreePlaySession
 
         public void RemoveStrandedPart(string partId) => _session.RemoveStrandedPart(partId);
 
+        public string? SpawnStrandedCabin(string vesselName, string partName, string person, string body, double altitudeMetres) =>
+            _session.SpawnStrandedCabin(vesselName, partName, person, body, altitudeMetres);
+
         public bool AddTourists(IReadOnlyList<string> names) => _session.AddTourists(names);
 
         public void RemoveTourists(IReadOnlyList<string> names) => _session.RemoveTourists(names);
@@ -857,7 +861,7 @@ public sealed partial class DemoFreePlaySession
     /// that follows from its name, so two stranded things do not share a point), or, when <paramref name="latitudeDegrees"/> is given, resting on the ground there. Returns the part's instance id, or null when the body or the part is
     /// unknown. The craft is a probe (not debris: it can be recovered, docked with or grabbed).
     /// </summary>
-    public string? SpawnStrandedPart(string vesselName, string partName, string bodyName, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees)
+    public string? SpawnStrandedPart(string vesselName, string partName, string bodyName, double altitudeMetres, double? latitudeDegrees, double? longitudeDegrees, string? person = null)
     {
         if (BodyNamed(bodyName) is not { } body || body.Mu <= 0.0 || (body.EquatorialRadius ?? 0.0) <= 0.0 || PartDefinitionByName(partName) is not { } def)
             return null;
@@ -917,9 +921,58 @@ public sealed partial class DemoFreePlaySession
             AssemblyParts: parts,
             Attitude: Quat.Identity,
             OnRails: true,
+            Crew: person is null ? null : new Dictionary<string, IReadOnlyList<string>> { [partId] = new[] { person } },
             Kind: VesselKind.Craft,
-            TypeName: VesselTypes.Probe));
+            TypeName: person is null ? VesselTypes.Probe : VesselTypes.Ship));
         return partId;
+    }
+
+    /// <summary>
+    /// Plan 742: a stranded crewed part with <paramref name="person"/> seated in it, in orbit. The person joins the roster as aboard (a new name is added with a role drawn from the name, as for an outside rescue).
+    /// </summary>
+    public string? SpawnStrandedCabin(string vesselName, string partName, string person, string bodyName, double altitudeMetres)
+    {
+        var id = SpawnStrandedPart(vesselName, partName, bodyName, altitudeMetres, null, null, person);
+        if (id is null)
+            return null;
+        if (Roster.Find(person) is null)
+        {
+            var roles = new[] { CrewRole.Pilot, CrewRole.Engineer, CrewRole.Scientist };
+            World.Roster.Add(new CrewMember(person, roles[System.Math.Abs(person.GetHashCode()) % roles.Length], CrewStatus.Assigned));
+        }
+        else
+        {
+            World.Roster.SetStatus(person, CrewStatus.Assigned);
+        }
+        return id;
+    }
+
+    /// <summary>
+    /// Plan 742 (owner design decision, 2026-10-29, an improvement on the original): whether a stranded person may sit in <paramref name="part"/>. A part with seats that is not a command pod or cockpit
+    /// (no <c>ModuleCommand</c>), and whose model has the EVA hatch <see cref="GoEva"/> steps out of (<see cref="HatchPoint"/> reads the same table). A lone part has no neighbour to block the hatch.
+    /// </summary>
+    public bool IsRescueCabin(PartDefinition part) => IsRescueCabin(part, AirlocksByPartName);
+
+    /// <summary>Plan 742: <see cref="IsRescueCabin(PartDefinition)"/> against a given hatch table (the install's, in a test).</summary>
+    public static bool IsRescueCabin(PartDefinition part, IReadOnlyDictionary<string, Periapsis.Data.Parts.PartAirlock>? hatches) =>
+        !part.HiddenFromCatalogue && PartCrewCapacity.Read(part) > 0 && !ContractModules.Has(part, "ModuleCommand")
+        && !part.Name.Contains("cockpit", StringComparison.OrdinalIgnoreCase)
+        && hatches is not null && hatches.ContainsKey(part.JoinKey);
+
+    private IReadOnlyList<ContractPartOption>? _rescueCabins;
+    private PartCatalogue? _rescueCabinsFor;
+
+    /// <summary>Plan 742: the parts <see cref="IsRescueCabin"/> accepts, for the contract generator.</summary>
+    public IReadOnlyList<ContractPartOption> RescueCabins()
+    {
+        if (TechParts is not { } catalogue)
+            return Array.Empty<ContractPartOption>();
+        if (_rescueCabins is not null && ReferenceEquals(_rescueCabinsFor, catalogue))
+            return _rescueCabins;
+        var list = catalogue.Parts.Where(IsRescueCabin).Select(p => new ContractPartOption(p.Name, PartDisplayName(p))).ToList();
+        _rescueCabinsFor = catalogue;
+        _rescueCabins = list;
+        return list;
     }
 
     /// <summary>Plan 609: takes a stranded craft away when its contract did not finish: only a separate craft whose single part is <paramref name="partId"/> (a part joined to another vessel stays with it). The controlled vessel is never removed.</summary>
@@ -932,7 +985,14 @@ public sealed partial class DemoFreePlaySession
                 continue;
             if (assembly.Count() == 1 && string.Equals(assembly.First().PartInstanceId, partId, StringComparison.Ordinal))
             {
+                // Plan 742: a stranded person seated in the part goes with it (they were generated for the contract).
+                var seated = entry.Crew?.Values.SelectMany(n => n).ToList() ?? new List<string>();
                 RemoveVesselCore(i);
+                foreach (var who in seated)
+                {
+                    if (Roster.Find(who) is { Status: CrewStatus.Assigned })
+                        World.Roster.Remove(who);
+                }
                 return;
             }
         }
