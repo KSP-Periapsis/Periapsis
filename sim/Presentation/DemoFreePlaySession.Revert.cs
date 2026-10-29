@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Save;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -37,6 +38,7 @@ public sealed partial class DemoFreePlaySession
         RealScienceLedger?.MarkLaunch();
         // Plan 421: so are the reputation and the contract progress.
         ContractsLaunchMark();
+        _launchStranded = StrandedVesselsToKeep(); // plan 743
         return record;
     }
 
@@ -54,6 +56,39 @@ public sealed partial class DemoFreePlaySession
             _funds!.RestoreLaunch();
         // Plan 421: and the reputation and the contracts as they stood at the launch.
         ContractsLaunchRestore();
+        PutBackLaunchStranded();
+    }
+
+    /// <summary>Plan 743: the stranded vessels of the accepted rescues as they stood at the launch (null for a flight resumed from a save, which has none).</summary>
+    private List<WorldVessel>? _launchStranded;
+
+    /// <summary>
+    /// Plan 743: a revert restores the world as it was at the launch, so the stranded people and craft are put back as the launch left them (what the flight did to them is undone). Without a launch
+    /// snapshot the vessels the world holds stay.
+    /// </summary>
+    private void PutBackLaunchStranded()
+    {
+        if (_launchStranded is not { } snapshot || !ContractsActive)
+            return;
+        var live = StrandedVesselsToKeep();
+        for (var i = World.Vessels.Count - 1; i >= 0; i--)
+        {
+            if (live.Contains(World.Vessels[i]) && (i != PrimaryVesselIndex || Frozen))
+                World.RemoveVessel(i);
+        }
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var contract in Contracts!.Active)
+        {
+            if (!string.IsNullOrEmpty(contract.SpawnedPerson))
+                names.Add(contract.SpawnedPerson);
+            if (!string.IsNullOrEmpty(contract.SpawnedPartVessel))
+                names.Add(contract.SpawnedPartVessel);
+        }
+        foreach (var vessel in snapshot)
+        {
+            if (names.Contains(vessel.Vessel.Name) && !World.Vessels.Contains(vessel))
+                World.AddVessel(vessel);
+        }
     }
 
     /// <summary>
@@ -73,9 +108,16 @@ public sealed partial class DemoFreePlaySession
     public void DiscardFlightForEditor(RevertRecord record)
     {
         Guard.ThrowIfNull(record);
+        // Plan 743: the people and craft the accepted rescues strand stay out there; the flight is over, they are not.
+        var strandedToKeep = StrandedVesselsToKeep();
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
         RestoreLaunchClock(record);
+        if (_launchStranded is null)
+        {
+            foreach (var stranded in strandedToKeep)
+                World.AddVessel(stranded);
+        }
         // Plan 415: leaving for the building gives the launch charge back.
         if (FundsActive)
             _funds!.RefundLaunch();
@@ -83,5 +125,6 @@ public sealed partial class DemoFreePlaySession
         if (record.RosterBefore is not null)
             World.SetRoster(record.RosterBefore.Clone());
         World.SetRevert(null);
+        _launchStranded = null;
     }
 }
