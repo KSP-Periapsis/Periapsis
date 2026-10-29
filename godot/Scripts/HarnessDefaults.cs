@@ -66,6 +66,7 @@ public static class HarnessDefaults
         ["mirror-parity"] = new(Aeris, "runway"),
         ["turns"] = new(Aeris, "orbit"),
         ["wreck"] = new(Aeris, "orbit"), // plan 727
+        ["crash"] = new(Aeris, "runway"), // plan 729: the stock plane flown into flat ground (-scenario plane|nose|big)
         // Others.
         ["rcs"] = new("Ships/VAB/Kerbal 2.craft", "orbit"),
         ["messages"] = new("Ships/VAB/Ariane 5.craft", null),

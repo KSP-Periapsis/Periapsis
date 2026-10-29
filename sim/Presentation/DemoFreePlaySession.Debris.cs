@@ -269,6 +269,7 @@ public sealed partial class DemoFreePlaySession
                 var pieces = World.RemoveParts(index, ids, BuildDryMassByInstanceId(index));
                 HoldPieceOnSurface(index, body, 0);
                 ClassifyNewPieces(World.Vessels.Count - pieces); // plan 626
+                AdoptCrashPieces(index, World.Vessels.Count - pieces); // plan 729: pieces of a crash piece go with it
                 for (var k = World.Vessels.Count - pieces; k < World.Vessels.Count; k++)
                     HoldPieceOnSurface(k, body, 0);
                 break;

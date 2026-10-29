@@ -2114,10 +2114,24 @@ public sealed class World
     /// Catalogue dry mass (kg) keyed by part instance id. Used to pick the primary piece when the
     /// root is destroyed, and to set each piece's dry mass. Falls back to part-count share when absent.
     /// </param>
+    /// <param name="severedChildIds">
+    /// Plan 729: the parts whose attachment to their parent breaks (the part stays, and starts a new piece with everything that hangs on it). Null or empty: none.
+    /// </param>
+    /// <param name="angularVelocityBody">
+    /// Plan 729: the vessel's turning rate (rad/s, body frame) at the split. Every piece then moves with <c>v + omega x r</c> at its own centre of mass and keeps the rate
+    /// (as <see cref="DecouplerSplit"/> does, plan 608). Null: every piece takes the vessel's velocity, as before.
+    /// </param>
+    /// <param name="commandPartIds">
+    /// Plan 729: the ids of the parts that command the vessel. When given, the controlled piece is the heaviest one that holds a command part (the heaviest of all when none does),
+    /// so control stays with a cockpit that survives and the camera, which follows the controlled piece, goes to the largest one when it does not. Null: the legacy rule (the root's piece).
+    /// </param>
     public int RemoveParts(
         int vesselIndex,
         IEnumerable<string> partIdsToRemove,
-        IReadOnlyDictionary<string, double>? dryMassByPartId = null)
+        IReadOnlyDictionary<string, double>? dryMassByPartId = null,
+        IReadOnlyCollection<string>? severedChildIds = null,
+        Vec3? angularVelocityBody = null,
+        IReadOnlySet<string>? commandPartIds = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -2125,7 +2139,8 @@ public sealed class World
             return 0;
 
         var removeSet = new HashSet<string>(partIdsToRemove, StringComparer.Ordinal);
-        if (removeSet.Count == 0)
+        var severed = severedChildIds is { Count: > 0 } ? new HashSet<string>(severedChildIds, StringComparer.Ordinal) : null;
+        if (removeSet.Count == 0 && severed is null)
             return 0;
 
         var parent = _vessels[vesselIndex];
@@ -2189,9 +2204,10 @@ public sealed class World
         for (var i = 0; i < survivingParts.Count; i++)
         {
             var parentId = survivingParts[i].ParentInstanceId;
-            if (string.IsNullOrEmpty(parentId) || !idToNewIndex.TryGetValue(parentId, out var pi))
+            if (string.IsNullOrEmpty(parentId) || !idToNewIndex.TryGetValue(parentId, out var pi)
+                || (severed is not null && severed.Contains(survivingParts[i].PartInstanceId)))
             {
-                // This part has no surviving parent — it becomes a root.
+                // This part has no surviving parent (or its joint broke) — it becomes a root.
                 // The first such part is the primary root.
                 if (rootIndex < 0)
                     rootIndex = i;
@@ -2263,7 +2279,31 @@ public sealed class World
         // Determine primary piece: root's component, or heaviest by catalogue dry mass.
         var rootSurvived = !removeSet.Contains(parts[0].PartInstanceId);
         int primaryComponentIndex;
-        if (rootSurvived)
+        if (commandPartIds is not null)
+        {
+            // Plan 729: the heaviest piece that still holds a command part; the heaviest of all when none does.
+            primaryComponentIndex = 0;
+            var bestMass = -1.0;
+            var bestHasCommand = false;
+            for (var c = 0; c < components.Count; c++)
+            {
+                var mass = 0.0;
+                var hasCommand = false;
+                foreach (var idx in components[c])
+                {
+                    var pid = survivingParts[idx].PartInstanceId;
+                    mass += dryMassByPartId is not null && dryMassByPartId.TryGetValue(pid, out var dm) ? dm : survivingParts[idx].MassKg ?? 0;
+                    hasCommand |= commandPartIds.Contains(pid);
+                }
+                if ((hasCommand && !bestHasCommand) || (hasCommand == bestHasCommand && mass > bestMass + 1e-9))
+                {
+                    bestHasCommand = hasCommand;
+                    bestMass = mass;
+                    primaryComponentIndex = c;
+                }
+            }
+        }
+        else if (rootSurvived)
         {
             primaryComponentIndex = 0;
         }
@@ -2310,7 +2350,11 @@ public sealed class World
             var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
             var offsetInertial = attitude.Rotate(offsetBody);
             var pos = stateA.Position + offsetInertial;
-            var state = new StateVector(pos, stateA.Velocity);
+            // Plan 729: a piece away from the centre of mass moves with v + omega x r (the plan 608 rule), and keeps the rate.
+            var velocity = angularVelocityBody is { } omegaBody && omegaBody.SqrMagnitude > 0
+                ? stateA.Velocity + attitude.Rotate(Vec3.Cross(omegaBody, offsetBody))
+                : stateA.Velocity;
+            var state = new StateVector(pos, velocity);
 
             newVessels.Add((component, state, compParts));
         }
@@ -2661,7 +2705,8 @@ public sealed class World
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 CoreEnergies: KeepForParts(parent.CoreEnergies, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups,
-                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts)));
+                PartSkinTemperatures: KeepForParts(parent.PartSkinTemperatures, compParts),
+                AngularVelocity: angularVelocityBody is { } pieceOmega && pieceOmega.SqrMagnitude > 0 ? pieceOmega : null)); // plan 729
             debrisCount++;
         }
 

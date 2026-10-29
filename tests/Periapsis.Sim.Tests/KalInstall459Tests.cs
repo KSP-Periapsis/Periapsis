@@ -50,8 +50,12 @@ public class KalInstall459Tests
     private static List<Found> KalModules(string root)
     {
         var found = new List<Found>();
+        // The install's own crafts only: `saves/` changes whenever the owner plays the original (owner, 2026-10-29).
+        var saves = Path.Combine(root, "saves") + Path.DirectorySeparatorChar;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
         {
+            if (file.StartsWith(saves, StringComparison.OrdinalIgnoreCase))
+                continue;
             var craft = CraftDocument.Parse(File.ReadAllText(file));
             foreach (var part in craft.Parts)
             {

@@ -181,6 +181,8 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in shifted)
             _unpacked[kv.Key] = kv.Value;
+        _crashPieces.Remove(index); // plan 729
+        RemapCrashPieces(i => i > index ? i - 1 : i);
         _rolling.Remove(index);
         _leftBodies.Remove(index);
         _leftHeight.Remove(index);

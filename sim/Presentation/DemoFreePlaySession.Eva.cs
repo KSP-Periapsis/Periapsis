@@ -348,6 +348,7 @@ public sealed partial class DemoFreePlaySession
     private void RemapVesselIndices(Func<int, int> remap)
     {
         RemapRolling(remap);
+        RemapCrashPieces(remap); // plan 729
         var moved = _unpacked.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
         _unpacked.Clear();
         foreach (var kv in moved)

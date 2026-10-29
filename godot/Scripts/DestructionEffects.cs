@@ -68,7 +68,8 @@ public sealed class DestructionEffects
         if (events.Count == 0)
             return;
         Reported += events.Count;
-        foreach (var e in ExplosionRules.Merge(events))
+        // Plan 729: a crash is one destruction per part; they are merged only when they sit close together, and up to eight are drawn in a frame.
+        foreach (var e in ExplosionRules.Merge(events, ExplosionRules.CrashMaxEffectsPerFrame, ExplosionRules.CrashMergeRadiusMetres))
         {
             if (bodyNodeFor(e.BodyId) is not { } root || !GodotObject.IsInstanceValid(root) || !root.IsInsideTree())
                 continue;

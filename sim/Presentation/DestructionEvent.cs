@@ -43,6 +43,12 @@ public static class ExplosionRules
     /// <summary>The most explosions drawn from one frame's destructions.</summary>
     public const int MaxEffectsPerFrame = 4;
 
+    /// <summary>Plan 729 <c>[H]</c>: a crash records one destruction per destroyed part (at most <see cref="DemoFreePlaySession.MaxCrashExplosions"/>), so the head merges only destructions this close (metres).</summary>
+    public const double CrashMergeRadiusMetres = 4.0;
+
+    /// <summary>Plan 729 <c>[H]</c>: the most explosions drawn from one frame's destructions (the plan's 8): several parts of a crashed craft are several fireballs, a whole stage of forty is not forty.</summary>
+    public const int CrashMaxEffectsPerFrame = 8;
+
     /// <summary>The scale at and above which the large boom clip is used instead of a debris one.</summary>
     public const double LargeBoomScale = 1.2;
 

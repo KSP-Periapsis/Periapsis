@@ -3196,6 +3196,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return false;
 
         _unpacked.Clear();
+        _crashPieces.Clear(); // plan 729
         _separating.Clear();
         _heldAttitudeBodyFixed.Clear();
         var strandedToKeep = StrandedVesselsToKeep(); // plan 644
@@ -4467,6 +4468,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var ut = UniversalTime;
         _unpacked.Clear();
+        _crashPieces.Clear(); // plan 729
         _separating.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
@@ -4647,6 +4649,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var meanAnomalyOffset = separationMetres / orbitRadius;
         var ut = UniversalTime;
         _unpacked.Clear();
+        _crashPieces.Clear(); // plan 729
         _separating.Clear();
 
         var primary = CraftSpawn.ToCircularOrbit(
@@ -4801,6 +4804,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (ViewMode == FlightViewMode.Docking)
             ViewMode = FlightViewMode.Auto;
         _unpacked.Clear();
+        _crashPieces.Clear(); // plan 729
         _separating.Clear();
         _primaryInventoryMerged = true; // plan 606
         LastDockFailureReason = null;
@@ -5891,6 +5895,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         grounded.Sort();
         for (var g = grounded.Count - 1; g >= 0; g--)
             LandDebris(grounded[g], body);
+        StepCrashPieces(body); // plan 729: rest clocks and despawn of the pieces a crash made
         if (grounded.Count > 0)
         {
             // Indices may have shifted; the skip set is rebuilt from what is still unpacked.
@@ -7268,8 +7273,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 contactIsPad ? PadBodyFixedPosition.Magnitude : surface, contact))
                 return true;
             // Nothing broke: still record the touchdown speed, so a landing can be read back.
-            _lastImpact = (UniversalTime, impactResult.MaxClosingSpeed,
-                Array.Empty<ImpactDestroyedEntry>(), FormatImpactMessage(Array.Empty<ImpactDestroyedEntry>()));
+            NoteTouchdownSpeed(impactResult.MaxClosingSpeed);
             // Verdict was None — fall through to the speed-threshold path below.
         }
 
@@ -7655,6 +7659,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// the hull rests, slides or settles without breaking anything.
     /// </summary>
     public const double HullImpactCheckSpeedMetresPerSecond = 1.0;
+
+    /// <summary>
+    /// Plan 729 [H]: a wheeled craft whose contact step takes more than this (m/s^2, about 6 g) off its speed into the ground runs the plan 062 cascade, as a hull hit does.
+    /// Free fall changes that speed by 10 m/s^2, a gear landing at 10 m/s spends about 50 m/s^2 over its travel, a dive onto the gear thousands.
+    /// </summary>
+    public const double WheelStrikeDecelerationMetresPerSecondSquared = 60.0;
 
     /// <summary>Number of hull points of the active vessel (plan 105); 0 without a hull.</summary>
     public int HullPointCount => _hullPoints?.Length ?? 0;
@@ -8118,14 +8128,33 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var rigidClearance = RigidClearanceBelowCom(attitude, up);
             var rigidTouch = summary.PeakHullClosingSpeed > HullImpactCheckSpeedMetresPerSecond;
             var hardBottom = summary.AnyBottomedOut && summary.PeakBottomOutClosingSpeed > BottomOutImpactToleranceMetresPerSecond;
-            if ((rigidTouch || hardBottom) && HasPartDataForImpact())
+            // Plan 729: a wheel or leg that takes a craft arriving faster than the bottom-out tolerance runs the cascade too. The suspension alone absorbed a
+            // 130 m/s dive onto the gear with nothing broken: the springs are stiff enough to stop any speed in one step and never report bottoming out.
+            // Below every part's tolerance the cascade finds nothing, so an ordinary or hard landing on gear is unchanged.
+            var wheelStrike = false;
+            if (preBodyFixed.SqrMagnitude > 0 && next.Position.SqrMagnitude > 0)
+            {
+                var closingBefore = -Vec3.Dot(preVelocityBodyFixed, preBodyFixed.Normalized);
+                var closingAfter = -Vec3.Dot(next.Velocity, next.Position.Normalized);
+                wheelStrike = closingBefore > BottomOutImpactToleranceMetresPerSecond
+                    && (closingBefore - closingAfter) / dt > WheelStrikeDecelerationMetresPerSecondSquared;
+            }
+            if ((rigidTouch || hardBottom || wheelStrike) && HasPartDataForImpact())
             {
                 var impact = ResolveImpactCascade(GetVesselCollisionSpheres(),
                     pre.Phys.Velocity - BodyFixedFrame.SurfaceVelocity(pre.Phys.Position, body.RotationPeriod),
                     AngularVelocity, up, ImpactFrame.Inertial);
-                _lastImpact = (UniversalTime, impact.MaxClosingSpeed,
-                    Array.Empty<ImpactDestroyedEntry>(), FormatImpactMessage(Array.Empty<ImpactDestroyedEntry>()));
-                if (ApplyImpactResult(impact, resolved, body, previousUniversalTime, surfaceNow, surfaceNow + (rigidClearance ?? 0)))
+                if (wheelStrike && impact.Verdict == ImpactVerdict.None)
+                {
+                    // Plan 729: nothing broke with the rate the contact step left the craft with (a 130 m/s dive onto the gear spun it at hundreds of m/s at the wheels, away
+                    // from the ground): judge it with the turning rate the craft arrived with.
+                    impact = ResolveImpactCascade(GetVesselCollisionSpheres(),
+                        pre.Phys.Velocity - BodyFixedFrame.SurfaceVelocity(pre.Phys.Position, body.RotationPeriod),
+                        pre.Attitude.AngularVelocity, up, ImpactFrame.Inertial);
+                }
+                NoteTouchdownSpeed(impact.MaxClosingSpeed);
+                // The pieces leave with the state the craft arrived with (the contact step's own result is the rebound of a suspension, not what a part carries on with).
+                if (ApplyImpactResult(impact, resolved, body, previousUniversalTime, surfaceNow, surfaceNow + (rigidClearance ?? 0), (pre.Phys, pre.Attitude)))
                 {
                     landedOrCrashed = true;
                     return Decide(true, "impact cascade");
@@ -11075,7 +11104,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         BodyRecord body,
         double? previousUniversalTime,
         double contactRadius = 0,
-        double restRadius = 0)
+        double restRadius = 0,
+        (PhysicsState Phys, AttitudeState Attitude)? arrival = null)
     {
         if (impactResult.Verdict == ImpactVerdict.None)
             return false;
@@ -11092,56 +11122,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // so part titles can still be looked up from the catalogue.
         var impactMessage = FormatImpactMessage(impactResult.Destroyed);
 
-        if (impactResult.Verdict == ImpactVerdict.Total)
-        {
-            IsCrashed = true;
-            IsLanded = false;
-            ClearPadDeckLatch("crash (impact result)");
-            _restingSurfaceRadiusMetres = 0;
-            // restRadius is the CoM rest radius (surface + clearance, plan 065); without one, the
-            // surface under the craft plus its clearance.
-            var pinRadius = restRadius > 0
-                ? restRadius
-                : TryContactRadius(phys, body, out var under, out var underIsPad)
-                    ? under + GroundClearance(phys, underIsPad)
-                    : phys.Position.Magnitude;
-            PinToRadius(phys, body, pinRadius, previousUniversalTime);
-            _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
-            return true;
-        }
-
-        // Partial: remove destroyed parts, rebuild flight state.
-        var destroyedIds = new List<string>(impactResult.Destroyed.Count);
-        foreach (var entry in impactResult.Destroyed)
-            destroyedIds.Add(entry.PartInstanceId);
-
-        var dryMassByInstanceId = BuildDryMassByInstanceId();
-        RecordDestruction(PrimaryVesselIndex, phys.Position, destroyedIds, primary: false); // plan 480: parts torn off by the ground are a fireball too (the sound is the head's)
-        SyncThrottleToWorld(PrimaryVesselIndex); // plan 677
-        var debrisPieces = World.RemoveParts(PrimaryVesselIndex, destroyedIds, dryMassByInstanceId);
-        RecordCrewLoss(World.LastLostCrew);
-        ClassifyNewPieces(World.Vessels.Count - debrisPieces); // plan 626
-
-        // Surviving pieces other than the primary stay where they fell, held on the surface they hit
-        // (plan 064). Before, nothing held a non-primary vessel up, so they were deleted (plan 062).
-        for (var k = World.Vessels.Count - debrisPieces; k < World.Vessels.Count; k++)
-            HoldPieceOnSurface(k, body, contactRadius);
-
-        // Rebuild flight state from the surviving vessel (same pattern as staging).
-        if (_flight is { Mode: FlightMode.Physics } fs)
-        {
-            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
-            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
-            var newPhys = PhysicsState.FromRails(newVessel, body.Mu, mass);
-            _flight = FlightSession.FromPhysics(newPhys, fs.Policy, fs.Name)
-                .WithAttitude(fs.Attitude ?? _attitude);
-        }
-
-        RecomputeThrusterFromActivated();
-        IsLanded = true;
-        // The lowest part may be gone: measure the survivor again on the next hold (plan 065).
-        _groundClearanceMetres = null;
-        _lastImpact = (UniversalTime, maxClosingSpeed, impactResult.Destroyed, impactMessage);
+        // Plan 729: every verdict takes one path. The destroyed parts are removed (one explosion each), the overloaded joints break, the survivors
+        // are pieces that fly on with their own velocity, and the controlled vessel is lost only when nothing of it is left. restRadius is the
+        // CoM rest radius (surface + clearance, plan 065) for the pin of a lost vessel; without one, the surface under the craft plus its clearance.
+        var pinRadius = restRadius > 0
+            ? restRadius
+            : TryContactRadius(phys, body, out var under, out var underIsPad)
+                ? under + GroundClearance(phys, underIsPad)
+                : phys.Position.Magnitude;
+        var breakupStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        BreakUpOnImpact(impactResult, phys, body, previousUniversalTime, maxClosingSpeed, contactRadius, pinRadius, impactMessage, arrival);
+        LastBreakupMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - breakupStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        BreakupCount++;
         return true;
     }
 

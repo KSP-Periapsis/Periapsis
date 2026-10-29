@@ -9,7 +9,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | Stub | Feature |
 |---|---|
 | [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Comets, and what is left of asteroids after plan 688 (grab, drill, sample, contracts) |
-| [`ground-crash-breakup`](ground-crash-breakup.md) | A ground crash breaks the craft up as in the original: parts over their `crashTolerance` explode, overloaded joints break, the survivors scatter as debris with their own physics (contact model and joint breaking; plan 727 diagnosed it) |
 | [`pod-collect-all`](pod-collect-all.md) | Idea for later (owner, 2026-10-27: not for implementation now): a crewed pod gathers the craft's science, unlocked by a building level. Not in the original (plan 673) |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, an abundance scanner, the rest of core heat (plan 394 did the rest) |
 | [`crew-iva-portraits`](crew-iva-portraits.md) | The crewed part's interior, what remains after plan 403 (rooms, seats and the first-person view are done; live props, window cameras, the room's own lighting, slim-suit rigs remain) |

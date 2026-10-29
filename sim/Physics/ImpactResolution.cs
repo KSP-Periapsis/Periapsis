@@ -39,10 +39,15 @@ public readonly record struct ImpactDestroyedEntry(
 /// Highest closing speed (m/s) among the parts moving into the surface, whether or not anything
 /// broke. Zero when nothing was closing.
 /// </param>
+/// <param name="StoppingPartIds">
+/// Plan 729: the parts of the layer that stopped the cascade (the survivors that took the landing), the place the impact enters the surviving structure.
+/// Null when no part survived the cascade or nothing broke.
+/// </param>
 public readonly record struct ImpactResult(
     ImpactVerdict Verdict,
     IReadOnlyList<ImpactDestroyedEntry> Destroyed,
-    double MaxClosingSpeed = 0);
+    double MaxClosingSpeed = 0,
+    IReadOnlyList<string>? StoppingPartIds = null);
 
 /// <summary>
 /// Pure impact resolution: decides which parts an impact destroys (plan 062 §B).
@@ -136,6 +141,7 @@ public static class ImpactResolution
         var destroyed = new List<ImpactDestroyedEntry>();
         var totalParts = entries.Count;
         var i = 0;
+        List<string>? stopping = null;
 
         while (i < entries.Count)
         {
@@ -151,6 +157,7 @@ public static class ImpactResolution
 
             // Test each part in the layer.
             var anySurvived = false;
+            List<string>? layerSurvivors = null;
             for (var j = i; j < layerEnd; j++)
             {
                 var (sphere, _, closingSpeed) = entries[j];
@@ -166,12 +173,14 @@ public static class ImpactResolution
                 else
                 {
                     anySurvived = true;
+                    (layerSurvivors ??= new List<string>()).Add(partId);
                 }
             }
 
             if (anySurvived)
             {
                 // At least one part survived — cascade stops.
+                stopping = layerSurvivors;
                 break;
             }
 
@@ -186,6 +195,6 @@ public static class ImpactResolution
                 ? ImpactVerdict.Total
                 : ImpactVerdict.Partial;
 
-        return new ImpactResult(verdict, destroyed, maxClosingSpeed);
+        return new ImpactResult(verdict, destroyed, maxClosingSpeed, destroyed.Count == 0 ? null : stopping);
     }
 }
