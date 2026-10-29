@@ -64,7 +64,7 @@ void fragment() {
     float cloud = 0.25 + 0.75 * smoothstep(0.15, 0.85, 0.6 * n1 + 0.4 * n2);
     float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
     float body = pow(clamp(facing, 0.0, 1.0), 1.6);
-    float t = 1.0 - UV.y; // 0 at the front pole (the step), 1 at the aft pole
+    float t = UV.y; // 0 at the narrow front rim (the step), 1 at the open aft rim
     float aft = smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.55, 1.0, t));
     float flick = 0.85 + 0.15 * sin(TIME * 11.0 + UV.x * 6.0);
     float a = level * body * cloud * flick * (0.35 + 0.65 * aft) * 0.85;
@@ -190,11 +190,53 @@ void fragment() {
         for (var i = 0; i < _count; i++)
         {
             var step = profile.Collars[i];
-            // The mesh is a unit sphere: an ellipsoid a third wider than the larger side, 1.1 radii long, its front at the step.
+            // The mesh is a unit bell (plan 735): y 0 to 1 aft along the flow, radius 0.2 to 1. A cone opening backwards from the step, 1.9 radii wide at its mouth, 3.4 radii long.
             var r = step.Radius;
-            var centre = profile.FrontLocal + axis * (step.U + 0.55f * r);
-            _local[i] = new Transform3D(new Basis(x * (1.3f * r), axis * (0.55f * r), z * (1.3f * r)), centre);
+            var origin = profile.FrontLocal + axis * step.U;
+            _local[i] = new Transform3D(new Basis(x * (1.9f * r), axis * (3.4f * r), z * (1.9f * r)), origin);
         }
+    }
+
+    /// <summary>A thin-walled bell, open at both ends: along +Y from 0 (narrow rim, radius 0.2) to 1 (mouth, radius 1), flaring like a shock collar. UV.x round, UV.y along.</summary>
+    private static ArrayMesh BuildBell()
+    {
+        const int around = 40, rings = 12;
+        var verts = new Vector3[(around + 1) * (rings + 1)];
+        var norms = new Vector3[verts.Length];
+        var uvs = new Vector2[verts.Length];
+        var idx = new System.Collections.Generic.List<int>();
+        for (var j = 0; j <= rings; j++)
+        {
+            var t = j / (float)rings;
+            var rad = 0.2f + 0.8f * Mathf.Pow(t, 0.85f);
+            for (var i = 0; i <= around; i++)
+            {
+                var a = i / (float)around * Mathf.Tau;
+                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                var k = j * (around + 1) + i;
+                verts[k] = new Vector3(dir.X * rad, t, dir.Z * rad);
+                norms[k] = new Vector3(dir.X, -0.4f, dir.Z).Normalized();
+                uvs[k] = new Vector2(i / (float)around, t);
+            }
+        }
+        for (var j = 0; j < rings; j++)
+        {
+            for (var i = 0; i < around; i++)
+            {
+                var a = j * (around + 1) + i;
+                var b = a + around + 1;
+                idx.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+            }
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Normal] = norms;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
     }
 
     private void EnsureNodes(VesselNodes vessel)
@@ -202,7 +244,7 @@ void fragment() {
         var parent = vessel.Root.GetParent();
         if (parent is null)
             return;
-        _mesh ??= new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 40, Rings = 20 };
+        _mesh ??= BuildBell();
         for (var i = 0; i < MaxCollars; i++)
         {
             if (_collars[i] is { } existing && GodotObject.IsInstanceValid(existing) && ReferenceEquals(existing.GetParent(), parent))
