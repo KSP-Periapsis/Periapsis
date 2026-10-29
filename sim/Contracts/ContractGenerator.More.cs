@@ -363,15 +363,31 @@ public sealed partial class ContractGenerator
                     break;
                 case "RESOURCE_REQUEST":
                     var amount = row.TierNumber(tier, "Amount", 1000.0);
+                    // Plan 752 (our own design, an improvement on the original): a liquid fuel request is split between liquid fuel and oxidizer in the stock tank ratio, so the total stays the install amount and ordinary tanks meet it.
+                    var fuelRequest = row.First("Name") == "LiquidFuel";
+                    var fuelAmount = fuelRequest ? System.Math.Round(amount * StockFuelShare) : amount;
                     contract.Parameters.Add(new ContractParameter
                     {
                         Id = 2,
                         Kind = ParameterKind.HasResource,
                         ResourceName = row.First("Name"),
-                        Amount = amount,
+                        Amount = fuelAmount,
                         TitleKey = ContractTextKeys.ResourceParameter,
-                        TitleArgs = new List<string> { amount.ToString("N0", CultureInfo.InvariantCulture), row.First("Title") ?? row.First("Name") ?? "", vesselWord },
+                        TitleArgs = new List<string> { fuelAmount.ToString("N0", CultureInfo.InvariantCulture), row.First("Title") ?? row.First("Name") ?? "", vesselWord },
                     });
+                    if (fuelRequest)
+                    {
+                        var oxidizer = System.Math.Round(amount * (1.0 - StockFuelShare));
+                        contract.Parameters.Add(new ContractParameter
+                        {
+                            Id = 3,
+                            Kind = ParameterKind.HasResource,
+                            ResourceName = "Oxidizer",
+                            Amount = oxidizer,
+                            TitleKey = ContractTextKeys.ResourceParameter,
+                            TitleArgs = new List<string> { oxidizer.ToString("N0", CultureInfo.InvariantCulture), "Oxidizer", vesselWord },
+                        });
+                    }
                     break;
                 default:
                     var trait = row.First("Trait") ?? "Pilot";
@@ -396,6 +412,9 @@ public sealed partial class ContractGenerator
             contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, request.Row.Number("MinimumScience"));
         return contract;
     }
+
+    /// <summary>Liquid fuel share of a stock tank's propellant (0.9 of 0.9 + 1.1 units per unit of capacity; measured from the install's tank configs, plan 752).</summary>
+    private const double StockFuelShare = 0.9 / 2.0;
 
     /// <summary>One of the type's request rows the player's parts and crew allow, chosen by the row's weight for the prestige (<c>null</c> when there is none).</summary>
     private BuildRequest? PickBuildRequest(ContractTypeDef def, ContractWorldInfo world, ContractPrestige prestige, ContractRandom rng)

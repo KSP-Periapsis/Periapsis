@@ -261,7 +261,7 @@ public class Contracts426Tests
         {
             var made = f.Engine.Generator.TryMake(f.State.Contracts!, f.BuildWorld(), ContractTypes.Station, new ContractRandom(7, 1, salt), f.Ut, 0.5);
             Assert.NotNull(made);
-            Assert.Equal(2, made!.Parameters.Count);
+            Assert.Equal(made.Parameters[1].ResourceName == "LiquidFuel" ? 3 : 2, made.Parameters.Count);
             var request = made.Parameters[1];
             kinds.Add(request.Kind);
             switch (request.Kind)
@@ -271,7 +271,10 @@ public class Contracts426Tests
                     break;
                 case ParameterKind.HasResource:
                     Assert.Equal("LiquidFuel", request.ResourceName);
-                    Assert.Equal(made.Prestige switch { ContractPrestige.Trivial => 2000.0, ContractPrestige.Significant => 4000.0, _ => 6000.0 }, request.Amount);
+                    var total = made.Prestige switch { ContractPrestige.Trivial => 2000.0, ContractPrestige.Significant => 4000.0, _ => 6000.0 };
+                    Assert.Equal(System.Math.Round(total * 0.45), request.Amount);
+                    Assert.Equal("Oxidizer", made.Parameters[2].ResourceName);
+                    Assert.Equal(System.Math.Round(total * 0.55), made.Parameters[2].Amount);
                     break;
                 case ParameterKind.HasCrewTrait:
                     Assert.Equal("Pilot", request.Trait);
@@ -312,14 +315,18 @@ public class Contracts426Tests
         f.Accept(c!);
         var build = c!.Parameters[0];
         var capabilities = build.Capabilities.ToArray();
-        VesselObservation Station(double fuel, string name = "Alpha") =>
-            Obs(name, "Home", ContractSituation.Orbiting, 200_000, "Station", build.Count!.Value, capabilities, resources: new Dictionary<string, double> { ["LiquidFuel"] = fuel });
-        f.Engine.Observe(f.Ut, new[] { Station(1999.0) });
+        VesselObservation Station(double fuel, double oxidizer = 1100.0, string name = "Alpha") =>
+            Obs(name, "Home", ContractSituation.Orbiting, 200_000, "Station", build.Count!.Value, capabilities, resources: new Dictionary<string, double> { ["LiquidFuel"] = fuel, ["Oxidizer"] = oxidizer });
+        f.Engine.Observe(f.Ut, new[] { Station(899.0) });
         Assert.Equal(ContractState.Active, c.State);
         // The fuel on another vessel does not help.
         f.Engine.Observe(f.Ut, new[] { Station(0.0), Obs("Tanker", "Home", ContractSituation.Orbiting, 200_000, resources: new Dictionary<string, double> { ["LiquidFuel"] = 9000.0 }) });
         Assert.Equal(ContractState.Active, c.State);
-        f.Engine.Observe(f.Ut, new[] { Station(2000.0) });
+        f.Engine.Observe(f.Ut, new[] { Station(900.0, 0.0) });
+        Assert.Equal(ContractState.Active, c.State); // liquid fuel alone is not enough (plan 752)
+        f.Engine.Observe(f.Ut, new[] { Station(900.0, 1099.0) });
+        Assert.Equal(ContractState.Active, c.State);
+        f.Engine.Observe(f.Ut, new[] { Station(900.0, 1100.0) });
         Assert.Equal(ContractState.Completed, c.State);
         Assert.All(c.Parameters, p => Assert.Equal(ParameterState.Complete, p.State));
     }
