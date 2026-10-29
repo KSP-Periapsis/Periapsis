@@ -341,7 +341,29 @@ public sealed partial class DemoFreePlaySession
                 StabilityHoldMode = saved.Hold;
             }
         }
+        AlignPersonToCamera();
         return null;
+    }
+
+    /// <summary>
+    /// Plan 741: control that has just moved to a person who is outside (not holding a ladder, not limp) turns them to the camera by the plan 575 rule: on the ground the heading follows the
+    /// camera's horizontal forward with the feet on the ground normal, elsewhere head along the camera's up and back to the camera. The camera does not move, so it ends behind them and
+    /// forward walks away from it. No camera direction (headless, tests) leaves them as they were.
+    /// </summary>
+    private void AlignPersonToCamera()
+    {
+        if (PrimaryKind != VesselKind.Eva || EvaHeld || _evaRagdoll.Limp || EvaCameraForward is not { } camForward)
+            return;
+        if (!TryPrimaryPhys(out var phys, out _))
+            return;
+        var current = EffectiveAttitude;
+        var up = phys.Position.Normalized;
+        Quat aligned;
+        if (IsLanded || _evaOnGround || EvaCameraUp is not { } camUp)
+            aligned = FacingAttitude(up, FacingAlongCamera(up, camForward, current.Rotate(Vec3.UnitZ)));
+        else
+            aligned = FacingAttitudeAbout(camUp, camForward, current);
+        SetPrimaryAttitudeKeepHold(aligned);
     }
 
     /// <summary>Every per-vessel-index reference the session keeps, moved by <paramref name="remap"/>.</summary>

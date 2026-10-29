@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+﻿// SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
@@ -184,6 +184,10 @@ public sealed partial class EvaCheck
                     Press("coldOpenHitch", _hud.Rail!.ButtonFor(Ui.ToolRail.CrewId), 60.0, 120.0);
                     Go("p_cold");
                     break;
+                }
+                if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_CAM_YAW"), System.Globalization.CultureInfo.InvariantCulture, out var camYaw))
+                {
+                    if (!_yawSet) { _camera.YawDegrees = camYaw; _yawSet = true; break; } // plan 741: go outside with the camera turned (it takes the turn a frame later)
                 }
                 Capture();
                 if (_site == "hatch")
@@ -455,6 +459,9 @@ public sealed partial class EvaCheck
         {
             case "went":
                 AfterWentOutside();
+                break;
+            case "swA" or "swA2" or "swB" or "swB2" or "swC":
+                SwitchAlignStage();
                 break;
             case "land":
                 if (_session.EvaOnGround)
@@ -753,6 +760,71 @@ public sealed partial class EvaCheck
             && drawn >= 4 && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6
             && GapHeld(gapMetres));
         _hud.Crew?.Refresh();
+        if (_switchYaw is not null && !_switchDone)
+        {
+            _switchDone = true;
+            Go("swA");
+            return;
+        }
+        ContinueAfterWent();
+    }
+
+    // Plan 741: PERIAPSIS_EVA_SWITCH_YAW=<degrees> turns the camera by that much, switches control to the craft and back to the person, and measures the person against the camera.
+    private readonly double? _switchYaw = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_SWITCH_YAW"), System.Globalization.CultureInfo.InvariantCulture, out var sy) ? sy : null;
+    private bool _switchDone;
+    private bool _yawSet;
+
+    private void SwitchAlignStage()
+    {
+        switch (_stage)
+        {
+            case "swA":
+                _camera.YawDegrees += _switchYaw!.Value; // the camera takes the turn this frame; the switch is made on the next, as a player would
+                Go("swA2");
+                break;
+            case "swA2" when InStage > 0.6:
+            {
+                var craft = _session.World.Vessels.Select((v, i) => (v, i)).First(x => x.v.Kind == VesselKind.Craft).i;
+                var refusal = _session.SwitchControlTo(craft);
+                Step("switchToCraft", new Dictionary<string, object?> { ["refusal"] = refusal, ["kind"] = _session.PrimaryKind.ToString() }, refusal is null);
+                // The person becomes a record only, like a stranded rescue target nobody has flown.
+                _session.World.SetOnRails(_session.World.Vessels.Select((v, i) => (v, i)).First(x => x.v.Kind == VesselKind.Eva).i, true);
+                Go("swB");
+                break;
+            }
+            case "swB":
+                _camera.YawDegrees += _switchYaw!.Value * 0.5;
+                Go("swB2");
+                break;
+            case "swB2" when InStage > 0.6:
+            {
+                var person = _session.World.Vessels.Select((v, i) => (v, i)).First(x => x.v.Kind == VesselKind.Eva).i;
+                var refusal = _session.SwitchControlTo(person);
+                Go("swC");
+                _swRefusal = refusal;
+                break;
+            }
+            case "swC" when InStage > 0.2:
+                Step("switchedToPerson", new Dictionary<string, object?>
+                {
+                    ["refusal"] = _swRefusal,
+                    ["kind"] = _session.PrimaryKind.ToString(),
+                    ["cameraYawDegrees"] = Math.Round(_camera.YawDegrees, 2),
+                    ["facingVsCameraHeadingDegrees"] = Math.Round(Mathf.RadToDeg(FlatAngle(DrawnFacing(), -_camera.GlobalBasis.Z, DrawnUp())), 3),
+                    ["drawnUpVsCameraUpDegrees"] = Math.Round(Mathf.RadToDeg(DrawnUp().AngleTo(_camera.GlobalBasis.Y)), 3),
+                    ["simFacingVsCameraHeadingDegrees"] = Math.Round(Mathf.RadToDeg(FlatAngle(SimFacing(), -_camera.GlobalBasis.Z, DrawnUp())), 3),
+                }, _swRefusal is null && _session.PrimaryKind == VesselKind.Eva
+                    && Math.Abs(FlatAngle(DrawnFacing(), -_camera.GlobalBasis.Z, DrawnUp())) < 0.05);
+                _saveShot(System.IO.Path.Combine(_outDir, "eva-switch.png"));
+                ContinueAfterWent();
+                break;
+        }
+    }
+
+    private string? _swRefusal;
+
+    private void ContinueAfterWent()
+    {
         if (_orbit)
         {
             Go("jetSettle");
