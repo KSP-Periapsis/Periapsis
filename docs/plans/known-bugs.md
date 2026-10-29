@@ -34,7 +34,9 @@ vessel, so the craft-shape requirements (seats, port, power, fuel, ...) tick alr
 place/orbit line waits for the flight. The contract completes when all lines hold at once at the target.
 Owner, same day: a station in orbit with the 4,000-unit fuel aboard did not tick the fuel line until the vessel's type was
 changed from ship to station. Needing the station type for the contract is fine (as in the original); the fuel line
-(and every craft-content line) must not depend on the type: it should tick from what is aboard.
+(and every craft-content line) must not depend on the type: it should tick from what is aboard. The type itself gets its
+own line ("Vessel type: station") so the player sees why it has not completed, and the type can be set in flight: the
+original does it from a command part's window ("Rename vessel", a dialog with the name and the type list); add that.
 
 ### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
 
