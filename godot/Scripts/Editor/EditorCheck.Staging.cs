@@ -384,6 +384,36 @@ public sealed partial class EditorCheck
     {
         Do(() => Editor.TopBar.CrewButton!.EmitSignal(BaseButton.SignalName.Pressed));
         Add(() => _stepSeconds > 0.3);
+        // Plan 745: hovering a seat row (or the part's seat group title) lights exactly that part on the craft; leaving clears it.
+        var hoverParts = new List<int>();
+        Do(() =>
+        {
+            hoverParts.Add(0);
+            hoverParts.Add(Editor.Draft.Entries.ToList().FindIndex(e => e.PartName == CabinPart));
+        });
+        for (var step = 0; step < 4; step++)
+        {
+            var which = step;
+            Do(() =>
+            {
+                var part = hoverParts[which % 2];
+                Control row = which < 2 ? Editor.CrewWindow.SeatButton(part, 0)! : Editor.CrewWindow.Panel!.FindChild($"SeatGroup_{part}", true, false) as Control ?? throw new InvalidOperationException("no seat group title");
+                FlowCheckInput.Motion(View, row.GetGlobalRect().GetCenter());
+            });
+            Add(() => _stepSeconds > 0.25);
+            Do(() =>
+            {
+                var part = hoverParts[which % 2];
+                var lit = Editor.Scene.Highlighted;
+                Check(lit.Count == 1 && lit[0] == part, $"hover {(which < 2 ? "seat" : "group")} of part {part}: highlighted [{string.Join(",", lit)}]");
+                _report[$"crewHover{which}"] = lit.ToArray();
+                if (which == 0)
+                    Shot("editor-crew-seat-hover.png");
+            });
+            Do(() => FlowCheckInput.Motion(View, new Vector2(60, 400)));
+            Add(() => _stepSeconds > 0.25);
+            Do(() => Check(Editor.Scene.Highlighted.Count == 0, $"the highlight must clear when the pointer leaves a seat row, got {Editor.Scene.Highlighted.Count}"));
+        }
         Do(() =>
         {
             Check(Editor.CrewWindow.IsOpen, "the Crew button must open the crew window");

@@ -580,6 +580,7 @@ public sealed partial class VesselEditor : Node
         _ui.AddChild(_stagingColumn);
         _crewWindow = new EditorCrewWindow(() => _draft, () => _crew, CapacityOf, name => _models.Definition(name) is { } def ? DisplayName(def) : name);
         _ui.AddChild(_crewWindow);
+        _crewWindow.PartHovered += index => _scene.SetHighlight(index >= 0 && index < _draft.Entries.Count ? new[] { index } : Array.Empty<int>()); // plan 745
 
         _toolStrip = new EditorToolStrip(() => _draft);
         _toolStrip.ClearRequested += RequestClear;

@@ -48,6 +48,11 @@ public sealed partial class EditorCrewWindow : Control
         _displayName = displayName;
     }
 
+    /// <summary>Plan 745: the draft index of the part whose seat (or seat group) the pointer is on; -1 when the pointer left. The editor lights that one part on the craft.</summary>
+    public event Action<int>? PartHovered;
+
+    private void Hover(int partIndex) => PartHovered?.Invoke(partIndex);
+
     /// <summary>True while the window is up.</summary>
     public bool IsOpen => _panel?.Visible ?? false;
 
@@ -126,6 +131,7 @@ public sealed partial class EditorCrewWindow : Control
         if (_panel is null)
             return;
         _panel.Visible = !_panel.Visible;
+        Hover(-1);
         ClosePick();
         _shown = "";
         Refresh();
@@ -134,6 +140,7 @@ public sealed partial class EditorCrewWindow : Control
     /// <summary>Hides the window.</summary>
     public void Close()
     {
+        Hover(-1);
         ClosePick();
         if (_panel is not null)
             _panel.Visible = false;
@@ -166,10 +173,17 @@ public sealed partial class EditorCrewWindow : Control
             child.QueueFree();
         }
         _seatButtons.Clear();
+        Hover(-1); // the rows the pointer was on are gone (no exit event for a freed node)
         var crew = _crew();
         foreach (var part in parts)
         {
-            _list.AddChild(UiKit.Text($"{_displayName(part.PartName)}  ({part.Capacity} seat{(part.Capacity == 1 ? "" : "s")})", UiTheme.FontBody));
+            var groupPart = part.PartIndex;
+            var title = UiKit.Text($"{_displayName(part.PartName)}  ({part.Capacity} seat{(part.Capacity == 1 ? "" : "s")})", UiTheme.FontBody);
+            title.Name = $"SeatGroup_{groupPart}";
+            title.MouseFilter = MouseFilterEnum.Pass; // a label ignores the pointer by default
+            title.MouseEntered += () => Hover(groupPart);
+            title.MouseExited += () => Hover(-1);
+            _list.AddChild(title);
             var seats = crew.SeatsOf(part.PartIndex, part.Capacity);
             for (var seat = 0; seat < part.Capacity; seat++)
             {
@@ -179,6 +193,8 @@ public sealed partial class EditorCrewWindow : Control
                 var button = UiKit.ActionButton(crew.Describe(seats[seat]));
                 button.Name = $"Seat_{partIndex}_{seatIndex}";
                 button.Pressed += () => OpenPick(partIndex, seatIndex, capacity);
+                button.MouseEntered += () => Hover(partIndex);
+                button.MouseExited += () => Hover(-1);
                 _seatButtons[(partIndex, seatIndex)] = button;
                 _list.AddChild(button);
             }
@@ -248,6 +264,7 @@ public sealed partial class EditorCrewWindow : Control
             return;
         _pick.Visible = false;
         _seatScroll.Visible = true;
+        Hover(-1);
         UpdateStatus();
     }
 
