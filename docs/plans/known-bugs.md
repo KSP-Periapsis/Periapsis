@@ -30,7 +30,10 @@ breaks the group. Likely the branch's entries get new ids on reattach without th
 Placed on a tank's side, the stock `landingLeg1` (LT-1) sits with its mounting plate at an angle outward instead of flat
 against the surface. Check its `node_attach` direction against the model's plate normal, and whether the surface normal
 used is the drawn skin's or the collider's (the same question as the tank end-cap entry above; may share the cause).
-Sweep every surface-attached part for a plate that is not flush.
+Sweep every surface-attached part for a plate that is not flush. Owner, same day: turned by hand it sits flush, so only
+the default orientation on pick-up is wrong; the LT-05 (`miniLandingLeg`) is fine. So compare the two parts' default
+held rotation (the part's own model rotation, `node_attach` direction, or an initial rotation the editor applies) rather
+than the surface normal.
 
 ### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
 
