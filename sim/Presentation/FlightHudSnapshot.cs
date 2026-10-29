@@ -88,6 +88,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Plan 416: seconds until that closest approach, or null.</summary>
     public double? TargetClosestApproachSeconds { get; init; }
 
+    /// <summary>Plan 738: the launch windows to a vessel target in orbit while the craft is landed (<see cref="Orbit.PadRendezvous"/>); null otherwise.</summary>
+    public Orbit.PadRendezvous.Result? PadRendezvous { get; init; }
+
+    /// <summary>Plan 738: the universal time the snapshot was made at, for the countdowns of <see cref="PadRendezvous"/>.</summary>
+    public double PadRendezvousUniversalTime { get; init; }
+
     /// <summary>
     /// Unit direction to the target in the vessel body frame (+X right, +Y up, +Z forward),
     /// or null when there is no target.

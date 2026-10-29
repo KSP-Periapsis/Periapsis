@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 
 namespace Periapsis.Sim.Presentation;
@@ -274,7 +275,36 @@ public static class HudText
     }
 
     /// <summary>The target readout's three lines (Plan 416): the name with its kind, the distance with the speed relative to it and how fast it is closing, and the next closest approach.</summary>
-    public readonly record struct TargetReadoutLines(string Name, string Detail, string? Approach);
+    public readonly record struct TargetReadoutLines(string Name, string Detail, string? Approach, string? Launch = null, string? LaunchPlane = null, string? LaunchPhase = null);
+
+    /// <summary>
+    /// Plan 738: the launch lines of a landed craft with a vessel target in orbit. The headline is the countdown to the best launch ("LAUNCH IN 12m 40s", "LAUNCH NOW"; "(phase off 38°)" when no
+    /// window within the horizon meets the phase), the plane line the site's offset from the target's plane now and the next northbound and southbound windows, the phase line the angle to the
+    /// target now and the angle the assumed ascent needs (positive = target ahead). All of it is an approximation (<see cref="Orbit.PadRendezvous"/>, the ascent model is a hypothesis).
+    /// </summary>
+    public static (string Headline, string Plane, string Phase)? PadRendezvousLines(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.PadRendezvous is not { } r)
+            return null;
+        var now = snapshot.PadRendezvousUniversalTime;
+        static string Deg(double radians) => (radians * 180.0 / System.Math.PI).ToString("+0;-0;0", Inv) + "°";
+        string Headline;
+        if (r.Best is not { } best)
+            Headline = r.InPlane ? "NO PHASE MATCH IN 20 DAYS" : "NO WINDOW  site never under the plane";
+        else
+        {
+            var wait = best.UniversalTime - now;
+            Headline = wait < 1.0 ? "LAUNCH NOW" : "LAUNCH IN " + FormatSpan(wait);
+            if (!r.BestMeetsPhase)
+                Headline += "  (phase off " + System.Math.Abs(best.PhaseErrorRadians * 180.0 / System.Math.PI).ToString("F0", Inv) + "°)";
+        }
+        string Window(string tag, PadRendezvous.Window? w) => w is { } x ? tag + " " + (x.UniversalTime - now < 1.0 ? "now" : FormatSpan(x.UniversalTime - now)) : "";
+        var plane = r.InPlane
+            ? "in plane (" + Deg(r.PlaneOffsetRadians) + ")"
+            : string.Join("   ", new[] { "plane " + Deg(r.PlaneOffsetRadians), Window("N", r.NextNorthbound), Window("S", r.NextSouthbound) }.Where(s => s.Length > 0));
+        var phase = "phase " + Deg(r.PhaseNowRadians) + "   need " + Deg(r.PhaseNeededRadians);
+        return (Headline, plane, phase);
+    }
 
     /// <summary>
     /// Plan 416: the target on the HUD. Null without a target. "TARGET  Name" (a body reads "TARGET  Name (body)"), "12.4 km   rel 123 m/s   closing 120 m/s" (opening shows "opening"), and, with a
@@ -297,7 +327,14 @@ public static class HudText
             approach = WaypointRangeText(snapshot.TargetWaypointSurfaceMetres, snapshot.TargetWaypointRangeMetres);
         else if (snapshot.TargetClosestApproachMetres is { } ca && snapshot.TargetClosestApproachSeconds is { } seconds)
             approach = "CLOSEST " + FlightToolText.Distance(ca) + " in " + FormatSpan(seconds);
-        return new TargetReadoutLines(title, string.Join("   ", parts), approach);
+        var pad = PadRendezvousLines(snapshot);
+        if (pad is not null)
+        {
+            // Landed, the relative speed is the body's turning and the closest approach is of a track on the ground: only the distance is of use beside the launch lines.
+            parts = parts.Take(1).ToList();
+            approach = null;
+        }
+        return new TargetReadoutLines(title, string.Join("   ", parts), approach, pad?.Headline, pad?.Plane, pad?.Phase);
     }
 
     /// <summary>

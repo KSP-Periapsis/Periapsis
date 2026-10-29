@@ -137,13 +137,40 @@ public sealed partial class TargetReadout : Control
         _title = UiKit.Text("", UiTheme.FontChip, UiTheme.MapTarget);
         _detail = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         _approach = UiKit.Text("", UiTheme.FontCaption, UiTheme.MapClosestApproach);
+        // Plan 738: a landed craft with a vessel target in orbit gets the launch lines under the title: the countdown to the best launch in the chip size, then the plane and phase lines.
+        _launch = UiKit.Text("", UiTheme.FontChip, UiTheme.Gain);
+        _launchPlane = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
+        _launchPhase = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         box.AddChild(_title);
+        box.AddChild(_launch);
+        box.AddChild(_launchPlane);
+        box.AddChild(_launchPhase);
         box.AddChild(_detail);
         box.AddChild(_approach);
         AddChild(box);
-        CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.BurnBarTextWidth * 1.4f), UiTheme.Px(UiTheme.FontChip + 2f * UiTheme.FontCaption) * 1.35f);
+        _launch.Visible = _launchPlane.Visible = _launchPhase.Visible = false;
+        FitSize(false);
+    }
+
+    private readonly Label _launch;
+    private readonly Label _launchPlane;
+    private readonly Label _launchPhase;
+
+    private void FitSize(bool pad)
+    {
+        var lines = pad ? 3f * UiTheme.FontCaption + 2f * UiTheme.FontChip : 2f * UiTheme.FontCaption + UiTheme.FontChip;
+        CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.BurnBarTextWidth * (pad ? 2.2f : 1.4f)), UiTheme.Px(lines) * 1.35f);
         Size = CustomMinimumSize;
     }
+
+    /// <summary>The launch countdown line shown now ("" without one), for the harness.</summary>
+    public string LaunchText => Visible && _launch.Visible ? _launch.Text : "";
+
+    /// <summary>The plane line shown now, for the harness.</summary>
+    public string LaunchPlaneText => Visible && _launchPlane.Visible ? _launchPlane.Text : "";
+
+    /// <summary>The phase line shown now, for the harness.</summary>
+    public string LaunchPhaseText => Visible && _launchPhase.Visible ? _launchPhase.Text : "";
 
     /// <summary>The first line shown now ("" while hidden), for the harness.</summary>
     public string TitleText => Visible ? _title.Text : "";
@@ -171,5 +198,22 @@ public sealed partial class TargetReadout : Control
         if (_approach.Text != text)
             _approach.Text = text;
         _approach.Visible = text.Length > 0;
+        var pad = l.Launch is not null;
+        if (_launch.Visible != pad)
+        {
+            _launch.Visible = _launchPlane.Visible = _launchPhase.Visible = pad;
+            FitSize(pad);
+        }
+        if (pad)
+        {
+            if (_launch.Text != l.Launch)
+                _launch.Text = l.Launch;
+            var plane = l.LaunchPlane ?? "";
+            if (_launchPlane.Text != plane)
+                _launchPlane.Text = plane;
+            var phase = l.LaunchPhase ?? "";
+            if (_launchPhase.Text != phase)
+                _launchPhase.Text = phase;
+        }
     }
 }

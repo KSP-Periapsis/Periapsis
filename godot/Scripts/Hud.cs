@@ -355,6 +355,7 @@ public partial class Hud : CanvasLayer
         TargetInfo = new TargetReadout();
         root.AddChild(TargetInfo);
         TargetInfo.VisibilityChanged += () => CallDeferred(nameof(Place));
+        TargetInfo.Resized += () => CallDeferred(nameof(Place));
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);

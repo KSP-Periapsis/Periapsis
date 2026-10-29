@@ -2609,6 +2609,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TargetClosingSpeedMetresPerSecond = targetClosing,
             TargetClosestApproachMetres = targetApproach?.LabelDistanceMetres,
             TargetClosestApproachSeconds = targetApproach is { } approach ? approach.UniversalTime - UniversalTime : null,
+            PadRendezvous = targetDistance is null ? null : PadRendezvousNow(),
+            PadRendezvousUniversalTime = UniversalTime,
             CanDock = TargetVesselIndex is not null
                 && targetDistance is { } d
                 && targetRelSpeed is { } v
