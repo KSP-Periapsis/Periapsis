@@ -16,6 +16,5 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Engines and joint load on a moving link at their own points (plan 449 loads a joint with the whole vessel's specific force only; the link's air velocity is done, plan 682; owner chose to leave the load side) |
 | [`load-craft-taller-rows`](load-craft-taller-rows.md) | Load-craft menu rows twice as tall, thumbnails twice the size (owner, 2026-10-28: queued) |
-| [`mod-api-net8`](mod-api-net8.md) | Retarget the mod API and test plugins from netstandard2.1 to net8.0 now that the Unity head is gone (owner, 2026-10-28: queued) |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).

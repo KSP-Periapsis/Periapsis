@@ -3,7 +3,7 @@
 <!-- Copyright 2026 Onack and the Periapsis contributors -->
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.Api</RootNamespace>

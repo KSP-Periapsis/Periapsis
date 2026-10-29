@@ -252,7 +252,7 @@ framerate when it did not need to.
     lift it for a session); `.claude/hooks/guard-shell.ps1` refuses in-place patch commands and recursive deletes.
   - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
     files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
-    Build `sim/` for every target (net8.0 and netstandard2.1) and `godot/` before pushing.
+    Build `sim/` for every target (net8.0 only) and `godot/` before pushing.
   - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
     no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python patch scripts on
     source files (use an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
