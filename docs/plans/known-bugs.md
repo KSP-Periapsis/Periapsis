@@ -25,6 +25,13 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Editor: the LT-1 landing strut surface-mounts with its plate tilted outward - [reported, owner 2026-10-29]
+
+Placed on a tank's side, the stock `landingLeg1` (LT-1) sits with its mounting plate at an angle outward instead of flat
+against the surface. Check its `node_attach` direction against the model's plate normal, and whether the surface normal
+used is the drawn skin's or the collider's (the same question as the tank end-cap entry above; may share the cause).
+Sweep every surface-attached part for a plate that is not flush.
+
 ### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
 
 A part held free (not snapped) in the vertical building moves on a fixed, predefined plane. Turn the camera and that plane
