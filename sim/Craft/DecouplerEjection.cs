@@ -43,4 +43,23 @@ public static class DecouplerEjection
         }
         return 0;
     }
+
+    /// <summary>Plan 747: what a decoupler's module says about where it cuts: the node id of <c>explosiveNodeID</c> (null when absent) and <c>isOmniDecoupler</c> (both sides separate).</summary>
+    public static (string? ExplosiveNodeId, bool Omni) CutSpec(PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = module.GetValues("name");
+            if (names.Count == 0 || System.Array.IndexOf(DecouplerModules, names[0].Trim()) < 0)
+                continue;
+            var node = module.GetValues("explosiveNodeID");
+            var omni = module.GetValues("isOmniDecoupler");
+            return (node.Count > 0 && node[0].Trim().Length > 0 ? node[0].Trim() : null,
+                omni.Count > 0 && string.Equals(omni[0].Trim(), "true", StringComparison.OrdinalIgnoreCase));
+        }
+        return (null, false);
+    }
 }

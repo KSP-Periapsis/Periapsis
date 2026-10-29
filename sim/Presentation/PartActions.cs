@@ -1027,6 +1027,49 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 747: for each decoupler among <paramref name="cutPartIds"/>, the edges to cut so the part at its explosive node (with everything beyond) leaves
+    /// and the decoupler stays: an explosive node that holds a child gives a cut at that child (the decoupler may be the root); one that faces the parent, or
+    /// names no node, gets no entry (the decoupler leaves with its subtree, the long-standing cut at its parent edge). An omni decoupler cuts every edge. Null when no entry.
+    /// </summary>
+    public static Dictionary<string, DecouplerCut>? ExplosiveCuts(IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyCollection<string> cutPartIds, IReadOnlyDictionary<string, PartDefinition> catalogue)
+    {
+        Dictionary<string, DecouplerCut>? result = null;
+        foreach (var id in cutPartIds)
+        {
+            CraftAssemblyPart? found = null;
+            foreach (var p in parts)
+                if (string.Equals(p.PartInstanceId, id, StringComparison.Ordinal)) { found = p; break; }
+            if (found is not { } part || !catalogue.TryGetValue(part.PartName, out var def))
+                continue;
+            var (nodeId, omni) = DecouplerEjection.CutSpec(def);
+            var children = new List<string>();
+            foreach (var q in parts)
+            {
+                if (!string.Equals(q.ParentInstanceId, id, StringComparison.Ordinal))
+                    continue;
+                if (omni)
+                {
+                    children.Add(q.PartInstanceId);
+                    continue;
+                }
+                if (nodeId is null || part.AttachLinks is null)
+                    continue;
+                var key = CraftAssembly.ToDefinitionNodeKey(nodeId, surface: false);
+                foreach (var link in part.AttachLinks)
+                    if (string.Equals(link.NodeKey, key, StringComparison.Ordinal)
+                        && string.Equals(link.OtherInstanceId, q.PartInstanceId, StringComparison.Ordinal))
+                        children.Add(q.PartInstanceId);
+            }
+            if (omni)
+                (result ??= new Dictionary<string, DecouplerCut>(StringComparer.Ordinal))[id] = new DecouplerCut(children, CutParentEdge: true);
+            else if (children.Count > 0)
+                (result ??= new Dictionary<string, DecouplerCut>(StringComparer.Ordinal))[id] = new DecouplerCut(children, CutParentEdge: false);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Cut the vessel tree at each part's parent edge in one split, the way a stage fires all its
     /// decouplers together (plan 072b Block B1: staging and "decouple here" share this path).
     /// Returns null on success.
@@ -1059,6 +1102,18 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        // Plan 747: a decoupler cuts at its explosive node, root or not.
+        Dictionary<string, DecouplerCut>? cuts = null;
+        if (withEjection && pieceNameByCutPartId is null && _partCatalogueByName is not null)
+        {
+            cuts = ExplosiveCuts(entry.AssemblyParts, cutPartIds, _partCatalogueByName);
+            if (cuts is not null && ejection is not null)
+                foreach (var (decId, cut) in cuts)
+                    if (ejection.TryGetValue(decId, out var jd))
+                        foreach (var childId in cut.ChildIds)
+                            ejection[childId] = jd; // the piece that leaves is the child's; the decoupler stays
+        }
+
         var lapSp = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var stagingDryMass = BuildDryMassByInstanceId();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.dry-mass", ref lapSp);
@@ -1072,7 +1127,8 @@ public sealed partial class DemoFreePlaySession
             dryMassByPartId: stagingDryMass,
             pieceNameByCutPartId: pieceNameByCutPartId,
             angularVelocityBody: vesselIndex == PrimaryVesselIndex ? AngularVelocity : null, // plan 608: the debris keeps the turning rate
-            partExtentsByPartName: _partExtentsByPartName); // plan 639: the push's turn uses the piece's real inertia
+            partExtentsByPartName: _partExtentsByPartName, // plan 639: the push's turn uses the piece's real inertia
+            cutByDecouplerId: cuts);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
         if (pieces == 0)
             return "nothing separated";

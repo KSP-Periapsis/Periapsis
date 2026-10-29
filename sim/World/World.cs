@@ -1566,7 +1566,8 @@ public sealed class World
         IReadOnlyDictionary<string, double>? dryMassByPartId = null,
         IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null,
         Vec3? angularVelocityBody = null,
-        IReadOnlyDictionary<string, Periapsis.Data.Parts.DragCube>? partExtentsByPartName = null)
+        IReadOnlyDictionary<string, Periapsis.Data.Parts.DragCube>? partExtentsByPartName = null,
+        IReadOnlyDictionary<string, DecouplerCut>? cutByDecouplerId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -1606,16 +1607,34 @@ public sealed class World
 
         // Cut edges: for each decoupler, remove it from its parent's children list
         var edgesCut = false;
+        var cutChildIdx = new HashSet<int>();
+        var cutParentIdx = new HashSet<int>();
         foreach (var decId in decouplerSet)
         {
             if (!idToIndex.TryGetValue(decId, out var decIdx))
                 continue;
+            // Plan 747: a decoupler with a cut spec cuts at its explosive node: the child edges it names (it stays with the rest), and its parent edge only when asked.
+            var spec = cutByDecouplerId is not null && cutByDecouplerId.TryGetValue(decId, out var s) ? s : (DecouplerCut?)null;
+            if (spec is { } sp)
+            {
+                foreach (var childId in sp.ChildIds)
+                {
+                    if (idToIndex.TryGetValue(childId, out var ch) && children.TryGetValue(decIdx, out var own) && own.Remove(ch))
+                    {
+                        cutChildIdx.Add(ch);
+                        edgesCut = true;
+                    }
+                }
+                if (!sp.CutParentEdge)
+                    continue;
+            }
             var parentIdStr = parts[decIdx].ParentInstanceId;
             if (string.IsNullOrEmpty(parentIdStr) || !idToIndex.TryGetValue(parentIdStr, out var parentIdx))
                 continue;
             if (children.TryGetValue(parentIdx, out var parentChildren))
             {
                 parentChildren.Remove(decIdx);
+                cutParentIdx.Add(decIdx);
                 edgesCut = true;
             }
         }
@@ -1686,10 +1705,8 @@ public sealed class World
         // Then any remaining components. The list is not guaranteed parent-before-child (a docked
         // target's tree is re-rooted at its port, plan 094), so start each at its top: walk up the
         // parent links, stopping at a cut edge, before searching down.
-        var cutIdx = new HashSet<int>();
-        foreach (var decId in decouplerSet)
-            if (idToIndex.TryGetValue(decId, out var ci))
-                cutIdx.Add(ci);
+        var cutIdx = new HashSet<int>(cutChildIdx);
+        cutIdx.UnionWith(cutParentIdx);
         for (var i = 0; i < parts.Count; i++)
         {
             if (!visited[i])
@@ -3406,3 +3423,6 @@ public readonly record struct UndockResult(bool Success, string? Reason, int New
     public static UndockResult Ok(int newIndex) => new(true, null, newIndex);
     public static UndockResult Fail(string reason) => new(false, reason, -1);
 }
+
+/// <summary>Plan 747: where one decoupler cuts in <see cref="World.DecouplerSplit"/>. <c>ChildIds</c> are the parts hanging off its explosive node (they leave with everything beyond them, the decoupler stays); <c>CutParentEdge</c> also cuts the edge to its parent (the decoupler then leaves with its own subtree, as an omni decoupler or one whose explosive node faces its parent does).</summary>
+public readonly record struct DecouplerCut(IReadOnlyList<string> ChildIds, bool CutParentEdge);
