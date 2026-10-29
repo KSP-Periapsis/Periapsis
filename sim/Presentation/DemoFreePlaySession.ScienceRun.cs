@@ -361,9 +361,10 @@ public sealed partial class DemoFreePlaySession
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (state.Inoperable)
             return "inoperable";
-        if (state.Data is not null)
+        // Plan 746 (owner): a crew report stacks, so a pod that holds one may run another: the earlier result moves into the part's own container first.
+        if (state.Data is not null && !CrewReportCanStack(vesselIndex, partId, part.PartName, m, state.Data))
             return "holds a result";
-        if (state.Deployed && !m.Rerunnable)
+        if (state.Deployed && !m.Rerunnable && state.Data is null)
             return "reset it first";
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
             return "needs a better facility";
@@ -447,6 +448,12 @@ public sealed partial class DemoFreePlaySession
         // Plan 648: the value the result is worth now (before it is held, which would read 0), for the notification.
         var worth = ExperimentScienceRemaining(vesselIndex, partId, module);
         var state = ScienceStateOf(vesselIndex, partId);
+        // Plan 746: the earlier crew report goes into the part's container, then the new one is held in the module.
+        if (state.Module(module).Data is { } earlier)
+        {
+            AddToContainer(vesselIndex, partId, earlier);
+            state = ScienceStateOf(vesselIndex, partId);
+        }
         SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, true, false, data)));
         RaiseScience(ScienceEventKind.Collected, VesselNameOf(vesselIndex), partId, data, 0.0);
         // Plan 412: a part whose config carries a deploy animation opens it for the experiment.
@@ -552,6 +559,15 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 703 (owner): "Collect All" takes a crew report out of the pod's experiment as well as every <c>dataIsCollectable</c> result (the pod states no such flag).</summary>
     private static bool CollectAllTakes(Periapsis.Data.Science.ScienceExperimentModule m) =>
         m.DataIsCollectable || string.Equals(m.ExperimentId, CrewReportExperimentId, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Plan 746 (owner): a crew report module that holds a result may run again when its part has a container that takes the held result (every stock part with the experiment has one).
+    /// Only the crew report stacks; every other experiment keeps refusing.
+    /// </summary>
+    private bool CrewReportCanStack(int vesselIndex, string partId, string? partName, Periapsis.Data.Science.ScienceExperimentModule m, ScienceData held) =>
+        string.Equals(m.ExperimentId, CrewReportExperimentId, StringComparison.Ordinal)
+        && ContainerModulesOf(partName).Count > 0
+        && ContainerCannotTake(vesselIndex, partId, held, null, true) is null;
 
     /// <summary>Plan 703 (owner design choice): crew reports stack, so they are exempt from plan 418's one-result-per-subject rule (docs/33 section 11).</summary>
     private static bool SubjectStacks(string subjectId) =>

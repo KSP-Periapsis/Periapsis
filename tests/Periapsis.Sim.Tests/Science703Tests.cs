@@ -68,6 +68,46 @@ public class Science703Tests
         Assert.Equal(4, s.ScienceStateOf(0, box).Stored.Count);
     }
 
+    [Fact]
+    public void Install_three_crew_reports_run_back_to_back_and_are_all_held_plan_746()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        var pod = PartOf(s, "mk1pod_v2");
+        var box = PartOf(s, "ScienceBox");
+        for (var round = 1; round <= 3; round++)
+        {
+            Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
+            Assert.Null(s.RunExperiment(0, pod, 0));
+            Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
+            Assert.Equal(round - 1, s.ScienceStateOf(0, pod).Stored.Count);
+        }
+        Assert.Equal(3, s.ScienceStateOf(0, pod).AllData().Count());
+        // The pod's crew report button stays enabled, and the crew window's run does not open a review instead.
+        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
+        // Transmitting one by one: the module's result, then a stored one.
+        Assert.Null(s.StartTransmission(0, pod, 0, s.ScienceStateOf(0, pod).Module(0).Data!));
+        // Collect All takes the module's result (if still held) and every stored one.
+        for (var i = 0; i < 100 * 60 && s.ScienceTransmissionsInProgress > 0; i++)
+            s.Step(0.02);
+        var left = s.ScienceStateOf(0, pod).AllData().Count();
+        Assert.Null(s.ExecuteAction(0, box, DemoFreePlaySession.ActionScienceCollectAll));
+        Assert.Equal(left, s.ScienceStateOf(0, box).Stored.Count);
+        Assert.Empty(s.ScienceStateOf(0, pod).AllData());
+    }
+
+    [Fact]
+    public void Install_other_experiments_still_refuse_a_second_run_plan_746()
+    {
+        var s = JrPad();
+        if (s == null)
+            return;
+        var goo = PartOf(s, "GooExperiment");
+        Assert.Null(s.RunExperiment(0, goo, 0));
+        Assert.Equal("holds a result", s.ExperimentRunRefusal(0, goo, 0));
+    }
+
     private static DemoFreePlaySession? JrPad()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

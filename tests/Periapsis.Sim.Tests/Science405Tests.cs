@@ -222,7 +222,7 @@ public class Science405Tests
 
         // Used experiments say so: the goo cannot run twice, the crew report holds its result until it is dealt with.
         Assert.Equal("holds a result", s.ExperimentRunRefusal(0, goo, 0));
-        Assert.Equal("holds a result", s.ExperimentRunRefusal(0, pod, 0));
+        Assert.Null(s.ExperimentRunRefusal(0, pod, 0)); // plan 746: a crew report stacks
         Assert.Equal(2, s.StubLedger!.Events.Count(e => e.Kind == ScienceEventKind.Collected));
 
         // In orbit the same experiments file under another subject.

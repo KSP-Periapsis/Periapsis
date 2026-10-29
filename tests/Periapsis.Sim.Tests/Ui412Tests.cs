@@ -66,10 +66,12 @@ public class Ui412Tests
         Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
         Assert.Null(s.PendingScienceDialog); // plan 648: a notification, no dialog
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.EndsWith("recorded", System.StringComparison.Ordinal));
-        // The report is held: the person's button now reviews it, and the dialog opens on it again.
-        Assert.Equal("holds a result", s.CrewReportRefusal(name));
+        // Plan 746: the report is held and a second press runs the next one (the first moves into the pod's container).
+        Assert.Null(s.CrewReportRefusal(name));
         Assert.Null(s.RunCrewReport(name));
-        Assert.Equal(Periapsis.Sim.Presentation.ScienceDialogMode.Review, s.PendingScienceDialog!.Mode);
+        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
+        Assert.Null(s.PendingScienceDialog);
         Assert.False(s.CrewReportAvailable("nobody aboard"));
         Assert.Equal("no crew report here", s.RunCrewReport("nobody aboard"));
     }

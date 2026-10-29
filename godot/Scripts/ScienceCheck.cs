@@ -191,6 +191,15 @@ public sealed partial class ScienceCheck
             Shot("toast");
             return 2;
         }));
+        _script.Add(("crew report: stays enabled", () =>
+        {
+            // Plan 746: a crew report stacks, so the run button is still enabled with a result held.
+            var window = OpenWindow(0, _pod);
+            var run = window?.ButtonFor(StepName("0"));
+            Check("the crew report button stays enabled after the first report", run is { Disabled: false },
+                $"'{run?.Text}' disabled {run?.Disabled}, tooltip '{run?.TooltipText}'");
+            return 2;
+        }));
         _script.Add(("crew report: review", () =>
         {
             var window = OpenWindow(0, _pod);
