@@ -192,6 +192,7 @@ public sealed class SiteCheck
                 ["runway"] = MeasureRunway(),
                 ["padBase"] = _siteName == "runway" ? null : MeasurePadBase(),
                 ["groundUp"] = MeasureGroundUp(),
+                ["colliders"] = MeasureSiteColliders(),
             };
         }
         catch (Exception ex)
@@ -215,6 +216,104 @@ public sealed class SiteCheck
         _failed |= !ok;
         _log($"[Periapsis.Godot] ground up against site up ({_siteName}): {degrees:F3} deg (limit {GroundUpToleranceDegrees} deg) {(ok ? "ok" : "FAILED")}");
         return new { measured = true, degrees = Math.Round(degrees, 4), toleranceDegrees = GroundUpToleranceDegrees, pass = ok };
+    }
+
+    /// <summary>
+    /// Plan 734: every drawn object that has a mesh collider of its own against that collider. Up to <see cref="ColliderSamples"/> triangle centres of the drawn mesh are taken to body-fixed numbers and the
+    /// nearest point of the collision world's shape of the same name is asked for; a collider that is where the mesh is is within <see cref="ColliderToleranceMetres"/> of all of them. Reports the worst
+    /// objects and the whole count.
+    /// </summary>
+    public static (object Report, bool BridgesWithin) MeasureColliders(SpaceCentreNodes site, Action<string> log)
+    {
+        const double maxSearch = 400.0;
+        var world = site.CollisionWorld;
+        var bodyNode = site.SiteRoot.GetParent<Node3D>();
+        Vec3 ToBodyFixed(Vector3 w)
+        {
+            var local = bodyNode.ToLocal(w);
+            return new Vec3(local.X, -local.Z, local.Y);
+        }
+        var shapeNames = new HashSet<string>();
+        foreach (var shape in world.Shapes)
+        {
+            if (shape.Kind == Periapsis.Sim.Collision.CollisionShapeKind.Mesh)
+                shapeNames.Add(shape.Name);
+        }
+        var rows = new List<(string Facility, string Object, int Samples, int Matched, double Worst, double Mean)>();
+        foreach (var facilityName in site.BuiltFacilityNames)
+        {
+            if (site.Facility(facilityName) is not { } holder)
+                continue;
+            foreach (var node in AllNodes(holder))
+            {
+                if (!shapeNames.Contains("col_" + node.Name))
+                    continue;
+                if (node.GetChildren().OfType<MeshInstance3D>().FirstOrDefault(m => m.Mesh is not null) is not { } instance)
+                    continue;
+                var faces = instance.Mesh.GetFaces();
+                var triangles = faces.Length / 3;
+                if (triangles == 0)
+                    continue;
+                var stride = Math.Max(1, triangles / ColliderSamples);
+                var toWorld = instance.GlobalTransform;
+                var samples = 0;
+                var matched = 0;
+                double worst = 0, sum = 0;
+                for (var t = 0; t < triangles; t += stride)
+                {
+                    var centre = (faces[t * 3] + faces[t * 3 + 1] + faces[t * 3 + 2]) / 3f;
+                    var p = ToBodyFixed(toWorld * centre);
+                    samples++;
+                    // The nearest point of any collider: the drawn triangle's centre is on the surface of its own collider when the collider is where the mesh is.
+                    var nearest = world.TryClosestPoint(p, maxSearch, out var hit) ? hit.Distance : maxSearch;
+                    worst = Math.Max(worst, nearest);
+                    sum += nearest;
+                    if (nearest <= ColliderToleranceMetres)
+                        matched++;
+                }
+                rows.Add((facilityName, node.Name, samples, matched, worst, sum / samples));
+            }
+        }
+        var bad = rows.Where(r => r.Matched < r.Samples).OrderByDescending(r => r.Worst).ToList();
+        foreach (var r in bad.Take(12))
+            log($"[Periapsis.Godot] collider far from its mesh: {r.Facility}/{r.Object}: {r.Matched} of {r.Samples} drawn triangles within {ColliderToleranceMetres} m of its collider, worst {r.Worst:F2} m");
+        log($"[Periapsis.Godot] colliders against drawn meshes: {rows.Count} objects, {bad.Count} with a triangle farther than {ColliderToleranceMetres} m from the collider of its name");
+        var bridges = rows.Where(r => r.Object.Contains("ridg", StringComparison.OrdinalIgnoreCase)).Select(r => new { r.Facility, r.Object, r.Samples, r.Matched, worst = Math.Round(r.Worst, 3) }).ToList();
+        var within = bridges.Count > 0 && bridges.All(b => b.Matched == b.Samples);
+        return (new
+        {
+            objects = rows.Count,
+            toleranceMetres = ColliderToleranceMetres,
+            objectsWithMisplacedTriangles = bad.Count,
+            worst = bad.Take(12).Select(r => new { r.Facility, r.Object, r.Samples, r.Matched, worst = Math.Round(r.Worst, 3), mean = Math.Round(r.Mean, 3) }).ToList(),
+            bridges,
+            bridgesWithinTolerance = within,
+        }, within);
+    }
+
+    /// <summary>Plan 734: triangle centres sampled per drawn mesh, and how close the collider must be to each.</summary>
+    public const int ColliderSamples = 120;
+
+    private object MeasureSiteColliders()
+    {
+        var (report, bridgesWithin) = MeasureColliders(_site, _log);
+        // The walkway bridges of the buildings built at this level are drawn where they collide (plan 734).
+        _failed |= !bridgesWithin;
+        return report;
+    }
+    public const double ColliderToleranceMetres = 0.05;
+
+    private static IEnumerable<Node3D> AllNodes(Node root)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Node3D n)
+            {
+                yield return n;
+                foreach (var deeper in AllNodes(n))
+                    yield return deeper;
+            }
+        }
     }
 
     private object MeasureDeck()

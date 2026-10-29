@@ -484,6 +484,9 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             Check(Flight.RunwayEndsSiteOffset is { } ends && Math.Abs(ends.End09.X - -1184.5734) < 0.5, "the level-2 runway markers");
             Shot("facilities-hub-L2.png");
         });
+        // Plan 734: the collision world is rebuilt for the new levels, and every mesh collider is where its drawn mesh is.
+        WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for level 2");
+        Do(() => MeasureColliders("colliderMeasureLevel2", "level 2"));
         Do(() => Flight.Session!.UpgradeAllFacilities());
         WaitUntil(() => Flight.Site is { Done: true }, 180, "every building rebuilt at level 3");
         WaitSeconds(1.0);
@@ -500,6 +503,7 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         });
         WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for the new levels");
         Do(() => _report["collisionRebuilt"] = Flight.Site!.CollisionWorld.Shapes.Count);
+        Do(() => MeasureColliders("colliderMeasureLevel3", "level 3"));
 
         // G. Back to level 1: a craft launched from the runway starts on the level-1 strip (the stand-off of known-bugs).
         Do(() =>
@@ -524,6 +528,33 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         });
         WaitSeconds(2.0);
         Do(() => Shot("facilities-runway-L1.png"));
+
+        // H. Plan 734: the research building at level 2 only (the owner's game), then a launch into flight: the collider of its walkway bridge is the level-2 bridge, where the drawn one is.
+        Do(() =>
+        {
+            Flight.Session!.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
+            Levels.SetLevel(FacilityBuildings.ResearchAndDevelopment, 2);
+        });
+        WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for the level-2 research building");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var site = Flight.Site!;
+            var names = site.CollisionWorld.Shapes.Select(s => s.Name).ToHashSet();
+            _report["rndLevel2DrawnPrefabIsTier2"] = site.ChosenTierPrefabs[FacilityBuildings.ResearchAndDevelopment] == _catalogue.Nodes.First(n => n.Name == FacilityBuildings.ResearchAndDevelopment && n.Tiers is not null).Tiers!.Tier2;
+            _report["rndLevel2WorldHasLevel2Bridge"] = names.Contains("col_RnD_bridg2");
+            _report["rndLevel2WorldHasLevel3Bridge"] = names.Contains("col_Bridge_Mesh");
+            Check(names.Contains("col_RnD_bridg2") && !names.Contains("col_Bridge_Mesh"), "the level-2 research building's collision world holds its own walkway bridge (and not the level-3 one)");
+            MeasureColliders("colliderMeasureRndLevel2", "the level-2 research building");
+        });
+    }
+
+    /// <summary>Plan 734: every mesh collider against its drawn mesh; the walkway bridges must be within the tolerance of theirs.</summary>
+    private void MeasureColliders(string key, string label)
+    {
+        var (report, bridgesWithin) = SiteCheck.MeasureColliders(Flight.Site!, GD.Print);
+        _report[key] = report;
+        Check(bridgesWithin, $"{label}: every walkway bridge's collider must be where its drawn mesh is");
     }
 
     private void Fail(string what)

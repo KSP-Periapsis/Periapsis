@@ -87,6 +87,15 @@ public sealed class FacilityContactProbe
     /// <summary>How far below each hull point its downward surface ray reaches past the lift (metres).</summary>
     public double HullRayReachMetres { get; set; } = 3.0;
 
+    /// <summary>
+    /// Plan 734: a hull point's surface ray starts <see cref="ContactRayLiftMetres"/> above it, so a hit higher than this above the point is in the lift, not under the point
+    /// (a hit within it is a point resting on the surface).
+    /// </summary>
+    public double OverheadMinAboveMetres { get; set; } = 0.02;
+
+    /// <summary>Plan 734: the upward check for an overhang looks this far past the surface found above the point (metres), so a thin sheet's own underside counts.</summary>
+    public double OverheadToleranceMetres { get; set; } = 0.05;
+
     private readonly FacilityCollisionWorld _world;
     private readonly HashSet<int> _roofShapes = new();
     private readonly List<(int Roster, string Name)> _touched = new();
@@ -363,7 +372,8 @@ public sealed class FacilityContactProbe
     /// <summary>
     /// Plan 149: for each hull point, cast straight down (body-fixed radial) from <see cref="ContactRayLiftMetres"/> above it and keep the
     /// nearest upward-facing hit, so a craft's belly resting on a building top is seen by the hull contact path. A hit on a shape that is not
-    /// ground is a roof and joins the roof set. Null when there are no hull points or the vessel is at the body centre.
+    /// ground is a roof and joins the roof set. Plan 734: a surface found above the point that has an underside above the point too (a walkway's chord over a tall craft) is
+    /// no ground for it. Null when there are no hull points or the vessel is at the body centre.
     /// </summary>
     private IReadOnlyList<ContactSurfaceHit?>? QueryHullSurfaces(DemoFreePlaySession session, PhysicsState phys, Bodies.BodyRecord body)
     {
@@ -386,6 +396,11 @@ public sealed class FacilityContactProbe
             if (!_world.TryRaycast(from, -up, length, out var hit, SupportMinNormalDotUp))
                 continue;
             var shape = _world.Shapes[hit.ShapeIndex];
+            // Plan 734: a surface the lift reached above the point is the top of something the point is under (a walkway's chord, a roof's rim) when the point has free space
+            // below its underside; it is a roof the point has sunk into only when nothing faces down between the point and it. Under the overhang it is no ground.
+            if (ContactRayLiftMetres - hit.Distance > OverheadMinAboveMetres
+                && _world.TryRaycast(point, up, ContactRayLiftMetres - hit.Distance + OverheadToleranceMetres, out _, SupportMinNormalDotUp))
+                continue;
             if (hit.Distance <= ContactRayLiftMetres + TouchToleranceMetres)
                 NoteTouch(shape);
             var roof = !shape.IsGround;

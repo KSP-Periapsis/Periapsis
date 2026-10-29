@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Space centre: the walkway bridge between two buildings collides far from where it is drawn - [owner, 2026-10-28]
-
-Driving a small craft on the space centre's paved road, the owner hit the elevated truss walkway of the research and development facility at its second upgrade level (owner: "mk2 R&D"), which spans from the building over the road and the lawn, while the craft was on the ground well below and beside the bridge (owner screenshot `<scratchpad>/bridge-collision.webp`, not committed). The bridge's collider does not match its drawn mesh: likely a box or hull built from the whole object (bridge plus its supports, or a bounding box down to the ground), a wrong transform/scale on the collider, or the collider of another LOD/level. Check how facility colliders are built (plans 320 and later facility work) for this object and whether a mesh/convex-parts collider or the object's own collider data should be used.
-
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
