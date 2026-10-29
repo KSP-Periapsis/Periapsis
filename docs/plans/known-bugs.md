@@ -33,10 +33,14 @@ used is the drawn skin's or the collider's (the same question as the tank end-ca
 Sweep every surface-attached part for a plate that is not flush. Owner, same day: turned by hand it sits flush, so only
 the default orientation on pick-up is wrong; the LT-05 (`miniLandingLeg`) is fine. So compare the two parts' default
 held rotation (the part's own model rotation, `node_attach` direction, or an initial rotation the editor applies) rather
-than the surface normal. Owner, later the same day: the problem is surface mounting on a tank's **sides with angle snap
-off** (free mode): the part is tilted there, while with angle snap on it sits right. So the free-mode orientation on a
-cylinder side is what is wrong (earlier fixes may have covered only the snap path), and the LT-1 is one case of it.
-Measure the mount normal and the part's up against the tank axis in both modes on several tanks.
+than the surface normal.
+
+### Editor: free placement (angle snap off) on a tank's side will not give a good angle - [reported, owner 2026-10-29]
+
+Placing a part on the side of a tank with angle snap off (the owner's case: a battery) does not let it sit at a good
+angle: it comes out tilted, while with angle snap on it sits right. Separate from the LT-1 entry above (that one is the
+default orientation). Measure the mount normal and the part's up against the tank axis in both modes on several tanks
+and parts; earlier surface-mount fixes may have covered only the snap path.
 
 ### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
 
