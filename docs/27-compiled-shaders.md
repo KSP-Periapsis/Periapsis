@@ -472,8 +472,10 @@ With a shadow-casting directional light and a receiving plane:
 
 ### 6.5 The implementation (plan 216) **[C]**
 
-The procedure of §5 is implemented in `data/Shaders/` (no engine API) and used by the part renderer through
-`unity/.../PartShaderLibrary.cs`. Measured on this install:
+The procedure of §5 was implemented in `data/Shaders/` (no engine API) and used by the part renderer through
+`unity/.../PartShaderLibrary.cs`. **Removed with the Unity head** (plans 723 and 728, 2026-10-28; owner: "if only used by
+unity, just remove it"): the Godot head draws parts with its own materials and never loads the install's compiled shaders.
+The format findings above stand; the code is in git history and on branch `unity`. Measured on this install, then:
 
 | Measurement | Result |
 |---|---|

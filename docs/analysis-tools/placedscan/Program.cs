@@ -92,53 +92,8 @@ var extractor = new FacilityModelExtractor(data, path, sf, new AssetWorkspace(da
 FacilityModelResult Extract(string name) =>
     extractor.Extract(SurfaceObjectCatalogue.ReadAll(sf).First(r => r.Name == name && !r.IsPrefabRoot).GameObjectPathId);
 
-if (mode == "shaderstates")
-{
-    // shaderstates <name-regex>  one line per pass of the matching player-file shaders: pass name, blend factors (src dst), z write / test, cull, tags, subshader tags (plan 354).
-    string V(object? o) => o is Periapsis.Data.Shaders.TypeTreeStruct t ? (t.Fields.FirstOrDefault(f => f.Key == "val").Value?.ToString() ?? "?") : o?.ToString() ?? "?";
-    string Tags(object? map)
-    {
-        if (map is not Periapsis.Data.Shaders.TypeTreeStruct ts) return "";
-        foreach (var f in ts.Fields)
-            if (f.Value is Periapsis.Data.Shaders.TypeTreeMap m)
-                return string.Join(",", m.Pairs.Select(p => $"{p.Key}={p.Value}"));
-        return "";
-    }
-    var rx2 = new Regex(args[2]);
-    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => rx2.IsMatch(s.Name)).OrderBy(s => s.Name))
-    {
-        var subs = (System.Collections.IList)parsed["m_SubShaders"]!;
-        foreach (Periapsis.Data.Shaders.TypeTreeStruct sub in subs)
-        {
-            var subTags = Tags(sub.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value);
-            var passes = (System.Collections.IList)sub["m_Passes"]!;
-            var lines = new List<string>();
-            foreach (Periapsis.Data.Shaders.TypeTreeStruct pass in passes)
-            {
-                var st = (Periapsis.Data.Shaders.TypeTreeStruct)pass["m_State"]!;
-                var b = (Periapsis.Data.Shaders.TypeTreeStruct)st["rtBlend0"]!;
-                lines.Add($"{V(st["m_Name"])}[{V(b["srcBlend"])}>{V(b["destBlend"])} zw={V(st["zWrite"])} zt={V(st["zTest"])} cull={V(st["culling"])} tags={Tags(pass.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value) + Tags(st.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value)}]");
-            }
-            Console.WriteLine($"{name} sub[{subTags}] {string.Join(" ", lines)}");
-        }
-    }
-    return;
-}
-
-if (mode == "shaderprops")
-{
-    // shaderprops <name-regex>  one line per matching player-file shader: its property sheet in declared order, name:type (plan 400; type 0 colour, 1 vector, 2 float, 3 range, 4 texture).
-    var rxp = new Regex(args[2]);
-    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => rxp.IsMatch(s.Name)).OrderBy(s => s.Name))
-    {
-        var props = new List<string>();
-        if (parsed["m_PropInfo"] is Periapsis.Data.Shaders.TypeTreeStruct pi && pi["m_Props"] is System.Collections.IList list)
-            foreach (var e in list.OfType<Periapsis.Data.Shaders.TypeTreeStruct>())
-                props.Add($"{e["m_Name"]}:{e["m_Type"]}");
-        Console.WriteLine($"{name}	{string.Join(" ", props)}");
-    }
-    return;
-}
+// The modes shaderstates, shaderprops and shaderdump read the player files' compiled shaders through data/Shaders, which was removed
+// with the Unity head (plan 728, 2026-10-28). Their readings stand in docs/17 §13.11 and docs/02; the code is in git history (branch `unity`).
 
 if (mode == "oldpairs")
 {
@@ -228,37 +183,6 @@ if (mode == "oldmat")
     }
     foreach (var (n, e) in byName)
         Console.WriteLine($"named {n}: {e.Count}; orders {string.Join(" | ", e.Orders.Take(4))}");
-    return;
-}
-
-if (mode == "shaderdump")
-{
-    // shaderdump <name-substring> [depth]  the m_ParsedForm of the player-file shaders whose name contains the text, as a tree down to `depth` (plan 354).
-    var depth = args.Length > 3 ? int.Parse(args[3]) : 6;
-    void Dump(object? v, string name, int d, int level)
-    {
-        var pad = new string(' ', level * 2);
-        switch (v)
-        {
-            case Periapsis.Data.Shaders.TypeTreeStruct st:
-                Console.WriteLine($"{pad}{name} {{");
-                if (d > 0) foreach (var f in st.Fields) Dump(f.Value, f.Key, d - 1, level + 1);
-                Console.WriteLine($"{pad}}}");
-                break;
-            case System.Collections.IList list when v is not byte[]:
-                Console.WriteLine($"{pad}{name}[{list.Count}]");
-                if (d > 0) { var i = 0; foreach (var e in list) Dump(e, $"[{i++}]", d - 1, level + 1); }
-                break;
-            default:
-                Console.WriteLine($"{pad}{name} = {(v is byte[] b ? "bytes(" + b.Length + ")" : v)}");
-                break;
-        }
-    }
-    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => s.Name.Contains(args[2])))
-    {
-        Console.WriteLine($"=== {name} ({file}#{pathId})");
-        Dump(parsed, "m_ParsedForm", depth, 0);
-    }
     return;
 }
 
