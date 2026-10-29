@@ -30,6 +30,21 @@ public sealed partial class DemoFreePlaySession
         BrakeLatched = false;
         ViewMode = FlightViewMode.Auto;
         ClearTarget();
+        ResetManoeuvreForNewLaunch();
+    }
+
+    /// <summary>
+    /// Plan 733: the live manoeuvre plan and the burn tracker belong to the vessel that is gone. A revert (or any new launch) in the same session starts with no nodes and no burn under
+    /// way, or the old nodes and the paused or running burn showed on the new craft (the navball's burn arc partly filled with no node of its own).
+    /// </summary>
+    private void ResetManoeuvreForNewLaunch()
+    {
+        ManoeuvrePlan.Restore(System.Array.Empty<Vessel.ManoeuvreNode>(), -1);
+        _burnExecution.End();
+        _burnAccumulatedDeltaV = 0;
+        _burnTargetNodeIndex = -1;
+        _burnPaused = false;
+        _burnPinnedPostBurn = null;
     }
 
     /// <summary>Flip <see cref="BrakeLatched"/> and return the new state.</summary>

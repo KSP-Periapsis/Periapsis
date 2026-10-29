@@ -103,7 +103,16 @@ public sealed partial class DemoFreePlaySession
         var manifest = LaunchCrew.ManifestByPartId(manifestByPartIndex, parts);
         var choice = LaunchCrew.ChooseRoster(Roster, persistentSaveText, World.Bodies, World.BodyPositions, World.BodyVelocities);
         if (LaunchCrew.ShouldApply(manifest, activeGameSlug))
+        {
+            // Plan 733: the tourists of a tour accepted since the game's roster was last saved are only in the live roster; without them the launch roster (and with it the
+            // revert record's roster) would not have them, and a revert would take them away while the contract stays.
+            foreach (var live in Roster.Members)
+            {
+                if (live.Role == CrewRole.Tourist && choice.Roster.Find(live.Name) is null)
+                    choice.Roster.Add(live);
+            }
             UseRosterForLaunch(choice.Roster, manifest);
+        }
         return choice.Warning;
     }
 

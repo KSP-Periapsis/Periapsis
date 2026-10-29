@@ -17,14 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Career: reverting a flight with tourists aboard loses the tourists - [owner, 2026-10-28]
-
-The owner launched a craft carrying tourists (from a tourism contract) and reverted the flight; afterwards the contract was still there, but its tourists were gone from the roster, so the contract can no longer be flown. In the original a revert restores the game to its state before launch, so the tourists return with their contract still open. Check what revert restores for crew who are not the player's own (tourists are created by the contract, not hired), and whether the pre-launch snapshot includes them.
-
-### Flight: after reverting during a node burn, the burn bar right of the navball starts partly filled on the next launch - [owner, 2026-10-28]
-
-Reverted while burning a manoeuvre node; on the next launch the bar to the right of the navball (the node burn progress / delta-v remaining bar) was already partly filled although no node existed. Some per-flight burn state survives the revert (a static or a head node not reset on scene rebuild). A new flight should start with the bar empty and hidden until a node exists.
-
 ### Space centre: the walkway bridge between two buildings collides far from where it is drawn - [owner, 2026-10-28]
 
 Driving a small craft on the space centre's paved road, the owner hit the elevated truss walkway of the research and development facility at its second upgrade level (owner: "mk2 R&D"), which spans from the building over the road and the lawn, while the craft was on the ground well below and beside the bridge (owner screenshot `<scratchpad>/bridge-collision.webp`, not committed). The bridge's collider does not match its drawn mesh: likely a box or hull built from the whole object (bridge plus its supports, or a bounding box down to the ground), a wrong transform/scale on the collider, or the collider of another LOD/level. Check how facility colliders are built (plans 320 and later facility work) for this object and whether a mesh/convex-parts collider or the object's own collider data should be used.
