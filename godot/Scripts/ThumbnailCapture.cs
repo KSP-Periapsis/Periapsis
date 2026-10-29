@@ -19,13 +19,13 @@ public static class ThumbnailCapture
     /// <summary>The width of a thumbnail; the height follows the window's aspect.</summary>
     public const int Width = 320;
 
+    /// <summary>Plan 731: width of a craft picture (the load list draws it at 192 layout pixels; rendered at this size, not upscaled).</summary>
+    public const int CraftWidth = 640;
+
     /// <summary>Pictures asked for and not yet on disk (the harness waits for this to reach zero).</summary>
     public static int Pending => System.Threading.Volatile.Read(ref _pending);
 
     private static int _pending;
-
-    /// <summary>Plan 670: the plain backdrop of a craft picture, a muted blue (#3d6a99 to #1f3550, contrasting with grey craft) grading from the top to the bottom.</summary>
-    public static readonly Color BackdropTop = new(0.239f, 0.416f, 0.600f), BackdropBottom = new(0.122f, 0.208f, 0.314f);
 
     /// <summary>The paths written so far this run (the harness reports them).</summary>
     public static readonly List<string> Written = new();
@@ -44,7 +44,8 @@ public static class ThumbnailCapture
                 return false;
             var size = main.GetVisibleRect().Size;
             var aspect = size.X > 1f && size.Y > 1f ? size.Y / size.X : 9f / 16f;
-            var thumb = new Vector2I(Width, Math.Max(1, (int)Math.Round(Width * (double)aspect)));
+            var width = onlyLayer is null ? Width : CraftWidth;
+            var thumb = new Vector2I(width, Math.Max(1, (int)Math.Round(width * (double)aspect)));
             var view = new SubViewport
             {
                 Name = "ThumbnailView",
@@ -52,7 +53,7 @@ public static class ThumbnailCapture
                 World3D = main.World3D,
                 RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
                 RenderTargetClearMode = SubViewport.ClearMode.Always,
-                TransparentBg = false,
+                TransparentBg = onlyLayer is not null,
                 HandleInputLocally = false,
                 AudioListenerEnable3D = false,
                 Msaa3D = Viewport.Msaa.Disabled,
@@ -73,46 +74,24 @@ public static class ThumbnailCapture
             };
             if (onlyLayer is { } layer)
             {
-                // Plan 670: a craft picture shows the craft alone, over a plain graded backdrop (a quad behind the craft), lit by the
+                // Plan 731: a craft picture shows the craft alone on a transparent background (like the install's own), lit by the
                 // editor's own light plus a flat ambient.
                 camera.CullMask = layer;
                 camera.Environment = new Godot.Environment
                 {
                     BackgroundMode = Godot.Environment.BGMode.Color,
-                    BackgroundColor = BackdropTop,
+                    BackgroundColor = new Color(0f, 0f, 0f, 0f),
                     AmbientLightSource = Godot.Environment.AmbientSource.Color,
                     AmbientLightColor = new Color(0.62f, 0.66f, 0.72f),
                     AmbientLightEnergy = 0.7f,
                     ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
                 };
-                // The backdrop is an unlit vertex-coloured quad that fills the view, hung on the camera near its far plane (a canvas layer behind the 3D picture did not show the craft).
-                var distance = source.Far * 0.9f;
-                var halfHeight = distance * Mathf.Tan(Mathf.DegToRad(source.Fov) * 0.5f);
-                var halfWidth = halfHeight * thumb.X / thumb.Y;
-                var st = new SurfaceTool();
-                st.Begin(Mesh.PrimitiveType.Triangles);
-                Vector3[] corner = { new(-halfWidth, halfHeight, 0), new(halfWidth, halfHeight, 0), new(halfWidth, -halfHeight, 0), new(-halfWidth, -halfHeight, 0) };
-                Color[] shade = { BackdropTop, BackdropTop, BackdropBottom, BackdropBottom };
-                foreach (var i in new[] { 0, 1, 2, 0, 2, 3 })
-                {
-                    st.SetColor(shade[i]);
-                    st.AddVertex(corner[i]);
-                }
-                camera.AddChild(new MeshInstance3D
-                {
-                    Name = "Backdrop",
-                    Mesh = st.Commit(),
-                    Layers = layer,
-                    Position = new Vector3(0, 0, -distance),
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                    MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled },
-                });
             }
             view.AddChild(camera);
             host.AddChild(view);
             camera.GlobalTransform = pose ?? source.GlobalTransform;
             System.Threading.Interlocked.Increment(ref _pending);
-            Finish(host, view, pngPath);
+            Finish(host, view, pngPath, onlyLayer is not null);
             return true;
         }
         catch (Exception ex)
@@ -122,7 +101,7 @@ public static class ThumbnailCapture
         }
     }
 
-    private static async void Finish(Node host, SubViewport view, string pngPath)
+    private static async void Finish(Node host, SubViewport view, string pngPath, bool transparent)
     {
         Image? image = null;
         try
@@ -147,7 +126,7 @@ public static class ThumbnailCapture
             System.Threading.Interlocked.Decrement(ref _pending);
             return;
         }
-        image.Convert(Image.Format.Rgb8);
+        image.Convert(transparent ? Image.Format.Rgba8 : Image.Format.Rgb8);
         // The image is this task's own copy now; the worker encodes and writes it, then renames so a reader never sees half a file.
         _ = Task.Run(() =>
         {

@@ -208,11 +208,11 @@ public sealed partial class CraftPicker : Control
         }
     }
 
-    /// <summary>The size of a craft's picture in the list, in layout pixels (plan 649; 16:9).</summary>
-    public const float ThumbnailWidth = 96f;
+    /// <summary>The size of a craft's picture in the list, in layout pixels (plan 649, doubled by plan 731; 16:9).</summary>
+    public const float ThumbnailWidth = 192f;
 
     /// <summary>See <see cref="ThumbnailWidth"/>.</summary>
-    public const float ThumbnailHeight = 54f;
+    public const float ThumbnailHeight = 108f;
 
     private readonly Dictionary<string, (CraftListEntry Entry, TextureRect Picture)> _pictures = new(StringComparer.OrdinalIgnoreCase);
 
@@ -285,6 +285,7 @@ public sealed partial class CraftPicker : Control
             Name = "Thumbnail",
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
             CustomMinimumSize = new Vector2(UiTheme.Px(ThumbnailWidth), UiTheme.Px(ThumbnailHeight)),
             MouseFilter = MouseFilterEnum.Ignore,
         };

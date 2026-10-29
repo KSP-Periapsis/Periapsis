@@ -682,7 +682,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             var image = Image.LoadFromFile(png);
             _report["craftThumbnailSize"] = new[] { image.GetWidth(), image.GetHeight() };
             _report["craftThumbnailBytes"] = new FileInfo(png).Length;
-            Check(image.GetWidth() == ThumbnailCapture.Width && image.GetHeight() > 100, "the thumbnail must be downscaled to the thumbnail width");
+            Check(image.GetWidth() == ThumbnailCapture.CraftWidth && image.GetHeight() > 100, "the thumbnail must be the craft thumbnail width");
             // Not a blank frame: the craft and the hall make more than one colour.
             var seen = new HashSet<int>();
             for (var y = 0; y < image.GetHeight(); y += 7)
@@ -693,23 +693,16 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             // Plan 670: the craft alone over the plain graded backdrop: the corners are the backdrop's colours, and the craft is a real share of the picture.
             var w = image.GetWidth();
             var h = image.GetHeight();
-            static bool Near(Color a, Color b) => Math.Abs(a.R - b.R) < 0.06f && Math.Abs(a.G - b.G) < 0.06f && Math.Abs(a.B - b.B) < 0.06f;
-            var top = ThumbnailCapture.BackdropTop;
-            var bottom = ThumbnailCapture.BackdropBottom;
             var corners = new[] { image.GetPixel(2, 2), image.GetPixel(w - 3, 2), image.GetPixel(2, h - 3), image.GetPixel(w - 3, h - 3) };
-            _report["craftThumbnailCorners"] = corners.Select(c => c.ToHtml(false)).ToArray();
-            Check(Near(corners[0], top) && Near(corners[1], top) && Near(corners[2], bottom) && Near(corners[3], bottom), "the thumbnail's background must be the plain graded backdrop at its corners");
+            _report["craftThumbnailCorners"] = corners.Select(c => c.ToHtml(true)).ToArray();
+            Check(corners.All(c => c.A < 0.02f), "the thumbnail's background must be transparent at its corners");
             var craftPixels = 0;
             for (var y = 0; y < h; y++)
-            {
-                var t = y / (float)(h - 1);
-                var expected = top.Lerp(bottom, t);
                 for (var x = 0; x < w; x++)
-                    if (!Near(image.GetPixel(x, y), expected))
+                    if (image.GetPixel(x, y).A > 0.5f)
                         craftPixels++;
-            }
             _report["craftThumbnailCraftShare"] = Math.Round(craftPixels / (double)(w * h), 3);
-            Check(craftPixels > w * h / 20, "the thumbnail must hold the craft: " + craftPixels + " non-backdrop pixels");
+            Check(craftPixels > w * h / 20, "the thumbnail must hold the craft: " + craftPixels + " opaque pixels");
             Check(Flight!.CraftFor(CraftFacility.Vab).Any(e => e.Name == ShipName && e.ThumbnailPath is not null && File.Exists(e.ThumbnailPath)), "the craft list entry must find the thumbnail");
         });
         Do(() =>
