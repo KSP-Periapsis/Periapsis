@@ -25,6 +25,14 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
+
+On a complex craft the editor shows every free attach node, including ones hidden behind other parts, and a held part
+snaps to a node higher up (behind the part the cursor is on) instead of surface-attaching where the cursor actually is.
+Wanted: a node is shown and snappable only if the view ray to it is not blocked by the craft's own parts (test against
+the part colliders the surface hit already uses), and a surface hit at the cursor beats a node that is farther from
+the camera than that hit. The original behaves this way.
+
 ### Editor: surface mounts on a tank's end still follow the drawn curve (FL-TX900 and possibly others) - [reported, owner 2026-10-29]
 
 A part surface-attached to the end of the `FL-TX900` tank follows the drawn rounded edge instead of lying flat on the
