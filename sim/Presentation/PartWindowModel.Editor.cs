@@ -200,6 +200,19 @@ public sealed partial class PartWindowModel
             }
         }
 
+        // Plan 753: the mount layout of an engine plate or a rotor (ModuleDynamicNodes): one switch, shown with the part switches; its options are the set indexes.
+        if (DynamicNodesData.ReadPart(part) is { Sets.Count: >= 2 } nodeSets)
+        {
+            var chosenSet = EditorNodeSetRules.ActiveIndexOf(draft, entryId, part);
+            var layoutOptions = new List<PartWindowVariantOption>();
+            for (var i = 0; i < nodeSets.Sets.Count; i++)
+            {
+                var text = ResolveText(nodeSets.Sets[i].DisplayText, localization);
+                layoutOptions.Add(new PartWindowVariantOption(i.ToString(System.Globalization.CultureInfo.InvariantCulture), text.StartsWith('#') ? text.TrimStart('#') : text, i == chosenSet));
+            }
+            m.B9Switches.Add(new PartWindowB9Row(DynamicNodesData.ChoiceKey, "Mount layout", layoutOptions, nodeSets.NodesOf(chosenSet).Count + " engine mount" + (nodeSets.NodesOf(chosenSet).Count != 1 ? "s" : "")));
+        }
+
         if (IsEditorDeployable(part))
         {
             var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
@@ -284,6 +297,9 @@ public sealed partial class PartWindowModel
         {
             var rest = actionId.Substring(EditorActionB9Prefix.Length);
             var at = rest.IndexOf(B9ActionSeparator);
+            if (at >= 0 && string.Equals(rest.Substring(0, at), DynamicNodesData.ChoiceKey, StringComparison.Ordinal)) // plan 753: the mount layout rides the same switch row
+                return int.TryParse(rest.Substring(at + 1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var layout)
+                    ? EditorNodeSetRules.Select(draft, entryId, part, layout) : "a mount layout action names a layout number";
             return at < 0 ? "a part switch action names a module and a subtype" : EditorB9Rules.Select(draft, entryId, part, rest.Substring(0, at), rest.Substring(at + 1));
         }
         if (actionId == EditorActionDeploy)

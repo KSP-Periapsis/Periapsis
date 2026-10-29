@@ -118,6 +118,19 @@ public sealed record PartModelData(
                 airlocks = airlocksTask.GetAwaiter().GetResult();
             }
 
+            // Plan 753: where the mounts of a node set (the engine plates', the rotors') stand, read from their models (13 parts) and handed to the definitions.
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                try
+                {
+                    DynamicNodesData.ResolvePoints(parts, installRoot);
+                }
+                catch (Exception)
+                {
+                    // A part whose model cannot be read offers none of its set's nodes.
+                }
+            }
+
             // Plan 432: the robotic joints (21 servo and rotor models). Read after the others, from the same extraction cache; 21 small models.
             if (!string.IsNullOrEmpty(installRoot))
             {

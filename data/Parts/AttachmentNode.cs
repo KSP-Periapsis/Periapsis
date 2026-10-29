@@ -88,11 +88,12 @@ public readonly record struct AttachmentNode(
         if (part.B9State is { NodeEdits: { Count: > 0 } b9Edits }) // plan 679: the bound B9 subtypes' node edits
             raw = B9PartSwitch.ApplyNodeEdits(raw, b9Edits);
         var k = part.NodeScale;
-        if (Math.Abs(k - 1.0) < 1e-12)
-            return raw;
         var list = new List<AttachmentNode>(raw.Count);
         foreach (var n in raw)
-            list.Add(n with { PosX = n.PosX * k, PosY = n.PosY * k, PosZ = n.PosZ * k });
+            list.Add(Math.Abs(k - 1.0) < 1e-12 ? n : n with { PosX = n.PosX * k, PosY = n.PosY * k, PosZ = n.PosZ * k });
+        // Plan 753: the chosen ModuleDynamicNodes set's mounts (metres already, read from the model) beside the part's own nodes.
+        foreach (var dynamicNode in DynamicNodesData.NodesFor(part))
+            list.Add(dynamicNode);
         return list;
     }
 

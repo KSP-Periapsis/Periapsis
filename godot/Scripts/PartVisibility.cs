@@ -84,6 +84,13 @@ public static class PartVisibility
                 if (GodotClipTree.Find(clone, name) is { } shown)
                     shown.Visible = true;
         }
+        // Plan 753: only the chosen mount layout's mesh of a ModuleDynamicNodes part is drawn (the engine plate carried the mounts of every layout at once).
+        var layoutPart = definition.WithB9Choices(b9Choices);
+        foreach (var name in DynamicNodesData.HiddenObjects(layoutPart))
+            if (GodotClipTree.Find(clone, name) is { } hiddenMount)
+                hiddenMount.Visible = false;
+        if (DynamicNodesData.ShownObject(layoutPart) is { } shownMountName && GodotClipTree.Find(clone, shownMountName) is { } shownMount)
+            shownMount.Visible = true;
         // Plan 330: a part with variants and no saved selection takes the default variant (before, none was applied and every object of every variant showed together:
         // the Terrier drew its tall and short shrouds, both trusses and the toroid at once, a grey shell round the bell).
         if (PartVariantsData.ReadPart(definition) is not { } variants)

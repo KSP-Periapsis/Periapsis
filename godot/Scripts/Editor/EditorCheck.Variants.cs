@@ -313,6 +313,7 @@ public sealed partial class EditorCheck
         Do(() => Shot("editor-variants-structural.png"));
 
         AddB9SwitchScript();
+        AddNodeSetScript(); // plan 753
 
         // 6. The stock Ariane 5 loads with the variants its file saves, and the engines hang where its file put them.
         Do(() =>

@@ -248,6 +248,9 @@ public static class PartVariantsData
         // Plan 673: an object a B9 switcher of the part hides in its bound subtype is not part of the part.
         if (part.B9HiddenTransforms.Contains(objectName))
             return false;
+        // Plan 753: the mount meshes of the node sets the part is not set to are not part of it.
+        if (DynamicNodesData.HiddenObjects(part).Contains(objectName))
+            return false;
         if (ReadPart(part) is not { } entry)
             return true;
         foreach (var pair in entry.Active(variantName).GameObjects)

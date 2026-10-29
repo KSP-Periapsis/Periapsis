@@ -98,7 +98,7 @@ public static class EditorGizmoRules
     {
         if (definition is null || string.IsNullOrEmpty(entry.ChildNodeKey))
             return null;
-        foreach (var node in definition.WithVariant(entry.LaunchSettings?.SelectedVariant).GetAttachmentNodes()) // plan 380: the variant's node
+        foreach (var node in EditorPlacement.BoundTo(definition, entry).GetAttachmentNodes()) // plan 380: the variant's node (plan 753: and the mount layout's)
         {
             if (string.Equals(node.Key, entry.ChildNodeKey, StringComparison.Ordinal))
                 return EditorPlacement.Position(node);

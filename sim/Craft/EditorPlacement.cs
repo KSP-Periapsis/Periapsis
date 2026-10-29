@@ -298,6 +298,13 @@ public static class EditorPlacement
             : new EditorMateVerdict(false, IllegalReason(verdict, held, child, parent, parentNode), child);
     }
 
+    /// <summary>
+    /// A part definition as a placed entry has it (plan 753, plan 380): the nodes of its variant and of its saved mount layout (<see cref="PartDefinition.WithSavedB9"/> binds the
+    /// <c>ModuleDynamicNodes</c> choice beside the B9 subtypes). The one rule every reader of a placed part's attach nodes shares.
+    /// </summary>
+    public static PartDefinition BoundTo(PartDefinition definition, EditorAssemblyDraftEntry entry) =>
+        definition.WithVariant(entry.LaunchSettings?.SelectedVariant).WithSavedB9(entry.KeptModules);
+
     /// <summary>The text for a rule verdict that said no: the node-kind gate (plan 490: the only gate left; node sizes do not decide).</summary>
     public static string IllegalReason(AttachmentCompatibility verdict, PartDefinition held, AttachmentNode heldNode, PartDefinition parent, AttachmentNode parentNode) =>
         $"attach rules forbid {heldNode.Key} on {parentNode.Key} ({held.Name} {RulesText(held.AttachRules)}, {parent.Name} {RulesText(parent.AttachRules)})";
@@ -310,8 +317,9 @@ public static class EditorPlacement
     {
         if (!draft.TryGetEntry(parentEntryId, out var entry))
             return "no entry " + parentEntryId + " (entries=" + draft.Entries.Count + ")";
-        if (lookup(entry.PartName)?.WithVariant(entry.LaunchSettings?.SelectedVariant) is not { } parent) // plan 380: the parent's nodes are its variant's
+        if (lookup(entry.PartName) is not { } parentDefinition) // plan 380: the parent's nodes are its variant's
             return "target part not in catalogue: " + entry.PartName;
+        var parent = BoundTo(parentDefinition, entry);
         var ci = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append("DiagnoseAttach held=").Append(held.Name).Append(" target=").Append(parentEntryId).Append(' ').Append(entry.PartName)
@@ -375,8 +383,9 @@ public static class EditorPlacement
             // Plan 335: a part not connected to the root (parked, drawn see-through) is never a snap target.
             if (!draft.IsConnectedToRoot(entry.EntryId))
                 continue;
-            if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName)?.WithVariant(entry.LaunchSettings?.SelectedVariant) is not { } parent) // plan 380: the parent's nodes are its variant's
+            if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName) is not { } parentBase) // plan 380: the parent's nodes are its variant's
                 continue;
+            var parent = BoundTo(parentBase, entry); // plan 753: and its mount layout's
             var parentNodes = parent.GetAttachmentNodes();
             if (parentNodes.Count == 0)
                 continue;
@@ -881,8 +890,9 @@ public static class EditorPlacement
 
     private static bool AttachLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId, AttachmentNode parentNode, AttachmentNode childNode)
     {
-        if (!draft.TryGetEntry(parentEntryId, out var parentEntry) || lookup(parentEntry.PartName)?.WithVariant(parentEntry.LaunchSettings?.SelectedVariant) is not { } parent)
+        if (!draft.TryGetEntry(parentEntryId, out var parentEntry) || lookup(parentEntry.PartName) is not { } parentBase)
             return false;
+        var parent = BoundTo(parentBase, parentEntry);
         if (held.AttachRules is not { Length: 5 } || parent.AttachRules is not { Length: 5 })
             return false;
         return AttachmentCompatibility.Evaluate(childNode, held.AttachRules, parentNode, parent.AttachRules).IsLegal;

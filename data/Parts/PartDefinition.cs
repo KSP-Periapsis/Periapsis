@@ -202,7 +202,23 @@ public sealed class PartDefinition
     /// </summary>
     public PartDefinition WithB9Choices(IReadOnlyDictionary<string, string>? choices)
     {
-        if (_b9 is null || choices is null || choices.Count == 0)
+        if (choices is null || choices.Count == 0)
+            return this;
+        // Plan 753: the saved node set (a ModuleDynamicNodes choice) binds beside the B9 subtypes.
+        var self = this;
+        if (choices.TryGetValue(DynamicNodesData.ChoiceKey, out var setText) && DynamicNodesData.ReadPart(this) is { } sets
+            && int.TryParse(setText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var setIndex) && sets.Clamp(setIndex) != NodeSetIndex)
+        {
+            self = (PartDefinition)MemberwiseClone();
+            self.NodeSetIndex = sets.Clamp(setIndex);
+            self._attachmentNodes = null;
+        }
+        return self.WithB9ChoicesOnly(choices);
+    }
+
+    private PartDefinition WithB9ChoicesOnly(IReadOnlyDictionary<string, string> choices)
+    {
+        if (_b9 is null)
             return this;
         var wanted = B9PartSwitch.Resolve(_b9.Modules, _b9.TankTypes, _b9.Mass ?? 0.0, _b9.Cost, choices).Chosen;
         if (B9State is { } now && wanted.Count == now.Chosen.Count && wanted.All(p => now.Chosen.TryGetValue(p.Key, out var v) && v == p.Value))
@@ -217,7 +233,34 @@ public sealed class PartDefinition
     /// or nodes that hold no choice.
     /// </summary>
     public PartDefinition WithSavedB9(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules) =>
-        _b9 is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules));
+        _b9 is null && DynamicNodesData.ReadPart(this) is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules));
+
+    /// <summary>
+    /// Plan 753: the index of the <c>ModuleDynamicNodes</c> set this definition is bound to (0, the first set, by default; see <see cref="DynamicNodesData"/>). It decides which of the part's config
+    /// <c>NODE</c>s <see cref="GetAttachmentNodes"/> offers and which set's mesh object is drawn. Bind with <see cref="WithB9Choices"/> (the saved choice rides with the B9 choices) or <see cref="WithNodeSet"/>.
+    /// </summary>
+    public int NodeSetIndex { get; private set; }
+
+    /// <summary>Where each config <c>NODE</c> block's model object stands (plan 753), by node name, or null until <see cref="DynamicNodesData.ResolvePoints"/> read the model.</summary>
+    public IReadOnlyDictionary<string, DynamicNodePoint>? DynamicNodePoints { get; private set; }
+
+    /// <summary>Gives the definition the positions of its dynamic nodes (plan 753; called once by <see cref="DynamicNodesData.ResolvePoints"/>).</summary>
+    public void SetDynamicNodePoints(IReadOnlyDictionary<string, DynamicNodePoint> points)
+    {
+        DynamicNodePoints = points;
+        _attachmentNodes = null;
+    }
+
+    /// <summary>A copy bound to node set <paramref name="index"/> (plan 753); this instance when it is the bound one or the part has no sets.</summary>
+    public PartDefinition WithNodeSet(int index)
+    {
+        if (DynamicNodesData.ReadPart(this) is not { } sets || sets.Clamp(index) == NodeSetIndex)
+            return this;
+        var copy = (PartDefinition)MemberwiseClone();
+        copy.NodeSetIndex = sets.Clamp(index);
+        copy._attachmentNodes = null;
+        return copy;
+    }
 
     private PartVariantsEntry? _variants;
     private bool _variantsRead;

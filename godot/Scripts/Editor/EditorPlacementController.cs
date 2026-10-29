@@ -752,7 +752,7 @@ public sealed partial class EditorPlacementController : Node
             if (!_wasRoot && !canLie && EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _)
                 && EditorSurfaceAttach.EvaluateMount(hand, parent, out _, out _, out _))
                 canLie = true;
-            foreach (var node in parent.GetAttachmentNodes())
+            foreach (var node in EditorPlacement.BoundTo(parent, entry).GetAttachmentNodes()) // plan 753: the placed part's own variant and mount layout
             {
                 if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key)
                     || EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, node))

@@ -201,8 +201,9 @@ public static class EditorAssemblyDraftCraftLoader
             }
 
             // Plan 380: each part's nodes are those of the variant the file saved for it (the single-bell Poodle's bottom node sits 1.18 m lower than the double bell's).
-            var parentAttachNodes = AttachmentNode.ParseAll(parentDef.WithVariant(PartVariantsData.SavedSelection(parentPart)));
-            var childAttachNodes = AttachmentNode.ParseAll(childDef.WithVariant(PartVariantsData.SavedSelection(part)));
+            // Plan 753: and those of the mount layout it saved (the engine plate's N2_1 and N2_2 exist only in its Double layout).
+            var parentAttachNodes = AttachmentNode.ParseAll(parentDef.WithVariant(PartVariantsData.SavedSelection(parentPart)).WithNodeSet(DynamicNodesData.SavedIndex(parentPart.ChildNodes) ?? 0));
+            var childAttachNodes = AttachmentNode.ParseAll(childDef.WithVariant(PartVariantsData.SavedSelection(part)).WithNodeSet(DynamicNodesData.SavedIndex(part.ChildNodes) ?? 0));
 
             // What the two files' attach links say about this parent/child pair.
             var (parentLinkKey, childLinkKey, surface) = ReadPairLinks(part, parentPart, known);

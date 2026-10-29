@@ -290,6 +290,9 @@ public static class B9PartSwitch
             if (string.Equals(m.Name, "MODULE", StringComparison.Ordinal) && string.Equals(Text(m, "name"), SwitchModuleName, StringComparison.Ordinal)
                 && m.GetValues("currentSubtype") is { Count: > 0 } cs)
                 result[Text(m, "moduleID") ?? ""] = cs[0].Trim();
+        // Plan 753: a part's chosen ModuleDynamicNodes set travels with the saved choices (the key cannot be a module id).
+        if (DynamicNodesData.SavedIndex(partChildNodes) is { } setIndex)
+            result[DynamicNodesData.ChoiceKey] = setIndex.ToString(CultureInfo.InvariantCulture);
         return result;
     }
 
