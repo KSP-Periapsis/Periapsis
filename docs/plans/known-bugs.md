@@ -25,6 +25,13 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
+
+A part held free (not snapped) in the vertical building moves on a fixed, predefined plane. Turn the camera and that plane
+can pass through the camera or run away from the viewer, so the part flies off or jumps. Owner's wish: the plane faces the
+camera and passes through the centre of the root part, so the held part always moves across the screen at the craft's
+depth. Check what the original does (it behaves like this) and do the same in both buildings.
+
 ### Tracking station opens focused on an unknown object instead of the home body - [reported, owner 2026-10-29]
 
 Since asteroids (unknown objects) exist in the world, opening the tracking station focuses one of them rather than the home
