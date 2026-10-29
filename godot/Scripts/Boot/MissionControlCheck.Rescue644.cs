@@ -106,6 +106,27 @@ public sealed partial class MissionControlCheck
             Check(index >= 0, "an accepted rescue must have its stranded vessel");
             Check(map.FocusVesselIndex == index, $"View in tracking station must focus the stranded vessel (focus {map.FocusVesselIndex}, vessel {index})");
             Check(row is not null, "the Missions list must hold the rescue");
+
+            // Plan 750: the person is also a row of the vessel list (All and Crew), selectable, with Fly offered.
+            tracking.SetFilter(TrackingFilter.All);
+            tracking.Refresh(true);
+            var person = index >= 0 ? tracking.Rows.FirstOrDefault(r => r.Index == index) : null;
+            var key = person is null ? null : TrackingStationModel.Keys(Session.VesselList())[person.Index];
+            var listed = key is not null && tracking.View.RowButtons.ContainsKey(key);
+            var counts = TrackingStationModel.Counts(tracking.Rows);
+            var selected = key is not null && tracking.Select(key);
+            tracking.Refresh(true);
+            _report["rescueList"] = new
+            {
+                rows = tracking.Rows.Select(r => r.Name + ":" + r.Kind + ":" + r.TypeName).ToList(),
+                key, listed, crewCount = counts[(int)TrackingFilter.Crew], selected, selectedIndex = tracking.SelectedIndex, focus = map.FocusVesselIndex,
+                fly = tracking.View.FlyButton.Disabled ? "disabled" : "enabled", pill = key is not null && tracking.View.RowButtons.TryGetValue(key, out var pillButton) ? pillButton.Text : null,
+            };
+            Check(person is not null && listed, "the stranded person must be a row of the station's vessel list");
+            Check(counts[(int)TrackingFilter.Crew] >= 1, "the Crew filter must count the stranded person");
+            Check(selected && tracking.SelectedIndex == index && map.FocusVesselIndex == index, "the stranded person must be selectable and focused from the list");
+            Check(!tracking.View.FlyButton.Disabled, "Fly must be offered for the stranded person");
+            _flow.SaveShot(Path.Combine(_outDir, "rescue-tracking-station.png"));
             Flight.LeaveTrackingStation();
             Check(Session.CancelContract(_rescueId) is null, "the rescue must be given up again");
         });
