@@ -1245,6 +1245,8 @@ public sealed class VesselNodes
             wheelPoses.ApplySurface(part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
             // Plan 432: a servo's own moving node (its children are other parts, posed by the sim's list).
             wheelPoses.ApplyServo(part.ServoJoint);
+            // Plan 732: last of the part's poses, so the constrained node (a turbofan's nozzle) follows the gimballed point it is tied to.
+            wheelPoses.ApplyConstraints();
         }
 
         PartLaps.Lap(2, ref ppLap);

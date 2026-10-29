@@ -61,6 +61,23 @@ public sealed class GimbalSenseCheck
     }
 
     private readonly List<Nozzle> _nozzles = new();
+
+    /// <summary>Plan 732: a position constraint (<c>FXModuleConstrainPosition</c>) with the places of its two nodes at rest.</summary>
+    private sealed class ConstraintRest
+    {
+        public int Index;
+        public string Part = "";
+        public PartPoseNodes.Constraint Constraint;
+        public Vector3 MoverRest, TargetRest;
+    }
+
+    private readonly List<ConstraintRest> _constraints = new();
+
+    /// <summary>A constrained node must sit on its target within this (metres) ...</summary>
+    public const double ConstraintToleranceMetres = 0.002;
+
+    /// <summary>... and the target must have been carried at least this far (metres) by the gimbal, or the reading proves nothing.</summary>
+    public const double ConstraintMinTargetMoveMetres = 0.01;
     private readonly Dictionary<string, object> _rows = new();
     private readonly Dictionary<string, bool> _pass = new();
     private Vec3 _gimbalTorqueBody;
@@ -156,10 +173,16 @@ public sealed class GimbalSenseCheck
             _restTaken = true;
             TakeRest();
         }
+        if (_restTaken && !_forcedDone && t >= 0.7)
+        {
+            _forcedDone = true;
+            MeasureForcedConstraints();
+        }
         // The vessel is rebuilt when the layout changes (staging): the nodes captured before it are gone, so capture again from the new ones.
         if (_restTaken && _nozzles.Any(n => !GodotObject.IsInstanceValid(n.Posed.Node)))
         {
             _nozzles.Clear();
+            _constraints.Clear();
             TakeRest();
         }
         foreach (var (name, start) in Phases)
@@ -173,6 +196,10 @@ public sealed class GimbalSenseCheck
         {
             if (_vessel.PartPoses[i] is not { } poses)
                 continue;
+            // Plan 732: a constrained node's place (root space) before the gimbal moves its target.
+            foreach (var c in poses.Constraints)
+                if (c.MatchPosition)
+                    _constraints.Add(new ConstraintRest { Index = i, Part = _vessel.PartNodes[i].Name.ToString(), Constraint = c, MoverRest = Origin(c.Mover), TargetRest = Origin(c.Target) });
             foreach (var posed in poses.GimbalNodes)
             {
                 var nozzle = new Nozzle { Index = i, Part = _vessel.PartNodes[i].Name.ToString(), Model = posed.ModelName, Posed = posed };
@@ -267,6 +294,39 @@ public sealed class GimbalSenseCheck
             }
             phases.Add(row);
         }
-        return new { nozzleCount = _nozzles.Count, phases, failed = Failed };
+        return new { nozzleCount = _nozzles.Count, phases, forcedConstraints = _forcedRows, failed = Failed };
+    }
+
+    private readonly List<object> _forcedRows = new();
+    private bool _forcedDone;
+
+    /// <summary>Plan 732: the forced deflection (pitch and yaw) the constraint reading poses the gimbal to, radians.</summary>
+    public const double ForcedPitchRadians = 0.1396, ForcedYawRadians = 0.0873;
+
+    /// <summary>
+    /// Plan 732: a part with a position constraint (<c>FXModuleConstrainPosition</c>: a turbofan's nozzle follows its gimballed nozzle point) is posed by hand to a fixed deflection
+    /// and the constrained node must have moved with its target, within <see cref="ConstraintToleranceMetres"/>, the target having moved at least <see cref="ConstraintMinTargetMoveMetres"/>.
+    /// Independent of the engine burning, so it also reads a craft too weak to fly. The next frame's own pose puts the part back.
+    /// </summary>
+    private void MeasureForcedConstraints()
+    {
+        foreach (var c in _constraints)
+        {
+            if (!GodotObject.IsInstanceValid(c.Constraint.Mover) || !GodotObject.IsInstanceValid(c.Constraint.Target) || _vessel.PartPoses[c.Index] is not { } poses)
+                continue;
+            poses.ApplyGimbal(ForcedPitchRadians, ForcedYawRadians, default);
+            poses.ApplyConstraints();
+            var moverMoved = Origin(c.Constraint.Mover) - c.MoverRest;
+            var targetMoved = Origin(c.Constraint.Target) - c.TargetRest;
+            var error = (moverMoved - targetMoved).Length();
+            var ok = error <= ConstraintToleranceMetres && targetMoved.Length() >= ConstraintMinTargetMoveMetres;
+            Failed |= !ok;
+            _forcedRows.Add(new
+            {
+                part = c.Part, mover = c.Constraint.MoverName, target = c.Constraint.TargetName, ok,
+                moverMovedMetres = Math.Round(moverMoved.Length(), 4), targetMovedMetres = Math.Round(targetMoved.Length(), 4), followErrorMetres = Math.Round(error, 5),
+            });
+        }
+        _saveShot(System.IO.Path.Combine(_outDir, "gimbal-sense-constraint.png"));
     }
 }

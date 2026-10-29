@@ -78,10 +78,12 @@ public sealed class PartPoseNodes
             && ControlSurfaceHinges.TryResolve(entry, model, out var surfaceHinge);
         // Plan 432: a hinge, piston or rotation servo has a moving node of its own.
         var servo = ServoNodes.Capture(holder, definition);
-        if (!hasGimbal && !hasWheel && !hasSurface && servo is null)
+        var constraints = CaptureConstraints(holder, definition);
+        if (!hasGimbal && !hasWheel && !hasSurface && servo is null && constraints.Count == 0)
             return null;
 
         var poses = new PartPoseNodes(hasGimbal ? gimbals : null, hasWheel ? wheel : null) { _servo = servo };
+        poses._constraints = constraints;
         if (hasGimbal)
         {
             foreach (var spec in gimbals)
@@ -120,12 +122,68 @@ public sealed class PartPoseNodes
             poses._surface = surfaceNode;
             poses._surfaceHinge = hinge;
         }
-        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null || poses._servo is not null
+        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null || poses._servo is not null || poses._constraints.Count > 0
             ? poses
             : null;
     }
 
     private ServoNodes? _servo;
+
+    /// <summary>One resolved <c>FXModuleConstrainPosition</c> pair (plan 732): the mover node follows the target node's world position and/or rotation.</summary>
+    public readonly record struct Constraint(string TargetName, string MoverName, Node3D Target, Node3D Mover, bool MatchPosition, bool MatchRotation);
+
+    private IReadOnlyList<Constraint> _constraints = Array.Empty<Constraint>();
+
+    /// <summary>Plan 732: the part's position/rotation constraints (the nozzle that follows the gimballed nozzle point, a gear's steering link), empty when it has none.</summary>
+    public IReadOnlyList<Constraint> Constraints => _constraints;
+
+    private static List<Constraint> CaptureConstraints(Node3D holder, PartDefinition definition)
+    {
+        var result = new List<Constraint>();
+        if (!ConstrainPositionData.TryParse(definition, out var specs))
+            return result;
+        foreach (var spec in specs)
+        {
+            var targets = new List<Node3D>();
+            var movers = new List<Node3D>();
+            CollectByName(holder, spec.TargetName, targets);
+            CollectByName(holder, spec.MoverName, movers);
+            if (targets.Count == 0 || movers.Count == 0)
+                continue;
+            // A twin part has one of each per nozzle: pair them in model order; otherwise every mover follows the first target.
+            for (var k = 0; k < movers.Count; k++)
+                result.Add(new Constraint(spec.TargetName, spec.MoverName, targets.Count == movers.Count ? targets[k] : targets[0], movers[k], spec.MatchPosition, spec.MatchRotation));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Plan 732: carries each constrained mover with its target, as the original does after every animation and pose of the frame (so it runs last). The match is in the
+    /// world: the mover's local transform is worked out through its parent's, so a flipped part (plan 638) and a retracting gear need no case of their own.
+    /// A transform is written only when it changed (a write notifies the node's subtree).
+    /// </summary>
+    public void ApplyConstraints()
+    {
+        foreach (var c in _constraints)
+        {
+            if (!GodotObject.IsInstanceValid(c.Mover) || !GodotObject.IsInstanceValid(c.Target) || !c.Mover.IsInsideTree() || !c.Target.IsInsideTree())
+                continue;
+            var parent = c.Mover.GetParentOrNull<Node3D>();
+            var parentGlobal = parent?.GlobalTransform ?? Transform3D.Identity;
+            var local = c.Mover.Transform;
+            var inverse = parentGlobal.AffineInverse();
+            if (c.MatchRotation)
+            {
+                var wanted = inverse.Basis * c.Target.GlobalBasis;
+                var scale = local.Basis.Scale;
+                local.Basis = wanted.Orthonormalized().Scaled(scale);
+            }
+            if (c.MatchPosition)
+                local.Origin = inverse * c.Target.GlobalPosition;
+            if (!local.IsEqualApprox(c.Mover.Transform))
+                c.Mover.Transform = local;
+        }
+    }
 
     /// <summary>Plan 432: the servo's own moving node and sleeves, or null for a part that is not a servo.</summary>
     public ServoNodes? Servo => _servo;

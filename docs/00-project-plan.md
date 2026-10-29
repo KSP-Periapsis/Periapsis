@@ -1741,3 +1741,4 @@ above. Text unchanged apart from the number.*
       home SMA, ecc ≤ 0.2, inc < 3° (257/257). `SentinelScenario.NextSpawnTime` 626–25,626 s ahead (45/45). Not in
       the data: spawn interval, orbit generator, size→mass, state bits, any saved comet — queued as **Q-ast-spawn**.
       Tools: `analysis-tools/spaceobjects/`.
+- [x] 116. **FXModuleConstrainPosition read** (plan 732, 2026-10-29). The afterburning turbofan's `Nozzle` now follows its gimballed `NozzlePoint` (position match, every frame after the part's other poses); the gear's `SteeringActuator` follows `SteeringPivot` (rotation, aligned at rest to 2.4e-6 degrees). Measured with `gimbal-sense`: nozzle moved 0.0000 m before and 0.1027 m after, against its target's 0.1027 m, on 2 of 2 engines (one a flipped twin). `docs/plans/732-constrain-position.md`.

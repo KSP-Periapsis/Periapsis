@@ -33,16 +33,6 @@ Driving a small craft on the space centre's paved road, the owner hit the elevat
 
 Near Mach 1 the condensation effect around the craft is drawn as a roughly spherical cloud. Its position is right (owner: on a plane it starts at the front of the wings, as it does now); only the shape is wrong. It should be a cone (a bell/shock-collar shape) opening backwards from that point, around the craft's axis along the airflow, thin-walled and see-through in the middle, fading in and out around Mach 0.9 to 1.1. Check the effect's mesh/particle emission shape and its orientation to the airflow; the original draws it as a cone around the craft.
 
-### Parts: the afterburning turbofan's nozzle does not vector - [owner, 2026-10-28; config read]
-
-The `J-404 "Panther"` (`jetEngineAfterburning.cfg`): the nozzle's mode change works (it moves when switching Dry to Wet, the
-`TurboJetNozzleDry`/`Wet` clips). Owner, later: the exhaust plume does pivot with the gimbal in both Dry and Wet mode, but the nozzle model itself does not turn, so the gimbal reaches the effects but not the drawn nozzle. Most likely the nozzle mesh hangs under `Nozzle`, which the original carries along with the gimballed `NozzlePoint` through `FXModuleConstrainPosition`. The config has a `ModuleGimbal` (`gimbalTransformName = Gimbal`, range 10
-degrees, `gimbalResponseSpeed = 8`, `useGimbalResponseSpeed = true`) and an `FXModuleConstrainPosition` (`Nozzle` follows
-`NozzlePoint`, position only; read nowhere in our code). Check whether the gimbal's thrust vectoring is applied in the sim for this part
-(engine with two modes) and whether the head turns the `Gimbal` node; if the nozzle mesh hangs under `Nozzle` rather than `Gimbal`, the
-position constraint is what carries it with the gimballed point, so it needs implementing. Sweep the other stock parts with
-`FXModuleConstrainPosition` (and multi-mode engines with a gimbal).
-
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
