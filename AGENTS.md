@@ -254,8 +254,10 @@ framerate when it did not need to.
     files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
     Build `sim/` for every target (net8.0 only) and `godot/` before pushing.
   - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
-    no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python patch scripts on
-    source files (use an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
+    no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python except running a
+    committed script under `docs/analysis-tools/` or `tools/` alone in the command (owner, 2026-10-29: no `-c`, heredoc, stdin,
+    ad-hoc or chained Python; plan 735's blocked heredoc left a `python3.12` holding its folder; `guard-shell.ps1` enforces
+    it; edit files with an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
   - Harness runs are silent: launch Godot with `--audio-driver Dummy` (the owner may be in a meeting). The `sound` scenario reads
     player state, not the audio device, so it works the same.
   - Every Godot launch is in the background (`-harness`, or `-background` outside a harness run), including an exported build
