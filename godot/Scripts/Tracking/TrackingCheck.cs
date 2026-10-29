@@ -469,6 +469,16 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckLayout);
         Do(() => Shot("tracking-30"));
 
+        // M2. Plan 749: a vessel with 18 crew, selected: the info panel stays inside the window and clear of the version strip.
+        Do(() =>
+        {
+            var names = Enumerable.Range(1, 18).Select(n => "Crewmember Number" + n.ToString("00", CultureInfo.InvariantCulture) + " Kerman").ToList();
+            S.World.SetCrew(IndexOf("Sat 00"), new Dictionary<string, IReadOnlyList<string>> { ["fixture"] = names });
+        });
+        DoThenWait(() => Press(T.View.RowButtons[KeyOfName("Sat 00")]), 8);
+        Do(CheckInfoFit);
+        Do(() => Shot("tracking-crew18"));
+
         // N. Escape: it closes a confirm first, then goes back.
         DoThenWait(() => Press(T.View.RowButtons[T.View.RowButtons.Keys.First()]), 3);
         DoThenWait(() => Press(T.View.TerminateButton), 3);
@@ -1808,6 +1818,27 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(clipped.Count == 0, "no panel may be clipped by the window: " + string.Join(", ", clipped));
         Check(overlaps.Count == 0, "no two panels may overlap: " + string.Join(", ", overlaps));
         Check(warpOverlaps.Count == 0, "the warp bar must not overlap a panel: " + string.Join(", ", warpOverlaps));
+    }
+
+    private void CheckInfoFit()
+    {
+        var size = Flight.GetViewport().GetVisibleRect().Size;
+        var rects = T.View.Panels.Where(p => p.Visible).Select(p => new { p.Name, Rect = p.GetGlobalRect() }).ToList();
+        var info = rects.FirstOrDefault(r => r.Name == "InfoPanel");
+        // The version strip sits 20 px above the bottom edge: the sidebar must end above it (the body strip below it is checked by CheckLayout's overlaps).
+        var strip = size.Y - 20f * Ui.UiTheme.Px(1f);
+        _report["infoFit"] = new Dictionary<string, object?>
+        {
+            ["viewport"] = new[] { size.X, size.Y },
+            ["rects"] = rects.ToDictionary(r => r.Name.ToString(), r => new[] { r.Rect.Position.X, r.Rect.Position.Y, r.Rect.Size.X, r.Rect.Size.Y }),
+        };
+        Check(info is not null, "the info panel must be shown for the crowded vessel");
+        if (info is null)
+            return;
+        Check(info.Rect.Position.X >= -0.5f && info.Rect.Position.Y >= -0.5f && info.Rect.End.X <= size.X + 0.5f && info.Rect.End.Y <= size.Y + 0.5f, $"the info panel must lie inside the window ({info.Rect})");
+        Check(info.Rect.End.Y <= strip + 0.5f, $"the info panel must end above the version strip ({info.Rect.End.Y} vs {strip})");
+        foreach (var other in rects.Where(r => r.Name != "InfoPanel"))
+            Check(!info.Rect.Intersects(other.Rect), $"the info panel must not overlap {other.Name}");
     }
 
     // ---- bookkeeping --------------------------------------------------------------------------------------------------------------------------

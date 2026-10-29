@@ -854,7 +854,21 @@ public sealed partial class TrackingStationView : CanvasLayer
             _lineLabels.Clear();
             foreach (var (caption, value) in info.Lines)
             {
-                var (row, label) = UiKit.Row(caption, value);
+                Control row;
+                Label label;
+                if (caption == "Crew")
+                {
+                    // Plan 749: the crew is one long text (16+ names). Stacked and wrapped inside the panel's width, a single line widened the panel past the window.
+                    var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+                    stack.AddChild(UiKit.Text(caption, UiTheme.FontCaption, UiTheme.TextDim));
+                    label = UiKit.Text(value, UiTheme.FontBody, UiTheme.Text);
+                    label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
+                    stack.AddChild(label);
+                    row = stack;
+                }
+                else
+                    (row, label) = UiKit.Row(caption, value);
                 _infoLines.AddChild(row);
                 _lineLabels.Add((caption, label));
             }
@@ -865,7 +879,11 @@ public sealed partial class TrackingStationView : CanvasLayer
             for (var i = 0; i < info.Lines.Count; i++)
             {
                 if (_lineLabels[i].Value.Text != info.Lines[i].Value)
+                {
                     _lineLabels[i].Value.Text = info.Lines[i].Value;
+                    if (info.Lines[i].Caption == "Crew")
+                        CallDeferred(nameof(Place));
+                }
             }
         }
         _track.Visible = info.TrackText is not null;
