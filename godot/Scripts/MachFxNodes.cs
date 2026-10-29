@@ -65,9 +65,10 @@ void fragment() {
     float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
     float body = pow(clamp(facing, 0.0, 1.0), 1.6);
     float t = UV.y; // 0 at the narrow front rim (the step), 1 at the open aft rim
-    float aft = smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.55, 1.0, t));
+    // Fades to nothing at both rims (owner, 2026-10-29: the open aft rim was a hard edge).
+    float aft = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.3, 1.0, t));
     float flick = 0.85 + 0.15 * sin(TIME * 11.0 + UV.x * 6.0);
-    float a = level * body * cloud * flick * (0.35 + 0.65 * aft) * 0.85;
+    float a = level * body * cloud * flick * aft * 0.9;
     vec3 col = mix(vec3(0.80, 0.86, 0.95), vec3(1.0), body) * light;
     ALBEDO = col;
     ALPHA = clamp(a, 0.0, 1.0);
@@ -190,10 +191,12 @@ void fragment() {
         for (var i = 0; i < _count; i++)
         {
             var step = profile.Collars[i];
-            // The mesh is a unit bell (plan 735): y 0 to 1 aft along the flow, radius 0.2 to 1. A cone opening backwards from the step, 1.9 radii wide at its mouth, 3.4 radii long.
+            // The mesh is a unit bell (plan 735): y 0 to 1 aft along the flow, radius 0.2 to 1. A cone opening backwards from the step,
+            // 1.5 radii wide at its mouth and only a few metres long whatever the craft's size (owner, 2026-10-29: 3.4 radii drew a plane's cone tens of metres long).
             var r = step.Radius;
+            var length = Mathf.Clamp(1.2f * r, 1f, 3f);
             var origin = profile.FrontLocal + axis * step.U;
-            _local[i] = new Transform3D(new Basis(x * (1.9f * r), axis * (3.4f * r), z * (1.9f * r)), origin);
+            _local[i] = new Transform3D(new Basis(x * (1.5f * r), axis * length, z * (1.5f * r)), origin);
         }
     }
 
