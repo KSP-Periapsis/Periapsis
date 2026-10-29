@@ -390,6 +390,9 @@ public sealed partial class DemoFreePlaySession
         var member = Roster.Find(name);
         if (member is null || !member.IsPlayerCrew)
             return "no such crew member";
+        // A tourist belongs to a contract and leaves with it, never by dismissal (owner, 2026-10-29).
+        if (member.Role == CrewRole.Tourist)
+            return "tourists leave when their contract ends";
         return member.Status == CrewStatus.Available ? null : "not available";
     }
 
