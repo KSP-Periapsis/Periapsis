@@ -71,7 +71,7 @@ unsigned and not notarised (Gatekeeper needs right-click, Open); a disabled, com
 The game updates itself from GitHub Releases: at start it asks (Yes/No) when a newer build of its channel exists, and Settings, General, Updates has the opt-out, the Stable/Dev channel, Check now, Update and
 Restore previous version. The release flow that feeds it:
 
-- `.github/workflows/release-weekly.yml` runs every Monday 03:00 UTC (and by hand, "Run workflow"): it builds all three platforms through `distributable-build.yml` and publishes a **pre-release** (the dev
+- `.github/workflows/release-weekly.yml` runs every Friday 03:00 UTC (and by hand, "Run workflow"): it builds all three platforms through `distributable-build.yml` and publishes a **pre-release** (the dev
   channel) tagged `v<YYYY.MM.DD.N>` with `periapsis-<version>-windows.zip`, `-linux.tar.gz`, `-macos.zip` and `SHA256SUMS`; GitHub's generated notes are the release notes. It does nothing when the commit already has a
   release tag. Each archive holds `update-manifest.json` (version, platform).
 - **Promote to stable** (what the stable channel offers): untick "pre-release" on the release's page, or `gh release edit v<tag> --prerelease=false`.
