@@ -948,14 +948,14 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Plan 742 (owner design decision, 2026-10-29, an improvement on the original): whether a stranded person may sit in <paramref name="part"/>. A part with seats that is not a command pod or cockpit
-    /// (no <c>ModuleCommand</c>), and whose model has the EVA hatch <see cref="GoEva"/> steps out of (<see cref="HatchPoint"/> reads the same table). A lone part has no neighbour to block the hatch.
+    /// Plan 742 (owner design decision, 2026-10-29, an improvement on the original): whether a stranded person may sit in <paramref name="part"/>. A part with seats that is not a cockpit (a command pod
+    /// is allowed, owner 2026-10-29), and whose model has the EVA hatch <see cref="GoEva"/> steps out of (<see cref="HatchPoint"/> reads the same table). A lone part has no neighbour to block the hatch.
     /// </summary>
     public bool IsRescueCabin(PartDefinition part) => IsRescueCabin(part, AirlocksByPartName);
 
     /// <summary>Plan 742: <see cref="IsRescueCabin(PartDefinition)"/> against a given hatch table (the install's, in a test).</summary>
     public static bool IsRescueCabin(PartDefinition part, IReadOnlyDictionary<string, Periapsis.Data.Parts.PartAirlock>? hatches) =>
-        !part.HiddenFromCatalogue && PartCrewCapacity.Read(part) > 0 && !ContractModules.Has(part, "ModuleCommand")
+        !part.HiddenFromCatalogue && PartCrewCapacity.Read(part) > 0
         && !part.Name.Contains("cockpit", StringComparison.OrdinalIgnoreCase)
         && hatches is not null && hatches.ContainsKey(part.JoinKey);
 

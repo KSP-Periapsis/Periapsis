@@ -89,7 +89,7 @@ public class Contracts742Tests
     }
 
     [Fact]
-    public void The_cabin_pool_of_the_install_never_holds_a_cockpit_or_pod_and_every_part_has_an_eva_hatch()
+    public void The_cabin_pool_of_the_install_never_holds_a_cockpit_and_every_part_has_an_eva_hatch()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot is not { } root)
             return;
@@ -102,7 +102,6 @@ public class Contracts742Tests
         {
             Assert.True(PartCrewCapacity.Read(part) > 0, part.Name);
             Assert.True(hatches.ContainsKey(part.JoinKey), part.Name);
-            Assert.False(ContractModules.Has(part, "ModuleCommand"), part.Name);
             Assert.DoesNotContain("cockpit", part.Name, StringComparison.OrdinalIgnoreCase);
         }
     }
