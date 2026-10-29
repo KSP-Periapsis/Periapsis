@@ -33,7 +33,10 @@ used is the drawn skin's or the collider's (the same question as the tank end-ca
 Sweep every surface-attached part for a plate that is not flush. Owner, same day: turned by hand it sits flush, so only
 the default orientation on pick-up is wrong; the LT-05 (`miniLandingLeg`) is fine. So compare the two parts' default
 held rotation (the part's own model rotation, `node_attach` direction, or an initial rotation the editor applies) rather
-than the surface normal.
+than the surface normal. Owner, later the same day: the problem is surface mounting on a tank's **sides with angle snap
+off** (free mode): the part is tilted there, while with angle snap on it sits right. So the free-mode orientation on a
+cylinder side is what is wrong (earlier fixes may have covered only the snap path), and the LT-1 is one case of it.
+Measure the mount normal and the part's up against the tank axis in both modes on several tanks.
 
 ### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
 
@@ -76,7 +79,9 @@ collision mesh, as plan 593 made it for domed ends (the editor's surface hit and
 it stands). Check why this tank (and which others) still hit the drawn skin: a collider missing or named differently,
 several colliders, or a mesh collider that is itself rounded. Sweep every tank's end cap. Owner, same day: it is every
 tank, not just this one, so suspect a regression of plan 593 itself (the collider path no longer used, or bypassed by a
-later editor change) before any per-part cause; bisect against plan 593's merge.
+later editor change) before any per-part cause; bisect against plan 593's merge. Also check plan 593's limit (the collider
+hit is used only when it stands close enough to the drawn one, added for the wing's inset hull): near a tank's rim the
+dome curves away from the flat collider end and the fallback to the drawn skin may be what follows the curve.
 
 ### Vapour cone sits beside the craft at any angle of attack - [reported, owner 2026-10-29, screenshot]
 
