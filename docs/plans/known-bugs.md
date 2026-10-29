@@ -25,6 +25,14 @@ hovering or picking one small tank takes only that one. Undoing the later booste
 breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
 653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
 
+### Vapour cone sits beside the craft at any angle of attack - [reported, owner 2026-10-29, screenshot]
+
+The cone is right when the craft points straight into the airflow, but with the nose off the flow it hangs to one side of
+the craft at the step, missing the body. `MachFxNodes.Place` puts each collar at `FrontLocal + axis * U` with `axis`
+the flow direction, so the collar's centre runs along a line through the front point parallel to the flow, which leaves
+the tilted body. Likely fix: centre each collar on the craft's own cross-section at that step (the centroid of the slice)
+while keeping it opening along the flow.
+
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
 
 Near latitude -0.054, longitude 176.588 on the home body the ground drops to the beach as a big, steep wall, while the
