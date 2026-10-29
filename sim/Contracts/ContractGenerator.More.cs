@@ -549,14 +549,15 @@ public sealed partial class ContractGenerator
         var bodyFactor = chosen.Max(c => c.Body.RewardFactor);
         var fundsFactor = _tuning.PrestigeFunds[prestige] * bodyFactor;
         // Plan 748, our own design (an improvement on the original, [H] owner-chosen): the fare of each destination is body factor x (base + per tourist x tourists) x trip factor, summed;
-        // reputation scales by the same body x trip factors (a one-tourist home orbit stays at the install's base).
+        // reputation scales by the same body x trip factors (a one-tourist home orbit stays at the install's base). The fare takes no prestige factor: more stars
+        // already mean more tourists and harder trips (owner, 2026-10-29).
         var fare = chosen.Sum(c => c.Body.RewardFactor * (_tuning.TourFareBase + _tuning.TourFarePerTourist * names.Count) * _tuning.TourTripFactor(c.Goal));
         var tripSum = chosen.Sum(c => c.Body.RewardFactor * _tuning.TourTripFactor(c.Goal));
         var reputationFactor = _tuning.PrestigeReputation[prestige] * tripSum;
         contract.Rewards = new ContractRewards
         {
             AdvanceFunds = System.Math.Round(def.Block("Funds", "BaseAdvance") * fundsFactor),
-            RewardFunds = System.Math.Round(fare * _tuning.PrestigeFunds[prestige]),
+            RewardFunds = System.Math.Round(fare),
             FailureFunds = System.Math.Round(def.Block("Funds", "BaseFailure") * fundsFactor),
             RewardScience = System.Math.Round(def.Block("Science", "BaseReward") * _tuning.PrestigeScience[prestige] * bodyFactor, 1),
             RewardReputation = System.Math.Round(def.Block("Reputation", "BaseReward") * reputationFactor),

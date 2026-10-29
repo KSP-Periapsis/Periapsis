@@ -99,10 +99,11 @@ public class TourismRewards744Tests
             var agent = catalogue.Agents.First(a => a.Name == made.Agent);
             var fundsScale = 1.0 + (agent.Has("Commercial") ? tuning.MentalityStrength * (agent.WeightOf("Commercial") <= 0.0 ? 1.0 : agent.WeightOf("Commercial")) : 0.0);
             var trip = tuning.TourTripFactor(stop.Goal!.Value);
-            var expected = System.Math.Round(factor * (10_000.0 + 6_000.0 * tourists) * trip * tuning.PrestigeFunds[made.Prestige] * fundsScale);
+            // No prestige factor on the fare (owner, 2026-10-29): the table is what a tour pays at any star level.
+            var expected = System.Math.Round(factor * (10_000.0 + 6_000.0 * tourists) * trip * fundsScale);
             if (fundsScale == 1.0 && Examples.TryGetValue((factor, stop.Goal!.Value, tourists), out var example))
             {
-                Assert.Equal(example, made.Rewards.RewardFunds / tuning.PrestigeFunds[made.Prestige], 3);
+                Assert.Equal(example, made.Rewards.RewardFunds, 3);
                 examplesSeen.Add((factor, stop.Goal!.Value, tourists));
             }
             var expectedRep = System.Math.Round(20.0 * tuning.PrestigeReputation[made.Prestige] * factor * trip);
