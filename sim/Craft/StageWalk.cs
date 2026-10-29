@@ -28,6 +28,8 @@ namespace Periapsis.Sim.Craft;
 /// </remarks>
 public static class StageWalk
 {
+    private static readonly IReadOnlyDictionary<string, PartDefinition> EmptyCatalogue = new Dictionary<string, PartDefinition>(StringComparer.Ordinal);
+
     /// <summary>
     /// Pre-computed per-stage input for the walk. The caller determines which engines belong
     /// to each stage and which parts to drop at each stage.
@@ -154,7 +156,7 @@ public static class StageWalk
             var lapG = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var groups = ActiveEngines.BuildThrusterGroups(
                 allParts, active,
-                partCatalogue,
+                partCatalogue ?? EmptyCatalogue,
                 decouplerPartNames, inventory, resourceDensities, thrustLimits);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.thruster-groups", ref lapG);
             if (groups.Count == 0)

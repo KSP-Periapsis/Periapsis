@@ -86,7 +86,7 @@ public sealed partial class DemoFreePlaySession
         }
         foreach (var vessel in snapshot)
         {
-            if (names.Contains(vessel.Vessel.Name) && !World.Vessels.Contains(vessel))
+            if (vessel.Vessel.Name is { } name && names.Contains(name) && !World.Vessels.Contains(vessel))
                 World.AddVessel(vessel);
         }
     }

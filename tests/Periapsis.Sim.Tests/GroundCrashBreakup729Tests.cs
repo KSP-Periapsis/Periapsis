@@ -260,7 +260,6 @@ public class GroundCrashBreakup729Tests
         public readonly List<string> Timeline = new();
         public HashSet<string> DestroyedIds = new(StringComparer.Ordinal);
         public List<int> VesselCounts = new();
-        public Vec3 PrimaryPosition;
     }
 
     private static double SpeedOver(DemoFreePlaySession s, int index)
