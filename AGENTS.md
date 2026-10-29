@@ -253,6 +253,10 @@ framerate when it did not need to.
   - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
     files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
     Build `sim/` for every target (net8.0 only) and `godot/` before pushing.
+  - **No new build warnings** (owner, 2026-10-29). `dotnet build Periapsis.sln` and `godot/Periapsis.Godot.csproj` were at
+    0 warnings on 2026-10-29; a branch fixes every warning it adds (a rebuild with `--no-incremental` shows them all) and
+    reports the count in its hand-back. Do not silence a warning with `!` or `#pragma` when a real null check or removing
+    an unused member fixes it.
   - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
     no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python except running a
     committed script under `docs/analysis-tools/` or `tools/` alone in the command (owner, 2026-10-29: no `-c`, heredoc, stdin,
