@@ -32,6 +32,9 @@ orbit or place), but the contract window shows a single checkmark that ticks onl
 (the original does this): each requirement its own line with its own checkmark, evaluated live against the active
 vessel, so the craft-shape requirements (seats, port, power, fuel, ...) tick already on the pad and only the
 place/orbit line waits for the flight. The contract completes when all lines hold at once at the target.
+Owner, same day: a station in orbit with the 4,000-unit fuel aboard did not tick the fuel line until the vessel's type was
+changed from ship to station. Needing the station type for the contract is fine (as in the original); the fuel line
+(and every craft-content line) must not depend on the type: it should tick from what is aboard.
 
 ### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
 
