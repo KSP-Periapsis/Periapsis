@@ -44,6 +44,44 @@ public sealed class FacilityLevels
         _priceMultiplier = priceMultiplier;
     }
 
+    private Dictionary<string, int>? _overrides;
+    private System.Action? _saveOverrides;
+
+    /// <summary>
+    /// Plan 736: where a game with no levels of its own (sandbox, science) keeps the levels the debug window sets one by one: the map (read from the game, null for none yet) and what writes it back.
+    /// Without this a <see cref="DebugSetLevel"/> there changes nothing.
+    /// </summary>
+    public void UseDebugOverrides(Dictionary<string, int>? overrides, System.Action save)
+    {
+        _overrides = overrides;
+        _saveOverrides = save;
+    }
+
+    /// <summary>The map of debug levels in use (null when none were set); the head writes it into the game's <c>game.json</c>.</summary>
+    public IReadOnlyDictionary<string, int>? DebugOverrides => _overrides;
+
+    /// <summary>
+    /// Plan 736, the debug window's level control: sets one building's level with no payment, in any game mode. A career game writes the level into <c>career.json</c> exactly as an upgrade
+    /// does (<see cref="SetLevel"/>); a mode with no levels of its own stores it as an override of the game's one tier. Raises <see cref="Changed"/> when the level changed.
+    /// </summary>
+    public void DebugSetLevel(string building, int level)
+    {
+        if (!FacilityBuildings.IsUpgradable(building))
+            return;
+        if (Leveled)
+        {
+            SetLevel(building, level);
+            return;
+        }
+        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel);
+        var before = LevelOf(building);
+        _overrides ??= new Dictionary<string, int>();
+        _overrides[building] = clamped;
+        _saveOverrides?.Invoke();
+        if (clamped != before)
+            Changed?.Invoke(building, clamped);
+    }
+
     /// <summary>Raised after a building's level changed: the building and its new level.</summary>
     public event System.Action<string, int>? Changed;
 
@@ -58,7 +96,7 @@ public sealed class FacilityLevels
     {
         var source = FacilityBuildings.LevelSourceOf(building) ?? building;
         if (!Leveled)
-            return _fixedTier;
+            return _overrides is not null && _overrides.TryGetValue(source, out var forced) ? System.Math.Clamp(forced, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel) : _fixedTier;
         if (_state!.FacilityLevels is not { } stored)
             return _fixedTier;
         return stored.TryGetValue(source, out var level) ? System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel) : FacilityBuildings.MinLevel;

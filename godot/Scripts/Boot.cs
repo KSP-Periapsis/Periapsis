@@ -274,9 +274,39 @@ public partial class Boot : Node3D
         var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save, null,
             () => _session.Difficulty.FundsLossMultiplier * (_session.Strategies?.ChargeFactor(StrategyReasons.StructureConstruction) ?? 1.0));
         _session.Facilities = levels;
+        // Plan 736: a game with no levels of its own keeps the debug window's per-building levels in its game.json.
+        if (!levels.Leveled && ActiveGameSlug is { } slug)
+        {
+            Dictionary<string, int>? stored = null;
+            try
+            {
+                stored = GameFolderOrOpen().TryGetGame(slug)?.Info.FacilityLevelOverrides;
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] debug facility levels of game '{slug}' not read: {ex.Message}");
+            }
+            levels.UseDebugOverrides(stored is null ? null : new Dictionary<string, int>(stored), () => SaveFacilityOverrides(slug, levels));
+        }
         levels.Changed += OnFacilityLevelChanged;
         // Plan 424: a strategy's discount on a building's price carries its price in reputation.
         levels.Upgraded += (_, cost) => _session.Strategies?.SettleCharge(StrategyReasons.StructureConstruction, cost);
+    }
+
+    private void SaveFacilityOverrides(string slug, FacilityLevels levels)
+    {
+        try
+        {
+            var folder = GameFolderOrOpen();
+            if (folder.TryGetGame(slug) is not { } game)
+                return;
+            game.Info.FacilityLevelOverrides = levels.DebugOverrides is { } map ? new Dictionary<string, int>(map) : null;
+            folder.WriteGameInfo(slug, game.Info);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] debug facility levels of game '{slug}' not saved: {ex.Message}");
+        }
     }
 
     private int ReadFacilityTier()

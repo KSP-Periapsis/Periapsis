@@ -533,7 +533,17 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         Do(() =>
         {
             Flight.Session!.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
-            Levels.SetLevel(FacilityBuildings.ResearchAndDevelopment, 2);
+            // Plan 736: through the debug window's building-level row, as the owner does it.
+            Flight.OpenDebug();
+            var window = Flight.OpenDebugWindow;
+            Check(window is not null && window.LevelPickers.ContainsKey(FacilityBuildings.ResearchAndDevelopment), "the debug window lists the building level rows");
+            window?.SetFacilityLevel(FacilityBuildings.ResearchAndDevelopment, 2);
+            Check(Levels.LevelOf(FacilityBuildings.ResearchAndDevelopment) == 2, "the debug window's row set the research building to level 2");
+            var saved = CareerStore.Load(_folder.GameDirectoryPath(_slug));
+            Check(saved.FacilityLevels![FacilityBuildings.ResearchAndDevelopment] == 2, "career.json holds the debug-set level");
+            _report["rndDebugRowLevel"] = Levels.LevelOf(FacilityBuildings.ResearchAndDevelopment);
+            window?.ShowCategory("Buildings");
+            _report["debugCategories"] = window?.Categories.ToArray();
         });
         WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for the level-2 research building");
         WaitSeconds(1.0);
@@ -547,6 +557,18 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             Check(names.Contains("col_RnD_bridg2") && !names.Contains("col_Bridge_Mesh"), "the level-2 research building's collision world holds its own walkway bridge (and not the level-3 one)");
             MeasureColliders("colliderMeasureRndLevel2", "the level-2 research building");
         });
+        WaitSeconds(1.0);
+        Do(() => Shot("facilities-debug-buildings.png"));
+        Do(() => Flight.OpenDebugWindow?.ShowCategory("Placement"));
+        WaitSeconds(0.5);
+        Do(() => Shot("facilities-debug-placement.png"));
+        Do(() =>
+        {
+            Flight.CloseDebug();
+            FrameShot();
+        });
+        WaitSeconds(1.0);
+        Do(() => Shot("facilities-hub-rnd2-debug.png"));
     }
 
     /// <summary>Plan 734: every mesh collider against its drawn mesh; the walkway bridges must be within the tolerance of theirs.</summary>

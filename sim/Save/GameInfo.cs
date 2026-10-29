@@ -39,6 +39,13 @@ public sealed class GameInfo
     public int FacilityTier { get; set; } = MaxFacilityTier;
 
     /// <summary>
+    /// Plan 736 (debug): building levels set one by one from the debug window in a game whose mode keeps no levels of its own (sandbox, science), by roster node name. Null reads as none:
+    /// every building is at <see cref="FacilityTier"/>. A career game keeps its levels in <c>career.json</c> instead.
+    /// </summary>
+    [JsonProperty("facilityLevelOverrides", NullValueHandling = NullValueHandling.Ignore)]
+    public System.Collections.Generic.Dictionary<string, int>? FacilityLevelOverrides { get; set; }
+
+    /// <summary>
     /// The agency flag (plan 350): a flag url as the original's save <c>GAME</c> header carries it (<c>flag = Squad/Flags/default</c>), chosen at new game and changed at the
     /// space centre. The save text keeps the same pair; this is the copy the game list and a new session start from. A game written before the field existed reads the default.
     /// </summary>

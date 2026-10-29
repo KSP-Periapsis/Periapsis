@@ -31,7 +31,13 @@ public sealed record DebugActions(
     Func<string?, string>? Science = null,
     Func<IReadOnlyList<(string Id, string Title)>>? Experiments = null,
     DebugCareerActions? Career = null,
-    Func<IReadOnlyList<string>>? CommNet = null);
+    Func<IReadOnlyList<string>>? CommNet = null,
+    DebugFacilityActions? Facilities = null);
+
+/// <summary>Plan 736: the debug window's building levels (any game mode): each building's name and level, and the setter that writes the level and rebuilds the space centre.</summary>
+/// <param name="List">The nine buildings: roster node name, display name, current level (1 to 3).</param>
+/// <param name="Set">Sets a building's level without paying (the same state an upgrade writes; a game with no levels of its own keeps it as a debug override).</param>
+public sealed record DebugFacilityActions(Func<IReadOnlyList<(string Building, string Name, int Level)>> List, Action<string, int> Set);
 
 /// <summary>The research cheats of the debug window (plan 407, career README rule 5): they are also the harness's scenario setup.</summary>
 /// <param name="Enabled">True in a science or career game (the section is shown only then).</param>
@@ -123,13 +129,34 @@ public sealed partial class DebugWindow : DraggablePanel
     public override void _Ready()
     {
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle(true));
-        var column = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth), 0) };
-        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        // Plan 404: the window scrolls when its rows are taller than the screen (the science section made it so at 1152x648).
-        _column = column;
-        _scroll = UiKit.Scroll(column);
+        // Plan 736: a list of categories on the left, the chosen category's controls on the right (as the original's debug window).
+        var outer = new VBoxContainer();
+        outer.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        AddChild(outer);
+        var pages = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth), 0) };
+        pages.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        // Plan 404: the controls scroll when taller than the screen (the science section made it so at 1152x648).
+        _column = pages;
+        _scroll = UiKit.Scroll(pages);
         _scroll.Name = "DebugScroll";
-        AddChild(_scroll);
+        _categoryList = new VBoxContainer { Name = "DebugCategories", CustomMinimumSize = new Vector2(UiTheme.Px(150), 0) };
+        _categoryList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var column = pages; // the page being filled; NewPage swaps it per category
+
+        VBoxContainer NewPage(string category)
+        {
+            var page = new VBoxContainer { Name = "Page_" + category, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            page.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            pages.AddChild(page);
+            var button = UiKit.ActionButton(category);
+            button.Name = "Category_" + category;
+            button.ToggleMode = true;
+            button.Pressed += () => ShowCategory(category);
+            _categoryList.AddChild(button);
+            _categoryButtons[category] = button;
+            _categoryPages[category] = page;
+            return page;
+        }
 
         var header = new HBoxContainer();
         var title = UiKit.Text("Debug", UiTheme.FontHeading);
@@ -139,14 +166,20 @@ public sealed partial class DebugWindow : DraggablePanel
         close.Name = "Close";
         close.Pressed += () => CloseRequested?.Invoke();
         header.AddChild(close);
-        column.AddChild(header);
+        outer.AddChild(header);
         _craft = UiKit.Text(_actions.Craft(), UiTheme.FontCaption, UiTheme.TextDim);
-        column.AddChild(_craft);
-        column.AddChild(UiKit.HorizontalDivider());
+        outer.AddChild(_craft);
+        outer.AddChild(UiKit.HorizontalDivider());
+        var split = new HBoxContainer { Name = "DebugBody" };
+        split.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2));
+        split.AddChild(_categoryList);
+        split.AddChild(_scroll);
+        outer.AddChild(split);
 
         if (_actions.Science is not null && _actions.Experiments is { } experimentList && experimentList() is { Count: > 0 } experiments)
         {
             _experiments = experiments;
+            column = NewPage("Science");
             column.AddChild(UiKit.Section("Science subject"));
             _experimentChoice = new OptionButton
             {
@@ -167,6 +200,7 @@ public sealed partial class DebugWindow : DraggablePanel
         }
         if (_actions.CommNet is { } commNet)
         {
+            column = NewPage("Communication");
             column.AddChild(UiKit.Section("Communication"));
             _commNet = UiKit.Text(string.Join("\n", commNet()), UiTheme.FontCaption, UiTheme.TextDim);
             _commNet.Name = "CommNetReadout";
@@ -175,12 +209,9 @@ public sealed partial class DebugWindow : DraggablePanel
             column.AddChild(_commNet);
             column.AddChild(UiKit.HorizontalDivider());
         }
-        if (_science is not null)
-            column.AddChild(UiKit.HorizontalDivider());
-
-
         if (_actions.Career is { } career && career.Enabled())
         {
+            column = NewPage("Career");
             column.AddChild(UiKit.Section("Research"));
             var science = UiKit.ActionButton("Add 100 science", "Adds 100 science points to the balance");
             science.Name = "AddScience";
@@ -221,10 +252,33 @@ public sealed partial class DebugWindow : DraggablePanel
             column.AddChild(UiKit.HorizontalDivider());
         }
 
+        if (_actions.Facilities is { } facilities)
+        {
+            column = NewPage("Buildings");
+            column.AddChild(UiKit.Section("Building levels"));
+            foreach (var (building, name, level) in facilities.List())
+            {
+                var picker = new OptionButton
+                {
+                    Name = "Level_" + building, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(120), UiTheme.Px(UiTheme.SettingsRowHeight)),
+                    SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+                };
+                for (var l = 1; l <= 3; l++)
+                    picker.AddItem("Level " + l.ToString(CultureInfo.InvariantCulture));
+                picker.Select(level - 1);
+                var captured = building;
+                picker.ItemSelected += index => SetFacilityLevel(captured, (int)index + 1);
+                _levelPickers[building] = picker;
+                column.AddChild(UiKit.FormRow(name, picker));
+            }
+            column.AddChild(UiKit.HorizontalDivider());
+        }
+
         var bodies = _actions.Bodies();
         foreach (var body in bodies)
             _bodyIds.Add(body.Id);
 
+        column = NewPage("Placement");
         column.AddChild(UiKit.Section("Set orbit"));
         _orbitBody = BodyPicker("OrbitBody", bodies);
         var start = _bodyIds.IndexOf(_actions.CurrentBody());
@@ -275,18 +329,42 @@ public sealed partial class DebugWindow : DraggablePanel
             column.AddChild(UiKit.FormRow("", go));
         }
 
-        column.AddChild(UiKit.HorizontalDivider());
-        _status = UiKit.Text("Acts on the active craft only.", UiTheme.FontCaption, UiTheme.TextDim);
+        outer.AddChild(UiKit.HorizontalDivider());
+        _status = UiKit.Text("Placement acts on the active craft only.", UiTheme.FontCaption, UiTheme.TextDim);
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth), 0);
-        column.AddChild(_status);
+        _status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth + 150), 0);
+        outer.AddChild(_status);
+        ShowCategory(_categoryPages.ContainsKey(_lastCategory) ? _lastCategory : "Placement");
         FitToScreen();
+    }
+
+    private VBoxContainer _categoryList = null!;
+    private readonly Dictionary<string, Button> _categoryButtons = new();
+    private readonly Dictionary<string, VBoxContainer> _categoryPages = new();
+    private static string _lastCategory = "Placement";
+
+    /// <summary>Plan 736: the categories of the left-hand list, in order.</summary>
+    public IReadOnlyCollection<string> Categories => _categoryPages.Keys;
+
+    /// <summary>Plan 736: shows one category's controls (the others hide) and marks its button.</summary>
+    public void ShowCategory(string category)
+    {
+        if (!_categoryPages.ContainsKey(category))
+            return;
+        _lastCategory = category;
+        foreach (var (name, page) in _categoryPages)
+        {
+            page.Visible = name == category;
+            _categoryButtons[name].SetPressedNoSignal(name == category);
+        }
+        if (IsInsideTree())
+            FitToScreen();
     }
 
     /// <summary>Plan 404: caps the window's height at what the screen holds (less the margins); the rows scroll beyond it.</summary>
     private void FitToScreen()
     {
-        var limit = GetViewportRect().Size.Y - UiTheme.Px(UiTheme.Margin * 6);
+        var limit = GetViewportRect().Size.Y - UiTheme.Px(UiTheme.Margin * 6) - UiTheme.Px(120); // minus the header, craft line and status row
         _scroll.CustomMinimumSize = new Vector2(0, Mathf.Min(_column.GetCombinedMinimumSize().Y, Mathf.Max(limit, UiTheme.Px(200))));
     }
 
@@ -299,8 +377,30 @@ public sealed partial class DebugWindow : DraggablePanel
         if (_commNet is not null)
             _commNet.Text = string.Join("\n", _actions.CommNet!());
         _craft.Text = _actions.Craft();
+        // Plan 736: a building upgraded elsewhere (its info panel) shows here too.
+        if (_actions.Facilities is { } facilities)
+            foreach (var (building, _, level) in facilities.List())
+                if (_levelPickers.TryGetValue(building, out var picker) && picker.Selected != level - 1)
+                    picker.Select(level - 1);
         RefreshScience();
         FitToScreen();
+    }
+
+    private readonly Dictionary<string, OptionButton> _levelPickers = new();
+
+    /// <summary>Plan 736: the level pickers of the building rows (by roster node name); empty when the window offers none.</summary>
+    public IReadOnlyDictionary<string, OptionButton> LevelPickers => _levelPickers;
+
+    /// <summary>Plan 736: sets a building's level (1 to 3) through the window: the picker shows it and the space centre rebuilds at once.</summary>
+    public void SetFacilityLevel(string building, int level)
+    {
+        if (_actions.Facilities is not { } facilities)
+            return;
+        level = Math.Clamp(level, 1, 3);
+        if (_levelPickers.TryGetValue(building, out var picker) && picker.Selected != level - 1)
+            picker.Select(level - 1);
+        facilities.Set(building, level);
+        _status.Text = building + " set to level " + level.ToString(CultureInfo.InvariantCulture) + ".";
     }
 
     /// <summary>Plan 404: rewrites the science subject label from the flight (the chosen experiment's subject).</summary>
