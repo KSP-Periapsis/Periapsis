@@ -37,7 +37,43 @@ public enum VesselCollisionShapeLevel
 /// Part instance id this sphere belongs to (plan 062). Null for the bounding-sphere level,
 /// which has no per-part mapping.
 /// </param>
-public readonly record struct CollisionSphere(Vec3 CentreBodyMetres, double RadiusMetres, string? PartInstanceId = null);
+/// <param name="Narrowable">
+/// Plan 737: true when the sphere is the bounding sphere of the part's own box, so a facility sweep hit may be refined by the box's surface samples
+/// (<c>DemoFreePlaySession.TryGetFacilitySweepSamples</c>). False for a deployable's cover sphere and the whole-craft sphere.
+/// </param>
+public readonly record struct CollisionSphere(Vec3 CentreBodyMetres, double RadiusMetres, string? PartInstanceId = null, bool Narrowable = false);
+
+/// <summary>
+/// Plan 737: sample spheres covering the surface of a part's oriented box, for the narrow phase of the facility sweep. Each sample sphere sits inside the
+/// box with its far side on the box surface (no overhang on a face); the radius is the box's smallest half extent clamped to 0.1 to 0.3 m, and the spacing
+/// grows with the box so a part gets about 100 samples at most.
+/// </summary>
+public static class PartSweepSamples
+{
+    public const double MinRadiusMetres = 0.1, MaxRadiusMetres = 0.3;
+
+    public static (Vec3[] Points, double Radius) Build(Vec3 centre, Vec3 axisX, Vec3 axisY, Vec3 axisZ, Vec3 half)
+    {
+        var r = System.Math.Min(System.Math.Max(System.Math.Min(half.X, System.Math.Min(half.Y, half.Z)), MinRadiusMetres), MaxRadiusMetres);
+        double ex = System.Math.Max(0, half.X - r), ey = System.Math.Max(0, half.Y - r), ez = System.Math.Max(0, half.Z - r);
+        var area = 8 * (half.X * half.Y + half.Y * half.Z + half.Z * half.X);
+        var s = System.Math.Max(1.6 * r, System.Math.Sqrt(area / 96.0));
+        int nx = (int)System.Math.Ceiling(2 * ex / s), ny = (int)System.Math.Ceiling(2 * ey / s), nz = (int)System.Math.Ceiling(2 * ez / s);
+        var list = new List<Vec3>();
+        for (var i = 0; i <= nx; i++)
+            for (var j = 0; j <= ny; j++)
+                for (var k = 0; k <= nz; k++)
+                {
+                    if (i != 0 && i != nx && j != 0 && j != ny && k != 0 && k != nz)
+                        continue;
+                    var x = nx == 0 ? 0 : -ex + 2 * ex * i / nx;
+                    var y = ny == 0 ? 0 : -ey + 2 * ey * j / ny;
+                    var z = nz == 0 ? 0 : -ez + 2 * ez * k / nz;
+                    list.Add(centre + axisX * x + axisY * y + axisZ * z);
+                }
+        return (list.ToArray(), r);
+    }
+}
 
 /// <summary>One part's oriented box (plan 114), centre relative to the vessel's centre of mass.</summary>
 public readonly record struct PartBox(string PartInstanceId, OrientedBox Box);
@@ -146,7 +182,7 @@ public static class VesselCollisionShape
                     continue;
 
                 var offset = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-                spheres.Add(new CollisionSphere(p.LocalPose.Position + offset - com, radius, p.PartInstanceId));
+                spheres.Add(new CollisionSphere(p.LocalPose.Position + offset - com, radius, p.PartInstanceId, Narrowable: true));
             }
             if (spheres.Count > 0)
                 return (spheres, VesselCollisionShapeLevel.PartExtents);

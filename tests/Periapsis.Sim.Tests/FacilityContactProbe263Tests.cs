@@ -129,7 +129,8 @@ public class FacilityContactProbe263Tests
         var face = Vec3.Dot(pos, u) + reach + 0.4;
         var world = new FacilityCollisionWorld();
         world.AddBox("wall", false, 2, "Tower", u * (face + 1.0) + up * Vec3.Dot(pos, up), u, v, up, new Vec3(1.0, 200, 200));
-        var probe = new FacilityContactProbe(world);
+        // Plan 737: this is the bounding-sphere broad phase's depth; the narrow phase (the default) pushes back by the part's real box.
+        var probe = new FacilityContactProbe(world) { NarrowPhase = false };
 
         // Frame 1 seeds the last clear pose; then the craft moves 1.0 m along u, 0.6 m into the wall's face.
         var first = probe.Measure(session, 1.0 / 60.0);

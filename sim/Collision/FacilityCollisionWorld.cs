@@ -474,6 +474,14 @@ public sealed class FacilityCollisionWorld
     public bool TrySphereCast(Vec3 centre, double radius, Vec3 direction, double maxDistance, out CollisionHit hit) =>
         SphereCast(centre, radius, direction, maxDistance, bvh: true, out hit);
 
+    private readonly List<int> _lastCastOverlapped = new();
+
+    /// <summary>
+    /// Plan 737: the shapes (indices into <see cref="Shapes"/>) the last sphere cast's sphere already overlapped at its start; the cast ignores them. A craft that has already
+    /// reached a wall with its bounding sphere is such a case, and a narrow phase that waits for a cast hit would never see it. Valid until the next cast.
+    /// </summary>
+    public IReadOnlyList<int> LastCastOverlapped => _lastCastOverlapped;
+
     /// <summary>The same query by testing every triangle (reference for tests).</summary>
     public bool TrySphereCastBruteForce(Vec3 centre, double radius, Vec3 direction, double maxDistance, out CollisionHit hit) =>
         SphereCast(centre, radius, direction, maxDistance, bvh: false, out hit);
@@ -526,8 +534,12 @@ public sealed class FacilityCollisionWorld
                 TestSweep(i, c, r, d, ref best, ref bestTri, ref bestPoint, ref bestNormal);
             }
         }
+        _lastCastOverlapped.Clear();
         foreach (var s in _overlapList)
+        {
             _overlapped[s] = false;
+            _lastCastOverlapped.Add(s);
+        }
         _overlapList.Clear();
         if (bestTri < 0)
             return false;

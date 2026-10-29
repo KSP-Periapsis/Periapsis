@@ -104,7 +104,7 @@ public sealed class GearBuildingContact544Tests
 
     [Fact]
     public void Rover_brushing_a_wall_with_a_low_plinth_keeps_its_height_and_stays_upright() =>
-        Hold(new Box("wall", 5.0, 0, 0, 1.0, 200, 200), new Box("plinth", 3.5, 0, 0.4, 0.5, 200, 0.4));
+        Hold(new Box("wall", 5.0, 0, 0, 1.0, 200, 200), new Box("plinth", 3.5, 0, 0.15, 0.5, 200, 0.15));
 
     [Fact]
     public void Rover_hitting_a_skewed_wall_keeps_its_height_and_stays_upright() =>
@@ -116,8 +116,8 @@ public sealed class GearBuildingContact544Tests
 
     [Fact]
     public void Rover_straddling_a_low_footing_under_its_body_keeps_its_height_and_stays_upright() =>
-        // A building's footing 0.55 m high and 1 m wide between the wheel tracks.
-        Hold(new Box("footing", 5.0, 0, 0.275, 0.5, 0.5, 0.275));
+        // A building's footing 0.8 m high and 1 m wide between the wheel tracks (plan 737: the sweep tests the body by its own box, which clears a 0.55 m footing).
+        Hold(new Box("footing", 5.0, 0, 0.4, 0.5, 0.5, 0.4));
 
     [Fact]
     public void A_support_report_of_a_surface_the_wheels_do_not_stand_on_does_not_take_the_wheels_off_the_ground()

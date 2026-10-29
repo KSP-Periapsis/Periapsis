@@ -569,7 +569,53 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         });
         WaitSeconds(1.0);
         Do(() => Shot("facilities-hub-rnd2-debug.png"));
+
+        // I. Plan 737: the stock plane taxis under the level-2 walkway bridge (underside 3.76 m, the plane's hull 3.2 m): the facility sweep tests it by its parts' own boxes, so nothing stops it.
+        // (The Aeris 4A needs the Spaceplane Hangar's higher limits: every building to level 3, the research building back to 2.)
+        Do(() =>
+        {
+            Flight.Session!.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
+            SetEveryLevel(3);
+            Levels.DebugSetLevel(FacilityBuildings.ResearchAndDevelopment, 2);
+        });
+        WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for the bridge walk");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var refusal = Flight.Session!.LaunchFacilityRefusalForCraftFile(InstallCraft("SPH", "Aeris 4A"), CraftFacility.Sph, SpawnSite.Runway);
+            Check(Flight.LaunchCraftAt(InstallCraft("SPH", "Aeris 4A"), CraftFacility.Sph, SpawnSite.Runway), "the Aeris 4A runway launch must go ahead: " + refusal);
+            _bridgeHits.Clear();
+        });
+        WaitSeconds(2.0);
+        for (var step = 0; step <= 200; step++)
+        {
+            var z = -160.0 - step * 0.25;
+            var shot = step == 100; // z -185: under the middle of the bridge
+            DoThenWait(() =>
+            {
+                var session = Flight.Session!;
+                var at = Flight.Site!.Frame.LocalToBodyFixed((-464f, 24.9f, (float)z));
+                var (latitude, longitude, _) = Periapsis.Sim.Frames.BodyFixedFrame.ToSpherical(new Periapsis.Sim.Math.Vec3(at.X, at.Y, at.Z));
+                if (!session.DebugLandOnSurface(session.PadBodyId, latitude * 180.0 / Math.PI, longitude * 180.0 / Math.PI, out var message))
+                    Check(false, "the debug placement under the bridge was refused: " + message);
+            }, 3);
+            _steps.Add(() =>
+            {
+                if (Flight.Session!.FacilityProbe?.LastSweepHit is { } hit && hit.Contains("bridg", StringComparison.OrdinalIgnoreCase))
+                    _bridgeHits.Add((z, hit));
+                return true;
+            });
+            if (shot)
+                Do(() => Shot("facilities-plane-under-bridge.png"));
+        }
+        Do(() =>
+        {
+            _report["planeUnderBridgeBridgeSweepHits"] = _bridgeHits.Count;
+            Check(_bridgeHits.Count == 0, $"the stock plane taxiing under the level-2 bridge must not touch it: {_bridgeHits.Count} sweep hits, first {(_bridgeHits.Count > 0 ? _bridgeHits[0].ToString() : "")}");
+        });
     }
+
+    private readonly List<(double Z, string Hit)> _bridgeHits = new();
 
     /// <summary>Plan 734: every mesh collider against its drawn mesh; the walkway bridges must be within the tolerance of theirs.</summary>
     private void MeasureColliders(string key, string label)

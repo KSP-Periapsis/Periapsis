@@ -10315,9 +10315,30 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     public IReadOnlyList<CollisionSphere> GetFacilityCollisionSpheres()
     {
         var rigid = RigidCollisionSpheres();
+        if (FacilitySweepFloor() is not { } floor || !TryPrimaryPhys(out var phys, out var body))
+            return rigid;
+        var up = phys.Position.Normalized;
+        var shrunk = new List<CollisionSphere>(rigid.Count);
+        foreach (var sphere in rigid)
+        {
+            var lowest = VesselCollisionShape.LowestPointAlong(sphere, EffectiveAttitude, up);
+            var radius = lowest < floor ? sphere.RadiusMetres - (floor - lowest) : sphere.RadiusMetres;
+            if (radius > 0.05)
+                shrunk.Add(sphere with { RadiusMetres = radius });
+        }
+
+        return shrunk.Count > 0 ? shrunk : rigid;
+    }
+
+    /// <summary>
+    /// Plan 737: the lowest height (m, along up, relative to the centre of mass; negative) a rigid part of a landed ground-contact vessel may reach in the
+    /// facility sweep, or null when the vessel is not resting on its suspension. See <see cref="GetFacilityCollisionSpheres"/>.
+    /// </summary>
+    public double? FacilitySweepFloor()
+    {
         if (!IsGroundContactVessel || !IsLanded || IsCrashed || !TryPrimaryPhys(out var phys, out var body)
             || phys.Position.SqrMagnitude == 0 || body.EquatorialRadius is not > 0)
-            return rigid;
+            return null;
 
         // Resting on its suspension: no rigid sphere may reach lower than FacilitySweepGroundMargin
         // above the ground the wheels stand on. The spheres are bounding spheres, far fatter than
@@ -10329,18 +10350,55 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var theta = body.RotationAngleAt(phys.UniversalTime);
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(BodyFixedFrame.FromInertial(phys.Position, theta));
         var height = phys.Position.Magnitude - SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
-        var up = phys.Position.Normalized;
-        var floor = -(height - FacilitySweepGroundMargin);
-        var shrunk = new List<CollisionSphere>(rigid.Count);
-        foreach (var sphere in rigid)
-        {
-            var lowest = VesselCollisionShape.LowestPointAlong(sphere, EffectiveAttitude, up);
-            var radius = lowest < floor ? sphere.RadiusMetres - (floor - lowest) : sphere.RadiusMetres;
-            if (radius > 0.05)
-                shrunk.Add(sphere with { RadiusMetres = radius });
-        }
+        return -(height - FacilitySweepGroundMargin);
+    }
 
-        return shrunk.Count > 0 ? shrunk : rigid;
+    private IReadOnlyList<CraftAssemblyPart>? _sweepSampleParts;
+    private Vec3 _sweepSampleCom;
+    private readonly Dictionary<string, (Vec3[] Points, double Radius)?> _sweepSamples = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Plan 737: the narrow phase of the facility sweep. The sample spheres (centres in the assembly frame relative to the centre of mass, the convention of
+    /// <see cref="CollisionSphere.CentreBodyMetres"/>) that cover the surface of a part's real box, so the sweep tests the part by its shape and not by its
+    /// bounding sphere (up to 0.7 m beyond the hull). Built on first use per part and kept until the part list is replaced.
+    /// </summary>
+    public bool TryGetFacilitySweepSamples(string partInstanceId, out Vec3[] points, out double radius)
+    {
+        points = Array.Empty<Vec3>();
+        radius = 0;
+        var parts = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
+        if (parts is null || _partExtentsByPartName is null)
+            return false;
+        if (!ReferenceEquals(_sweepSampleParts, parts))
+        {
+            _sweepSamples.Clear();
+            _sweepSampleParts = parts;
+            _sweepSampleCom = CraftAssembly.ComputeCom(parts);
+        }
+        if (!_sweepSamples.TryGetValue(partInstanceId, out var cached))
+        {
+            cached = null;
+            var com = _sweepSampleCom;
+            foreach (var p in parts)
+            {
+                if (p.PartInstanceId != partInstanceId)
+                    continue;
+                if (p.PartName is { } name && Data.Parts.PartExtentKey.TryGet(_partExtentsByPartName, name, p.Variant, p.B9Key, out var cube))
+                {
+                    var rot = p.LocalPose.Rotation;
+                    var centre = p.LocalPose.Position + rot.Rotate(p.Flipped(new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z))) - com;
+                    var half = new Vec3(cube.Extent.X * 0.5, cube.Extent.Y * 0.5, cube.Extent.Z * 0.5);
+                    cached = PartSweepSamples.Build(centre, rot.Rotate(Vec3.UnitX), rot.Rotate(Vec3.UnitY), rot.Rotate(Vec3.UnitZ), half);
+                }
+                break;
+            }
+            _sweepSamples[partInstanceId] = cached;
+        }
+        if (cached is not { } c)
+            return false;
+        points = c.Points;
+        radius = c.Radius;
+        return true;
     }
 
     /// <summary>Clearance (m) the facility sweep keeps between a landed ground-contact vessel's rigid spheres and the ground.</summary>

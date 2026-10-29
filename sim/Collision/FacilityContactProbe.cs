@@ -63,6 +63,9 @@ public sealed class FacilityContactProbe
     /// <summary>Extra radius added to each sphere for skin-width tolerance (metres).</summary>
     public double SkinWidthMetres { get; set; } = 0.05;
 
+    /// <summary>Plan 737: refine a bounding-sphere sweep hit by sweeping the part's own box surface (on); off gives the bounding spheres alone, for tests that compare the two.</summary>
+    public bool NarrowPhase { get; set; } = true;
+
     /// <summary>How far below the lowest sphere centre the support cast extends (metres).</summary>
     public double SupportCastExtraMetres { get; set; } = 5.0;
 
@@ -204,6 +207,8 @@ public sealed class FacilityContactProbe
         string? sweepHit = null;
         var contacts = new List<ObstacleContact>();
         var allClear = true;
+        double? floor = null; // plan 737: asked of the session only when a narrow phase needs it (the ground height read is not free)
+        var floorKnown = false;
         foreach (var sphere in spheres)
         {
             // CentreBodyMetres is ASSEMBLY frame despite its name: convert before the attitude, as every sim reader does (plan 089).
@@ -218,17 +223,46 @@ public sealed class FacilityContactProbe
                 continue;
             var sweepDir = delta / sweepDistance;
 
-            if (!_world.TrySphereCast(clearCentre, radius, sweepDir, sweepDistance, out var hit))
+            var castHit = _world.TrySphereCast(clearCentre, radius, sweepDir, sweepDistance, out var hit);
+            var shape = castHit ? _world.Shapes[hit.ShapeIndex] : default!;
+            var broad = castHit && !(shape.IsGround || _roofShapes.Contains(hit.ShapeIndex));
+            var narrowable = NarrowPhase && sphere.Narrowable && sphere.PartInstanceId is not null;
+            // Plan 737: the cast ignores a shape its sphere already overlaps at its start, which a bounding sphere does long before the part itself reaches a wall.
+            // That shape is still a candidate for the narrow phase (not for the broad one: a craft already inside a bounding sphere's reach is not stopped by it).
+            var overlapping = false;
+            if (!broad && narrowable)
+            {
+                foreach (var index in _world.LastCastOverlapped)
+                {
+                    if (!(_world.Shapes[index].IsGround || _roofShapes.Contains(index)))
+                    {
+                        overlapping = true;
+                        break;
+                    }
+                }
+            }
+            if (!broad && !overlapping)
                 continue;
-            var shape = _world.Shapes[hit.ShapeIndex];
-            if (shape.IsGround || _roofShapes.Contains(hit.ShapeIndex))
+
+            var centreAtImpact = clearCentre + sweepDir * (castHit ? hit.Distance : 0);
+            // Plan 737: the bounding sphere is only the broad phase. A part's own box surface, swept as small spheres, decides whether the part touches.
+            if (narrowable && session.TryGetFacilitySweepSamples(sphere.PartInstanceId!, out var samples, out var sampleRadius))
+            {
+                if (!floorKnown)
+                {
+                    floor = session.FacilitySweepFloor();
+                    floorKnown = true;
+                }
+                if (!NarrowSweep(samples, sampleRadius + SkinWidthMetres, lastClearPos, lastClearAtt, current, attitude, floor, out hit, out shape, out centreAtImpact, out currentCentre))
+                    continue;
+            }
+            else if (!broad)
                 continue;
 
             allClear = false;
             NoteTouch(shape);
             sweepHit = $"{shape.Name} (part {sphere.PartInstanceId})";
 
-            var centreAtImpact = clearCentre + sweepDir * hit.Distance;
             // Depth the current pose sits past the impact pose, along the outward normal: positive when the craft has moved into the surface.
             var pushBack = Vec3.Dot(centreAtImpact - currentCentre, hit.Normal);
             if (pushBack < 0)
@@ -265,6 +299,46 @@ public sealed class FacilityContactProbe
             TouchedFacilities = _touched.OrderBy(t => t.Roster).Select(t => t.Name).ToList(),
             RaycastMilliseconds = rayMs,
         };
+    }
+
+    /// <summary>
+    /// Plan 737: sweeps a part's box-surface sample spheres from the last clear pose to the current one and returns the earliest hit on a shape that is not
+    /// ground or a roof the craft stands on. A sample whose sphere would reach lower than the ground margin of a landed craft is left out, as the broad
+    /// phase trims its sphere. <paramref name="sampleCurrent"/> is the sample's centre in the current pose (what the hit's push-back is measured from).
+    /// </summary>
+    private bool NarrowSweep(Vec3[] samples, double radius, Vec3 lastClearPos, Quat lastClearAtt, Vec3 current, Quat attitude, double? floor,
+        out CollisionHit best, out CollisionShape bestShape, out Vec3 centreAtImpact, out Vec3 sampleCurrent)
+    {
+        best = default;
+        bestShape = default!;
+        centreAtImpact = default;
+        sampleCurrent = default;
+        var found = false;
+        var up = current.Normalized;
+        foreach (var assembly in samples)
+        {
+            var body = CraftAssembly.AssemblyToBodyPosition(assembly);
+            var cur = current + attitude.Rotate(body);
+            if (floor is { } f && Vec3.Dot(attitude.Rotate(body), up) - radius < f)
+                continue;
+            var clear = lastClearPos + lastClearAtt.Rotate(body);
+            var delta = cur - clear;
+            var dist = delta.Magnitude;
+            if (dist < 1e-6)
+                continue;
+            var dir = delta / dist;
+            if (!_world.TrySphereCast(clear, radius, dir, found ? System.Math.Min(dist, best.Distance) : dist, out var hit))
+                continue;
+            var shape = _world.Shapes[hit.ShapeIndex];
+            if (shape.IsGround || _roofShapes.Contains(hit.ShapeIndex))
+                continue;
+            found = true;
+            best = hit;
+            bestShape = shape;
+            centreAtImpact = clear + dir * hit.Distance;
+            sampleCurrent = cur;
+        }
+        return found;
     }
 
     /// <summary>How far above a person's centre the facility ray starts, and how far below it the ground may be and still count (metres): a person on a ladder is a few metres up.</summary>
