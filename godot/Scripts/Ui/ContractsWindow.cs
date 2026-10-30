@@ -75,6 +75,9 @@ public sealed partial class ContractsWindow : DraggablePanel
     /// <summary>Plan 486: true where nobody else refreshes the window (the editor and the space centre): it redraws itself while it is shown.</summary>
     public bool AutoRefresh { get; set; }
 
+    /// <summary>Plan 771: where the window reads its marks from when it is not the flight's (the editor gives the craft being built); null reads nothing.</summary>
+    public System.Func<Periapsis.Sim.Contracts.VesselObservation?>? ObservationSource { get; set; }
+
     private ulong _lastLiveMs;
 
     public override void _Process(double delta)
@@ -93,10 +96,10 @@ public sealed partial class ContractsWindow : DraggablePanel
     {
         // The live reading builds the vessel's observation: five times a second is plenty for a row that changes colour.
         var now = Time.GetTicksMsec();
-        if (Live && _shown != "\0" && now - _lastLiveMs < 200)
+        if ((Live || ObservationSource is not null) && _shown != "\0" && now - _lastLiveMs < 200)
             return;
         _lastLiveMs = now;
-        var tracker = _model.Tracker(Live);
+        var tracker = ObservationSource is { } source ? _model.Tracker(source()) : _model.Tracker(Live);
         _header.Text = tracker.Count == 0 ? "No active contracts" : tracker.Count.ToString(CultureInfo.InvariantCulture) + (tracker.Count == 1 ? " active contract" : " active contracts");
         var signature = MissionControlModel.TrackerSignature(tracker) + "|" + _session.TargetKey + "|" + CanViewInStation;
         if (signature == _shown)

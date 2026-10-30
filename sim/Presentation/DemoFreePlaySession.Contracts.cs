@@ -228,6 +228,36 @@ public sealed partial class DemoFreePlaySession
         return "Test for " + (holders.All(c => c.Number == 0) ? "a contract" : string.Join(", ", holders.Where(c => c.Number > 0).Select(c => c.NumberText)));
     }
 
+    /// <summary>
+    /// Plan 771: what the engine would see of the craft being built in the editor (seats, what its parts can do, the parts, the resources aboard, the vessel type), on the launch site, or null for an empty draft.
+    /// The contracts window in the editor reads its lines against this, with the same rules as in flight; the place lines stay unticked (the craft is on the ground).
+    /// </summary>
+    public VesselObservation? ContractObservationOfDraft(EditorAssemblyDraft draft, string vesselType = "Ship")
+    {
+        if (draft.Entries.Count == 0)
+            return null;
+        var parts = new List<PartRef>();
+        var capacity = 0;
+        var caps = new HashSet<string>(StringComparer.Ordinal);
+        var resources = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var e in draft.Entries)
+        {
+            parts.Add(new PartRef(e.EntryId, e.PartName));
+            capacity += CrewCapacityOf(e.PartName);
+            if (PartDefinitionByName(e.PartName) is not { } definition)
+                continue;
+            foreach (var capability in ContractModules.CapabilitiesOf(definition))
+                caps.Add(capability);
+            foreach (var spec in CraftResourceBuilder.ParseResourceNodes(definition.SourceNode))
+            {
+                var held = e.LaunchSettings?.ResourceFills is { } fills && fills.TryGetValue(spec.Name, out var fill) ? System.Math.Max(0.0, System.Math.Min(spec.MaxAmount, fill)) : spec.MaxAmount;
+                resources[spec.Name] = (resources.TryGetValue(spec.Name, out var before) ? before : 0.0) + held;
+            }
+        }
+        return new VesselObservation("(craft in the editor)", HomeBodyName, ContractSituation.PreLaunch, 0.0, 0.0, 0.0, null, null, null, false, Array.Empty<string>(), parts, Array.Empty<PartRef>(),
+            vesselType, capacity, Array.Empty<string>(), resources, caps.OrderBy(c => c, StringComparer.Ordinal).ToList(), null);
+    }
+
     /// <summary>Plan 486: what the engine sees of the vessel the player flies, or null when there is none (the contracts panel lights conditions against it).</summary>
     public VesselObservation? ContractObservationOfPrimary() =>
         PrimaryVesselIndex >= 0 && PrimaryVesselIndex < World.Vessels.Count ? ContractObservationOf(PrimaryVesselIndex) : null;

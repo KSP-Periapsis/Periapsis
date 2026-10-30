@@ -317,7 +317,10 @@ public sealed class MissionControlModel
             {
                 // Plan 756: every requirement is a line of its own with its own mark, read live against the vessel the player flies: the craft's own lines (type, seats, port, power, antenna) hold on the pad,
                 // and only the place line waits for the flight. A vessel that was there when the contract was accepted counts for none of them (a new vessel is asked for).
-                var asked = live is not null && !done && _session.ContractsActive && !p.Excluded.Contains(live.Name) ? live : null;
+                // Plan 771: the lines read the vessel as it is, also one that was flying at the accept (those ticked nothing, so the owner's craft in orbit showed no green); completion still asks for a new vessel, and a note says so.
+                var asked = live is not null && !done && _session.ContractsActive ? live : null;
+                if (asked is not null && p.Excluded.Contains(asked.Name))
+                    lines.Add("This vessel was flying when the contract was accepted; a new vessel completes it");
                 void Requirement(string text, Func<VesselObservation, bool> holds)
                 {
                     lines.Add(text);
@@ -372,7 +375,7 @@ public sealed class MissionControlModel
             liveMet = true;
         // Plan 756: a part, a resource or a crew trait asked of the vessel is a line with its own mark, ticked from what the vessel the player flies holds (never from its type or its place).
         var companion = p.Kind is ParameterKind.HasPart or ParameterKind.HasResource or ParameterKind.HasCrewTrait;
-        if (companion && live is not null && !done && _session.ContractsActive && !p.Excluded.Contains(live.Name) && ContractEngine.CompanionMetFor(p, live))
+        if (companion && live is not null && !done && _session.ContractsActive && ContractEngine.CompanionMetFor(p, live))
             liveMet = true;
         // The build's own lines say what is missing, and a companion that holds has nothing missing.
         if (!string.IsNullOrEmpty(p.Detail) && p.State == ParameterState.Incomplete && p.Kind != ParameterKind.BuildVessel && !(companion && liveMet))
@@ -504,7 +507,14 @@ public sealed class MissionControlModel
         if (!_session.ContractsActive)
             return Array.Empty<TrackerContract>();
         // Plan 486: with <paramref name="live"/> the conditions are read against the vessel the player flies, so the panel can light them up.
-        var observation = live ? _session.ContractObservationOfPrimary() : null;
+        return Tracker(live ? _session.ContractObservationOfPrimary() : null);
+    }
+
+    /// <summary>Plan 771: the tracker read against <paramref name="observation"/> (the flown vessel, or the craft being built in the editor); null reads nothing.</summary>
+    public IReadOnlyList<TrackerContract> Tracker(VesselObservation? observation)
+    {
+        if (!_session.ContractsActive)
+            return Array.Empty<TrackerContract>();
         return Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, NumberedTitleOf(c), ChipOf(c), c.Parameters.Select(p => ParameterOf(c, p, observation)).ToList(), ContractPrestigeRules.Stars(c.Prestige))).ToList();
     }
 

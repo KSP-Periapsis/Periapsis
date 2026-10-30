@@ -321,6 +321,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
         WaitSeconds(1.0);
         BuildEditorPanelSteps(); // plan 486
+        BuildEditorStationSteps(); // plan 771
         // Plan 644: a rescue accepted in the hub must still have its person out there after the launch.
         Do(() =>
         {
@@ -369,6 +370,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         });
         BuildFlightPanelSteps(); // plan 486
         BuildStationLineSteps(); // plan 756
+        BuildAcceptedStationSteps(); // plan 771
         BuildFlightMarkerSteps();
         BuildRescueMapSteps(); // plan 644
     }

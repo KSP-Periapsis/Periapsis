@@ -80,11 +80,25 @@ public class Contracts756Tests
         Assert.False(shown[2].Met);  // no docking port (the capabilities are in the contract's order)
         Assert.True(shown[3].Met);   // power
         Assert.True(shown[4].Met);   // in orbit
-        // Nothing is read without a vessel, and a vessel that was there at the accept counts for no line.
+        // Nothing is read without a vessel.
         Assert.All(Model().ParameterOf(Build()).ConditionRows, r => Assert.False(r.Met));
-        var old = Build();
-        old.Excluded.Add("Hub");
-        Assert.All(Model().ParameterOf(old, Obs(ContractSituation.Orbiting, "Station", 2, ContractCapabilities.DockingPort, ContractCapabilities.Power)).ConditionRows, r => Assert.False(r.Met));
+    }
+
+    [Fact]
+    public void A_vessel_that_was_flying_at_the_accept_still_ticks_its_lines_with_a_note_and_the_save_keeps_it()
+    {
+        // Plan 771 (owner): the craft in orbit when the contract was accepted showed no green line at all.
+        var f = new ContractFixture426(7, null).WithProgress("Launch", "Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        var offered = f.Offer(ContractTypes.Station, x => x.Body == "Home") ?? f.Offer(ContractTypes.Station);
+        Assert.NotNull(offered);
+        var hub = ContractFixture426.Obs("Hub", "Home", ContractSituation.Orbiting, 0.0, "Station", 9, ContractCapabilities.All);
+        f.Accept(offered!, new[] { hub });
+        var saved = Newtonsoft.Json.JsonConvert.DeserializeObject<Contract>(Newtonsoft.Json.JsonConvert.SerializeObject(offered))!;
+        var build = saved.Parameters.First(p => p.Kind == ParameterKind.BuildVessel);
+        Assert.Contains("Hub", build.Excluded);
+        var shown = Model().ParameterOf(build, hub);
+        Assert.Contains(shown.Lines, l => l.StartsWith("This vessel was flying", StringComparison.Ordinal));
+        Assert.Contains(shown.ConditionRows, r => r.Met);
     }
 
     [Fact]

@@ -1666,6 +1666,8 @@ public sealed partial class VesselEditor : Node
         {
             // Left of the crew window, at the staging column's height: the strip under the top bar (career bar, limits line) stays clear.
             _contracts = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "editor-contracts" };
+            // Plan 771: the lines tick for what the craft being built already meets (the place lines wait: it is on the ground).
+            _contracts.ObservationSource = () => session.ContractObservationOfDraft(_draft);
             _contracts.SetAnchorsPreset(Control.LayoutPreset.TopRight);
             _contracts.GrowHorizontal = Control.GrowDirection.Begin;
             _contracts.OffsetRight = -UiTheme.Px(UiTheme.Margin * 3f + UiTheme.EditorStagingWidth + UiTheme.EditorCrewWidth);
