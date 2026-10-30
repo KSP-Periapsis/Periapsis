@@ -31,6 +31,8 @@ public sealed partial class TrackingStationController : Node
     private string _signature = "";
     private string? _selectedKey;
     private int _focusedBody = -1;
+    private string? _lastKey; // plan 755: the focus the station was left with, kept for the session
+    private int _lastBody = -1;
     private double _sinceRefresh;
     private bool _active;
     private ConfirmDialog? _confirm;
@@ -152,10 +154,14 @@ public sealed partial class TrackingStationController : Node
         _view.SetWaypointFilter(_waypointFilter, false);
         _view.SetWaypointPanel(null);
         Refresh(force: true);
-        if (_visible.Count > 0)
+        // Plan 755: the station opens on the last focus of this session (a vessel still listed, or a body), else on the home body; never on the
+        // first listed object (an asteroid, debris or a flag is not a default focus).
+        if (_lastKey is not null && _rowsByKey.TryGetValue(_lastKey, out var last) && Select(_lastKey))
+            _map.AimOutwardFromVessel(last.Index); // plan 635
+        else if (_lastBody >= 0)
         {
-            Select(KeyOf(_visible[0].Index)!);
-            _map.AimOutwardFromVessel(_visible[0].Index); // plan 635
+            FocusBody(_lastBody);
+            _map.AimAtSpaceCentre();
         }
         else
         {
@@ -172,6 +178,8 @@ public sealed partial class TrackingStationController : Node
         _view.EndRename(false);
         _selectedWaypoint = null;
         _view.SetWaypointPanel(null);
+        _lastKey = _selectedKey;
+        _lastBody = _selectedKey is null ? _focusedBody : -1;
         _active = false;
         _view.Visible = false;
         _map.LeaveStation();
@@ -261,10 +269,7 @@ public sealed partial class TrackingStationController : Node
         if (_selectedKey is not null && !_rowsByKey.ContainsKey(_selectedKey))
         {
             _selectedKey = null;
-            if (_visible.Count > 0)
-                Select(_keys[_visible[0].Index]);
-            else
-                FocusBody(_session.PadBodyId);
+            FocusBody(_session.PadBodyId); // plan 755: the home body, not the first listed object
         }
         else if (_selectedKey is not null && _rowsByKey.TryGetValue(_selectedKey, out var current) && _map.FocusVesselIndex != current.Index)
         {

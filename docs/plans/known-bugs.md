@@ -17,14 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor: a symmetry group inside a branch is lost when the branch is picked up and attached again - [reported, owner 2026-10-29]
-
-Owner's steps: 5 small tanks placed with symmetry under a large tank, engines below them (hovering one lights all 5).
-Pick up the large tank (the branch comes along), hold it, place a new large tank, attach the held branch to it: now
-hovering or picking one small tank takes only that one. Undoing the later boosters does not help; the reattach is what
-breaks the group. Likely the branch's entries get new ids on reattach without the symmetry links being remapped (plans
-653 and 719 touch this). Fix: keep every symmetry group inside a branch through pick-up and reattach; test the steps.
-
 ### Editor: the LT-1 landing strut surface-mounts with its plate tilted outward - [reported, owner 2026-10-29]
 
 Placed on a tank's side, the stock `landingLeg1` (LT-1) sits with its mounting plate at an angle outward instead of flat
@@ -48,12 +40,6 @@ A part held free (not snapped) in the vertical building moves on a fixed, predef
 can pass through the camera or run away from the viewer, so the part flies off or jumps. Owner's wish: the plane faces the
 camera and passes through the centre of the root part, so the held part always moves across the screen at the craft's
 depth. Check what the original does (it behaves like this) and do the same in both buildings.
-
-### Tracking station opens focused on an unknown object instead of the home body - [reported, owner 2026-10-29]
-
-Since asteroids (unknown objects) exist in the world, opening the tracking station focuses one of them rather than the home
-body. The original opens on the home body (or keeps the last focus within the session); an unknown object, debris or a
-flag is never the default focus. Likely the default pick takes the first vessel in the list, which is now an asteroid.
 
 ### Contracts: a station or base contract shows one checkmark, only when everything is met in orbit - [reported, owner 2026-10-29]
 

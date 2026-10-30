@@ -279,6 +279,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
             Do(() => Shot("tracking-filter-" + filter.ToString().ToLowerInvariant()));
         }
         DoThenWait(() => Press(FilterButton(TrackingFilter.All)), 3);
+        DoThenWait(() => Press(T.View.RowButtons[T.View.RowButtons.Keys.First()]), 3); // plan 755: the station no longer opens on a row
         Do(CheckSelectionSurvivesRefresh);
 
         // E. Select and focus: a row; a click on a marker.
@@ -506,6 +507,14 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckUntrackedAgain);
         DoThenWait(() => Press(FilterButton(TrackingFilter.All)), 3);
 
+        // Plan 755: the home body is the focus, the station is left and opened again with the asteroids in the world: it opens on the home body.
+        DoThenWait(() => Press(T.View.BodyButtons[S.PadBodyId]), 3);
+        DoThenWait(() => Press(T.View.BackButton), 3);
+        Do(CheckBackToHub);
+        DoThenWait(() => ClickStationBuilding("reopen3"), 4);
+        WaitUntil(StationUp, 30, "the station for the home-body check");
+        Do(CheckOpenOnHomeWithAsteroids);
+
         // O. Back: the hub works again, and the flight resumes from the pad.
         DoThenWait(() => Press(T.View.BackButton), 3);
         Do(CheckBackToHub);
@@ -705,7 +714,17 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(flight.TrackingActive && flight.StationMap is { StationMode: true, Active: true }, "the station must open from the hub");
         Check(!flight.Hub.View.Visible && !flight.Hub.Picker.Enabled && !flight.FlightCamera.InputEnabled, "the hub's overlay, picker and camera must be off in the station");
         Check(S.Frozen, "the session stays frozen in the station");
-        Check(flight.Tracking.SelectedKey is not null, "the first row is selected when the station opens");
+        Check(flight.Tracking.SelectedKey is null && flight.StationMap?.FocusBodyId == S.PadBodyId, "plan 755: the station opens on the home body, not on the first row");
+    }
+
+    /// <summary>Plan 755: with asteroids present and the home body the last focus, the station opens on the home body, no row selected.</summary>
+    private void CheckOpenOnHomeWithAsteroids()
+    {
+        var untracked = S.UntrackedSpaceObjectCount();
+        _report["openWithAsteroids"] = new Dictionary<string, object?> { ["untracked"] = untracked, ["selected"] = Flight.Tracking!.SelectedKey, ["focusBody"] = Flight.StationMap?.FocusBodyId, ["focusVessel"] = Flight.StationMap?.FocusVesselIndex };
+        Check(untracked == 3, "the asteroids must still be in the world: " + untracked);
+        Check(Flight.Tracking.SelectedKey is null && Flight.StationMap?.FocusBodyId == S.PadBodyId && Flight.StationMap.FocusVesselIndex < 0,
+            "plan 755: the station must open on the home body, not on an asteroid or the first row");
     }
 
     private void CheckOverlaysHidden()

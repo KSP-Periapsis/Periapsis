@@ -100,6 +100,9 @@ public sealed partial class EditorCheck
             case "stack":
                 AddSym633Stack();
                 break;
+            case "reattach":
+                AddSym755Reattach();
+                break;
             default:
                 Do(() => Fail("-sym633 takes sph, vab, shot or stack"));
                 break;

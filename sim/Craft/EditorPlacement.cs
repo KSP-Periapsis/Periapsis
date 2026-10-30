@@ -677,6 +677,24 @@ public static class EditorPlacement
             if (old.StrutTargetEntryId is { } strutTarget)
                 draft.SetStrutTarget(newId, idMap[strutTarget]);
         }
+
+        // Plan 755: a symmetry group inside the branch (small tanks round a big one, with their engines) is made again among the new entries: the re-attach gave every part a fresh id, and a group id
+        // names the old ids, so without this each member stood alone and hovering or picking one took only that one.
+        var innerGroups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        for (var i = 1; i < subtree.Count; i++)
+        {
+            if (subtree[i].SymmetryGroupId is { Length: > 0 } oldGid && idMap.TryGetValue(subtree[i].EntryId, out var mappedId))
+            {
+                if (!innerGroups.TryGetValue(oldGid, out var members))
+                    innerGroups[oldGid] = members = new List<string>();
+                members.Add(mappedId);
+            }
+        }
+        foreach (var (oldGid, members) in innerGroups)
+        {
+            if (members.Count >= 2)
+                draft.FormGroup(members, draft.TryGetGroupSymmetryMethod(oldGid, out var oldMethod) ? oldMethod : null);
+        }
         return idMap;
     }
 
@@ -778,6 +796,8 @@ public static class EditorPlacement
         {
             for (var i = 1; i < subtree.Count; i++)
             {
+                if (!string.IsNullOrEmpty(subtree[i].SymmetryGroupId))
+                    continue; // plan 755: a part of a group inside the branch keeps its group in each copy (CommitSubtreeOnto)
                 var layer = new List<string>();
                 foreach (var map in copyMaps)
                 {
