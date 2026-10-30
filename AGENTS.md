@@ -284,6 +284,9 @@ framerate when it did not need to.
     `Remove-Item C:\tmp\<name> -Recurse -Force` (or `rm -rf /c/tmp/<name>`), nothing else in it, no wildcards.
   - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
     folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
+  - **Screenshots meant to show colour or look are taken with the sun high over the spot** (owner, 2026-10-30): set the
+    time of day or place so the sun is near overhead. A low sun tints the ground red or orange (plan 763's polar shot read
+    as red ground) and long shadows hide the shape. Say in the report where the sun was if it could not be overhead.
   - No personal paths in committed files: write `<repo>`, `<scratchpad>` and the install as
     `C:/Program Files (x86)/Steam/steamapps/common/Kerbal Space Program` (or `<install>`), never a home folder or user name.
     The repo goes public.
