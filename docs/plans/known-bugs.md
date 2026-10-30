@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: a part turns about its centre instead of its attachment node - [reported, owner 2026-10-30]
+
+Turning the Mk1 crew cabin (`MK1CrewCabin`) with the rotate keys or gizmo pivots it about its centre, so its attach point
+moves off the node it sits on; the original turns a part about the node it is attached by (stack node or surface attach
+point), so it stays attached in place. Check the held-part rotation and the placed-part rotate gizmo (plans 653 and 754
+touch placement); the pivot should be the attaching node, and every part with an off-centre node is affected, not only
+this one.
+
 ### Science: transmitting the same subject again pays again - [reported, owner 2026-10-30]
 
 A transmission pays the subject's value times the experiment's transmit scalar (e.g. half). Transmitting the same subject
