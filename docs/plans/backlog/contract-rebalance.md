@@ -222,6 +222,12 @@ Note: orbit and flyby are cheap compared with the landing already paid by the mi
 
 ## Owner principles for the rebalance (2026-10-29)
 
+- **Survey waypoints must give science (owner, 2026-10-30).** Today a survey waypoint is placed at random and ignores
+  what the player has collected, so its experiment often yields nothing. It need not favour new biomes, but each
+  waypoint's request must leave science above zero: pick the place and the instrument(s) so at least one requested
+  experiment's subject there (body, situation, biome) still has science left in the ledger; with several instruments
+  in one request, prefer places where the set still pays. Fall back to random only when nothing pays.
+
 - **Price time and risk, not only part cost.** A waypoint is reached by rocket (hard to hit the spot) or plane (slow to
   get there): a far waypoint pays for the hours, not the fuel. Far bodies carry the risk of too little delta-v or a
   staging mistake: their factor rewards the risk, not just the cost.
