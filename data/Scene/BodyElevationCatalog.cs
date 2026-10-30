@@ -65,6 +65,7 @@ public sealed class BodyElevationCatalog
                             sampler.SetSeaLevelCorrection(binding.Map.Name,
                                 BodyElevationSampler.HomeSeaLevelByteShift / 255.0 * binding.A);
                     }
+                    RegisterIceShelfFloor(sampler);
                     foreach (var (bodyId, terrain) in ProceduralTerrains)
                         sampler.SetProceduralTerrain(bodyId, terrain);
                     _sampler = sampler;
@@ -72,6 +73,37 @@ public sealed class BodyElevationCatalog
                 return _sampler;
             }
         }
+    }
+
+    /// <summary>
+    /// Plan 763: height (m) of the home body's polar ice shelves, above the datum so no water is drawn over them. The install's height
+    /// map puts the shelves about 1,000 m under sea level and no terrain modifier found raises them; the owner observed (2026-10-30) the
+    /// original's northern shelf as flat white ground, landed, not water. The exact height is <c>[H]</c> (a few metres above the datum).
+    /// </summary>
+    public const double IceShelfLevelMetres = 3.0;
+
+    private const int HomeBodyId = 5;
+
+    private void RegisterIceShelfFloor(BodyElevationSampler sampler)
+    {
+        if (Biomes == null || !Biomes.TryGetMap(HomeBodyId, out var map))
+            return;
+        var shelves = new List<int>();
+        for (int i = 0; i < map.Attributes.Count; i++)
+            if (map.Attributes[i].Name is "Northern Ice Shelf" or "Southern Ice Shelf")
+                shelves.Add(i);
+        if (shelves.Count == 0)
+            return;
+        sampler.SetSurfaceFloor(HomeBodyId, (lat, lon) =>
+        {
+            var blend = BiomeBlend.Sample(map, lat, lon);
+            if (blend == null)
+                return 0.0;
+            double w = 0;
+            foreach (var i in shelves)
+                w += blend.Value.WeightOf(i);
+            return w;
+        }, IceShelfLevelMetres);
     }
 
     /// <summary>

@@ -79,6 +79,26 @@ public sealed class BodyElevationSampler
     private readonly IReadOnlyList<LaunchSiteDecalBinding> _decals;
     private readonly List<SiteFlatten> _flattens = new();
     private readonly Dictionary<int, TerrainDetail> _details = new();
+    private readonly Dictionary<int, SurfaceFloor> _floors = new();
+
+    private sealed record SurfaceFloor(Func<double, double, double> Weight, double LevelMetres);
+
+    /// <summary>
+    /// Plan 763: raise the ground of an area (a biome such as the home body's polar ice shelves) to at least <paramref name="levelMetres"/>.
+    /// <paramref name="weight"/> gives 0..1 per point (a bilinear biome weight, so the edge is a slope, not a step). The stored map there is
+    /// about 1000 m below sea level, which drew open deep water where the original has a flat ice surface; this is the project's own
+    /// stand-in for the original's modifier, which the data does not hold.
+    /// </summary>
+    public void SetSurfaceFloor(int bodyId, Func<double, double, double> weight, double levelMetres) =>
+        _floors[bodyId] = new SurfaceFloor(weight, levelMetres);
+
+    private double ApplySurfaceFloor(int bodyId, double latitudeRadians, double longitudeRadians, double height)
+    {
+        if (!_floors.TryGetValue(bodyId, out var f) || height >= f.LevelMetres)
+            return height;
+        var w = SmoothStep(f.Weight(latitudeRadians, longitudeRadians));
+        return w <= 0 ? height : height + (f.LevelMetres - height) * w;
+    }
     private readonly Dictionary<int, ProceduralBodyTerrain> _procedural = new();
 
     /// <summary>
@@ -266,6 +286,11 @@ public sealed class BodyElevationSampler
                 w.Write(binding.B);
                 w.Write(SeaLevelCorrection(binding));
             }
+        }
+        if (_floors.TryGetValue(bodyId, out var floor))
+        {
+            w.Write("surface-floor-763");
+            w.Write(floor.LevelMetres);
         }
         for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
         {
@@ -474,6 +499,7 @@ public sealed class BodyElevationSampler
 
         total = AddDetail(bodyId, latitudeRadians, longitudeRadians, total);
         total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
+        total = ApplySurfaceFloor(bodyId, latitudeRadians, longitudeRadians, total);
 
         elevationMetres = ApplySiteFlattens(bodyId, latitudeRadians, longitudeRadians, total);
         return true;
@@ -562,6 +588,7 @@ public sealed class BodyElevationSampler
 
         total = AddDetail(bodyId, latitudeRadians, longitudeRadians, total);
         total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
+        total = ApplySurfaceFloor(bodyId, latitudeRadians, longitudeRadians, total);
 
         return total;
     }
