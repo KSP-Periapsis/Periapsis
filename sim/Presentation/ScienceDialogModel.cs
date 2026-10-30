@@ -60,6 +60,8 @@ public readonly record struct ScienceDialogButton(string Id, string Label, bool 
 /// <param name="DataLine">The data amount and, for a lab-boosted result, the boost.</param>
 /// <param name="ValueLine">The estimated value (<c>[P]</c>, step 06 owns the real one).</param>
 /// <param name="Buttons">The buttons that apply, in order.</param>
+/// <param name="TransmitEfficiency">Plan 770: "Transmits: 50 %", the share of the science a transmission keeps.</param>
+/// <param name="TransmitWarning">Plan 770: the orange line when a transmission will not pay in full ("Transmitting gives only 1.2 of 2.4 science"), else empty.</param>
 public sealed record ScienceDialogEntry(
     int Module,
     int DataIndex,
@@ -68,7 +70,9 @@ public sealed record ScienceDialogEntry(
     string ResultText,
     string DataLine,
     string ValueLine,
-    IReadOnlyList<ScienceDialogButton> Buttons);
+    IReadOnlyList<ScienceDialogButton> Buttons,
+    string TransmitEfficiency = "",
+    string TransmitWarning = "");
 
 /// <summary>What the science dialog shows (plan 405): built from the session, drawn by the head.</summary>
 /// <param name="Title">The window title.</param>

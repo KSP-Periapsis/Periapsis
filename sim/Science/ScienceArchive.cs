@@ -44,8 +44,9 @@ public delegate ScienceSubjectValue? ScienceSubjectResolver(string experimentId,
 /// <summary>One subject the game has met (plan 406): what it is and the science earned from it so far.</summary>
 public sealed class ScienceSubjectRecord
 {
-    public ScienceSubjectRecord(string id, string experimentId, string bodyName, ScienceSituation situation, string biome, double earned)
+    public ScienceSubjectRecord(string id, string experimentId, string bodyName, ScienceSituation situation, string biome, double earned, double transmitted = 0.0)
     {
+        Transmitted = transmitted;
         Id = id;
         ExperimentId = experimentId;
         BodyName = bodyName;
@@ -69,7 +70,10 @@ public sealed class ScienceSubjectRecord
     /// <summary>Science earned from this subject so far, in subject units (before the difficulty's reward multiplier).</summary>
     public double Earned { get; internal set; }
 
-    internal ScienceSubjectRecord Clone() => new(Id, ExperimentId, BodyName, Situation, Biome, Earned);
+    /// <summary>Plan 770: the part of <see cref="Earned"/> that transmissions paid. A subject's transmissions together pay at most its value times the transmit scalar.</summary>
+    public double Transmitted { get; internal set; }
+
+    internal ScienceSubjectRecord Clone() => new(Id, ExperimentId, BodyName, Situation, Biome, Earned, Transmitted);
 }
 
 /// <summary>Science points just banked (plan 406).</summary>
@@ -157,7 +161,7 @@ public sealed class ScienceLedger : IScienceLedger
     /// What a datum of <paramref name="mits"/> would add to a subject that has earned <paramref name="earned"/>, in subject units (before the reward multiplier). <paramref name="factor"/> is the way
     /// home (see <see cref="WayFactor"/>). Pure: the hand-computed table of the tests is this function.
     /// </summary>
-    public static double Yield(ScienceSubjectValue value, double mits, double factor, double earned)
+    public static double Yield(ScienceSubjectValue value, double mits, double factor, double earned, double transmitRoom = double.PositiveInfinity)
     {
         var cap = value.Cap;
         if (cap <= 0.0 || mits <= 0.0 || factor <= 0.0)
@@ -165,7 +169,17 @@ public sealed class ScienceLedger : IScienceLedger
         var remaining = System.Math.Max(0.0, cap - System.Math.Max(0.0, earned));
         var left = remaining / cap;
         var raw = value.Multiplier * mits / (value.DataScale > 0.0 ? value.DataScale : 1.0);
-        return System.Math.Min(remaining, raw * factor * left);
+        return System.Math.Max(0.0, System.Math.Min(System.Math.Min(remaining, raw * factor * left), transmitRoom));
+    }
+
+    /// <summary>
+    /// Plan 770 (our own rule; the original may creep toward the full value): what a subject's transmissions may still pay, in subject units: its value (one full result, <c>baseValue x multiplier</c>,
+    /// never above the cap) times the transmit factor, less what transmissions already paid. 0 once reached; only recovering the data earns the rest.
+    /// </summary>
+    public static double TransmitRoom(ScienceSubjectValue value, double factor, double transmittedSoFar)
+    {
+        var full = System.Math.Min(value.Cap, System.Math.Max(0.0, value.BaseValue * value.Multiplier));
+        return System.Math.Max(0.0, full * System.Math.Min(1.0, System.Math.Max(0.0, factor)) - System.Math.Max(0.0, transmittedSoFar));
     }
 
     /// <summary>The factor of the way home: the recovery slot for a recovered datum, the transmit factor (clamped to 0 to 1) for a transmitted one.</summary>
@@ -177,7 +191,16 @@ public sealed class ScienceLedger : IScienceLedger
     {
         if (!Enabled || Resolver?.Invoke(experimentId, bodyName, situation) is not { } value)
             return 0.0;
-        return Yield(value, mits, WayFactor(value, kind, transmitFactor), EarnedOf(subjectId)) * RewardMultiplier;
+        var room = kind == ScienceEventKind.Transmitted ? TransmitRoom(value, transmitFactor, Find(subjectId)?.Transmitted ?? 0.0) : double.PositiveInfinity;
+        return Yield(value, mits, WayFactor(value, kind, transmitFactor), EarnedOf(subjectId), room) * RewardMultiplier;
+    }
+
+    /// <summary>Plan 770: what the same transmission would pay a subject nothing has been banked from (reward multiplier included): the figure a transmission warning compares <see cref="Preview"/> with. 0 in sandbox.</summary>
+    public double PreviewFirst(string experimentId, string bodyName, ScienceSituation situation, double mits, double transmitFactor)
+    {
+        if (!Enabled || Resolver?.Invoke(experimentId, bodyName, situation) is not { } value)
+            return 0.0;
+        return Yield(value, mits, WayFactor(value, ScienceEventKind.Transmitted, transmitFactor), 0.0, TransmitRoom(value, transmitFactor, 0.0)) * RewardMultiplier;
     }
 
     // ---- recording ---------------------------------------------------------------------------------------------------------------
@@ -219,8 +242,11 @@ public sealed class ScienceLedger : IScienceLedger
     {
         if (Resolver?.Invoke(e.ExperimentId, e.BodyName, e.Situation) is not { } value || Touch(e) is not { } record)
             return;
-        var yield = Yield(value, e.DataMits, WayFactor(value, e.Kind, e.Factor), record.Earned);
+        var transmit = e.Kind == ScienceEventKind.Transmitted;
+        var yield = Yield(value, e.DataMits, WayFactor(value, e.Kind, e.Factor), record.Earned, transmit ? TransmitRoom(value, e.Factor, record.Transmitted) : double.PositiveInfinity);
         record.Earned += yield;
+        if (transmit)
+            record.Transmitted += yield;
         BankPoints(e, yield * RewardMultiplier, value.Title);
     }
 
@@ -329,6 +355,7 @@ public sealed class ScienceLedger : IScienceLedger
         new ConfigPair("situation", r.Situation.ToString()),
         new ConfigPair("biome", r.Biome),
         new ConfigPair("earned", ConfigWriter.FormatFloat(r.Earned)),
+        new ConfigPair("transmitted", ConfigWriter.FormatFloat(r.Transmitted)),
     });
 
     /// <summary>Replaces the balance, the subjects and the launch mark with what <paramref name="node"/> holds. A node that is not the ledger's gives an empty ledger; a damaged subject is skipped.</summary>
@@ -360,7 +387,7 @@ public sealed class ScienceLedger : IScienceLedger
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(experiment) || string.IsNullOrEmpty(body)
             || !Enum.TryParse<ScienceSituation>(n.GetValues("situation").FirstOrDefault(), out var situation) || !Enum.IsDefined(typeof(ScienceSituation), situation))
             return null;
-        return new ScienceSubjectRecord(id!, experiment!, body!, situation, n.GetValues("biome").FirstOrDefault() ?? "", ReadNumber(n, "earned"));
+        return new ScienceSubjectRecord(id!, experiment!, body!, situation, n.GetValues("biome").FirstOrDefault() ?? "", ReadNumber(n, "earned"), ReadNumber(n, "transmitted"));
     }
 
     /// <summary>The game file's text (a file holding just the ledger node).</summary>

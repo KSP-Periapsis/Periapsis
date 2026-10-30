@@ -81,6 +81,12 @@ public sealed partial class ScienceDialog : DraggablePanel
     /// <summary>The result texts of the blocks as drawn.</summary>
     public IReadOnlyList<string> ResultTexts => _resultTexts;
 
+    /// <summary>Plan 770: the efficiency line of the last block as drawn ("Transmits: 50 %"), or empty.</summary>
+    public string EfficiencyText { get; private set; } = "";
+
+    /// <summary>Plan 770: the orange transmit warning of the last block as drawn, or empty.</summary>
+    public string WarningText { get; private set; } = "";
+
     /// <summary>Every button as drawn: the entry's module and data index, the button id and the control.</summary>
     public IReadOnlyList<(int Module, int DataIndex, string Id, Button Button)> Buttons => _buttons;
 
@@ -124,6 +130,8 @@ public sealed partial class ScienceDialog : DraggablePanel
         }
         _buttons.Clear();
         _resultTexts.Clear();
+        EfficiencyText = "";
+        WarningText = "";
         if (_request is null || _session.BuildScienceDialog(_request) is not { } model || model.Entries.Count == 0)
             return false;
         _title.Text = model.Title;
@@ -143,6 +151,20 @@ public sealed partial class ScienceDialog : DraggablePanel
             _body.AddChild(Wrapped(entry.DataLine, UiTheme.Text, UiTheme.FontBody));
             if (!string.IsNullOrEmpty(entry.ValueLine))
                 _body.AddChild(Wrapped(entry.ValueLine, UiTheme.TextDim, UiTheme.FontCaption));
+            if (!string.IsNullOrEmpty(entry.TransmitEfficiency))
+            {
+                var efficiency = Wrapped(entry.TransmitEfficiency, UiTheme.TextDim, UiTheme.FontCaption);
+                efficiency.Name = "TransmitEfficiency";
+                _body.AddChild(efficiency);
+                EfficiencyText = entry.TransmitEfficiency;
+            }
+            if (!string.IsNullOrEmpty(entry.TransmitWarning))
+            {
+                var warning = Wrapped(entry.TransmitWarning, UiTheme.Warning, UiTheme.FontBody);
+                warning.Name = "TransmitWarning";
+                _body.AddChild(warning);
+                WarningText = entry.TransmitWarning;
+            }
             var row = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap));
             row.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap));

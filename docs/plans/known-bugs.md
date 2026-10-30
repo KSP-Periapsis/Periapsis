@@ -17,29 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor: a part turns about its centre instead of its attachment node - [reported, owner 2026-10-30]
-
-Turning the Mk1 crew cabin (`MK1CrewCabin`) with the rotate keys or gizmo pivots it about its centre, so its attach point
-moves off the node it sits on; the original turns a part about the node it is attached by (stack node or surface attach
-point), so it stays attached in place. Check the held-part rotation and the placed-part rotate gizmo (plans 653 and 754
-touch placement); the pivot should be the attaching node, and every part with an off-centre node is affected, not only
-this one.
-
-### Science: transmitting the same subject again pays again - [reported, owner 2026-10-30]
-
-A transmission pays the subject's value times the experiment's transmit scalar (e.g. half). Transmitting the same subject
-again pays half of what is left, and so on, so repeated transmissions creep toward the full value. Owner rule: a subject's
-transmissions together pay at most what one transmission pays (value x scalar); once that is reached, transmitting again
-pays 0. Only recovering the data can earn the rest. (If the original creeps the same way, this is our own improvement on
-it; record it so in docs/33.) Check `ScienceLedger` and the transmit path (plan 703, docs/33).
-Also show each experiment's transmission efficiency (its `xmitDataScalar`: crew report 100 %, thermometer and barometer
-50 %, accelerometer 45 %, gravity scanner 40 %, goo 30 %; owner checked the community wiki: thermometer 50 %) in the part
-window and the science result dialog ("Transmits: 50 %"), as the original's part info does. Owner, same day: in the
-transmission window, a result that will not pay in full shows an orange warning with what it gives
-("Transmitting gives only 1.2 of 2.4 science"; "gives 0 science" once the transmit share is used up), using
-`UiTheme`'s warning colour. A transmission that pays 0 science is still allowed (warned, not refused) and still counts as
-data received for contracts that ask for it (owner, same day).
-
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
 The owner wants a "Transmit all" action in an antenna's part window: send every science result aboard the vessel (all

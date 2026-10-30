@@ -358,6 +358,18 @@ public sealed partial class EditorCheck
         var rotationError = RotationDifference(Booster.AssemblyPose.Rotation, wanted);
         _report["ringDragRotationError"] = rotationError;
         Check(rotationError < 1e-9, $"the booster must turn 45 degrees about the ring's axis, off by {rotationError}");
+        // Plan 769: the turn is about the node the booster attaches by, so that node stays where it was (it is off the part's centre).
+        var pivotNode = EditorGizmoRules.ChildNodeLocal(Booster, Ed.Scene.DefinitionOf(Booster.PartName));
+        Check(pivotNode is not null, "the booster attaches by a node the rule can find");
+        if (pivotNode is { } nodeLocal)
+        {
+            var nodeMoved = (_boosterBefore.TransformPoint(nodeLocal) - Booster.AssemblyPose.TransformPoint(nodeLocal)).Magnitude;
+            var centreMoved = (_boosterBefore.Position - Booster.AssemblyPose.Position).Magnitude;
+            _report["ringDragNodeMovedMetres"] = nodeMoved;
+            _report["ringDragCentreMovedMetres"] = centreMoved;
+            Check(nodeMoved < 1e-9, $"the attach node must stay put through a ring turn, it moved {nodeMoved} m");
+            Check(nodeLocal.Magnitude < 1e-6 || centreMoved > 1e-3, "an off-centre node means the part's centre swings");
+        }
         var applied = _boosterBefore.Inverse.Compose(Booster.AssemblyPose);
         var wantedSibling = _siblingBefore.Compose(applied);
         var sibling = Siblings()[0].AssemblyPose;

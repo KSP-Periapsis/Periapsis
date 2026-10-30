@@ -60,13 +60,15 @@ public sealed partial class ScienceCheck
         _outDir = outDir;
         _log = log;
         _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "kits", StringComparison.OrdinalIgnoreCase) ? "kits"
-            : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : "pad";
+            : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : string.Equals(script, "transmit", StringComparison.OrdinalIgnoreCase) ? "transmit" : "pad";
         if (_scriptName == "eva")
             BuildEvaScript();
         else if (_scriptName == "kits")
             BuildKitsScript();
         else if (_scriptName == "archive")
             BuildArchiveScript();
+        else if (_scriptName == "transmit")
+            BuildTransmitScript();
         else
             BuildPadScript();
     }

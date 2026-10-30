@@ -1048,7 +1048,8 @@ public sealed partial class DemoFreePlaySession
             data += ", lab boost " + (d.LabBoost * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%";
         var value = ScienceValueLine(d, def);
         var text = ScienceText(d.ResultKey, "");
-        return new ScienceDialogEntry(module, dataIndex, d.Title, subjectLine, text, data, value, DialogButtons(vi, partId, part, module, dataIndex, d));
+        return new ScienceDialogEntry(module, dataIndex, d.Title, subjectLine, text, data, value, DialogButtons(vi, partId, part, module, dataIndex, d),
+            TransmitEfficiencyText(System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost))), TransmitWarning(d));
     }
 
     /// <summary>
@@ -1075,6 +1076,27 @@ public sealed partial class DemoFreePlaySession
         if (ResolveScienceSubject(d.ExperimentId, d.BodyName, d.Situation) is { } sv && sv.Cap > 0.0)
             line += "; " + ledger.EarnedOf(d.SubjectId).ToString("0.##", inv) + " of " + sv.Cap.ToString("0.##", inv) + " already earned here";
         return line;
+    }
+
+    /// <summary>Plan 770: "Transmits: 50 %" for a transmit scalar of 0.5 (the experiment's <c>xmitDataScalar</c>, with a lab's boost added, to at most 1).</summary>
+    public static string TransmitEfficiencyText(double factor) =>
+        "Transmits: " + (System.Math.Min(1.0, System.Math.Max(0.0, factor)) * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " %";
+
+    /// <summary>
+    /// Plan 770: the warning for a transmission that will not pay in full, or empty: "Transmitting gives only 1.2 of 2.4 science" (or "gives 0 science" when the subject's transmit share is used up).
+    /// Empty in a game that earns no science, with another ledger, or when the result pays what a first transmission would.
+    /// </summary>
+    private string TransmitWarning(ScienceData d)
+    {
+        if (RealScienceLedger is not { Enabled: true } ledger)
+            return "";
+        var inv = CultureInfo.InvariantCulture;
+        var factor = System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost));
+        var gives = ledger.Preview(ScienceEventKind.Transmitted, d.ExperimentId, d.BodyName, d.Situation, d.SubjectId, d.Amount, factor);
+        var full = ledger.PreviewFirst(d.ExperimentId, d.BodyName, d.Situation, d.Amount, factor);
+        if (gives >= full - 1e-6)
+            return "";
+        return gives < 0.005 ? "Transmitting gives 0 science" : "Transmitting gives only " + gives.ToString("0.##", inv) + " of " + full.ToString("0.##", inv) + " science";
     }
 
     // The biome is the tail of the subject id after the situation token (empty when the subject carries none).
@@ -1188,6 +1210,8 @@ public sealed partial class DemoFreePlaySession
                 : ms.Data is { } d ? "holds " + d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits"
                 : ms.Deployed ? "used, needs a reset" : "ready";
             lines.Add(new KeyValuePair<string, string>("Science" + k.ToString(CultureInfo.InvariantCulture), "Experiment " + title + ": " + status));
+            // Plan 770: the share of the science a transmission keeps (the module's xmitDataScalar), as the original's part info shows it.
+            lines.Add(new KeyValuePair<string, string>("ScienceXmit" + k.ToString(CultureInfo.InvariantCulture), TransmitEfficiencyText(experiments[k].TransmitScalar ?? 1.0)));
         }
         if (ContainerModulesOf(part.PartName).Count > 0)
             lines.Add(new KeyValuePair<string, string>("ScienceStored",

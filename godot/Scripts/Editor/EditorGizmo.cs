@@ -172,7 +172,12 @@ public sealed partial class EditorGizmo : Node3D
     /// </summary>
     private Vec3? PivotNodeLocal(EditorAssemblyDraftEntry entry)
     {
-        if (string.IsNullOrEmpty(entry.ChildNodeKey) || IndexOf(entry.EntryId) is not { } index || _scene.HolderAt(index) is not { } holder)
+        if (string.IsNullOrEmpty(entry.ChildNodeKey))
+            return null;
+        // Plan 769: the node the part attaches by is the config node (the shared rule). The model has a transform of that name only for a few parts, and a part without one turned about its centre.
+        if (EditorGizmoRules.ChildNodeLocal(entry, _scene.DefinitionOf(entry.PartName)) is { } configured)
+            return configured;
+        if (IndexOf(entry.EntryId) is not { } index || _scene.HolderAt(index) is not { } holder)
             return null;
         if (holder.FindChild(entry.ChildNodeKey, recursive: true, owned: false) is not Node3D node)
             return null;

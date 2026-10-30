@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
@@ -56,6 +57,9 @@ public sealed partial class EditorScene : Node3D
     private double _placedLowest;
     private readonly List<int> _highlighted = new();
     private StandardMaterial3D? _highlightMaterial;
+
+    /// <summary>The definition of a part by name (null when unknown).</summary>
+    public PartDefinition? DefinitionOf(string partName) => _models.Definition(partName);
 
     public EditorScene(EditorFacility facility, EditorPartModels models)
     {
