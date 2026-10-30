@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: copying a part copies only one of its branches - [reported, owner 2026-10-30]
+
+Copying a part (the editor's copy/alt-click) that has parts attached on nodes in two directions (e.g. one part on its top
+node and one on its bottom node, both children of it in the tree) copies only one path, not the whole subtree. The
+original copies the part with every child it carries, whatever node they hang from. Check the copy path's subtree walk
+(it likely follows one node or one direction instead of all children), and make copy take the full subtree, keeping
+symmetry groups and staging inside it as a pick-up does (plans 755/764).
+
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
 The owner wants a "Transmit all" action in an antenna's part window: send every science result aboard the vessel (all
