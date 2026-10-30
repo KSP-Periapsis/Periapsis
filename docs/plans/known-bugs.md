@@ -17,54 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor: the LT-1 landing strut surface-mounts with its plate tilted outward - [reported, owner 2026-10-29]
-
-Placed on a tank's side, the stock `landingLeg1` (LT-1) sits with its mounting plate at an angle outward instead of flat
-against the surface. Check its `node_attach` direction against the model's plate normal, and whether the surface normal
-used is the drawn skin's or the collider's (the same question as the tank end-cap entry above; may share the cause).
-Sweep every surface-attached part for a plate that is not flush. Owner, same day: turned by hand it sits flush, so only
-the default orientation on pick-up is wrong; the LT-05 (`miniLandingLeg`) is fine. So compare the two parts' default
-held rotation (the part's own model rotation, `node_attach` direction, or an initial rotation the editor applies) rather
-than the surface normal.
-
-### Editor: free placement (angle snap off) on a tank's side will not give a good angle - [reported, owner 2026-10-29]
-
-Placing a part on the side of a tank with angle snap off (the owner's case: a battery) does not let it sit at a good
-angle: it comes out tilted, while with angle snap on it sits right. Separate from the LT-1 entry above (that one is the
-default orientation). Measure the mount normal and the part's up against the tank axis in both modes on several tanks
-and parts; earlier surface-mount fixes may have covered only the snap path.
-
-### Editor: a held part moves on a fixed plane that can run through the camera - [reported, owner 2026-10-29]
-
-A part held free (not snapped) in the vertical building moves on a fixed, predefined plane. Turn the camera and that plane
-can pass through the camera or run away from the viewer, so the part flies off or jumps. Owner's wish: the plane faces the
-camera and passes through the centre of the root part, so the held part always moves across the screen at the craft's
-depth. Check what the original does (it behaves like this) and do the same in both buildings.
-
 ### Contracts: a station/base contract's group line reads "Build a new station that ." - [found 2026-10-30, plan 756 screenshot]
 
 The parent line above plan 756's per-requirement lines shows the install's text with an empty argument ("Build a new
 station that ."). Find which dictionary key and argument it uses (`ContractTexts`, the build contract's parent parameter)
 and fill the argument as the original does (likely the requirement summary) or use the key without it.
 
-### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
-
-On a complex craft the editor shows every free attach node, including ones hidden behind other parts, and a held part
-snaps to a node higher up (behind the part the cursor is on) instead of surface-attaching where the cursor actually is.
-Wanted: a node is shown and snappable only if the view ray to it is not blocked by the craft's own parts (test against
-the part colliders the surface hit already uses), and a surface hit at the cursor beats a node that is farther from
-the camera than that hit. The original behaves this way.
-
-### Editor: surface mounts on a tank's end still follow the drawn curve (FL-TX900 and possibly others) - [reported, owner 2026-10-29]
-
-A part surface-attached to the end of the `FL-TX900` tank follows the drawn rounded edge instead of lying flat on the
-collision mesh, as plan 593 made it for domed ends (the editor's surface hit and probes use the part's collider where
-it stands). Check why this tank (and which others) still hit the drawn skin: a collider missing or named differently,
-several colliders, or a mesh collider that is itself rounded. Sweep every tank's end cap. Owner, same day: it is every
-tank, not just this one, so suspect a regression of plan 593 itself (the collider path no longer used, or bypassed by a
-later editor change) before any per-part cause; bisect against plan 593's merge. Also check plan 593's limit (the collider
-hit is used only when it stands close enough to the drawn one, added for the wing's inset hull): near a tank's rim the
-dome curves away from the flat collider end and the fallback to the drawn skin may be what follows the curve.
 
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
 

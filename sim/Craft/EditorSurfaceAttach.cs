@@ -113,7 +113,14 @@ public static class EditorSurfaceAttach
             point = meshPoint;
             normal = meshNormal;
         }
-        if (snap && IsOnRoundHull(parentPose, point, normal))
+        var onRoundHull = IsOnRoundHull(parentPose, point, normal);
+        if (!snap && onRoundHull)
+        {
+            // Plan 754: free, the part still faces straight out of a round hull. The mesh's facet normal is up to half a facet off the radial direction (15 degrees on a 12-sided tank), more than the
+            // squaring below corrects, so a part laid on a tank's side with the angle snap off leaned by that much (plan 655 did this for the snap branch only). The point stays where the cursor is.
+            normal = SquareNormalToAxis(parentPose, point, normal, 180.0);
+        }
+        if (snap && onRoundHull)
         {
             (point, normal) = SnapToMeridian(parentPose, point, normal);
             // Plan 557: the re-probe only refines the slope under the snapped point; a hit far from it is another face (a cap's outside seen from above the hollow of a service

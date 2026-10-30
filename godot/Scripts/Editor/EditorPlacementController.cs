@@ -362,9 +362,17 @@ public sealed partial class EditorPlacementController : Node
 
         if (!_wasRoot)
         {
-            var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation, ProjectToScreen);
+            var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation, ProjectToScreen,
+                (entryId, node) => draft.TryGetEntry(entryId, out var owner) && NodeVisible(draft, owner, node)); // plan 754: nodes behind parts are not offered
             // Plan 528: a radial-first part (its stack node is its surface node) lies on the hull under the cursor unless a free node is really close.
             if (found is { } far && far.DistanceMetres > EditorPlacement.SurfaceBeatsFarStackMetres && EditorPlacement.IsRadialFirst(hand))
+            {
+                EvaluateSurface(draft, hand);
+                if (_candidate is not null)
+                    found = null;
+            }
+            // Plan 754: a surface hit at the cursor beats a node that is farther from the camera than that hit (the node is behind the part under the cursor).
+            if (found is { } behind && SurfaceNearerThanNode(draft, hand, behind))
             {
                 EvaluateSurface(draft, hand);
                 if (_candidate is not null)
@@ -491,25 +499,99 @@ public sealed partial class EditorPlacementController : Node
         return (screen.X, screen.Y);
     }
 
+    /// <summary>The farthest (metres) a node may lie behind the first drawn surface on the view ray to it and still count as in view (a tank's dome stands 0.03 m over the flat end its node is on).</summary>
+    private const double NodeViewToleranceMetres = 0.05;
+
+    private readonly Dictionary<(string Entry, string Node), bool> _nodeSeen = new();
+    private int _nodeSeenEpoch = int.MinValue;
+    private Transform3D _nodeSeenCamera;
+
+    /// <summary>
+    /// Plan 754 (the original's behaviour): whether the view ray from the camera to a free node of <paramref name="owner"/> is clear of the other placed parts' drawn surfaces. A node behind a part is not
+    /// shown and not snapped to. The owner's own meshes are not blockers (its end-face nodes are on the far side of its own body from some views), and a part not connected to the root is not one either.
+    /// Kept while neither the camera nor the placed parts change.
+    /// </summary>
+    private bool NodeVisible(EditorAssemblyDraft draft, EditorAssemblyDraftEntry owner, AttachmentNode node)
+    {
+        var camera = _scene.Camera;
+        var cameraTransform = camera.GlobalTransform;
+        if (_scene.RayEpoch != _nodeSeenEpoch || !cameraTransform.IsEqualApprox(_nodeSeenCamera))
+        {
+            _nodeSeen.Clear();
+            _nodeSeenEpoch = _scene.RayEpoch;
+            _nodeSeenCamera = cameraTransform;
+        }
+        var key = (owner.EntryId, node.Key);
+        if (_nodeSeen.TryGetValue(key, out var cached))
+            return cached;
+        var ownerIndex = -1;
+        for (var i = 0; i < draft.Entries.Count; i++)
+        {
+            if (string.Equals(draft.Entries[i].EntryId, owner.EntryId, StringComparison.Ordinal))
+            {
+                ownerIndex = i;
+                break;
+            }
+        }
+        var target = _scene.Frames.ToGodot(owner.AssemblyPose.TransformPoint(EditorPlacement.Position(node)));
+        var origin = cameraTransform.Origin;
+        var toNode = target - origin;
+        var distance = toNode.Length();
+        var seen = true;
+        if (distance > 1e-4f)
+        {
+            var meshes = _scene.PlacedMeshes(i => i != ownerIndex && IsConnectedIndex(i));
+            seen = !(_rays.TryCast(meshes, origin, toNode / distance, out var hit, out _) && (hit - origin).Length() < distance - NodeViewToleranceMetres);
+        }
+        _nodeSeen[key] = seen;
+        return seen;
+    }
+
+    /// <summary>Plan 754: whether the cursor is over another placed part whose surface is nearer the camera than <paramref name="stack"/>'s node, so the part would rather lie on that surface than reach behind it.</summary>
+    private bool SurfaceNearerThanNode(EditorAssemblyDraft draft, PartDefinition hand, EditorStackCandidate stack)
+    {
+        if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _) || !draft.TryGetEntry(stack.ParentEntryId, out var owner))
+            return false;
+        if (SurfaceHitUnderCursor(skipLines: EditorCompoundLink.IsCompound(hand)) is not { } hit || hit.Index >= draft.Entries.Count)
+            return false;
+        if (string.Equals(draft.Entries[hit.Index].EntryId, owner.EntryId, StringComparison.Ordinal))
+            return false;
+        var cameraPosition = _scene.Frames.ToAssembly(_scene.Camera.GlobalTransform.Origin);
+        var node = owner.AssemblyPose.TransformPoint(EditorPlacement.Position(stack.ParentNode));
+        return (hit.Point - cameraPosition).Magnitude + NodeViewToleranceMetres < (node - cameraPosition).Magnitude;
+    }
+
     private Pose? PoseOf(string entryId) => _draft().TryGetEntry(entryId, out var e) ? e.AssemblyPose : null;
 
     private static string PartNameOf(EditorAssemblyDraft draft, string entryId) => draft.TryGetEntry(entryId, out var e) ? e.PartName : entryId;
 
-    /// <summary>The cursor ray's meeting with the plane through the placed parts' centre that holds the build axis and the hangar's vertical.</summary>
+    /// <summary>
+    /// Plan 754 (the original's behaviour): the cursor ray's meeting with the plane that faces the camera through the root part's centre, so a part held free moves across the screen at the craft's
+    /// depth whichever way the camera turns (the old fixed plane, across the build axis and the vertical, ran through the camera when it was turned along it). Without a root (the root itself is in hand) the
+    /// centre of the placed parts stands in.
+    /// </summary>
     private Vec3 FreeHoverPosition(EditorAssemblyDraft draft)
     {
-        var anchor = Vec3.Zero;
-        var count = 0;
-        foreach (var e in draft.Entries)
+        Vec3 anchor;
+        if (draft.RootEntryId is { } rootId && draft.TryGetEntry(rootId, out var root))
         {
-            anchor += e.AssemblyPose.Position;
-            count++;
+            anchor = root.AssemblyPose.Position;
         }
-        if (count == 0)
-            return Vec3.Zero;
-        anchor /= count;
+        else
+        {
+            anchor = Vec3.Zero;
+            var count = 0;
+            foreach (var e in draft.Entries)
+            {
+                anchor += e.AssemblyPose.Position;
+                count++;
+            }
+            if (count == 0)
+                return Vec3.Zero;
+            anchor /= count;
+        }
         var (origin, direction) = CursorRay();
-        var normal = _scene.Frames.PlaneNormal;
+        var normal = _scene.Frames.DirectionToAssembly(-_scene.Camera.GlobalTransform.Basis.Z).Normalized;
         var denominator = Vec3.Dot(normal, direction);
         if (System.Math.Abs(denominator) < 1e-12)
             return anchor;
@@ -578,20 +660,15 @@ public sealed partial class EditorPlacementController : Node
     }
 
     /// <summary>
-    /// Plan 593: a collision-mesh hit is taken over the drawn one when it lies at or beyond it along the ray (a tank's dome stands over its flat-ended collider, so the ray meets the dome first).
-    /// A collider in front of the drawn skin is an invisible wall (plan 541's complaint) or a closed hull over an open bay: the drawn hit stays.
+    /// Plan 593 (widened by plan 754): a tank's collision-mesh hit is what a part lies on, wherever it stands along the ray. A tank's dome stands over its flat-ended collider at the middle of the end and falls
+    /// away under it toward the rim, so near the rim the collider is the first thing the ray meets (plan 593 asked for "at or beyond", and a part near the rim followed the drawn curve again). Colliders are only
+    /// looked at for propellant and resource tanks since plan 628, so the cases plan 593 guarded against (a wing's inset hull, a closed hull over an open bay, a pod's cone) cannot come here. The one guard left
+    /// is a collider hit that is nowhere near the drawn one (a malformed collision mesh).
     /// </summary>
-    private static bool ColliderHitCounts(double colliderDistance, double drawnDistance, double apart, double normalDot) =>
-        colliderDistance >= drawnDistance - 0.01 && apart <= MaxColliderGap && normalDot >= MinColliderNormalDot;
+    private static bool ColliderHitCounts(double apart) => apart <= MaxColliderGap;
 
-    /// <summary>Plan 593: the least dot of the collider's and the drawn skin's normals for the collider to stand for it (about 53 degrees: a dome's slope near its rim, not a wing hull's bevel).</summary>
-    private const double MinColliderNormalDot = 0.6;
-
-    /// <summary>
-    /// Plan 593: the farthest (metres) a collision-mesh hit may lie from the drawn hit and still be the one a part mounts on. A tank's dome stands 0.03 m over its flat end; a wing's collider is a
-    /// simplified hull 0.19 m inside the drawn edges, so an elevon would stand off the visible edge (plan 353): there the drawn skin stays.
-    /// </summary>
-    private const double MaxColliderGap = 0.12;
+    /// <summary>Plan 754: the farthest (metres) a tank's collision-mesh hit may lie from the drawn hit on the same ray and still be the one a part mounts on. The dome's fall to the rim of the widest stock tanks is about 0.3 m.</summary>
+    private const double MaxColliderGap = 0.5;
 
     private void EvaluateSurface(EditorAssemblyDraft draft, PartDefinition hand)
     {
@@ -633,7 +710,7 @@ public sealed partial class EditorPlacementController : Node
             var directionGodot = frames.DirectionToGodot(direction);
             var drawnHit = _rays.TryCast(parentMeshes, originGodot, directionGodot, out var p, out var m, out var n) && m is not null;
             if (colliders.Count > 0 && _rays.TryCast(colliders, originGodot, directionGodot, out var cp, out _, out var cn)
-                && (!drawnHit || ColliderHitCounts((cp - originGodot).Length(), (p - originGodot).Length(), (cp - p).Length(), cn.Dot(n))))
+                && (!drawnHit || ColliderHitCounts((cp - p).Length())))
             {
                 point = frames.ToAssembly(cp);
                 normal = frames.DirectionToAssembly(cn).Normalized;
@@ -744,6 +821,7 @@ public sealed partial class EditorPlacementController : Node
         var markers = new List<NodeMarker>();
         var matingKeys = new HashSet<string>(StringComparer.Ordinal);
         var canLie = false;
+        var free = 0;
         foreach (var entry in draft.Entries)
         {
             // Plan 335: a part not connected to the root takes no snap, so it shows no node markers.
@@ -757,6 +835,9 @@ public sealed partial class EditorPlacementController : Node
                 if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key)
                     || EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, node))
                     continue;
+                free++;
+                if (!NodeVisible(draft, entry, node))
+                    continue; // plan 754: a node behind another part is not marked (and the part does not snap to it)
                 var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, FreeRotation, entry.AssemblyPose.Rotation);
                 var compatible = !_wasRoot && verdict.IsLegal;
                 if (compatible)
@@ -772,7 +853,15 @@ public sealed partial class EditorPlacementController : Node
             markers.Add(new NodeMarker(_ghostPose.TransformPoint(EditorPlacement.Position(node)), Held: true, compatible));
         }
         _scene.SetNodeMarkers(markers);
+        _freeNodes754 = free;
+        _shownNodes754 = markers.Count(m => !m.Held);
     }
+
+    private int _freeNodes754;
+    private int _shownNodes754;
+
+    /// <summary>Plan 754 (the harness reads it): the free attach nodes of the placed parts at the last hover, and how many of them were marked (the others are hidden behind parts).</summary>
+    public (int Free, int Shown) NodeMarkerCounts754 => (_freeNodes754, _shownNodes754);
 
     /// <summary>The picked-up branch's descendants keep their pose relative to the held part, under the root pose <paramref name="root"/>.</summary>
     /// <summary>Plan 557: the deploy fraction each ghost part shows (the picked-up entries' own launch choice, repeated for each symmetry copy), or null when nothing was picked up.</summary>

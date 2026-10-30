@@ -89,8 +89,13 @@ public readonly record struct AttachmentNode(
             raw = B9PartSwitch.ApplyNodeEdits(raw, b9Edits);
         var k = part.NodeScale;
         var list = new List<AttachmentNode>(raw.Count);
-        foreach (var n in raw)
+        // Plan 754: a part with an initRotation (the LT-1 and LT-2 landing struts) lies on a surface with its plate flat: its surface node's direction is the plate's normal (PartInitRotation), not the config's.
+        var hasPlate = PartInitRotation.TryPlateDirection(part.SourceNode, out var plate);
+        foreach (var n0 in raw)
+        {
+            var n = hasPlate && IsSurfaceKey(n0.Key) ? n0 with { DirX = plate.X, DirY = plate.Y, DirZ = plate.Z } : n0;
             list.Add(Math.Abs(k - 1.0) < 1e-12 ? n : n with { PosX = n.PosX * k, PosY = n.PosY * k, PosZ = n.PosZ * k });
+        }
         // Plan 753: the chosen ModuleDynamicNodes set's mounts (metres already, read from the model) beside the part's own nodes.
         foreach (var dynamicNode in DynamicNodesData.NodesFor(part))
             list.Add(dynamicNode);

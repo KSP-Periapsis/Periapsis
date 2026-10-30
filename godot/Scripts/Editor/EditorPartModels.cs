@@ -190,13 +190,14 @@ public sealed class EditorPartModels
         }
     }
 
-    private static readonly HashSet<string> PropellantNames = new(StringComparer.OrdinalIgnoreCase) { "LiquidFuel", "Oxidizer", "MonoPropellant", "XenonGas" };
-    private static readonly HashSet<string> TankModuleNames = new(StringComparer.OrdinalIgnoreCase) { "ModuleFuelTanks", "ModulePartVariants", "ModuleCargoPart", "ModuleInventoryPart" };
+    private static readonly HashSet<string> PropellantNames = new(StringComparer.OrdinalIgnoreCase) { "LiquidFuel", "Oxidizer", "MonoPropellant", "XenonGas", "Ore" };
+    private static readonly HashSet<string> TankModuleNames = new(StringComparer.OrdinalIgnoreCase) { "ModuleFuelTanks", "ModulePartVariants", "ModuleCargoPart", "ModuleInventoryPart", "ModuleFuelJettison" };
 
     /// <summary>
     /// Plan 628: whether a part is a propellant tank, the only kind a surface mount lies on the collision mesh of (plan 593; pods and science parts take the drawn mesh).
-    /// The rule from config data: it holds resources, every one a propellant (liquid fuel, oxidiser, monopropellant, xenon; so no battery or solid-fuel booster), and it has no module
-    /// but the tank's own (fuel tanks, part variants, the inert cargo and inventory flags): a pod, an engine, a science bay or a decoupler all carry others.
+    /// The rule from config data: it holds resources, every one a propellant (liquid fuel, oxidiser, monopropellant, xenon; so no battery or solid-fuel booster; plan 754 adds ore, whose tanks
+    /// have the same domed ends), and it has no module but the tank's own (fuel tanks, part variants, the inert cargo and inventory flags, the jettison valve of an ore tank): a pod, an engine, a
+    /// science bay or a decoupler all carry others.
     /// </summary>
     public static bool IsTank(PartDefinition definition)
     {

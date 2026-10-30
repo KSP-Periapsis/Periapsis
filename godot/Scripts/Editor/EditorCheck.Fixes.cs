@@ -216,6 +216,11 @@ public sealed partial class EditorCheck
 
     private void AddFixesScript()
     {
+        if (_p754 is not null)
+        {
+            AddP754();
+            return;
+        }
         if (_sym638 is not null)
         {
             Do(() => _report["fixes"] = _fixes);

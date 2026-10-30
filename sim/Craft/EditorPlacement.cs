@@ -363,6 +363,7 @@ public static class EditorPlacement
     /// <param name="ghostPosition">Where the ghost is before the snap.</param>
     /// <param name="ghostRotation">The ghost's rotation before the snap (the free rotation).</param>
     /// <param name="project">The head's projection of an assembly-frame point to screen pixels (null when it is behind the camera), or null to measure in metres in the assembly frame.</param>
+    /// <param name="isNodeVisible">Plan 754: asked, for a node that is in range, whether the view ray to it is clear of the other placed parts (the head's ray test); a node behind another part is not offered. Null: every node is.</param>
     public static EditorStackCandidate? FindStackCandidate(
         EditorAssemblyDraft draft,
         Func<string, PartDefinition?> lookup,
@@ -370,7 +371,8 @@ public static class EditorPlacement
         PartDefinition held,
         Vec3 ghostPosition,
         Quat ghostRotation,
-        Func<Vec3, (double X, double Y)?>? project = null)
+        Func<Vec3, (double X, double Y)?>? project = null,
+        Func<string, AttachmentNode, bool>? isNodeVisible = null)
     {
         // Plan 353: with a projection the nearest pair is judged on screen, over every part: a part hanging off the side of the craft (a tank on a fuselage) has free nodes
         // that are nowhere near the plane the ghost slides in, and the first parent with any node in range used to win whatever its distance. Without one, the old 3D rule, but
@@ -419,6 +421,8 @@ public static class EditorPlacement
                     if (measure > SnapDistanceMetres)
                         continue;
                 }
+                if (isNodeVisible is not null && !isNodeVisible(entry.EntryId, parentNode))
+                    continue; // plan 754: a node hidden behind another part is neither shown nor snapped to
                 // Plan 521: a service or cargo bay has an inner node (top2) 5 cm from its outer one (top) pointing the other way. A node whose direction already opposes the held
                 // node's wins over one that would turn the part round when the two are nearly as close, so the outer node is not lost to the inner one 2 cm nearer the cursor.
                 // Plan 549: not when the held node already lies on the side the parent node points to (a part held inside the bay, past the inner node): there the inner node is the one meant.

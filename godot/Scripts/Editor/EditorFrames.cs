@@ -93,7 +93,8 @@ public sealed class EditorFrames
     public Vec3 Up => Root.Inverse.Rotate(Vec3.UnitY);
 
     /// <summary>
-    /// The normal of the plane the ghost slides in while it follows the cursor, in the assembly frame. It must contain the build axis (assembly +Y as the root
+    /// Plan 754: the ghost no longer slides on this plane (it slides on the one that faces the camera through the root, <c>EditorPlacementController.FreeHoverPosition</c>); the harness
+    /// uses it for its front view, which looks along it. The normal of the plane the ghost used to slide in, in the assembly frame. It must contain the build axis (assembly +Y as the root
     /// carries it) and the hangar's vertical, so it is their cross product: the locked-out axis is the one a part is never slid along. In the assembly building those
     /// two coincide and world Z (the front-on view) is taken; in the hangar the root lays the craft along Z and the plane is the one across X.
     /// </summary>

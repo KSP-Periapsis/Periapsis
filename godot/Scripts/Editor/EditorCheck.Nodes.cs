@@ -330,6 +330,8 @@ public sealed partial class EditorCheck
             {
                 if (AttachmentNode.IsSurfaceKey(node.Key) || Editor.Draft.IsNodeOccupied(entry.EntryId, node.Key) || EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, node))
                     continue;
+                if (NodeHidden754(entry, entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node))))
+                    continue; // plan 754: a node behind another part is not marked
                 var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, Editor.Placement.FreeRotation, entry.AssemblyPose.Rotation);
                 if (verdict.IsLegal)
                     heldCompatible.Add(verdict.ChildNode.Key);
@@ -485,7 +487,8 @@ public sealed partial class EditorCheck
             if (!Editor.Draft.IsConnectedToRoot(entry.EntryId))
                 continue;
             var parent = Editor.Models.Definition(entry.PartName)!;
-            expected += parent.GetAttachmentNodes().Count(n => !AttachmentNode.IsSurfaceKey(n.Key) && !Editor.Draft.IsNodeOccupied(entry.EntryId, n.Key) && !EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, n));
+            expected += parent.GetAttachmentNodes().Count(n => !AttachmentNode.IsSurfaceKey(n.Key) && !Editor.Draft.IsNodeOccupied(entry.EntryId, n.Key) && !EditorPlacement.IsStackNodeUsedBySurfaceMount(entry, parent, n)
+                && !NodeHidden754(entry, entry.AssemblyPose.TransformPoint(EditorPlacement.Position(n)))); // plan 754: nodes behind another part are not marked
         }
         var parked = Editor.Draft.Entries.Where(e => !Editor.Draft.IsConnectedToRoot(e.EntryId)).ToList();
         var onParked = 0;
