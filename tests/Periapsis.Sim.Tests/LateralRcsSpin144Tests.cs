@@ -18,7 +18,6 @@ namespace Periapsis.Sim.Tests;
 /// thrusters through the session's own join (<see cref="DemoFreePlaySession.BuildRcsThrusters"/>) and lists, per firing
 /// nozzle, the arm, the direction and the r x F it contributes (corpus-guarded).
 /// </summary>
-[Trait("Tier", "Install")]
 public class LateralRcsSpin144Tests
 {
     private readonly ITestOutputHelper _out;
@@ -77,11 +76,12 @@ public class LateralRcsSpin144Tests
 
     private static string V(Vec3 v) => $"({v.X,7:F2},{v.Y,7:F2},{v.Z,7:F2})";
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_SuperHeavyLander_right_translate_torque_by_hand()
     {
         var s = Load("Super-Heavy Lander");
-        if (s == null) return;
+        Assert.NotNull(s);
 
         var com = Com(s.Parts);
         var inertia = MomentOfInertia.Compute(s.Parts, com, s.Extents);
@@ -120,11 +120,12 @@ public class LateralRcsSpin144Tests
         Assert.True(System.Math.Abs(result.BodyForce.X) > 2 * System.Math.Abs(result.BodyForce.Y));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_stock_linear_ports_resolve_a_direction_and_the_ring_does_not_all_push_one_way()
     {
         var s = Load("Super-Heavy Lander");
-        if (s == null) return;
+        Assert.NotNull(s);
         var linear = s.Rcs["linearRcs"];
         Assert.False(string.IsNullOrEmpty(linear.ModelPath));
         Assert.Single(linear.ResolvedDirections);
@@ -136,7 +137,7 @@ public class LateralRcsSpin144Tests
         Assert.True(distinct >= 4, $"only {distinct} distinct port directions across {thrusters.Count} ports");
     }
 
-    [InstallFact]
+    [Fact]
     public void A_turned_block_pushes_along_its_turned_direction()
     {
         // One block whose model-frame push direction is body -Y, placed with its pose turned 90 degrees about assembly +Y

@@ -7,7 +7,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 408 (career step 11): the install's crew traits and the stability-assist parts, with denominators (<c>docs/35-crew-experience.md</c>). Install-backed tests return early without an install.</summary>
-[Trait("Tier", "Install")]
 public class Crew408Tests
 {
     private readonly ITestOutputHelper _out;
@@ -36,7 +35,7 @@ public class Crew408Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Sample_trait_reads_modifiers_levels_and_bare_effects()
     {
         var catalogue = TraitCatalogue.FromText(Sample);
@@ -50,7 +49,7 @@ public class Crew408Tests
         Assert.Null(catalogue.Find("Nobody"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Sas_service_level_reads_the_module_key_and_defaults_to_zero()
     {
         var catalogue = PartCatalogue.FromText("""
@@ -89,12 +88,11 @@ public class Crew408Tests
         Assert.DoesNotContain("plain", levels.Keys);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_traits_are_the_four_with_the_stated_levels_and_modifier_lists()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = TraitCatalogue.FromInstall(root);
         _out.WriteLine($"{catalogue.All.Count} traits, problems: {catalogue.Problems.Count}");
         Assert.Empty(catalogue.Problems);
@@ -109,12 +107,11 @@ public class Crew408Tests
         Assert.Null(catalogue.Find("Engineer")!.Find("RepairSkill")!.Level);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_sas_parts_carry_service_levels_one_to_three()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var levels = SasServiceData.BuildByPartName(catalogue.Parts);
         _out.WriteLine($"{levels.Count} parts with ModuleSAS of {catalogue.Parts.Count}; levels: " + string.Join(", ", levels.GroupBy(l => l.Value).OrderBy(g => g.Key).Select(g => $"{g.Key}: {g.Count()}")));

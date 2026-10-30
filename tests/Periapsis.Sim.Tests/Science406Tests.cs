@@ -15,7 +15,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 406 (career step 06): science points, diminishing returns and the archive. The rule with hand-computed answers on a made-up experiment first, then the same rule on the install's
 /// crew report and goo through a real session: transmit and recover, sandbox, revert, the save round trip, the dialog line and the archive model.
 /// </summary>
-[Trait("Tier", "Install")]
 public class Science406Tests
 {
     private readonly ITestOutputHelper _out;
@@ -36,7 +35,7 @@ public class Science406Tests
 
     // ---- the formula, by hand ----------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Recovering_the_same_result_again_and_again_earns_less_each_time()
     {
         var ledger = Ledger();
@@ -57,7 +56,7 @@ public class Science406Tests
         Assert.True(ledger.Balance > 9.99);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_gain_event_reports_each_banking_with_the_new_balance()
     {
         var ledger = Ledger();
@@ -70,7 +69,7 @@ public class Science406Tests
         Assert.All(gains, g => Assert.Equal("Probe", g.Title));
     }
 
-    [InstallFact]
+    [Fact]
     public void Transmitting_is_worth_the_scalar_of_the_data_and_the_rest_is_still_there_to_recover()
     {
         var ledger = Ledger();
@@ -85,7 +84,7 @@ public class Science406Tests
         Assert.True(ledger.Balance <= 10.0);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_recovery_slot_above_one_is_held_to_what_is_left_of_the_cap()
     {
         var ledger = Ledger(value: Probe with { Recovery = 2.0 });
@@ -100,7 +99,7 @@ public class Science406Tests
         Assert.Equal(10.0, big.Balance, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_reward_multiplier_scales_the_points_and_not_the_progress()
     {
         var ledger = Ledger(reward: 2.0);
@@ -111,7 +110,7 @@ public class Science406Tests
         Assert.Equal(15.0, ledger.Balance, 9); // 2.5 x 2 more
     }
 
-    [InstallFact]
+    [Fact]
     public void A_preview_changes_nothing_and_matches_what_banking_gives()
     {
         var ledger = Ledger();
@@ -124,7 +123,7 @@ public class Science406Tests
         Assert.Equal(before + preview, ledger.Balance, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Sandbox_earns_nothing_hides_the_balance_and_still_logs()
     {
         var ledger = Ledger();
@@ -138,7 +137,7 @@ public class Science406Tests
         Assert.Equal(0.0, ledger.Preview(ScienceEventKind.Recovered, "probe", "Body", ScienceSituation.Landed, "probe@BodySrfLandedShores", 20));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_balance_never_goes_negative_and_an_unknown_experiment_banks_nothing()
     {
         var ledger = Ledger();
@@ -151,7 +150,7 @@ public class Science406Tests
         Assert.Empty(ledger.Subjects);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_collected_result_discovers_the_subject_with_nothing_earned()
     {
         var ledger = Ledger();
@@ -162,7 +161,7 @@ public class Science406Tests
         Assert.Equal(0.0, ledger.Balance);
     }
 
-    [InstallFact]
+    [Fact]
     public void Science_stored_in_a_lab_is_banked_whole_without_a_subject()
     {
         var ledger = Ledger(reward: 1.5);
@@ -171,7 +170,7 @@ public class Science406Tests
         Assert.Empty(ledger.Subjects);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_balance_can_live_in_another_state_through_the_small_interface()
     {
         var career = new Holder { Points = 12 };
@@ -190,7 +189,7 @@ public class Science406Tests
 
     // ---- save and revert ---------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void The_ledger_round_trips_through_its_file_text_with_progress_and_the_launch_mark()
     {
         var ledger = Ledger();
@@ -216,7 +215,7 @@ public class Science406Tests
         Assert.Single(loaded.Subjects);
     }
 
-    [InstallFact]
+    [Fact]
     public void Damaged_or_missing_text_gives_an_empty_ledger()
     {
         var ledger = Ledger();
@@ -235,7 +234,7 @@ public class Science406Tests
         Assert.Equal(2.0, kept.Earned, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_revert_puts_back_the_points_and_the_progress_of_the_launch()
     {
         var ledger = Ledger();
@@ -252,6 +251,7 @@ public class Science406Tests
 
     // ---- the archive model -------------------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Biome_keys_read_as_words()
     {
@@ -260,6 +260,7 @@ public class Science406Tests
         Assert.Equal("", ScienceArchiveModel.BiomeWords(""));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_archive_filters_by_body_situation_experiment_and_what_remains()
     {
@@ -309,6 +310,7 @@ public class Science406Tests
     private static string PartOf(DemoFreePlaySession s, int vessel, string partName) =>
         s.World.Vessels[vessel].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_identical_crew_reports_one_after_another_earn_the_cap_once_and_nothing_after()
     {
@@ -339,6 +341,7 @@ public class Science406Tests
         Assert.Equal(cap, ledger.Balance, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_same_goo_recovered_again_and_again_diminishes_by_the_formula()
     {
@@ -367,6 +370,7 @@ public class Science406Tests
         Assert.True(ledger.Balance < cap);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_recovering_the_goo_is_worth_the_recovery_slot_and_a_transmitted_one_the_scalar()
     {
@@ -412,6 +416,7 @@ public class Science406Tests
         Assert.Contains("Science", archive.Header);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_sandbox_earns_no_points_and_says_so_in_the_dialog_and_the_archive()
     {
@@ -432,6 +437,7 @@ public class Science406Tests
         Assert.DoesNotContain(s.Messages.NewestFirst(), m => m.Title.StartsWith("Science gained"));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_dialog_values_a_repeat_by_what_the_ledger_has_already_earned()
     {
@@ -457,6 +463,7 @@ public class Science406Tests
         Assert.True(s.RealScienceLedger.Preview(ScienceEventKind.Recovered, def.Id, "Kerbin", ScienceSituation.Landed, data.SubjectId, data.Amount) < preview);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_points_and_progress_survive_a_save_and_a_resume_and_a_revert_puts_them_back()
     {

@@ -79,7 +79,7 @@ public class LadderHold420Tests
         {
             if (ModelPath(part, root) is not { } path || !File.Exists(path))
                 continue;
-            var extract = MuMeshExtractor.ExtractFile(path);
+            var extract = InstallCache.MuExtract(path);
             var ladders = LadderData.FromModel(extract, part.ModelScale);
             if (ladders.Count == 0 || extract.RootObject is null)
                 continue;

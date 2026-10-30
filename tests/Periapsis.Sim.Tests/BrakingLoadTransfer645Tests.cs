@@ -20,9 +20,7 @@ public class BrakingLoadTransfer645Tests
     [InstallFact]
     public void Braking_compresses_the_front_suspension_and_unloads_the_rear()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Bug-E Buggy.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,

@@ -85,9 +85,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Stock_parts_equal_the_per_file_reader_down_to_the_node_text()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var (legacy, legacyDeprecated, legacyErrors, directories) = LegacyParts(gameData);
         var legacyCatalogue = new PartCatalogue(legacy, legacyDeprecated);
@@ -115,9 +113,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Stock_resources_equal_the_per_file_reader()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var densities = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var path in Directory.EnumerateFiles(gameData, "*.cfg", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
@@ -140,9 +136,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Stock_definition_catalogues_equal_the_single_file_readers()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         string Text(params string[] parts) => File.ReadAllText(Path.Combine(new[] { gameData }.Concat(parts).ToArray()));
         var database = ConfigDatabase.ForInstall(root);
@@ -241,9 +235,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Expansion_experiments_are_read_and_stay_inert_without_a_carrying_module()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var database = ConfigDatabase.ForInstall(root);
         var experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database);
         var parts = PartCatalogue.FromDatabase(database).Catalogue.Parts.ToList();
@@ -263,9 +255,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Every_node_carries_its_source_file()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var database = ConfigDatabase.ForInstall(root);
         var untagged = 0;
         foreach (var file in database.ParsedFiles)
@@ -325,9 +315,7 @@ public sealed class ConfigDatabase625Tests
     [InstallFact]
     public void Boot_reads_the_database_once_and_reports_it()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var data = BootstrapData.Fresh(root, parallel: false);
         Assert.NotNull(data.Configs);
         Assert.Same(ConfigDatabase.ForInstall(root), data.Configs);

@@ -10,7 +10,6 @@ namespace Periapsis.Data.Tests;
 /// Plan 405 (career step 05): the part-side modules of data collection, with denominators (<c>docs/33-science-data.md</c> sections 9 to 11).
 /// Install-backed tests return early without an install (<see cref="KspCorpus"/>).
 /// </summary>
-[Trait("Tier", "Install")]
 public class Science405Tests
 {
     private readonly ITestOutputHelper _out;
@@ -76,7 +75,7 @@ public class Science405Tests
 
     private static PartDefinition Definition() => PartCatalogue.FromText(Part).Parts[0];
 
-    [InstallFact]
+    [Fact]
     public void The_sample_modules_read_every_key_they_state()
     {
         var def = Definition();
@@ -109,7 +108,7 @@ public class Science405Tests
         Assert.True(experiment.Resettable && experiment.ResettableOnEva); // absent keys read as true
     }
 
-    [InstallFact]
+    [Fact]
     public void A_part_without_the_modules_reads_none()
     {
         var def = PartCatalogue.FromText("PART\n{\n name = plain\n}\n").Parts[0];
@@ -119,12 +118,11 @@ public class Science405Tests
         Assert.Null(ScienceStorageModules.ReadConverter(def));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_data_holding_and_moving_modules_census()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts.ToList();
         var containers = parts.Select(p => (Part: p, Modules: ScienceStorageModules.ReadContainers(p))).Where(t => t.Modules.Count > 0).ToList();
         var antennas = parts.Select(p => (Part: p, Modules: ScienceStorageModules.ReadTransmitters(p))).Where(t => t.Modules.Count > 0).ToList();

@@ -57,10 +57,9 @@ public class MunLeg437Tests
     [InstallFact]
     public void Transfer_burn_on_the_prograde_hold_costs_the_same_at_1x_and_3x_warp()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craft = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craft)) return;
+        Assert.True(File.Exists(craft), "missing in the install: " + craft);
         var one = Burn(root, craft, 1, StabilityHoldMode.Prograde, 11_400_000, true);
         var three = Burn(root, craft, 3, StabilityHoldMode.Prograde, 11_400_000, true);
         _out.WriteLine($"TRANSFER 1x: dV {one.Dv:F1} in {one.Seconds:F0}s apo {one.Apo:F0} mass {one.Mass0:F0}->{one.Mass1:F0}");
@@ -72,10 +71,9 @@ public class MunLeg437Tests
     [InstallFact]
     public void Retrograde_burn_on_the_hold_costs_the_same_at_1x_and_3x_warp()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craft = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craft)) return;
+        Assert.True(File.Exists(craft), "missing in the install: " + craft);
         var one = Burn(root, craft, 1, StabilityHoldMode.Retrograde, 20_000, false);
         var three = Burn(root, craft, 3, StabilityHoldMode.Retrograde, 20_000, false);
         _out.WriteLine($"RETRO 1x: dV {one.Dv:F1} in {one.Seconds:F0}s peri {one.Peri:F0}");

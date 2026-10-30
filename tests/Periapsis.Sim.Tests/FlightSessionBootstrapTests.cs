@@ -132,8 +132,7 @@ public class FlightSessionBootstrapTests
     [InstallFact]
     public void Legacy_demo_body_id_is_remapped_to_the_home_body()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var result = Build(root, r =>
         {
@@ -165,8 +164,7 @@ public class FlightSessionBootstrapTests
     [InstallFact]
     public void A_craft_path_that_does_not_exist_resolves_to_null()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var result = Build(root, r =>
         {

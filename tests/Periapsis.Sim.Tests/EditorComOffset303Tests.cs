@@ -10,7 +10,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 303: the editor snapshot's centre of mass uses the same mass-point rule as flight assembly (part origin + CoMOffset through the part pose).</summary>
-[Trait("Tier", "Install")]
 public class EditorComOffset303Tests
 {
     private readonly ITestOutputHelper _out;
@@ -22,7 +21,7 @@ public class EditorComOffset303Tests
         return n;
     }
 
-    [InstallFact]
+    [Fact]
     public void Two_part_draft_centre_of_mass_is_hand_summed()
     {
         // Part "a": 1 t at the origin, no offset. Part "b": 3 t at (0, 2, 0) turned 90 degrees about Y (part +Z -> assembly +X), CoMOffset (0, 0, 0.8).
@@ -45,15 +44,15 @@ public class EditorComOffset303Tests
         Assert.Equal(0.0, atOrigins.X, 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("VAB", "Kerbal X")]
     [InlineData("SPH", "Aeris 4A")]
     public void Editor_centre_of_mass_equals_flight_centre_of_mass(string dir, string name)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var path = Path.Combine(root, "Ships", dir, name + ".craft");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
         var (cat, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var doc = CraftDocument.Parse(File.ReadAllText(path));
 

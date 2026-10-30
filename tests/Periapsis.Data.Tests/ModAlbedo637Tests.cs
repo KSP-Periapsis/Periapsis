@@ -44,7 +44,7 @@ public class ModAlbedo637Tests
                 if (resolution is null || !File.Exists(resolution.Value.Path))
                     continue;
                 parts++;
-                var model = MuMeshExtractor.ExtractFile(resolution.Value.Path);
+                var model = InstallCache.MuExtract(resolution.Value.Path);
                 var dir = Path.GetDirectoryName(resolution.Value.Path)!;
                 var map = PartTextureMap.Read(part, gameData);
                 foreach (var material in model.Materials)
@@ -87,9 +87,7 @@ public class ModAlbedo637Tests
     [InstallFact]
     public void A_stock_albedo_resolves_as_before_the_resolver()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var catalogue = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(root)).Catalogue;
         int parts = 0, textured = 0, changed = 0;
@@ -99,7 +97,7 @@ public class ModAlbedo637Tests
             if (resolution is null || !File.Exists(resolution.Value.Path))
                 continue;
             parts++;
-            var model = MuMeshExtractor.ExtractFile(resolution.Value.Path);
+            var model = InstallCache.MuExtract(resolution.Value.Path);
             var dir = Path.GetDirectoryName(resolution.Value.Path)!;
             var map = PartTextureMap.Read(part, gameData);
             foreach (var material in model.Materials)

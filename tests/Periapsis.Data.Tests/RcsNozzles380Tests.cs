@@ -19,8 +19,7 @@ public class RcsNozzles380Tests
     [InstallFact]
     public void Nozzles_per_stock_rcs_part_before_and_after()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var entries = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
         var anyChanged = 0;

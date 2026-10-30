@@ -23,8 +23,7 @@ public class SurfaceExtent541Tests
     [InstallFact]
     public void The_hull_points_of_every_part_stay_within_5_percent_of_the_drawn_mesh_and_the_old_box_corners_did_not()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var hulls = PartHullPoints.Build(cat.Parts, root);
@@ -73,8 +72,7 @@ public class SurfaceExtent541Tests
     [InstallFact]
     public void The_Mk1_fuselage_hull_has_no_point_beyond_its_round_skin()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var hulls = PartHullPoints.Build(new[] { cat.ByName["MK1Fuselage"] }, root);
         var points = hulls["MK1Fuselage"];
@@ -107,7 +105,7 @@ public class SurfaceExtent541Tests
     public void A_stock_plane_with_the_Mk1_fuselage_rests_on_its_wheels_not_on_its_hull(string craftName)
     {
         var s = Runway(craftName);
-        if (s is null) return;
+        Assert.NotNull(s);
         var loaded = s.ContactReadouts.Count(c => c.LoadNewtons > 500);
         _out.WriteLine($"{craftName}: {loaded} of {s.ContactReadouts.Count} wheels carry load, hull points in contact {s.HullPointsInContact}");
         Assert.Equal(0, s.HullPointsInContact);

@@ -18,7 +18,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 336: the fuel line and the strut as placed in the editor. The link rules (length, direction, nothing in between), the symmetry copies from stored poses, the
 /// strut's target through the craft file, the draft and the flight save, a line lost when its two ends are cut apart, and fuel flow and delta-v on stock craft with fuel lines.
 /// </summary>
-[Trait("Tier", "Install")]
 public class FuelLinesStruts336Tests
 {
     private readonly ITestOutputHelper _out;
@@ -65,7 +64,7 @@ public class FuelLinesStruts336Tests
             return best;
         };
 
-    [InstallFact]
+    [Fact]
     public void A_line_between_two_tanks_stands()
     {
         var cast = CylinderCast(("a", new Vec3(-2, 0, 0), 0.5, 1), ("b", new Vec3(2, 0, 0), 0.5, 1));
@@ -74,7 +73,7 @@ public class FuelLinesStruts336Tests
         Assert.True(System.Math.Abs(v.Length - 3) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_line_through_a_third_part_is_blocked_and_one_through_its_own_part_is_not()
     {
         var cast = CylinderCast(("a", new Vec3(-2, 0, 0), 0.5, 1), ("mid", new Vec3(0, 0, 0), 0.3, 1), ("b", new Vec3(2, 0, 0), 0.5, 1));
@@ -88,7 +87,7 @@ public class FuelLinesStruts336Tests
         Assert.True(through.Ok, through.Reason);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0.01, "too short")]
     [InlineData(11.0, "too long")]
     public void A_line_outside_the_length_range_is_refused(double length, string reason)
@@ -100,7 +99,7 @@ public class FuelLinesStruts336Tests
         Assert.Contains(reason, v.Reason);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_line_needs_two_different_parts()
     {
         var cast = CylinderCast(("a", new Vec3(0, 0, 0), 1.0, 2));
@@ -108,7 +107,7 @@ public class FuelLinesStruts336Tests
         Assert.False(EditorCompoundLink.Evaluate("a", null, new Vec3(1, 0, 0), new Vec3(0, 0, 1), 10, cast).Ok);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_part_at_an_end_point_is_found_by_a_probe_from_just_outside_it()
     {
         var cast = CylinderCast(("a", new Vec3(0, 0, 0), 1.0, 2), ("b", new Vec3(5, 0, 0), 1.0, 2));
@@ -116,7 +115,7 @@ public class FuelLinesStruts336Tests
         Assert.Null(EditorCompoundLink.EntryAt(new Vec3(3, 0, 0), new Vec3(1, 0, 0), cast));
     }
 
-    [InstallFact]
+    [Fact]
     public void BuildLink_puts_the_end_in_the_part_frame_and_turns_the_end_cap_onto_the_normal()
     {
         var pose = new Pose(new Vec3(1, 2, 3), Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
@@ -135,7 +134,7 @@ public class FuelLinesStruts336Tests
 
     // ---- symmetry copies --------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void LinkLanded_carries_the_end_to_each_copy_and_removes_a_copy_that_may_not_stand()
     {
         // A core tank at the origin (radius 0.6) with two radial tanks at +-X (radius 0.5, centres +-2); a line sits on each radial tank, facing the core.
@@ -193,7 +192,7 @@ public class FuelLinesStruts336Tests
         Assert.False(draft.TryGetEntry(lineC, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void SweepEnd_turns_the_end_by_the_angle_the_start_turned_and_keeps_the_height_offset()
     {
         var core = new Pose(new Vec3(0, 1, 0), Quat.Identity);
@@ -216,7 +215,7 @@ public class FuelLinesStruts336Tests
         Assert.True(System.Math.Abs(new Vec3(onAxis.X, 0, onAxis.Z).Magnitude - 0.6) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_ring_of_lines_turns_about_the_part_that_is_not_in_the_ring()
     {
         var draft = new EditorAssemblyDraft();
@@ -293,7 +292,7 @@ public class FuelLinesStruts336Tests
         }
         """;
 
-    [InstallTheory]
+    [Theory]
     [InlineData("strutConnector", true)]
     [InlineData("fuelLine", false)]
     public void A_strut_carries_its_target_where_a_fuel_line_carries_its_own(string partName, bool strut)
@@ -320,7 +319,7 @@ public class FuelLinesStruts336Tests
         Assert.True((again.LinkedMesh!.Value.Position - line.LinkedMesh!.Value.Position).Magnitude < 1e-6);
     }
 
-    [InstallFact]
+    [Fact]
     public void Flight_save_round_trip_keeps_a_struts_target_and_link()
     {
         var parts = new[]
@@ -364,7 +363,7 @@ public class FuelLinesStruts336Tests
         return (world, parts);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_decoupler_cut_removes_the_lines_that_cross_it_and_keeps_the_ones_that_do_not()
     {
         var (world, _) = CutWorld();
@@ -381,7 +380,7 @@ public class FuelLinesStruts336Tests
         Assert.Contains("booster_3", dropped);
     }
 
-    [InstallFact]
+    [Fact]
     public void Destroying_a_lines_target_destroys_the_line()
     {
         var (world, _) = CutWorld();
@@ -392,7 +391,7 @@ public class FuelLinesStruts336Tests
         Assert.Contains("lineAcross_6", ids);
     }
 
-    [InstallFact]
+    [Fact]
     public void Dangling_draft_lines_are_removed_and_unlinked_ones_left_alone()
     {
         var draft = new EditorAssemblyDraft();
@@ -414,12 +413,11 @@ public class FuelLinesStruts336Tests
 
     // ---- stock craft -----------------------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_stock_strut_keeps_its_target_through_the_editor_round_trip()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(installRoot, "GameData"));
         var files = new List<string>();
         foreach (var facility in new[] { "VAB", "SPH" })
@@ -488,12 +486,11 @@ public class FuelLinesStruts336Tests
     private static readonly Dictionary<string, double> DensitiesKg = new() { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["SolidFuel"] = 7.5, ["MonoPropellant"] = 4.0 };
 
     /// <summary>The Kerbal X (six fuel lines, from the outer boosters into the core's section) analysed in the editor and in flight, with and without its lines.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Kerbal_X_fuel_lines_feed_the_core_and_editor_and_flight_agree()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(installRoot, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
@@ -620,7 +617,7 @@ public class FuelLinesStruts336Tests
         return (editor, flight);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_line_from_an_engineless_tank_adds_its_fuel_to_the_stage_and_editor_and_flight_agree()
     {
         var (withEditor, withFlight) = SideTankDv(withLine: true);
@@ -645,7 +642,7 @@ public class FuelLinesStruts336Tests
 
     // ---- picking up a branch that carries lines ----------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_picked_up_branch_keeps_a_line_whose_far_part_came_along_and_loses_one_whose_far_part_stayed()
     {
         var cat = PartCatalogue.FromText(StrutParts.Replace("node_attach = 0,0,0,0,0,1", "node_attach = 0,0,0,0,0,1" + System.Environment.NewLine + "node_stack_top = 0,1,0,0,1,0" + System.Environment.NewLine + "node_stack_bottom = 0,-1,0,0,-1,0"));

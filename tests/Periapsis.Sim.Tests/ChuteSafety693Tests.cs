@@ -23,7 +23,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 693: parachute deploy safety (docs/09 section 1.4.4c). The rule is designed, [H], so these tests pin the numbers the plan states:
 /// the bands, the three modes, the safe speed at home, the destruction and the saved mode.
 /// </summary>
-[Trait("Tier", "Install")]
 public class ChuteSafety693Tests
 {
     private readonly ITestOutputHelper _out;
@@ -35,14 +34,14 @@ public class ChuteSafety693Tests
 
     // ---- the rule, by numbers -------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void MaxDynamicPressure_IsThirtyFourPointFivePascalsPerKelvinOfTheCanopyLimit()
     {
         Assert.Equal(22425.0, ParachuteSafety.MaxDynamicPressure(Mk16), 6);
         Assert.Equal(55200.0, ParachuteSafety.MaxDynamicPressure(Mk25), 6);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0.0, ChuteSafety.Safe)]
     [InlineData(0.7499, ChuteSafety.Safe)]
     [InlineData(0.75, ChuteSafety.Risky)]
@@ -52,7 +51,7 @@ public class ChuteSafety693Tests
     public void Classify_BandsOfTheLoadRatio(double ratio, ChuteSafety expected) =>
         Assert.Equal(expected, ParachuteSafety.Classify(ratio));
 
-    [InstallFact]
+    [Fact]
     public void LoadRatio_IsTheLargerOfPressureAndHeat()
     {
         // Mk16: 11,212.5 Pa is half its limit; a 585 K recovery temperature is 0.9 of 650 K.
@@ -64,7 +63,7 @@ public class ChuteSafety693Tests
         Assert.Equal(ChuteSafety.Unsafe, ParachuteSafety.Classify(100, 700, Mk16)); // heat alone can make it unsafe
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(ChuteDeployMode.WhenSafe, ChuteSafety.Safe, true)]
     [InlineData(ChuteDeployMode.WhenSafe, ChuteSafety.Risky, false)]
     [InlineData(ChuteDeployMode.WhenSafe, ChuteSafety.Unsafe, false)]
@@ -77,7 +76,7 @@ public class ChuteSafety693Tests
     public void Allows_EachModeOpensAtItsOwnLevel(ChuteDeployMode mode, ChuteSafety safety, bool opens) =>
         Assert.Equal(opens, ParachuteSafety.Allows(mode, safety));
 
-    [InstallFact]
+    [Fact]
     public void MaxSafeSpeedAtHome_FollowsTheSameRule()
     {
         Assert.Equal(166.0, ParachuteSafety.MaxSafeSpeedAtHome(Mk16), 0);
@@ -89,6 +88,7 @@ public class ChuteSafety693Tests
         Assert.Equal(ParachuteSafety.SafeRatio, ParachuteSafety.LoadRatio(q, 0, Mk16), 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ModeCyclesAndHasTheInstallsTexts()
     {
@@ -103,7 +103,7 @@ public class ChuteSafety693Tests
 
     // ---- armed chutes wait, and keep their setting --------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void ArmedChute_WaitsUntilItsModeAllows_AndKeepsItsModeAndSafety()
     {
         var armed = new ParachuteState(ParachutePhase.Armed, 0.0, Mode: ChuteDeployMode.WhenRisky, Safety: ChuteSafety.Risky);
@@ -123,7 +123,7 @@ public class ChuteSafety693Tests
 
     // ---- the saved key ------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void SaveRoundTrip_KeepsTheDeployMode_AndReadsAnOldSaveAsWhenSafe()
     {
         var body = new BodyRecord(2, 1e14, 3.5316e12, null, 600_000);
@@ -229,11 +229,12 @@ public class ChuteSafety693Tests
 
     private static int PartCount(DemoFreePlaySession s) => s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!.Count;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Session_SlowAir_IsSafe_AndAStagedChuteOpens()
     {
         var s = FallingSession(8000, 100, out var dir);
-        if (s == null) return;
+        Assert.NotNull(s);
         try
         {
             s.Step(0.02);
@@ -247,11 +248,12 @@ public class ChuteSafety693Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Session_FastAir_IsUnsafe_AStagedChuteWaitsInWhenSafeAndWhenRisky()
     {
         var s = FallingSession(5000, 700, out var dir);
-        if (s == null) return;
+        Assert.NotNull(s);
         try
         {
             Stage(s);
@@ -271,11 +273,12 @@ public class ChuteSafety693Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Session_ImmediateChute_OpenedInUnsafeAir_IsDestroyed_WithTheInstallsMessage_AndThePartStays()
     {
         var s = FallingSession(5000, 700, out var dir);
-        if (s == null) return;
+        Assert.NotNull(s);
         try
         {
             var parts = PartCount(s);
@@ -295,11 +298,12 @@ public class ChuteSafety693Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Session_RiskyBand_WhenSafeWaits_WhenRiskyOpens()
     {
         var s = FallingSession(1000, 100, out var dir);
-        if (s == null) return;
+        Assert.NotNull(s);
         try
         {
             // Find a speed whose air load lands in the Risky band (ratio 0.75 to 1).
@@ -326,11 +330,12 @@ public class ChuteSafety693Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Session_PartWindowAndStageIcon_ShowTheSafety_AndTheModeButtonCycles()
     {
         var s = FallingSession(5000, 700, out var dir);
-        if (s == null) return;
+        Assert.NotNull(s);
         try
         {
             s.Step(0.02);

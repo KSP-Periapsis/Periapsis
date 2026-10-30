@@ -11,10 +11,9 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 412: the tech tree search, the Crew window's crew report and the experiment animations, on made-up indexes and on the install's Science Jr. craft.</summary>
-[Trait("Tier", "Install")]
 public class Ui412Tests
 {
-    [InstallFact]
+    [Fact]
     public void Search_needs_every_word_in_the_node_text_ignoring_case_and_an_empty_query_matches_nothing()
     {
         var index = new Dictionary<string, string>
@@ -52,6 +51,7 @@ public class Ui412Tests
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_crew_report_runs_for_the_person_in_the_pod_and_a_second_press_reviews_it()
     {
@@ -77,6 +77,7 @@ public class Ui412Tests
         Assert.Equal("no crew report here", s.RunCrewReport("nobody aboard"));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_goo_doors_open_for_the_experiment_and_the_data_rule_picks_the_animated_parts()
     {

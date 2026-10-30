@@ -19,8 +19,7 @@ public class VariantCraftLoad380Tests
     [InstallFact]
     public void Stock_craft_load_with_the_variants_they_save_and_keep_their_nodes_joined()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         int craftCount = 0, loaded = 0, variantParts = 0, kept = 0, joints = 0, off = 0, nonDefault = 0, variantJoints = 0, variantOff = 0;
         var warnings = new List<string>();

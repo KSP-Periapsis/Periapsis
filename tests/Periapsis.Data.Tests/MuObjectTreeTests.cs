@@ -14,7 +14,6 @@ namespace Periapsis.Data.Tests;
 /// Synthetic bytes are written from docs/02's layout, not through the reader's own helpers; the corpus tests
 /// early-return when no install is present.
 /// </summary>
-[Trait("Tier", "Install")]
 public class MuObjectTreeTests
 {
     private readonly ITestOutputHelper _out;
@@ -22,7 +21,7 @@ public class MuObjectTreeTests
 
     // ── Synthetic ──────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void Zero_material_renderer_is_twelve_bytes_so_the_next_sibling_attaches_to_the_parent()
     {
         // docs/02 §8.8.1: tag 8, six header bytes, N == 0 -> a 2-byte tail, chunk size 12. The word after it
@@ -60,7 +59,7 @@ public class MuObjectTreeTests
         Assert.Equal(3, walk.ObjectCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void Version0_renderer_is_a_count_then_indices_and_binds_its_material()
     {
         // docs/02 §8.8.1, version 0: tag 8, uint32 count, then count x uint32 material indices (12 bytes for
@@ -90,7 +89,7 @@ public class MuObjectTreeTests
         Assert.Empty(root.Children[0].Children);
     }
 
-    [InstallFact]
+    [Fact]
     public void Animation_trailer_is_one_byte_so_the_next_sibling_attaches_to_the_parent()
     {
         // docs/02 §8.10: after the default clip name the trailer is a single byte. The word after it is
@@ -141,11 +140,11 @@ public class MuObjectTreeTests
 
     // ── Corpus ─────────────────────────────────────────────────────────────
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void No_stock_model_needs_the_naked_header_fallback()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var offenders = new List<string>();
@@ -154,7 +153,7 @@ public class MuObjectTreeTests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch (Exception ex) { failures.Add($"{Path.GetFileName(f)}: {ex.Message}"); continue; }
 
             total += extract.RecoveredObjectHeaders;
@@ -170,11 +169,12 @@ public class MuObjectTreeTests
         Assert.Equal(0, total);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LaunchClamp_tree_follows_the_close_markers()
     {
         var model = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
-        if (model == null) return;
+        Assert.NotNull(model);
 
         var root = model.RootObject!;
         Assert.Equal("launchClamp1", root.Name);
@@ -191,11 +191,12 @@ public class MuObjectTreeTests
         Assert.Equal(0, model.RecoveredObjectHeaders);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LaunchClamp_truss_binds_the_cutout_truss_material()
     {
         var m = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
-        if (m == null) return;
+        Assert.NotNull(m);
         Assert.Equal(0u, m.Version);
         Assert.Equal(2, m.Materials.Count);
         Assert.Equal("truss", m.Materials[1].Name);
@@ -210,17 +211,17 @@ public class MuObjectTreeTests
         Assert.Equal(new[] { 1 }, Child(cap, "obj_girdercap_mesh").MaterialIndices);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_version0_render_mesh_binds_one_material_inside_its_table()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int v0Files = 0, renderers = 0, inside = 0;
         var outside = new List<string>();
         foreach (var f in files)
         {
-            var m = MuMeshExtractor.ExtractFile(f);
+            var m = InstallCache.MuExtract(f);
             if (m.Version != 0) continue;
             v0Files++;
             void Walk(ObjectNode n)
@@ -245,11 +246,12 @@ public class MuObjectTreeTests
         Assert.Empty(outside);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LaunchClamp_release_clip_targets_direct_children_of_its_owner()
     {
         var model = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
-        if (model == null) return;
+        Assert.NotNull(model);
 
         const string ownerPath = "launchClamp1/launchclamp";
         var anim = model.Animations.Single(a => a.OwnerPath == ownerPath);
@@ -275,11 +277,12 @@ public class MuObjectTreeTests
         Assert.Contains("hosebonemid", paths);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Poodle_thrust_transforms_point_down()
     {
         var model = ExtractStock("Squad", "Parts", "Engine", "liquidEnginePoodle_v2", "LqdEnginePoodle_v2.mu");
-        if (model == null) return;
+        Assert.NotNull(model);
 
         var axes = ComposedZ(model.RootObject!, "thrustTransform");
         _out.WriteLine($"Poodle thrustTransform count {axes.Count}: " + string.Join("; ", axes.Select(Fmt)));
@@ -288,11 +291,12 @@ public class MuObjectTreeTests
             AssertVector(0, -1, 0, z);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Puff_thrust_transform_points_down_with_a_small_cant()
     {
         var model = ExtractStock("Squad", "Parts", "Engine", "OMSEngine", "Puff_v2.mu");
-        if (model == null) return;
+        Assert.NotNull(model);
 
         var axes = ComposedZ(model.RootObject!, "thrustTransform");
         _out.WriteLine($"Puff thrustTransform count {axes.Count}: " + string.Join("; ", axes.Select(Fmt)));
@@ -308,7 +312,7 @@ public class MuObjectTreeTests
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return null; }
         var path = Path.Combine(new[] { root, "GameData" }.Concat(relativeUnderGameData).ToArray());
-        return MuMeshExtractor.ExtractFile(path);
+        return InstallCache.MuExtract(path);
     }
 
     private static ObjectNode Child(ObjectNode parent, string name) => parent.Children.Single(c => c.Name == name);

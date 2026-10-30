@@ -20,8 +20,7 @@ public class SkinData335Tests
     [InstallFact]
     public void Every_skinned_mesh_has_in_range_bones_unit_weights_and_affine_bind_poses()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var problems = new List<string>();
@@ -30,7 +29,7 @@ public class SkinData335Tests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch { continue; }
             if (extract.RootObject == null) continue;
             var stack = new Stack<ObjectNode>();

@@ -15,7 +15,6 @@ namespace Periapsis.Sim.Tests;
 /// (<see cref="EditorAssemblyDraftEntry.MirrorAxis"/>; the craft file's <c>mir</c>), and with it any point of the part, in the part's own axes, lands on the reflection of where the primary's does,
 /// exactly, in both buildings and at any rotation the player gave the part. Mirror is unchanged.
 /// </summary>
-[Trait("Tier", "Install")]
 public class EditorRadialFlip638Tests
 {
     private readonly ITestOutputHelper _out;
@@ -44,6 +43,7 @@ public class EditorRadialFlip638Tests
 
     private static PartCatalogue Catalogue() => InstallCache.PartCatalogueFrom(Path.Combine(KspCorpus.InstallRoot!, "GameData")).Catalogue;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Radial_twin_is_the_exact_reflection_of_the_primary_with_the_flip_axis_recorded()
     {
@@ -108,6 +108,7 @@ public class EditorRadialFlip638Tests
         Assert.Empty(failures);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Mirror_twin_is_not_flipped()
     {
@@ -140,7 +141,7 @@ public class EditorRadialFlip638Tests
     private static readonly PartDefinition Tube = Part("tubeA", " node_stack_top = 0,1,0,0,1,0,1\n node_stack_bottom = 0,-1,0,0,-1,0,1\n node_attach = 0.625,0,0,1,0,0,1");
     private static readonly PartDefinition Fin = Part("finA", " node_attach = 0,0,0,1,0,0", "0,1,0,1,1");
 
-    [InstallFact]
+    [Fact]
     public void Commit_stores_the_flip_axis_on_the_twin_only_and_groups_the_pair()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
@@ -161,7 +162,7 @@ public class EditorRadialFlip638Tests
         Assert.Equal(twin.MirrorAxis, parts.First(p => p.PartInstanceId == twin.EntryId).MirrorAxis);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_part_on_one_of_a_radial_pair_is_carried_to_the_other_as_the_exact_reflection()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
@@ -195,6 +196,7 @@ public class EditorRadialFlip638Tests
         Assert.True((plane - pairPlane).Magnitude < 1e-9 || (plane + pairPlane).Magnitude < 1e-9, "the fin's mirror plane is the wings' mirror plane");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Flip_axis_round_trips_through_the_craft_file_and_a_file_without_mir_loads_unflipped()
     {
@@ -224,7 +226,7 @@ public class EditorRadialFlip638Tests
         Assert.Equal(twin.MirrorAxis, assembly.Parts[2].MirrorAxis);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_flipped_part_negates_its_own_axis_in_the_points_the_physics_reads()
     {
         var part = new CraftAssemblyPart("a", "x", new Pose(new Vec3(1, 2, 3), Quat.Identity), 100.0, CoMOffset: new Vec3(0.2, 0.3, 0.4), MirrorAxis: 2);

@@ -29,7 +29,7 @@ public class SceneHierarchyTests
     public void TransformParseAndTile()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         using var sf = SerializedFile.Open(path);
         int total = 0;
@@ -55,7 +55,7 @@ public class SceneHierarchyTests
     public void Reciprocity_H1()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         using var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);
@@ -101,7 +101,7 @@ public class SceneHierarchyTests
     public void TierPrefabRoots_ByNamePattern()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         using var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);
@@ -132,7 +132,7 @@ public class SceneHierarchyTests
     public void HierarchyOracles_H2H3H4()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         using var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);

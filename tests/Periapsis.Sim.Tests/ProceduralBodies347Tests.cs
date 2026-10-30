@@ -10,13 +10,12 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 347: a body with procedural terrain and no height map has ground to rest on, and contact is that ground, also where it dips below the datum.</summary>
-[Trait("Tier", "Install")]
 public class ProceduralBodies347Tests
 {
     private readonly ITestOutputHelper _out;
     public ProceduralBodies347Tests(ITestOutputHelper o) => _out = o;
 
-    [InstallFact]
+    [Fact]
     public void Contact_follows_a_procedural_ground_below_the_datum_and_keeps_the_floor_on_a_mapped_body()
     {
         var sampler = BodyElevationSampler.BuildFromBindings(System.Array.Empty<HeightBinding>());
@@ -42,12 +41,11 @@ public class ProceduralBodies347Tests
         Assert.Equal(700_000, SurfaceQuery.ContactRadius(plain, sampler, 0.2, 0.3), 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_contact_equals_the_drawn_ground_on_all_five_procedural_bodies()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var sampler = result.Session.ElevationSampler!;
         var bodies = result.Session.DebugBodies().ToDictionary(b => b.Id);
@@ -77,12 +75,11 @@ public class ProceduralBodies347Tests
         _out.WriteLine($"deepest ground over the five bodies: {deepestAnywhere:F1} m");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_generated_session_turns_the_procedural_bodies_with_their_stored_day()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var bodies = result.Session.DebugBodies().ToDictionary(b => b.Id);
         var sf = SerializedFile.Parse(System.IO.File.ReadAllBytes(System.IO.Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));

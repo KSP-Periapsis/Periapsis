@@ -50,8 +50,7 @@ public class PodReentry572Tests
     [InlineData(true)]
     public void Pod_deorbit_from_80km_peak_fractions(bool shield)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(Path.GetTempPath(), "pod572-" + (shield ? "shield" : "bare") + ".craft");
         File.WriteAllText(craftPath, CraftText(shield));
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");

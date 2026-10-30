@@ -16,8 +16,7 @@ public class AssetWorkspaceTests
     {
         // Per-file externalsCount should be > 0 for all files (docs/14 §7.17.3).
         // Exact range (1-11) is corpus-specific.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int min = int.MaxValue, max = int.MinValue;
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))
@@ -42,8 +41,7 @@ public class AssetWorkspaceTests
     {
         // All distinct pathNames resolve to a file that exists (docs/14 §7.17.3).
         // Exact count (20) is corpus-specific.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var allPathNames = new HashSet<string>();
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))
@@ -79,8 +77,7 @@ public class AssetWorkspaceTests
     {
         // GUID distribution: most are all-zero, a few are nonzero (the Unity builtins).
         // Exact counts (18/2) are corpus-specific.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var pathNamesByGuid = new Dictionary<string, bool>(); // pathName → isAllZero
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))
@@ -110,8 +107,7 @@ public class AssetWorkspaceTests
     {
         // Files that reference their last external (max m_FileID == externalsCount)
         // falsify 0-based indexing. The specific files are corpus-dependent.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int filesWithExternals = 0;
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))

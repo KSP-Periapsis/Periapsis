@@ -13,7 +13,6 @@ namespace Periapsis.Sim.Tests;
 /// <c>docs/plans/191-jet-flow-cap.md</c> (OBS-2026-10-12 §1, <c>[P]</c>), typed in as literals: not recomputed from
 /// the formula under test.
 /// </summary>
-[Trait("Tier", "Install")]
 public class JetFlowCap191Tests
 {
     private readonly ITestOutputHelper _out;
@@ -44,11 +43,12 @@ public class JetFlowCap191Tests
         return spec;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Turbofan_matches_reference_table_per_row()
     {
         var spec = LoadTurbofan();
-        if (spec == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(spec);
 
         Assert.Equal(2.0, spec.FlowMultCap!.Value, 1e-9);
         var density = Density / JetThrust.ReferenceDensityKgPerM3;
@@ -66,11 +66,12 @@ public class JetFlowCap191Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Below_cap_scale_is_unchanged()
     {
         var spec = LoadTurbofan();
-        if (spec == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(spec);
 
         // Mach 0.9 row: product 1.870 < cap 2, thrust 243,094 N means multiplier 1.870 uncapped.
         var term = new JetEngineTerm(spec.MaxThrustNewtons, spec.VelCurve, spec.AtmCurve, spec.FlowMultCap);
@@ -79,18 +80,19 @@ public class JetFlowCap191Tests
         Assert.Equal(JetThrust.UncappedScale(term, cond), JetThrust.EngineScale(term, cond), 1e-12);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Engine_without_cap_is_uncapped()
     {
         var spec = LoadTurbofan();
-        if (spec == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(spec);
 
         var term = new JetEngineTerm(spec.MaxThrustNewtons, spec.VelCurve, spec.AtmCurve, null);
         var cond = new JetConditions(2.5, Density / JetThrust.ReferenceDensityKgPerM3);
         Assert.Equal(4.690, JetThrust.EngineScale(term, cond), 2e-3);
     }
 
-    [InstallFact]
+    [Fact]
     public void Flow_cap_key_parses_and_absent_is_null()
     {
         var withCap = PartDefinition.Parse(@"

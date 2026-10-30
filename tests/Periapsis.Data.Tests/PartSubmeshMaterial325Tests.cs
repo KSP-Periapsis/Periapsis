@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 325: a skinned mesh's own material list is used (the drills were drawn with material 0, the dust particle material).</summary>
-[Trait("Tier", "Install")]
 public class PartSubmeshMaterial325Tests
 {
     private readonly ITestOutputHelper _out;
@@ -17,7 +16,7 @@ public class PartSubmeshMaterial325Tests
     private static MeshData Mesh(int[]? own) =>
         new(new float[9], new[] { new SubmeshData(new[] { 0, 1, 2 }) }, materialIndices: own);
 
-    [InstallFact]
+    [Fact]
     public void The_object_list_wins_then_the_mesh_own_list_then_zero()
     {
         Assert.Equal(5, PartMaterialRules.SubmeshMaterial(new[] { 1, 5 }, Mesh(new[] { 2 }), 1, 0));
@@ -25,16 +24,16 @@ public class PartSubmeshMaterial325Tests
         Assert.Equal(0, PartMaterialRules.SubmeshMaterial(null, Mesh(null), 0, 0));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_census_before_and_after()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         int total = 0, nonOpaqueBefore = 0, nonOpaqueAfter = 0, changed = 0;
         foreach (var f in Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories))
         {
             ModelExtract e;
-            try { e = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            try { e = InstallCache.MuExtract(f); } catch { continue; }
             if (e.RootObject == null) continue;
             var stack = new Stack<ObjectNode>();
             stack.Push(e.RootObject);

@@ -7,7 +7,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 528: every part whose attach rules allow a surface mount can be surface mounted, and a surface-mounted part shows no free marker on the node it used.</summary>
-[Trait("Tier", "Install")]
 public class SurfaceAttach528Tests
 {
     private readonly ITestOutputHelper _out;
@@ -20,11 +19,12 @@ public class SurfaceAttach528Tests
         return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_part_that_allows_a_surface_attach_can_be_mounted_on_a_tank()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var tank = cat.ByName["fuelTank"];
         var failures = new List<string>();
         var checkedCount = 0;
@@ -43,11 +43,12 @@ public class SurfaceAttach528Tests
         Assert.Empty(failures);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_surface_mounted_part_shows_no_free_stack_node_on_the_node_it_used()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var tank = cat.ByName["fuelTank"];
         var tankSurface = new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
         var checkedCount = 0;
@@ -77,6 +78,7 @@ public class SurfaceAttach528Tests
         Assert.Empty(failures);
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("commDish", true)]
     [InlineData("longAntenna", true)]
@@ -85,11 +87,11 @@ public class SurfaceAttach528Tests
     public void A_part_whose_stack_node_is_its_surface_node_is_radial_first(string name, bool expected)
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         Assert.Equal(expected, EditorPlacement.IsRadialFirst(cat.ByName[name]));
     }
 
-    [InstallFact]
+    [Fact]
     public void Plan537_a_part_picked_off_a_sloped_surface_mount_comes_up_upright_but_a_stack_part_keeps_its_rotation()
     {
         var tilt = Periapsis.Sim.Math.Quat.FromAxisAngle(Periapsis.Sim.Math.Vec3.UnitZ, System.Math.PI / 4);
@@ -102,11 +104,12 @@ public class SurfaceAttach528Tests
         Assert.True((kept - tilt.Rotate(Periapsis.Sim.Math.Vec3.UnitY)).Magnitude < 1e-9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_relay_dish_has_a_surface_node_and_mounts()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var dish = cat.ByName["commDish"];
         _out.WriteLine(string.Join(", ", dish.GetAttachmentNodes().Select(n => n.Key)) + " rules " + EditorPlacement.RulesText(dish.AttachRules));
         Assert.True(EditorPlacement.TryGetSurfaceNode(dish.GetAttachmentNodes(), out _));

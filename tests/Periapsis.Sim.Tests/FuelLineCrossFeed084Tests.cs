@@ -22,7 +22,6 @@ namespace Periapsis.Sim.Tests;
 /// docking; engines reach the tanks of every section a line (or chain of lines) feeds into theirs; and a
 /// feed set drains the tanks that drop soonest first.
 /// </summary>
-[Trait("Tier", "Install")]
 public class FuelLineCrossFeed084Tests
 {
     private readonly ITestOutputHelper _output;
@@ -79,7 +78,7 @@ public class FuelLineCrossFeed084Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Build_resolves_the_PARTDATA_target_to_the_instance_id_and_drops_an_unknown_one()
     {
         var asm = CraftAssembly.Build(CraftDocument.Parse(SyntheticCraft));
@@ -112,7 +111,7 @@ public class FuelLineCrossFeed084Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Draft_round_trip_keeps_a_fuel_line_target()
     {
         var catalogue = PartCatalogue.FromText(DraftCatalogue);
@@ -142,7 +141,7 @@ public class FuelLineCrossFeed084Tests
         Assert.Null(loaded.Entries[1].FuelLineTargetEntryId);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_strut_style_PARTDATA_target_is_not_read_as_a_fuel_line()
     {
         var catalogue = PartCatalogue.FromText(DraftCatalogue);
@@ -168,7 +167,7 @@ public class FuelLineCrossFeed084Tests
         Assert.All(asm.Parts, p => Assert.Null(p.FuelLineTargetInstanceId));
     }
 
-    [InstallFact]
+    [Fact]
     public void Writer_omits_a_target_that_is_not_in_the_written_craft()
     {
         var catalogue = PartCatalogue.FromText(DraftCatalogue);
@@ -181,12 +180,11 @@ public class FuelLineCrossFeed084Tests
         Assert.Null(doc.Parts[0].FuelLineTarget);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_every_stock_fuel_line_keeps_its_target_through_editor_load_write_and_build()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(installRoot, "GameData"));
 
         var files = new List<string>();
@@ -277,7 +275,7 @@ public class FuelLineCrossFeed084Tests
 
     private static readonly BodyRecord Body = new(2, 1e14, 3.5316e12, null, 600_000);
 
-    [InstallFact]
+    [Fact]
     public void Flight_save_round_trip_keeps_the_fuel_line_target()
     {
         var parts = new[]
@@ -366,7 +364,7 @@ public class FuelLineCrossFeed084Tests
             parts, new HashSet<string>(engines, StringComparer.Ordinal),
             PartCatalogue.FromText(Catalogue).ByName, Decouplers, inv);
 
-    [InstallFact]
+    [Fact]
     public void A_line_from_A_into_B_lets_B_burn_A_but_not_the_reverse()
     {
         var parts = ThreeSections(lineAB: "tankB", lineBC: null);
@@ -379,7 +377,7 @@ public class FuelLineCrossFeed084Tests
         Assert.Equal(new[] { 0, 1 }, b.FeedTankIndices.OrderBy(i => i));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_chain_A_to_B_to_C_gives_C_every_tank_and_B_two()
     {
         var parts = ThreeSections(lineAB: "tankB", lineBC: "tankC");
@@ -393,7 +391,7 @@ public class FuelLineCrossFeed084Tests
         Assert.Equal(new[] { 0, 1, 2 }, Feed("engC").OrderBy(i => i));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_cycle_of_lines_terminates_and_merges_the_two_sections_into_one_group()
     {
         var parts = ThreeSections(lineAB: "tankB", lineBC: null);
@@ -406,7 +404,7 @@ public class FuelLineCrossFeed084Tests
         Assert.Equal(new[] { 0, 1 }, g.FeedTankIndices.OrderBy(i => i));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_line_to_a_part_that_is_gone_or_within_one_section_changes_nothing()
     {
         var parts = ThreeSections(lineAB: "tankGone", lineBC: null);
@@ -420,7 +418,7 @@ public class FuelLineCrossFeed084Tests
             Assert.Equal(without[i].FeedTankIndices.OrderBy(x => x), withLines[i].FeedTankIndices.OrderBy(x => x));
     }
 
-    [InstallFact]
+    [Fact]
     public void Thrust_shares_across_groups_still_sum_to_the_total_thrust()
     {
         var parts = ThreeSections(lineAB: "tankB", lineBC: "tankC");
@@ -436,7 +434,7 @@ public class FuelLineCrossFeed084Tests
             groups.Sum(g => g.Thruster.PropellantMassFlowKgPerSec) - total.PropellantMassFlowKgPerSec) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Drain_takes_the_higher_stage_tank_first_even_when_it_is_later_in_the_list()
     {
         var inv = new ResourceInventory(1000, new[]
@@ -458,7 +456,7 @@ public class FuelLineCrossFeed084Tests
         Assert.True(System.Math.Abs(after2.Tanks[0].Amount - 70) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Drain_shares_within_a_stage_and_ignores_tanks_outside_the_set()
     {
         var inv = new ResourceInventory(1000, new[]
@@ -476,7 +474,7 @@ public class FuelLineCrossFeed084Tests
         Assert.True(System.Math.Abs(after.Tanks[2].Amount - 100) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_cross_fed_burn_drains_the_dropped_first_tank_and_conserves_mass()
     {
         // tankA is dropped at stage 6, tankB (the engine's own) at stage 3. engB burns, reaching both.

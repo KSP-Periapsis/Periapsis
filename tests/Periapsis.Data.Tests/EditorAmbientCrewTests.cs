@@ -43,8 +43,7 @@ public class EditorAmbientCrewTests
     [InstallFact]
     public void FiguresAndWaypointsMatchTheObservation()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var actorsCsv = Csv("OBS-2026-10-23-editor-crew-actors.csv");
         var waypointsCsv = Csv("OBS-2026-10-23-editor-crew-waypoints.csv");
         Assert.NotNull(actorsCsv);

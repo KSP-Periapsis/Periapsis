@@ -60,8 +60,7 @@ public class DescentRateTests
     [InstallFact]
     public void Deployed_chute_descent_rate_is_close_to_reference()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

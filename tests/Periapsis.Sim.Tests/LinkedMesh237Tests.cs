@@ -14,7 +14,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 237: a fuel line or strut carries where it reaches (<c>PARTDATA</c> <c>pos</c>/<c>rot</c>/<c>dir</c>,
 /// docs/01 §12.6.5) through the data layer, the assembly, the editor draft and its writer.
 /// </summary>
-[Trait("Tier", "Install")]
 public class LinkedMesh237Tests
 {
     private readonly ITestOutputHelper _output;
@@ -88,7 +87,7 @@ public class LinkedMesh237Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Craft_part_and_assembly_carry_pos_rot_dir_of_a_linked_mesh_part_only()
     {
         var catalogue = PartCatalogue.FromText(Catalogue);
@@ -110,7 +109,7 @@ public class LinkedMesh237Tests
         Assert.Null(asm.Parts[2].LinkedMesh);
     }
 
-    [InstallFact]
+    [Fact]
     public void Draft_load_and_write_keep_pos_rot_dir_identically()
     {
         var catalogue = PartCatalogue.FromText(Catalogue);
@@ -134,7 +133,7 @@ public class LinkedMesh237Tests
         Assert.Equal(rootValue.Substring(rootValue.LastIndexOf('_') + 1), writtenLine.FuelLineTarget);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_line_not_yet_linked_in_the_editor_has_no_linked_mesh()
     {
         var catalogue = PartCatalogue.FromText(Catalogue);
@@ -147,12 +146,11 @@ public class LinkedMesh237Tests
         Assert.Null(draft.Snapshot().Parts[0].LinkedMesh);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_every_stock_linked_part_has_pos_rot_dir_and_dir_is_pos_normalised()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(installRoot, "GameData"));
 
         var files = new List<string>();

@@ -14,10 +14,9 @@ public class ResourceConverterData195Tests
     [InstallFact]
     public void The_two_fuel_cells_read_with_the_table_rates_and_the_ore_processors_are_out_of_scope()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameData)) return;
+        Assert.True(Directory.Exists(gameData), "missing in the install: " + gameData);
 
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var byName = ResourceConverterData.BuildByPartName(catalogue.Parts);

@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 421 (career step 09): the contract definitions read from the install's <c>Contracts.cfg</c>, <c>Agents.cfg</c> and <c>constructionContractParts.cfg</c> (<c>docs/34-contracts.md</c>).</summary>
-[Trait("Tier", "Install")]
 public class Contracts421Tests
 {
     private readonly ITestOutputHelper _out;
@@ -46,7 +45,7 @@ public class Contracts421Tests
 	}
 }";
 
-    [InstallFact]
+    [Fact]
     public void A_small_file_reads_its_settings_blocks_and_requests()
     {
         var c = ContractsCatalogue.FromText(Sample);
@@ -62,19 +61,18 @@ public class Contracts421Tests
         Assert.Equal(0.0, request.TierNumber("Significant", "Weight"), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_bad_number_is_reported_not_swallowed()
     {
         var c = ContractsCatalogue.FromText("Contracts\n{\n\tTest\n\t{\n\t\tFunds\n\t\t{\n\t\t\tBaseReward = lots\n\t\t}\n\t}\n}");
         Assert.Contains(c.Problems, p => p.Contains("BaseReward") && p.Contains("lots"));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_test_subjects_use_only_known_constraint_types()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var parts = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts.ToList();
         var byName = TestSubjectData.BuildByPartName(parts);
         var constraints = byName.Values.SelectMany(m => m.Constraints).ToList();
@@ -113,12 +111,11 @@ public class Contracts421Tests
         Assert.Equal(TestSituationBits.Landed | TestSituationBits.Splashed | TestSituationBits.PreLaunch | TestSituationBits.Flying, byName["turboJet"].SituationMask);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_catalogue_reads_with_no_problems_and_these_counts()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var c = ContractsCatalogue.FromInstall(root);
         _out.WriteLine("settings " + c.Settings.Count + ", types " + c.Types.Count + " [" + string.Join(", ", c.Types.Select(t => t.Name)) + "]");
         foreach (var kind in new[] { "PART_REQUEST", "RESOURCE_REQUEST", "CREW_REQUEST", "SURVEY_DEFINITION" })

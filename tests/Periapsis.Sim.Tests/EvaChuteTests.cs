@@ -104,8 +104,7 @@ public class EvaChuteTests
     [InstallFact]
     public void Terminal_speed_under_the_full_canopy_matches_the_cube_balance()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var set = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
         var cubes = VesselAeroSampler.ResolveByPartName(set)[EvaChuteSpec.CanopyCubePartName];
@@ -153,8 +152,7 @@ public class EvaChuteTests
     [InstallFact]
     public void Stowed_adds_nothing_the_open_canopy_does()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var set = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
         var cubes = VesselAeroSampler.ResolveByPartName(set)[EvaChuteSpec.CanopyCubePartName];
@@ -177,8 +175,7 @@ public class EvaChuteTests
     [InstallFact]
     public void Deploy_is_refused_in_vacuum_and_in_thin_air_and_the_data_is_the_installs()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var vacuum = Outside(root, 200_000)!;
         var spec = vacuum.Session.EvaChuteSpec!.Value;
         Assert.Equal(0.04, spec.MinAirPressureToOpen, 9);
@@ -204,8 +201,7 @@ public class EvaChuteTests
     [InstallFact]
     public void Descent_semi_then_full_below_the_deploy_altitude_cut_on_landing_and_survived_from_a_save()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var rig = Outside(root, 1_500)!;
         var s = rig.Session;
         var spec = s.EvaChuteSpec!.Value;
@@ -265,8 +261,7 @@ public class EvaChuteTests
     [InstallFact]
     public void Cut_by_hand_stops_the_canopy_and_the_toggle_reopens_it()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var rig = Outside(root, 3_000)!;
         var s = rig.Session;
         Assert.Null(s.ToggleEvaChute());

@@ -109,7 +109,7 @@ public class ShieldShadow621Tests
     [InstallFact]
     public void Reaction_wheel_behind_the_shield_stays_cool_and_the_same_craft_sideways_heats()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var axial = Run(0.0);
         var side = Run(80.0);
         Assert.True(axial.wheelFrac < 0.5, $"wheel behind the shield {axial.wheelFrac:F3}");

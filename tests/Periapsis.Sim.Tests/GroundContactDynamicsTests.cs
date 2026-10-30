@@ -13,7 +13,6 @@ namespace Periapsis.Sim.Tests;
 /// Vessel frame: +Y up, +Z forward, +X right. Gravity is always −Y in the ground frame; slopes are
 /// made by tilting the plane, never gravity.
 /// </summary>
-[Trait("Tier", "Install")]
 public class GroundContactDynamicsTests
 {
     private const double G = 9.81;
@@ -99,7 +98,7 @@ public class GroundContactDynamicsTests
 
     // ── settle ────────────────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void Settle_CentredCoM_EachWheelCarriesAQuarter()
     {
         var elements = Rover();
@@ -121,7 +120,7 @@ public class GroundContactDynamicsTests
         Assert.True(hi - lo < 0.001, $"still moving: p2p {(hi - lo) * 1000:F3} mm");
     }
 
-    [InstallFact]
+    [Fact]
     public void Settle_OffsetCoM_LoadFollowsLeverArms()
     {
         // Front axle 1.0 m ahead of the CoM, rear 1.5 m behind: the front carries 1.5/2.5 of the weight.
@@ -152,7 +151,7 @@ public class GroundContactDynamicsTests
                 : _level.TryCast(origin, unitDirection, maxLength, out hit);
     }
 
-    [InstallFact]
+    [Fact]
     public void WheelLift_CornerOverAPit_ReportsNoContactAndOthersCarryTheWeight()
     {
         // CoM pulled towards the (−X, −Z) corner so it stays inside the remaining three-wheel triangle.
@@ -176,7 +175,7 @@ public class GroundContactDynamicsTests
 
     // ── tip-over ──────────────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void TipOver_SidewaysSlope_TipsNearGeometricAngle()
     {
         // μ well above tan(tip angle), so the rover tips before it slides.
@@ -209,7 +208,7 @@ public class GroundContactDynamicsTests
 
     // ── slopes ────────────────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void Slope_BrakesOn_HoldsWithin5cmOver30s()
     {
         var tilt = Quat.FromAxisAngle(Vec3.UnitX, 10 * System.Math.PI / 180); // nose-down along +Z
@@ -222,7 +221,7 @@ public class GroundContactDynamicsTests
         Assert.True(drift < 0.05, $"drift {drift:F4} m");
     }
 
-    [InstallFact]
+    [Fact]
     public void Slope_FreeWheelsNoBrakes_RollDownAtGSinThetaLessRollingResistance()
     {
         var theta = 10 * System.Math.PI / 180;
@@ -237,7 +236,7 @@ public class GroundContactDynamicsTests
         Assert.InRange(measured, predicted * 0.9, predicted * 1.1);
     }
 
-    [InstallFact]
+    [Fact]
     public void Slope_FreeWheelsNoBrakes_HoldBelowRollingResistanceAngle()
     {
         // atan(Crr) = 1.15 deg: a coasting rover sits still on 0.5 deg, as a real one does.
@@ -253,7 +252,7 @@ public class GroundContactDynamicsTests
 
     // ── drive ─────────────────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void Drive_Motorized_ReachesSpeedLimit()
     {
         var rig = Place(Rover(kind: WheelKind.Motorized, maxSpeed: 5.0), RoverMass, RoverInertia, Quat.Identity, 0.75);
@@ -265,7 +264,7 @@ public class GroundContactDynamicsTests
         Assert.True(rig.State.Velocity.Z > 4.5, "drives along +Z");
     }
 
-    [InstallFact]
+    [Fact]
     public void Drive_Steer_ChangesHeading()
     {
         var rig = Place(Rover(kind: WheelKind.Motorized, maxSpeed: 5.0, steer: 0.4), RoverMass, RoverInertia, Quat.Identity, 0.75);
@@ -283,7 +282,7 @@ public class GroundContactDynamicsTests
     /// frame is mirrored on screen (docs/23 1.2), so right is a positive rotation about the ground normal, the same sense
     /// as a positive yaw command. Heading here is the nose's angle about world +Y (up) from world +Z: right is positive.
     /// </summary>
-    [InstallFact]
+    [Fact]
     public void Drive_PositiveSteer_TurnsRight_InTheRoverFrame()
     {
         var rig = Place(Rover(kind: WheelKind.Motorized, maxSpeed: 5.0, steer: 0.4), RoverMass, RoverInertia, Quat.Identity, 0.75);
@@ -297,7 +296,7 @@ public class GroundContactDynamicsTests
         Assert.True(clockwise > 20, $"clockwise turn {clockwise:F1}");
     }
 
-    [InstallFact]
+    [Fact]
     public void Drive_PositiveSteer_TurnsRight_InTheSphFrame()
     {
         // SPH layout: up is body +Z, the nose is body -Y, wheel axes point along body -Z.
@@ -324,7 +323,7 @@ public class GroundContactDynamicsTests
         Assert.True(clockwise > 20, $"clockwise turn {clockwise:F1}");
     }
 
-    [InstallFact]
+    [Fact]
     public void Drive_FourWheelSteerWithRearReversed_TurnsInsteadOfCrabbing()
     {
         // All four wheels steer; the rear pair carries SteerSign = -1 (autoSteeringAdjust).
@@ -350,7 +349,7 @@ public class GroundContactDynamicsTests
         Assert.True(System.Math.Abs(System.Math.Atan2(crabForward.X, crabForward.Z) * 180 / System.Math.PI) < 5);
     }
 
-    [InstallFact]
+    [Fact]
     public void Drive_FreeWheelsAndLegs_DoNotAccelerateOnThrottle()
     {
         var free = Place(Rover(kind: WheelKind.Free), RoverMass, RoverInertia, Quat.Identity, 0.75);
@@ -387,7 +386,7 @@ public class GroundContactDynamicsTests
         return rig;
     }
 
-    [InstallFact]
+    [Fact]
     public void Legs_SettleOnFeetAndDoNotDriftOn10Degrees()
     {
         var level = Lander();
@@ -403,7 +402,7 @@ public class GroundContactDynamicsTests
         Assert.True(drift < 0.001, $"drift {drift * 1000:F3} mm");
     }
 
-    [InstallFact]
+    [Fact]
     public void Legs_3msTouchdownAbsorbed_10msBottomsOutAndReportsClosingSpeed()
     {
         // Feet start just above the ground: reach is travel + radius = 0.6 m below anchors at −1.0.
@@ -421,7 +420,7 @@ public class GroundContactDynamicsTests
 
     // ── invariance ────────────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void SettledHeight_IsTheSameForOuterSteps0p02And0p05()
     {
         var a = Place(Rover(), RoverMass, RoverInertia, Quat.Identity, 0.9);
@@ -433,6 +432,7 @@ public class GroundContactDynamicsTests
 
     // ── §D settle sweep over the corpus ───────────────────────────────────────────────────
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void SpringRule_CorpusPartsAtRatedLoad_NeitherBottomOutNorFloat()
     {
@@ -486,7 +486,7 @@ public class GroundContactDynamicsTests
     /// surface. The rover must climb: no bottom-out closing speed above the impact tolerance, no flip,
     /// and the body ends 0.43 m higher.
     /// </summary>
-    [InstallFact]
+    [Fact]
     public void Step043_At20ms_WithLeadRayPlanes_ClimbsWithoutImpact()
     {
         const double stepHeight = 0.43;

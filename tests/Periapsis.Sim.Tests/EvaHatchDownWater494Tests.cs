@@ -77,9 +77,7 @@ public class EvaHatchDownWater494Tests
     [InlineData(false)]
     public void Going_outside_from_a_capsule_floating_hatch_down_leaves_the_capsule_floating_where_it_was(bool ladder)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-hatchdown494-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

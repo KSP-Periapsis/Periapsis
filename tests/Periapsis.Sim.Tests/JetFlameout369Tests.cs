@@ -20,7 +20,7 @@ public class JetFlameout369Tests
     public JetFlameout369Tests(ITestOutputHelper o) => _out = o;
     private static readonly CultureInfo Ci = CultureInfo.InvariantCulture;
 
-    [Fact]
+    [InstallFact]
     public void Rule_flames_out_under_5_percent_and_relights_at_7()
     {
         Assert.True(JetFlameout.FlameoutFraction < JetFlameout.RelightFraction);
@@ -32,7 +32,7 @@ public class JetFlameout369Tests
         Assert.Equal(0.0, JetThrust.EngineScale(new JetEngineTerm(1.0, null, null, null, FlamedOut: true), new JetConditions(1, 1)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Text_of_the_jet_air_row()
     {
         Assert.Equal("12% of rated", ResourceRows.JetAirText(new JetAirInfo(0.12, 2, 0)));
@@ -50,11 +50,11 @@ public class JetFlameout369Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Aeris_climb_flames_out_and_descent_relights()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         s.SetControls(new FlightControls(1, s.CurrentControls.Attitude, 0, 0, 0, StageRequested: true));
         s.Step(1.0 / 60);
@@ -121,11 +121,11 @@ public class JetFlameout369Tests
     }
 
     /// <summary>The turbofan's alternator (5 EC/s each) follows the thrust it gives: nothing in orbit or flamed out, full in dense air.</summary>
-    [Fact]
+    [InstallFact]
     public void Alternator_follows_actual_jet_thrust_not_the_throttle()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         s.SetControls(new FlightControls(1, s.CurrentControls.Attitude, 0, 0, 0, StageRequested: true));
         s.Step(1.0 / 60);

@@ -8,13 +8,12 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 518: a bell whose thrust transform sits at its own lip (the Poodle-class engine's single bell) is measured, not given the thrust-based radius.</summary>
-[Trait("Tier", "Install")]
 public class Plume518Tests
 {
     private readonly Xunit.Abstractions.ITestOutputHelper _out;
     public Plume518Tests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
 
-    [InstallFact]
+    [Fact]
     public void A_bell_ending_at_the_thrust_transform_is_measured_at_its_lip()
     {
         // (metres below the transform, metres from the axis): a flaring bell whose lowest vertices are 2 cm above the transform, plus a wide shroud outside the reach.
@@ -27,7 +26,7 @@ public class Plume518Tests
         Assert.True(System.Math.Abs(offset) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Plan694_the_flame_starts_at_the_lowest_ring_when_the_bell_ends_above_the_transform()
     {
         // Plan 694: there is no flare test any more (the booster nozzles sit under a wider body, which it refused): the lowest ring of vertices wider than 40 percent of the thrust radius is the mouth,
@@ -44,7 +43,7 @@ public class Plume518Tests
         Assert.False(ExhaustRules.TryMeasureBellExit(new List<(double, double)> { (-0.8, 0.4), (-1.2, 0.4) }, 0.5, out _, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void Plan694_the_rim_is_the_last_four_centimetres_not_a_lug_behind_the_mouth()
     {
         // The Mainsail v2's nozzle mesh: a mouth of 0.85 m at the end and a lug of 1.109 m 6 to 25 cm behind it (the 10 cm window read the lug).
@@ -53,12 +52,11 @@ public class Plume518Tests
         Assert.True(System.Math.Abs(offset - 1.2) < 1e-9 && System.Math.Abs(rim - 0.85) < 1e-9, $"{offset} {rim}");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_engines_with_variants_are_listed()
     {
-        var install = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (install is null)
-            return;
+        var install = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(install, "GameData")).Item1;
         var engines = catalogue.Parts.Where(p => ExhaustRules.HasEngineModule(p) && PartVariantsData.ReadPart(p) is not null).ToList();
         foreach (var part in engines)

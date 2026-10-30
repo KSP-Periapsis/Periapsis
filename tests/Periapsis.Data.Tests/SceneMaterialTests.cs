@@ -20,8 +20,7 @@ public class SceneMaterialTests
     [InstallFact]
     public void Parse_AllMaterials_ZeroSlop()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int parsed = 0;
         int failed = 0;
@@ -82,8 +81,7 @@ public class SceneMaterialTests
     [InstallFact]
     public void TexEnvs_ResolvingTextureFamily()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int resolvedAsTexture = 0;
         int resolvedAsOther = 0;
@@ -161,8 +159,7 @@ public class SceneMaterialTests
     [InstallFact]
     public void FacilityTextures_Census()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var allTextureRefs = new HashSet<(int FileId, long PathId)>();
 
@@ -192,8 +189,7 @@ public class SceneMaterialTests
     [InstallFact]
     public void TexEnvs_DefaultScaleOffset_ConfirmsByteOrdering()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int identityCount = 0;
         int totalCount = 0;

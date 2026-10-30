@@ -15,7 +15,6 @@ using SysMath = System.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 295: the throttle and heat glow rules against hand values, and a census of the stock install's glow animations.</summary>
-[Trait("Tier", "Install")]
 public class PartGlow295Tests
 {
     private readonly ITestOutputHelper _out;
@@ -33,12 +32,12 @@ public class PartGlow295Tests
     private static ModelExtract? ModelOf(PartDefinition def, string gameData)
     {
         var path = PartModelPathResolver.Resolve(def, gameData)?.Path;
-        return path is not null && File.Exists(path) ? MuMeshExtractor.ExtractFile(path) : null;
+        return path is not null && File.Exists(path) ? InstallCache.MuExtract(path) : null;
     }
 
     // ---- the rules, by hand -------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Target_position_follows_the_thrust_fraction_only_while_the_engine_runs()
     {
         Assert.Equal(0.6, PartGlow.TargetPosition(GlowDriverKind.EngineThrottle, new GlowInputs(true, 0.6, 0)), 12);
@@ -50,7 +49,7 @@ public class PartGlow295Tests
         Assert.Equal(0.5, PartGlow.TargetPosition(GlowDriverKind.Heat, new GlowInputs(true, 1.0, 0.8)), 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Heat_position_is_the_tint_ramp()
     {
         Assert.Equal(0.0, PartGlow.HeatPosition(0.15), 12);
@@ -62,7 +61,7 @@ public class PartGlow295Tests
         Assert.Equal(1.0, PartGlow.HeatPosition(2.5), 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Approach_is_an_exponential_lag_at_response_speed_per_tick()
     {
         // responseSpeed 0.001 per 1/60 s tick: a time constant of 1 / (0.001 * 60) = 16.667 s.
@@ -81,6 +80,7 @@ public class PartGlow295Tests
 
     // ---- stock parts, hand-listed from the configs and the model clips --------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Terrier_glow_is_one_throttle_clip_on_its_bell()
     {
@@ -116,6 +116,7 @@ public class PartGlow295Tests
         Assert.Equal(1.0, full.B, 4);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Turbofan_has_a_throttle_clip_with_no_emissive_and_an_engine_state_heat_clip()
     {
@@ -131,6 +132,7 @@ public class PartGlow295Tests
         Assert.Equal("TRJ_Heat", channel.Spec.ClipName);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Nose_cone_heat_glow_is_dark_until_half_the_limit()
     {
@@ -157,6 +159,7 @@ public class PartGlow295Tests
         Assert.Equal(1.0, channel.ColorOf(target).R, 4);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_part_at_rest_never_glows_and_at_full_throttle_matches_the_clip_end()
     {
@@ -194,6 +197,7 @@ public class PartGlow295Tests
 
     // ---- census of the stock install --------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Stock_census_every_clip_is_dark_at_position_zero()
     {

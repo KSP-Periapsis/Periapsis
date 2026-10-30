@@ -39,10 +39,9 @@ public class EvaChuteCensus196Tests
 
     private void Run()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameData)) { _out.WriteLine("no GameData"); return; }
+        Assert.True(Directory.Exists(gameData), "missing in the install: " + gameData);
 
         var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;

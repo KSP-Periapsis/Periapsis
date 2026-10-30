@@ -11,24 +11,23 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 264: the wheel collider pose rule (moved from the two heads), against the stock small gear.</summary>
-[Trait("Tier", "Install")]
 public class WheelColliderPoseTests
 {
     private readonly ITestOutputHelper _out;
     public WheelColliderPoseTests(ITestOutputHelper o) => _out = o;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Stock_small_gear_collider_object_gets_an_identity_pose_and_nothing_else_changes()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var dir = Path.Combine(root, "GameData", "Squad", "Parts", "Wheel", "LandingGear");
         var cfg = Path.Combine(dir, "GearSmall.cfg");
         var mu = Path.Combine(dir, "GearSmall.mu");
         if (!File.Exists(cfg) || !File.Exists(mu)) { _out.WriteLine("gear files not found"); return; }
 
         var def = PartDefinition.Parse(File.ReadAllText(cfg));
-        var model = MuMeshExtractor.ExtractFile(mu);
+        var model = InstallCache.MuExtract(mu);
         var original = model.RootObject!;
 
         // Written down by hand from the stock model: the root object "Small" has one child "WheelCollider" at (0.025, -0.9306, -0.3983)
@@ -49,7 +48,7 @@ public class WheelColliderPoseTests
         Assert.NotSame(original, neutral);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_part_without_the_key_is_returned_unchanged()
     {
         var def = PartDefinition.Parse("PART\n{\n\tname = noWheel\n\tmodule = Part\n}\n");

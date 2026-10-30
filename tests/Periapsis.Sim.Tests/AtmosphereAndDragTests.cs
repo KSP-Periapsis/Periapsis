@@ -9,7 +9,6 @@ using Periapsis.Sim.Vessel;
 
 namespace Periapsis.Sim.Tests;
 
-[Trait("Tier", "Install")]
 public class AtmosphereAndDragTests
 {
     private static readonly AtmosphereSource Atm = AtmosphereSource.FromExponential(ExponentialAtmosphere.Create(
@@ -20,7 +19,7 @@ public class AtmosphereAndDragTests
 
     private static readonly AeroProfile Aero = AeroProfile.Create(dragCoefficient: 1.0, referenceArea: 2.0);
 
-    [InstallFact]
+    [Fact]
     public void Density_at_sea_level_and_top()
     {
         Assert.Equal(1.225, Atm.SampleAltitude(0).Density, precision: 12);
@@ -28,7 +27,7 @@ public class AtmosphereAndDragTests
         Assert.Equal(0, Atm.SampleAltitude(150_000).Density, precision: 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Density_monotone_decreasing_with_altitude()
     {
         double? prev = null;
@@ -41,13 +40,13 @@ public class AtmosphereAndDragTests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void Below_surface_clamps_to_sea_level_density()
     {
         Assert.Equal(1.225, Atm.SampleAltitude(-100).Density, precision: 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Vacuum_drag_is_zero()
     {
         var r = new Vec3(6_000_000 + 200_000, 0, 0); // above top
@@ -56,7 +55,7 @@ public class AtmosphereAndDragTests
         Assert.Equal(0, a.Magnitude, precision: 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Drag_opposes_velocity()
     {
         var r = new Vec3(6_000_000 + 10_000, 0, 0);
@@ -66,7 +65,7 @@ public class AtmosphereAndDragTests
         Assert.Equal(0, a.X, precision: 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Doubling_area_or_cd_doubles_drag_magnitude()
     {
         var r = new Vec3(6_000_000 + 5_000, 0, 0);
@@ -81,7 +80,7 @@ public class AtmosphereAndDragTests
         Assert.Equal(a1.Magnitude * 2, a3.Magnitude, precision: 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Lower_altitude_higher_drag()
     {
         var v = new Vec3(200, 0, 0);
@@ -90,7 +89,7 @@ public class AtmosphereAndDragTests
         Assert.True(aLow.Magnitude > aHigh.Magnitude);
     }
 
-    [InstallFact]
+    [Fact]
     public void Circular_orbit_above_atmosphere_unchanged_smoke()
     {
         const double mu = 1e14;
@@ -108,7 +107,7 @@ public class AtmosphereAndDragTests
         Assert.True(rel < 1e-4, $"radius drift {rel:E4} above atmosphere");
     }
 
-    [InstallFact]
+    [Fact]
     public void Drag_in_atmosphere_decreases_specific_energy()
     {
         const double mu = 1e14;
@@ -126,7 +125,7 @@ public class AtmosphereAndDragTests
         Assert.True(e1 < e0, $"energy should drop under drag: e0={e0}, e1={e1}");
     }
 
-    [InstallFact]
+    [Fact]
     public void Ballistic_with_drag_falls_short_of_vacuum_arc()
     {
         const double mu = 1e14;
@@ -161,12 +160,11 @@ public class AtmosphereAndDragTests
     /// same corpus bytes. Returns early (no assertion) when no reference install is present, per
     /// <c>KspCorpus</c>'s convention for machine-local corpus prerequisites.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void StockAtmosphere_RoundTrips_ThroughGeneratedConfig()
     {
-        var dataDirectory = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
-        if (dataDirectory == null)
-            return;
+        var dataDirectory = Periapsis.Data.Tests.KspCorpus.KspDataDirectoryRequired;
 
         var catalogue = InstallCache.BodiesFromInstall(dataDirectory);
         var configText = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, dataDirectory);

@@ -11,7 +11,6 @@ namespace Periapsis.Data.Tests;
 /// Plan 350 (docs/31): which flag images exist and how a flag url becomes a file. The synthetic tests build a tiny GameData and user folder; the install-backed ones
 /// count the corpus (27 flags in <c>Squad/Flags</c>; the urls the install's own crafts name).
 /// </summary>
-[Trait("Tier", "Install")]
 public class FlagCatalogue350Tests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-flagcat-" + Guid.NewGuid().ToString("N"));
@@ -30,7 +29,7 @@ public class FlagCatalogue350Tests : IDisposable
         return path;
     }
 
-    [InstallFact]
+    [Fact]
     public void Lists_FlagsFoldersOnly_DefaultFirst_ThenUserImages()
     {
         Touch("GameData/Squad/Flags/rings.png");
@@ -49,7 +48,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Equal("alpha", catalogue.Entries[1].DisplayName);
     }
 
-    [InstallFact]
+    [Fact]
     public void Resolve_FindsListedAndUnlistedFlags_AndRefusesUnsafeUrls()
     {
         var rings = Touch("GameData/Squad/Flags/rings.png");
@@ -70,7 +69,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Equal(FlagCatalogue.DefaultUrl, catalogue.UrlOrDefault("User/missing"));
     }
 
-    [InstallFact]
+    [Fact]
     public void MissingFolders_GiveAnEmptyCatalogue()
     {
         var catalogue = FlagCatalogue.Scan(Path.Combine(_root, "nothing"), null);
@@ -78,12 +77,11 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Null(catalogue.Resolve(FlagCatalogue.DefaultUrl));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_ListsTheSquadFlags_AndResolvesEveryUrlItsCraftsName()
     {
-        var install = KspCorpus.InstallRoot;
-        if (install is null)
-            return;
+        var install = KspCorpus.InstallRootRequired;
         var catalogue = FlagCatalogue.Scan(Path.Combine(install, "GameData"), null);
         var squad = catalogue.Entries.Where(e => e.Url.StartsWith("Squad/Flags/", StringComparison.Ordinal)).ToList();
         Assert.Equal(FlagCatalogue.DefaultUrl, catalogue.Entries[0].Url);
@@ -113,12 +111,11 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.All(unresolved, u => Assert.Equal(FlagCatalogue.DefaultUrl, catalogue.UrlOrDefault(u)));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_EveryFlagImageIs512By256()
     {
-        var install = KspCorpus.InstallRoot;
-        if (install is null)
-            return;
+        var install = KspCorpus.InstallRootRequired;
         var catalogue = FlagCatalogue.Scan(Path.Combine(install, "GameData"), null);
         var wrong = new List<string>();
         var png = 0;
@@ -140,12 +137,11 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {png} flag PNGs are not 512 x 256: {string.Join(", ", wrong)}");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_FlagDecalModules_AreOnTheCountedParts()
     {
-        var install = KspCorpus.InstallRoot;
-        if (install is null)
-            return;
+        var install = KspCorpus.InstallRootRequired;
         var withModule = 0;
         foreach (var cfg in Directory.EnumerateFiles(Path.Combine(install, "GameData"), "*.cfg", SearchOption.AllDirectories))
         {

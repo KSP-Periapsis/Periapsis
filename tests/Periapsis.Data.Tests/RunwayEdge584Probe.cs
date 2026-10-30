@@ -17,9 +17,7 @@ public class RunwayEdge584Probe
     [InstallFact]
     public void RunwayNodes_DrawnAndCollision()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null)
-            return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var source = FacilitySiteSource.Open(Path.GetDirectoryName(dataDir)!);
         if (source is null)
             return;

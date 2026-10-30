@@ -20,8 +20,7 @@ public class SceneMeshRendererTests
     [InstallFact]
     public void Parse_AllMeshRenderers_ZeroSlop()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int parsed = 0;
         int failed = 0;
@@ -64,8 +63,7 @@ public class SceneMeshRendererTests
     [InstallFact]
     public void Materials_AlwaysResolveToClassId21()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int resolvedAsMaterial = 0;
         int resolvedAsOther = 0;
@@ -158,8 +156,7 @@ public class SceneMeshRendererTests
     [InstallFact]
     public void StaticBatch_Window_InternallyConsistent()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int batched = 0;
         int unbatched = 0;
@@ -208,14 +205,13 @@ public class SceneMeshRendererTests
     [InstallFact]
     public void TierPrefabs_HaveMeshRenderersAlongsideMeshFilters()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int totalRenderers = 0;
         int totalMaterials = 0;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var sf = SerializedFile.Open(path);
 

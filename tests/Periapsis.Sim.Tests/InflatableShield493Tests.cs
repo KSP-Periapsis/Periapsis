@@ -112,7 +112,7 @@ public class InflatableShield493Tests
     public void The_shield_inflates_by_its_own_button_once_and_its_heat_area_follows_the_inflated_cube()
     {
         var f = Reentry(60_000, 2500, -8);
-        if (f == null) return;
+        Assert.NotNull(f);
         var s = f.Session;
         var cubes = f.Cubes[Shield];
 
@@ -147,7 +147,7 @@ public class InflatableShield493Tests
     public void Staging_fires_the_engine_and_leaves_the_shield_on_the_craft()
     {
         var f = Reentry(60_000, 300, -8);
-        if (f == null) return;
+        Assert.NotNull(f);
         var s = f.Session;
         var before = s.World.Vessels[P].AssemblyParts!.Count;
         s.Step(0.02);
@@ -169,7 +169,7 @@ public class InflatableShield493Tests
     public void The_part_window_names_the_inflate_and_jettison_buttons_from_the_install()
     {
         var f = Reentry(60_000, 300, -8);
-        if (f == null) return;
+        Assert.NotNull(f);
         var labels = f.Session.GetAvailableActions(P, f.ShieldId).Select(a => a.Label).ToList();
         _out.WriteLine(string.Join(" | ", labels));
         Assert.Contains("Inflate Heat Shield", labels);
@@ -181,7 +181,7 @@ public class InflatableShield493Tests
     public void The_inflated_state_is_saved_and_comes_back()
     {
         var f = Reentry(60_000, 300, -8);
-        if (f == null) return;
+        Assert.NotNull(f);
         var s = f.Session;
         Assert.Null(s.ExecuteAction(P, f.ShieldId, DemoFreePlaySession.ActionToggleAnimation));
         Run(s, 3.5);
@@ -209,7 +209,7 @@ public class InflatableShield493Tests
             return peakConvective;
         }
 
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var folded = Peak(false);
         var inflated = Peak(true);
         _out.WriteLine($"peak convective heat into the shield over 8 s: folded {folded:F0} W, inflated {inflated:F0} W");

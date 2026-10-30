@@ -27,9 +27,7 @@ public class ContractsInstall426Tests
     [InstallFact]
     public void The_install_states_five_survey_definitions_with_eight_experiments_and_twelve_request_rows_a_station_and_an_outpost()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var survey = catalogue.Find(ContractTypes.Survey)!;
         var definitions = survey.RequestsOf("SURVEY_DEFINITION").ToList();
@@ -85,9 +83,7 @@ public class ContractsInstall426Tests
     [InstallFact]
     public void The_new_types_make_offers_from_the_real_data_and_every_text_reads_whole()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var texts = new ContractTexts(LocalizationDictionary.Load(File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Localization", "dictionary.cfg"))));
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var seed = 1; seed <= 12; seed++)

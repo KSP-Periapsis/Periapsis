@@ -150,7 +150,7 @@ public class DebrisBurn677Tests
     [InstallFact]
     public void A_dropped_liquid_stage_left_burning_thrusts_and_uses_its_propellant_and_one_left_at_zero_throttle_coasts()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var burning = Fly("liquid", 1.0, 3.0);
         var cold = Fly("liquid", 0.0, 3.0);
         _out.WriteLine($"throttle 1: gain {burning.SpeedGain:F2} m/s, propellant used {burning.MassDrop:F2} kg, plume set {burning.Burning}; throttle 0: gain {cold.SpeedGain:F3} m/s, used {cold.MassDrop:F3} kg");
@@ -164,7 +164,7 @@ public class DebrisBurn677Tests
     [InstallFact]
     public void A_solid_motor_left_burning_keeps_its_full_thrust_whatever_the_throttle_was()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var r = Fly("srb", 0.0, 3.0);
         _out.WriteLine($"solid motor at throttle 0: gain {r.SpeedGain:F2} m/s, used {r.MassDrop:F2} kg, plume set {r.Burning}");
         Assert.True(r.Burning);

@@ -19,7 +19,6 @@ namespace Periapsis.Sim.Tests;
 /// body. If the hold is not carried with the craft it falls behind at the body's spin rate and the wheels
 /// slowly lean the craft toward a stale target. Attitude here is measured in the body-fixed frame.
 /// </summary>
-[Trait("Tier", "Install")]
 public sealed class LandedHold096Tests
 {
     private const double StepSeconds = 1.0 / 30.0;
@@ -66,6 +65,7 @@ public sealed class LandedHold096Tests
 
     // -- plan 221: a stock craft on the pad in a world that starts after UT 0 ------------------------
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData(0.0)]
     [InlineData(5400.0)]
@@ -74,8 +74,7 @@ public sealed class LandedHold096Tests
     [InlineData(12500.0)]
     public void Corpus_stock_craft_stands_on_the_pad_whatever_the_start_time(double startUt)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal 1.craft");
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return; }
@@ -96,11 +95,11 @@ public sealed class LandedHold096Tests
 
     // -- stock Kerbal X: held on its clamps, then released --------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_clamped_rocket_released_at_zero_throttle_keeps_its_body_fixed_attitude()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft");
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no Kerbal X or PartDatabase"); return; }
@@ -227,7 +226,7 @@ public sealed class LandedHold096Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Landed_craft_with_stability_assist_keeps_its_body_fixed_attitude()
     {
         var catalogue = PartCatalogue.FromText(PartsText);

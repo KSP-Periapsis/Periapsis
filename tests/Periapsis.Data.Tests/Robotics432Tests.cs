@@ -6,7 +6,6 @@ using Periapsis.Data.Robotics;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 432, robotics step 1: the reader for the servo, rotor and controller modules and their joint geometry, proved on the whole install (each install-backed test returns early without one).</summary>
-[Trait("Tier", "Install")]
 public sealed class Robotics432Tests
 {
     private static PartCatalogue? Install()
@@ -17,7 +16,7 @@ public sealed class Robotics432Tests
 
     private static IEnumerable<PartDefinition> ServoParts(PartCatalogue catalogue) => catalogue.Parts.Where(p => p.Robotics?.Servo is not null);
 
-    [InstallFact]
+    [Fact]
     public void A_hinge_text_part_reads_every_field_and_a_non_robotic_part_reads_null()
     {
         var hinge = PartDefinition.Parse("""
@@ -71,6 +70,7 @@ public sealed class Robotics432Tests
         Assert.Null(PartDefinition.Parse("PART { name = plain\n mass = 1 }").Robotics);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_servo_rotor_and_the_controller_of_the_install_reads_with_no_unknown_key()
     {
@@ -125,6 +125,7 @@ public sealed class Robotics432Tests
         });
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Limits_speeds_and_targets_are_ordered_on_all_21_parts()
     {
@@ -153,6 +154,7 @@ public sealed class Robotics432Tests
         Assert.Equal(21, checkedParts);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_servo_attach_node_name_resolves_to_a_node_of_the_part()
     {
@@ -175,6 +177,7 @@ public sealed class Robotics432Tests
         Assert.True(unresolved.Count == 0, $"{unresolved.Count} of {names} unresolved: " + string.Join(", ", unresolved));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Joint_geometry_reads_for_21_of_21_models_and_every_srf_mesh_name_is_found()
     {
@@ -197,6 +200,7 @@ public sealed class Robotics432Tests
         Assert.All(geometry.Values, g => Assert.NotEmpty(g.MovingBoxes));
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("hinge_03")]
     [InlineData("hinge_03_s")]
@@ -240,6 +244,7 @@ public sealed class Robotics432Tests
         Assert.True(Math.Abs(moved.X - bottom.PosX) < 1e-6, $"{partName}: node x {moved.X} vs {bottom.PosX}");
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("piston_01", 0.4)]
     [InlineData("piston_02", 0.2)]
@@ -263,6 +268,7 @@ public sealed class Robotics432Tests
         Assert.True(spec.HardMax - spec.HardMin >= minimumStroke);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_nine_blade_parts_carry_displace_velocity_and_the_offset_where_the_file_has_it()
     {
@@ -285,6 +291,7 @@ public sealed class Robotics432Tests
         Assert.Equal(new[] { -4.8, 0.0, 0.0 }, smallEntry.VelocityOffset);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Mass_against_motor_output_is_tabulated_for_the_21_parts_without_a_simple_relation_to_assume()
     {
@@ -304,6 +311,7 @@ public sealed class Robotics432Tests
         Assert.True(ratios.Max() - ratios.Min() > 0.05, "the motorised term is a different share of each part's mass");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_reader_ignores_nothing_about_a_second_resource_row_and_flow_mode()
     {

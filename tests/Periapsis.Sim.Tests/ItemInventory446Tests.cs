@@ -15,7 +15,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Inventory roadmap steps 2 and 3 (plan 446): the container rules, and the inventory surviving a flight save, a split and a dock.</summary>
-[Trait("Tier", "Install")]
 public class ItemInventory446Tests
 {
     private readonly ITestOutputHelper _out;
@@ -36,7 +35,7 @@ public class ItemInventory446Tests
 
     private static ItemInventory Person() => new(new InventoryLimits(2, 40, 0.065 * 1000), Catalogue());
 
-    [InstallFact]
+    [Fact]
     public void Person_holds_two_default_items_and_refuses_a_third_and_a_second_big_one_by_volume()
     {
         var inv = Person();
@@ -49,7 +48,7 @@ public class ItemInventory446Tests
         Assert.Equal(27.0, inv.UsedVolume, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void One_slot_cabin_takes_one_item_and_refuses_a_second()
     {
         var inv = new ItemInventory(new InventoryLimits(1, 75, null), Catalogue());
@@ -59,7 +58,7 @@ public class ItemInventory446Tests
         Assert.Equal(InventoryRefusal.NoFreeSlot, inv.TryAdd(Item("itemSmall")).Refusal);
     }
 
-    [InstallFact]
+    [Fact]
     public void Stack_of_four_fills_one_slot_and_a_fifth_takes_a_second()
     {
         var inv = new ItemInventory(new InventoryLimits(3, 1000, null), Catalogue());
@@ -74,7 +73,7 @@ public class ItemInventory446Tests
         Assert.Equal(25.0, inv.UsedVolume, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Add_stacks_into_a_partial_stack_first_and_is_all_or_nothing()
     {
         var inv = new ItemInventory(new InventoryLimits(2, 1000, null), Catalogue());
@@ -90,14 +89,14 @@ public class ItemInventory446Tests
         Assert.Equal(5, inv.ItemCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void Not_storable_part_is_refused()
     {
         var inv = Person();
         Assert.Equal(InventoryRefusal.NotStorable, inv.TryAdd(Item("notStorable")).Refusal);
     }
 
-    [InstallFact]
+    [Fact]
     public void Mass_limit_refuses_what_volume_allows()
     {
         var inv = new ItemInventory(new InventoryLimits(5, 1000, 50.0), Catalogue()); // 50 kg
@@ -107,7 +106,7 @@ public class ItemInventory446Tests
         Assert.Equal(50.0, inv.StoredMassKg, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Remove_move_merge_swap_and_split()
     {
         var inv = new ItemInventory(new InventoryLimits(4, 1000, null), Catalogue());
@@ -144,7 +143,7 @@ public class ItemInventory446Tests
         Assert.Equal(InventoryRefusal.Empty, inv.TryMove(3, 0).Refusal);
     }
 
-    [InstallFact]
+    [Fact]
     public void Transfer_conserves_counts_and_a_refusal_changes_neither_side()
     {
         var a = new ItemInventory(new InventoryLimits(3, 1000, null), Catalogue());
@@ -166,7 +165,7 @@ public class ItemInventory446Tests
         Assert.Equal(before, a.ItemCount + b.ItemCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void Totals_follow_every_change_through_the_cache()
     {
         var inv = new ItemInventory(new InventoryLimits(3, 1000, null), Catalogue());
@@ -178,7 +177,7 @@ public class ItemInventory446Tests
         Assert.Equal(0.0, inv.StoredMassKg, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Random_operations_never_exceed_a_limit_and_never_lose_an_item()
     {
         var rng = new Random(446);
@@ -237,11 +236,11 @@ public class ItemInventory446Tests
 
     // ---- the install: step 1's values drive the rules ----
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_person_holds_the_default_pack_and_refuses_what_does_not_fit()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var (parts, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var catalogue = new InventoryCatalogue(parts.Parts);
         var module = catalogue.Container("kerbalEVA")!;
@@ -261,11 +260,11 @@ public class ItemInventory446Tests
         _out.WriteLine($"kerbalEVA: {used} of {module.PackedVolumeLimit} volume, {inv.StoredMassKg / 1000.0:G6} of {module.MassLimit:G6} t");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_kits_stack_per_their_config_and_every_container_loads_its_defaults()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var (parts, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var catalogue = new InventoryCatalogue(parts.Parts);
         var kit = catalogue.Get("evaRepairKit")!.Value;
@@ -322,7 +321,7 @@ public class ItemInventory446Tests
         return world;
     }
 
-    [InstallFact]
+    [Fact]
     public void Inventory_states_survive_a_flight_save_with_unknown_fields()
     {
         var world = WorldWithInventories();
@@ -338,7 +337,7 @@ public class ItemInventory446Tests
         Assert.True(ConfigTreeEquality.Equals(ConfigParser.Parse(Module("one")).File!.Nodes.First(), state.ToNode()));
     }
 
-    [InstallFact]
+    [Fact]
     public void Moved_item_is_saved_in_its_new_slot_and_reloads_into_the_model()
     {
         var catalogue = Catalogue();
@@ -356,7 +355,7 @@ public class ItemInventory446Tests
         Assert.Null(again[1]);
     }
 
-    [InstallFact]
+    [Fact]
     public void Saved_items_beyond_the_slot_count_are_kept_not_dropped()
     {
         var state = InventoryStateCodec.ReadModule(Module("one"))!;
@@ -365,7 +364,7 @@ public class ItemInventory446Tests
         Assert.Single(inv.ToStored());
     }
 
-    [InstallFact]
+    [Fact]
     public void A_world_without_inventories_writes_no_inventory_key()
     {
         var world = MakeWorld();
@@ -374,7 +373,7 @@ public class ItemInventory446Tests
         Assert.Null(SimWorld.FromFlightSave(world.ToFlightSaveText(), world.Bodies, new Dictionary<int, Vec3> { [2] = Vec3.Zero }).Vessels[0].InventoryStates);
     }
 
-    [InstallFact]
+    [Fact]
     public void Split_keeps_each_inventory_with_its_part()
     {
         var world = MakeWorld();
@@ -397,7 +396,7 @@ public class ItemInventory446Tests
         Assert.Equal(Module("two"), tail["box_3"]);
     }
 
-    [InstallFact]
+    [Fact]
     public void Dock_merge_carries_both_vessels_inventories()
     {
         var world = MakeWorld();
@@ -417,7 +416,7 @@ public class ItemInventory446Tests
         Assert.Contains(Module("b"), merged.Values);
     }
 
-    [InstallFact]
+    [Fact]
     public void Codec_escapes_slashes_and_line_breaks()
     {
         var map = new Dictionary<string, string> { ["p"] = "a=b,c//d\r\n%x{y}" };

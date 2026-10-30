@@ -10,7 +10,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 297: headless measurement of the stock Aeris 4A pitch moment against angle of attack. Corpus-guarded; prints a table.</summary>
-[Trait("Tier", "Install")]
 public class AerisPitchTrim297Tests
 {
     private readonly ITestOutputHelper _out;
@@ -65,11 +64,12 @@ public class AerisPitchTrim297Tests
         s.RefreshLiveMass(force: true);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Slope_by_fuel()
     {
         var s = Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.CaptureDragBreakdown = true;
         var kInv = s.ControlFrame.Inverse;
         foreach (var fuel in new[] { 1.0, 0.5, 0.1 })
@@ -120,11 +120,12 @@ public class AerisPitchTrim297Tests
         s.SetPrimaryAttitude(turned);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Pitch_moment_vs_aoa_table()
     {
         var s = Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.CaptureDragBreakdown = true;
         var ci = CultureInfo.InvariantCulture;
         foreach (var (alt, v) in new[] { (500.0, 100.0), (500.0, 300.0), (5800.0, 300.0), (5800.0, 1050.0) })
@@ -147,11 +148,12 @@ public class AerisPitchTrim297Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Per_surface_lift_at_reference_case()
     {
         var s = Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.CaptureDragBreakdown = true;
         var ci = CultureInfo.InvariantCulture;
         Place(s, 500, 160, 7);
@@ -166,11 +168,12 @@ public class AerisPitchTrim297Tests
                 p.PartName + "/" + p.PartInstanceId, p.LiftNewtons, p.InducedDragNewtons, p.BodyLiftNewtons, p.SurfaceForce.Magnitude));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Free_flight_stick_neutral()
     {
         var s = Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = false;
         var ci = CultureInfo.InvariantCulture;
         foreach (var (fuel, aoa0) in new[] { (1.0, 0.0), (1.0, 3.0), (0.1, 3.0) })
@@ -196,7 +199,7 @@ public class AerisPitchTrim297Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void Mass_point_offset_moves_centre_of_mass_and_inertia()
     {
         // Two 1,000 kg parts 2 m apart on assembly Y; the second carries CoMOffset (0, 0, 0.5) in its own axes and is turned 90 degrees about Y,
@@ -212,7 +215,7 @@ public class AerisPitchTrim297Tests
         Assert.Equal(2125.0, MomentOfInertia.Compute(new[] { a, b }, com), 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void CoMOffset_survives_a_save_and_load()
     {
         var bodies = new List<Periapsis.Sim.Bodies.BodyRecord>
@@ -241,11 +244,11 @@ public class AerisPitchTrim297Tests
         Assert.Equal(parts[1].MassPoint.Z, back[1].MassPoint.Z, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Centre_of_mass_shift_by_craft()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (cat, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var dens = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(Path.Combine(root, "GameData"));
         foreach (var (dir, name) in new[] { ("VAB", "Kerbal X"), ("SPH", "Aeris 4A") })
@@ -266,13 +269,13 @@ public class AerisPitchTrim297Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Runway_roll_speed_by_time()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craft = Path.Combine(root, "Ships", "SPH", "Aeris 4A.craft");
-        if (!File.Exists(craft)) return;
+        Assert.True(File.Exists(craft), "missing in the install: " + craft);
         var s = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, ElevationCatalog = SharedElevation.Value, CraftPath = craft, RequestRunway = true, SpawnOnPad = true, AltitudeMetres = 100_000,

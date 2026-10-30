@@ -18,9 +18,7 @@ public class TerrainTerraces337Tests
     [InstallFact]
     public void No_steps_on_lines_from_the_site_across_the_west_half()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var s = result.Session.ElevationSampler!;
         const double R = 600000.0;

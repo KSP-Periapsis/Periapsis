@@ -8,14 +8,13 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 062 Block 1: crash tolerance reader tests.
 /// </summary>
-[Trait("Tier", "Install")]
 public class PartCrashToleranceTests
 {
     private readonly ITestOutputHelper _out;
 
     public PartCrashToleranceTests(ITestOutputHelper output) => _out = output;
 
-    [InstallFact]
+    [Fact]
     public void Reads_crashTolerance_from_part_node()
     {
         var def = PartDefinition.Parse("""
@@ -31,7 +30,7 @@ public class PartCrashToleranceTests
         Assert.Equal(14.0, tolerance);
     }
 
-    [InstallFact]
+    [Fact]
     public void Missing_key_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -46,7 +45,7 @@ public class PartCrashToleranceTests
         Assert.Equal(PartCrashTolerance.FallbackMetresPerSecond, tolerance);
     }
 
-    [InstallFact]
+    [Fact]
     public void Unparseable_key_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -62,18 +61,18 @@ public class PartCrashToleranceTests
         Assert.Equal(PartCrashTolerance.FallbackMetresPerSecond, tolerance);
     }
 
-    [InstallFact]
+    [Fact]
     public void Null_definition_returns_fallback()
     {
         var tolerance = PartCrashTolerance.Read(null!);
         Assert.Equal(PartCrashTolerance.FallbackMetresPerSecond, tolerance);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Catalogue_denominator_reports_fallback_count()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));

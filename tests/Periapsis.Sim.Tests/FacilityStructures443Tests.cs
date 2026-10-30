@@ -18,7 +18,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 443: the assembly building's and the hangar's structure biomes depend on the building's level. Which structures stand at a level
 /// is the owner-approved wiki notes' (label [P]); which prefab child is which structure is read from the install's child names.
 /// </summary>
-[Trait("Tier", "Install")]
 public sealed class FacilityStructures443Tests
 {
     private static readonly string[] Vab1 = { "VAB", "VAB Main Building" };
@@ -27,21 +26,21 @@ public sealed class FacilityStructures443Tests
     private static readonly string[] Sph12 = { "SPH", "SPH Main Building" };
     private static readonly string[] Sph3 = { "SPH", "SPH Main Building", "SPH Tanks", "SPH Round Tank", "SPH Water Tower" };
 
-    [InstallTheory]
+    [Theory]
     [InlineData(1, new[] { "VAB", "VAB Main Building" })]
     [InlineData(2, new[] { "VAB", "VAB Main Building", "VAB South Complex" })]
     [InlineData(3, new[] { "VAB", "VAB Main Building", "VAB Tanks", "VAB Round Tank", "VAB Pod Memorial" })]
     public void The_assembly_building_has_the_structures_of_its_level(int level, string[] expected) =>
         Assert.Equal(expected.OrderBy(s => s), FacilityStructures.AvailableAt(FacilityBuildings.Vab, level).OrderBy(s => s));
 
-    [InstallTheory]
+    [Theory]
     [InlineData(1, new[] { "SPH", "SPH Main Building" })]
     [InlineData(2, new[] { "SPH", "SPH Main Building" })]
     [InlineData(3, new[] { "SPH", "SPH Main Building", "SPH Tanks", "SPH Round Tank", "SPH Water Tower" })]
     public void The_hangar_has_the_structures_of_its_level(int level, string[] expected) =>
         Assert.Equal(expected.OrderBy(s => s), FacilityStructures.AvailableAt(FacilityBuildings.Sph, level).OrderBy(s => s));
 
-    [InstallFact]
+    [Fact]
     public void The_south_complex_is_level_two_only()
     {
         Assert.Contains("VAB South Complex", FacilityStructures.AvailableAt(FacilityBuildings.Vab, 2));
@@ -49,12 +48,12 @@ public sealed class FacilityStructures443Tests
         Assert.DoesNotContain("VAB South Complex", FacilityStructures.AvailableAt(FacilityBuildings.Vab, 3));
     }
 
-    [InstallFact]
+    [Fact]
     public void Another_building_has_no_structures() =>
         Assert.Empty(FacilityStructures.AvailableAt(FacilityBuildings.LaunchPad, 3));
 
     // The install's prefab child names (one per structure, as the tier prefabs list them).
-    [InstallTheory]
+    [Theory]
     [InlineData(FacilityBuildings.Vab, "VAB2", "VAB Main Building")]
     [InlineData(FacilityBuildings.Vab, "VAB3", "VAB Main Building")]
     [InlineData(FacilityBuildings.Vab, "mainBuilding", "VAB Main Building")]
@@ -74,14 +73,14 @@ public sealed class FacilityStructures443Tests
     public void A_prefab_child_names_its_structure(string building, string child, string expected) =>
         Assert.Equal(expected, FacilityStructures.StructureOf(building, child));
 
-    [InstallFact]
+    [Fact]
     public void A_building_without_structures_names_none()
     {
         Assert.Null(FacilityStructures.StructureOf(FacilityBuildings.LaunchPad, "Tank"));
         Assert.Null(FacilityStructures.StructureOf(null, "Tank"));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_structure_is_a_biome_with_its_own_key()
     {
         var biome = FacilityBiomes.ToResult("VAB South Complex");
@@ -118,7 +117,7 @@ public sealed class FacilityStructures443Tests
         return world.Shapes.Select(s => s.StructureName).ToHashSet();
     }
 
-    [InstallFact]
+    [Fact]
     public void The_assembly_building_prefabs_build_the_structures_of_their_level()
     {
         // VABLevel1, VABLevel2 and VABLevel4 (the level 3 prefab), child names as the install lists them.
@@ -129,7 +128,7 @@ public sealed class FacilityStructures443Tests
             StructuresBuilt(FacilityBuildings.Vab, "model_vab_exterior_ground_collider_v44", "ksp_pad_cylTank", "Tank", "mainBuilding", "Pod Memorial"));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_hangar_prefabs_build_the_structures_of_their_level()
     {
         Assert.Equal(Sph12.ToHashSet<string?>(), StructuresBuilt(FacilityBuildings.Sph, "Building", "Ground"));
@@ -139,7 +138,7 @@ public sealed class FacilityStructures443Tests
             StructuresBuilt(FacilityBuildings.Sph, "model_sph_exterior_ground_collider_v46", "Tank", "ksp_pad_cylTank", "ksp_pad_waterTower", "mainBuilding"));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_structure_covers_everything_under_its_prefab_child()
     {
         // A collider several levels down (the tanks' ladders) still belongs to the tanks.
@@ -153,7 +152,7 @@ public sealed class FacilityStructures443Tests
         Assert.All(world.Shapes, s => Assert.Equal("VAB Tanks", s.StructureName));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_building_without_structures_builds_shapes_with_none()
     {
         Assert.Equal(new HashSet<string?> { null }, StructuresBuilt(FacilityBuildings.LaunchPad, "Tank", "building"));
@@ -203,7 +202,7 @@ public sealed class FacilityStructures443Tests
         return session.BiomeOfVessel(DemoFreePlaySession.PrimaryVesselIndex)?.Key;
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(1, "VAB South Complex", null)]
     [InlineData(2, "VAB South Complex", "VABSouthComplex")]
     [InlineData(3, "VAB South Complex", null)]
@@ -220,7 +219,7 @@ public sealed class FacilityStructures443Tests
         Assert.Equal(expectedKey, Touch(session, touched));
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(1, "SPH Water Tower", null)]
     [InlineData(2, "SPH Tanks", null)]
     [InlineData(2, "SPH Main Building", "SPHMainBuilding")]
@@ -234,7 +233,7 @@ public sealed class FacilityStructures443Tests
         Assert.Equal(expectedKey, Touch(session, touched));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_science_subject_biome_changes_when_the_building_is_upgraded()
     {
         var session = SessionAt(2, 1);
@@ -244,7 +243,7 @@ public sealed class FacilityStructures443Tests
         Assert.Null(session.BiomeOfVessel(DemoFreePlaySession.PrimaryVesselIndex));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_sandbox_game_has_every_structure_at_its_top_level()
     {
         var session = SessionAt(1, 1);
@@ -255,6 +254,7 @@ public sealed class FacilityStructures443Tests
 
     // ---- the install's own names ---------------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_structure_name_is_a_biome_name_in_the_install_dictionary()
     {

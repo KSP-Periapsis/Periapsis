@@ -12,7 +12,6 @@ namespace Periapsis.Data.Tests;
 /// Plan 404 (career step 04): the install's science definitions, per-body blocks and part modules, with denominators
 /// (<c>docs/33-science-data.md</c>). Install-backed tests return early without an install (<see cref="KspCorpus"/>).
 /// </summary>
-[Trait("Tier", "Install")]
 public class Science404Tests
 {
     private readonly ITestOutputHelper _out;
@@ -45,7 +44,7 @@ public class Science404Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Parses_a_definition_with_masks_results_and_comments()
     {
         var catalogue = ExperimentCatalogue.FromText(Sample);
@@ -68,7 +67,7 @@ public class Science404Tests
         Assert.Empty(e.UnreadKeys);
     }
 
-    [InstallFact]
+    [Fact]
     public void Unknown_keys_are_reported_not_dropped()
     {
         var catalogue = ExperimentCatalogue.FromText("EXPERIMENT_DEFINITION\n{\n id = a\n baseValue = 1\n mystery = 3\n EXTRA\n {\n }\n}\n");
@@ -76,12 +75,11 @@ public class Science404Tests
         Assert.Equal(new[] { "mystery", "EXTRA{}" }, e.UnreadKeys);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_every_experiment_parses_with_no_unread_keys()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ExperimentCatalogue.FromInstall(root, Dictionary(root));
         Assert.Empty(catalogue.Problems);
         Assert.Equal(56, catalogue.All.Count); // plan 629: 18 base + 38 from the expansion's ScienceDefs.cfg
@@ -118,12 +116,11 @@ public class Science404Tests
         Assert.Equal(0, catalogue.All.Take(18).Count(e => e.RequireNoAtmosphere)); // the base file's 18: False on each
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_experiment_values_read_from_the_file()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ExperimentCatalogue.FromInstall(root, Dictionary(root));
         var crew = catalogue.Find("crewReport")!;
         Assert.Equal(5, crew.BaseValue, 9);
@@ -141,12 +138,11 @@ public class Science404Tests
         Assert.Null(catalogue.Find("nope"));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_every_body_has_thresholds_and_multipliers()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null)
-            return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         var table = BodyScienceReader.ReadFromDataDirectory(data);
         var bodies = CelestialBodyReader.ReadBodies(SerializedFile.Parse(File.ReadAllBytes(Path.Combine(data, "sharedassets9.assets"))));
         var atmospheres = AtmosphereReader.ReadAtmospheres(SerializedFile.Parse(File.ReadAllBytes(Path.Combine(data, "sharedassets9.assets"))))
@@ -191,12 +187,11 @@ public class Science404Tests
             Assert.Equal(expected[i], actual[i], 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_every_experiment_module_resolves_to_an_experiment()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         // The base game's parts only (expansions are out of scope; their experiments live in their own ScienceDefs.cfg).
         var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts.ToList();
         var catalogue = ExperimentCatalogue.FromInstall(root, Dictionary(root));

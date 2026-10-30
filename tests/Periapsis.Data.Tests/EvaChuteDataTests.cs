@@ -19,8 +19,7 @@ public class EvaChuteDataTests
     [InstallFact]
     public void Spec_is_read_from_the_full_variants_and_the_canopy_cubes_carry_the_chute_labels()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
 
         Assert.True(EvaChuteSpec.TryRead(catalogue.Parts, out var spec));

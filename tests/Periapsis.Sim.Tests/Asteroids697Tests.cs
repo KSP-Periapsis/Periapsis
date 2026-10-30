@@ -23,7 +23,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 697 (docs/41 §9): a rock can be touched, a grabbing unit grabs it as it grabs a vessel (range, speed, facing from the part config), the craft takes its mass, a release gives it back, a drill
 /// mines it down to its threshold, and a held rock is saved and loaded both ways. Every expected figure is a literal of the install's data (docs/41) or arithmetic on the fixture.
 /// </summary>
-[Trait("Tier", "Install")]
 public class Asteroids697Tests
 {
     private const int BodyId = 2;
@@ -242,7 +241,7 @@ public class Asteroids697Tests
 
     // ---- the pure parts ------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_held_rocks_part_carries_the_three_modules_and_reads_back()
     {
         var rock = LoadedRock(10.451, 2); // the mass of GNR-022 (docs/41 3.3)
@@ -259,7 +258,7 @@ public class Asteroids697Tests
         Assert.Equal(500.0, back.LastObservedTime, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_rock_never_loaded_gets_its_module_state_from_the_rules_with_the_saved_threshold_relation()
     {
         var generated = AsteroidGenerator.GenerateAt(697, 5, 0.0, OrbitalElements.FromSaveDegrees(7_000_000.0, 0.01, 0.5, 10, 20, 1.0, 0.0, BodyId), 4);
@@ -270,7 +269,7 @@ public class Asteroids697Tests
         Assert.InRange(held.DisplayAbundance, 0.80, 0.95);
     }
 
-    [InstallFact]
+    [Fact]
     public void An_asteroid_drill_reads_the_modules_keys_of_the_part()
     {
         var def = PartCatalogue.FromText(PartsText).ByName["test_drill"];
@@ -282,11 +281,11 @@ public class Asteroids697Tests
         Assert.Null(AsteroidDrillData.ReadPart(PartCatalogue.FromText(PartsText).ByName["test_tank"]));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_stock_asteroid_drills_read_the_install_values()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var mini = AsteroidDrillData.ReadPart(catalogue.ByName["MiniDrill"])!;
         var radial = AsteroidDrillData.ReadPart(catalogue.ByName["RadialDrill"])!;
@@ -304,7 +303,7 @@ public class Asteroids697Tests
         }, 0);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_drill_step_moves_ore_into_the_tanks_and_takes_the_same_mass_from_the_rock()
     {
         var rock = HeldAsteroid.Hold(LoadedRock(2.0), 0.0); // 2 t, ore share 0.85, threshold 0.3 t
@@ -321,7 +320,7 @@ public class Asteroids697Tests
         Assert.Equal(inv.TotalMassKg, step.Inventory.TotalMassKg, 6); // nothing is made or lost: the rock's mass is the ore's
     }
 
-    [InstallFact]
+    [Fact]
     public void A_drill_stops_at_the_mass_threshold_and_says_why()
     {
         var held = HeldAsteroid.Hold(LoadedRock(2.0), 0.0); // ore above the threshold: 2.0 - 0.3 = 1.7 t = 170 units
@@ -343,7 +342,7 @@ public class Asteroids697Tests
         Assert.Equal(AsteroidDrillSystem.RockExhausted, last.Stop);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_drill_is_limited_by_charge_and_by_room_and_needs_an_ore_tank()
     {
         var rock = HeldAsteroid.Hold(LoadedRock(2.0), 0.0);
@@ -363,7 +362,7 @@ public class Asteroids697Tests
 
     // ---- touching and grabbing -------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_rock_is_a_body_the_craft_cannot_fly_into()
     {
         var s = CreateSession("0"); // shielded: touching, never latching
@@ -385,7 +384,7 @@ public class Asteroids697Tests
         Assert.True(Vec3.Dot(p1.Velocity - state.Velocity, (p1.Position - state.Position).Normalized) >= -0.05, "still closing on the rock");
     }
 
-    [InstallFact]
+    [Fact]
     public void An_armed_claw_that_meets_a_rock_squarely_and_slowly_grabs_it_and_the_craft_takes_its_mass()
     {
         var s = CreateSession("1");
@@ -420,7 +419,7 @@ public class Asteroids697Tests
         Assert.Equal(held.Name, info.Rock.Name);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_rock_met_faster_than_the_capture_speed_bounces_the_craft_off()
     {
         var s = CreateSession("1");
@@ -433,7 +432,7 @@ public class Asteroids697Tests
         Assert.True(s.RockContactCount > 0);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_shielded_claw_does_not_grab_a_rock()
     {
         var s = CreateSession("0");
@@ -446,7 +445,7 @@ public class Asteroids697Tests
         Assert.Empty(HeldAsteroid.Rocks(s.World.Vessels[P].AssemblyParts));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_rock_that_touches_the_tank_and_not_the_claw_is_not_grabbed()
     {
         var s = CreateSession("1");
@@ -459,7 +458,7 @@ public class Asteroids697Tests
         Assert.Equal(0, s.GrappleLatchCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void Release_gives_the_asteroid_back_as_its_own_vessel_with_what_the_drill_left_of_it()
     {
         var s = CreateSession("1");
@@ -495,7 +494,7 @@ public class Asteroids697Tests
 
     // ---- drilling a held rock ----------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_drill_on_a_held_rock_fills_the_ore_tank_and_lowers_the_rocks_mass()
     {
         var s = CreateSession("1");
@@ -525,7 +524,7 @@ public class Asteroids697Tests
         Assert.Contains("running", PartWindowModel.AsteroidDrillText(status));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_drill_runs_a_held_rock_down_to_its_threshold_and_stops()
     {
         var s = CreateSession("1");
@@ -548,7 +547,7 @@ public class Asteroids697Tests
         Assert.Equal(AsteroidDrillSystem.RockExhausted, status.Stop);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_drill_with_no_rock_aboard_detects_none()
     {
         var s = CreateSession("1");
@@ -567,7 +566,7 @@ public class Asteroids697Tests
 
     private static readonly BodyRecord[] Bodies = { new(BodyId, 3.5316e12, 84_159_286.0, null, 600_000.0) };
 
-    [InstallFact]
+    [Fact]
     public void A_held_rock_and_its_state_survive_a_save_and_a_load_and_a_release_after_it()
     {
         var s = CreateSession("1");
@@ -611,7 +610,7 @@ public class Asteroids697Tests
         Assert.Equal(source.SizeClass, asteroid.SizeClass);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_released_asteroid_is_written_and_read_back_as_the_same_vessel()
     {
         var s = CreateSession("1");
@@ -628,7 +627,7 @@ public class Asteroids697Tests
         Assert.Equal(rock.Name, back.Name);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_dock_between_two_craft_keeps_a_parts_unread_modules()
     {
         // The merge that makes a grab used to drop a part's kept module nodes (B9 subtypes, anything this build does not implement).

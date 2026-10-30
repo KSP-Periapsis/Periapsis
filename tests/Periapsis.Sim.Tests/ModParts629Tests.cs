@@ -111,7 +111,7 @@ public class ModParts629Tests
                 }
                 try
                 {
-                    var model = MuMeshExtractor.ExtractFile(resolution.Value.Path);
+                    var model = InstallCache.MuExtract(resolution.Value.Path);
                     var map = PartTextureMap.Read(part, gameData);
                     var dir = Path.GetDirectoryName(resolution.Value.Path)!;
                     foreach (var reference in model.TextureRefs)

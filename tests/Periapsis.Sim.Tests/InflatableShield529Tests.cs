@@ -21,7 +21,7 @@ public class InflatableShield529Tests
     public void The_shield_has_the_editor_row_and_defaults_to_deflated()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var def = cat.ByName["InflatableHeatShield"];
         Assert.True(AnimateGenericDeploy.IsOneShot(def));
         Assert.True(PartWindowModel.IsEditorDeployable(def));
@@ -37,7 +37,7 @@ public class InflatableShield529Tests
     public void A_craft_with_no_saved_animTime_launches_the_shield_deflated()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var craft = CraftDocument.Parse("ship = S\nversion = t\ntype = VAB\nPART\n{\n    part = InflatableHeatShield_1\n    pos = 0,0,0\n    rot = 0,0,0,1\n}\n");
         var assembly = CraftAssembly.Build(craft, cat);
         var states = CraftDeployStates.ForLaunch(craft, assembly.Parts, cat.ByName);

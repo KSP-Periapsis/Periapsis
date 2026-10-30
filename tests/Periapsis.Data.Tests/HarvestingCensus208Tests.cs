@@ -44,8 +44,7 @@ public class HarvestingCensus208Tests
     [InstallFact]
     public void Census()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         var resPath = Path.Combine(root, "GameData", "Squad", "Resources");

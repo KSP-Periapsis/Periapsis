@@ -200,15 +200,19 @@ public class AscentDrag413Tests
     [InstallFact]
     public void Munsplorer_ascent_per_band_losses_and_drag_by_hand()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
-        foreach (var (name, mode, qMax, twr) in new[] { ("387 programme, full throttle", 0, 0.0, 0.0), ("prograde hold after a kick, full throttle", 1, 0.0, 0.0), ("387 programme, throttled to q<=18 kPa", 0, 18_000.0, 0.0), ("387 programme, TWR held at 1.6 to 10 km", 0, 0.0, 1.6) })
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
+        // Plan 759: this audit prints its numbers and asserted nothing, and each of the four ascents is about 8 s. The 387 programme runs every time (and now checks the ascent
+        // happened); the other three are the same audit under other guidance, run with PERIAPSIS_ASCENT_AUDIT=all when the numbers are wanted.
+        var all = Environment.GetEnvironmentVariable("PERIAPSIS_ASCENT_AUDIT") == "all";
+        var scenarios = new[] { ("387 programme, full throttle", 0, 0.0, 0.0), ("prograde hold after a kick, full throttle", 1, 0.0, 0.0), ("387 programme, throttled to q<=18 kPa", 0, 18_000.0, 0.0), ("387 programme, TWR held at 1.6 to 10 km", 0, 0.0, 1.6) };
+        foreach (var (name, mode, qMax, twr) in all ? scenarios : scenarios.Take(1))
         {
             W($"=== {name}");
             var r = Fly(root, craftPath, mode, qMax, true, twr);
             W($"RESULT {name}: engine dV {r.Dv:F0} (gravity {r.Grav:F0}, drag {r.Drag:F0}, steering {r.Steer:F0}, sea-level Isp {r.Sl:F0}) readout drop {r.HudDrop:F0} time {r.Seconds:F0}s apo {r.Apo:F0} peri {r.Peri:F0}");
+            Assert.True(r.Dv > 1000 && r.Drag > 0 && r.Apo > 50_000, $"{name}: engine dV {r.Dv:F0}, drag {r.Drag:F0}, apoapsis {r.Apo:F0}");
         }
     }
 
@@ -216,10 +220,9 @@ public class AscentDrag413Tests
     [InstallFact]
     public void Munsplorer_thrust_and_flow_are_linear_in_throttle_at_low_altitude()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var res = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,

@@ -6,10 +6,9 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Tests for plan 029: RCS transform name and model path parsing.</summary>
-[Trait("Tier", "Install")]
 public class RcsDataTests
 {
-    [InstallFact]
+    [Fact]
     public void ThrusterTransformName_is_parsed_from_module()
     {
         var part = PartDefinition.Parse(@"
@@ -37,7 +36,7 @@ PART
         Assert.Equal("Squad/Parts/Utility/rcsBlockRV-105/model", entry.ModelPath);
     }
 
-    [InstallFact]
+    [Fact]
     public void Missing_thrusterTransformName_is_null()
     {
         var part = PartDefinition.Parse(@"
@@ -63,7 +62,7 @@ PART
         Assert.Null(entry.ModelPath);
     }
 
-    [InstallFact]
+    [Fact]
     public void ResolveDirections_with_missing_model_returns_empty_directions()
     {
         var part = PartDefinition.Parse(@"
@@ -94,7 +93,7 @@ PART
         Assert.Empty(entry.ResolvedDirections);
     }
 
-    [InstallFact]
+    [Fact]
     public void ResolvedDirections_returns_empty_list_when_directions_null()
     {
         var part = PartDefinition.Parse(@"
@@ -121,7 +120,7 @@ PART
         Assert.Empty(entry.ResolvedDirections);
     }
 
-    [InstallFact]
+    [Fact]
     public void BuildByPartName_reads_the_model_from_a_MODEL_child_node()
     {
         // Plan 144: current stock parts declare `MODEL { model = ... }`; reading only the PART key left 6 of 8 stock RCS
@@ -152,12 +151,12 @@ PART
         Assert.Equal("Some/Path/rcsModel", entry.ModelPath);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_linearRcs_nozzle_position_is_resolved_and_near_the_part_origin()
     {
         // Plan 145: each nozzle carries its own position (metres, part body frame).
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = System.IO.Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
@@ -187,7 +186,7 @@ PART
     }
 }";
 
-    [InstallFact]
+    [Fact]
     public void Legacy_mesh_key_without_a_config_directory_stays_unresolved()
     {
         // Plan 148: text-parsed parts have no directory to resolve `mesh` against.
@@ -197,6 +196,7 @@ PART
         Assert.Null(entry.ModelPath);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Legacy_mesh_key_with_a_config_directory_becomes_an_absolute_model_path()
     {
@@ -221,11 +221,11 @@ PART
         Assert.Equal(System.IO.Path.Combine(dir, "rcsBlock105.mu"), entry.ModelPath);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_legacy_mesh_rcs_parts_resolve_directions_and_positions()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = System.IO.Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
@@ -278,14 +278,14 @@ PART
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_single_nozzle_parts_drop_the_model_root_position()
     {
         // Plan 151: the loader zeroes the .mu root's own position; nozzle arms must too. With it included the
         // vernier's nozzle sat 2.58 m from the part origin and linearRcs's 0.36 m. Print every arm and the cosine
         // between push and offset (a port pushes away from the side its nozzle sits on).
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
         foreach (var name in new[] { "linearRcs", "vernierEngine", "RCSLinearSmall" })

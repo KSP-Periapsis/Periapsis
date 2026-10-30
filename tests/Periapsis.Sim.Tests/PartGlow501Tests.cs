@@ -14,7 +14,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 501: the jets' throttle clips (nozzle, flaps, exhaust light) and the engine mode a clip follows, against the install's own fields.</summary>
-[Trait("Tier", "Install")]
 public class PartGlow501Tests
 {
     private readonly ITestOutputHelper _out;
@@ -34,10 +33,10 @@ public class PartGlow501Tests
         Assert.True(catalogue.TryGet(part, out var found));
         def = found!;
         var path = PartModelPathResolver.Resolve(def, gameData)!.Value.Path;
-        return PartGlow.Create(def, MuMeshExtractor.ExtractFile(path).Animations)!;
+        return PartGlow.Create(def, InstallCache.MuExtract(path).Animations)!;
     }
 
-    [InstallFact]
+    [Fact]
     public void Mode_matching_follows_the_named_engine_only()
     {
         Assert.True(PartGlow.ModeMatches(PartGlow.AnyEngineMode, false));
@@ -48,6 +47,7 @@ public class PartGlow501Tests
         Assert.False(PartGlow.ModeMatches(1, false));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Turbojet_reads_its_engine_names_and_plays_each_nozzle_clip_in_its_own_mode()
     {
@@ -83,6 +83,7 @@ public class PartGlow501Tests
         Assert.Equal(1.0 - System.Math.Exp(-10.0 / 5.0), heat.Position, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Ramjet_nozzle_clip_drives_flaps_and_a_light_whose_curves_the_install_gives()
     {
@@ -114,6 +115,7 @@ public class PartGlow501Tests
         Assert.Equal(0.0, nozzle.Position, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Fan_spin_clip_that_sets_a_speed_and_not_a_position_is_not_played_by_position()
     {
@@ -128,6 +130,7 @@ public class PartGlow501Tests
         Assert.True(fan.Spins);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Census_of_the_jets_throttle_clips()
     {
@@ -138,7 +141,7 @@ public class PartGlow501Tests
             if (PartGlowData.Parse(def).Count == 0) continue;
             var path = PartModelPathResolver.Resolve(def, stock.GameData)?.Path;
             if (path is null || !File.Exists(path)) continue;
-            var glow = PartGlow.Create(def, MuMeshExtractor.ExtractFile(path).Animations);
+            var glow = PartGlow.Create(def, InstallCache.MuExtract(path).Animations);
             if (glow is null || glow.Motions.Count == 0) continue;
             parts++;
             motions += glow.Motions.Count;

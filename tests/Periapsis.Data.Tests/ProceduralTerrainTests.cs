@@ -6,7 +6,6 @@ using Periapsis.Data.Scene;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 347: procedural terrain of the bodies without a height map, and the stored rotation periods.</summary>
-[Trait("Tier", "Install")]
 public class ProceduralTerrainTests
 {
     private static readonly int[] MaplessBodyIds = { 4, 7, 9, 15, 16 };
@@ -32,7 +31,7 @@ public class ProceduralTerrainTests
 
     // ---- no install needed -------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Terms_AddInStoredOrder_AndAreDeterministic()
     {
         var terrain = new ProceduralBodyTerrain(99, new ProceduralHeightTerm[]
@@ -48,7 +47,7 @@ public class ProceduralTerrainTests
         Assert.Equal(8000 + 150 - 700, terrain.MaximumPossibleMetres(), 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void Seed_ChangesTheField()
     {
         var a = new RollingNoiseTerm(1, 1, 1000, 6, 0.5, 6);
@@ -60,7 +59,7 @@ public class ProceduralTerrainTests
         Assert.True(differing > 40, $"{differing} of 50 points differ");
     }
 
-    [InstallFact]
+    [Fact]
     public void Field_HasNoSeamAtTheDateLineOrPole()
     {
         var terrain = new ProceduralBodyTerrain(99, new ProceduralHeightTerm[] { new RollingNoiseTerm(1, 7, 5000, 8, 0.5, 8) });
@@ -76,7 +75,7 @@ public class ProceduralTerrainTests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void PlanetTerm_IsBoundedAndHasALevelFloor()
     {
         var term = new PlanetNoiseTerm(100, 23123, 5000, 4, 0.4, 10, 0.4, 50, 0.5);
@@ -96,7 +95,7 @@ public class ProceduralTerrainTests
         Assert.InRange(max, 3500, term.MaximumMetres);
     }
 
-    [InstallFact]
+    [Fact]
     public void Sampler_UsesTheProceduralTerrain_ForAnyQuery()
     {
         var sampler = BodyElevationSampler.BuildFromBindings(Array.Empty<HeightBinding>());
@@ -115,7 +114,7 @@ public class ProceduralTerrainTests
         Assert.Equal(0.0, sampler.MaximumProceduralElevationMetres(5), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void NaturalElevation_IsTheTerrain_AndALevelledSiteFlattensOnTopOfIt()
     {
         var sampler = BodyElevationSampler.BuildFromBindings(Array.Empty<HeightBinding>());
@@ -139,7 +138,7 @@ public class ProceduralTerrainTests
         Assert.False(sampler.TryGetNaturalElevationMetres(1, lat, lon, out _)); // no map and no terrain
     }
 
-    [InstallFact]
+    [Fact]
     public void MeanMetres_IsDeterministicAndInsideTheRange()
     {
         var terrain = new ProceduralBodyTerrain(7, new ProceduralHeightTerm[] { new RollingNoiseTerm(1, 5, 2000, 4, 0.5, 3) });
@@ -150,11 +149,12 @@ public class ProceduralTerrainTests
 
     // ---- install-backed (return early when no install is found; AGENTS.md "Install-backed tests") ----------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_MaplessBodies_AreExactlyTheFiveWithNoHeightMap()
     {
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var mapless = ProceduralTerrainReader.ReadMaplessBodies(sf);
         Assert.Equal(MaplessBodyIds, mapless.Keys.OrderBy(k => k).ToArray()); // 5 of 5
         var all = ProceduralTerrainReader.ReadAll(sf);
@@ -164,11 +164,12 @@ public class ProceduralTerrainTests
         Assert.DoesNotContain(11, all.Keys);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_Terms_HaveSaneStoredParameters()
     {
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         int noise = 0, planets = 0, offsets = 0;
         foreach (var (id, terrain) in ProceduralTerrainReader.ReadAll(sf))
             foreach (var term in terrain.Terms)
@@ -206,6 +207,7 @@ public class ProceduralTerrainTests
         Assert.Equal(1, offsets);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_HomeBodyNoiseTerm_ReproducesTheRecordedRollingLayer()
     {
@@ -213,7 +215,7 @@ public class ProceduralTerrainTests
         // stored modifier of this family has amplitude 485 m; mapped onto [0, amplitude] with ProceduralBodyTerrain.NoiseSpread it
         // lands on the record (calibration of the spread, not a decoded function).
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var home = ProceduralTerrainReader.ReadAll(sf)[5];
         var term = home.Terms.OfType<RollingNoiseTerm>().Single();
         var (mean, sd, _) = Stats(term);
@@ -221,11 +223,12 @@ public class ProceduralTerrainTests
         Assert.InRange(sd, 52.9 - 6, 52.9 + 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_MaplessBodies_HaveReliefUpToTheirStoredAmplitudes()
     {
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var sampler = BodyElevationSampler.BuildFromBindings(Array.Empty<HeightBinding>());
         foreach (var (id, terrain) in ProceduralTerrainReader.ReadMaplessBodies(sf))
             sampler.SetProceduralTerrain(id, terrain);
@@ -246,12 +249,13 @@ public class ProceduralTerrainTests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Plan609_Install_OnlyTheStarAndTheGasGiantHaveNoTerrain()
     {
         // Plan 609: a body with neither a height map nor procedural terrain has no ground to land on; the contract chain uses that to skip a landing step. Ids 1..17 are the install's bodies.
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var withTerrain = new HashSet<int>(BodyElevationSampler.BodyMapNames.Keys);
         foreach (var id in MaplessBodyIds)
             withTerrain.Add(id);
@@ -260,11 +264,12 @@ public class ProceduralTerrainTests
         Assert.Contains(1, without);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_StoredRotationPeriods_AllSeventeenBodies()
     {
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var periods = BodyRotationReader.ReadStoredPeriods(sf);
         Assert.Equal(17, periods.Count);
         Assert.Equal(StockBodyConfigGenerator.HomeBodySiderealDaySeconds, periods["Kerbin"]); // the independent value the project already used
@@ -273,11 +278,11 @@ public class ProceduralTerrainTests
             Assert.InRange(kv.Value, 5_000, 2_000_000);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_GeneratedBodyConfig_GivesEveryOrbitingBodyAPeriod()
     {
-        var dir = KspCorpus.KspDataDirectory;
-        if (dir == null) return;
+        var dir = KspCorpus.KspDataDirectoryRequired;
         var text = InstallCache.StockBodiesText(dir);
         var periods = new Dictionary<string, double>();
         string? name = null;
@@ -300,11 +305,12 @@ public class ProceduralTerrainTests
         Assert.Equal(65_517.859375, periods["Duna"], 6); // flag clear: the stored value
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_RotationFlags_SevenSynchronousBodies_HomeBodyStoresASolarDay()
     {
         var sf = LoadAssets();
-        if (sf == null) return;
+        Assert.NotNull(sf);
         var rot = BodyRotationReader.ReadRotations(sf);
         Assert.Equal(17, rot.Count);
         var sync = rot.Where(k => k.Value.Synchronous).Select(k => StockBodyConfigGenerator.GetBodyId(k.Key)).OrderBy(i => i).ToArray();

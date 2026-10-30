@@ -97,9 +97,7 @@ public class LeftCraftWheels607Tests
     [InstallFact]
     public void An_unbraked_rover_rolls_like_the_active_one_does()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         // The same rover, the same slope, no brake: once driven by a person (control stays), once left behind.
         var active = Landed("SPH/Prospector Rover.craft", 10.0, 20.0)!;
         active.BrakeLatched = false;

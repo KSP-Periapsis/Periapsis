@@ -15,9 +15,7 @@ public class BodyTextureCatalogFileBacked461Tests
     [InstallFact]
     public void Pixel_bytes_of_inline_and_streamed_textures_equal_the_whole_file_read()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null)
-            return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         // The smallest files that hold both kinds, so the whole-file read below stays cheap.
         var checkedInline = 0;
         var checkedStreamed = 0;

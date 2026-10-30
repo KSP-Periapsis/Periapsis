@@ -135,10 +135,9 @@ public class DvAudit387Tests
     [InstallFact]
     public void Munsplorer_ascent_costs_what_the_rocket_equation_and_the_stage_rows_say()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var r = FlyAscent(root, craftPath, 0.5, 45_000, true, out var s);
         W($"ASCENT engine dV {r.Dv:F0} (gravity {r.Grav:F0}, drag {r.Drag:F0}) time {r.Seconds:F0}s mass left {r.MassLeft:F0} apo {r.Apo:F0} peri {r.Peri:F0} HUD dV left {s.BuildFlightHudSnapshot()?.CraftTotalDeltaV:F0}");
         // an orbit above the atmosphere for well under the 3,400-3,700 m/s a stock-like ascent costs, and the drag stays modest
@@ -153,10 +152,9 @@ public class DvAudit387Tests
     [InstallFact]
     public void Munsplorer_long_warp_coast_drains_nothing()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
@@ -183,10 +181,9 @@ public class DvAudit387Tests
     [InstallFact]
     public void Munsplorer_physics_warp_burn_keeps_dv_and_mass_consistent()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         foreach (var warp in new[] { 1.0, 2.0, 3.0, 4.0, 5.0 })
         {
             var result = FlightSessionBootstrap.Create(new FlightSessionRequest
@@ -235,10 +232,9 @@ public class DvAudit387Tests
     [InstallFact]
     public void Munsplorer_vacuum_stage_burns_match_the_editor_and_the_rocket_equation()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
@@ -365,10 +361,9 @@ public class DvAudit387Tests
     [InstallFact]
     public void Munsplorer_full_mission_audit()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "PT Series Munsplorer.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var asc = FlyAscent(root, craftPath, 0.5, 45_000, true, out var s);
         W($"MISSION ascent+circ            engine dV {asc.Dv:F0}, gravity {asc.Grav:F0}, drag {asc.Drag:F0}; HUD dV left {s.BuildFlightHudSnapshot()?.CraftTotalDeltaV:F0}");
         RunPhase(s, "transfer burn (Kerbin)", 841, p0 =>

@@ -14,7 +14,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 323: a person walking on the ground meets the landed craft where it is drawn (the part boxes of the craft as built), from every side.</summary>
-[Trait("Tier", "Install")]
 public class EvaVesselCollision323Tests
 {
     private readonly ITestOutputHelper _out;
@@ -44,13 +43,13 @@ public class EvaVesselCollision323Tests
     /// one step old (175 m/s of ground speed = 3.5 m at 50 Hz), so the walkers stopped 2.1 m from where the record said it was, two of the four walked
     /// straight through the drawn pod, and the person was a 1 m sphere against the pod's 1.14 m bounding sphere.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData(0.02)]
     [InlineData(1.0 / 60.0)]
     public void Person_walking_at_a_landed_pod_stops_at_the_drawn_hull_from_every_side(double dt)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
         var bodiesText = InstallCache.StockBodiesText(dataDir);
@@ -136,7 +135,7 @@ public class EvaVesselCollision323Tests
     }
 
     /// <summary>Plan 323: the board key's rule is readable without acting (the flight screen's prompt), and the part window of the landed pod offers Board to a person standing beside it, disabled with the reason when out of reach.</summary>
-    [InstallFact]
+    [Fact]
     public void A_person_beside_the_pod_can_board_it_from_the_part_window_and_the_prompt_rule_agrees()
     {
         var session = EvaSessionTests.CreatePodOnTheGround();
@@ -165,7 +164,7 @@ public class EvaVesselCollision323Tests
     }
 
     /// <summary>Hand values: a sphere against one 2 x 2 x 2 box centred at the origin. A miss is no contact; from the side it is pushed to the face plus its radius; from inside it leaves by the nearest face.</summary>
-    [InstallFact]
+    [Fact]
     public void Sphere_against_a_box_stops_at_the_face_and_leaves_by_the_nearest_face()
     {
         var box = new PartBox("b", new OrientedBox(Vec3.Zero, Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ, new Vec3(1, 1, 1)));

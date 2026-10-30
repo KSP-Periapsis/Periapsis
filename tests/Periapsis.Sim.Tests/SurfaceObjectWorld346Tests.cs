@@ -14,7 +14,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 346: the collision world built from a placed surface object (install-backed). The island airfield's strip must be level where a craft takes off
 /// (a ray cast straight down along the take-off run hits one flat deck), and the mobile pad's deck, which the install gives no collider, must be there.
 /// </summary>
-[Trait("Tier", "Install")]
 public class SurfaceObjectWorld346Tests
 {
     private readonly ITestOutputHelper _out;
@@ -34,7 +33,7 @@ public class SurfaceObjectWorld346Tests
         return (world, frame, record, source);
     }
 
-    [InstallFact]
+    [Fact]
     public void IslandStrip_ColliderIsTheDeckPlane_ForTheFirstEightyMetres_ThenTheTerrainCarriesOn()
     {
         if (Build("IslandAirfield") is not { } built)
@@ -65,7 +64,7 @@ public class SurfaceObjectWorld346Tests
         Assert.InRange(edge.Value, 60.0, 120.0);
     }
 
-    [InstallFact]
+    [Fact]
     public void IslandStrip_ColliderAlsoHasTheDeckPlaneWestward()
     {
         if (Build("IslandAirfield") is not { } built)
@@ -87,7 +86,7 @@ public class SurfaceObjectWorld346Tests
         Assert.True(flatTo > 0);
     }
 
-    [InstallFact]
+    [Fact]
     public void MobilePad_HasNoAuthoredDeckUnderTheSpawnMarker()
     {
         if (Build("Cove_Launch_Site") is not { } built)

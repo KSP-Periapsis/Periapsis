@@ -51,11 +51,11 @@ public class JetAltitude368Tests
     /// The turbofans on the Aeris climb profile, full throttle, 6 s after placing the plane. The readouts (engine rows, part window,
     /// HUD thrust-to-weight) show the actual thrust, which collapses with the air; the intake gathers in proportion to the air.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Whiplash_thrust_intake_and_readouts_follow_the_air()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         s.SetControls(new FlightControls(1, s.CurrentControls.Attitude, 0, 0, 0, StageRequested: true));
         s.Step(1.0 / 60);
@@ -126,11 +126,11 @@ public class JetAltitude368Tests
     /// of climb while there is spare thrust. It levels off at about 15 km on 13 % throttle: the wing runs out of lift at the AoA limit,
     /// not the engines (the thrust table above puts the thrust limit near 37 km).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Climb_at_capped_speed_levels_off_where_lift_runs_out()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         s.SetControls(new FlightControls(1, s.CurrentControls.Attitude, 0, 0, 0, StageRequested: true));
         s.Step(1.0 / 60);
@@ -163,13 +163,13 @@ public class JetAltitude368Tests
     /// The owner's aerospike check: the vertical acceleration the sim integrates equals the one the forces predict (thrust, drag and lift
     /// along the local up, minus gravity, plus the centrifugal term of the tangential speed) at 42 km, pitched level and 10 degrees up.
     /// </summary>
-    [Theory]
+    [InstallTheory]
     [InlineData(10.0)]
     [InlineData(0.0)]
     public void Rocket_at_42_km_vertical_acceleration_follows_the_forces(double aoa)
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         for (var k = 0; k < 3 && !s.EngineReadouts().Any(e => e.PartName == "toroidalAerospike" && e.Activated); k++)
         {

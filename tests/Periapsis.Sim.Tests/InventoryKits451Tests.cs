@@ -23,7 +23,6 @@ namespace Periapsis.Sim.Tests;
 /// Inventory roadmap steps 6 to 8 (plan 451): picking up and placing items outside, the EVA science kit and its crew-window experiment, and repair kits used up by the plan 430 repairs. The
 /// synthetic fixtures use invented parts (their numbers exercise the rules, not the install); the science tests read the install's own experiment and the kit's cfg.
 /// </summary>
-[Trait("Tier", "Install")]
 public class InventoryKits451Tests
 {
     private readonly ITestOutputHelper _out;
@@ -121,7 +120,7 @@ public class InventoryKits451Tests
 
     // ---- step 8: repair kits ---------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_repair_with_no_kit_is_refused_and_nothing_is_repaired()
     {
         var (s, craft, _) = Outside();
@@ -134,7 +133,7 @@ public class InventoryKits451Tests
         Assert.True(s.IsPartBroken(craft, Leg));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_stack_of_two_kits_and_a_cost_of_one_leaves_a_stack_of_one_and_the_part_repaired()
     {
         var (s, craft, _) = Outside();
@@ -151,7 +150,7 @@ public class InventoryKits451Tests
         Assert.All(s.CarriedRow()!.Cells, c => Assert.Null(c.PartName));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_repair_that_needs_two_kits_with_one_held_is_refused_and_consumes_nothing()
     {
         var (s, craft, _) = Outside();
@@ -165,7 +164,7 @@ public class InventoryKits451Tests
         Assert.Equal(0, s.CarriedCount(DemoFreePlaySession.EvaRepairKitItem));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_level_and_reach_refusals_come_before_the_kit_and_the_requirement_can_be_switched_off()
     {
         var (low, craftLow, _) = Outside(extraXp: "0");
@@ -180,7 +179,7 @@ public class InventoryKits451Tests
         Assert.False(free.IsPartBroken(craftFree, Leg));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_harness_seam_puts_the_person_beside_a_part_within_reach_and_leaves_the_rest_alone()
     {
         var (s, craft, _) = Outside();
@@ -193,7 +192,7 @@ public class InventoryKits451Tests
         Assert.Equal("no such part", s.PlaceEvaNearPart(craft, "nonesuch"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Kits_left_after_a_repair_are_what_a_save_holds()
     {
         var (s, craft, person) = Outside();
@@ -210,7 +209,7 @@ public class InventoryKits451Tests
     private static int ItemVessel(DemoFreePlaySession s) =>
         Enumerable.Range(1, s.World.Vessels.Count - 1).First(i => s.IsWorldItem(i));
 
-    [InstallFact]
+    [Fact]
     public void Placing_an_item_leaves_one_world_item_resting_on_the_ground_and_taking_it_restores_the_inventory()
     {
         var (s, craft, _) = Outside();
@@ -246,7 +245,7 @@ public class InventoryKits451Tests
         Assert.Equal(1, s.CarriedRow()!.Cells.Count(c => c.PartName == DemoFreePlaySession.EvaScienceKitItem)); // the two kits stack in one slot again
     }
 
-    [InstallFact]
+    [Fact]
     public void A_click_on_the_persons_own_cell_places_through_the_window_action()
     {
         var (s, _, person) = Outside();
@@ -260,7 +259,7 @@ public class InventoryKits451Tests
         Assert.Equal("only the person's own items can be placed", s.ExecuteAction(P, person, DemoFreePlaySession.ActionInvPlace + "1:" + person + ":0"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Taking_is_refused_out_of_reach_and_with_a_full_inventory_with_the_reason()
     {
         var (s, _, _) = Outside();
@@ -280,7 +279,7 @@ public class InventoryKits451Tests
         Assert.Equal("too far away", s.TakeItemRefusal(item));
     }
 
-    [InstallFact]
+    [Fact]
     public void Placing_from_an_empty_slot_is_refused_and_changes_nothing()
     {
         var (s, _, _) = Outside();
@@ -291,7 +290,7 @@ public class InventoryKits451Tests
         Assert.Equal(0, s.WorldItemCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_placed_item_is_saved_and_loaded_at_the_same_pose()
     {
         var (s, _, _) = Outside();
@@ -309,11 +308,11 @@ public class InventoryKits451Tests
 
     // ---- step 7: the EVA science kit (install) ----------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_kerbal_experiment_says_it_needs_an_inventory_part_and_the_outside_and_the_kit_item_is_a_cargo_part()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var modules = ScienceExperimentModules.ReadPart(catalogue.ByName["kerbalEVA"]);
         var eva = modules.Single(m => m.ExperimentId == "evaScience");
@@ -370,11 +369,12 @@ public class InventoryKits451Tests
         s.World.SetInventoryStates(P, states);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_eva_science_button_needs_a_kit_runs_for_the_experiments_25_and_follows_the_kit_at_once()
     {
         var s = MunPerson(out _, out var person);
-        if (s == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(s);
         Assert.Equal(VesselKind.Eva, s.PrimaryKind);
         Assert.True(s.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId)); // the button is there
         Assert.Equal("needs an EVA science kit", s.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId)); // and disabled with the reason
@@ -400,11 +400,12 @@ public class InventoryKits451Tests
         Assert.False(s.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_a_kit_run_can_be_set_to_use_the_kit_up_in_the_one_place_the_rule_lives()
     {
         var s = MunPerson(out _, out _);
-        if (s == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(s);
         s.EvaScienceKitsUsedPerRun = 1;
         Give(s, DemoFreePlaySession.EvaScienceKitItem, 2);
         Assert.Null(s.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId));

@@ -78,7 +78,7 @@ public class StackOcclusion132Tests
     public void Corpus_Ariane_the_Poodle_top_face_is_reduced_by_its_contact_with_the_flat_tank()
     {
         var s = Load("Ariane 5");
-        if (s == null) return;
+        Assert.NotNull(s);
         PrintTable(s);
 
         var poodle = s.Parts.Single(p => p.PartName == "liquidEngine2-2_v2");

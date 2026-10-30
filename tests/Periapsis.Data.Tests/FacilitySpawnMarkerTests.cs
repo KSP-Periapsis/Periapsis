@@ -26,7 +26,7 @@ public class FacilitySpawnMarkerTests
     public void SixOf33TiersHaveSpawnMarkers()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -48,7 +48,7 @@ public class FacilitySpawnMarkerTests
     public void ThirtyOf33TiersHaveMarkerAnchor()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -70,7 +70,7 @@ public class FacilitySpawnMarkerTests
     public void RunwayMarkersHaveTwoPerTierWithEnd09End27Parents()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -108,7 +108,7 @@ public class FacilitySpawnMarkerTests
     public void PadTiersHaveOneMarkerNamedLaunchPadSpawn()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -138,7 +138,7 @@ public class FacilitySpawnMarkerTests
     public void CrawlerwayTiersLackMarkerAnchor()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -166,7 +166,7 @@ public class FacilitySpawnMarkerTests
     public void SpawnMarkerOffsets_Reported()
     {
         var path = SharedAssets9Path();
-        if (path == null) return;
+        Assert.NotNull(path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);

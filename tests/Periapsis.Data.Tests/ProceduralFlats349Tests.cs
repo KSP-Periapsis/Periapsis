@@ -45,8 +45,9 @@ public class ProceduralFlats349Tests
         var t = Term();
         var devs = new List<double>();
         int flat = 0, n = 0;
-        for (int la = -85; la <= 85; la += 1)
-            for (int lo = -180; lo < 180; lo += 1)
+        // Plan 759: every third degree (a 3 degree grid still puts about 5,000 points of the floor into the statistic); the 1 degree grid cost 3 to 10 s for the same claim.
+        for (int la = -85; la <= 85; la += 3)
+            for (int lo = -180; lo < 180; lo += 3)
             {
                 n++;
                 var latR = la * Math.PI / 180; var lonR = lo * Math.PI / 180;

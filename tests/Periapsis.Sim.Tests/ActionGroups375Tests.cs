@@ -11,7 +11,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 375: the action-group model, its text forms, the craft codec and the corpus numbers.</summary>
-[Trait("Tier", "Install")]
 public class ActionGroups375Tests
 {
     private readonly ITestOutputHelper _out;
@@ -20,7 +19,7 @@ public class ActionGroups375Tests
 
     private static IEnumerable<string> CraftFiles(string root) => Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories);
 
-    [InstallFact]
+    [Fact]
     public void Flags_parse_in_any_order_print_in_enum_order_and_drop_unknown_tokens()
     {
         Assert.True(ActionGroups.TryParse("Custom04, Brakes, Abort", out var f, out var unknown));
@@ -37,7 +36,7 @@ public class ActionGroups375Tests
         Assert.Equal("Custom 03", ActionGroups.Label(ActionGroupFlags.Custom03));
     }
 
-    [InstallFact]
+    [Fact]
     public void Assignments_text_round_trips_and_drops_defaults()
     {
         var key = new ActionKey("ModuleEnginesFX", 1, "ShutdownAction");
@@ -52,7 +51,7 @@ public class ActionGroups375Tests
         Assert.Null(ActionAssignments.Parse(""));
     }
 
-    [InstallFact]
+    [Fact]
     public void States_node_round_trips()
     {
         var s = ActionGroupStates.AllOff.With(ActionGroupFlags.SAS, true, 12.5).With(ActionGroupFlags.Custom03, true, 99);
@@ -66,7 +65,7 @@ public class ActionGroups375Tests
         Assert.Null(ActionGroupStates.FromNode(new ConfigNode("ACTIONGROUPS")));
     }
 
-    [InstallFact]
+    [Fact]
     public void Defaults_of_the_four_module_kinds_and_the_config_key()
     {
         var cat = PartCatalogue.FromText(@"
@@ -91,7 +90,7 @@ PART { name = engA
         Assert.All(eng, a => Assert.Equal(ActionGroupFlags.None, a.Default));
     }
 
-    [InstallFact]
+    [Fact]
     public void Unknown_actions_survive_read_and_write_verbatim()
     {
         var cat = PartCatalogue.FromText("PART { name = fin\n MODULE { name = ModuleControlSurface }\n}");
@@ -136,12 +135,11 @@ PART
         Assert.Equal("Custom02, Custom03", nodes[0].Nodes.Single().Nodes.Single().GetValues("actionGroup")[0]);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_flag_strings_round_trip_and_assigned_nodes_are_counted()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var distinct = new HashSet<string>(StringComparer.Ordinal);
         int crafts = 0, assigned = 0, actionNodes = 0, withAny = 0;
         foreach (var file in CraftFiles(root))
@@ -180,12 +178,11 @@ PART
         Assert.True(assigned >= 1407, $"{assigned} assigned");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_read_write_read_gives_equal_assignments_on_every_craft()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int crafts = 0, equalCrafts = 0, parts = 0, partsWithOverrides = 0, unknownTotal = 0, pairs = 0, pairsAgree = 0;
         foreach (var file in CraftFiles(root))

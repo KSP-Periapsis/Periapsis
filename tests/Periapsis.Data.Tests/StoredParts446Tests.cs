@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Inventory roadmap step 3 (plan 446): <c>STOREDPARTS</c> read and write in the data layer, node for node, over every craft and save in the install.</summary>
-[Trait("Tier", "Install")]
 public class StoredParts446Tests
 {
     private readonly ITestOutputHelper _out;
@@ -23,7 +22,7 @@ public class StoredParts446Tests
 
     private static ConfigNode SampleModule() => ConfigParser.Parse(Sample).File!.Nodes.First();
 
-    [InstallFact]
+    [Fact]
     public void Read_gives_typed_items_and_unknown_keys_are_reported()
     {
         var state = InventoryModuleState.TryRead(SampleModule())!;
@@ -39,7 +38,7 @@ public class StoredParts446Tests
         Assert.Equal("evaChute,evaJetpack", state.InventoryKey);
     }
 
-    [InstallFact]
+    [Fact]
     public void Unchanged_state_writes_the_same_tree()
     {
         var module = SampleModule();
@@ -47,7 +46,7 @@ public class StoredParts446Tests
         Assert.True(ConfigTreeEquality.Equals(module, written));
     }
 
-    [InstallFact]
+    [Fact]
     public void Changed_quantity_is_written_in_place_and_survives_a_text_round_trip_with_unknowns()
     {
         var state = InventoryModuleState.TryRead(SampleModule())!;
@@ -67,7 +66,7 @@ public class StoredParts446Tests
             back.Stored[0].Source.Children.Select(e => e is ConfigPair p ? p.Key : ((ConfigNode)e).Name));
     }
 
-    [InstallFact]
+    [Fact]
     public void Item_built_from_values_has_the_originals_key_order()
     {
         var item = new StoredPart(2, "evaScienceKit", 4, 4);
@@ -76,7 +75,7 @@ public class StoredParts446Tests
         Assert.Equal("4", item.ToNode().GetValues("quantity")[0]);
     }
 
-    [InstallFact]
+    [Fact]
     public void Empty_container_stays_empty_and_a_module_with_none_gains_no_node()
     {
         var withEmpty = ConfigParser.Parse("MODULE\n{\n name = ModuleInventoryPart\n STOREDPARTS\n {\n }\n}\n").File!.Nodes.First();
@@ -91,7 +90,7 @@ public class StoredParts446Tests
         Assert.Single(t.ToNode().Nodes.First(n => n.Name == "STOREDPARTS").Nodes);
     }
 
-    [InstallFact]
+    [Fact]
     public void Malformed_item_is_kept_verbatim()
     {
         var module = ConfigParser.Parse("MODULE\n{\n name = ModuleInventoryPart\n STOREDPARTS\n {\n  STOREDPART\n  {\n   slotIndex = x\n   mystery = 1\n  }\n }\n}\n").File!.Nodes.First();
@@ -100,7 +99,7 @@ public class StoredParts446Tests
         Assert.True(ConfigTreeEquality.Equals(module, s.ToNode()));
     }
 
-    [InstallFact]
+    [Fact]
     public void Other_modules_are_not_inventory_modules()
     {
         var other = ConfigParser.Parse("MODULE\n{\n name = ModuleCargoPart\n}\n").File!.Nodes.First();
@@ -116,11 +115,11 @@ public class StoredParts446Tests
     }
 
     /// <summary>Every <c>.craft</c> and <c>.sfs</c> in the install: each inventory module, anywhere in the tree, reads and writes back node for node.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_crafts_and_saves_round_trip_node_for_node()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(root, "*.sfs", SearchOption.AllDirectories))

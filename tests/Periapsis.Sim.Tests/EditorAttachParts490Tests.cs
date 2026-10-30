@@ -17,7 +17,6 @@ namespace Periapsis.Sim.Tests;
 /// says <c>stagingEnabled = False</c> is not staged unless the player stages it, a part with no stored drag cube gets a ground box from its mesh, and a radial part's catalogue picture shows its outer side.
 /// The node-legality and flipped-mate tests are in <c>EditorPlacementTests</c> and <c>AttachCompatibilityTests</c>.
 /// </summary>
-[Trait("Tier", "Install")]
 public class EditorAttachParts490Tests
 {
     private readonly ITestOutputHelper _out;
@@ -29,7 +28,7 @@ public class EditorAttachParts490Tests
 
     // ---- staging ------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_decoupler_that_says_stagingEnabled_False_is_not_staged_but_is_still_a_decoupler_offered_dimmed()
     {
         var shield = Part("shieldA", " MODULE\n {\n  name = ModuleDecouple\n  stagingEnabled = False\n }");
@@ -42,11 +41,11 @@ public class EditorAttachParts490Tests
         Assert.True(PartStagingEligibility.IsStagedDecouplerOrClamp(plain));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void In_the_install_only_the_heat_shields_are_left_out_of_the_stage_list_among_the_decouplers()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var decouplers = catalogue.Parts.Where(PartStagingEligibility.IsDecouplerOrClamp).ToList();
         var unstaged = decouplers.Where(d => !PartStagingEligibility.HasStageAction(d)).Select(d => d.JoinKey).OrderBy(n => n, System.StringComparer.Ordinal).ToArray();
@@ -61,11 +60,11 @@ public class EditorAttachParts490Tests
         Assert.False(PartStagingEligibility.HasStageAction(def));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_auto_stager_leaves_a_heat_shield_out_and_does_not_pair_it_with_an_engine()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var engine = catalogue.Parts.First(PartStagingEligibility.IsEngine);
         var shield = catalogue.ByName["InflatableHeatShield"];
@@ -85,11 +84,11 @@ public class EditorAttachParts490Tests
 
     // ---- ground box from the mesh ---------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_NERV_has_no_stored_cube_and_its_mesh_box_reaches_its_bottom_node()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         Assert.False(cubes.ContainsKey("nuclearEngine"), "the table has no cube for the NERV (procedural = True)");
@@ -105,11 +104,11 @@ public class EditorAttachParts490Tests
         Assert.True(bottom > bottomNode.PosY - 1.0, "and not stray a metre past it");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_mesh_box_agrees_with_the_stored_cubes_of_the_parts_that_have_them()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var sample = new[] { "fuelTank", "liquidEngine", "mk1pod_v2", "decoupler1-2", "liquidEngine2", "solidBooster1-1" };
@@ -138,11 +137,11 @@ public class EditorAttachParts490Tests
         Assert.Equal(measured, agree);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_engine_has_a_ground_box_that_reaches_the_bottom_of_its_mesh()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var engines = catalogue.Parts.Where(PartStagingEligibility.IsEngine).ToList();
@@ -191,11 +190,11 @@ public class EditorAttachParts490Tests
         Assert.True(short_.Count == 0, "engines whose collider stops short of the mesh: " + string.Join(", ", short_));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_part_model_data_the_session_takes_carries_the_boxes_of_the_NERV_and_the_stale_engines()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
         var models = PartModelData.Build(catalogue.Parts, root, parallel: false, PartModelData.MeshBoxWanted(cubes));
@@ -220,7 +219,7 @@ public class EditorAttachParts490Tests
 
     // ---- preview of a radial part -----------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_radial_part_shows_the_side_away_from_its_surface_node()
     {
         var chute = Part("chuteA", " node_attach = 0,0,0,1,0,0");

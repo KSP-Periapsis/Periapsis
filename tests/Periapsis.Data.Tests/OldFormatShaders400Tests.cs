@@ -9,7 +9,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 400: an old-format material index resolves to the install's own shader, pinned against the shipped files.</summary>
-[Trait("Tier", "Install")]
 public class OldFormatShaders400Tests
 {
     private readonly ITestOutputHelper _out;
@@ -20,12 +19,12 @@ public class OldFormatShaders400Tests
         foreach (var f in Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories))
         {
             ModelExtract e;
-            try { e = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            try { e = InstallCache.MuExtract(f); } catch { continue; }
             yield return (f, e);
         }
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(1, "KSP/Diffuse", MaterialFamily.Opaque)]
     [InlineData(2, "KSP/Specular", MaterialFamily.Opaque)]
     [InlineData(7, "KSP/Emissive/Bumped Specular", MaterialFamily.Opaque)]
@@ -42,6 +41,7 @@ public class OldFormatShaders400Tests
         Assert.Equal(family, MuMeshExtractor.FamilyFromShaderName(OldFormatShaders.NameOf(index)));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_indices_of_the_layout_table_all_have_a_name_and_14_is_only_a_mod_pack_index()
     {
@@ -51,6 +51,7 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>The same surface in both forms carries the same values and the shader the index names (the strongest evidence: values equal to the third decimal).</summary>
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("navSphere2", 2, "_SpecColor")]
     [InlineData("Nacelles", 6, "_SpecColor")]
@@ -60,8 +61,7 @@ public class OldFormatShaders400Tests
     [InlineData("NormalVector", 12, "_Color")]
     public void A_surface_in_both_forms_has_the_named_shader_and_equal_values(string material, int index, string property)
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var olds = new List<float[]>();
         var named = new List<float[]>();
         foreach (var (_, e) in Models(root))
@@ -78,11 +78,11 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>Index 11: the specular colour is grey in 6 of 6 under the corrected layout; the old reading (colour one word early) was grey in 3 of 6.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Index_11_reads_a_grey_specular_colour_in_every_material()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         int n = 0;
         foreach (var (_, e) in Models(root))
             foreach (var m in e.Materials.Where(m => m.ShaderIndex == 11))
@@ -95,7 +95,7 @@ public class OldFormatShaders400Tests
         Assert.Equal(6, n);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_surface_reads_specular_and_roughness_from_the_properties()
     {
         var m = new MaterialData("m", "KSP/Specular", new[]
@@ -119,11 +119,11 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>The census: how many materials, models and part configs resolve through an old index, and what changed their drawing family.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Census_of_old_format_materials_models_and_parts()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         int models = 0, withOld = 0, materials = 0, oldMaterials = 0, familyChanged = 0, specular = 0;
         var oldModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (file, e) in Models(root))

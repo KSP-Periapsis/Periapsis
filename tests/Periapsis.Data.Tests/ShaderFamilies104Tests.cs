@@ -19,8 +19,7 @@ public class ShaderFamilies104Tests
     [InstallFact]
     public void Shader_names_map_to_the_expected_families()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var failures = new List<string>();
@@ -29,7 +28,7 @@ public class ShaderFamilies104Tests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch (Exception ex) { failures.Add($"{f}: {ex.Message}"); continue; }
 
             foreach (var m in extract.Materials)

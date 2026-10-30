@@ -20,7 +20,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 095: everything rests on its part boxes. The box function against hand values, a toy craft on the pad whose
 /// rest radius is worked out by hand from its fixture, and stock <c>Kerbal X</c> on the pad against the corpus.
 /// </summary>
-[Trait("Tier", "Install")]
 public sealed class RestRule095Tests
 {
     private const double Eps = 1e-9;
@@ -46,7 +45,7 @@ public sealed class RestRule095Tests
 
     // ── the box function ───────────────────────────────────────────────────────────────────
 
-    [InstallFact]
+    [Fact]
     public void Unrotated_1x2x1_box_at_the_centre_reaches_its_half_height()
     {
         var parts = new[] { Part("box", Vec3.Zero) };
@@ -58,7 +57,7 @@ public sealed class RestRule095Tests
         Assert.Equal(1.0, reach!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Box_turned_90_degrees_about_x_reaches_half_its_depth()
     {
         // Turned about assembly X, the part's long Y side lies along assembly Z, which is sideways: only the
@@ -71,7 +70,7 @@ public sealed class RestRule095Tests
         Assert.Equal(0.5, reach!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Box_turned_30_degrees_about_z_reaches_the_sum_of_its_projected_half_sides()
     {
         var angle = 30.0 * System.Math.PI / 180.0;
@@ -85,7 +84,7 @@ public sealed class RestRule095Tests
         Assert.Equal(expected, reach!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void An_excluded_part_name_contributes_nothing()
     {
         // Equal masses at y = 0 and y = 10 put the centre of mass at y = 5. The low box (1 m cube) reaches
@@ -106,7 +105,7 @@ public sealed class RestRule095Tests
         Assert.Equal(5.5, without!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_part_with_no_cube_counts_as_its_origin()
     {
         // Equal masses at y = 0 and y = -2: the centre of mass is at y = -1. The cube part is above it (its
@@ -119,7 +118,7 @@ public sealed class RestRule095Tests
         Assert.Equal(1.0, reach!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void No_cube_at_all_gives_null_so_the_caller_can_fall_back()
     {
         var parts = new[] { Part("bare", Vec3.Zero) };
@@ -130,7 +129,7 @@ public sealed class RestRule095Tests
         Assert.Null(VesselCollisionShape.BoxClearanceBelowCentre(null, cubes, Quat.Identity, Up));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_reach_is_never_negative()
     {
         // One part whose box sits 10 m above its origin, and so above the centre of mass (the origin): the box
@@ -198,7 +197,7 @@ public sealed class RestRule095Tests
         }
         """;
 
-    [InstallFact]
+    [Fact]
     public void A_craft_spawned_on_the_pad_stands_on_its_lowest_box()
     {
         var catalogue = PartCatalogue.FromText(ToyParts);
@@ -245,11 +244,11 @@ public sealed class RestRule095Tests
 
     // ── stock Kerbal X ─────────────────────────────────────────────────────────────────────
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_stock_rocket_rests_where_it_always_did_and_release_moves_nothing()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft");
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no Kerbal X or PartDatabase"); return; }

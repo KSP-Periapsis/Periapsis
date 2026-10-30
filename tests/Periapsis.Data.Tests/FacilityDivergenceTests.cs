@@ -21,11 +21,10 @@ public class FacilityDivergenceTests
     public void DivergenceReport_Built()
     {
         // The divergence report can be built from the 0C1973EC direction vector.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -46,18 +45,17 @@ public class FacilityDivergenceTests
         // band the measured separation against the real StockPad* constants is ~447 m. Assert an order-of-
         // magnitude ceiling well below the old bug's result, not the exact figure (docs/00 decision 10:
         // coordinates are measured, not asserted against a copied number).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
 
         var report = FacilityDivergenceReport.Build(
             sf, 600000.0, StockPadLatitudeDegrees, StockPadLongitudeDegrees, StockPadHeightAbovePlateauMetres);
-        if (report == null) return;
+        Assert.NotNull(report);
 
         Assert.True(double.IsFinite(report.SeparationMetres));
         Assert.True(report.SeparationMetres >= 0);
@@ -72,11 +70,10 @@ public class FacilityDivergenceTests
         // docs/17 §3.1's oracle: a real surface direction vector's magnitude lands in [1e4, 1e7] metres
         // (it is a planetary-radius-scale position, not a small unit vector). KSC's own vector,
         // (157000, -1000, -570000), has magnitude 591,227.5 and must be found by name.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -96,11 +93,10 @@ public class FacilityDivergenceTests
         // SkinnedMeshRenderer (classId 137) objects exist in the corpus (docs/14 §7.19.9).
         // The 12 facility ones are in sharedassets9.assets.
         // Note: the full parse requires the Renderer shared prefix which is not yet implemented.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -119,11 +115,10 @@ public class FacilityDivergenceTests
         // classId 137 (SkinnedMeshRenderer) objects exist in the corpus.
         // Full parse of m_Mesh requires the Renderer shared prefix (not yet implemented).
         // This test just confirms the objects are present.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);

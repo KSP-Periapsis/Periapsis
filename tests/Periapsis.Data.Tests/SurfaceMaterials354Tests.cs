@@ -9,7 +9,6 @@ namespace Periapsis.Data.Tests;
 /// Plan 354: placed-scenery materials are composited by the shader they name (<see cref="SceneryMaterialRules"/>), not drawn as solids. The island airfield's tower beacon (a
 /// <c>MaskedTexture</c> flare) was a big red square and its decal was a solid patch. Rule tests need no install; the corpus tests return early without one.
 /// </summary>
-[Trait("Tier", "Install")]
 public class SurfaceMaterials354Tests
 {
     private static MaterialData Material(string? shader, string name = "m", MaterialFamily family = MaterialFamily.Opaque, params MaterialProperty[] props) =>
@@ -17,7 +16,7 @@ public class SurfaceMaterials354Tests
 
     private static MaterialProperty Scalar(string name, float value) => new(name, MaterialPropertyKind.Scalar, new[] { value });
 
-    [InstallTheory]
+    [Theory]
     [InlineData("KSP/Scenery/Decal/Blended", SceneryDraw.DecalBlend)]
     [InlineData("MaskedTexture", SceneryDraw.AlphaBlend)]
     [InlineData("KSP/Scenery/Decal/Multiply", SceneryDraw.Multiply)]
@@ -29,14 +28,14 @@ public class SurfaceMaterials354Tests
     public void TheShaderName_DecidesTheDrawMode(string shader, SceneryDraw expected) =>
         Assert.Equal(expected, SceneryMaterialRules.DrawOf(Material(shader, family: MuMeshExtractor.FamilyFromShaderName(shader))));
 
-    [InstallFact]
+    [Fact]
     public void ADecalThatIsNotNamedDecal_IsStillADecal_AndANamedOneWithoutAShaderName_Stays()
     {
         Assert.Equal(SceneryDraw.DecalBlend, SceneryMaterialRules.DrawOf(Material("KSP/Scenery/Decal/Blended", name: "model_island_ap_exterior_v46_structures")));
         Assert.Equal(SceneryDraw.DecalBlend, SceneryMaterialRules.DrawOf(Material(null, name: "launchpad_decal")));
     }
 
-    [InstallFact]
+    [Fact]
     public void AStrayCutoffValue_DoesNotMakeACutout()
     {
         var m = Material("KSP/Scenery/Bumped Specular", props: Scalar("_Cutoff", 0.48f));
@@ -44,7 +43,7 @@ public class SurfaceMaterials354Tests
         Assert.Equal(SceneryDraw.Cutout, SceneryMaterialRules.DrawOf(Material("KSP/Alpha/Cutoff Bumped", family: MaterialFamily.Cutout)));
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0f, SceneryDraw.Opaque)]
     [InlineData(1f, SceneryDraw.Cutout)]
     [InlineData(2f, SceneryDraw.AlphaBlend)]
@@ -52,7 +51,7 @@ public class SurfaceMaterials354Tests
     public void TheStandardShadersRenderingMode_Decides(float mode, SceneryDraw expected) =>
         Assert.Equal(expected, SceneryMaterialRules.DrawOf(Material("Standard", props: Scalar("_Mode", mode))));
 
-    [InstallFact]
+    [Fact]
     public void TextureTiling_IsReadFromTheMaterial_AndDefaultsToIdentity()
     {
         var m = Material("KSP/Scenery/Specular", props: new MaterialProperty("_MainTex", MaterialPropertyKind.Texture, new[] { 6f, 6f, 0.25f, 0f }, 0));
@@ -61,6 +60,7 @@ public class SurfaceMaterials354Tests
     }
 
     /// <summary>The island's tower beacon and the mobile pads' lamps are <c>MaskedTexture</c> flares: all of them are alpha blends now, none a solid.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void TheFlares_AreAlphaBlended_AndTheIslandDecalIsADecal()
     {

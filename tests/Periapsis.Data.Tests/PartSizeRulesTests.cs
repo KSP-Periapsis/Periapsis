@@ -8,20 +8,19 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 412: the parts grid's size chips and filter, on parts written inline and on the install's own parts.</summary>
-[Trait("Tier", "Install")]
 public class PartSizeRulesTests
 {
     private static PartDefinition Part(string name, string? profiles) =>
         PartDefinition.Parse($"PART\n{{\n name = {name}\n{(profiles is null ? "" : $" bulkheadProfiles = {profiles}\n")}}}\n");
 
-    [InstallFact]
+    [Fact]
     public void A_part_lists_its_profiles_trimmed_without_repeats()
     {
         Assert.Equal(new[] { "size1", "srf" }, PartSizeRules.ProfilesOf(Part("a", "size1,  srf ,size1")));
         Assert.Empty(PartSizeRules.ProfilesOf(Part("b", null)));
     }
 
-    [InstallFact]
+    [Fact]
     public void Chips_come_known_first_in_size_order_then_other_ids_and_count_the_parts()
     {
         var parts = new[] { Part("a", "srf, size1"), Part("b", "size2"), Part("c", "size1"), Part("d", "zeta"), Part("e", "alpha, size0"), Part("f", null) };
@@ -31,7 +30,7 @@ public class PartSizeRulesTests
         Assert.Equal(2, chips.Single(c => c.Id == "size1").Count);
     }
 
-    [InstallFact]
+    [Fact]
     public void Several_chips_show_the_parts_with_any_of_them_and_none_is_no_filter()
     {
         var parts = new[] { Part("a", "size1, srf"), Part("b", "size2"), Part("c", "size3"), Part("d", null) };
@@ -41,6 +40,7 @@ public class PartSizeRulesTests
         Assert.Empty(PartSizeRules.Filter(parts, new[] { "mk3" }));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_profile_in_the_install_gets_a_chip_and_the_stock_sizes_are_all_there()
     {

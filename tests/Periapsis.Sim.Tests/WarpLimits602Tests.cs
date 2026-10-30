@@ -13,7 +13,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 602: a body's own time-warp altitude limits decide the rails rate. Owner report: in a 13 km by 24 km orbit of the
 /// airless moon, 10x was refused because the flat 20 km space line applied; the install's limits for that body say 5,000 m.
 /// </summary>
-[Trait("Tier", "Install")]
 public sealed class WarpLimits602Tests
 {
     private const string MoonText = """
@@ -33,7 +32,7 @@ public sealed class WarpLimits602Tests
     private static Periapsis.Sim.Presentation.DemoFreePlaySession At(double altitudeMetres) =>
         TestCraftHelper.CreateSession(spawnOnPad: false, bodyId: 2, altitudeAboveSurface: altitudeMetres, bodiesConfigText: MoonText);
 
-    [InstallTheory]
+    [Theory]
     [InlineData(3_000, 10.0, 5.0)]    // below 5 km: only the physics rates
     [InlineData(13_000, 10.0, 10.0)]  // the owner's orbit: 10x is allowed from 5 km
     [InlineData(13_000, 50.0, 50.0)]  // 50x from 10 km
@@ -47,12 +46,11 @@ public sealed class WarpLimits602Tests
         Assert.Equal(expected, session.ClampWarpRate(requested));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Stock_limits_come_from_the_install_per_body()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null)
-            return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         var text = InstallCache.StockBodiesText(data);
         var bodies = BodyCatalogueConfig.Parse(text).ToList();
         var mun = bodies.Single(b => b.Name == "Mun");

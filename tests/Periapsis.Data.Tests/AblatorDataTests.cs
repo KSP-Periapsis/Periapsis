@@ -7,17 +7,16 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary><see cref="AblatorData"/> over the reference install (plan 118 §1).</summary>
-[Trait("Tier", "Install")]
 public class AblatorDataTests
 {
     private readonly ITestOutputHelper _out;
     public AblatorDataTests(ITestOutputHelper o) => _out = o;
 
-    [InstallFact]
+    [Fact]
     public void Empty_part_list_gives_no_entries() =>
         Assert.Empty(AblatorData.BuildByPartName(System.Array.Empty<PartDefinition>()));
 
-    [InstallFact]
+    [Fact]
     public void Absent_keys_take_the_census_values()
     {
         var cat = PartCatalogue.FromText("""
@@ -43,11 +42,11 @@ public class AblatorDataTests
         Assert.Equal(6000, e.PyrolysisLossFactor, 12);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_every_ModuleAblator_block_carries_the_census_values()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 

@@ -77,7 +77,7 @@ public class PartStateRules265Tests
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         if (!catalogue.TryGet(partName, out var def) || def is null) return null;
         var path = PartModelPathResolver.Resolve(def, gameData)?.Path;
-        return path is null ? null : (MuMeshExtractor.ExtractFile(path), def);
+        return path is null ? null : (InstallCache.MuExtract(path), def);
     }
 
     private static string? ParentName(ObjectNode root, ObjectNode node)

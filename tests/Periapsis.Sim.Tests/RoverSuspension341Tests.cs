@@ -11,7 +11,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 341: the install's own four-wheel rover on the real terrain of the home body and its moon: how many wheels touch, and how far each spring is compressed, at rest and while driving.</summary>
-[Trait("Tier", "Install")]
 public class RoverSuspension341Tests
 {
     private readonly ITestOutputHelper _out;
@@ -91,6 +90,7 @@ public class RoverSuspension341Tests
         return report;
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData("moon 10,20", true, 10.0, 20.0)]
     [InlineData("moon -30,100", true, -30.0, 100.0)]
@@ -101,7 +101,7 @@ public class RoverSuspension341Tests
     public void Report_rover_contacts(string place, bool moon, double lat, double lon)
     {
         var r = Measure(place, moon ? 1 : null, lat, lon, 12, log: false, output: _out);
-        if (r == null) return;
+        Assert.NotNull(r);
         Assert.True(r.RestFourPct > 99.0, $"{place}: all four wheels touch {r.RestFourPct:F1}% of the time at rest");
         Assert.True(r.DriveFourPct > 95.0, $"{place}: all four wheels touch {r.DriveFourPct:F1}% of the time while driving");
         Assert.False(r.BottomedAny, place + ": a suspension bottomed out");
@@ -111,15 +111,14 @@ public class RoverSuspension341Tests
         session.CaptureFrame().Vessels[0].Parts!.Where(p => p.PartName.StartsWith("roverWheel")).OrderBy(p => p.PartInstanceId).Select(p => p.WheelSpinAngleRadians).ToArray();
 
     /// <summary>Plan 341: every wheel of the rover spins, each by about the distance rolled over its radius, on the moon and at home.</summary>
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData(true, 10.0, 20.0)]
     [InlineData(true, 45.0, -60.0)]
     [InlineData(false, -0.5, -74.7)]
     public void Every_wheel_spins_with_the_ground(bool moon, double lat, double lon)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Prospector Rover.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
@@ -154,7 +153,7 @@ public class RoverSuspension341Tests
             Assert.InRange(a, expected * 0.85, expected * 1.15);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_wheel_in_the_air_coasts_down_and_one_in_contact_follows_the_ground()
     {
         var rate = 20.0;
@@ -167,7 +166,7 @@ public class RoverSuspension341Tests
         Assert.Equal(7.0, Periapsis.Sim.Physics.WheelSpin.Advance(7.0, 3.0, true, 0.0), 12);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(28.0, 0.2)]
     [InlineData(144.0, 0.1)]
     [InlineData(24.0, 0.195)]
@@ -180,7 +179,7 @@ public class RoverSuspension341Tests
         Assert.InRange(sag / travel, 0.04, 0.4);
     }
 
-    [InstallFact]
+    [Fact]
     public void Drive_is_cut_as_the_leading_wheels_unload()
     {
         var spec = new Periapsis.Data.Parts.WheelSpec("w", 0.3, 28, 2, 0.2, 10, 1, 0, 30, true, Periapsis.Data.Parts.WheelKind.Motorized);

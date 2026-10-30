@@ -33,8 +33,7 @@ public class OldFormatMaterialCorpusTests
     [InstallFact]
     public void All_old_format_payloads_decode_with_expected_property_counts()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int totalOld = 0, oldFormatFiles = 0;
@@ -44,7 +43,7 @@ public class OldFormatMaterialCorpusTests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch (System.Exception ex)
             {
                 failures.Add($"{Path.GetFileName(Path.GetDirectoryName(f))}: {ex.Message}");
@@ -87,8 +86,7 @@ public class OldFormatMaterialCorpusTests
     [InstallFact]
     public void All_texture_slots_are_valid()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int totalSlots = 0, validSlots = 0, invalidSlots = 0;
@@ -98,7 +96,7 @@ public class OldFormatMaterialCorpusTests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch { continue; }
 
             var texCount = extract.TextureRefs.Count;
@@ -164,8 +162,7 @@ public class OldFormatMaterialCorpusTests
     [InstallFact]
     public void Bump_slot_textures_satisfy_the_unit_normal_constraint()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var bumpPaths = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -175,7 +172,7 @@ public class OldFormatMaterialCorpusTests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch { continue; }
             var modelDir = Path.GetDirectoryName(f)!; // f is a file path from the corpus walk, never a root
 
@@ -221,9 +218,14 @@ public class OldFormatMaterialCorpusTests
     private (int decoded, int ag, int rgb, int neither) Classify(IEnumerable<string> paths, string? tag)
     {
         int decoded = 0, ag = 0, rgb = 0, neither = 0;
-        foreach (var path in paths)
+        // The per-pixel decode of the top mip is the cost; the textures are independent, so decode them in parallel (plan 759).
+        var list = paths.ToList();
+        var stats = new TexStats?[list.Count];
+        System.Threading.Tasks.Parallel.For(0, list.Count, i => stats[i] = DecodeStats(list[i]));
+        for (var k = 0; k < list.Count; k++)
         {
-            var s = DecodeStats(path);
+            var path = list[k];
+            var s = stats[k];
             if (s == null) continue;
             decoded++;
             var st = s.Value;
@@ -247,8 +249,7 @@ public class OldFormatMaterialCorpusTests
     [InstallFact]
     public void Chute_canopy_material_differs_from_casing()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var chuteModelDirs = new[]
         {
@@ -271,7 +272,7 @@ public class OldFormatMaterialCorpusTests
                 continue;
             }
 
-            var extract = MuMeshExtractor.ExtractFile(modelFile);
+            var extract = InstallCache.MuExtract(modelFile);
             if (extract.Materials.Count < 2)
             {
                 _out.WriteLine($"{dirName}: only {extract.Materials.Count} material(s), skip");
@@ -310,8 +311,7 @@ public class OldFormatMaterialCorpusTests
     [InstallFact]
     public void Renderer_material_indices_are_in_range_and_pick_the_canopy_material()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int renderers = 0, indices = 0, outOfRange = 0, withoutMesh = 0, submeshMismatch = 0;
@@ -319,7 +319,7 @@ public class OldFormatMaterialCorpusTests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch { continue; }
             if (extract.RootObject == null) continue;
             var stack = new Stack<ObjectNode>();
@@ -358,7 +358,7 @@ public class OldFormatMaterialCorpusTests
         {
             var modelFile = Directory.GetFiles(gameData, "model.mu", SearchOption.AllDirectories)
                 .First(p => p.Contains(dir));
-            var extract = MuMeshExtractor.ExtractFile(modelFile);
+            var extract = InstallCache.MuExtract(modelFile);
             var canopyMat = extract.Materials.ToList().FindIndex(m =>
                 m.Name != null && m.Name.Contains("canopy", System.StringComparison.OrdinalIgnoreCase));
             var users = new List<string>();

@@ -14,14 +14,13 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 346: the other launch sites and the ground levelled under the placed objects (docs/17 §13.5 to §13.8).
 /// </summary>
-[Trait("Tier", "Install")]
 public class SurfaceSites346Tests
 {
     private readonly ITestOutputHelper _out;
 
     public SurfaceSites346Tests(ITestOutputHelper output) => _out = output;
 
-    [InstallFact]
+    [Fact]
     public void RunwaysAndPads_AreToldApart_AndSurfaceObjectSitesAreEverythingButThePadAndTheRunway()
     {
         Assert.True(SpawnSite.Runway.IsRunway());
@@ -40,7 +39,7 @@ public class SurfaceSites346Tests
         Assert.False(RevertRule.FromRunway("CovePad", SpawnSite.Runway));
     }
 
-    [InstallFact]
+    [Fact]
     public void ABoundingSphere_HoldsTheWorld()
     {
         var world = new FacilityCollisionWorld();
@@ -54,6 +53,7 @@ public class SurfaceSites346Tests
         Assert.Equal(Vec3.Zero, emptyCentre);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void TheFlattens_AreTheIslandTheSecondCentreAndTheFourMobilePads_AndTheIslandIsPinnedToItsDeck()
     {
@@ -70,6 +70,7 @@ public class SurfaceSites346Tests
         Assert.All(flattens.Where(f => f.Name != "IslandAirfield"), f => Assert.Null(f.Flatten.CentreElevationMetres));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void WithTheFlattensOn_TheGroundUnderTheIslandDeckIsTheDeckPlane_AndFarAwayItIsUntouched()
     {
@@ -105,6 +106,7 @@ public class SurfaceSites346Tests
         Assert.Equal(farBefore, farAfter, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ARunwaySpawn_StandsOnTheDeck_FacingEast()
     {

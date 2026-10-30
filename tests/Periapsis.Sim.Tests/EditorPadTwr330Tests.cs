@@ -21,10 +21,9 @@ public class EditorPadTwr330Tests
     [InstallFact]
     public void Editor_twr_matches_the_pad_readout_at_full_throttle()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);

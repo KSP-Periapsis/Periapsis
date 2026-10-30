@@ -177,9 +177,7 @@ public class EditorSphSymmetry540Tests
     [InstallFact]
     public void Stock_mirror_pairs_follow_the_negated_axis_rule()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int total = 0, hit = 0;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))

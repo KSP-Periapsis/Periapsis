@@ -24,7 +24,6 @@ namespace Periapsis.Sim.Tests;
 /// face written here (A: 4 per face, B: 1 per face), so every expectation is a constant of the fixture, not the code's own
 /// arithmetic.
 /// </summary>
-[Trait("Tier", "Install")]
 public class AnimateGenericDeploy193Tests
 {
     private readonly ITestOutputHelper _out;
@@ -235,7 +234,7 @@ public class AnimateGenericDeploy193Tests
         return new DragCube(label, faces, new Vec3d(0, 0, 0), new Vec3d(1, 1, 1));
     }
 
-    [InstallFact]
+    [Fact]
     public void Resolver_runs_from_cube_B_at_zero_to_cube_A_at_one()
     {
         var set = new PartDragCubes("x/y", new[] { Cube("Default", 7), Cube("A", 5), Cube("B", 1) });
@@ -248,11 +247,11 @@ public class AnimateGenericDeploy193Tests
         Assert.Null(DragCubeBlend.ForAnimateGenericFraction(new PartDragCubes("x/y", new[] { Cube("a", 5), Cube("b", 1) }), 0.5));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Resolver_on_a_shipped_cargo_bay_matches_the_cube_areas_in_the_data()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dragCubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         Assert.True(dragCubes.TryGetValue("mk3CargoBayL", out var cubes));
         double Sum(string label) => cubes!.ByLabel[label].Faces.Sum(f => f.Area);
@@ -265,7 +264,7 @@ public class AnimateGenericDeploy193Tests
 
     // ── M2: scope ──
 
-    [InstallFact]
+    [Fact]
     public void Scope_rule_reads_modules_and_cubes_not_names()
     {
         var cat = PartCatalogue.FromText(Parts);
@@ -286,11 +285,11 @@ public class AnimateGenericDeploy193Tests
         Assert.False(AnimateGenericDeploy.IsOneShot(cat.ByName["test_bay"]));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Scope_rule_over_the_stock_parts_matches_the_census_list()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var dragCubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
 
@@ -315,7 +314,7 @@ public class AnimateGenericDeploy193Tests
 
     // ── M2: launch state ──
 
-    [InstallFact]
+    [Fact]
     public void Launch_state_comes_from_the_saved_animTime()
     {
         var cat = PartCatalogue.FromText(Parts);
@@ -342,7 +341,7 @@ public class AnimateGenericDeploy193Tests
             CraftDocument.Parse(CraftText("0.6")), assembly.Parts, cat.ByName, cubes)[Bay].Phase);
     }
 
-    [InstallFact]
+    [Fact]
     public void Launch_state_defaults_closed_when_the_craft_saves_no_animTime()
     {
         var text = CraftText().Replace("animTime = 1", "animSpeed = 1");
@@ -351,7 +350,7 @@ public class AnimateGenericDeploy193Tests
         Assert.Equal(ClosedTotal, Total(s.DeployDragCubeOf(P, Bay)), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Session_launches_an_open_bay_with_the_A_cube()
     {
         var s = CreateSession(CraftText(bayAnimTime: "1"));
@@ -364,7 +363,7 @@ public class AnimateGenericDeploy193Tests
 
     // ── M2: the toggle ──
 
-    [InstallFact]
+    [Fact]
     public void Toggle_runs_the_three_second_transition_and_the_cube_follows()
     {
         var s = CreateSession(CraftText(bayAnimTime: "0"));
@@ -390,7 +389,7 @@ public class AnimateGenericDeploy193Tests
         Assert.Equal(ClosedTotal, Total(s.DeployDragCubeOf(P, Bay)), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void One_shot_part_toggles_once_only()
     {
         var s = CreateSession(CraftText(shieldAnimTime: "0"));
@@ -405,7 +404,7 @@ public class AnimateGenericDeploy193Tests
         Assert.Equal(DeployPhase.Extended, StateOf(s, Shield).Phase);
     }
 
-    [InstallFact]
+    [Fact]
     public void Part_with_no_toggle_has_no_action_and_keeps_its_saved_fraction()
     {
         var s = CreateSession(CraftText(reverserAnimTime: "0.15"));
@@ -423,7 +422,7 @@ public class AnimateGenericDeploy193Tests
 
     // ── M2: save and load ──
 
-    [InstallFact]
+    [Fact]
     public void Flight_save_round_trips_the_state_mid_travel_and_for_a_fixed_fraction()
     {
         var s = CreateSession(CraftText(bayAnimTime: "0", reverserAnimTime: "0.15"));
@@ -437,7 +436,7 @@ public class AnimateGenericDeploy193Tests
         Assert.Equal(0.15, loaded[Reverser].FractionTowardExtended, 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void Craft_writer_writes_animTime_and_the_loader_reads_it_back()
     {
         var cat = PartCatalogue.FromText(Parts);
@@ -451,7 +450,7 @@ public class AnimateGenericDeploy193Tests
         Assert.Equal(1.0, AnimateGenericDeploy.ReadAnimTime(doc.Parts[0]));
     }
 
-    [InstallFact]
+    [Fact]
     public void Drag_at_a_fixed_airspeed_differs_between_closed_and_open_by_the_cube_difference()
     {
         var cat = PartCatalogue.FromText(Parts);

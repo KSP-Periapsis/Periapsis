@@ -16,10 +16,9 @@ public class InternalDragModel154Tests
     [InstallFact]
     public void Corpus_census_of_use_internal_drag_model()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
-        if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
+        Assert.True(Directory.Exists(partsPath), "missing in the install: " + partsPath);
 
         var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var entries = LiftingSurfaceData.Build(catalogue.Parts).Entries;

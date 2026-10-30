@@ -10,7 +10,6 @@ namespace Periapsis.Data.Tests;
 /// <c>_Cutoff</c> value was drawn as an alpha cutout and most of the pad vanished. The shader a material names decides how it is drawn, so the extractor resolves its name.
 /// Corpus-backed: returns early when no install is present.
 /// </summary>
-[Trait("Tier", "Install")]
 public class PadBase320Tests
 {
     private static FacilitySiteSource? Open()
@@ -27,11 +26,12 @@ public class PadBase320Tests
                 yield return n;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LaunchPadBase_HasMeshesAndShadersThatDoNotCutPixels()
     {
         var source = Open();
-        if (source == null) return;
+        Assert.NotNull(source);
 
         var pad = source.Catalogue.Nodes.Single(n => n.Name == "LaunchPad");
         var result = source.Extract(FacilitySelection.ChosenTierRef(pad, 3));
@@ -69,11 +69,12 @@ public class PadBase320Tests
         Assert.Equal(MaterialFamily.Cutout, grate.Material.Family);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void EveryFacilityMaterial_ResolvesItsShaderName_AndOnlyCutoutShadersCut()
     {
         var source = Open();
-        if (source == null) return;
+        Assert.NotNull(source);
 
         int materials = 0, named = 0, cutoutFamily = 0, withCutoffValue = 0, cutoffValueNotCutout = 0;
         foreach (var node in source.Catalogue.Nodes.Where(n => n.Tiers != null))
@@ -103,7 +104,7 @@ public class PadBase320Tests
         Assert.True(cutoffValueNotCutout > cutoutFamily, $"{cutoffValueNotCutout} _Cutoff materials are not cutouts against {cutoutFamily} that are ({withCutoffValue} carry the value)");
     }
 
-    [InstallFact]
+    [Fact]
     public void FamilyFromShaderName_ReadsTheEnginesCutoutFamily()
     {
         Assert.Equal(MaterialFamily.Cutout, Periapsis.Data.Model.MuMeshExtractor.FamilyFromShaderName("Legacy Shaders/Transparent/Cutout/Bumped Diffuse"));

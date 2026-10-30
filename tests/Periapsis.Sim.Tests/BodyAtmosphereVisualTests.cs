@@ -9,10 +9,9 @@ namespace Periapsis.Sim.Tests;
 /// Tests for <see cref="BodyAtmosphereVisual"/> and the visual keys the catalogue loader reads (plan 240 block 1).
 /// The corpus-backed test returns early when no install is located.
 /// </summary>
-[Trait("Tier", "Install")]
 public class BodyAtmosphereVisualTests
 {
-    [InstallFact]
+    [Fact]
     public void Create_ZeroTriple_UsesThePublishedFallbackAndSaysSo()
     {
         var v = BodyAtmosphereVisual.Create(0, 0, 0, 70_000);
@@ -24,7 +23,7 @@ public class BodyAtmosphereVisualTests
         Assert.Equal(70_000, v.OuterAltitudeMetres, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Create_SetTriple_KeepsTheDecodedValues()
     {
         var v = BodyAtmosphereVisual.Create(0.674510, 0.596078, 0.850980, 200_000);
@@ -35,7 +34,7 @@ public class BodyAtmosphereVisualTests
         Assert.Equal(0.850980, v.WavelengthBMicrometres, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Create_ProjectChosenConstants_AreThePlan240TunedValues()
     {
         var v = BodyAtmosphereVisual.Create(0.5, 0.5, 0.5, 50_000);
@@ -49,7 +48,7 @@ public class BodyAtmosphereVisualTests
         Assert.Equal(5, v.Samples);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0.0)]
     [InlineData(-1.0)]
     [InlineData(double.NaN)]
@@ -58,13 +57,13 @@ public class BodyAtmosphereVisualTests
         Assert.Throws<ArgumentOutOfRangeException>(() => BodyAtmosphereVisual.Create(0.5, 0.5, 0.5, outer));
     }
 
-    [InstallFact]
+    [Fact]
     public void Create_NegativeChannelWithNonZeroTriple_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => BodyAtmosphereVisual.Create(-0.5, 0.5, 0.5, 50_000));
     }
 
-    [InstallFact]
+    [Fact]
     public void Parse_VisualKeysWithoutAtmTop_Throws()
     {
         const string config = """
@@ -85,7 +84,7 @@ public class BodyAtmosphereVisualTests
         Assert.Throws<InvalidOperationException>(() => BodyCatalogueConfig.Parse(config));
     }
 
-    [InstallFact]
+    [Fact]
     public void Parse_VisualKeysPartlyPresent_Throws()
     {
         const string config = """
@@ -109,12 +108,11 @@ public class BodyAtmosphereVisualTests
     /// The generator writes the wavelength keys for the 5 shells, and the loader gives 5 records a visual with outer
     /// altitude equal to <c>atmTop</c> (&gt; 0). The star and the airless bodies get none. Kerbin takes the fallback.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void CorpusConfig_FiveRecordsCarryAVisual_NoneForTheStarOrAirless()
     {
-        var dataDirectory = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
-        if (dataDirectory == null)
-            return;
+        var dataDirectory = Periapsis.Data.Tests.KspCorpus.KspDataDirectoryRequired;
 
         var catalogue = InstallCache.BodiesFromInstall(dataDirectory);
         var text = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, dataDirectory);
@@ -139,14 +137,14 @@ public class BodyAtmosphereVisualTests
         Assert.Null(bodies.Single(b => b.Name == "Mun").AtmosphereVisual);
     }
 
-    [InstallFact]
+    [Fact]
     public void DensityScaleFor_ReferenceAtmosphere_IsOne()
     {
         Assert.Equal(1.0, BodyAtmosphereVisual.DensityScaleFor(
             BodyAtmosphereVisual.ReferencePressureKPa, BodyAtmosphereVisual.ReferenceThicknessMetres), 12);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(6.75, 50_000, 0.0475)]   // thin: pressure x thickness ratio below the floor -> floor
     [InlineData(50.6625, 70_000, 0.5)]   // half the pressure, same thickness
     [InlineData(506.625, 90_000, 6.4)]   // dense: 6.4x -> ceiling
@@ -156,7 +154,7 @@ public class BodyAtmosphereVisualTests
         Assert.Equal(expected, BodyAtmosphereVisual.DensityScaleFor(kPa, top), 3);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0, 70_000)]
     [InlineData(double.NaN, 70_000)]
     [InlineData(101.325, 0)]

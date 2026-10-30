@@ -6,10 +6,9 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Hand-value cases for the shared flight message texts and the event feed (plan 268).</summary>
-[Trait("Tier", "Install")]
 public class FlightMessageTextTests
 {
-    [InstallFact]
+    [Fact]
     public void Message_texts_by_hand()
     {
         Assert.Equal("Gear: no landing legs", HudText.GearMessage("no landing legs"));
@@ -22,7 +21,7 @@ public class FlightMessageTextTests
         Assert.Equal(2.0, HudText.MessageSeconds, 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Body_role_names_by_hand()
     {
         Assert.Equal("the home body", BodyRoleNames.Of(5));
@@ -31,11 +30,11 @@ public class FlightMessageTextTests
         Assert.Equal("body 99", BodyRoleNames.Of(99));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Feed_says_nothing_for_a_session_with_no_events()
     {
-        var corpus = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (corpus == null) return;
+        var corpus = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craft = System.IO.Path.Combine(corpus, "Ships", "VAB", "Kerbal X.craft");
         if (!System.IO.File.Exists(craft)) return;
         var boot = FlightSessionBootstrap.Create(new FlightSessionRequest

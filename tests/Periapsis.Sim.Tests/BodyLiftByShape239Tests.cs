@@ -35,8 +35,7 @@ public sealed class BodyLiftByShape239Tests
     [InstallFact]
     public void Body_lift_matches_the_reference_across_angle_of_attack_for_five_shapes()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         const double rho = 2 * 5300.0 / (100.0 * 100.0);

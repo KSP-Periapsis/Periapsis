@@ -78,7 +78,7 @@ public class RailsCoastEntersAir138Tests
     public void A_coasting_craft_on_rails_inside_the_air_leaves_the_rails_and_slows()
     {
         var session = OrbitSession(50_000);
-        if (session == null) return;
+        Assert.NotNull(session);
         Assert.Equal(FlightMode.Rails, session.FlightMode);
         Assert.True(session.TryPrimaryPhys(out var before, out var body));
         var speed0 = before.Velocity.Magnitude;
@@ -96,7 +96,7 @@ public class RailsCoastEntersAir138Tests
     public void A_coasting_craft_above_the_air_stays_on_rails()
     {
         var session = OrbitSession(100_000);
-        if (session == null) return;
+        Assert.NotNull(session);
         Assert.Equal(FlightMode.Rails, session.FlightMode);
         for (var i = 0; i < 100; i++)
             session.Step(0.02);

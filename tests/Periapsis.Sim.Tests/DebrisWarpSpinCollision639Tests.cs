@@ -21,7 +21,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 639: debris that is unloaded in an atmosphere is destroyed and never blocks hub warp; a booster pushed off by a radial decoupler turns at a plausible rate
 /// (its own inertia, not a point mass); a dropped stage collides with the rocket it left.
 /// </summary>
-[Trait("Tier", "Install")]
 public sealed class DebrisWarpSpinCollision639Tests
 {
     private readonly ITestOutputHelper _out;
@@ -55,7 +54,7 @@ public sealed class DebrisWarpSpinCollision639Tests
         session.World.AddVessel(new RailsVessel(2, elements, session.UniversalTime, name), partNames: new List<string> { "tank" });
     }
 
-    [InstallFact]
+    [Fact]
     public void Debris_unloaded_in_the_air_on_a_falling_path_is_destroyed_when_flight_is_left()
     {
         var session = SpaceSession();
@@ -70,7 +69,7 @@ public sealed class DebrisWarpSpinCollision639Tests
         Assert.Equal(3, session.VesselCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void Debris_left_as_the_session_vessel_after_a_recovery_does_not_block_hub_warp()
     {
         var session = SpaceSession();
@@ -89,7 +88,7 @@ public sealed class DebrisWarpSpinCollision639Tests
         Assert.Equal(10_000.0, session.ClampWarpRate(10_000.0));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_controlled_vessels_own_rule_stays_in_the_hub()
     {
         // A craft (not debris) in the air still refuses a rails rate: the plan 631 rule for the active vessel is untouched.
@@ -189,10 +188,11 @@ public sealed class DebrisWarpSpinCollision639Tests
         return dir;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_thumper_pushed_off_by_a_radial_decoupler_turns_at_a_plausible_rate()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var dir = NewDir();
         try
         {
@@ -261,10 +261,11 @@ public sealed class DebrisWarpSpinCollision639Tests
         }
         """);
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_dropped_stage_that_is_driven_back_at_the_rocket_collides_with_it()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var dir = NewDir();
         try
         {

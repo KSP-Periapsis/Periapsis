@@ -9,10 +9,9 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 054 Block 6: the phase → cap/canopy/clip table, and clip sampling.</summary>
-[Trait("Tier", "Install")]
 public class ChuteCanopyPoseTests
 {
-    [InstallTheory]
+    [Theory]
     [InlineData(ParachutePhase.Stowed, 0.0, true, false, ChuteCanopyClip.None, 0.0)]
     [InlineData(ParachutePhase.Armed, 0.0, true, false, ChuteCanopyClip.None, 0.0)]
     [InlineData(ParachutePhase.SemiDeploying, 0.4, false, true, ChuteCanopyClip.Semi, 0.4)]
@@ -30,7 +29,7 @@ public class ChuteCanopyPoseTests
         Assert.Equal(clipFraction, pose.ClipFraction, precision: 12);
     }
 
-    [InstallFact]
+    [Fact]
     public void Settled_phases_sit_at_the_clip_end_whatever_the_fraction()
     {
         Assert.Equal(1.0, ChuteCanopyPose.From(new ParachuteState(ParachutePhase.SemiDeployed, 0.0)).ClipFraction);
@@ -51,7 +50,7 @@ public class ChuteCanopyPoseTests
         }),
     });
 
-    [InstallFact]
+    [Fact]
     public void Samples_the_target_and_keeps_rest_for_unanimated_components()
     {
         var s = ChuteCanopyPose.SampleScale(Linear, "canopy", 0.5, (0.001, 0.002, 0.003));
@@ -60,7 +59,7 @@ public class ChuteCanopyPoseTests
         Assert.Equal(1.0, s.Z, precision: 9);    // half of a 2 s clip on a slope-1 line
     }
 
-    [InstallFact]
+    [Fact]
     public void Nested_target_path_matches_by_last_segment()
     {
         var clip = new AnimationClip("c", new[]
@@ -75,12 +74,12 @@ public class ChuteCanopyPoseTests
     }
 
     /// <summary>Real clip: the single chute's full-deploy clip ends at scale (0.1, 0.1, 0.1).</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Real_single_chute_full_clip_ends_at_its_last_keys()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
-        var model = MuMeshExtractor.ExtractFile(Path.Combine(root, "GameData", "Squad", "Parts", "Utility", "parachuteMk1", "model.mu"));
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var model = InstallCache.MuExtract(Path.Combine(root, "GameData", "Squad", "Parts", "Utility", "parachuteMk1", "model.mu"));
         AnimationClip? full = null;
         foreach (var a in model.Animations)
             full ??= a.FindClip("fullyDeploySmall");

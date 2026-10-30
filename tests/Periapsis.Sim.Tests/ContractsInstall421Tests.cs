@@ -26,9 +26,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void Every_dictionary_key_the_engine_uses_resolves_to_a_text()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var texts = new ContractTexts(Dictionary(root));
         var keys = ContractTextKeys.All().ToList();
         foreach (var key in keys)
@@ -45,9 +43,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void A_text_fills_its_placeholders_and_resolves_nested_keys_and_situation_phrases()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var texts = new ContractTexts(Dictionary(root));
         Assert.Equal("Plant flag on Moon.", texts.Render(ContractTextKeys.FlagTitle, new[] { "Moon" }));
         Assert.Equal("Land on Moon", texts.Render(ContractTextKeys.LandParameter, new[] { "Moon" }));
@@ -80,9 +76,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void Offers_from_the_real_catalogue_carry_the_data_numbers_and_render_with_the_dictionary()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var texts = new ContractTexts(Dictionary(root));
         var difficulty = DifficultyPresets.ForMode("Career");
@@ -132,9 +126,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void A_flag_at_home_pays_the_data_base_numbers_times_the_agents_stakes()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var def = catalogue.Find("Flag")!;
         var difficulty = DifficultyPresets.ForMode("Career");
@@ -169,9 +161,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void Part_test_subjects_in_the_install_can_be_planned_and_the_count_is_pinned()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var subjects = parts.Select(TestSubjectData.ReadPart).Where(m => m is not null).Select(m => m!).ToList();
         var home = new ContractBodyInfo("Home", true, false, true, true, 600_000, 70_000, 84_159_286, 1.0);
@@ -215,9 +205,7 @@ public class ContractsInstall421Tests
     [InstallFact]
     public void Test_offers_from_real_parts_render_and_carry_limits_that_fit_their_situation()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var texts = new ContractTexts(Dictionary(root));
         var difficulty = DifficultyPresets.ForMode("Career");

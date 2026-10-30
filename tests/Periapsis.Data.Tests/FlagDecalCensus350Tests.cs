@@ -30,9 +30,7 @@ public class FlagDecalCensus350Tests
     [InstallFact]
     public void Install_EveryFlagDecalQuadIsAMeshObjectOfItsPartModel()
     {
-        var install = KspCorpus.InstallRoot;
-        if (install is null)
-            return;
+        var install = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(install, "GameData");
         var catalogue = InstallCache.PartCatalogueFrom(gameData).Catalogue;
         var withModule = 0;
@@ -49,7 +47,7 @@ public class FlagDecalCensus350Tests
             if (path is null || !File.Exists(path))
                 continue;
             withModel++;
-            var model = MuMeshExtractor.ExtractFile(path);
+            var model = InstallCache.MuExtract(path);
             foreach (var quad in decal.QuadNames)
             {
                 quadsTotal++;

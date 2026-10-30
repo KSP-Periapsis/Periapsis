@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Inventory roadmap step 1 (plan 446): the readers of <c>ModuleInventoryPart</c> and <c>ModuleCargoPart</c>, and the install census with denominators.</summary>
-[Trait("Tier", "Install")]
 public class InventoryData446Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,7 +15,7 @@ public class InventoryData446Tests
 
     private static PartDefinition Part(string text) => PartDefinition.Parse(text);
 
-    [InstallFact]
+    [Fact]
     public void Inventory_module_reads_slots_limits_and_default_parts_in_order()
     {
         var part = Part("PART { name = box\n MODULE { name = ModuleInventoryPart\n InventorySlots = 2\n packedVolumeLimit = 40\n massLimit = 0.065\n DEFAULTPARTS { name = itemA\n name = itemB } } }");
@@ -29,7 +28,7 @@ public class InventoryData446Tests
         Assert.Empty(data.UnreadKeys);
     }
 
-    [InstallFact]
+    [Fact]
     public void Inventory_module_without_mass_limit_or_defaults_and_with_unread_keys()
     {
         var part = Part("PART { name = box\n MODULE { name = ModuleInventoryPart\n InventorySlots = 9\n packedVolumeLimit = 650\n mystery = 1\n EXTRA { a = 1 } } }");
@@ -39,7 +38,7 @@ public class InventoryData446Tests
         Assert.Equal(new[] { "mystery", "EXTRA" }, data.UnreadKeys);
     }
 
-    [InstallFact]
+    [Fact]
     public void Inventory_module_missing_slots_or_volume_is_not_read()
     {
         Assert.Null(InventoryModuleData.TryRead(Part("PART { name = a\n MODULE { name = ModuleInventoryPart\n packedVolumeLimit = 5 } }")));
@@ -47,7 +46,7 @@ public class InventoryData446Tests
         Assert.Null(InventoryModuleData.TryRead(Part("PART { name = c\n MODULE { name = ModuleOther } }")));
     }
 
-    [InstallFact]
+    [Fact]
     public void Cargo_module_reads_volume_stack_and_flags()
     {
         var kit = CargoPartData.TryRead(Part("PART { name = kit\n MODULE { name = ModuleCargoPart\n packedVolume = 5\n stackableQuantity = 4 } }"))!;
@@ -65,14 +64,14 @@ public class InventoryData446Tests
         Assert.Equal(0.002, tank.ShellMass!.Value, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Cargo_module_absent_or_without_volume_is_null()
     {
         Assert.Null(CargoPartData.TryRead(Part("PART { name = a\n MODULE { name = ModuleOther } }")));
         Assert.Null(CargoPartData.TryRead(Part("PART { name = b\n MODULE { name = ModuleCargoPart } }")));
     }
 
-    [InstallFact]
+    [Fact]
     public void Module_flags_find_ground_modules()
     {
         var part = Part("PART { name = anchor\n MODULE { name = ModuleGroundPart }\n MODULE { name = ModuleGroundExperiment } }");
@@ -82,11 +81,11 @@ public class InventoryData446Tests
     }
 
     /// <summary>The census over every part config in the install; the printed numbers are the denominators the roadmap cites.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_census_with_denominators()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         int cfgFiles = 0, filesInventory = 0, filesCargo = 0, filesGround = 0, filesGroundExp = 0;
         int partsInventory = 0, partsCargo = 0, storable = 0, notStorable = 0, inventoryComplete = 0;

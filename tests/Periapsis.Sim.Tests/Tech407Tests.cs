@@ -19,7 +19,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 407 (career step 07): the tech tree's rules on a made-up tree with hand-computed answers, the part filter and the launch refusal, the state's text, and the same through a real session on the
 /// install (a new science game, research with too few and enough points, the save, the editor's filter, the launch block).
 /// </summary>
-[Trait("Tier", "Install")]
 public class Tech407Tests
 {
     private readonly ITestOutputHelper _out;
@@ -80,7 +79,7 @@ public class Tech407Tests
 
     // ---- the rules, by hand --------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_new_game_starts_with_the_root_researched_and_nothing_else()
     {
         var state = TechState.NewGame(Tree());
@@ -90,7 +89,7 @@ public class Tech407Tests
         Assert.Equal(TechNodeStatus.Researched, TechRules.StatusOf(Tree().Find("start")!, state));
     }
 
-    [InstallFact]
+    [Fact]
     public void Too_few_points_buy_nothing_and_enough_spend_exactly_the_cost()
     {
         var tree = Tree();
@@ -111,7 +110,7 @@ public class Tech407Tests
         Assert.Equal(50.0, ledger.Balance, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_node_needs_its_parents_first_one_with_any_to_unlock_every_one_without()
     {
         var tree = Tree();
@@ -135,7 +134,7 @@ public class Tech407Tests
         Assert.Equal(ResearchResult.UnknownNode, TechRules.TryResearch(tree, state, ledger, "nope"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Sandbox_has_nothing_to_research()
     {
         var tree = Tree();
@@ -145,7 +144,7 @@ public class Tech407Tests
         Assert.False(state.Has("a"));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_cost_spent_after_the_launch_is_not_refunded_by_a_revert()
     {
         var ledger = Ledger(10);
@@ -159,7 +158,7 @@ public class Tech407Tests
         Assert.False(Ledger(10, enabled: false).TrySpend(1));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_state_round_trips_through_text_and_a_damaged_file_gives_a_new_game()
     {
         var tree = Tree();
@@ -205,7 +204,7 @@ public class Tech407Tests
             title = Dotted }
         """;
 
-    [InstallFact]
+    [Fact]
     public void Availability_follows_the_mode_and_the_researched_nodes()
     {
         var tree = Tree();
@@ -236,7 +235,7 @@ public class Tech407Tests
         Assert.False(availability.Gated);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_launch_refusal_names_each_locked_part_once_with_its_node()
     {
         var tree = Tree();
@@ -272,6 +271,7 @@ public class Tech407Tests
         return result.Session;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_a_new_science_game_has_the_start_parts_only_and_sandbox_has_them_all()
     {
@@ -293,6 +293,7 @@ public class Tech407Tests
         Assert.False(sandbox.BuildTechTree().Enabled);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_research_with_too_few_and_with_enough_points_through_the_session()
     {
@@ -350,6 +351,7 @@ public class Tech407Tests
         Assert.Equal(ResearchResult.NotInThisMode, sandbox.ResearchNode("basicRocketry"));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_a_craft_with_locked_parts_is_refused_with_the_parts_named_until_they_are_researched()
     {
@@ -370,6 +372,7 @@ public class Tech407Tests
         Assert.Null(Pad("Sandbox")!.LaunchRefusalForCraftFile(path, s.TechParts!));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_research_survives_a_save_and_a_resume_and_a_revert_does_not_undo_it()
     {

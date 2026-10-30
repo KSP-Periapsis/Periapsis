@@ -14,7 +14,6 @@ namespace Periapsis.Data.Tests;
 /// Sampling convention: elevation longitude = 90 degrees - geodetic longitude, the sampler's own 4x4 filter
 /// (the one the renderer uses), no sea-level correction.
 /// </summary>
-[Trait("Tier", "Install")]
 public class TerrainHeightFitTests
 {
     private readonly ITestOutputHelper _out;
@@ -59,11 +58,11 @@ public class TerrainHeightFitTests
         return s[(int)Math.Round(q * (s.Length - 1))];
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Map_layer_fits_the_stored_scale_and_the_code_constants_equal_it()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var sf = SerializedFile.Parse(File.ReadAllBytes(Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
         var binding = Assert.Single(BodyHeightMapCatalog.ReadAll(sf), b => b.Map.Name == "kerbin_height_new");
         Assert.True(Math.Abs(binding.A - BodyElevationSampler.HomeMapScaleMetres) < 1e-6);
@@ -93,7 +92,7 @@ public class TerrainHeightFitTests
         Assert.True(Math.Abs(b - BodyElevationSampler.HomeMapOffsetMetres) < 50, $"B {b}");
     }
 
-    [InstallFact]
+    [Fact]
     public void Procedural_detail_is_mostly_not_a_function_of_the_map_height()
     {
         var grid = LoadGrid();

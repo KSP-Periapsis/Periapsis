@@ -15,8 +15,7 @@ public class SceneMeshTests
     public void StructuralParse_ExactConsumption()
     {
         // 2,156 of 2,156 Mesh objects parse and land exactly on the object's end (docs/20 §2, §13).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int totalMeshes = 0;
         int parsedOk = 0;
@@ -68,8 +67,7 @@ public class SceneMeshTests
     public void EmptyCompressedMesh_Is164Bytes()
     {
         // Empty m_CompressedMesh block is 164 bytes on all plain meshes (docs/20 §8.2).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int plainCount = 0;
         int correctSize = 0;
@@ -105,8 +103,7 @@ public class SceneMeshTests
     public void SubMeshes_TileIndexBuffer()
     {
         // Submeshes tile the index buffer exactly on all non-compressed meshes (docs/20 §4).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int checked_ = 0;
         int tiled = 0;
@@ -163,11 +160,10 @@ public class SceneMeshTests
     public void SharedAssets9_MeshCount()
     {
         // sharedassets9.assets holds the most Mesh objects (docs/20 §13).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -189,8 +185,7 @@ public class SceneMeshTests
     {
         // Decoded positions reproduce m_LocalAABB bit-identically on all non-compressed meshes
         // (docs/20 §7). The one compressed mesh agrees within 1e-5 relative.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int checked_ = 0;
         int bitIdentical = 0;
@@ -243,8 +238,7 @@ public class SceneMeshTests
     public void VertexBlockStride_PredictedEqualsStored()
     {
         // vertexCount × stride == stored vertex block length, exactly (docs/20 §5).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int checked_ = 0;
         int matched = 0;
@@ -314,8 +308,7 @@ public class SceneMeshTests
     public void StreamedMeshes_FileExistsBoundsOkSizeExact()
     {
         // Streamed meshes: file exists, offset+size within file, size matches predicted (docs/20 §6).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int streamed = 0;
         int fileExists = 0;
@@ -380,8 +373,7 @@ public class SceneMeshTests
     public void StreamedMeshes_AABBOracle()
     {
         // Streamed meshes also pass the AABB oracle when vertex data is read from .resS.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int checked_ = 0;
         int withinTolerance = 0;
@@ -423,8 +415,7 @@ public class SceneMeshTests
     public void CompressedMesh_NumItemsTieAndSizesOk()
     {
         // Compressed mesh: packed vector numItems tie to submesh counts, data sizes match (docs/20 §8.3).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int compressed = 0;
         int triMatch = 0;
@@ -497,8 +488,7 @@ public class SceneMeshTests
     public void CompressedMesh_AABBOracle()
     {
         // Compressed mesh: decoded positions agree with m_LocalAABB within 1e-5 relative (docs/20 §7).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int checked_ = 0;
         int withinTolerance = 0;

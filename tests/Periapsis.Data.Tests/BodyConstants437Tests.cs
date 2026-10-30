@@ -15,8 +15,7 @@ public class BodyConstants437Tests
     [InstallFact]
     public void Home_body_and_moon_constants_match_the_published_figures()
     {
-        var dir = KspCorpus.KspDataDirectory;
-        if (dir == null) return;
+        var dir = KspCorpus.KspDataDirectoryRequired;
         var cat = InstallCache.BodiesFromInstall(dir);
         var kerbin = cat.GetByName("Kerbin")!;
         var mun = cat.GetByName("Mun")!;
@@ -35,8 +34,7 @@ public class BodyConstants437Tests
     [InstallFact]
     public void Every_body_mu_is_surface_gravity_times_radius_squared_and_every_soi_is_inside_its_parents()
     {
-        var dir = KspCorpus.KspDataDirectory;
-        if (dir == null) return;
+        var dir = KspCorpus.KspDataDirectoryRequired;
         var cat = InstallCache.BodiesFromInstall(dir);
         var count = 0;
         foreach (var name in new[] { "Moho", "Eve", "Gilly", "Kerbin", "Mun", "Minmus", "Duna", "Ike", "Dres", "Jool", "Laythe", "Vall", "Tylo", "Bop", "Pol", "Eeloo" })
@@ -55,8 +53,7 @@ public class BodyConstants437Tests
     [InstallFact]
     public void The_ideal_transfer_and_capture_cost_from_a_100_km_orbit_is_about_1130()
     {
-        var dir = KspCorpus.KspDataDirectory;
-        if (dir == null) return;
+        var dir = KspCorpus.KspDataDirectoryRequired;
         var cat = InstallCache.BodiesFromInstall(dir);
         var muK = cat.GetByName("Kerbin")!.Physical.GravitationalParameter;
         var mun = cat.GetByName("Mun")!;

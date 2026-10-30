@@ -10,7 +10,6 @@ namespace Periapsis.Data.Tests;
 /// install's bytes (the tooltip text stored with each level); the prices are asserted by shape (every one of the nine buildings has three levels, a price that rises) and the exact
 /// figures are printed so a reader can compare them with the specification.
 /// </summary>
-[Trait("Tier", "Install")]
 public class FacilityLevels417Tests
 {
     private readonly ITestOutputHelper _out;
@@ -31,6 +30,7 @@ public class FacilityLevels417Tests
         return File.Exists(path) ? FacilityCatalogue.Build(SerializedFile.Open(path)) : null;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void EveryBuildingHasThreeLevels_WithRisingPrices()
     {
@@ -48,6 +48,7 @@ public class FacilityLevels417Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void StatKeys_AreTheSameAtEveryLevel_AndNameTheLimitsTheStepEnforces()
     {
@@ -73,6 +74,7 @@ public class FacilityLevels417Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ConnectorsAndTheFlagPole_HaveNoLevelList()
     {
@@ -82,7 +84,7 @@ public class FacilityLevels417Tests
             Assert.Null(node.Levels);
     }
 
-    [InstallFact]
+    [Fact]
     public void LevelInfo_StatKeys_SkipLocalisationLabels()
     {
         var level = new FacilityLevelInfo(1.0, "[#autoLOC_6002236] [CrewCount] [#autoLOC_6002237]\n[EVA]\n[EVAFlags]");

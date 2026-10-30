@@ -40,8 +40,7 @@ public sealed class LoneBody172Tests
     [InlineData("solidBooster1-1", 256, 0.7259, 23_417.0, 40_474.0, 23_429.0, 0.10, 0.12)]
     public void Lone_part_matches_the_reference_drag_and_lift(string name, double speed, double mach, double drag0, double drag7, double lift7, double dragTol, double liftTol)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         const double rho = 1.0586;

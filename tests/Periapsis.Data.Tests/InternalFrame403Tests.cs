@@ -93,8 +93,7 @@ public class InternalFrame403Tests
     [InstallFact]
     public void The_interior_rotation_fits_every_crewed_hull_best()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var catalogue = InternalSpaceCatalogue.Load(gameData);
         var rotations = AxisRotations();
@@ -117,7 +116,7 @@ public class InternalFrame403Tests
             var hullPath = PartModelPathResolver.Resolve(part, gameData)?.Path;
             if (hullPath is null || !File.Exists(hullPath))
                 continue;
-            var hull = MuMeshExtractor.ExtractFile(hullPath);
+            var hull = InstallCache.MuExtract(hullPath);
             var hullRoot = Matrix4x4.CreateFromQuaternion(hull.RootRotation is { Length: >= 4 } rr ? new Quaternion(rr[0], rr[1], rr[2], rr[3]) : Quaternion.Identity) * Matrix4x4.CreateScale((float)part.ModelScale);
             if (Bounds(hull, _ => true, hullRoot, false) is not { } outer)
                 continue;
@@ -126,7 +125,7 @@ public class InternalFrame403Tests
             {
                 if (path is null)
                     continue;
-                var model = MuMeshExtractor.ExtractFile(path);
+                var model = InstallCache.MuExtract(path);
                 var rootRotation = Matrix4x4.CreateFromQuaternion(model.RootRotation is { Length: >= 4 } r ? new Quaternion(r[0], r[1], r[2], r[3]) : Quaternion.Identity);
                 var place = block is null
                     ? Matrix4x4.Identity
@@ -209,8 +208,7 @@ public class InternalFrame403Tests
     [InstallFact]
     public void Seats_lie_inside_their_rooms()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var catalogue = InternalSpaceCatalogue.Load(gameData);
         int seats = 0, inside = 0;
@@ -230,7 +228,7 @@ public class InternalFrame403Tests
             {
                 if (path is null)
                     continue;
-                var model = MuMeshExtractor.ExtractFile(path);
+                var model = InstallCache.MuExtract(path);
                 var rootRotation = Matrix4x4.CreateFromQuaternion(model.RootRotation is { Length: >= 4 } r ? new Quaternion(r[0], r[1], r[2], r[3]) : Quaternion.Identity);
                 if (Bounds(model, n => !n.Name.Contains("seat", StringComparison.OrdinalIgnoreCase) && !n.Name.Contains("prop", StringComparison.OrdinalIgnoreCase), rootRotation, true) is { } b)
                     room = room is { } s ? (Vector3.Min(s.Min, b.Min), Vector3.Max(s.Max, b.Max)) : b;

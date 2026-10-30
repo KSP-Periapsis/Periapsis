@@ -23,8 +23,7 @@ public sealed class LoneWingLift170Tests
     [InstallFact]
     public void Lone_delta_wing_matches_the_reference_lift_and_drag()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         var physicsPath = Path.Combine(root, "Physics.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(physicsPath)) { _out.WriteLine("no parts/Physics.cfg"); return; }

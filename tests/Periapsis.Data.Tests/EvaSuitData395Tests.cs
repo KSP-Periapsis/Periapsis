@@ -9,17 +9,16 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 395: the person outside's speeds and helmet limits, read from the install's part configs.</summary>
-[Trait("Tier", "Install")]
 public class EvaSuitData395Tests
 {
     private readonly ITestOutputHelper _out;
     public EvaSuitData395Tests(ITestOutputHelper o) => _out = o;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_declares_the_same_suit_numbers_on_every_person_part_that_has_them()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var people = catalogue.Parts.Where(p => p.Name.StartsWith("kerbalEVA", System.StringComparison.Ordinal)).ToList();
         var specs = people.Where(p => EvaSuitSpec.TryRead(p, out _)).ToList();
@@ -49,7 +48,7 @@ public class EvaSuitData395Tests
         Assert.Equal(first, viaCatalogue);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_helmet_rules_follow_the_limits_and_their_margins()
     {
         var spec = new EvaSuitSpec(0.8, 0.5, 2.2, 0.177, 223.0, 333.0, 0.038, 10.0, 10.0);

@@ -11,7 +11,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 091 Block 1: <c>ModuleResourceIntake</c> and the jet keys of the stock engine module parse.
 /// Expected numbers are the cfg values from <c>analysis-tools/intakecensus.py</c> (independent truth).
 /// </summary>
-[Trait("Tier", "Install")]
 public class AirIntakeParse091Tests
 {
     private readonly ITestOutputHelper _out;
@@ -19,7 +18,7 @@ public class AirIntakeParse091Tests
 
     private const double Eps = 1e-9;
 
-    [InstallFact]
+    [Fact]
     public void IntakeSpec_shock_cone_has_area_speed_and_no_mach_curve()
     {
         var def = PartDefinition.Parse(@"
@@ -45,7 +44,7 @@ PART
         Assert.Null(spec.MachCurve);
     }
 
-    [InstallFact]
+    [Fact]
     public void IntakeSpec_circular_intake_reads_mach_curve()
     {
         var def = PartDefinition.Parse(@"
@@ -74,7 +73,7 @@ PART
         Assert.Equal(1.0, spec.MachCurve.Evaluate(0), Eps);
     }
 
-    [InstallFact]
+    [Fact]
     public void IntakeSpec_resource_name_defaults_to_intake_air()
     {
         var def = PartDefinition.Parse(@"
@@ -92,7 +91,7 @@ PART
         Assert.Equal("IntakeAir", spec!.ResourceName);
     }
 
-    [InstallFact]
+    [Fact]
     public void IntakeSpec_part_without_the_module_returns_false()
     {
         var def = PartDefinition.Parse(@"
@@ -108,7 +107,7 @@ PART
         Assert.Null(spec);
     }
 
-    [InstallFact]
+    [Fact]
     public void StockEngine_turbofan_reads_vel_and_atm_curves_and_ignore_for_isp()
     {
         var def = PartDefinition.Parse(@"
@@ -170,7 +169,7 @@ PART
         Assert.True(spec.Propellants[1].IgnoreForIsp);
     }
 
-    [InstallFact]
+    [Fact]
     public void StockEngine_lowercase_true_and_four_field_keys_parse()
     {
         var def = PartDefinition.Parse(@"
@@ -203,7 +202,7 @@ PART
         Assert.True(spec.Propellants[0].IgnoreForIsp);
     }
 
-    [InstallFact]
+    [Fact]
     public void StockEngine_rocket_has_no_jet_keys()
     {
         var def = PartDefinition.Parse(@"
@@ -247,13 +246,13 @@ PART
     /// 7/7 engine modules with an <c>IntakeAir</c> propellant parse with both curves, both flags, and <c>ignoreForIsp</c> on IntakeAir.
     /// Denominators come from scanning the raw part nodes, not from the parser under test.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_every_intake_and_every_jet_module_parses()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameDataPath = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameDataPath)) { _out.WriteLine("no GameData dir"); return; }
+        Assert.True(Directory.Exists(gameDataPath), "missing in the install: " + gameDataPath);
 
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameDataPath);
 

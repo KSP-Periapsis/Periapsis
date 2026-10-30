@@ -9,7 +9,6 @@ namespace Periapsis.Data.Tests;
 /// Plan 262: the space-centre site frame. The expectations are independent of the implementation: east and north come from
 /// cross products with the pole, and the runway numbers are marker offsets read from the install (docs/17 §7.1), written out here.
 /// </summary>
-[Trait("Tier", "Install")]
 public class SpaceCentreSiteFrameTests
 {
     // The sim's pad position as latitude/longitude (DemoFreePlaySession.StockPad*Degrees) at a radius a little above the surface.
@@ -41,7 +40,7 @@ public class SpaceCentreSiteFrameTests
         Assert.True(d < tolerance, $"{what}: expected ({expected.X:F6}, {expected.Y:F6}, {expected.Z:F6}), got ({actual.X:F6}, {actual.Y:F6}, {actual.Z:F6}), off by {d:E3}");
     }
 
-    [InstallFact]
+    [Fact]
     public void Axes_AreOrthonormal_AndEastNorthUpIsRightHanded()
     {
         var f = PadFrame();
@@ -54,7 +53,7 @@ public class SpaceCentreSiteFrameTests
         AssertNear(f.Up, f.East.Cross(f.North), 1e-12, "east x north = up");
     }
 
-    [InstallFact]
+    [Fact]
     public void Up_IsTheRadialDirectionAtTheAnchor()
     {
         var anchor = Cartesian(PadLatitudeDegrees, PadLongitudeDegrees, PadRadiusMetres);
@@ -62,7 +61,7 @@ public class SpaceCentreSiteFrameTests
         AssertNear(anchor * (1.0 / anchor.Length), f.Up, 1e-12, "up = radial");
     }
 
-    [InstallFact]
+    [Fact]
     public void EastAndNorth_MatchTheirDefinitionByCrossProductWithThePole()
     {
         var f = PadFrame();
@@ -80,7 +79,7 @@ public class SpaceCentreSiteFrameTests
         Assert.True(f.North.Z > 0.99999);
     }
 
-    [InstallFact]
+    [Fact]
     public void TheAnchorMapsToItself_AndLocalToBodyFixedRoundTrips()
     {
         var anchor = Cartesian(PadLatitudeDegrees, PadLongitudeDegrees, PadRadiusMetres);
@@ -92,7 +91,7 @@ public class SpaceCentreSiteFrameTests
         Assert.True(Math.Abs(back.X - p.X) < 1e-9 && Math.Abs(back.Y - p.Y) < 1e-9 && Math.Abs(back.Z - p.Z) < 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void LocalAxes_AreEastUpNorth_AndTheMapIsAMirror()
     {
         var f = PadFrame();
@@ -107,7 +106,7 @@ public class SpaceCentreSiteFrameTests
         Assert.Equal(-1.0, determinant, 1e-12);
     }
 
-    [InstallFact]
+    [Fact]
     public void TheRunway_FromEnd09ToEnd27_HeadsEast_AndIsAbout2428MetresLong()
     {
         var f = PadFrame();
@@ -117,7 +116,7 @@ public class SpaceCentreSiteFrameTests
         Assert.InRange(d.Length, 2427.0, 2428.5);
     }
 
-    [InstallFact]
+    [Fact]
     public void ThePad_LiesEastOfTheAssemblyBuilding_AndTheRunwayNorthOfThePad()
     {
         var f = PadFrame();
@@ -130,13 +129,14 @@ public class SpaceCentreSiteFrameTests
         Assert.True((threshold - pad).Dot(f.North) > 400.0, "the runway threshold is hundreds of metres north of the pad");
     }
 
-    [InstallFact]
+    [Fact]
     public void AtAPole_EastAndNorthAreUndefined()
     {
         Assert.Throws<ArgumentException>(() => SpaceCentreSiteFrame.Create(new GVec(0, 0, 600_000), (0, 0, 0)));
         Assert.Throws<ArgumentException>(() => SpaceCentreSiteFrame.Create(new GVec(0, 0, 0), (0, 0, 0)));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void FromTheInstall_TheRunwayMarkersAndThePadMarkerAgreeWithTheLiteralsAbove()
     {
@@ -163,7 +163,7 @@ public class SpaceCentreSiteFrameTests
         Assert.InRange(f.HeadingDegrees(d), 90.0 - 0.5, 90.0 + 0.5);
     }
 
-    [InstallFact]
+    [Fact]
     public void SwappedAxes_GiveTheUnityAnchorBasis_WithoutAYawCorrection()
     {
         // Plan 294: the Unity head builds the anchor with LookRotation(forward = north, up = up) on the Z-up to Y-up swapped

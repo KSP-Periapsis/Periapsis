@@ -56,8 +56,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void The_two_walking_figures_have_the_spec_nodes_clips_renderers_and_bones()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var male = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var female = CrewFigureReader.Read(data, CrewFigureReader.FemaleName)!;
         Assert.NotNull(male);
@@ -81,8 +80,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void A_root_name_the_file_does_not_have_reads_as_null()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         Assert.Null(CrewFigureReader.Read(data, "noSuchFigure"));
     }
 
@@ -93,8 +91,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void All_28_prefabs_carry_831_skinned_renderers_whose_skins_pass_the_oracle()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var renderers = 0;
         long visits = 0, badIndex = 0, badSum = 0;
         var distinctBones = new Dictionary<string, int>();
@@ -181,8 +178,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void Bind_poses_are_row_major_and_agree_with_the_rest_hierarchy()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var figure = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var world = new Dictionary<string, double[]>(StringComparer.Ordinal);
         var skinned = new List<(string Node, MeshData Mesh)>();
@@ -257,8 +253,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void The_male_clip_table_matches_the_spec_rows()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var male = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var wraps = male.Clips.Values.GroupBy(c => c.WrapMode).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(71, wraps[0]);
@@ -310,8 +305,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void Curve_paths_resolve_to_nodes_as_the_spec_counts()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var male = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var animator = new FigureAnimator(male);
         var instances = 0;
@@ -352,8 +346,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void The_idle_clip_animates_every_skin_bone()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         var male = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var animator = new FigureAnimator(male);
         var paths = male.NodePaths();
@@ -368,8 +361,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void Playing_a_real_clip_moves_the_pose_and_a_crossfade_lands_on_the_new_clip()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) return;
+        var data = KspCorpus.KspDataDirectoryRequired;
         var male = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var animator = new FigureAnimator(male);
         var rest = new FigurePose(animator.NodeCount);
@@ -403,8 +395,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void Locomotion_clips_walk_at_the_speeds_the_table_plays_them_at()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var figure = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         var paths = figure.NodePaths();
         var parent = new int[paths.Count];
@@ -465,8 +456,7 @@ public class CrewFigure348Tests
     [InstallFact]
     public void Locomotion_clips_carry_no_root_motion()
     {
-        var data = KspCorpus.KspDataDirectory;
-        if (data == null) { _out.WriteLine("no install"); return; }
+        var data = KspCorpus.KspDataDirectoryRequired;
         var figure = CrewFigureReader.Read(data, CrewFigureReader.MaleName)!;
         foreach (var name in new[] { "idle", "wkC_forward", "wkC_run", "wkC_backwards", "wkC_sideRight", "wkC_sideLeft", "wkC_loG_forward", "leftTurn", "rightTurn", "ladder_up", "ladder_down" })
         {

@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 315: the audio decoders, the part sound parse and the census of what the install's engines declare.</summary>
-[Trait("Tier", "Install")]
 public sealed class AudioTests
 {
     private readonly ITestOutputHelper _out;
@@ -35,7 +34,7 @@ public sealed class AudioTests
         return ms.ToArray();
     }
 
-    [InstallFact]
+    [Fact]
     public void Wav16BitDecodesToHandValues()
     {
         var pcm = WavDecoder.Decode(Wav(1, 2, 44100, 16, new byte[] { 0x00, 0x40, 0x00, 0xC0, 0xFF, 0x7F, 0x00, 0x80 }));
@@ -48,7 +47,7 @@ public sealed class AudioTests
         Assert.Equal(-1f, pcm.Samples[3], 1e-6f);
     }
 
-    [InstallFact]
+    [Fact]
     public void Wav24BitAndFloatDecode()
     {
         // 24-bit: 0x400000 is half scale, 0xC00000 is minus half.
@@ -64,7 +63,7 @@ public sealed class AudioTests
         Assert.Equal(2.0 / 48000.0, f32.DurationSeconds, 1e-9);
     }
 
-    [InstallFact]
+    [Fact]
     public void WavRejectsNonWave()
     {
         Assert.Throws<InvalidDataException>(() => WavDecoder.Decode(new byte[] { 1, 2, 3 }));
@@ -93,7 +92,7 @@ public sealed class AudioTests
         return bytes;
     }
 
-    [InstallFact]
+    [Fact]
     public void Fsb5Pcm16BankDecodesToHandValues()
     {
         var bank = Fsb5Bank.Parse(Bank(2, 8, new short[] { 16384, -16384, 0, 32767 }));
@@ -107,7 +106,7 @@ public sealed class AudioTests
         Assert.Equal(32767f / 32768f, pcm.Samples[3], 1e-6f);
     }
 
-    [InstallFact]
+    [Fact]
     public void Fsb5VorbisBankIsReportedNotDecoded()
     {
         var bank = Fsb5Bank.Parse(Bank(1, 9, new short[] { 1, 2, 3, 4 }, mode: 15));
@@ -116,7 +115,7 @@ public sealed class AudioTests
         Assert.Null(pcm);
     }
 
-    [InstallFact]
+    [Fact]
     public void ToPcm16BytesRoundTripsAndClips()
     {
         var pcm = new PcmAudio(1, 8000, new[] { 0.5f, -0.5f, 2f, -2f });
@@ -191,7 +190,7 @@ public sealed class AudioTests
     }
 }";
 
-    [InstallFact]
+    [Fact]
     public void UnboundEffectsGroupIsNotPlayedAndLegacyKeysAre()
     {
         // The Mainsail pattern: the EFFECTS group is named by no module key, so only the legacy keys count (docs/29 section 8 question 2).
@@ -205,7 +204,7 @@ public sealed class AudioTests
         Assert.Equal("sound_explosion_low", Assert.Single(spec.OfRole(SoundRole.Flameout)).Clip);
     }
 
-    [InstallFact]
+    [Fact]
     public void BoundEffectsGroupsParseCurvesAndConstants()
     {
         var spec = PartSoundData.TryParse(PartDefinition.Parse(Jet))!;
@@ -220,7 +219,7 @@ public sealed class AudioTests
         Assert.True(spec.HasEngineLoop);
     }
 
-    [InstallFact]
+    [Fact]
     public void SoundSettingsClampAndRoundTrip()
     {
         var a = new SoundSettings { Master = 1.5, Effects = -1, Ui = double.NaN };
@@ -252,12 +251,11 @@ public sealed class AudioTests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void InstallCensusOfEngineSoundsAndClips()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root is null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var parts = new List<PartDefinition>();
         foreach (var rel in new[] { "Squad/Parts", "SquadExpansion/MakingHistory/Parts", "SquadExpansion/Serenity/Parts" })
         {
@@ -294,12 +292,11 @@ public sealed class AudioTests
         Assert.DoesNotContain(clipStatus.Values, v => v.StartsWith("NotFound", StringComparison.Ordinal) || v.StartsWith("Failed", StringComparison.Ordinal));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void InstallClipsDecodeToTheirDeclaredShape()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root is null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var loader = new InstallAudioLoader(root);
 
         // An embedded PCM16 clip: 7.5 s of 44.1 kHz stereo (assetprobe audiores).
@@ -360,12 +357,11 @@ public sealed class AudioTests
         Assert.InRange(loader.Index.Clips.Count, 180, 187);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void EveryEmbeddedVorbisClipDecodesToItsDeclaredLength()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root is null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var loader = new InstallAudioLoader(root);
         int ok = 0, total = 0, loud = 0;
         var pairs = new Dictionary<(int, int), int>();

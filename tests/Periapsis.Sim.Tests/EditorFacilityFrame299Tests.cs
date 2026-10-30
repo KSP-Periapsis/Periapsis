@@ -14,7 +14,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 299: a plane loaded into the hangar stands level. The hangar's presentation root turns the draft a quarter about X, so the draft of a hangar craft is the file's
 /// frame under the inverse of that turn; before the fix the file was read straight into the draft and drawn through the root a second time (the stock Aeris 4A nose-down).
 /// </summary>
-[Trait("Tier", "Install")]
 public class EditorFacilityFrame299Tests
 {
     private const string Parts = @"
@@ -42,7 +41,7 @@ PART
         return System.Math.Min(minus, plus);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_frames_convert_both_ways_and_the_assembly_building_is_untouched()
     {
         var pose = new Pose(new Vec3(1, 2, 3), Quat.FromAxisAngle(new Vec3(0.3, 0.5, 0.2).Normalized, 0.7));
@@ -55,7 +54,7 @@ PART
         Assert.True((nose - Vec3.UnitZ).Magnitude < 1e-12, nose.ToString());
     }
 
-    [InstallFact]
+    [Fact]
     public void A_stack_built_in_the_hangar_is_written_lying_forward_and_loads_back_equal()
     {
         var catalogue = PartCatalogue.FromText(Parts);
@@ -82,12 +81,11 @@ PART
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_stock_Aeris_4A_loads_level_in_the_hangar()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(installRoot, "GameData"));
         var path = Path.Combine(installRoot, "Ships", "SPH", "Aeris 4A.craft");
         var parsed = ConfigParser.ParseFile(path);

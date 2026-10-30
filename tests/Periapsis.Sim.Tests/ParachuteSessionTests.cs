@@ -56,8 +56,7 @@ public class ParachuteSessionTests
     [InstallFact]
     public void Staged_chute_on_the_pad_arms_opens_and_is_cut()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

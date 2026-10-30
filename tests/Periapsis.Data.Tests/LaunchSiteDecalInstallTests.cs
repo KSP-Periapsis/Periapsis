@@ -27,8 +27,7 @@ public class LaunchSiteDecalInstallTests
     [InstallFact]
     public void Space_centre_decal_covers_the_pad_and_holds_the_plateau()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var sf = SerializedFile.Parse(File.ReadAllBytes(Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
         var sampler = BodyElevationSampler.Build(sf);

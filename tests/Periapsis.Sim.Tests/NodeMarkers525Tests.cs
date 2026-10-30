@@ -23,7 +23,7 @@ public class NodeMarkers525Tests
     public void A_held_part_mates_by_its_outer_node_and_every_facing_node_shows_green(string name, string up, string down)
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var held = cat.ByName[name];
         var nodes = held.GetAttachmentNodes();
         var parent = cat.ByName["fuelTank"];

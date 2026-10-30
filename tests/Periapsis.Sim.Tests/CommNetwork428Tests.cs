@@ -13,7 +13,6 @@ namespace Periapsis.Sim.Tests;
 /// moon behind which a vessel loses its station, the orbit fraction in view in closed form) and the limb hysteresis. Every rule under test is a labelled <c>[H]</c> (<c>docs/38</c>
 /// section 7), so the figures here are arithmetic on the candidate rules, not game values.
 /// </summary>
-[Trait("Tier", "Install")]
 public class CommNetwork428Tests
 {
     private readonly ITestOutputHelper _out;
@@ -36,7 +35,7 @@ public class CommNetwork428Tests
 
     // ---- link range and signal strength ------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Range_is_the_geometric_mean_of_the_powers_and_zero_when_an_end_has_none()
     {
         Assert.Equal(2e6, LinkMath.RangeMetres(4e6, 1e6), 3);
@@ -45,7 +44,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.0, LinkMath.RangeMetres(1e6, 0.0));
     }
 
-    [InstallFact]
+    [Fact]
     public void Linear_signal_is_one_at_zero_distance_a_half_at_half_range_and_zero_at_the_edge()
     {
         Assert.Equal(1.0, LinkMath.Strength(0.0, 1000.0), 9);
@@ -56,7 +55,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.0, LinkMath.Strength(10.0, 0.0));
     }
 
-    [InstallFact]
+    [Fact]
     public void Smooth_signal_is_the_eased_curve_and_never_rises_with_distance()
     {
         Assert.Equal(0.5, LinkMath.Strength(500.0, 1000.0, SignalCurve.Smooth), 9);
@@ -70,7 +69,7 @@ public class CommNetwork428Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void A_path_extends_by_product_or_by_the_weakest_link()
     {
         Assert.Equal(0.25, LinkMath.Extend(0.5, 0.5, PathStrengthRule.Product), 9);
@@ -78,7 +77,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.3, LinkMath.Extend(0.5, 0.3, PathStrengthRule.Minimum), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_tuning_table_labels_the_new_rows_as_hypotheses_and_picks_the_candidates()
     {
         var t = CommNetTuning.Default;
@@ -97,7 +96,7 @@ public class CommNetwork428Tests
 
     // ---- who can link ------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Link_powers_follow_the_candidate_rules()
     {
         var station = Station("s", 0, power: 400.0);
@@ -114,7 +113,7 @@ public class CommNetwork428Tests
         Assert.Equal((0.0, 0.0), CommNetwork.LinkPowers(station, Station("s2", 1)));
     }
 
-    [InstallFact]
+    [Fact]
     public void Two_direct_only_vessels_never_link_however_close()
     {
         var s = Solve(new[] { Station("home", 0, home: true), Vessel("a", 1e6 * 5, best: 1e9), Vessel("b", 1e6 * 5 + 1, best: 1e9) });
@@ -123,7 +122,7 @@ public class CommNetwork428Tests
 
     // ---- the path graph ------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_vessel_at_half_range_of_a_station_has_half_signal_over_one_hop()
     {
         // Station power 1e6 and vessel power 1e6: range 1e6; the vessel is 5e5 away.
@@ -139,7 +138,7 @@ public class CommNetwork428Tests
         Assert.Equal("probe -> home, 1 hop, signal 50%", s.DescribePath("probe"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Range_uses_both_ends_powers()
     {
         // Station 4e6 against vessel 1e6: range 2e6; a vessel at 1.5e6 has 0.25, and the same vessel with power 4e6 (range 4e6) has 0.625.
@@ -149,7 +148,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.625, strong.Of("p")!.SignalStrength, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_vessel_out_of_range_of_everything_is_not_connected_and_alone_in_its_group()
     {
         var s = Solve(new[] { Station("home", 0, home: true), Vessel("far", 3e6) });
@@ -162,7 +161,7 @@ public class CommNetwork428Tests
         Assert.Equal("far: no connection", s.DescribePath("far"));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_relay_chain_multiplies_the_strengths_and_a_far_vessel_reaches_home_through_it()
     {
         // Station at 0, relay at 5e5, vessel at 1e6: the vessel is out of the station's range (range 1e6) but at half range of the relay (range 1e6).
@@ -182,7 +181,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.5, weakest.Of("probe")!.SignalStrength, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_bottleneck_is_the_weakest_link_of_the_path()
     {
         // Relay at 2e5 from the station (0.8), the vessel 8e5 beyond it (0.2).
@@ -193,7 +192,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.16, c.SignalStrength, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_direct_only_vessel_cannot_pass_a_signal_on()
     {
         // The middle vessel has only a direct antenna: it is reached but is no hop, so the far one has no path.
@@ -202,7 +201,7 @@ public class CommNetwork428Tests
         Assert.False(s.Of("far")!.Connected);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_direct_vessel_reaches_home_through_a_relay_vessel()
     {
         // The relay uses its relay power at that end and the direct vessel its best: range sqrt(1e6 * 1e6) = 1e6.
@@ -211,7 +210,7 @@ public class CommNetwork428Tests
         Assert.Equal(new[] { "direct", "relay", "home" }, s.Of("direct")!.Path);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_stronger_of_two_paths_is_chosen()
     {
         // Two relays between the station and the vessel: one halfway (0.5 x 0.5), one off to the side that is much farther from both (weaker).
@@ -228,7 +227,7 @@ public class CommNetwork428Tests
         Assert.Equal(0.8, close.Of("probe")!.SignalStrength, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Relays_without_a_path_to_a_station_form_a_local_group()
     {
         var s = Solve(new[]
@@ -244,7 +243,7 @@ public class CommNetwork428Tests
         Assert.Contains(s.Links, l => l.A == "r1" && l.B == "r2");
     }
 
-    [InstallFact]
+    [Fact]
     public void A_station_with_no_recorded_power_links_with_nothing()
     {
         var s = Solve(new[] { Station("home", 0, power: 0.0), Vessel("probe", 10.0) });
@@ -252,7 +251,7 @@ public class CommNetwork428Tests
         Assert.Empty(s.Links);
     }
 
-    [InstallFact]
+    [Fact]
     public void More_power_or_one_more_relay_never_lowers_a_vessels_signal()
     {
         var last = 0.0;
@@ -270,7 +269,7 @@ public class CommNetwork428Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void A_solve_is_a_pure_function_of_its_input()
     {
         var nodes = new[] { Station("home", 0), Vessel("relay", 5e5, best: 1e6, relay: 1e6), Vessel("probe", 1e6), Vessel("other", 4e5, y: 3e5) };
@@ -284,7 +283,7 @@ public class CommNetwork428Tests
 
     private static readonly CommOccluder Planet = new(1, "Planet", Vec3.Zero, R);
 
-    [InstallFact]
+    [Fact]
     public void Closest_approach_of_a_segment_to_a_point_in_the_cases_of_the_table()
     {
         // Passing above the centre at 1000.
@@ -296,7 +295,7 @@ public class CommNetwork428Tests
         Assert.Equal(7.0, Occlusion.ClosestApproach(new Vec3(7, 0, 0), new Vec3(7, 0, 0), Vec3.Zero), 9);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(2 * R, R + 1000.0, false)]   // passing high above the limb
     [InlineData(2 * R, R + 1.0, false)]      // grazing, just clear
     [InlineData(2 * R, R - 1.0, true)]       // grazing, just inside
@@ -304,7 +303,7 @@ public class CommNetwork428Tests
     public void A_segment_past_a_sphere_is_blocked_when_its_closest_approach_is_below_the_radius(double halfLength, double offset, bool blocked) =>
         Assert.Equal(blocked, Occlusion.Blocked(new Vec3(-halfLength, offset, 0), new Vec3(halfLength, offset, 0), new[] { Planet }));
 
-    [InstallFact]
+    [Fact]
     public void A_far_side_vessel_is_blocked_and_one_on_the_near_side_is_not()
     {
         var station = new Vec3(R, 0, 0);
@@ -312,7 +311,7 @@ public class CommNetwork428Tests
         Assert.False(Occlusion.Blocked(station, new Vec3(2 * R, 0, 0), new[] { Planet }));
     }
 
-    [InstallFact]
+    [Fact]
     public void An_end_on_the_surface_sees_the_sky_above_its_horizon_but_not_below_it()
     {
         var a = new Vec3(R, 0, 0);
@@ -328,7 +327,7 @@ public class CommNetwork428Tests
         Assert.False(Occlusion.Blocked(a, a + new Vec3(0, 50, 0), new[] { Planet }));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_margin_moves_the_grazing_edge()
     {
         var a = new Vec3(-2 * R, R + 50.0, 0);
@@ -339,7 +338,7 @@ public class CommNetwork428Tests
         Assert.True(Occlusion.Blocked(a, b, new[] { Planet }, 5000.0));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_moon_hides_a_vessel_from_the_stations_of_its_parent()
     {
         // Parent planet at the origin with a station on its surface; a moon far out on +x; a vessel beyond the moon on the same line: the moon is between.
@@ -358,7 +357,7 @@ public class CommNetwork428Tests
         Assert.True(Solve(new[] { station, behind }, new[] { Planet }).Of("behind")!.Connected);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_probe_in_a_circular_orbit_sees_a_station_for_the_closed_form_fraction_of_the_orbit()
     {
         // A station on the equator at angle 0, a probe in an equatorial circular orbit at radius r: in view while cos(theta) >= R / r, a fraction acos(R / r) / pi of the orbit.
@@ -379,7 +378,7 @@ public class CommNetwork428Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void A_relay_in_a_higher_orbit_restores_a_probe_behind_the_planet()
     {
         var home = Station("home", R, power: 1e12, home: true);
@@ -395,7 +394,7 @@ public class CommNetwork428Tests
 
     // ---- the limb hysteresis ---------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_link_at_the_limb_changes_state_only_after_the_new_state_has_held_for_two_solves()
     {
         var home = Station("home", R, power: 1e12);
@@ -438,6 +437,7 @@ public class CommNetwork428Tests
         }).Session;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_a_craft_on_the_pad_is_connected_to_the_home_station_and_the_readout_names_the_link()
     {
@@ -472,6 +472,7 @@ public class CommNetwork428Tests
         Assert.Contains(s.CommNetNow().Nodes, n => !n.IsStation);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_session_solves_by_itself_only_when_the_network_is_on()
     {

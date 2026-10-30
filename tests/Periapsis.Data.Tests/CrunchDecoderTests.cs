@@ -9,10 +9,9 @@ namespace Periapsis.Data.Tests;
 /// the launch pad prefab names, with expected values read from an independent reference decoder (an open-source texture decoder library, outside this repository)
 /// and written out here by hand.
 /// </summary>
-[Trait("Tier", "Install")]
 public class CrunchDecoderTests
 {
-    [InstallFact]
+    [Fact]
     public void Garbage_is_not_a_stream()
     {
         Assert.Null(CrunchDecoder.TryDecode(new byte[0]));
@@ -23,7 +22,7 @@ public class CrunchDecoderTests
         Assert.Null(CrunchDecoder.TryDecode(wrongSignature));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_truncated_header_is_refused_not_thrown()
     {
         var truncated = new byte[80];
@@ -33,13 +32,13 @@ public class CrunchDecoderTests
         Assert.Null(CrunchDecoder.TryDecode(truncated));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_s_ground_masks_transcode_to_their_dxt1_mip_chain()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);

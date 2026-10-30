@@ -12,7 +12,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 209 M2: the <c>ModulePartVariants</c> reader (docs/26). Synthetic parts for the rules, the install for the numbers.</summary>
-[Trait("Tier", "Install")]
 public class PartVariantsData209Tests
 {
     private readonly ITestOutputHelper _out;
@@ -90,7 +89,7 @@ public class PartVariantsData209Tests
         return CraftDocument.Parse(text).Parts[0];
     }
 
-    [InstallFact]
+    [Fact]
     public void Reads_variants_in_order_with_deltas_and_gameobjects()
     {
         var e = PartVariantsData.ReadPart(Def("demoRcs"))!;
@@ -103,7 +102,7 @@ public class PartVariantsData209Tests
         Assert.Null(PartVariantsData.ReadPart(Def("demoPlain")));
     }
 
-    [InstallFact]
+    [Fact]
     public void Selection_falls_back_to_base_variant_then_the_first_variant()
     {
         var rcs = PartVariantsData.ReadPart(Def("demoRcs"))!;
@@ -116,7 +115,7 @@ public class PartVariantsData209Tests
         Assert.Equal(1, skipper.Resolve("TrussMount"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Saved_selection_and_mass_flag_are_read_from_the_craft_block()
     {
         var rcs = PartVariantsData.ReadPart(Def("demoRcs"))!;
@@ -141,11 +140,12 @@ public class PartVariantsData209Tests
         return Directory.Exists(dir) ? InstallCache.PartCatalogueFrom(dir).Catalogue : null;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_rcs_block_two_horn_removes_twenty_kilograms()
     {
         var cat = InstallParts();
-        if (cat is null) return;
+        Assert.NotNull(cat);
         var e = PartVariantsData.ReadPart(cat.ByName["RCSBlock_v2"])!;
         Assert.Equal(5, e.Variants.Count);
         Assert.Equal(0.04, cat.ByName["RCSBlock_v2"].MassTonnes!.Value, 12);
@@ -154,11 +154,12 @@ public class PartVariantsData209Tests
         Assert.Equal(-15.0, two.CostDelta, 12);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_variant_counts_and_default_fallbacks_match_the_census()
     {
         var cat = InstallParts();
-        if (cat is null) return;
+        Assert.NotNull(cat);
         var byName = PartVariantsData.BuildByPartName(cat.Parts);
         Assert.Equal(78, byName.Count);
         Assert.Equal(200, byName.Values.Sum(v => v.Variants.Count));
@@ -170,11 +171,12 @@ public class PartVariantsData209Tests
         Assert.True(byName["RCSTank1-2"].DefaultIndex > 0);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_numeric_drag_labels_index_the_variant_order()
     {
         var cat = InstallParts();
-        if (cat is null) return;
+        Assert.NotNull(cat);
         var cubes = DragCubeSet.ParseFile(Path.Combine(Root!, "PartDatabase.cfg"));
         var labelled = 0;
         foreach (var part in cat.Parts)
@@ -198,11 +200,12 @@ public class PartVariantsData209Tests
         Assert.Equal(esa.IndexOf("ESA").ToString(), esa.DragLabel(esa.IndexOf("ESA"), esaCubes.ByLabel));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Print_stock_craft_with_a_non_default_variant_on_a_numeric_label_part()
     {
         var cat = InstallParts();
-        if (cat is null) return;
+        Assert.NotNull(cat);
         var cubes = DragCubeSet.ParseFile(Path.Combine(Root!, "PartDatabase.cfg"));
         var found = 0;
         foreach (var dir in new[] { "VAB", "SPH" })

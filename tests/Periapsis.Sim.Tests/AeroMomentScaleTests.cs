@@ -37,7 +37,7 @@ public sealed class AeroMomentScaleTests
         foreach (var c in new[] { dataDir, Path.GetDirectoryName(dataDir) })
             if (!string.IsNullOrEmpty(c) && File.Exists(Path.Combine(c, "PartDatabase.cfg")))
                 { root = c; break; }
-        if (root == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(root);
 
         var cubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
         var byName = VesselAeroSampler.ResolveByPartName(cubes);

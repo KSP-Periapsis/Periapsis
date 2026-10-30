@@ -19,8 +19,7 @@ public class BoxColliderTag6_103Tests
     [InstallFact]
     public void Tag6_census_and_radial_decoupler_extracts_whole()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var failures = new List<string>();
@@ -32,7 +31,7 @@ public class BoxColliderTag6_103Tests
         foreach (var f in files)
         {
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch (Exception ex) { failures.Add($"{f}: {ex.Message}"); continue; }
             recovered += extract.RecoveredObjectHeaders;
 

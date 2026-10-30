@@ -8,7 +8,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 370: attitude control draws electric charge and stops without it (the stock <c>Aeris 4A</c> in vacuum, corpus-guarded).</summary>
-[Trait("Tier", "Install")]
 public class AttitudeEc370Tests
 {
     private readonly ITestOutputHelper _out;
@@ -48,11 +47,12 @@ public class AttitudeEc370Tests
         return ec - Ec(s);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Wheels_draw_charge_while_turning_and_none_while_idle()
     {
         var s = Vacuum();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = false;
         var idle = Run(s, 0.0, 2.0);
         var full = Run(s, 1.0, 1.0);
@@ -63,6 +63,7 @@ public class AttitudeEc370Tests
         Assert.True(idle / 2.0 < 0.1, $"idle draw {idle / 2.0:F3} EC/s");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_craft_coasting_on_rails_draws_charge_for_its_wheels_too()
     {
@@ -86,11 +87,12 @@ public class AttitudeEc370Tests
         Assert.True(drawn > 0.3, $"wheels on rails drew {drawn:F3} EC in a second");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Assist_damping_a_spin_draws_charge()
     {
         var s = Vacuum();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         Run(s, 1.0, 1.5);
         var spin = s.AngularVelocity.Magnitude;
@@ -100,21 +102,23 @@ public class AttitudeEc370Tests
         Assert.True(drawn > 0.3, $"damping drew {drawn:F3} EC in a second");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void An_idle_craft_in_vacuum_with_charge_does_not_turn_by_itself()
     {
         var s = Vacuum();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = false;
         Run(s, 0.0, 3.0);
         Assert.True(s.AngularVelocity.Magnitude < 1e-3, $"free torque: {s.AngularVelocity.Magnitude}");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Without_charge_the_wheels_give_no_torque()
     {
         var s = Vacuum();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = true;
         SetEc(s, 0.0);
         s.Step(1.0 / 60);
@@ -123,11 +127,12 @@ public class AttitudeEc370Tests
         Assert.True(Ec(s) < 1e-6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Rcs_translation_burns_propellant()
     {
         var s = Vacuum();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.RcsEnabled = true;
         double Mono() => s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Inventory!.Tanks
             .Where(t => t.Definition.Name == "MonoPropellant").Sum(t => t.Amount);
@@ -141,7 +146,7 @@ public class AttitudeEc370Tests
         Assert.True(before - Mono() > 1e-4, $"RCS used {before - Mono()} units");
     }
 
-    [InstallFact]
+    [Fact]
     public void Jet_length_and_opacity_follow_the_thrust_fraction_and_the_nozzle()
     {
         Assert.True(RcsPuffRules.JetLengthMetres(1.0) > RcsPuffRules.JetLengthMetres(0.5));

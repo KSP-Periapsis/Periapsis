@@ -30,11 +30,10 @@ public class SceneMeshFilterTests
     [InstallFact]
     public void MeshFilterDisposition_578Plus37Plus1()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         using var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);

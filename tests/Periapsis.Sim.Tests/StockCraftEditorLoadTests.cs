@@ -23,9 +23,7 @@ public sealed class StockCraftEditorLoadTests
     [InstallFact]
     public void Every_stock_craft_loads_into_the_editor()
     {
-        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(installRoot, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 

@@ -18,7 +18,6 @@ namespace Periapsis.Sim.Tests;
 /// <c>VesselAeroSampler.SampleExposureInto</c>) agree to the bit with the ones they replace in the flight step; the allocation is read on the
 /// 600-part benchmark craft (<c>PERIAPSIS_BENCH_CRAFT</c>, never in the repository).
 /// </summary>
-[Trait("Tier", "Install")]
 public class ThermalStep500Tests
 {
     private readonly ITestOutputHelper _out;
@@ -26,7 +25,7 @@ public class ThermalStep500Tests
 
     private static long Bits(double d) => BitConverter.DoubleToInt64Bits(d);
 
-    [InstallFact]
+    [Fact]
     public void StepInPlace_equals_StepAblating_to_the_bit_over_many_steps_with_ablators_and_links()
     {
         const int n = 40;
@@ -72,7 +71,7 @@ public class ThermalStep500Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void SampleExposureInto_equals_SampleExposure_to_the_bit()
     {
         var faces = Enumerable.Range(0, 6).Select(i => new DragCubeFace(0.5 + 0.1 * i, 0.8, 0.5)).ToArray();
@@ -108,6 +107,7 @@ public class ThermalStep500Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_600_part_craft_flying_makes_the_thermal_step_allocate_almost_nothing_and_keeps_one_temperature_dictionary()
     {

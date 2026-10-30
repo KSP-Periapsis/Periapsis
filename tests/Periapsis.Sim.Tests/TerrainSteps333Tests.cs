@@ -23,9 +23,7 @@ public class TerrainSteps333Tests
     [InlineData(2500.0, 0.0)]
     public void Height_profile_west_and_north_of_the_pad(double startNorthMetres, double startWestMetres)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var request = new FlightSessionRequest { InstallRoot = root, ElevationCatalog = Shared.Value };
         var result = FlightSessionBootstrap.Create(request);
         var sampler = result.Session.ElevationSampler!;

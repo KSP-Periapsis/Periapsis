@@ -12,7 +12,6 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 396: servo position cubes, variants with a shroud, and the label sets that need no state.</summary>
-[Trait("Tier", "Install")]
 public class DeployedDragCubes396Tests
 {
     private static DragCube Cube(string label, double area, double coeff = 0.5, double length = 1.0)
@@ -80,7 +79,7 @@ public class DeployedDragCubes396Tests
 
     private static IReadOnlyDictionary<string, PartDefinition> Defs() => PartCatalogue.FromText(PartsText).ByName;
 
-    [InstallFact]
+    [Fact]
     public void Servo_launch_fraction_comes_from_the_target_inside_the_hard_limits()
     {
         var d = Defs();
@@ -91,7 +90,7 @@ public class DeployedDragCubes396Tests
         Assert.Null(ServoDragCubes.InitialFraction(d["demoPlain"]));
     }
 
-    [InstallFact]
+    [Fact]
     public void Servo_cube_blends_through_the_three_stored_positions()
     {
         var set = Set(Cube("0", 2), Cube("50", 6), Cube("100", 4));
@@ -103,7 +102,7 @@ public class DeployedDragCubes396Tests
         Assert.Null(ServoDragCubes.ForFraction(Set(Cube("0", 1), Cube("1", 2)), 0.5));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_placed_servo_flies_its_launch_position_cube()
     {
         var cubes = new Dictionary<string, PartDragCubes>(StringComparer.Ordinal)
@@ -121,7 +120,7 @@ public class DeployedDragCubes396Tests
         Assert.Equal(2.0, occ.StaticCubes["p"].Faces[0].Area, 9);    // extension 0: the first cube
     }
 
-    [InstallFact]
+    [Fact]
     public void A_shroud_adds_its_difference_to_a_non_default_variant_and_equals_Fairing_for_the_default()
     {
         var clean = Cube("Clean", 4, 0.9, 2);
@@ -137,7 +136,7 @@ public class DeployedDragCubes396Tests
         Assert.Equal(0.0, DragCubeBlend.WithShroud(Cube("1", 0.1), Cube("Clean", 9), Cube("Fairing", 7)).Faces[0].Area, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_variant_under_a_shroud_flies_variant_plus_shroud_and_without_one_its_own_cube()
     {
         var cubes = new Dictionary<string, PartDragCubes>(StringComparer.Ordinal)
@@ -163,11 +162,11 @@ public class DeployedDragCubes396Tests
 
     private static double Area(DragCube c) => c.Faces.Sum(f => f.Area);
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Stock_servos_and_the_large_engine_fly_the_cubes_this_plan_picks()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cubes = VesselAeroSampler.ResolveByPartName(
             DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var defs = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue.ByName;

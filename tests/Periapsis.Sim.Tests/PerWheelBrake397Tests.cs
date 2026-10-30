@@ -8,17 +8,16 @@ using Xunit;
 
 namespace Periapsis.Sim.Tests;
 
-[Trait("Tier", "Install")]
 public sealed class PerWheelBrake397Tests
 {
-    [InstallFact]
+    [Fact]
     public void NoList_EveryWheelFollowsTheBrakeInput()
     {
         Assert.True(new DriveCommand(0, 0, true).BrakesWheel("a"));
         Assert.False(new DriveCommand(0, 0, false).BrakesWheel("a"));
     }
 
-    [InstallFact]
+    [Fact]
     public void AList_BrakesOnlyTheListedWheels_WhateverTheInput()
     {
         var set = new HashSet<string> { "a" };
@@ -35,9 +34,7 @@ public sealed class PerWheelBrakeSession397Tests
     [InstallFact]
     public void ABrakeTakenOutOfTheBrakesGroup_DoesNotBrakeWithTheBrakeKey_AndABrakeInACustomGroupBrakesWithThatGroup()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = Periapsis.Sim.Presentation.FlightSessionBootstrap.Create(new Periapsis.Sim.Presentation.FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Crater Crawler.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,

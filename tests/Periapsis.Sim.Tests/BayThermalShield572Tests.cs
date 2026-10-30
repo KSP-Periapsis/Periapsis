@@ -50,8 +50,7 @@ public class BayThermalShield572Tests
     [InstallFact]
     public void Closed_bay_keeps_its_probe_cool_while_the_probe_outside_overheats()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craftPath = Path.Combine(Path.GetTempPath(), "bay572.craft");
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");

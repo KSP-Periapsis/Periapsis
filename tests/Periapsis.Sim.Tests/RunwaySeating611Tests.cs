@@ -50,7 +50,7 @@ public class RunwaySeating611Tests
     public void A_stock_plane_stays_level_on_its_gear_for_ten_seconds_after_spawn(string craftName)
     {
         var s = Runway(craftName);
-        if (s is null) return;
+        Assert.NotNull(s);
         var worst = 0.0;
         for (var i = 0; i < 60 * 10; i++)
         {
@@ -91,7 +91,7 @@ public class RunwaySeating611Tests
     public void Reverting_to_launch_from_any_state_puts_the_craft_where_a_fresh_launch_does(string craft)
     {
         var fresh = Runway(craft);
-        if (fresh is null) return;
+        Assert.NotNull(fresh);
         var (startFresh, fallFresh, restFresh) = Respawn(fresh, craft, "fresh   ");
 
         // After a flight: in the air at 5 km, 300 m/s, 40 s on.

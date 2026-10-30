@@ -21,7 +21,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 378: a payload fairing's shell as the craft file saves it. The profile, panel count and ejection force are read (and written back by the editor), the shell's mass
 /// rides on the closed part and leaves on deploy, and the render snapshot says when it has deployed. The stock Ariane 5 is the fixture (corpus-guarded).
 /// </summary>
-[Trait("Tier", "Install")]
 public class Fairing378Tests
 {
     private readonly ITestOutputHelper _out;
@@ -57,7 +56,7 @@ public class Fairing378Tests
         return file.Nodes.First();
     }
 
-    [InstallFact]
+    [Fact]
     public void Module_reads_profile_panel_count_and_ejection_force()
     {
         var shell = FairingShell.FromModule(ModuleNode());
@@ -68,7 +67,7 @@ public class Fairing378Tests
         Assert.Equal(3.0, shell.MaxHeight, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Module_without_the_fields_takes_the_defaults()
     {
         var text = Module.Replace("nArcs = 3", "").Replace("ejectionForce = 120", "");
@@ -78,7 +77,7 @@ public class Fairing378Tests
         Assert.Equal(FairingShell.DefaultEjectionForce, shell.EjectionForce, 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void Shell_mass_is_side_area_times_unit_area_mass()
     {
         var shell = FairingShell.FromModule(ModuleNode())!;
@@ -90,12 +89,13 @@ public class Fairing378Tests
 
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_Ariane_shell_is_what_the_craft_file_says_and_its_mass_matches_the_saved_one()
     {
-        if (Install == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Install);
         var craftPath = Path.Combine(Install, "Ships", "VAB", "Ariane 5.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var doc = CraftDocument.Parse(File.ReadAllText(craftPath));
         var part = Assert.Single(doc.Parts, p => p.GetPartName() == "fairingSize2");
         var shell = FairingShell.FromCraftPart(part)!;
@@ -114,12 +114,13 @@ public class Fairing378Tests
         Assert.InRange(shell.ShellMassTonnes(unit) / modMass, 0.97, 1.03);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_Ariane_editor_keeps_the_shell_through_load_save_and_load()
     {
-        if (Install == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Install);
         var craftPath = Path.Combine(Install, "Ships", "VAB", "Ariane 5.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData"));
         var doc = CraftDocument.Parse(File.ReadAllText(craftPath));
         var load = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(doc, catalogue));
@@ -144,12 +145,13 @@ public class Fairing378Tests
         Assert.Equal(shell.EjectionForce, shellAgain.EjectionForce, 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_editor_part_variant_of_the_poodle_is_the_craft_files()
     {
-        if (Install == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Install);
         var craftPath = Path.Combine(Install, "Ships", "VAB", "Ariane 5.craft");
-        if (!File.Exists(craftPath)) return;
+        Assert.True(File.Exists(craftPath), "missing in the install: " + craftPath);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData"));
         var load = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue));
         var poodle = Assert.Single(load.Draft.Entries, e => e.PartName == "liquidEngine2-2_v2");
@@ -197,11 +199,12 @@ public class Fairing378Tests
     private static CraftAssemblyPart FairingPart(DemoFreePlaySession session) =>
         session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!.Single(p => p.Fairing is not null);
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_deploying_takes_the_panels_mass_off_the_part_and_the_vessel()
     {
         var session = FlyingAriane();
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
         var before = FairingPart(session);
         var inventoryBefore = session.PrimaryInventory!.DryMassKg;
@@ -225,11 +228,12 @@ public class Fairing378Tests
         Assert.Equal(inventoryAgain, session.PrimaryInventory!.DryMassKg, 1);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_render_snapshot_carries_the_shell_and_says_when_it_deployed()
     {
         var session = FlyingAriane();
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
         var id = FairingPart(session).PartInstanceId;
 
@@ -250,11 +254,12 @@ public class Fairing378Tests
         Assert.True(Rendered().FairingDeployed);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_the_fairings_stage_drops_the_mass_too()
     {
         var session = FlyingAriane();
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
         var before = FairingPart(session).MassKg!.Value;
         var stages = 0;
@@ -272,11 +277,12 @@ public class Fairing378Tests
         Assert.True(before - after > 500.0);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_the_fairings_window_offers_a_deploy_button_and_it_deploys()
     {
         var session = FlyingAriane();
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
         var id = FairingPart(session).PartInstanceId;
         var info = session.GetPartInfo(DemoFreePlaySession.PrimaryVesselIndex, id)!.Value;

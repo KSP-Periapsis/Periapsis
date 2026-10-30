@@ -95,7 +95,7 @@ public class BoardingJump341Tests
     public void Boarding_does_not_make_the_craft_jump(string craft, bool moon, double lat, double lon)
     {
         var r = Run(craft, moon, lat, lon, _out);
-        if (r == null) return;
+        Assert.NotNull(r);
         Assert.InRange(r.PeakVerticalSpeedAfter, 0.0, 0.3);
         Assert.InRange(r.HeightAfterMax - r.HeightBefore, -0.1, 0.1);
         Assert.InRange(r.HeightAfterMin - r.HeightBefore, -0.1, 0.1);

@@ -50,8 +50,7 @@ public class CraftResourceBuilderRawCatalogueTests
     [InstallFact]
     public void Raw_catalogue_gives_kg_dry_fuel_and_total()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));

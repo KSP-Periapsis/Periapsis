@@ -20,7 +20,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 364: the message log, its file, what the session posts for vessels and crew, and the craft left flying after a bail-out (kept when landed or splashed, a message when it is lost).</summary>
-[Trait("Tier", "Install")]
 public sealed class Messages364Tests
 {
     private readonly ITestOutputHelper _out;
@@ -28,7 +27,7 @@ public sealed class Messages364Tests
 
     // ---- the log -----------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Posts_are_newest_first_unread_and_counted()
     {
         var log = new MessageLog();
@@ -44,7 +43,7 @@ public sealed class Messages364Tests
         Assert.True(a.Id < b.Id && b.Id < c.Id);
     }
 
-    [InstallFact]
+    [Fact]
     public void Read_delete_and_clear_change_the_count_and_say_whether_the_message_existed()
     {
         var log = new MessageLog();
@@ -80,7 +79,7 @@ public sealed class Messages364Tests
         Assert.False(log.Delete(a.Id));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_oldest_message_goes_past_the_capacity()
     {
         var log = new MessageLog();
@@ -92,7 +91,7 @@ public sealed class Messages364Tests
         Assert.Equal("m5", log.NewestFirst()[^1].Title);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_file_round_trips_and_survives_bars_backslashes_and_line_breaks()
     {
         var log = new MessageLog();
@@ -108,7 +107,7 @@ public sealed class Messages364Tests
         Assert.Equal(3, loaded.Post(5, MessageCategory.General, MessageSeverity.Info, "x").Id);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_file_with_bad_lines_loads_the_good_ones()
     {
         var text = "1|10|Vessel|Good|0|Fine|body\n"
@@ -129,7 +128,7 @@ public sealed class Messages364Tests
         Assert.Equal(0, MessageLog.Parse("").Count);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_game_folder_keeps_the_log_in_the_game_and_a_missing_game_has_none()
     {
         var root = Path.Combine(Path.GetTempPath(), "periapsis-364-" + Guid.NewGuid().ToString("N"));
@@ -155,7 +154,7 @@ public sealed class Messages364Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void The_texts_are_the_ones_written_here()
     {
         var one = new[] { "Jeb" };
@@ -221,7 +220,7 @@ public sealed class Messages364Tests
         return new Rig { S = session, Craft = craftPath, Catalogue = catalogue, Densities = densities };
     }
 
-    [InstallFact]
+    [Fact]
     public void Recovering_a_vessel_posts_a_good_message_with_the_crew_returned()
     {
         var rig = Create("Sandbox");
@@ -247,7 +246,7 @@ public sealed class Messages364Tests
         Assert.Equal(rig.S.UniversalTime, message.UniversalTime, 3);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData("Sandbox", true)]
     [InlineData("Career", false)]
     public void Terminating_a_vessel_says_what_became_of_the_crew_by_the_mode(string mode, bool atOnce)
@@ -267,7 +266,7 @@ public sealed class Messages364Tests
         Assert.Equal(!atOnce, message.Body.Contains("is missing, back in the roster on " + returnDate));
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData("Sandbox", true)]
     [InlineData("Career", false)]
     public void A_crash_posts_the_crew_lost_by_the_mode_and_a_career_return_posts_them_back(string mode, bool atOnce)
@@ -302,7 +301,7 @@ public sealed class Messages364Tests
         }
     }
 
-    [InstallFact]
+    [Fact]
     public void A_dropped_stage_that_the_ground_destroys_says_nothing_and_the_hooks_post_like_any_message()
     {
         var rig = Create("Sandbox");
@@ -346,6 +345,7 @@ public sealed class Messages364Tests
         return s;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_craft_left_falling_after_a_bail_out_is_removed_with_a_message_saying_why_and_the_crew_still_aboard_are_told()
     {
@@ -379,6 +379,7 @@ public sealed class Messages364Tests
         Assert.Equal(CrewStatus.Available, s.World.Roster.Find(aboard[1])!.Status);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_craft_left_on_the_ground_after_the_crew_goes_outside_is_kept_and_nothing_is_posted()
     {
@@ -427,12 +428,11 @@ public sealed class Messages364Tests
         }
         """;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_craft_left_floating_in_the_sea_after_the_crew_goes_outside_is_kept()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-364-sea-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

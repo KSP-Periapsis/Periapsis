@@ -54,7 +54,7 @@ public class EditorBodyChoice592Tests
     public void Home_body_is_first_and_the_list_has_the_install_names()
     {
         var f = Load();
-        if (f is null) return;
+        Assert.NotNull(f);
         Assert.Equal("Kerbin", f.Bodies[0].Name);
         Assert.Contains(f.Bodies, b => b.Name == "Mun");
         Assert.DoesNotContain(f.Bodies, b => b.Name == "Sun");
@@ -67,7 +67,7 @@ public class EditorBodyChoice592Tests
     public void A_lander_twr_on_the_Mun_is_the_home_value_times_the_gravity_ratio()
     {
         var f = Load();
-        if (f is null) return;
+        Assert.NotNull(f);
         var home = f.Bodies[0];
         var mun = f.Bodies.Single(b => b.Name == "Mun");
         var vacuum = EditorCondition.All.Single(c => c.AltitudeMetres is null);
@@ -83,7 +83,7 @@ public class EditorBodyChoice592Tests
     public void An_airless_body_reads_vacuum_isp_whatever_the_altitude_choice()
     {
         var f = Load();
-        if (f is null) return;
+        Assert.NotNull(f);
         var home = f.Bodies[0];
         var mun = f.Bodies.Single(b => b.Name == "Mun");
         var seaLevel = EditorCondition.All[0];
@@ -104,7 +104,7 @@ public class EditorBodyChoice592Tests
     public void Staging_choice_changes_the_readout_and_is_reported_by_Sync()
     {
         var f = Load();
-        if (f is null) return;
+        Assert.NotNull(f);
         var staging = new EditorStaging(f.Catalogue) { Bodies = f.Bodies };
         staging.Sync(f.Draft, force: true);
         var munVacuum = EditorCondition.All.Single(c => c.AltitudeMetres is null);

@@ -28,8 +28,7 @@ public class EditorRooms559Tests
     [InstallFact]
     public void The_level3_hangars_main_mesh_has_a_material_for_every_submesh()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.SPH, 3);
         var main = Find(result.RootNode!, "model_sph_interior_main_v16");
         Assert.NotNull(main);
@@ -44,8 +43,7 @@ public class EditorRooms559Tests
     [InstallFact]
     public void The_assembly_buildings_elevator_truck_is_a_truck_not_a_strip_pattern()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.VAB, 3);
         var truck = Find(result.RootNode!, "model_vab_prop_truck_01");
         Assert.NotNull(truck);
@@ -65,8 +63,7 @@ public class EditorRooms559Tests
     [InstallFact]
     public void Objects_of_one_name_keep_their_own_materials()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.VAB, 3);
         // Many objects of the assembly building are called Mesh1; the by-name map merges their materials (the elevator truck's mesh took the first Mesh1's), each object has its own.
         var truck = Find(result.RootNode!, "model_vab_prop_truck_01")!.Children.Single(c => c.Name == "Mesh1");

@@ -558,7 +558,7 @@ public class RoboticsPerf469Tests
     [InstallFact]
     public void Eight_rotors_with_24_blades_each_cost_per_step_spinning()
     {
-        if (Root is null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Root);
         var path = TempCraft(RotorsCraft(8, 24), out var dir);
         try
         {

@@ -14,7 +14,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 424 (career step 12): the strategy catalogue read from the install, and the engine's rules. The rule tests use a small catalogue whose every number is written in the fixture below, so each
 /// expected amount is worked by hand from it; the install tests count what the shipped files hold.
 /// </summary>
-[Trait("Tier", "Install")]
 public class Strategies424Tests : IDisposable
 {
     private readonly ITestOutputHelper _out;
@@ -225,7 +224,7 @@ STRATEGY
 
     // ---- the catalogue ---------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void The_fixture_reads_with_every_range_and_effect()
     {
         var catalogue = StrategyCatalogue.FromText(Fixture);
@@ -247,12 +246,11 @@ STRATEGY
         Assert.Equal(new StrategyRange(0, 0), catalogue.Find("Grant")!.CostFunds);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_holds_four_departments_and_eleven_strategies_with_twenty_one_effects()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = StrategyCatalogue.FromInstall(root);
         Assert.Empty(catalogue.Problems);
         Assert.Equal(new[] { "Finances", "Science", "Public Relations", "Operations" }, catalogue.Departments.Select(d => d.Name).ToArray());
@@ -273,12 +271,11 @@ STRATEGY
         _out.WriteLine(string.Join("; ", groups.Select(g => g.Key + ": " + string.Join("+", g.Value))));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_install_numbers_come_through_unchanged()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = StrategyCatalogue.FromInstall(root);
         var appreciation = catalogue.Find("AppreciationCampaignCfg")!;
         Assert.Equal(new StrategyRange(35000.0, 750000.0), appreciation.CostFunds);
@@ -295,12 +292,11 @@ STRATEGY
         Assert.Equal(new StrategyRange(-1000, -1000), transponders.RequiredReputation);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_title_description_and_effect_phrase_resolves_in_the_install_dictionary()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = StrategyCatalogue.FromInstall(root);
         var texts = new StrategyTexts(LocalizationDictionary.Load(File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Localization", "dictionary.cfg"))));
         foreach (var s in catalogue.Strategies)
@@ -322,7 +318,7 @@ STRATEGY
 
     // ---- an active conversion changes the reward by the expected factor ------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_funds_to_reputation_strategy_at_half_commitment_moves_half_of_a_contract_reward_at_the_rate()
     {
         var rig = Make();
@@ -338,7 +334,7 @@ STRATEGY
         Assert.Contains("Conv A", applied.Reward.Notes![0]);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_conversion_never_creates_currency_beyond_the_stated_rate()
     {
         foreach (var commitment in new[] { 0.05, 0.25, 0.5, 0.95, 1.0 })
@@ -356,7 +352,7 @@ STRATEGY
             }
     }
 
-    [InstallFact]
+    [Fact]
     public void A_transaction_no_strategy_names_is_left_alone_and_a_loss_is_never_converted()
     {
         var rig = Make();
@@ -369,7 +365,7 @@ STRATEGY
         Assert.Empty(rig.Engine.Evaluate(StrategyReasons.ContractReward, new StrategyAmounts(0, 0, 0)).Notes);
     }
 
-    [InstallFact]
+    [Fact]
     public void With_no_strategy_in_force_the_pipeline_is_unchanged()
     {
         var rig = Make();
@@ -379,7 +375,7 @@ STRATEGY
         Assert.Null(applied.Reward.Notes);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_multiplier_is_read_at_the_commitment_and_applies_to_the_named_reason_only()
     {
         var rig = Make();
@@ -389,7 +385,7 @@ STRATEGY
         Assert.Equal(1000.0, rig.Rewards.Preview(new CareerReward(RewardReason.ContractReward, "x", Funds: 1000)).Funds, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_launch_discount_costs_reputation_and_a_free_launch_costs_none()
     {
         var rig = Make();
@@ -406,7 +402,7 @@ STRATEGY
         Assert.Equal(-3.5, rig.State.Reputation, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_value_modifier_scales_the_named_value_at_the_commitment()
     {
         var rig = Make();
@@ -418,7 +414,7 @@ STRATEGY
         Assert.Equal(FundsTuning.RecoveryFloor * 1.15, FundsTuning.RecoveryFraction(1e9, 1000, 1.0, 1.15), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Field_science_is_converted_before_it_is_banked()
     {
         var rig = Make();
@@ -433,7 +429,7 @@ STRATEGY
         Assert.Equal(40.0, rig.Engine.FieldScience(StrategyReasons.VesselRecovery, 40), 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_science_ledger_banks_only_what_the_strategy_left()
     {
         var rig = Make();
@@ -458,7 +454,7 @@ STRATEGY
 
     // ---- the activation limits ----------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void Two_strategies_of_one_group_cannot_be_in_force_together()
     {
         var rig = Make(reputation: 200);
@@ -473,7 +469,7 @@ STRATEGY
         Assert.Null(rig.Engine.ActivationRefusal("ConvB", 0.25));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_administration_level_caps_how_many_strategies_are_in_force()
     {
         var rig = Make(reputation: 200);
@@ -486,7 +482,7 @@ STRATEGY
         Assert.Equal(2, rig.Engine.Active.Count);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_commitment_is_limited_by_the_building_level_and_snapped_to_the_slider()
     {
         var rig = Make();
@@ -506,7 +502,7 @@ STRATEGY
         Assert.Null(rig.Engine.Activate("ConvA", 1.0));
     }
 
-    [InstallFact]
+    [Fact]
     public void Reputation_gates_a_strategy_and_the_lock_says_why()
     {
         var rig = Make(reputation: 99);
@@ -518,7 +514,7 @@ STRATEGY
         Assert.Null(rig.Engine.Activate("ConvB", 0.5));
     }
 
-    [InstallFact]
+    [Fact]
     public void Activation_takes_the_cost_at_the_commitment_and_a_short_balance_takes_nothing()
     {
         var rig = Make(funds: 1999);
@@ -535,7 +531,7 @@ STRATEGY
         Assert.Contains("already in force", rig.Engine.Activate("ConvA", 0.25));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_strategy_cannot_be_cancelled_before_its_least_duration_and_ends_at_its_longest()
     {
         var rig = Make();
@@ -559,7 +555,7 @@ STRATEGY
         Assert.Contains(rig.Notes, n => n.Contains("Conv A has ended"));
     }
 
-    [InstallFact]
+    [Fact]
     public void An_emergency_exchange_is_done_once_and_not_held()
     {
         var rig = Make(reputation: -400, funds: 0);
@@ -573,7 +569,7 @@ STRATEGY
 
     // ---- save and load -----------------------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void The_strategies_in_force_survive_a_save_and_a_load()
     {
         var folder = Path.Combine(Path.GetTempPath(), "periapsis-424-" + Guid.NewGuid().ToString("N"));
@@ -601,7 +597,7 @@ STRATEGY
         Assert.Equal(400.0 * (0.001 + 0.002 * 0.4), result.Amounts.Reputation, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_game_saved_before_strategies_loads_with_none_in_force()
     {
         var folder = Path.Combine(Path.GetTempPath(), "periapsis-424-" + Guid.NewGuid().ToString("N"));
@@ -615,12 +611,11 @@ STRATEGY
 
     // ---- the install's own strategies through the engine --------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_installs_launch_discount_strategy_prices_a_launch_by_its_commitment()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var rig = Make(catalogue: StrategyCatalogue.FromInstall(root), reputation: 100, funds: 1e7);
         // Aggressive Negotiations: reputation 10 to 100 to activate (55 at half), launches x 1.00 to 0.70 (0.85 at half), -1 to -6 reputation on each discount (-3.5).
         Assert.Null(rig.Engine.Activate("AgressiveNegotiations", 0.5));
@@ -635,12 +630,11 @@ STRATEGY
         Assert.NotNull(rig.Engine.ActivationRefusal("LeadershipInitiative", 0.25));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_installs_leadership_strategy_multiplies_milestones_and_cuts_contract_penalties()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var rig = Make(catalogue: StrategyCatalogue.FromInstall(root), reputation: 200, funds: 1e7);
         rig.MaxPercent = 100.0;
         rig.State.Science = rig.ScienceBalance = 1000;
@@ -653,12 +647,11 @@ STRATEGY
         Assert.Equal(-75.0, rig.Rewards.Preview(new CareerReward(RewardReason.ContractFailure, "c", Funds: -300)).Funds, 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_installs_conversion_strategies_never_turn_a_unit_into_more_than_their_rate()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = StrategyCatalogue.FromInstall(root);
         foreach (var def in catalogue.Strategies.Where(s => s.Effects.Any(e => e.Kind == StrategyEffectKind.CurrencyConverter)))
             foreach (var commitment in new[] { 0.05, 0.5, 1.0 })
@@ -678,7 +671,7 @@ STRATEGY
             }
     }
 
-    [InstallFact]
+    [Fact]
     public void The_effect_lines_show_the_share_the_rate_and_the_change_at_the_commitment()
     {
         var catalogue = StrategyCatalogue.FromText(Fixture);

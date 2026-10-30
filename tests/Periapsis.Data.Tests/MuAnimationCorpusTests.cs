@@ -22,8 +22,7 @@ public class MuAnimationCorpusTests
     [InstallFact]
     public void Every_tag2_chunk_decodes_on_the_install()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         int byteExact = 0, filesWithAnim = 0, chunks = 0, clips = 0, curves = 0, keys = 0;
@@ -37,7 +36,7 @@ public class MuAnimationCorpusTests
             byteExact++;
 
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); }
+            try { extract = InstallCache.MuExtract(f); }
             catch (System.Exception ex) { failures.Add($"{Path.GetFileName(f)}: {ex.Message}"); continue; }
 
             if (extract.Animations.Count != walk.AnimationCount)
@@ -81,13 +80,12 @@ public class MuAnimationCorpusTests
     [InstallFact]
     public void Shader_index_9_decodes_textures_and_cutoff()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         int found = 0;
         foreach (var f in Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories))
         {
             if (!MuReader.ReadFile(f).ByteExact) continue;
-            var m = MuMeshExtractor.ExtractFile(f);
+            var m = InstallCache.MuExtract(f);
             foreach (var mat in m.Materials.Where(x => x.ShaderIndex == 9))
             {
                 found++;

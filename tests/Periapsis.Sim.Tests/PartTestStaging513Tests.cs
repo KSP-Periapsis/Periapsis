@@ -18,7 +18,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 513: a part test of a stack separator (a decoupler module that cuts both sides) completes when it is staged, on the pad and in flight, through the whole session path
 /// (staging press, the split, the contract clock), and every stageable part the contract generator can pick reaches the activation hook or the polled check.
 /// </summary>
-[Trait("Tier", "Install")]
 public class PartTestStaging513Tests
 {
     private const string BodyText = """
@@ -188,7 +187,7 @@ public class PartTestStaging513Tests
             s.Step(0.02);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_stack_separator_test_staged_on_the_pad_completes()
     {
         var (s, _) = CareerPadSession(spawnOnPad: true);
@@ -197,7 +196,7 @@ public class PartTestStaging513Tests
         Assert.True(contract.State == ContractState.Completed, "state " + contract.State + ", detail " + contract.Parameters[0].Detail);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_stack_separator_test_staged_in_orbit_completes_and_not_when_asked_landed()
     {
         var (s, _) = CareerPadSession(spawnOnPad: false);
@@ -213,12 +212,11 @@ public class PartTestStaging513Tests
 
     public PartTestStaging513Tests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_stage_tested_part_of_the_install_completes_its_landed_test_when_staged_on_the_pad()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var failures = new List<string>();
         var tried = 0;
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "GameData", "Squad", "Parts"), "*.cfg", SearchOption.AllDirectories))
@@ -246,12 +244,11 @@ public class PartTestStaging513Tests
         Assert.Empty(failures);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_installs_stack_separator_staged_on_the_pad_completes()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var cfg = File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Parts", "Coupling", "Separator_0.cfg"));
         var (s, _) = CareerPadSession(spawnOnPad: true, cfg);
         var contract = AcceptTest(s, "Separator_0", ContractSituation.Landed);

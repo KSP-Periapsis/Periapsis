@@ -25,10 +25,9 @@ public class CoreHeat394DataTests
     [InstallFact]
     public void The_drills_and_processors_name_their_core_goal_shutdown_and_efficiency_curve()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameData)) return;
+        Assert.True(Directory.Exists(gameData), "missing in the install: " + gameData);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
         var withCore = catalogue.Parts.Where(p => CoreHeatData.ReadPart(p) is not null).Select(p => p.JoinKey).ToList();

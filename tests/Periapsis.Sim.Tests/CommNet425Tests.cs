@@ -15,7 +15,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 425 (commnet steps 01 and 02): the antenna combination rule by hand-solved sets, a vessel's antenna groups with deployable antennas, ground station positions on a rotating body,
 /// and the DSN power by tracking station level (<c>docs/38-communication-network.md</c>). The install-backed tests return early without an install.
 /// </summary>
-[Trait("Tier", "Install")]
 public class CommNet425Tests
 {
     private readonly ITestOutputHelper _out;
@@ -30,7 +29,7 @@ public class CommNet425Tests
 
     // ---- the combination rule (VERIFY: hand-solved from the candidate rule) ---------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void One_antenna_is_its_own_power_and_an_empty_group_is_nothing()
     {
         var one = AntennaCombination.Combine(new[] { Antenna(AntennaType.Direct, 500_000) });
@@ -40,7 +39,7 @@ public class CommNet425Tests
         Assert.Equal(AntennaGroupPower.None, AntennaCombination.Combine(Array.Empty<AntennaDefinition>()));
     }
 
-    [InstallFact]
+    [Fact]
     public void Identical_combinable_antennas_with_exponent_one_add_up()
     {
         var two = AntennaCombination.Combine(Enumerable.Repeat(Antenna(AntennaType.Direct, 500_000), 2).ToList());
@@ -50,7 +49,7 @@ public class CommNet425Tests
         Assert.Equal(3, three.CombinableCount);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_exponent_bends_the_sum()
     {
         // Two identical antennas of power 100 with e = 0.5: 100 x 2^0.5; three with e = 0.75: 100 x 3^0.75.
@@ -60,7 +59,7 @@ public class CommNet425Tests
         Assert.Equal(100.0, AntennaCombination.Combine(Enumerable.Repeat(Antenna(AntennaType.Relay, 100, exponent: 0.0), 4).ToList()).CombinedMetres, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_mixed_set_takes_the_power_weighted_exponent_and_the_sum_of_the_combinable_ones()
     {
         // 100 (e 0.5), 50 (e 1) and 10 (e 1): P = 100, S = 160, e = (100 x 0.5 + 50 + 10) / 160 = 0.6875 (plan 444, the wiki's rule), so 100 x 1.6^0.6875.
@@ -72,7 +71,7 @@ public class CommNet425Tests
         Assert.Equal(100.0, group.StrongestMetres, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_non_combinable_antenna_never_adds_and_only_stands_alone()
     {
         // Two combinable 100s make 200; a lone non-combinable 150 does not add to them and is beaten by them.
@@ -86,7 +85,7 @@ public class CommNet425Tests
         Assert.Equal(100.0, AntennaCombination.Combine(new[] { Antenna(AntennaType.Direct, 100, combinable: false), Antenna(AntennaType.Direct, 100, combinable: false) }).CombinedMetres, 9);
     }
 
-    [InstallFact]
+    [Fact]
     public void Absent_combinability_takes_the_tuning_default_and_a_stated_value_wins()
     {
         var absent = AntennaDefinition.From(Module("RELAY", 1000))!;
@@ -114,7 +113,7 @@ public class CommNet425Tests
     private static VesselAntennaPart Part(string id, string type, double power, bool deployable = false, bool extended = false, bool? combinable = true) =>
         new(id, "p-" + id, new[] { Module(type, power, combinable) }, deployable, extended);
 
-    [InstallFact]
+    [Fact]
     public void Relay_and_direct_antennas_form_separate_groups_and_internal_stands_apart()
     {
         var s = VesselAntennas.Summarise(new[]
@@ -131,7 +130,7 @@ public class CommNet425Tests
         Assert.Equal("direct 841 km (2 antennas, 2 combine) | relay 2 Gm | internal 5 km", s.DebugLine);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_retracted_deployable_antenna_is_listed_but_adds_nothing()
     {
         var retracted = VesselAntennas.Summarise(new[] { Part("a", "DIRECT", 500_000, deployable: true, extended: false), Part("b", "RELAY", 1_000_000, deployable: true) });
@@ -149,7 +148,7 @@ public class CommNet425Tests
         Assert.Equal(500_000, VesselAntennas.Summarise(new[] { Part("c", "DIRECT", 500_000, deployable: false, extended: false) }).Direct.CombinedMetres, 3);
     }
 
-    [InstallFact]
+    [Fact]
     public void An_unrecognised_type_is_counted_and_a_vessel_with_no_antennas_reads_as_none()
     {
         var s = VesselAntennas.Summarise(new[] { Part("a", "SATELLITE", 1_000) });
@@ -159,7 +158,7 @@ public class CommNet425Tests
         Assert.Empty(VesselAntennas.Summarise(Array.Empty<VesselAntennaPart>()).Antennas);
     }
 
-    [InstallFact]
+    [Fact]
     public void Ranges_are_written_in_the_unit_that_reads_best()
     {
         Assert.Equal("5 km", AntennaUnits.Format(5_000));
@@ -181,7 +180,7 @@ public class CommNet425Tests
 
     private static BodyRecord Body(double phase = 0.0) => new(5, 3.5e12, 1e10, null, Radius, null, Period, phase);
 
-    [InstallFact]
+    [Fact]
     public void A_station_turns_with_the_body_and_keeps_its_radius()
     {
         var station = new GroundStation("s", "S", 5, 45.0 * System.Math.PI / 180.0, 30.0 * System.Math.PI / 180.0, 1_000.0, false);
@@ -228,6 +227,7 @@ public class CommNet425Tests
         return new GroundStationData(new GroundStationHome(ksc, "Home", nodeHeight), dishes);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_set_is_the_home_then_the_remote_stations_on_known_bodies()
     {
@@ -259,7 +259,7 @@ public class CommNet425Tests
         return table;
     }
 
-    [InstallFact]
+    [Fact]
     public void The_default_table_records_the_wikis_dsn_powers_and_a_figure_file_gives_each_level()
     {
         // Plan 444 [P]: 2 Gm, 50 Gm and 250 Gm by tracking station level.
@@ -273,7 +273,7 @@ public class CommNet425Tests
         Assert.Equal(1000, DsnPowerRules.StationPower(1000));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_career_session_reads_the_dsn_power_at_the_tracking_stations_level()
     {
         var figures = TestFigures();
@@ -295,6 +295,7 @@ public class CommNet425Tests
         Assert.Equal(1000.0, session.DsnPowerNow);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Without_facility_levels_the_top_level_applies_and_the_readout_says_the_power()
     {
@@ -330,6 +331,7 @@ public class CommNet425Tests
             s.Step(0.02);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_a_stock_craft_on_the_pad_against_a_hand_count()
     {
@@ -369,6 +371,7 @@ public class CommNet425Tests
         Assert.Equal("direct none | relay 100 Gm | internal 5 km", last.DebugLine);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_ground_stations_are_the_home_and_the_remote_dishes_and_turn_with_the_home_body()
     {

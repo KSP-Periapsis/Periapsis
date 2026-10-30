@@ -46,8 +46,7 @@ public class LadderCensus214Tests
     [InstallFact]
     public void Census_of_ladder_objects()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
         var ladders = new List<Hit>();
         var all = new List<ObjectNode>();
@@ -55,7 +54,7 @@ public class LadderCensus214Tests
         foreach (var f in files)
         {
             ModelExtract e;
-            try { e = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            try { e = InstallCache.MuExtract(f); } catch { continue; }
             extracted++;
             if (e.RootObject != null) Walk(e.RootObject, "", Rel(root, f), ladders, all);
         }
@@ -167,8 +166,7 @@ public class LadderCensus214Tests
     [InstallFact]
     public void Census_of_parts_and_craft()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;
@@ -229,7 +227,7 @@ public class LadderCensus214Tests
         // The Retract clip does not animate the collider object itself.
         foreach (var rel in new[] { "Squad/Parts/Utility/ladderTelescopic/model.mu", "Squad/Parts/Utility/ladderTelescopicBay/model.mu" })
         {
-            var e = MuMeshExtractor.ExtractFile(Path.Combine(gameData, rel.Replace('/', Path.DirectorySeparatorChar)));
+            var e = InstallCache.MuExtract(Path.Combine(gameData, rel.Replace('/', Path.DirectorySeparatorChar)));
             foreach (var a in e.Animations)
                 foreach (var c in a.Clips)
                     _out.WriteLine($"{rel}: clip '{c.Name}' owner '{a.OwnerPath}' duration {F(c.Duration)} s, {c.Curves.Count} curves, "

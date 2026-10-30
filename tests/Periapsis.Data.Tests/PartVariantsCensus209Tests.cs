@@ -38,8 +38,7 @@ public class PartVariantsCensus209Tests
     [InstallFact]
     public void Census()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }

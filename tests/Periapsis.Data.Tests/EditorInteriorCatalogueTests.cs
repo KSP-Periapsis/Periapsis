@@ -40,8 +40,7 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void AllSixInteriors_ResolveAndExtract()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var facilities = new[] { EditorFacility.VAB, EditorFacility.SPH };
         var tiers = new[] { 1, 2, 3 };
@@ -65,8 +64,7 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void CrewSubtree_IsExcluded()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var facilities = new[] { EditorFacility.VAB, EditorFacility.SPH };
         var tiers = new[] { 1, 2, 3 };
@@ -102,11 +100,10 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void Level14_AllMeshesAreCrossFile()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.SPH, 3);
-        if (result == null) return;
+        Assert.NotNull(result);
 
         // level14 should have > 0 external mesh references and 0 dangling.
         Assert.True(result.ExternalCount > 0, "level14 should have cross-file meshes");
@@ -121,11 +118,10 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void PrefabExtractor_StillWorks()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var sf = SerializedFile.Open(path);
         var hierarchy = SceneHierarchy.Build(sf);
@@ -148,7 +144,7 @@ public class EditorInteriorCatalogueTests
             }
         }
 
-        if (tierRootGoPathId == null) return;
+        Assert.NotNull(tierRootGoPathId);
 
         // Extract using the original path (GameObject pathId).
         var extractor = new FacilityModelExtractor(dataDir, path, sf, workspace);
@@ -167,12 +163,11 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void StaticBatchData_IsCarriedThrough()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         // level12 has 24 statically batched nodes (highest count).
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.SPH, 1);
-        if (result.RootNode == null) return;
+        Assert.NotNull(result.RootNode);
 
         int batchedCount = CountBatchedRenderers(result.RootNode);
         Assert.True(batchedCount > 0, "level12 should have statically batched renderers");
@@ -206,8 +201,7 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void Block3_AllSixInteriors_MatchBaselineStatistics()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         // Each tuple: (facility, tier, nodes, meshFilters, internal, external, null, dangling,
         //              distinctMeshObjects, distinctMeshNames, batched)
@@ -295,11 +289,10 @@ public class EditorInteriorCatalogueTests
     [InstallFact]
     public void Block4_Level12_StaticBatchWindows_TileTheSharedMesh()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var result = EditorInteriorCatalogue.ExtractInterior(dataDir, EditorFacility.SPH, 1);
-        if (result.RootNode == null) return;
+        Assert.NotNull(result.RootNode);
 
         // Collect all windows from the tree
         var windows = new List<(ushort first, ushort count)>();

@@ -221,7 +221,7 @@ public class ReentryHeatingFit578Tests
     [InstallFact]
     public void Mid_reentry_skin_and_interior_survive_a_save_and_resume_and_start_the_next_step_there()
     {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }
+        Assert.NotNull(Periapsis.Data.Tests.KspCorpus.InstallRoot);
         var session = MakeSession();
         var parts = session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
         var pod = parts.First(p => p.PartName.StartsWith("mk1pod", StringComparison.Ordinal));
@@ -254,8 +254,7 @@ public class ReentryHeatingFit578Tests
     [InstallFact]
     public void Pod_thermal_keys_split_the_interior_and_skin_limits_and_read_the_conduction_multiplier()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var keys = PartThermal.Read(catalogue.Parts.Single(p => p.Name == "mk1pod_v2"));
         Assert.Equal(1200.0, keys.InternalLimitKelvin, 9);
@@ -271,8 +270,7 @@ public class ReentryHeatingFit578Tests
     [InstallFact]
     public void Capsule_entry_matches_the_reading_within_ten_percent()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var csv = FindObservationCsv();
         Assert.NotNull(csv);
         var obs = ReadObservation(csv!);

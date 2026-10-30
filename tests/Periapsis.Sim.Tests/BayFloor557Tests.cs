@@ -6,7 +6,6 @@ using Periapsis.Sim.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 557: a surface hit on the inner floor of a hollow part (normal along its axis) stays on the floor.</summary>
-[Trait("Tier", "Install")]
 public class BayFloor557Tests
 {
     // A hollow shell on axis Y: inner floor at y = -0.3 (normal +Y), outer roof cap at y = 0.5 (normal +Y).
@@ -24,17 +23,17 @@ public class BayFloor557Tests
         return true;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Only_a_part_with_a_cargo_bay_module_is_a_bay()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         Assert.True(EditorPlacement.IsCargoBay(cat.ByName["ServiceBay_125_v2"]));
         Assert.False(EditorPlacement.IsCargoBay(cat.ByName["fuelTank"]));
     }
 
-    [InstallFact]
+    [Fact]
     public void An_open_bay_with_a_part_inside_keeps_its_choice_and_its_child_through_a_pick_up()
     {
         var draft = new EditorAssemblyDraft();
@@ -52,7 +51,7 @@ public class BayFloor557Tests
         Assert.Contains(taken, e => e.EntryId == gooId && e.ParentEntryId == bayId);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_hit_on_an_axial_inner_floor_is_not_thrown_onto_the_outer_cap_by_the_snap_reprobe()
     {
         var hit = EditorSurfaceAttach.Resolve(Pose.Identity, new Vec3(0.2, -0.3, 0.1), new Vec3(0, 1, 0), new Vec3(1, 0.4, 1), new Vec3(-0.5, -0.5, -0.5), snap: true, Probe);

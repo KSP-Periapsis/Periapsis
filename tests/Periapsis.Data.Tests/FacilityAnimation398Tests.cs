@@ -18,6 +18,9 @@ public class FacilityAnimation398Tests
 
     public FacilityAnimation398Tests(ITestOutputHelper o) => _out = o;
 
+    // Plan 759: the source (it opens the 526 MB asset file and builds the hierarchy) once per class; the tests of a class run one after another.
+    private static readonly Lazy<FacilitySiteSource?> SharedSource = new(() => KspCorpus.InstallRoot is { } r ? FacilitySiteSource.Open(r) : null);
+
     /// <summary>Every tier prefab and connector piece of the roster, extracted with skin and animation.</summary>
     private static IEnumerable<FacilityModelResult> RosterPrefabs(FacilitySiteSource source)
     {
@@ -67,7 +70,7 @@ public class FacilityAnimation398Tests
     [InstallFact]
     public void Every_flag_and_rope_hangs_under_an_animation_that_plays_on_its_own_and_loops()
     {
-        if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
+        if (SharedSource.Value is not { } source) { _out.WriteLine("no install"); return; }
         int flags = 0, ropes = 0, animated = 0;
         var owners = new HashSet<ObjectNode>();
         foreach (var result in RosterPrefabs(source))
@@ -95,7 +98,7 @@ public class FacilityAnimation398Tests
     [InstallFact]
     public void Every_clip_curve_names_a_node_of_its_owner_and_the_skin_bones_are_in_the_same_subtree()
     {
-        if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
+        if (SharedSource.Value is not { } source) { _out.WriteLine("no install"); return; }
         int curves = 0, resolved = 0, bones = 0, bonesFound = 0, clips = 0;
         var seen = new HashSet<ObjectNode>();
         foreach (var result in RosterPrefabs(source))
@@ -137,7 +140,7 @@ public class FacilityAnimation398Tests
     [InstallFact]
     public void Facility_bind_poses_are_rigid_row_major_matrices_that_reach_the_bone()
     {
-        if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
+        if (SharedSource.Value is not { } source) { _out.WriteLine("no install"); return; }
         double orthoWorst = 0, ratioMin = double.MaxValue, ratioMax = 0, columnTranslation = 0, restProductWorst = 0;
         var bones = 0;
         foreach (var result in RosterPrefabs(source))
@@ -193,7 +196,7 @@ public class FacilityAnimation398Tests
     [InstallFact]
     public void Flag_and_rope_skin_weights_sum_to_one_with_every_index_in_range()
     {
-        if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
+        if (SharedSource.Value is not { } source) { _out.WriteLine("no install"); return; }
         long vertices = 0, badSum = 0, badIndex = 0;
         foreach (var result in RosterPrefabs(source))
         {

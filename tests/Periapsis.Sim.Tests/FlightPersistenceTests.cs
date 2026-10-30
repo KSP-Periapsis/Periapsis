@@ -21,7 +21,6 @@ namespace Periapsis.Sim.Tests;
 /// chute state follows the parts through a staging split, and a save written without the new keys
 /// still loads.
 /// </summary>
-[Trait("Tier", "Install")]
 public class FlightPersistenceTests
 {
     private readonly ITestOutputHelper _out;
@@ -52,7 +51,7 @@ public class FlightPersistenceTests
         return world;
     }
 
-    [InstallFact]
+    [Fact]
     public void Save_round_trip_keeps_activated_ids_chute_states_and_plan()
     {
         var world = WorldWithStack();
@@ -89,7 +88,7 @@ public class FlightPersistenceTests
         Assert.Equal(1, loaded.ManoeuvreSelectedIndex);
     }
 
-    [InstallFact]
+    [Fact]
     public void Save_without_the_new_keys_loads_with_no_activation_chutes_or_plan()
     {
         // A vessel with none of the 051 state writes none of the keys, which is exactly what a
@@ -107,7 +106,7 @@ public class FlightPersistenceTests
         Assert.Equal(-1, loaded.Vessels[0].ManoeuvreSelectedIndex);
     }
 
-    [InstallFact]
+    [Fact]
     public void Staging_split_gives_each_piece_its_own_chute_states()
     {
         var world = WorldWithStack();
@@ -131,7 +130,7 @@ public class FlightPersistenceTests
         Assert.Equal(ParachutePhase.Deployed, debris.ParachuteStates["chuteLow_4"].Phase);
     }
 
-    [InstallFact]
+    [Fact]
     public void Manoeuvre_plan_restore_keeps_ut_order_and_selection()
     {
         var plan = new ManoeuvrePlan();
@@ -191,11 +190,11 @@ public class FlightPersistenceTests
         }
         """;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Resume_keeps_attitude_position_throttle_and_the_lit_engine()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
@@ -285,13 +284,13 @@ public class FlightPersistenceTests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Resume_of_a_craft_saved_on_the_pad_is_back_on_the_pad_deck()
     {
         // 056: a quicksave on the pad came back 50 m up with no space centre. The resume reset
         // SpawnedOnPad, so the pad deck (and the host's site build, which keys off it) was gone.
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

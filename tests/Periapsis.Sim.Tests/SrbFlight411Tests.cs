@@ -44,9 +44,7 @@ public class SrbFlight411Tests
     [InstallFact]
     public void A_booster_does_not_light_from_the_throttle_burns_at_full_thrust_without_it_and_cannot_be_shut_down()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-srb411-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

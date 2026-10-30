@@ -20,9 +20,7 @@ public class MoonSurface341Tests
     [InstallFact]
     public void Collision_surface_equals_the_drawn_surface_on_the_moon()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var session = result.Session;
         var sampler = session.ElevationSampler!;
@@ -55,9 +53,7 @@ public class MoonSurface341Tests
     [InstallFact]
     public void Mesh_against_sampler_gap_per_level()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var sampler = result.Session.ElevationSampler!;
         var ids = new[] { result.BodyId }.Concat(result.Session.DebugBodies().Where(b => b.ParentId == result.BodyId).Select(b => b.Id)).ToArray();

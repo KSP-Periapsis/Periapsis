@@ -14,7 +14,6 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// Plan 074 Block B: deploy animation spec parsing and curve target kind.
 /// </summary>
-[Trait("Tier", "Install")]
 public class DeployAnimationDataTests
 {
     private readonly ITestOutputHelper _out;
@@ -22,17 +21,17 @@ public class DeployAnimationDataTests
 
     // ── Curve target kind ──────────────────────────────────────────
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Curve_target_kind_is_read_from_mu()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var path = Path.Combine(root, "GameData", "Squad", "Parts", "Electrical",
             "1x6SolarPanels", "model.mu");
-        if (!File.Exists(path)) { _out.WriteLine("model not found"); return; }
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
-        var extract = MuMeshExtractor.ExtractFile(path);
+        var extract = InstallCache.MuExtract(path);
         Assert.NotEmpty(extract.Animations);
 
         var kinds = new HashSet<AnimationCurveKind>();
@@ -45,18 +44,18 @@ public class DeployAnimationDataTests
         Assert.Contains(AnimationCurveKind.Transform, kinds);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Curve_kind_partition_matches_corpus_expectation()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         int totalTransform = 0, totalMaterial = 0, totalComponent = 0;
         foreach (var f in Directory.GetFiles(gameData, "*.mu", SearchOption.AllDirectories))
         {
             ModelExtract ex;
-            try { ex = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            try { ex = InstallCache.MuExtract(f); } catch { continue; }
             foreach (var anim in ex.Animations)
             foreach (var clip in anim.Clips)
             foreach (var curve in clip.Curves)
@@ -76,11 +75,11 @@ public class DeployAnimationDataTests
         Assert.Equal(30, totalComponent);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Byte_consumption_unchanged_after_kind_read()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         int filesChecked = 0;
@@ -90,7 +89,7 @@ public class DeployAnimationDataTests
             if (!walk.ByteExact) continue;
 
             ModelExtract extract;
-            try { extract = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            try { extract = InstallCache.MuExtract(f); } catch { continue; }
 
             Assert.Equal(walk.AnimationCount, extract.Animations.Count);
             filesChecked++;
@@ -101,17 +100,17 @@ public class DeployAnimationDataTests
 
     // ── Owner path ─────────────────────────────────────────────────
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Owner_path_is_recorded_for_nested_animated_objects()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var path = Path.Combine(root, "GameData", "Squad", "Parts", "Utility",
             "commsAntennaDTS-M1", "mediumDishAntenna.mu");
-        if (!File.Exists(path)) { _out.WriteLine("model not found"); return; }
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
-        var extract = MuMeshExtractor.ExtractFile(path);
+        var extract = InstallCache.MuExtract(path);
         Assert.NotEmpty(extract.Animations);
 
         var hasNestedOwner = false;
@@ -133,7 +132,7 @@ public class DeployAnimationDataTests
         return PartDefinition.Parse(cfg);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_parsed_for_solar_panel_with_animationName()
     {
         var part = MakePart(@"
@@ -154,7 +153,7 @@ PART {
         Assert.True(spec.Value.TracksSun);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_absent_for_static_panel_without_animationName()
     {
         var part = MakePart(@"
@@ -168,7 +167,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_absent_for_part_with_no_deploy_module()
     {
         var part = MakePart(@"
@@ -181,7 +180,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_parsed_for_wheel_deployment_with_deployedPosition_1()
     {
         var part = MakePart(@"
@@ -203,7 +202,7 @@ PART {
         Assert.False(spec.Value.TracksSun);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_parsed_for_wheel_deployment_with_deployedPosition_0()
     {
         var part = MakePart(@"
@@ -223,7 +222,7 @@ PART {
         Assert.True(spec.Value.IsWheelDeployment);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_parsed_for_antenna_no_tracking()
     {
         var part = MakePart(@"
@@ -241,7 +240,7 @@ PART {
         Assert.False(spec.Value.TracksSun);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_parsed_for_radiator_with_tracking_speed()
     {
         var part = MakePart(@"
@@ -259,7 +258,7 @@ PART {
         Assert.Equal(0.1, spec.Value.TrackingSpeed);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_records_pivot_name_when_present()
     {
         var part = MakePart(@"
@@ -276,7 +275,7 @@ PART {
         Assert.Equal("rotPivot", spec!.Value.PivotName);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_pivot_name_null_when_absent()
     {
         var part = MakePart(@"
@@ -291,7 +290,7 @@ PART {
         Assert.Null(spec!.Value.PivotName);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_absent_when_clip_name_is_empty()
     {
         var part = MakePart(@"
@@ -306,7 +305,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_read_for_animate_generic_maps_fraction_straight_to_clip_time()
     {
         var part = MakePart(@"
@@ -326,7 +325,7 @@ PART {
         Assert.Null(spec.Value.AnchorTransformName);
     }
 
-    [InstallFact]
+    [Fact]
     public void Spec_absent_for_animate_generic_without_animationName()
     {
         var part = MakePart(@"PART
@@ -340,7 +339,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [InstallFact]
+    [Fact]
     public void BuildByPartName_returns_correct_count()
     {
         var parts = new List<PartDefinition>

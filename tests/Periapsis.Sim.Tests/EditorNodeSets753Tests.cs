@@ -10,7 +10,6 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 753: the mount layout of a ModuleDynamicNodes part in the editor (the window switch, the nodes offered, the refusal, symmetry, the craft round trip), on a small plate written inline.</summary>
-[Trait("Tier", "Install")]
 public class EditorNodeSets753Tests
 {
     private const string PartsText = @"
@@ -79,7 +78,7 @@ PART
     private static string Chosen(EditorAssemblyDraft draft, string id) => draft.Entries.First(e => e.EntryId == id).KeptModules is { } kept
         ? DynamicNodesData.SavedIndex(kept)?.ToString() ?? "none" : "none";
 
-    [InstallFact]
+    [Fact]
     public void A_plate_offers_its_own_nodes_and_only_the_chosen_layouts_mounts()
     {
         var plate = Def("plateV");
@@ -96,7 +95,7 @@ PART
         Assert.Equal(new[] { "node_stack_N1_1" }, Mounts(plate.WithNodeSet(9))); // out of range is the default
     }
 
-    [InstallFact]
+    [Fact]
     public void Only_the_chosen_layouts_mesh_is_part_of_the_part()
     {
         var plate = Def("plateV");
@@ -107,7 +106,7 @@ PART
         Assert.True(PartVariantsData.IsObjectActive(plate.WithNodeSet(1), null, "Anything else"));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_window_lists_the_layouts_and_choosing_one_saves_it_and_offers_its_nodes()
     {
         var draft = new EditorAssemblyDraft();
@@ -127,7 +126,7 @@ PART
         Assert.NotNull(PartWindowModel.ApplyEditor(draft, plate, Def("plateV"), PartWindowModel.B9Action(DynamicNodesData.ChoiceKey, "7")));
     }
 
-    [InstallFact]
+    [Fact]
     public void A_layout_with_a_part_on_a_mount_it_hides_is_refused_and_the_stack_node_is_not_a_mount()
     {
         var draft = new EditorAssemblyDraft();
@@ -144,12 +143,11 @@ PART
         _ = onMount;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_stock_craft_with_engines_on_a_plates_mounts_loads_them_on_those_nodes()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var file = Path.Combine(root, "GameData", "SquadExpansion", "MakingHistory", "Ships", "VAB", "Acapello.craft");
         if (!File.Exists(file))
             return;
@@ -164,7 +162,7 @@ PART
         Assert.All(plates, p => Assert.Equal("0", Chosen(success.Draft, p.EntryId))); // the craft saved the first layout
     }
 
-    [InstallFact]
+    [Fact]
     public void A_launched_plate_carries_its_layout_so_the_flight_draws_only_that_mount_mesh()
     {
         var draft = new EditorAssemblyDraft();
@@ -182,7 +180,7 @@ PART
         Assert.Equal(1, DynamicNodesData.SavedIndex(part.KeptModules!));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_symmetry_set_takes_the_layout_together()
     {
         var draft = new EditorAssemblyDraft();
@@ -194,7 +192,7 @@ PART
         Assert.Equal("1", Chosen(draft, b));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_layout_and_a_part_on_its_mount_survive_a_save_and_a_load()
     {
         var draft = new EditorAssemblyDraft();

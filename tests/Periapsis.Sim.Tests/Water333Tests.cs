@@ -151,9 +151,7 @@ public class Water333Tests
     [InstallFact]
     public void Heavy_rocket_sinks_without_jumping_to_the_surface()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var craft = File.ReadAllText(Path.Combine(root, "Ships", "VAB", "Kerbal X.craft"));
         using var run = Build(craft, altitude: 2.0, downSpeed: 2.0);
         if (run is null)

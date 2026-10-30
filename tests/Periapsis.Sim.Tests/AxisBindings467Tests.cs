@@ -12,7 +12,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>plan 467: the generic part-field axis bindings of the install's crafts (the census) and what they do in flight (the Arrow-E's rotors follow the throttle).</summary>
-[Trait("Tier", "Install")]
 public class AxisBindings467Tests
 {
     private readonly ITestOutputHelper _output;
@@ -21,7 +20,7 @@ public class AxisBindings467Tests
 
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [InstallFact]
+    [Fact]
     public void A_bound_field_is_read_with_its_axis_and_inversion_and_an_unbound_one_is_not()
     {
         const string text = "AXISGROUPS\n{\n\ttargetAngle\n\t{\n\t\taxisGroup = TranslateZ\n\t\taxisInverted = TranslateZ\n\t}\n\ttraverseVelocity\n\t{\n\t\taxisGroup = None\n\t\taxisInverted = None\n\t}\n\trpmLimit\n\t{\n\t\taxisGroup = MainThrottle\n\t\taxisInverted = Yaw, Roll\n\t}\n}\n";
@@ -33,7 +32,7 @@ public class AxisBindings467Tests
         Assert.Empty(AxisBindings.Parse("servoMotorLimit = 100\n"));
     }
 
-    [InstallFact]
+    [Fact]
     public void An_axis_value_is_a_share_of_the_field_range_the_middle_of_a_signed_axis_is_half()
     {
         Assert.Equal(0.0, AxisBindings.Fraction("MainThrottle", 0.0, false), 9);
@@ -43,6 +42,7 @@ public class AxisBindings467Tests
         Assert.Equal(1.0, AxisBindings.Fraction("Yaw", -1.0, true), 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Census_of_the_install_crafts_axis_bindings_is_printed()
     {
@@ -80,6 +80,7 @@ public class AxisBindings467Tests
         Assert.True(boundCrafts.Count >= 6);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_stock_helicopter_from_the_runway_at_full_throttle_is_printed()
     {
@@ -145,6 +146,7 @@ public class AxisBindings467Tests
         return lastTarget;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_Seahawk_blade_pitch_follows_TranslateZ_through_the_saved_angle_at_rest()
     {
@@ -172,6 +174,7 @@ public class AxisBindings467Tests
         Assert.True(forward > 0.9 && back < -0.9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_Arrow_E_rotors_follow_the_throttle()
     {

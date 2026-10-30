@@ -26,8 +26,7 @@ public class ControlSurfaces112Tests
     [InstallFact]
     public void Corpus_has_15_control_surfaces_whose_normal_axis_is_the_broad_drag_cube_face()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
@@ -84,10 +83,9 @@ public class ControlSurfaces112Tests
     [InstallFact]
     public void Corpus_has_one_airbrake_entry_with_its_module_values()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
-        if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
+        Assert.True(Directory.Exists(partsPath), "missing in the install: " + partsPath);
 
         var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var data = LiftingSurfaceData.Build(catalogue.Parts);
@@ -119,8 +117,7 @@ public class ControlSurfaces112Tests
     [InstallFact]
     public void Control_surface_cubes_name_neutral_and_both_full_deflections()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }

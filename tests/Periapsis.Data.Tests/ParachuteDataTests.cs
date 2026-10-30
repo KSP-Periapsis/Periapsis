@@ -9,13 +9,12 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// <see cref="ParachuteData"/> over the reference install (plan 050, Block 1).
 /// </summary>
-[Trait("Tier", "Install")]
 public class ParachuteDataTests
 {
     private readonly ITestOutputHelper _out;
     public ParachuteDataTests(ITestOutputHelper o) => _out = o;
 
-    [InstallFact]
+    [Fact]
     public void Empty_part_list_gives_no_entries()
     {
         var data = ParachuteData.Build(System.Array.Empty<PartDefinition>());
@@ -23,11 +22,11 @@ public class ParachuteDataTests
         Assert.Equal(0, data.TotalModuleParts);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_resolves_every_stock_chute()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
@@ -61,11 +60,11 @@ public class ParachuteDataTests
     /// Plan 119 §1: the canopy thermal keys, against the census table. Denominator: parts carrying
     /// <c>ModuleParachute</c> (5 of 5 stock chutes).
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_canopy_thermal_keys_match_the_census()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
@@ -97,11 +96,11 @@ public class ParachuteDataTests
     /// Plan 054: every stock chute names a canopy, and each named clip and transform exists in its
     /// model. Denominator: parts carrying <c>ModuleParachute</c>.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_every_chute_visual_spec_resolves_in_its_model()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
 
@@ -120,7 +119,7 @@ public class ParachuteDataTests
                     @"^\s*name\s*=\s*" + System.Text.RegularExpressions.Regex.Escape(part.Name) + @"\s*$",
                     System.Text.RegularExpressions.RegexOptions.Multiline));
             var dir = System.IO.Path.GetDirectoryName(cfg)!;
-            var model = Periapsis.Data.Model.MuMeshExtractor.ExtractFile(System.IO.Path.Combine(dir, "model.mu"));
+            var model = InstallCache.MuExtract(System.IO.Path.Combine(dir, "model.mu"));
             var nodeNames = new System.Collections.Generic.HashSet<string>();
             void Walk(Periapsis.Data.Model.ObjectNode n) { nodeNames.Add(n.Name); foreach (var c in n.Children) Walk(c); }
             Walk(model.RootObject!);

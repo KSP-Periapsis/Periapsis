@@ -8,7 +8,6 @@ namespace Periapsis.Data.Tests;
 /// Tests for the metadata tail parser (docs/14 §7.17.1).
 /// Synthetic tests hand-build tail bytes; corpus tests assert published denominators.
 /// </summary>
-[Trait("Tier", "Install")]
 public class SerializedFileMetadataTests
 {
     #region Synthetic byte helpers
@@ -137,7 +136,7 @@ public class SerializedFileMetadataTests
 
     #endregion
 
-    [InstallFact]
+    [Fact]
     public void TailRoundTrip_TwoExternals()
     {
         // A hand-built tail with two externals yields both pathNames, the 16-byte GUIDs, type, and
@@ -166,7 +165,7 @@ public class SerializedFileMetadataTests
         Assert.Equal(sf.Tail!.EndPos, 20L + sf.Header.MetadataSize);
     }
 
-    [InstallFact]
+    [Fact]
     public void TailRoundTrip_EmptyExternals()
     {
         // externalsCount == 0 still lands exactly, and userInformation is still read.
@@ -177,7 +176,7 @@ public class SerializedFileMetadataTests
         Assert.Equal(sf.Tail.EndPos, 20L + sf.Header.MetadataSize);
     }
 
-    [InstallFact]
+    [Fact]
     public void CStringVsAlignedString_NegativeControl()
     {
         // A tail read with the aligned-string reader would land in the wrong place —
@@ -207,12 +206,12 @@ public class SerializedFileMetadataTests
         Assert.Equal("test.assets", sf.Externals[0].PathName);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LandingOracle_CorpusFiles()
     {
         // 39 of 39 files land exactly on 20 + metadataSize (docs/14 §7.17.1).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int landed = 0;
         int total = 0;
@@ -237,13 +236,13 @@ public class SerializedFileMetadataTests
         Assert.Equal(total, landed);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ExternalsFigures_Corpus()
     {
         // All externals entries have consistent properties (docs/14 §7.17.1).
         // Exact counts (231/20) are corpus-specific; we validate the structural invariants.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int totalExternals = 0;
         var distinctPathNames = new HashSet<string>();
@@ -272,12 +271,12 @@ public class SerializedFileMetadataTests
         Assert.True(distinctPathNames.Count > 0, "expected at least some distinct pathNames");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void RefTypeCount_ZeroInAllFiles()
     {
         // refTypeCount == 0 in 39 of 39 (docs/14 §7.17.1).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))
         {
@@ -292,12 +291,12 @@ public class SerializedFileMetadataTests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void LeadingEmptyCString_AllExternals()
     {
         // Leading empty C string / type == 0: 231 of 231 / 231 of 231 (docs/14 §7.17.1).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         int count = 0;
         foreach (var file in Directory.EnumerateFiles(dataDir, "*.assets"))

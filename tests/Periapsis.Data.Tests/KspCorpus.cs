@@ -10,8 +10,8 @@ namespace Periapsis.Data.Tests;
 /// <c>PERIAPSIS_KSP_INSTALL</c> environment variable when set, otherwise found by walking up from the
 /// test binary looking for a directory containing <c>KSP_x64_Data/sharedassets9.assets</c> (the
 /// reference install normally sits alongside this repository). When neither locates an install,
-/// <see cref="KspDataDirectory"/> is <c>null</c> and corpus-backed tests return early rather than
-/// failing (a one-line note on stderr, see <c>Note</c>, makes that visible) — the corpus is a machine-local prerequisite, not a repository artefact.
+/// <see cref="KspDataDirectory"/> is <c>null</c> and the corpus-backed tests (<c>[InstallFact]</c>/<c>[InstallTheory]</c>) are reported as skipped; a missing file inside a present install fails the test
+/// (plan 759). A one-line note on stderr (see <c>Note</c>) says so — the corpus is a machine-local prerequisite, not a repository artefact.
 /// </remarks>
 public static class KspCorpus
 {
@@ -32,6 +32,21 @@ public static class KspCorpus
     public static string? KspDataDirectory => Note(Located.Value);
 
     /// <summary>
+    /// Plan 759 slice 10: <see cref="KspDataDirectory"/> for a test that already is an <c>[InstallFact]</c>/<c>[InstallTheory]</c> (skipped when there is no install), so no
+    /// "no install, return" branch is needed. It throws when asked without an install, which is a test written without the install attribute.
+    /// </summary>
+    public static string KspDataDirectoryRequired =>
+        Located.Value ?? throw new InvalidOperationException(RequiredMessage);
+
+    /// <summary>Plan 759 slice 10: <see cref="InstallRoot"/> for an install-tier test; throws without an install (see <see cref="KspDataDirectoryRequired"/>).</summary>
+    public static string InstallRootRequired => InstallRoot ?? throw new InvalidOperationException(RequiredMessage);
+
+    /// <summary>Plan 759 slice 10: <see cref="RealInstallRoot"/> for an install-tier test; throws without an install (see <see cref="KspDataDirectoryRequired"/>).</summary>
+    public static string RealInstallRootRequired => RealInstallRoot ?? throw new InvalidOperationException(RequiredMessage);
+
+    private const string RequiredMessage = "no reference install found: this test needs [InstallFact] or [InstallTheory] (which skip without an install)";
+
+    /// <summary>
     /// Plan 292: a lookup that finds no install is a silently skipped install-backed test, which once let
     /// worktree runs outside the KSP folder report green without running them. Say so once, up front, and
     /// again with the count when the test process exits.
@@ -43,7 +58,7 @@ public static class KspCorpus
         if (Interlocked.Increment(ref _skippedLookups) == 1)
         {
             Console.Error.WriteLine(
-                $"[Periapsis] NOTE: no reference install found - install-backed tests are SKIPPED (install-tier classes report skipped; the early-return sites in test bodies still pass until plan 759 slice 10). Set {InstallEnvironmentVariable} to the install root to run them.");
+                $"[Periapsis] NOTE: no reference install found - install-backed tests are SKIPPED (install-tier tests report skipped). Set {InstallEnvironmentVariable} to the install root to run them.");
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
                 Console.Error.WriteLine(
                     $"[Periapsis] NOTE: {Volatile.Read(ref _skippedLookups)} install-backed lookup(s) found no install; those tests did not exercise the corpus.");

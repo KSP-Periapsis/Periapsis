@@ -11,7 +11,6 @@ namespace Periapsis.Data.Tests;
 /// in sharedassets9.assets and verifies the docs/17 §6 mesh-reference accounting.
 /// Corpus-backed: skips when no install is present.
 /// </summary>
-[Trait("Tier", "Install")]
 public class FacilityModelExtractorTests
 {
     /// <summary>
@@ -30,14 +29,14 @@ public class FacilityModelExtractorTests
     /// MeshCollider, no MeshRenderer) flagged as collision, adding 9 filters beyond the
     /// rendered set: 566 internal + 34 external + 1 null = 601 total.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void MeshFilterAccounting_566Plus34Plus1_Equals601()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         int totalInternal = 0, totalExternal = 0, totalNull = 0, totalDangling = 0, totalFilters = 0;
 
@@ -63,14 +62,14 @@ public class FacilityModelExtractorTests
     /// are excluded (docs/17 §6 corpus is 337). Plan 042 adds collider-only GOs, contributing
     /// one additional distinct mesh name beyond the 329 rendered set.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void DistinctMeshNames_330()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         var allNames = new HashSet<string>();
         foreach (var goPathId in tierRootGoPathIds)
@@ -86,14 +85,14 @@ public class FacilityModelExtractorTests
     /// <summary>
     /// All 33 tier prefabs produce a non-null root ObjectNode.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void AllTierPrefabs_ProduceRootNode()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         Assert.Equal(33, tierRootGoPathIds.Count);
 
@@ -112,13 +111,13 @@ public class FacilityModelExtractorTests
     /// Plan 287: every <c>SkinnedMeshRenderer</c> in the facility scene file parses. The parser read a script-component header where a renderer has a
     /// 64-byte prefix and returned null for all of them. Each has a mesh and bones.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void SkinnedMeshRenderers_AllParse()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var sf = SerializedFile.Open(path);
         int total = 0, parsed = 0, withBones = 0;
@@ -141,7 +140,13 @@ public class FacilityModelExtractorTests
     /// create a FacilityModelExtractor with an AssetWorkspace.
     /// Returns (null, empty) when the corpus is not available.
     /// </summary>
-    private static (FacilityModelExtractor? Extractor, List<long> TierRootGoPathIds) Setup(string dataDir)
+    // Plan 759: the scene hierarchy of the 526 MB asset file was rebuilt by every test of the class; once per class now (the tests of a class run one after another).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<(FacilityModelExtractor? Extractor, List<long> TierRootGoPathIds)>> SetupMemo = new();
+
+    private static (FacilityModelExtractor? Extractor, List<long> TierRootGoPathIds) Setup(string dataDir) =>
+        SetupMemo.GetOrAdd(dataDir, d => new(() => SetupUncached(d))).Value;
+
+    private static (FacilityModelExtractor? Extractor, List<long> TierRootGoPathIds) SetupUncached(string dataDir)
     {
         var path = Path.Combine(dataDir, "sharedassets9.assets");
         if (!File.Exists(path)) return (null, new List<long>());
@@ -192,14 +197,14 @@ public class FacilityModelExtractorTests
     /// At least one known-inactive node (wreck child, docs/17 §8.4) round-trips
     /// as IsActive == false through FacilityModelExtractor.Extract.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void InactiveNodes_RoundTrip()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         int inactiveNodeCount = 0;
         foreach (var goPathId in tierRootGoPathIds)
@@ -239,14 +244,14 @@ public class FacilityModelExtractorTests
     /// FacilityModelResult.MaterialsByGoName. At least some tier prefabs yield materials
     /// (the VAB has a multi-material renderer with _MainTex / _BumpMap etc.).
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void MaterialsCollected_FromMeshRendererComponents()
     {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         int totalMaterials = 0;
         int gosWithMaterials = 0;
@@ -266,7 +271,7 @@ public class FacilityModelExtractorTests
         Assert.True(totalMaterials >= 5, $"expected >=5 total material entries, got {totalMaterials}");
     }
     /// <summary>Plan 222: texture properties carry [scaleX, scaleY, offsetX, offsetY].</summary>
-    [InstallFact]
+    [Fact]
     public void ToMaterialData_TexturePropertiesCarryScaleAndOffset()
     {
         var m = new SceneMaterial
@@ -285,6 +290,7 @@ public class FacilityModelExtractorTests
     }
 
     /// <summary>Plan 222: over the facility materials every texture property carries 4 floats; reports non-unit scales.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void FacilityMaterials_TextureScalesCarried()
     {
@@ -292,7 +298,7 @@ public class FacilityModelExtractorTests
         if (dataDir == null || KspCorpus.InstallRoot == null) return;
 
         var (extractor, tierRootGoPathIds) = Setup(dataDir);
-        if (extractor == null) return;
+        Assert.NotNull(extractor);
 
         int texProps = 0, nonUnit = 0, materials = 0, materialsNonUnit = 0;
         var dist = new SortedDictionary<string, int>();

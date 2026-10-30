@@ -60,8 +60,7 @@ public class EvaActionsPerf464Tests
 
     private void RunOn(string craftPath)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var s = Launch(root, craftPath, out var name);
         Assert.Null(s.GoEva(name));
         for (var i = 0; i < 10; i++)

@@ -31,7 +31,7 @@ public class LightTag23CensusTests
         foreach (var f in files)
         {
             ModelExtract e;
-            try { e = MuMeshExtractor.ExtractFile(f); }
+            try { e = InstallCache.MuExtract(f); }
             catch { continue; }
             ok++;
             var rel = f.Substring(root.Length).TrimStart('\\', '/').Replace('\\', '/');
@@ -50,8 +50,7 @@ public class LightTag23CensusTests
     [InstallFact]
     public void Tag23_census_and_light_hypothesis()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var (nFiles, nOk, hits) = Collect(root);
         var n = hits.Count;
@@ -98,7 +97,7 @@ public class LightTag23CensusTests
         // Animation curves that name a light-owning object's component (cross-check on which word is which).
         foreach (var rel in hits.Select(h => h.Rel).Distinct())
         {
-            var e = MuMeshExtractor.ExtractFile(Path.Combine(root, rel));
+            var e = InstallCache.MuExtract(Path.Combine(root, rel));
             var owners = e.LightChunks.Select(c => c.Owner).ToHashSet(StringComparer.Ordinal);
             foreach (var curve in e.Animations.SelectMany(a => a.Clips.SelectMany(c => c.Curves.Select(k => (clip: c.Name, k)))))
             {
@@ -114,7 +113,7 @@ public class LightTag23CensusTests
         int lightCurves = 0, lightCurvesOnOwner = 0, lightCurvesDangling = 0;
         foreach (var f in Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories))
         {
-            var e = MuMeshExtractor.ExtractFile(f);
+            var e = InstallCache.MuExtract(f);
             var owners = e.LightChunks.Select(c => c.Owner).ToHashSet(StringComparer.Ordinal);
             var names = new HashSet<string>(StringComparer.Ordinal);
             var stack = new Stack<ObjectNode>();
@@ -161,7 +160,7 @@ public class LightTag23CensusTests
                 if (allMatch) ownerMatch++;
                 foreach (var mod in part.SourceNode.Nodes.Where(m => m.Name == "MODULE" && m.GetValues("name").FirstOrDefault() == "ModuleLight"))
                     _out.WriteLine($"    cfg {part.Name}: " + string.Join("; ", mod.Pairs.Select(p => $"{p.Key}={p.Value}")));
-                var extractNode = model != null ? FindNode(MuMeshExtractor.ExtractFile(Path.Combine(root, model)).RootObject, lightNames[0]!) : null;
+                var extractNode = model != null ? FindNode(InstallCache.MuExtract(Path.Combine(root, model)).RootObject, lightNames[0]!) : null;
                 _out.WriteLine($"    tree node '{lightNames[0]}' has Light: {extractNode?.Light != null}");
                 Assert.NotNull(extractNode?.Light);
                 _out.WriteLine($"  join {part.Name}: lightName={string.Join(",", lightNames)} model={model} tag23 owners=[{(owners == null ? "none" : string.Join(",", owners))}] match={allMatch}");
@@ -181,8 +180,7 @@ public class LightTag23CensusTests
     [InstallFact]
     public void Lit_intensity_and_non_module_light_parts()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         int moduleParts = 0, curveResolved = 0, storedFallback = 0;
         var nonModule = new List<string>();
@@ -197,7 +195,7 @@ public class LightTag23CensusTests
             {
                 var model = ResolveModel(part.SourceNode, cfg, root);
                 if (model == null || !File.Exists(Path.Combine(root, model))) continue;
-                var e = MuMeshExtractor.ExtractFile(Path.Combine(root, model));
+                var e = InstallCache.MuExtract(Path.Combine(root, model));
                 if (e.LightChunks.Count == 0) continue;
                 var spec = ModuleLightSpec.TryRead(part);
                 if (spec is null) { nonModule.Add($"{part.Name} ({e.LightChunks.Count} light(s) in {model})"); continue; }

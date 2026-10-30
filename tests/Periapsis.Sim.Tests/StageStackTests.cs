@@ -87,8 +87,7 @@ public class StageStackTests
     [InstallFact]
     public void Recovery_stack_lists_every_stage_and_the_marker_is_what_fires()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

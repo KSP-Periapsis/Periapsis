@@ -14,7 +14,7 @@ public sealed class AirlockData362Tests
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return null;
-        return MuMeshExtractor.ExtractFile(Path.Combine(root, "GameData", "Squad", "Parts", "Command", relative));
+        return InstallCache.MuExtract(Path.Combine(root, "GameData", "Squad", "Parts", "Command", relative));
     }
 
     [InstallTheory]
@@ -51,14 +51,12 @@ public sealed class AirlockData362Tests
     [InstallFact]
     public void Most_command_models_have_a_hatch()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var tagged = 0;
         var scanned = 0;
         foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "GameData", "Squad", "Parts", "Command"), "*.mu", SearchOption.AllDirectories))
         {
-            var extract = MuMeshExtractor.ExtractFile(path);
+            var extract = InstallCache.MuExtract(path);
             scanned++;
             if (AirlockData.FromModel(extract, 1.0, "part") is not null)
                 tagged++;

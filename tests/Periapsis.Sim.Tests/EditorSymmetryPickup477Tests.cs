@@ -20,9 +20,7 @@ public class EditorSymmetryPickup477Tests
     [InstallFact]
     public void Picking_up_one_part_of_a_loaded_symmetry_set_leaves_no_copy_attached()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int crafts = 0, sets = 0, failures = 0;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))

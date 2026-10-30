@@ -19,7 +19,6 @@ namespace Periapsis.Sim.Tests;
 /// Plan 688 (docs/41): asteroid vessels. The numbers are the ones of the saved asteroids: every one of the 269 in the install's 75 saves reads and writes back unchanged, spawned ones keep to the
 /// install's untracked limits and the orbit ranges the saved ones show, the size class picks the drag cube, an untracked rock runs out and a tracked one does not.
 /// </summary>
-[Trait("Tier", "Install")]
 public class Asteroids688Tests
 {
     private readonly ITestOutputHelper _out;
@@ -48,12 +47,11 @@ public class Asteroids688Tests
         new(1, 3.5316e12, 84_159_286.0, 0, 600_000.0),
     };
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_saved_asteroid_of_the_installs_saves_reads_and_is_written_back_unchanged()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var files = StockSaves(root).ToList();
         var total = 0;
         var filesWith = 0;
@@ -123,12 +121,11 @@ public class Asteroids688Tests
         Assert.Equal(10, loadedModules);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_loaded_asteroid_keeps_its_module_numbers()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var file = StockSaves(root).First(f => f.Contains("Hard-", StringComparison.Ordinal) && f.EndsWith("persistent.sfs", StringComparison.Ordinal));
         var parsed = ConfigParser.Parse(File.ReadAllText(file));
         var nodes = new List<ConfigNode>();
@@ -148,7 +145,7 @@ public class Asteroids688Tests
 
     private const double HomeSma = 13_599_840_256.0;
 
-    [InstallFact]
+    [Fact]
     public void A_spawned_asteroid_keeps_to_the_ranges_the_saved_ones_show()
     {
         var sizes = new int[SpaceObjectRules.SizeClassCount];
@@ -186,7 +183,7 @@ public class Asteroids688Tests
         _out.WriteLine("shares " + string.Join(", ", sizes.Select(s => (s / (double)n).ToString("F3"))));
     }
 
-    [InstallFact]
+    [Fact]
     public void The_same_game_seed_and_count_make_the_same_asteroid()
     {
         var a = AsteroidGenerator.Generate(77, 5, 12_345.0, 0, HomeSma);
@@ -198,7 +195,7 @@ public class Asteroids688Tests
         Assert.False(ConfigTreeEquality.Equals(a.Node, d.Node));
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0, 0.0, 3)]
     [InlineData(1, 0.0, 2)]
     [InlineData(3, 5_000.0, 0)]
@@ -213,7 +210,7 @@ public class Asteroids688Tests
         Assert.True(SpaceObjectRules.HomeMaxUntracked >= untracked + expected);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_wait_to_the_next_spawn_lies_in_the_band_the_saves_show()
     {
         for (var i = 0; i < 2000; i++)
@@ -222,12 +219,11 @@ public class Asteroids688Tests
 
     // ---- size classes --------------------------------------------------------------------------------------------------------------
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_size_class_picks_the_drag_cube_of_the_installs_part()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var path = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(path))
             return;
@@ -254,7 +250,7 @@ public class Asteroids688Tests
             Assert.True(part.ByLabel[SpaceObjectRules.DragCubeLabel(size)].XA.Area > part.ByLabel[SpaceObjectRules.DragCubeLabel(size - 1)].XA.Area);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_mass_rule_covers_the_four_loaded_saved_masses()
     {
         // (class, saved mass in tonnes) of the four objects that carry module state (docs/41 §3.3).
@@ -276,7 +272,7 @@ public class Asteroids688Tests
             Assert.InRange(SpaceObjectRules.OreFraction(seed), 0.80, 0.95);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_rock_shape_is_closed_unit_sized_and_the_same_for_a_seed()
     {
         var a = RockShape.Build(31337);
@@ -311,7 +307,7 @@ public class Asteroids688Tests
 
     // ---- the state of an asteroid --------------------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void An_untracked_asteroid_runs_out_and_a_tracked_one_does_not()
     {
         var a = AsteroidGenerator.Generate(5, 1, 100.0, 0, HomeSma);
@@ -355,6 +351,7 @@ public class Asteroids688Tests
         return session;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_game_that_spawns_holds_the_untracked_count_inside_the_limits_for_a_long_time()
     {
@@ -392,6 +389,7 @@ public class Asteroids688Tests
         Assert.True(maxSeen > SpaceObjectRules.HomeMinUntracked);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_game_that_does_not_spawn_has_no_asteroids_and_the_pass_costs_nothing_between_events()
     {
@@ -416,6 +414,7 @@ public class Asteroids688Tests
         Assert.Equal(before, on.World.Vessels.Count);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Tracking_keeps_an_asteroid_and_the_station_lists_it_as_an_unknown_object_until_then()
     {
@@ -465,6 +464,7 @@ public class Asteroids688Tests
         Assert.Contains("Big Rock", s.World.ToFlightSaveText(), StringComparison.Ordinal);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_games_asteroids_survive_a_save_and_a_load_and_the_spawner_goes_on_where_it_stopped()
     {
@@ -489,6 +489,7 @@ public class Asteroids688Tests
         Assert.Equal(s.World.UniversalTime, loaded.UniversalTime, 3);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void An_asteroid_moves_on_its_orbit_without_stepping_and_never_becomes_the_controlled_vessel()
     {

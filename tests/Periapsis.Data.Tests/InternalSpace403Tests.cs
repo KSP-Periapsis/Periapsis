@@ -10,7 +10,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 403: the internal space reader (docs/32). The hand-built cases need no install; the census reads the install's own Spaces, Props and crewed parts.</summary>
-[Trait("Tier", "Install")]
 public class InternalSpace403Tests
 {
     private readonly ITestOutputHelper _out;
@@ -67,7 +66,7 @@ INTERNAL
         return InternalSpaceDefinition.FromNode(result.File!.Nodes.First(), "/x")!;
     }
 
-    [InstallFact]
+    [Fact]
     public void A_space_reads_its_models_seats_cameras_and_props()
     {
         var space = ParseHand();
@@ -93,7 +92,7 @@ INTERNAL
         Assert.Equal(1.2f, prop.Scale[0], 1e-6f);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_prop_without_a_rotation_has_the_identity()
     {
         var result = ConfigParser.Parse(@"INTERNAL
@@ -111,7 +110,7 @@ INTERNAL
         Assert.Equal(new[] { 1f, 1f, 1f }, space.Props[0].Scale);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_node_without_a_name_is_not_a_space()
     {
         var result = ConfigParser.Parse(@"INTERNAL
@@ -165,7 +164,7 @@ INTERNAL
                 }
                 try
                 {
-                    var extract = MuMeshExtractor.ExtractFile(path);
+                    var extract = InstallCache.MuExtract(path);
                     modelsParsed++;
                     void Collect(ObjectNode n)
                     {
@@ -201,11 +200,11 @@ INTERNAL
         return new Census(crewed, withInternal, spacesFound, modelsParsed, modelsExpected, seatsFound, seatsExpected, propsResolved, propsExpected, problems);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Every_crewed_part_with_an_interior_resolves_its_space_models_seats_and_props()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var c = TakeCensus(root);
         _out.WriteLine($"crewed parts {c.Crewed}; with an INTERNAL block {c.WithInternal}; space found {c.SpacesFound}; models parsed {c.ModelsParsed} of {c.ModelsExpected}; seat transforms found {c.SeatsFound} of {c.SeatsExpected}; props with a model {c.PropsResolved} of {c.PropsExpected}");
         foreach (var p in c.Problems)
@@ -215,11 +214,11 @@ INTERNAL
         Assert.True(c.WithInternal >= 20, "the stock install has 24 crewed parts with an interior");
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void The_stock_install_has_its_spaces_and_props()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var catalogue = InternalSpaceCatalogue.Load(Path.Combine(root, "GameData"));
         _out.WriteLine($"{catalogue.Spaces.Count} spaces, {catalogue.Props.Count} props, {catalogue.Errors.Count} errors");
         Assert.Empty(catalogue.Errors);
@@ -240,14 +239,14 @@ INTERNAL
             Visit(child, node, visit);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void A_camera_object_is_closed_by_its_own_marker_so_its_siblings_are_not_its_children()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         // The camera chunk (tag 30) is 45 bytes; the 4 bytes after it are the object's own close marker. Read as one 49-byte chunk the marker was swallowed and every later
         // sibling hung under the camera (the Mk1-3's third seat landed outside the pod, the large lab's six cameras were a chain six deep).
-        var mk13 = MuMeshExtractor.ExtractFile(Path.Combine(root, "GameData", "Squad", "Spaces", "Mk1-3", "model.mu"));
+        var mk13 = InstallCache.MuExtract(Path.Combine(root, "GameData", "Squad", "Spaces", "Mk1-3", "model.mu"));
         var parents = new Dictionary<string, string?>(StringComparer.Ordinal);
         Visit(mk13.RootObject!, null, (n, p) => parents[n.Name] = p?.Name);
         Assert.Equal(parents["pilotCamera_01"], parents["pilotCamera_02"]);
@@ -258,7 +257,7 @@ INTERNAL
         int files = 0, cameras = 0, nested = 0;
         foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories))
         {
-            var model = MuMeshExtractor.ExtractFile(path);
+            var model = InstallCache.MuExtract(path);
             if (model.RootObject is not { } rootObject)
                 continue;
             var any = false;

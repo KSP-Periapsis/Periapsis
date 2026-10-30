@@ -20,7 +20,6 @@ namespace Periapsis.Sim.Tests;
 /// </list>
 /// They need the reference install and return early without one.
 /// </summary>
-[Trait("Tier", "Install")]
 public class TurnDirection278Tests
 {
     private readonly ITestOutputHelper _out;
@@ -58,11 +57,12 @@ public class TurnDirection278Tests
     private static double FlightInputPitchDown() =>
         FlightInputRules.Evaluate(new FlightInputFrame { PitchNoseDownHeld = true, DeltaTime = Dt, CurrentWarp = 1.0 }).PitchRate;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Yaw_right_held_on_the_runway_raises_the_heading()
     {
         var result = Create(Path.Combine("Ships", "SPH", "Aeris 4A.craft"), runway: true, onPad: true);
-        if (result is null) return;
+        Assert.NotNull(result);
         var session = result.Session;
         for (var i = 0; i < 120; i++)
             session.Step(Dt);
@@ -119,11 +119,12 @@ public class TurnDirection278Tests
         }
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Yaw_right_in_space_turns_the_nose_toward_the_physical_right()
     {
         var session = OrbitSession();
-        if (session is null) return;
+        Assert.NotNull(session);
         Assert.True(session.AttitudeDynamicsActive, "the fixture must run the attitude dynamics, or the test measures nothing");
         var (nose0, _, right0) = ControlAxes(session);
         Hold(session, 0, FlightInputYaw(), 0, 300);
@@ -134,11 +135,12 @@ public class TurnDirection278Tests
     }
 
     /// <summary>Plan 330: a rocket on the pad has its pilot's right to the east: the HUD reads heading 090 and a yaw-right command tips the nose east (it read 270 and tipped west).</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Rocket_on_the_pad_reads_heading_090_and_its_right_is_east()
     {
         var result = Create(Path.Combine("Ships", "VAB", "Kerbal X.craft"), runway: false, onPad: true);
-        if (result is null) return;
+        Assert.NotNull(result);
         var session = result.Session;
         for (var i = 0; i < 60; i++)
             session.Step(Dt);
@@ -155,11 +157,12 @@ public class TurnDirection278Tests
     }
 
     /// <summary>Plan 330: launched from the pad, holding D leans the rocket east (the nose's horizontal part points east, heading 090); it leaned west before.</summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Holding_D_after_lift_off_leans_the_pad_rocket_east()
     {
         var result = Create(Path.Combine("Ships", "VAB", "Kerbal X.craft"), runway: false, onPad: true);
-        if (result is null) return;
+        Assert.NotNull(result);
         var session = result.Session;
         session.StabilityAssistEnabled = false;
         for (var i = 0; i < 60; i++)
@@ -186,11 +189,12 @@ public class TurnDirection278Tests
         Assert.InRange(hud.HeadingDegrees, 60.0, 120.0);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Roll_right_in_space_takes_the_right_wing_down()
     {
         var session = OrbitSession();
-        if (session is null) return;
+        Assert.NotNull(session);
         Assert.True(session.AttitudeDynamicsActive);
         var (_, up0, right0) = ControlAxes(session);
         Hold(session, 0, 0, FlightInputRoll(), 300);
@@ -224,7 +228,7 @@ public class TurnDirection278Tests
         return (state.Velocity, axes, expected);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData("right")]
     [InlineData("up")]
     [InlineData("forward")]
@@ -247,11 +251,12 @@ public class TurnDirection278Tests
         Assert.InRange(along / pushed.Value.ExpectedDv, 0.9, 1.1);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Pitch_nose_down_in_space_takes_the_nose_below_the_horizon()
     {
         var session = OrbitSession();
-        if (session is null) return;
+        Assert.NotNull(session);
         Assert.True(session.AttitudeDynamicsActive);
         var (nose0, up0, _) = ControlAxes(session);
         Hold(session, FlightInputPitchDown(), 0, 0, 300);

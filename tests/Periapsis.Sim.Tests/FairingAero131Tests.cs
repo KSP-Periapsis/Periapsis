@@ -22,7 +22,6 @@ namespace Periapsis.Sim.Tests;
 /// flies the drag of its smooth shell; a deployed one does neither. Synthetic stack first (fairing at the origin, +Y the
 /// axis), then the stock craft read from the install (corpus-guarded).
 /// </summary>
-[Trait("Tier", "Install")]
 public class FairingAero131Tests
 {
     private readonly ITestOutputHelper _out;
@@ -97,7 +96,7 @@ public class FairingAero131Tests
 
     // -- enclosure -------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_part_inside_the_profile_is_enclosed_and_the_fairing_and_outsiders_are_not()
     {
         var parts = Stack(("pay_2", "pay", new Vec3(0, 1, 0)), ("out_3", "out", new Vec3(1.6, 1, 0)),
@@ -107,7 +106,7 @@ public class FairingAero131Tests
         Assert.Equal(new[] { "pay_2" }, fairing.EnclosedPartIds);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_box_that_reaches_outside_the_shell_is_not_enclosed()
     {
         // 'wide' is 2.4 m across: its corners sit at radial 1.7 against a shell radius of 1.0 (+0.1 margin).
@@ -115,7 +114,7 @@ public class FairingAero131Tests
         Assert.Empty(Occlusion(parts).Fairings![0].EnclosedPartIds);
     }
 
-    [InstallFact]
+    [Fact]
     public void Enclosure_follows_the_taper_at_the_nose()
     {
         // At h = 2.8 the shell is 0.36 m in radius; a 0.5 m box centred there has top corners above the shell end.
@@ -127,7 +126,7 @@ public class FairingAero131Tests
         Assert.DoesNotContain("pay_2", Occlusion(tip).Fairings![0].EnclosedPartIds);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_craft_without_a_fairing_has_no_fairing_state_and_apply_changes_nothing()
     {
         var parts = new List<CraftAssemblyPart> { Part("pay_1", "pay", Vec3.Zero) };
@@ -138,7 +137,7 @@ public class FairingAero131Tests
 
     // -- shell cube ------------------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void The_shell_cube_has_the_frontal_area_pi_r_squared_and_the_silhouette_on_the_sides()
     {
         var shell = Shell();
@@ -161,7 +160,7 @@ public class FairingAero131Tests
         Assert.InRange(cube.Centre.Y, 0.5, 2.0);
     }
 
-    [InstallTheory]
+    [Theory]
     [InlineData(0.0, 1.0, 0.1)]
     [InlineData(1.0, 1.0, 1.0)]
     [InlineData(0.5, 1.0, 0.325)]
@@ -171,7 +170,7 @@ public class FairingAero131Tests
     // Plan 174: every cube is shaped by its coefficients again, so the taper credit of plan 131 applies and a pointed shell
     // drags less than the base plate. Plan 173 asserted the opposite from a GDLV3 comparison that used flattened reference
     // cubes (OBS-2026-10-11 section 4.8); that comparison is not a reference.
-    [InstallFact]
+    [Fact]
     public void A_pointed_shell_flies_less_axial_drag_than_the_base_plate_it_replaces()
     {
         var parts = Stack();
@@ -184,7 +183,7 @@ public class FairingAero131Tests
 
     // -- shielding and deploy --------------------------------------------------------------------------
 
-    [InstallFact]
+    [Fact]
     public void A_payload_inside_a_closed_fairing_makes_no_drag_and_after_deploy_it_does()
     {
         var parts = Stack(("pay_2", "pay", new Vec3(0, 1, 0)));
@@ -205,7 +204,7 @@ public class FairingAero131Tests
         Assert.Equal(fairingOwn.DragForce.Magnitude + payloadAlone.DragForce.Magnitude, deployed.DragForce.Magnitude, 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_part_outside_the_profile_flies_in_the_air_whatever_the_fairing_does()
     {
         var parts = Stack(("out_2", "out", new Vec3(1.6, 1, 0)));
@@ -217,7 +216,7 @@ public class FairingAero131Tests
         Assert.Equal(shellOnly.DragForce.Magnitude + outsider.DragForce.Magnitude, closed.DragForce.Magnitude, 6);
     }
 
-    [InstallFact]
+    [Fact]
     public void A_shielded_part_makes_no_body_lift_and_a_deployed_one_does()
     {
         var parts = Stack(("pay_2", "pay", new Vec3(0, 1, 0)));
@@ -229,7 +228,7 @@ public class FairingAero131Tests
         Assert.True(deployed.LiftForce.Magnitude > 1e-6, "an exposed box lifts when the flow meets its side");
     }
 
-    [InstallFact]
+    [Fact]
     public void A_shielded_part_has_no_exposed_area_but_keeps_its_radiating_area()
     {
         var parts = Stack(("pay_2", "pay", new Vec3(0, 1, 0)));
@@ -247,7 +246,7 @@ public class FairingAero131Tests
         Assert.True(deployed["pay_2"].ExposedArea > 0);
     }
 
-    [InstallFact]
+    [Fact]
     public void The_fairing_is_deployed_by_its_instance_id_and_only_its_own()
     {
         var parts = Stack(("pay_2", "pay", new Vec3(0, 1, 0)));
@@ -310,13 +309,13 @@ public class FairingAero131Tests
     /// <summary>Where the lateral force acts along the nose axis, m ahead of the centre of mass (+ is ahead, destabilizing).</summary>
     private static double CentreOfPressureAhead(VesselAeroResult r) => r.NetTorque.Y / r.NetForce.X;
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_axis_sign_the_part_on_the_fairings_top_node_lies_along_its_plus_Y()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var ships = Path.Combine(root, "Ships");
-        if (!Directory.Exists(ships)) { _out.WriteLine("no Ships"); return; }
+        Assert.True(Directory.Exists(ships), "missing in the install: " + ships);
 
         int craft = 0, fairings = 0, topChecked = 0, topAbove = 0, bottomChecked = 0, bottomBelow = 0;
         foreach (var path in CraftCorpus.EnumerateCraftFiles(ships))
@@ -346,11 +345,12 @@ public class FairingAero131Tests
         Assert.Equal(bottomChecked, bottomBelow);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_Ariane_encloses_its_payload_and_keeps_the_engine_out()
     {
         var s = LoadStock("Ariane 5");
-        if (s == null) return;
+        Assert.NotNull(s);
         var fairing = Assert.Single(s.Occlusion.Fairings!);
         var byId = s.Parts.ToDictionary(p => p.PartInstanceId);
         _out.WriteLine($"{s.Parts.Count} parts; fairing {fairing.FairingInstanceId} encloses {fairing.EnclosedPartIds.Count}:");
@@ -362,13 +362,14 @@ public class FairingAero131Tests
         Assert.DoesNotContain(fairing.FairingInstanceId, fairing.EnclosedPartIds);
     }
 
+    [Trait("Tier", "Install")]
     [InstallTheory]
     [InlineData(0.8, 270.0, 0.6)]
     [InlineData(0.5, 170.0, 1.0)]
     public void Corpus_Ariane_centre_of_pressure_in_a_sideslip_with_and_without_the_shell(double mach, double speed, double density)
     {
         var s = LoadStock("Ariane 5");
-        if (s == null) return;
+        Assert.NotNull(s);
         var slip = new Vec3(System.Math.Sin(5 * System.Math.PI / 180), 0, System.Math.Cos(5 * System.Math.PI / 180));
         var bare = StockAero(s, s.Occlusion, slip, speed, mach, density);
         var closed = StockAero(s, FairingAero.Apply(s.Occlusion, None), slip, speed, mach, density);
@@ -433,11 +434,12 @@ public class FairingAero131Tests
         return session;
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_a_closed_fairing_shields_the_payload_heat_and_deploying_it_exposes_the_payload()
     {
         var session = FlyingAriane(6500, 250);
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
 
         var fairing = Assert.Single(session.FairingReadouts());
@@ -467,11 +469,12 @@ public class FairingAero131Tests
         Assert.Equal(closed.TotalArea, deployed.TotalArea, 9);
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_session_the_fairings_stage_deploys_it()
     {
         var session = FlyingAriane(6500, 250);
-        if (session == null) return;
+        Assert.NotNull(session);
         session.Step(0.02);
         Assert.False(Assert.Single(session.FairingReadouts()).Deployed);
 

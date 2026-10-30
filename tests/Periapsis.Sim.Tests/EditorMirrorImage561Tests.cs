@@ -92,9 +92,7 @@ public class EditorMirrorImage561Tests
     [InstallFact]
     public void Every_surface_part_twin_is_the_mirror_image_along_the_fuselage()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var normals = new[] { new Vec3(1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, -1).Normalized, new Vec3(0, 0, 1) };
         // Plan 585: off-cardinal mounts (belly, diagonals) and the player's own tilt, swept for the exact-mount check only (parts whose mount direction is tilted off its axis, the landing legs).

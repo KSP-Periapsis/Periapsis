@@ -21,8 +21,7 @@ public class StageIconClassifierTests
     [InstallFact]
     public void Corpus_every_stageable_part_is_classified_with_correct_counts()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
@@ -126,8 +125,7 @@ public class StageIconClassifierTests
     [InstallFact]
     public void Unknown_stagingIcon_key_falls_through_to_module_rules()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
 
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));

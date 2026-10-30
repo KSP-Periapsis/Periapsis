@@ -26,7 +26,7 @@ public class ServiceBay549Tests
     public void A_one_node_part_held_inside_the_bay_snaps_to_the_inner_node_and_outside_to_the_outer_one(string bayName)
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bay = cat.ByName[bayName];
         var cap = PartDefinition.Parse("PART\n{\n name = capA\n rescaleFactor = 1\n node_stack_bottom = 0,-0.1,0,0,-1,0,1\n attachRules = 1,1,1,1,0\n}\n");
         var plug = PartDefinition.Parse("PART\n{\n name = plugA\n rescaleFactor = 1\n node_stack_top = 0,0.1,0,0,1,0,1\n attachRules = 1,1,1,1,0\n}\n");
@@ -65,7 +65,7 @@ public class ServiceBay549Tests
     public void A_stock_part_held_inside_the_bay_snaps_to_an_inner_node(string bayName, string heldName)
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bay = cat.ByName[bayName];
         var held = cat.ByName[heldName];
         var draft = new EditorAssemblyDraft();

@@ -112,8 +112,7 @@ public class SeparationDrag522Tests
     [InstallFact]
     public void Lone_pod_drag_is_smooth_over_ten_seconds()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
         var bodiesText = InstallCache.StockBodiesText(dataDir);
@@ -160,8 +159,7 @@ public class SeparationDrag522Tests
     [InstallFact]
     public void Capsule_and_stage_decelerate_by_their_own_drag_over_mass()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
         var bodiesText = InstallCache.StockBodiesText(dataDir);

@@ -8,10 +8,9 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 575: a spent single-use experiment (Mystery Goo) is reset from outside by a scientist of the install's ScienceResetSkill level; a pilot is refused with the level named.</summary>
-[Trait("Tier", "Install")]
 public class EvaScienceReset575Tests
 {
-    [InstallFact]
+    [Fact]
     public void ScienceResetRefusal_NamesTheLevelAndTheTrait()
     {
         Assert.Null(CrewTraits.ScienceResetRefusal(null, CrewRole.Scientist, 1));
@@ -20,12 +19,11 @@ public class EvaScienceReset575Tests
         Assert.Equal("Needs a level 1 scientist", CrewTraits.ScienceResetRefusal(null, CrewRole.Engineer, 5));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_ScientistResetsTheGooBesideTheCraft_PilotIsRefused()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var s = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", "Science Jr.craft"),

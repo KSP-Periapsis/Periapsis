@@ -19,8 +19,7 @@ public class BoosterOnRadialDecoupler595Tests
     [InstallFact]
     public void Every_surface_part_on_a_decoupler_pair_keeps_its_vertical_in_the_vab_twin()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         Assert.True(EditorPlacement.TryGetSurfaceNode(dec.GetAttachmentNodes(), out var decNode));
@@ -60,8 +59,7 @@ public class BoosterOnRadialDecoupler595Tests
     [InlineData("solidBooster_v2", 4)]
     public void Ring_twins_of_a_booster_on_decouplers_stand_up(string booster, int count)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         var srb = cat.ByName[booster];
@@ -90,8 +88,7 @@ public class BoosterOnRadialDecoupler595Tests
     [InlineData("liquidEngine", false)]
     public void Solid_boosters_are_radial_first(string name, bool expected)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         Assert.Equal(expected, EditorPlacement.IsRadialFirst(cat.ByName[name]));
     }
@@ -103,8 +100,7 @@ public class BoosterOnRadialDecoupler595Tests
     [InlineData("Clydesdale")]
     public void The_twin_booster_on_the_opposite_decoupler_stands_up_like_the_primary(string booster)
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         var srb = cat.ByName[booster];

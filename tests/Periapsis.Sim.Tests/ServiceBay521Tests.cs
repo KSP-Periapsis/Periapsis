@@ -25,7 +25,7 @@ public class ServiceBay521Tests
     public void Every_part_offers_every_stack_node_its_config_declares()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bad = new List<string>();
         foreach (var def in cat.Parts)
         {
@@ -44,7 +44,7 @@ public class ServiceBay521Tests
     public void A_service_bay_offers_four_stack_nodes_and_a_part_snaps_to_the_top_one_as_to_the_bottom_one(string bayName)
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bay = cat.ByName[bayName];
         var tank = cat.ByName["fuelTank"];
         var pod = cat.ByName["probeCoreOcto_v2"];
@@ -80,7 +80,7 @@ public class ServiceBay521Tests
     public void A_one_node_part_held_between_the_outer_and_inner_node_snaps_to_the_outer_one()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bay = cat.ByName["ServiceBay_125_v2"];
         var cap = PartDefinition.Parse("PART\n{\n name = capA\n rescaleFactor = 1\n node_stack_bottom = 0,-0.1,0,0,-1,0,1\n attachRules = 1,1,1,1,0\n}\n");
         var plug = PartDefinition.Parse("PART\n{\n name = plugA\n rescaleFactor = 1\n node_stack_top = 0,0.1,0,0,1,0,1\n attachRules = 1,1,1,1,0\n}\n");
@@ -100,7 +100,7 @@ public class ServiceBay521Tests
     public void A_service_bay_window_has_an_open_close_row_and_the_choice_is_kept()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var bay = cat.ByName["ServiceBay_125_v2"];
         Assert.True(PartWindowModel.IsEditorDeployable(bay));
         var draft = new EditorAssemblyDraft();
@@ -118,7 +118,7 @@ public class ServiceBay521Tests
     public void Every_part_with_the_animation_module_gets_the_editor_row_except_engines_grapples_and_one_shots()
     {
         var cat = Catalogue();
-        if (cat == null) return;
+        Assert.NotNull(cat);
         var withModule = cat.Parts.Where(AnimateGenericDeploy.HasModule).ToList();
         var missing = withModule.Where(d => !PartWindowModel.IsEditorDeployable(d)).Select(d => d.Name).OrderBy(n => n).ToList();
         _out.WriteLine($"{withModule.Count} parts with the module; no editor row: {string.Join(", ", missing)}");

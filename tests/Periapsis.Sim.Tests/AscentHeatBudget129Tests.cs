@@ -101,7 +101,7 @@ public class AscentHeatBudget129Tests
     public void Corpus_battery_budget_at_38km_and_1093(double flightPathDegrees)
     {
         var session = Flying(flightPathDegrees);
-        if (session == null) return;
+        Assert.NotNull(session);
 
         session.Step(0.02);
         var all = session.ThermalBudget("");
@@ -128,7 +128,7 @@ public class AscentHeatBudget129Tests
     public void Corpus_battery_part_data_and_time_to_limit()
     {
         var session = Flying(40.0);
-        if (session == null) return;
+        Assert.NotNull(session);
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var def = catalogue.Parts.Single(p => p.Name == "ksp_r_largeBatteryPack");

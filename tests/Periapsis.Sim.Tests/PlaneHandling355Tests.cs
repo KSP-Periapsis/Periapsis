@@ -78,11 +78,11 @@ public class PlaneHandling355Tests
     // Geometry against the owner's picture of the reference SPH (docs/plans/355-plane-handling.md section 2)
     // -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Centre_of_mass_and_centre_of_lift_sit_where_the_reference_editor_shows_them()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.CaptureDragBreakdown = true;
         var kInv = s.ControlFrame.Inverse;
         var parts = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
@@ -126,11 +126,11 @@ public class PlaneHandling355Tests
         Assert.True(neutralPoint > 0.2, $"neutral point {neutralPoint:F2} m behind the centre of mass");
     }
 
-    [Fact]
+    [InstallFact]
     public void Whole_craft_lift_still_matches_the_reference_readings()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.CaptureDragBreakdown = true;
         var kInv = s.ControlFrame.Inverse;
         // OBS-2026-10-11 section 4.2, 160 m/s at 500 m: whole-vessel lift (N). Within 15 % (the AoA 0 reading is the loosest, +8.5 %).
@@ -149,11 +149,11 @@ public class PlaneHandling355Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_scalar_inertia_is_not_smaller_than_the_pitch_inertia_of_the_parts()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         var f = typeof(DemoFreePlaySession).GetField("_partExtentsByPartName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var ext = (IReadOnlyDictionary<string, Periapsis.Data.Parts.DragCube>)f.GetValue(s)!;
         var kInv = s.ControlFrame.Inverse;
@@ -186,14 +186,14 @@ public class PlaneHandling355Tests
     // Acceptance (1): the stick centred, cruise holds altitude
     // -----------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(1.0, 4.1)]
     [InlineData(0.5, 3.0)]
     [InlineData(0.1, 2.4)]
     public void With_the_stick_centred_and_assist_on_cruise_holds_altitude(double fuel, double startAoa)
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         Plane355.SetFuel(s, fuel);
         s.StabilityAssistEnabled = true;
         Stage(s);
@@ -212,11 +212,11 @@ public class PlaneHandling355Tests
         Assert.InRange(minVs, -5.0, 5.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Without_assist_the_trim_is_set_by_the_geometry_and_needs_a_fifth_of_the_stick()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = false;
         // Hands off: the nose settles where the pitch moment is zero, below the angle that lifts the weight.
         Plane355.Place(s, 5800, 300, 0.0);
@@ -237,11 +237,11 @@ public class PlaneHandling355Tests
     // Acceptance (2): a sharp full elevator input settles without a bounce
     // -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void A_sharp_full_elevator_pulse_settles_with_a_slight_overshoot()
     {
         var s = Fresh(assist: true, aoa: 4.1);
-        if (s is null) return;
+        Assert.NotNull(s);
         for (var i = 0; i < 60 * 4; i++) Fly(s);
         double release = 0, highest = -99, lowest = 99, aoaMinLate = 99, aoaFinal = 0;
         for (var step = 0; step < 60 * 10; step++)
@@ -264,11 +264,11 @@ public class PlaneHandling355Tests
         Assert.True(System.Math.Abs(aoaFinal - aoaMinLate) < 0.5, $"AoA settles: min after 3 s {aoaMinLate:F2}, at 10 s {aoaFinal:F2}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Without_assist_the_free_short_period_response_is_damped()
     {
         var s = Plane355.Make();
-        if (s is null) return;
+        Assert.NotNull(s);
         s.StabilityAssistEnabled = false;
         Plane355.Place(s, 5800, 300, -1.2 + 6.0);
         var samples = new List<double>();
@@ -292,13 +292,13 @@ public class PlaneHandling355Tests
     // Acceptance (3): a sideslip disturbance weathervanes back within a few seconds
     // -----------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(true)]
     [InlineData(false)]
     public void A_sideslip_disturbance_weathervanes_back_within_a_few_seconds(bool assist)
     {
         var s = Fresh(assist, aoa: 4.1, beta: 5.0);
-        if (s is null) return;
+        Assert.NotNull(s);
         double worstLate = 0;
         var line = "";
         for (var step = 0; step < 60 * 10; step++)
@@ -314,11 +314,11 @@ public class PlaneHandling355Tests
         Assert.True(worstLate <= 1.0, $"sideslip after 3.5 s {worstLate:F2} deg");
     }
 
-    [Fact]
+    [InstallFact]
     public void With_assist_on_the_sideslip_does_not_swing_through_the_airflow()
     {
         var s = Fresh(assist: true, aoa: 4.1, beta: 5.0);
-        if (s is null) return;
+        Assert.NotNull(s);
         double first = 0, opposite = 0;
         for (var step = 0; step < 60 * 10; step++)
         {

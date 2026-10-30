@@ -9,15 +9,13 @@ namespace Periapsis.Data.Tests;
 /// Tests for wheel module parsing (plan 039a, extended in plan 068).
 /// Includes both unit tests and corpus-backed measurement tests.
 /// </summary>
-[Trait("Tier", "Install")]
 public class WheelPartDataTests
 {
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_every_stock_wheel_part_has_a_finite_positive_radius()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var (cat, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var wheels = 0;
         foreach (var part in cat.Parts)
@@ -29,7 +27,7 @@ public class WheelPartDataTests
         Assert.True(wheels > 5, "wheel parts found: " + wheels);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_single_wheel_module()
     {
         var text = @"
@@ -95,7 +93,7 @@ PART
         Assert.Equal("SteeringPivot", spec.SteeringTransformName);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_no_module_returns_false()
     {
         var text = @"
@@ -110,7 +108,7 @@ PART
         Assert.False(found);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_large_wheel_motor_steering()
     {
         // ModuleWheelMotorSteering combines motor and steering (like the XL3 wheel)
@@ -163,7 +161,7 @@ PART
         Assert.True(spec.HasBrakes);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_missing_suspension_uses_defaults()
     {
         var text = @"
@@ -199,7 +197,7 @@ PART
 
     // ── New tests for plan 068 wheel kind and flags ────────────────
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_motorized_kind()
     {
         var text = @"
@@ -228,7 +226,7 @@ PART
         Assert.False(spec.KindIsFallback);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_free_kind()
     {
         var text = @"
@@ -257,7 +255,7 @@ PART
         Assert.False(spec.KindIsFallback);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_leg_kind()
     {
         var text = @"
@@ -286,7 +284,7 @@ PART
         Assert.False(spec.KindIsFallback);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_missing_wheeltype_defaults_to_free_with_fallback()
     {
         var text = @"
@@ -314,7 +312,7 @@ PART
         Assert.True(spec.KindIsFallback);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_unknown_wheeltype_defaults_to_free_with_fallback()
     {
         var text = @"
@@ -343,7 +341,7 @@ PART
         Assert.True(spec.KindIsFallback);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_has_brakes()
     {
         var text = @"
@@ -375,7 +373,7 @@ PART
         Assert.True(spec!.HasBrakes);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_no_brakes()
     {
         var text = @"
@@ -402,7 +400,7 @@ PART
         Assert.False(spec!.HasBrakes);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_deployable()
     {
         var text = @"
@@ -435,7 +433,7 @@ PART
         Assert.True(spec!.Deployable);
     }
 
-    [InstallFact]
+    [Fact]
     public void TryParseWheel_not_deployable()
     {
         var text = @"
@@ -468,6 +466,7 @@ PART
     /// Parse every wheel part in the corpus and report success count (N of N).
     /// Corpus-backed: skips when no reference install is present.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void CorpusWheelParts_AllParsableWithoutException()
     {
@@ -475,9 +474,7 @@ PART
         if (dataDirectory == null)
             return; // Corpus not available, skip this test.
 
-        var installRoot = KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = KspCorpus.InstallRootRequired;
 
         var gameDataPath = Path.Combine(installRoot, "GameData");
         if (!Directory.Exists(gameDataPath))
@@ -516,6 +513,7 @@ PART
     /// Expected result: Motorized 4, Free 6, Leg 3, fallback 0 of 13.
     /// Corpus-backed: skips when no reference install is present.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void CorpusWheelParts_CountByKind()
     {
@@ -523,9 +521,7 @@ PART
         if (dataDirectory == null)
             return; // Corpus not available, skip this test.
 
-        var installRoot = KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = KspCorpus.InstallRootRequired;
 
         var gameDataPath = Path.Combine(installRoot, "GameData");
         if (!Directory.Exists(gameDataPath))
@@ -590,12 +586,11 @@ PART
     /// Plan 068: the motor torque curve and the low-slip friction are read from the corpus. The
     /// 3-field key (<c>10  0.66 0</c> after comment stripping) must parse as (10, 0.66).
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void CorpusRoverWheel_TorqueCurveAndAdherentFriction()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null)
-            return;
+        var root = KspCorpus.InstallRootRequired;
         var index = PartConfigIndex.BuildFromGameData(Path.Combine(root, "GameData"), out _);
         WheelSpec? found = null;
         foreach (var entry in index.Entries.Values)
@@ -619,6 +614,7 @@ PART
     /// <summary>
     /// Verify that BuildByPartName correctly indexes wheel data by part name.
     /// </summary>
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void BuildByPartName_IndexesWheelsByPartName()
     {
@@ -626,9 +622,7 @@ PART
         if (dataDirectory == null)
             return; // Corpus not available, skip this test.
 
-        var installRoot = KspCorpus.InstallRoot;
-        if (installRoot == null)
-            return;
+        var installRoot = KspCorpus.InstallRootRequired;
 
         var gameDataPath = Path.Combine(installRoot, "GameData");
         if (!Directory.Exists(gameDataPath))

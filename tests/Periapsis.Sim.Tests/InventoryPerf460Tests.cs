@@ -112,8 +112,7 @@ public class InventoryPerf460Tests
     [InstallFact]
     public void A_craft_without_inventory_content_adds_no_state_and_a_step_leaves_the_inventory_states_untouched()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var plain = Launch(root, ManyContainersCraft(0));
         Assert.Null(plain.Session.World.Vessels[P].InventoryStates);
         for (var i = 0; i < 100; i++)
@@ -132,8 +131,7 @@ public class InventoryPerf460Tests
     [InstallFact]
     public void Stored_items_do_not_change_the_flight_of_a_craft_and_a_save_mid_outing_returns_every_container_and_the_persons_slots()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var full = Launch(root, ManyContainersCraft(12));
         using var bare = Launch(root, ManyContainersCraft(12));
         bare.Session.World.SetInventoryStates(P, null);
@@ -168,8 +166,7 @@ public class InventoryPerf460Tests
     [InstallFact]
     public void The_persons_item_answers_follow_a_change_through_the_cache()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         using var rig = Launch(root, ManyContainersCraft(1));
         var s = rig.Session;
         Assert.Null(s.GoEva(rig.Name));
@@ -188,8 +185,7 @@ public class InventoryPerf460Tests
     [InstallFact]
     public void Inventory_cost_per_step_and_per_refresh_on_a_craft_with_many_containers()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
         Measure(root, ManyContainersCraft(120), null, "120 containers");
     }
 

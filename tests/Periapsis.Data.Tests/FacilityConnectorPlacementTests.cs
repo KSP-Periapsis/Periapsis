@@ -9,19 +9,19 @@ namespace Periapsis.Data.Tests;
 /// Plan 223: the eight paved connectors share a pool of four prefabs whose own roots are fixed authoring
 /// positions, so the placement is each connector node's own transform (composed with its <c>Grounds</c> parent).
 /// </summary>
-[Trait("Tier", "Install")]
 public class FacilityConnectorPlacementTests
 {
     private readonly ITestOutputHelper _out;
     public FacilityConnectorPlacementTests(ITestOutputHelper output) { _out = output; }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ConnectorNodes_HaveDistinctSitePositions_AtThePlateau()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (KspCorpus.InstallRoot == null || dataDir == null) return;
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var catalogue = FacilityCatalogue.Build(SerializedFile.Parse(File.ReadAllBytes(path)));
         var positions = new List<(float, float, float)>();
@@ -45,13 +45,14 @@ public class FacilityConnectorPlacementTests
         Assert.Equal(8, positions.Distinct().Count());
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void ConnectorPool_RootsAreSharedAndPlacedPieceIsTheModelVariant()
     {
         var dataDir = KspCorpus.KspDataDirectory;
         if (KspCorpus.InstallRoot == null || dataDir == null) return;
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var sf = SerializedFile.Open(path);
         var catalogue = FacilityCatalogue.Build(sf);
@@ -72,7 +73,7 @@ public class FacilityConnectorPlacementTests
         Assert.Equal(4, rootPositions.Count);
     }
 
-    [InstallFact]
+    [Fact]
     public void TransformCompose_AppliesParentPositionRotationScale()
     {
         // Parent at (0, 24.8, 0) turned 90 degrees about y, scale 2: a child at (1, -2.5, 0) lands at (0, 19.8, -2).

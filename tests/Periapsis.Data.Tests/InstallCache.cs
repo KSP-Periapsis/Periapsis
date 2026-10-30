@@ -38,6 +38,25 @@ public static class InstallCache
         BodyText.GetOrAdd(Path.GetFullPath(kspDataDirectory),
             _ => new(() => StockBodyConfigGenerator.Generate(BodiesFromInstall(kspDataDirectory), kspDataDirectory))).Value;
 
+    private static readonly ConcurrentDictionary<string, Lazy<(Periapsis.Data.Model.ModelExtract? Extract, System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error)>> Mu = new();
+
+    /// <summary>
+    /// <see cref="Periapsis.Data.Model.MuMeshExtractor.ExtractFile"/>, parsed once per run for a file inside the install (a sweep of all 702 models was repeated by about 40 tests). The extract is read-only;
+    /// a failure is kept and thrown again. A path outside the install (a test's own temp file) is read fresh.
+    /// </summary>
+    public static Periapsis.Data.Model.ModelExtract MuExtract(string path)
+    {
+        if (!InsideInstall(path))
+            return Periapsis.Data.Model.MuMeshExtractor.ExtractFile(path);
+        var entry = Mu.GetOrAdd(Path.GetFullPath(path), p => new(() =>
+        {
+            try { return (Periapsis.Data.Model.MuMeshExtractor.ExtractFile(p), null); }
+            catch (Exception ex) { return (null, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex)); }
+        })).Value;
+        entry.Error?.Throw();
+        return entry.Extract!;
+    }
+
     private static bool InsideInstall(string path)
     {
         var full = Path.GetFullPath(path);

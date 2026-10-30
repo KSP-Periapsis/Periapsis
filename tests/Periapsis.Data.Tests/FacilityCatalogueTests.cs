@@ -16,11 +16,10 @@ public class FacilityCatalogueTests
     {
         // 842C23C1 instances in sharedassets9: 9 (the other 9 are in level scenes, docs/17 §5.1).
         // 1DA4B41F instances: 12 (docs/17 §5.1).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -36,11 +35,10 @@ public class FacilityCatalogueTests
         // Facility nodes found — at least 11 under the space-centre prefab (docs/17 §5.3).
         // We find all components with the facility scriptIds; the exact count under the root
         // requires hierarchy filtering which is refined in later blocks.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -57,11 +55,10 @@ public class FacilityCatalogueTests
         // ~8 nodes are the paved connectors, whose own 2 references point at the shared
         // grounds_3sided/grounds_4sided pool — not Level-named, so ReadTierArray correctly
         // reports no FacilityTierArray for them (a different shape this type does not model).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -89,11 +86,10 @@ public class FacilityCatalogueTests
     public void NonUnitScales_Preserved()
     {
         // Non-unit scales are not dropped — FlagPole has scale 0.15, monolith00 has scale 8 (docs/17 §5.3).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -116,11 +112,10 @@ public class FacilityCatalogueTests
     {
         // Tier-prefab references are collected from all facility nodes (docs/17 §5.1).
         // 9 upgrade × 3 = 27, plus non-upgradable × 3 = at least 33 total.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -134,11 +129,10 @@ public class FacilityCatalogueTests
     public void TierPrefabsByName_Found()
     {
         // Tier prefabs found by name pattern: 33 scene roots matching /(Level[0-9]+$|_lvl[0-9]+$)/ (docs/17 §5.2).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -155,11 +149,10 @@ public class FacilityCatalogueTests
         // on a GameObject FindTierPrefabsByName independently found by the Level/_lvl pattern —
         // this is the check the pre-fix ReadTierArray could never have passed, since its PathIDs
         // were reading into a leading string rather than a real PPtr.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -185,11 +178,10 @@ public class FacilityCatalogueTests
     {
         // A concrete spot check against docs/17 §5.1's own table: VehicleAssemblyBuilding's tiers
         // are VABLevel1, VABLevel2, VABLevel4 (note the tier-3 name gap — Level3 does not exist).
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);
@@ -214,11 +206,10 @@ public class FacilityCatalogueTests
         // docs/17 §5.1: the 8 paved connectors hold 2 references each into a shared pool of just
         // 4 prefabs (grounds_3sided x2, grounds_4sided x2) — a different shape from the 3-tier
         // roster, so these nodes correctly have Tiers == null and ConnectorRefs != null instead.
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null) return;
+        var dataDir = KspCorpus.KspDataDirectoryRequired;
 
         var path = Path.Combine(dataDir, "sharedassets9.assets");
-        if (!File.Exists(path)) return;
+        Assert.True(File.Exists(path), "missing in the install: " + path);
 
         var bytes = File.ReadAllBytes(path);
         var sf = SerializedFile.Parse(bytes);

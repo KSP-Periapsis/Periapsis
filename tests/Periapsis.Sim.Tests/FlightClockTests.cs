@@ -57,7 +57,7 @@ public class FlightClockTests
     public void Probe_fallback_on_the_pad_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = true; });
-        if (result is null) return;
+        Assert.NotNull(result);
         AssertWorldTracksPhysics(result.Session, 120);
     }
 
@@ -65,7 +65,7 @@ public class FlightClockTests
     public void Probe_fallback_in_orbit_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = false; r.AltitudeMetres = 100_000; });
-        if (result is null) return;
+        Assert.NotNull(result);
         result.Session.SetControls(result.Session.CurrentControls with { Throttle = 1.0 });
         AssertWorldTracksPhysics(result.Session, 120);
     }
@@ -74,7 +74,7 @@ public class FlightClockTests
     public void Probe_fallback_flying_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = true; });
-        if (result is null) return;
+        Assert.NotNull(result);
         result.Session.SetControls(result.Session.CurrentControls with { Throttle = 1.0 });
         AssertWorldTracksPhysics(result.Session, 240);
     }
@@ -83,9 +83,9 @@ public class FlightClockTests
     public void Stock_craft_on_the_pad_world_clock_tracks_physics_clock()
     {
         var craft = KerbalXPath();
-        if (craft is null) return;
+        Assert.NotNull(craft);
         var result = Build(r => { r.CraftPath = craft; r.BodyId = KerbinBodyId; r.SpawnOnPad = true; });
-        if (result is null) return;
+        Assert.NotNull(result);
         AssertWorldTracksPhysics(result.Session, 120);
     }
 }

@@ -17,10 +17,9 @@ public class Harvesting208DataTests
     [InstallFact]
     public void Both_drills_and_all_eight_processor_modules_and_the_fuel_cells_are_read()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameData)) return;
+        Assert.True(Directory.Exists(gameData), "missing in the install: " + gameData);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
         // Drills: 2 of the catalogue's parts, 1 module each (docs/25 §2).
@@ -97,10 +96,9 @@ public class Harvesting208DataTests
     [InstallFact]
     public void The_ore_distribution_gives_eight_percent_everywhere_except_the_two_zeroed_bodies()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
-        if (!Directory.Exists(gameData)) return;
+        Assert.True(Directory.Exists(gameData), "missing in the install: " + gameData);
 
         var table = ResourceAbundanceTable.FromDirectory(gameData);
         Assert.Equal(3, table.Count); // 1 global and 2 planetary entries name Ore (docs/25 §5)

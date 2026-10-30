@@ -13,9 +13,7 @@ public sealed class BootModReport624Tests
     [InstallFact]
     public void Boot_lists_every_GameData_entry_of_the_real_install()
     {
-        var real = KspCorpus.RealInstallRoot;
-        if (real == null)
-            return;
+        var real = KspCorpus.RealInstallRootRequired;
         var read = BootstrapData.Fresh(real, parallel: false).Parts;
         var lines = read.Infos.Where(i => i.StartsWith("[Periapsis] GameData folder ", StringComparison.Ordinal)).ToArray();
         var gameData = Path.Combine(real, "GameData");

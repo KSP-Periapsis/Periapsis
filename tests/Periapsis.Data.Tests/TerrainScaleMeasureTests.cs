@@ -32,8 +32,7 @@ public class TerrainScaleMeasureTests
     [InstallFact]
     public void Print_raw_texels_and_current_altitude_at_reference_points()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
 
         var sf = SerializedFile.Parse(File.ReadAllBytes(Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
         var bindings = BodyHeightMapCatalog.ReadAll(sf);

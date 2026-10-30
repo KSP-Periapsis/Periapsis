@@ -7,7 +7,6 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 353: a part's <c>MODEL</c> texture lines replace the texture of the same name beside the model.</summary>
-[Trait("Tier", "Install")]
 public class PartTextureMap353Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,7 +15,7 @@ public class PartTextureMap353Tests
 
     private static PartDefinition Parse(string text) => PartDefinition.Parse(text);
 
-    [InstallFact]
+    [Fact]
     public void The_replacement_is_read_from_the_MODEL_block_that_names_the_model_and_keyed_by_stem()
     {
         var part = Parse("PART\n{\n name = p\n MODEL\n {\n  model = Squad/Parts/Misc/X/p\n  texture = hecsDiffuse.png, Squad/Parts/Command/probeCoreHex_v2/hecsDiffuse\n  texture = n, a\\b\\c\n }\n}\n");
@@ -28,7 +27,7 @@ public class PartTextureMap353Tests
         Assert.Empty(PartTextureMap.Read(Parse("PART\n{\n name = q\n model = Squad/Parts/q\n}\n"), "C:"));
     }
 
-    [InstallFact]
+    [Fact]
     public void Resolve_prefers_the_replacement_over_a_file_of_the_same_name_beside_the_model_and_falls_back_to_beside()
     {
         var root = Path.Combine(Path.GetTempPath(), "periapsis-353-" + Guid.NewGuid().ToString("N"));
@@ -70,11 +69,11 @@ public class PartTextureMap353Tests
         return (BitConverter.ToInt32(header, 16), BitConverter.ToInt32(header, 12));
     }
 
+    [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_the_install_replacements_all_resolve_and_the_HECS2_gets_its_512_pixel_texture_not_the_16_pixel_placeholder()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) { _out.WriteLine("no install"); return; }
+        var root = KspCorpus.InstallRootRequired;
         var gameData = Path.Combine(root, "GameData");
         var (squad, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var (expansion, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "SquadExpansion"));

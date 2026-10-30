@@ -15,8 +15,7 @@ public class RcsNozzleSurvey370Tests
     [InstallFact]
     public void Every_stock_rcs_part_has_a_position_for_each_nozzle()
     {
-        var root = KspCorpus.InstallRoot;
-        if (root == null) return;
+        var root = KspCorpus.InstallRootRequired;
         var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
         Assert.NotEmpty(rcs);
