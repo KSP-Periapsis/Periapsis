@@ -10,17 +10,18 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 380: an RCS part's nozzle set follows the active variant, and a duplicate transform is one nozzle. Counts per stock RCS part, before (every transform) and after (the active variant).</summary>
+[Trait("Tier", "Install")]
 public class RcsNozzles380Tests
 {
     private readonly ITestOutputHelper _out;
     public RcsNozzles380Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Nozzles_per_stock_rcs_part_before_and_after()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var entries = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
         var anyChanged = 0;
         foreach (var pair in entries.OrderBy(p => p.Key, StringComparer.Ordinal))

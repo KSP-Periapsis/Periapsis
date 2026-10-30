@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 606: an armed grabbing unit latches onto what it touches (a vessel by a dock-style union, the ground by a saved marker), and Release, Decouple and
 /// Free Pivot work and survive a save. The capture numbers come from the part config (stock: range 0.1 m, facing 0.733, closing speed 1 m/s).
 /// </summary>
+[Trait("Tier", "Install")]
 public class GrappleCapture606Tests
 {
     private const int BodyId = 2;
@@ -166,7 +167,7 @@ public class GrappleCapture606Tests
 
     // ── The numbers ──
 
-    [Fact]
+    [InstallFact]
     public void Capture_numbers_are_read_from_the_part_config()
     {
         var def = PartCatalogue.FromText(Parts).ByName["test_claw"];
@@ -176,12 +177,12 @@ public class GrappleCapture606Tests
         Assert.Equal(2.5, GrappleCapture.SpecOf(other)!.Value.MaxRelativeSpeed, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Both_stock_grabbing_units_carry_the_numbers_the_rule_uses()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         foreach (var name in new[] { "GrapplingDevice", "smallClaw" })
         {
             var spec = GrappleCapture.SpecOf(catalogue.ByName[name]);
@@ -190,7 +191,7 @@ public class GrappleCapture606Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_latch_test_needs_arming_a_square_facing_and_a_low_closing_speed()
     {
         var spec = GrappleSpec.Stock;
@@ -222,7 +223,7 @@ public class GrappleCapture606Tests
         return w;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_latch_joins_the_two_vessels_at_the_named_parts_without_moving_either()
     {
         var w = TwoVessels(out var claw);
@@ -244,7 +245,7 @@ public class GrappleCapture606Tests
         Assert.InRange(gap, 2.4, 2.6); // 2.5 m apart along the body Z, as the two centres were
     }
 
-    [Fact]
+    [InstallFact]
     public void Release_cuts_the_latch_and_each_piece_gets_its_name_back()
     {
         var w = TwoVessels(out var claw);
@@ -263,7 +264,7 @@ public class GrappleCapture606Tests
         Assert.Null(GrappleCapture.LatchCutId(w.Vessels[0].AssemblyParts, w.Vessels[0].DockedNames, claw));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_claw_on_the_captured_side_hangs_under_the_part_it_holds_and_release_still_cuts_that_edge()
     {
         var w = TwoVessels(out _);
@@ -288,7 +289,7 @@ public class GrappleCapture606Tests
         Assert.Null(w.Vessels[0].DockedNames);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_surface_marker_and_free_pivot_survive_a_save_and_load()
     {
         var w = TwoVessels(out var claw);
@@ -305,7 +306,7 @@ public class GrappleCapture606Tests
         Assert.Null(loaded.Vessels[0].DockedNames);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_latched_pair_and_its_free_pivot_survive_a_save_and_a_release_after_the_load()
     {
         var w = TwoVessels(out var claw);
@@ -325,7 +326,7 @@ public class GrappleCapture606Tests
 
     // ── In a flight ──
 
-    [Fact]
+    [InstallFact]
     public void An_armed_claw_that_touches_another_vessel_latches_onto_it()
     {
         var s = CreateSession("1");
@@ -342,7 +343,7 @@ public class GrappleCapture606Tests
         Assert.Contains(v.AssemblyParts!, p => p.PartInstanceId == "probe_root");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_shielded_claw_does_not_latch()
     {
         var s = CreateSession("0");
@@ -357,7 +358,7 @@ public class GrappleCapture606Tests
         Assert.False(s.IsGrappleLatched(P, claw));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_claw_hit_faster_than_its_capture_speed_bounces_instead_of_latching()
     {
         var s = CreateSession("1");
@@ -369,7 +370,7 @@ public class GrappleCapture606Tests
         Assert.Equal(0, s.GrappleLatchCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_part_menu_offers_Release_Decouple_and_Free_Pivot_and_Release_lets_go()
     {
         var s = CreateSession("1");
@@ -437,7 +438,7 @@ public class GrappleCapture606Tests
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
     }
 
-    [Fact]
+    [InstallFact]
     public void An_armed_claw_standing_on_the_ground_latches_onto_the_surface_and_release_lets_go()
     {
         var s = CreatePadSession("1");
@@ -458,7 +459,7 @@ public class GrappleCapture606Tests
         Assert.False(s.IsGrappleHoldingSurface(P, claw));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_shielded_claw_on_the_ground_holds_nothing()
     {
         var s = CreatePadSession("0");
@@ -468,7 +469,7 @@ public class GrappleCapture606Tests
         Assert.Equal(0, s.GrappleLatchCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void Decouple_cuts_the_unit_off_its_mount_and_Free_Pivot_toggles_and_is_saved()
     {
         var s = CreateSession("1");

@@ -10,12 +10,13 @@ namespace Periapsis.Data.Tests;
 /// Plan 104: census of materials by shader name and the family each gets. Shader names are data literals the loader
 /// must match. Corpus test: early-returns when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ShaderFamilies104Tests
 {
     private readonly ITestOutputHelper _out;
     public ShaderFamilies104Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Shader_names_map_to_the_expected_families()
     {
         var root = KspCorpus.InstallRoot;

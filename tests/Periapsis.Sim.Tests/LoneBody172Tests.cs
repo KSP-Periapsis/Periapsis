@@ -17,13 +17,14 @@ namespace Periapsis.Sim.Tests;
 /// body lift at AoA 7, at 100 / 160 / 256 m/s (Mach 0.2836 / 0.4537 / 0.7259). Plan 172's earlier numbers (12,367 N for a lone
 /// <c>MK1Fuselage</c>) came from flattened cubes (section 4.8) and are withdrawn. Skips silently when no reference install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class LoneBody172Tests
 {
     private const double Deg = System.Math.PI / 180.0;
     private readonly ITestOutputHelper _out;
     public LoneBody172Tests(ITestOutputHelper o) => _out = o;
 
-    [Theory]
+    [InstallTheory]
     // part, speed, mach, drag AoA 0, drag AoA 7, lift AoA 7, AoA-7 drag tolerance, lift tolerance (plan 239 body lift, measured: tanks 9-11 % low, pointyNoseConeB 14-15 % low, solidBooster1-1 6-7 % high; solidBooster1-1 drag 8 % off)
     [InlineData("MK1Fuselage", 100, 0.2836, 5_201.0, 5_804.0, 697.0, 0.01, 0.12)]
     [InlineData("MK1Fuselage", 160, 0.4537, 11_567.0, 12_881.0, 1_785.0, 0.01, 0.12)]

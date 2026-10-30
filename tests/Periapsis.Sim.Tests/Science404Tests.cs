@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 404 (career step 04): the situation classifier, the subject identity and the live readout (<c>docs/33-science-data.md</c> sections 5 and 6).</summary>
+[Trait("Tier", "Install")]
 public class Science404Tests
 {
     private readonly ITestOutputHelper _out;
@@ -25,7 +26,7 @@ public class Science404Tests
     private static ScienceSituationInput Vacuum(double altitude, bool landed = false) =>
         new(altitude, landed, false, 0, 18_000, 60_000);
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0, ScienceSituation.FlyingLow)]
     [InlineData(-5, ScienceSituation.FlyingLow)]
     [InlineData(17_999.9, ScienceSituation.FlyingLow)]
@@ -38,7 +39,7 @@ public class Science404Tests
     public void Over_a_body_with_an_atmosphere_the_boundaries_are_the_thresholds(double altitude, ScienceSituation expected) =>
         Assert.Equal(expected, ScienceSituations.Classify(Air(altitude)));
 
-    [Theory]
+    [InstallTheory]
     [InlineData(100, ScienceSituation.InSpaceLow)]
     [InlineData(18_500, ScienceSituation.InSpaceLow)] // the stored flying threshold means nothing without an atmosphere
     [InlineData(59_999.9, ScienceSituation.InSpaceLow)]
@@ -46,7 +47,7 @@ public class Science404Tests
     public void Over_an_airless_body_there_is_no_flying(double altitude, ScienceSituation expected) =>
         Assert.Equal(expected, ScienceSituations.Classify(Vacuum(altitude)));
 
-    [Fact]
+    [InstallFact]
     public void On_the_ground_it_is_landed_and_in_the_sea_it_is_splashed()
     {
         Assert.Equal(ScienceSituation.Landed, ScienceSituations.Classify(Air(70, landed: true)));
@@ -55,7 +56,7 @@ public class Science404Tests
         Assert.Equal(ScienceSituation.Splashed, ScienceSituations.Classify(Air(-1, landed: true, water: true)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Hysteresis_holds_the_previous_situation_inside_the_band_and_releases_outside_it()
     {
         // Band 1 % of 18,000 m = 180 m each side.
@@ -74,7 +75,7 @@ public class Science404Tests
         Assert.Equal(ScienceSituation.FlyingHigh, ScienceSituations.Classify(Air(18_001), ScienceSituation.FlyingLow, 0.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_bobbing_at_a_threshold_does_not_flip_the_tracked_situation()
     {
         var tracker = new ScienceSituationTracker();
@@ -100,7 +101,7 @@ public class Science404Tests
         ExperimentCatalogue.FromText(
             $"EXPERIMENT_DEFINITION\n{{\n id = {id}\n baseValue = 1\n scienceCap = 1\n dataScale = 1\n requireAtmosphere = {air}\n requireNoAtmosphere = {noAir}\n situationMask = {situations}\n biomeMask = {biomes}\n}}\n").All[0];
 
-    [Fact]
+    [InstallFact]
     public void The_biome_joins_the_subject_only_in_biome_bound_situations()
     {
         var probe = Experiment("probe", 63, 5); // landed and flying low are biome-bound
@@ -115,7 +116,7 @@ public class Science404Tests
         Assert.Equal("flat@BodySrfLanded", ScienceSubjects.Build(unbound, "Body", ScienceSituation.Landed, "Shores").Id);
     }
 
-    [Fact]
+    [InstallFact]
     public void Situation_tokens_are_the_install_result_key_words_and_bits_match_the_mask()
     {
         Assert.Equal(new[] { "SrfLanded", "SrfSplashed", "FlyingLow", "FlyingHigh", "InSpaceLow", "InSpaceHigh" },
@@ -128,7 +129,7 @@ public class Science404Tests
         Assert.Equal(ScienceSituationMask.SurfaceSplashed, ScienceSituation.Splashed.ToMask());
     }
 
-    [Fact]
+    [InstallFact]
     public void Availability_follows_the_situation_mask_and_the_atmosphere_flags()
     {
         var airOnly = Experiment("air", 13, 13, air: true); // landed, flying low, flying high
@@ -169,7 +170,7 @@ public class Science404Tests
         return subject!.Value.Id;
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_pad_the_orbit_bands_and_the_large_moon_surface()
     {
         var s = PadSession();
@@ -227,7 +228,7 @@ public class Science404Tests
         Assert.Equal(ScienceSituation.InSpaceHigh, s.CurrentScienceSituation());
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_flying_low_and_high_inside_the_atmosphere()
     {
         var s = PadSession();

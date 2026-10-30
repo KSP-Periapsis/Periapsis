@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 421 against the reference install: the dictionary keys the engine uses, the real catalogue's numbers in generated offers, and the 66 test-subject parts.</summary>
+[Trait("Tier", "Install")]
 public class ContractsInstall421Tests
 {
     private readonly ITestOutputHelper _out;
@@ -22,7 +23,7 @@ public class ContractsInstall421Tests
     private static LocalizationDictionary? Dictionary(string root) =>
         LocalizationDictionary.Load(File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Localization", "dictionary.cfg")));
 
-    [Fact]
+    [InstallFact]
     public void Every_dictionary_key_the_engine_uses_resolves_to_a_text()
     {
         var root = KspCorpus.InstallRoot;
@@ -41,7 +42,7 @@ public class ContractsInstall421Tests
         Assert.True(keys.Count >= 80);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_text_fills_its_placeholders_and_resolves_nested_keys_and_situation_phrases()
     {
         var root = KspCorpus.InstallRoot;
@@ -76,7 +77,7 @@ public class ContractsInstall421Tests
 
     private static CareerState NewState() => new() { Funds = 25_000 };
 
-    [Fact]
+    [InstallFact]
     public void Offers_from_the_real_catalogue_carry_the_data_numbers_and_render_with_the_dictionary()
     {
         var root = KspCorpus.InstallRoot;
@@ -87,7 +88,7 @@ public class ContractsInstall421Tests
         var difficulty = DifficultyPresets.ForMode("Career");
         var state = NewState();
         var rewards = new CareerRewards(new FundsAccount(state, () => difficulty), new ReputationAccount(state, () => difficulty), null, () => difficulty);
-        var parts = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
+        var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var testParts = parts.Where(p => TestSubjectData.ReadPart(p) is not null).Select(p => new ContractTestPart(p.Name, p.Name, TestSubjectData.ReadPart(p)!)).ToList();
         var seen = new Dictionary<string, int>();
         var rendered = 0;
@@ -128,7 +129,7 @@ public class ContractsInstall421Tests
         Assert.NotNull(rewards);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_flag_at_home_pays_the_data_base_numbers_times_the_agents_stakes()
     {
         var root = KspCorpus.InstallRoot;
@@ -165,13 +166,13 @@ public class ContractsInstall421Tests
         Assert.Fail("no seed in twelve offered a flag");
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_test_subjects_in_the_install_can_be_planned_and_the_count_is_pinned()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var parts = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
+        var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var subjects = parts.Select(TestSubjectData.ReadPart).Where(m => m is not null).Select(m => m!).ToList();
         var home = new ContractBodyInfo("Home", true, false, true, true, 600_000, 70_000, 84_159_286, 1.0);
         var moon = new ContractBodyInfo("Moon", false, false, false, false, 200_000, 0, 2_429_559, 2.0);
@@ -211,7 +212,7 @@ public class ContractsInstall421Tests
         Assert.True(planned >= 500);
     }
 
-    [Fact]
+    [InstallFact]
     public void Test_offers_from_real_parts_render_and_carry_limits_that_fit_their_situation()
     {
         var root = KspCorpus.InstallRoot;
@@ -220,7 +221,7 @@ public class ContractsInstall421Tests
         var catalogue = ContractsCatalogue.FromInstall(root);
         var texts = new ContractTexts(Dictionary(root));
         var difficulty = DifficultyPresets.ForMode("Career");
-        var parts = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
+        var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var testParts = parts.Where(p => TestSubjectData.ReadPart(p) is not null).Select(p => new ContractTestPart(p.Name, p.Name, TestSubjectData.ReadPart(p)!)).ToList();
         var made = 0;
         for (var seed = 1; seed <= 25; seed++)

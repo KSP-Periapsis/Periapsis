@@ -7,6 +7,7 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// Tests for the facility divergence report and skinned mesh renderer (docs/17 §7.2, §14 §7.19.9).
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityDivergenceTests
 {
     // DemoFreePlaySession.StockPad* (sim/Presentation/DemoFreePlaySession.cs), duplicated here rather than
@@ -16,7 +17,7 @@ public class FacilityDivergenceTests
     private const double StockPadLongitudeDegrees = -74.557674;
     private const double StockPadHeightAbovePlateauMetres = 24.835;
 
-    [Fact]
+    [InstallFact]
     public void DivergenceReport_Built()
     {
         // The divergence report can be built from the 0C1973EC direction vector.
@@ -36,7 +37,7 @@ public class FacilityDivergenceTests
         Assert.NotNull(report);
     }
 
-    [Fact]
+    [InstallFact]
     public void DivergenceReport_SeparationIsSaneAgainstRealStockConstants()
     {
         // Regression guard for the SceneStaticObjectPlacement magnitude-band bug: with the wrong band
@@ -65,7 +66,7 @@ public class FacilityDivergenceTests
             "the site instance found is probably not KSC (see the magnitude-band bug this guards against)");
     }
 
-    [Fact]
+    [InstallFact]
     public void StaticObjectPlacement_MagnitudeBandMatchesSpec()
     {
         // docs/17 §3.1's oracle: a real surface direction vector's magnitude lands in [1e4, 1e7] metres
@@ -89,7 +90,7 @@ public class FacilityDivergenceTests
         Assert.InRange(mag, 1e4, 1e7);
     }
 
-    [Fact]
+    [InstallFact]
     public void SkinnedMeshRenderer_Found()
     {
         // SkinnedMeshRenderer (classId 137) objects exist in the corpus (docs/14 §7.19.9).
@@ -112,7 +113,7 @@ public class FacilityDivergenceTests
         Assert.True(total >= 12, $"expected >=12 classId 137 objects, got {total}");
     }
 
-    [Fact]
+    [InstallFact]
     public void SkinnedMeshRenderer_ClassIdExists()
     {
         // classId 137 (SkinnedMeshRenderer) objects exist in the corpus.

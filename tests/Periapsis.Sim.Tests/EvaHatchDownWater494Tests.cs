@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 494: a person who goes outside from a capsule that floats hatch-down must not change where the capsule floats. The capsule used to become a loose
 /// piece that the ground rules put "down on the surface" (its lowest point on the water plane), shoving it up out of the sea.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EvaHatchDownWater494Tests
 {
     private readonly ITestOutputHelper _out;
@@ -71,7 +72,7 @@ public class EvaHatchDownWater494Tests
         return position.Magnitude - body.EquatorialRadius!.Value;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(true)]
     [InlineData(false)]
     public void Going_outside_from_a_capsule_floating_hatch_down_leaves_the_capsule_floating_where_it_was(bool ladder)

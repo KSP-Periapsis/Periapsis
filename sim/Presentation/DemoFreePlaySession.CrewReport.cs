@@ -62,7 +62,8 @@ public sealed partial class DemoFreePlaySession
         if (CrewReportTargetFor(crewName) is not { } t)
             return "no crew report here";
         // Plan 746: a pod that can stack runs the next report; only one that cannot opens the held one.
-        if (ExperimentRunRefusal(t.Vessel, t.PartId, t.Module) is not null && ScienceStateOf(t.Vessel, t.PartId).Module(t.Module).Data is not null)
+        // Plan 760: a second report of the same situation is refused (plan 418's one result per subject), not opened.
+        if (ExperimentRunRefusal(t.Vessel, t.PartId, t.Module) == "holds a result" && ScienceStateOf(t.Vessel, t.PartId).Module(t.Module).Data is not null)
         {
             RequestScienceDialog(new ScienceDialogRequest(t.Vessel, VesselNameOf(t.Vessel), t.PartId, t.Module, ScienceDialogMode.Review));
             return null;

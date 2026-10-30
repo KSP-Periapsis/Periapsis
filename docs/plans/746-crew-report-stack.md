@@ -1,6 +1,6 @@
 # 746 - Crew reports run back to back in a pod
 
-**Status:** DONE (2026-10-29).
+**Status:** DONE (2026-10-29). **Plan 760 (2026-10-30) narrows it**: the move into the container still happens, but only for a report of a different subject; the same subject is refused.
 
 ## Cause
 Plan 703 exempted the crew report from the one-result-per-subject rule, but the pod's module still held a single result, so its button greyed out ("holds a result") until the player took the data out. The original needed an EVA walk (take, put back) to get several.

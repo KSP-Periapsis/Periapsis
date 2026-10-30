@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 192 M1 measurement (no scale assertions): for each reference point, the home body's raw elevation
 /// texels around it and what the sampler's current formula gives. Skipped without an install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class TerrainScaleMeasureTests
 {
     private readonly ITestOutputHelper _out;
@@ -28,7 +29,7 @@ public class TerrainScaleMeasureTests
         (0.0, 0.0, -846.72),
     };
 
-    [Fact]
+    [InstallFact]
     public void Print_raw_texels_and_current_altitude_at_reference_points()
     {
         var root = KspCorpus.InstallRoot;

@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 297: headless measurement of the stock Aeris 4A pitch moment against angle of attack. Corpus-guarded; prints a table.</summary>
+[Trait("Tier", "Install")]
 public class AerisPitchTrim297Tests
 {
     private readonly ITestOutputHelper _out;
@@ -64,7 +65,7 @@ public class AerisPitchTrim297Tests
         s.RefreshLiveMass(force: true);
     }
 
-    [Fact]
+    [InstallFact]
     public void Slope_by_fuel()
     {
         var s = Make();
@@ -119,7 +120,7 @@ public class AerisPitchTrim297Tests
         s.SetPrimaryAttitude(turned);
     }
 
-    [Fact]
+    [InstallFact]
     public void Pitch_moment_vs_aoa_table()
     {
         var s = Make();
@@ -146,7 +147,7 @@ public class AerisPitchTrim297Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Per_surface_lift_at_reference_case()
     {
         var s = Make();
@@ -165,7 +166,7 @@ public class AerisPitchTrim297Tests
                 p.PartName + "/" + p.PartInstanceId, p.LiftNewtons, p.InducedDragNewtons, p.BodyLiftNewtons, p.SurfaceForce.Magnitude));
     }
 
-    [Fact]
+    [InstallFact]
     public void Free_flight_stick_neutral()
     {
         var s = Make();
@@ -195,7 +196,7 @@ public class AerisPitchTrim297Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Mass_point_offset_moves_centre_of_mass_and_inertia()
     {
         // Two 1,000 kg parts 2 m apart on assembly Y; the second carries CoMOffset (0, 0, 0.5) in its own axes and is turned 90 degrees about Y,
@@ -211,7 +212,7 @@ public class AerisPitchTrim297Tests
         Assert.Equal(2125.0, MomentOfInertia.Compute(new[] { a, b }, com), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void CoMOffset_survives_a_save_and_load()
     {
         var bodies = new List<Periapsis.Sim.Bodies.BodyRecord>
@@ -240,12 +241,12 @@ public class AerisPitchTrim297Tests
         Assert.Equal(parts[1].MassPoint.Z, back[1].MassPoint.Z, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Centre_of_mass_shift_by_craft()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var (cat, _) = Periapsis.Data.Parts.PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (cat, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var dens = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(Path.Combine(root, "GameData"));
         foreach (var (dir, name) in new[] { ("VAB", "Kerbal X"), ("SPH", "Aeris 4A") })
         {
@@ -265,7 +266,7 @@ public class AerisPitchTrim297Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Runway_roll_speed_by_time()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

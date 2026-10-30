@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 380, over the install's own craft: every craft loads into the editor draft, each variant a file saves is kept, and what hangs on a moved node still sits on it.</summary>
+[Trait("Tier", "Install")]
 public class VariantCraftLoad380Tests
 {
     private readonly ITestOutputHelper _out;
@@ -15,12 +16,12 @@ public class VariantCraftLoad380Tests
 
     private static bool MovesNodes(PartDefinition def) => def.Variants is { } v && v.Variants.Any(x => x.NodePairs.Count > 0);
 
-    [Fact]
+    [InstallFact]
     public void Stock_craft_load_with_the_variants_they_save_and_keep_their_nodes_joined()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         int craftCount = 0, loaded = 0, variantParts = 0, kept = 0, joints = 0, off = 0, nonDefault = 0, variantJoints = 0, variantOff = 0;
         var warnings = new List<string>();
         var offJoints = new List<string>();

@@ -12,13 +12,14 @@ namespace Periapsis.Data.Tests;
 /// 167 non-legacy clips, the curve count equal to the delta array and the binding widths, each curve's first and last value equal to the clip's own delta, and 127 of the 132 clips of the
 /// player file bound by path hash to an Animator's hierarchy.
 /// </summary>
+[Trait("Tier", "Install")]
 public class MecanimClip352Tests
 {
     private readonly ITestOutputHelper _out;
 
     public MecanimClip352Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void The_path_hash_is_the_standard_crc32()
     {
         Assert.Equal(0xCBF43926u, PathHash.Crc32("123456789"));
@@ -135,7 +136,7 @@ public class MecanimClip352Tests
         return ms.ToArray();
     }
 
-    [Fact]
+    [InstallFact]
     public void A_hand_built_clip_reads_its_blocks_and_bindings()
     {
         var clip = FigureClipParser.ParseNonLegacy(BuildClip());
@@ -167,7 +168,7 @@ public class MecanimClip352Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_legacy_clip_or_bytes_that_do_not_fit_read_as_null()
     {
         Assert.Null(FigureClipParser.ParseNonLegacy(BuildClip(legacy: true)));
@@ -176,7 +177,7 @@ public class MecanimClip352Tests
         Assert.Null(FigureClipParser.ParseNonLegacy(new byte[] { 1, 2, 3 }));
     }
 
-    [Fact]
+    [InstallFact]
     public void Binding_a_clip_to_a_figure_reproduces_the_cubic_and_ignores_unresolved_hashes()
     {
         var clip = FigureClipParser.ParseNonLegacy(BuildClip())!;
@@ -203,7 +204,7 @@ public class MecanimClip352Tests
     private static IEnumerable<string> PlayerFiles(string data) =>
         Directory.GetFiles(data, "sharedassets*.assets").OrderBy(f => f, StringComparer.Ordinal);
 
-    [Fact]
+    [InstallFact]
     public void All_167_non_legacy_clips_parse_and_their_first_and_last_values_match_the_stored_deltas()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -260,7 +261,7 @@ public class MecanimClip352Tests
         Assert.Equal(167, valuesOk);
     }
 
-    [Fact]
+    [InstallFact]
     public void Of_the_132_non_legacy_clips_127_bind_to_an_animator_hierarchy()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -317,7 +318,7 @@ public class MecanimClip352Tests
         Assert.Equal(127, bound);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_in_cockpit_figures_get_their_non_legacy_clips_through_the_reader()
     {
         var data = KspCorpus.KspDataDirectory;

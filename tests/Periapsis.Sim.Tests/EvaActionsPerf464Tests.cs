@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// The cached scan must answer exactly as the reference scan does; the timing is printed, not asserted tightly. Needs PERIAPSIS_KSP_INSTALL and
 /// PERIAPSIS_BENCH_CRAFT (a 600-part craft, never in the repository).
 /// </summary>
+[Trait("Tier", "Install")]
 public class EvaActionsPerf464Tests
 {
     private readonly ITestOutputHelper _out;
@@ -32,8 +33,8 @@ public class EvaActionsPerf464Tests
     {
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var s = DemoFreePlaySession.Create(
             bodyId: BodyId, bodiesConfigText: bodiesText, spawnOnPad: false, externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities,
@@ -88,7 +89,7 @@ public class EvaActionsPerf464Tests
         Assert.Contains(s.GetAvailableActions(P, person), a => a.ActionId == DemoFreePlaySession.ActionBoard);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_cached_boarding_scan_answers_as_the_reference_on_the_600_part_craft()
     {
         var path = Environment.GetEnvironmentVariable("PERIAPSIS_BENCH_CRAFT");

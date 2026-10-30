@@ -9,6 +9,7 @@ namespace Periapsis.Data.Tests;
 /// install is present, against the whole real <c>PartDatabase.cfg</c> — the corpus-wide denominator
 /// this project's standard requires (docs/09-simulation-core.md §1.5.1).
 /// </summary>
+[Trait("Tier", "Install")]
 public class DragCubeSetTests
 {
     /// <summary>
@@ -37,7 +38,7 @@ public class DragCubeSetTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_decodes_the_documented_outer_node_shape()
     {
         const string text = """
@@ -82,7 +83,7 @@ public class DragCubeSetTests
         Assert.Equal(0.3058, cube.Centre.Y, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_keeps_every_label_of_a_multi_variant_part()
     {
         const string text = """
@@ -106,7 +107,7 @@ public class DragCubeSetTests
         Assert.Equal(2.0, part.ByLabel["fullDeflectionPos"].Extent.X);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_rejects_and_counts_a_wrong_arity_line_without_throwing()
     {
         // 23 numbers, not 24.
@@ -130,7 +131,7 @@ public class DragCubeSetTests
         Assert.Contains("24", set.Rejections[0]);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_rejects_a_non_numeric_field_without_throwing()
     {
         const string text = """
@@ -151,7 +152,7 @@ public class DragCubeSetTests
         Assert.Single(set.Rejections);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_tolerates_a_PART_with_no_DRAG_CUBE()
     {
         const string text = """
@@ -168,7 +169,7 @@ public class DragCubeSetTests
         Assert.Empty(set.Rejections);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_adopts_an_orphaned_DRAG_CUBE_into_the_preceding_url()
     {
         // Shape of the reference install's first malformation: the PART header and opening brace are
@@ -199,7 +200,7 @@ public class DragCubeSetTests
         Assert.Equal(2.0, set.ByUrl["Test/orphan"].ByLabel["RETRACTED"].Extent.X);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parse_recovers_a_PART_nested_inside_another_by_a_missing_brace()
     {
         // Shape of the reference install's second malformation: the outer PART never closes, so the
@@ -236,7 +237,7 @@ public class DragCubeSetTests
     /// lines, all with exactly 24 numerics, across 497 parts; this asserts the loader reproduces that
     /// with zero rejections rather than sampling.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void ParseFile_real_PartDatabase_parses_every_cube_line()
     {
         var path = PartDatabasePath;

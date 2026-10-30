@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 608: debris (staged-off parts, craft a decoupler let go) keeps the turning rate it had at separation, a decoupler's push off the
 /// piece's axis spins it, in air it turns under aerodynamic torque, and the rate is saved.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DebrisTumbling608Tests
 {
     private readonly ITestOutputHelper _out;
@@ -32,7 +33,7 @@ public class DebrisTumbling608Tests
 
     private static RailsVessel MakeRails() => new(2, new Periapsis.Sim.Orbit.OrbitalElements(700_000, 0, 0, 0, 0, 0, 0, 2), 0, "Spinner");
 
-    [Fact]
+    [InstallFact]
     public void A_spinning_crafts_dropped_stage_keeps_the_spin_and_moves_on_the_turn()
     {
         var world = MakeWorld();
@@ -56,7 +57,7 @@ public class DebrisTumbling608Tests
         Assert.True(dv.Magnitude > 0.1, $"tangential dv {dv.Magnitude}");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_decoupler_kick_off_the_pieces_axis_imparts_rotation_and_one_on_the_axis_does_not()
     {
         Vec3? Kick(Vec3 decouplerPos)
@@ -83,7 +84,7 @@ public class DebrisTumbling608Tests
         Assert.True(on is null || on.Value.Magnitude < 1e-9, $"on-axis kick rate {on?.Magnitude}");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_turning_rate_round_trips_through_a_save()
     {
         var world = MakeWorld();
@@ -163,8 +164,8 @@ public class DebrisTumbling608Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-tumble608-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -212,7 +213,7 @@ public class DebrisTumbling608Tests
         return 2 * System.Math.Acos(System.Math.Clamp(System.Math.Abs(d.W), 0, 1)) * 180 / System.Math.PI;
     }
 
-    [Fact]
+    [InstallFact]
     public void Atmospheric_debris_turns_under_aerodynamic_torque_and_a_vacuum_piece_without_spin_does_not()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
@@ -227,7 +228,7 @@ public class DebrisTumbling608Tests
         Assert.True(vac.AngleDegrees < 1.0, $"a stage in vacuum with no spin turned {vac.AngleDegrees:F3} deg");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_spun_up_stage_in_vacuum_keeps_turning_at_the_rate_it_had()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;

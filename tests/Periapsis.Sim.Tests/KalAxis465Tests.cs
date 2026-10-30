@@ -12,6 +12,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>plan 465: a KAL's play head bound to a control axis (the stock helicopter's throttle), against the saved form and against the stock Val-Thopter in the air.</summary>
+[Trait("Tier", "Install")]
 public class KalAxis465Tests
 {
     private readonly ITestOutputHelper _output;
@@ -20,7 +21,7 @@ public class KalAxis465Tests
 
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [Fact]
+    [InstallFact]
     public void The_axis_group_of_the_play_head_is_read_from_the_kept_module_text()
     {
         const string text = "AXISGROUPS\n{\n\tsequencePosition\n\t{\n\t\taxisGroup = MainThrottle\n\t\taxisInverted = None\n\t}\n\tsequencePlaySpeed\n\t{\n\t\taxisGroup = Yaw\n\t}\n}\n";
@@ -30,7 +31,7 @@ public class KalAxis465Tests
         Assert.Null(KalAxisBinding.SequenceAxis("windowSize = (600, 300)\n"));
     }
 
-    [Fact]
+    [InstallFact]
     public void An_axis_value_maps_to_the_play_head_end_to_end()
     {
         Assert.Equal(0.0, KalAxisBinding.PositionFor("MainThrottle", 0.0, 5.0), 9);
@@ -40,7 +41,7 @@ public class KalAxis465Tests
         Assert.Equal(5.0, KalAxisBinding.PositionFor("TranslateZ", 1.0, 5.0), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_helicopter_with_the_throttle_up_has_its_blades_pitched_and_lifts_more_than_its_weight()
     {
         if (Root is not { } root)

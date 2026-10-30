@@ -6,6 +6,7 @@ using Periapsis.Sim.Config;
 
 namespace Periapsis.Sim.Tests;
 
+[Trait("Tier", "Install")]
 public class HeadlessAtmosphereTests
 {
     private static readonly object ConsoleLock = new();
@@ -101,7 +102,7 @@ public class HeadlessAtmosphereTests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Demo_body_2_builds_atmosphere_from_catalogue()
     {
         var cat = BodyCatalogueConfig.Parse(InlineBodiesWithAtmosphere);
@@ -117,7 +118,7 @@ public class HeadlessAtmosphereTests
         Assert.Equal(0, high.Density, precision: 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Low_alt_atmosphere_coast_slower_than_vacuum()
     {
         const double alt = 15_000;
@@ -151,7 +152,7 @@ public class HeadlessAtmosphereTests
         Assert.True(aero.Atmosphere!.Value.SeaLevelDensity > 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void High_alt_atmosphere_matches_vacuum_speed()
     {
         const double alt = 200_000;
@@ -171,7 +172,7 @@ public class HeadlessAtmosphereTests
         Assert.Equal(0, sampleAlt.Density, precision: 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Atmosphere_without_atm_fields_throws()
     {
         // Body id 1 (star) has no atmosphere in catalogue
@@ -185,7 +186,7 @@ public class HeadlessAtmosphereTests
         Assert.Contains("atmosphere", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [InstallFact]
     public void Default_physics_without_atmosphere_flag_is_vacuum()
     {
         var session = HeadlessSession.Create(
@@ -196,7 +197,7 @@ public class HeadlessAtmosphereTests
 
     // --- Block 6: --drag-cube-probe / --lift-surface-probe standalone diagnostics ------------------
 
-    [Fact]
+    [InstallFact]
     public void DragCubeProbe_without_install_fails_with_usage_error()
     {
         var settings = NewTempSettingsPath();
@@ -217,7 +218,7 @@ public class HeadlessAtmosphereTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void LiftSurfaceProbe_without_install_fails_with_usage_error()
     {
         var settings = NewTempSettingsPath();
@@ -245,7 +246,7 @@ public class HeadlessAtmosphereTests
     /// (positive Z, opposing the -Z velocity), and the reported speed must equal the velocity token's
     /// magnitude (per this probe's speed-from-velocity-magnitude convention).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void DragCubeProbe_produces_plausible_force_for_a_real_part()
     {
         var installRoot = ReferenceInstallRoot;
@@ -284,7 +285,7 @@ public class HeadlessAtmosphereTests
     /// Corpus-backed: probes the real <c>Default</c> <c>LIFTING_SURFACE_CURVES</c> set at a positive
     /// angle of attack. Returns early (no assertion) when no install is present.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void LiftSurfaceProbe_produces_plausible_lift_for_the_default_curve_set()
     {
         var installRoot = ReferenceInstallRoot;
@@ -315,7 +316,7 @@ public class HeadlessAtmosphereTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void LiftSurfaceProbe_unknown_curve_set_fails_with_usage_error()
     {
         var installRoot = ReferenceInstallRoot;

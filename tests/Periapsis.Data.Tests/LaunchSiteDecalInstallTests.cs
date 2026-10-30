@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// antipode, and with it the ground at the pad, a runway end and the decal's inner ring is the observed
 /// plateau (OBS-2026-10-03, 64.785 m) with no pinned height. Skipped without an install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class LaunchSiteDecalInstallTests
 {
     private readonly ITestOutputHelper _out;
@@ -23,7 +24,7 @@ public class LaunchSiteDecalInstallTests
     private static (double Lat, double Lon) Elev(double latDeg, double lonDeg) =>
         (latDeg * Math.PI / 180.0, (90.0 - lonDeg) * Math.PI / 180.0);
 
-    [Fact]
+    [InstallFact]
     public void Space_centre_decal_covers_the_pad_and_holds_the_plateau()
     {
         var root = KspCorpus.InstallRoot;

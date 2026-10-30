@@ -8,15 +8,16 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 529: the inflatable shield is a one-shot in flight (disableAfterPlaying) but has the editor open / close row, and launches deflated.</summary>
+[Trait("Tier", "Install")]
 public class InflatableShield529Tests
 {
     private static PartCatalogue? Catalogue()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_shield_has_the_editor_row_and_defaults_to_deflated()
     {
         var cat = Catalogue();
@@ -32,7 +33,7 @@ public class InflatableShield529Tests
         Assert.Equal("Closed at launch", model.Deploy!.Value.Label);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_with_no_saved_animTime_launches_the_shield_deflated()
     {
         var cat = Catalogue();

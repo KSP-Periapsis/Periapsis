@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 744: a tour's funds are the install's fare (<c>Tour.Funds.DefaultFare</c>) times tourists times destinations times the prestige factor times the body's recovery slot, and the
 /// install states no advance, no failure fine and no science for a tour. The sweep prints every body and destination kind the generator offers against that expectation.
 /// </summary>
+[Trait("Tier", "Install")]
 public class TourismRewards744Tests
 {
     private readonly ITestOutputHelper _out;
@@ -31,7 +32,7 @@ public class TourismRewards744Tests
 
     public TourismRewards744Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void The_fare_formula_gives_the_owner_example_table_exactly()
     {
         var tuning = new ContractTuning(ContractsCatalogue.FromText(""));
@@ -39,7 +40,7 @@ public class TourismRewards744Tests
             Assert.Equal(expected, body * (tuning.TourFareBase + tuning.TourFarePerTourist * tourists) * tuning.TourTripFactor(goal), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_tour_the_generator_offers_pays_the_install_fare_times_tourists_prestige_and_the_body_factor()
     {
         var root = KspCorpus.InstallRoot;

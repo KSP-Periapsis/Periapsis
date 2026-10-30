@@ -14,6 +14,7 @@ namespace Periapsis.Data.Tests;
 /// shell (its opaque meshes, in the space's own axes) is turned by each of the 24 axis-aligned rotations and the share of its bounding box that lies inside the part's own hull's
 /// bounding box is scored; the rotation <see cref="InteriorFrame.InteriorToPart"/> must have the highest mean share and be within 0.02 of a part's best on the most parts.
 /// </summary>
+[Trait("Tier", "Install")]
 public class InternalFrame403Tests
 {
     private readonly ITestOutputHelper _out;
@@ -89,7 +90,7 @@ public class InternalFrame403Tests
     private static bool Same(Matrix4x4 a, Matrix4x4 b) =>
         Math.Abs(a.M11 - b.M11) + Math.Abs(a.M12 - b.M12) + Math.Abs(a.M13 - b.M13) + Math.Abs(a.M21 - b.M21) + Math.Abs(a.M22 - b.M22) + Math.Abs(a.M23 - b.M23) + Math.Abs(a.M31 - b.M31) + Math.Abs(a.M32 - b.M32) + Math.Abs(a.M33 - b.M33) < 1e-3f;
 
-    [Fact]
+    [InstallFact]
     public void The_interior_rotation_fits_every_crewed_hull_best()
     {
         var root = KspCorpus.InstallRoot;
@@ -103,7 +104,7 @@ public class InternalFrame403Tests
         foreach (var dir in new[] { Path.Combine(gameData, "Squad", "Parts"), Path.Combine(gameData, "SquadExpansion", "MakingHistory", "Parts"), Path.Combine(gameData, "Squad", "zDeprecated", "Parts") })
         {
             if (Directory.Exists(dir))
-                parts.AddRange(PartCatalogue.FromDirectory(dir).Item1.Parts);
+                parts.AddRange(InstallCache.PartCatalogueFrom(dir).Item1.Parts);
         }
         int measured = 0, best = 0, withinOne = 0;
         var perRotationTotal = new float[24];
@@ -205,7 +206,7 @@ public class InternalFrame403Tests
         return found;
     }
 
-    [Fact]
+    [InstallFact]
     public void Seats_lie_inside_their_rooms()
     {
         var root = KspCorpus.InstallRoot;
@@ -217,7 +218,7 @@ public class InternalFrame403Tests
         foreach (var dir in new[] { Path.Combine(gameData, "Squad", "Parts"), Path.Combine(gameData, "SquadExpansion", "MakingHistory", "Parts") })
         {
             if (Directory.Exists(dir))
-                parts.AddRange(PartCatalogue.FromDirectory(dir).Item1.Parts);
+                parts.AddRange(InstallCache.PartCatalogueFrom(dir).Item1.Parts);
         }
         foreach (var part in parts.GroupBy(p => p.Name).Select(g => g.First()))
         {

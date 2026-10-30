@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 343 on the reference install (they return early without one): the biome lookup's orientation against the elevation sampler (docs/14 section 7.22.4:
 /// the biome map shares its body's elevation pixel grid), the blend over every real map, and the surface table's coverage of every real biome name.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BiomeOrientation343Tests
 {
     private readonly ITestOutputHelper _out;
@@ -25,7 +26,7 @@ public class BiomeOrientation343Tests
     private static (double Lat, double Lon) RandomPoint(Random rng) =>
         (System.Math.Asin(rng.NextDouble() * 2 - 1), (rng.NextDouble() - 0.5) * 2 * System.Math.PI);
 
-    [Fact]
+    [InstallFact]
     public void Home_water_biome_is_the_sea_and_a_shifted_lookup_is_not()
     {
         var catalog = Catalog.Value;
@@ -56,7 +57,7 @@ public class BiomeOrientation343Tests
         Assert.True(wrong < agree - 0.2, $"shifted {wrong}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Moon_lowlands_are_lower_than_highlands()
     {
         var catalog = Catalog.Value;
@@ -84,7 +85,7 @@ public class BiomeOrientation343Tests
         Assert.True(shiftedGap < gap * 0.5, $"shifted gap {shiftedGap}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_real_map_blends_to_one_and_every_biome_has_a_surface()
     {
         var catalog = Catalog.Value;
@@ -112,7 +113,7 @@ public class BiomeOrientation343Tests
         Assert.True(neutral.Count <= 20, string.Join(", ", neutral));
     }
 
-    [Fact]
+    [InstallFact]
     public void Real_home_images_bake_with_strong_land_surfaces()
     {
         var catalog = Catalog.Value;

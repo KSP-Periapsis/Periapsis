@@ -12,6 +12,7 @@ namespace Periapsis.Sim.Tests;
 /// still while its physics UT ran (known-bugs 2026-10-15, plan 259). Install-backed: returns early without the install.
 /// Expected values come from stepping 1/60 s a fixed number of times, not from the session's own bookkeeping.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FlightClockTests
 {
     private const double Dt = 1.0 / 60.0;
@@ -52,7 +53,7 @@ public class FlightClockTests
             Assert.InRange(session.UniversalTime - phys.UniversalTime, -Dt, Dt);
     }
 
-    [Fact]
+    [InstallFact]
     public void Probe_fallback_on_the_pad_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = true; });
@@ -60,7 +61,7 @@ public class FlightClockTests
         AssertWorldTracksPhysics(result.Session, 120);
     }
 
-    [Fact]
+    [InstallFact]
     public void Probe_fallback_in_orbit_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = false; r.AltitudeMetres = 100_000; });
@@ -69,7 +70,7 @@ public class FlightClockTests
         AssertWorldTracksPhysics(result.Session, 120);
     }
 
-    [Fact]
+    [InstallFact]
     public void Probe_fallback_flying_world_clock_tracks_physics_clock()
     {
         var result = Build(r => { r.BodyId = KerbinBodyId; r.SpawnOnPad = true; });
@@ -78,7 +79,7 @@ public class FlightClockTests
         AssertWorldTracksPhysics(result.Session, 240);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_craft_on_the_pad_world_clock_tracks_physics_clock()
     {
         var craft = KerbalXPath();

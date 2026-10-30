@@ -10,12 +10,13 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 215: surfaces naming a curve set that Physics.cfg lacks carry their own curves.</summary>
+[Trait("Tier", "Install")]
 public class RotorBladeLift215Tests
 {
     private readonly ITestOutputHelper _out;
     public RotorBladeLift215Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Corpus_census_of_surfaces_naming_an_unknown_curve_set()
     {
         var root = KspCorpus.InstallRoot;
@@ -24,7 +25,7 @@ public class RotorBladeLift215Tests
         if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var entries = LiftingSurfaceData.Build(catalogue.Parts).Entries;
         var unknown = entries.Where(e => !physics.LiftingSurfaceCurves.ContainsKey(e.CurveSetName)).ToList();
         _out.WriteLine($"surface entries {entries.Count}; naming a set absent from Physics.cfg {unknown.Count}");
@@ -93,7 +94,7 @@ public class RotorBladeLift215Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Custom_surface_uses_its_inline_curve_and_falls_back_to_Default_for_the_rest()
     {
         var physics = PhysicsConfig.Parse(MinimalPhysics);
@@ -112,7 +113,7 @@ public class RotorBladeLift215Tests
         Assert.Same(set, physics.ResolveSurfaceCurveSet(entry));
     }
 
-    [Fact]
+    [InstallFact]
     public void Unknown_set_without_inline_curves_makes_no_lift_and_a_named_set_is_used_as_is()
     {
         var physics = PhysicsConfig.Parse(MinimalPhysics);

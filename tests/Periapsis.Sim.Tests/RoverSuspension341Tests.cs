@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 341: the install's own four-wheel rover on the real terrain of the home body and its moon: how many wheels touch, and how far each spring is compressed, at rest and while driving.</summary>
+[Trait("Tier", "Install")]
 public class RoverSuspension341Tests
 {
     private readonly ITestOutputHelper _out;
@@ -90,7 +91,7 @@ public class RoverSuspension341Tests
         return report;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("moon 10,20", true, 10.0, 20.0)]
     [InlineData("moon -30,100", true, -30.0, 100.0)]
     [InlineData("moon 45,-60", true, 45.0, -60.0)]
@@ -110,7 +111,7 @@ public class RoverSuspension341Tests
         session.CaptureFrame().Vessels[0].Parts!.Where(p => p.PartName.StartsWith("roverWheel")).OrderBy(p => p.PartInstanceId).Select(p => p.WheelSpinAngleRadians).ToArray();
 
     /// <summary>Plan 341: every wheel of the rover spins, each by about the distance rolled over its radius, on the moon and at home.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData(true, 10.0, 20.0)]
     [InlineData(true, 45.0, -60.0)]
     [InlineData(false, -0.5, -74.7)]
@@ -153,7 +154,7 @@ public class RoverSuspension341Tests
             Assert.InRange(a, expected * 0.85, expected * 1.15);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_wheel_in_the_air_coasts_down_and_one_in_contact_follows_the_ground()
     {
         var rate = 20.0;
@@ -166,7 +167,7 @@ public class RoverSuspension341Tests
         Assert.Equal(7.0, Periapsis.Sim.Physics.WheelSpin.Advance(7.0, 3.0, true, 0.0), 12);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(28.0, 0.2)]
     [InlineData(144.0, 0.1)]
     [InlineData(24.0, 0.195)]
@@ -179,7 +180,7 @@ public class RoverSuspension341Tests
         Assert.InRange(sag / travel, 0.04, 0.4);
     }
 
-    [Fact]
+    [InstallFact]
     public void Drive_is_cut_as_the_leading_wheels_unload()
     {
         var spec = new Periapsis.Data.Parts.WheelSpec("w", 0.3, 28, 2, 0.2, 10, 1, 0, 30, true, Periapsis.Data.Parts.WheelKind.Motorized);

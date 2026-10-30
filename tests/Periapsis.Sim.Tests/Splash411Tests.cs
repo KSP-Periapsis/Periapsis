@@ -17,6 +17,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 411: a splashed vessel reads as splashed everywhere, its canopy collapses, it can be recovered, and a person in the sea swims.</summary>
+[Trait("Tier", "Install")]
 public class Splash411Tests
 {
     private readonly ITestOutputHelper _out;
@@ -106,7 +107,7 @@ public class Splash411Tests
         return new Run { Session = session, Body = body, Dir = dir };
     }
 
-    [Fact]
+    [InstallFact]
     public void A_deployed_canopy_collapses_in_the_sea_when_slow_and_not_otherwise()
     {
         var module = new ParachuteEntry("parachuteSingle", 0.04, 1000, 0.5, 0.12, 0.5, 650, 1.0, 0.085);
@@ -119,7 +120,7 @@ public class Splash411Tests
         Assert.Equal(ParachutePhase.Deployed, ParachuteState.Step(open, module, true, 1.0, 0.0, false, 1.0, 0.02, isSplashed: false).Phase);
     }
 
-    [Fact]
+    [InstallFact]
     public void Swim_step_holds_the_person_at_the_chest_and_swims_slowly()
     {
         const double R = 600000.0;
@@ -133,7 +134,7 @@ public class Splash411Tests
         Assert.True(EvaMotion.SwimSpeedMetresPerSecond < EvaMotion.WalkSpeedMetresPerSecond);
     }
 
-    [Fact]
+    [InstallFact]
     public void Splashdown_reads_splashed_cuts_the_canopy_and_offers_recover_then_a_person_swims_and_boards()
     {
         using var run = Build(altitude: 300.0, downSpeed: 15.0);

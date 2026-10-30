@@ -8,9 +8,10 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 361: the look of a jet's continuous exhaust (shimmer and vapour trail) as a function of throttle, speed, air and altitude.</summary>
+[Trait("Tier", "Install")]
 public class JetTrail361Tests
 {
-    [Fact]
+    [InstallFact]
     public void Which_engines_are_jets()
     {
         Assert.True(JetTrailRules.IsJet(PlumeStyle.AirBreathing, null));
@@ -21,7 +22,7 @@ public class JetTrail361Tests
         Assert.False(JetTrailRules.IsJet(PlumeStyle.Solid, null));
     }
 
-    [Fact]
+    [InstallFact]
     public void Nothing_without_throttle_or_air()
     {
         Assert.False(JetTrailRules.Evaluate(0.0, 100, 1.0, 1000).Active);
@@ -31,7 +32,7 @@ public class JetTrail361Tests
         Assert.True(JetTrailRules.Evaluate(0.01, 0, 1.0, 0).Active);
     }
 
-    [Fact]
+    [InstallFact]
     public void Hand_values_at_sea_level()
     {
         // Throttle 0.4, standing in air at 1 atm, sea level: no contrail, no stretch.
@@ -49,7 +50,7 @@ public class JetTrail361Tests
         Assert.Equal(fast.ShimmerLengthRadii, JetTrailRules.Evaluate(0.4, 900, 1.0, 0).ShimmerLengthRadii, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Idle_still_draws_a_faint_continuous_trail()
     {
         var p = JetTrailRules.Evaluate(0.05, 60, 1.0, 500);
@@ -60,7 +61,7 @@ public class JetTrail361Tests
         Assert.True(p.TrailLifetimeSeconds / JetTrailRules.SampleIntervalSeconds <= JetTrailRules.MaxPoints);
     }
 
-    [Fact]
+    [InstallFact]
     public void Everything_grows_smoothly_with_throttle()
     {
         var previous = JetTrailRules.Evaluate(0.01, 150, 0.8, 3000);
@@ -79,7 +80,7 @@ public class JetTrail361Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Contrail_begins_near_8_km_and_is_whiter_wider_and_longer_lived()
     {
         Assert.Equal(0.0, JetTrailRules.ContrailFactor(7999), 9);
@@ -100,7 +101,7 @@ public class JetTrail361Tests
         Assert.True(JetTrailRules.Evaluate(0.4, 200, 0.02, 11000).TrailAlpha < high.TrailAlpha);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_trail_point_comes_in_fast_and_fades_to_nothing()
     {
         Assert.Equal(0.0, JetTrailRules.AgeFade(0.0), 9);
@@ -112,7 +113,7 @@ public class JetTrail361Tests
         Assert.Equal(9.0, JetTrailRules.AgeWidth(1.5, 9.0, 1.0), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_standing_jet_still_lays_a_plume_and_a_moving_one_leaves_it_in_the_air()
     {
         Assert.True(JetTrailRules.ExhaustDriftSpeed(0.1, 0) >= 6.0);
@@ -120,12 +121,12 @@ public class JetTrail361Tests
         Assert.True(JetTrailRules.ExhaustDriftSpeed(1.0, 200) < JetTrailRules.ExhaustDriftSpeed(1.0, 0) / 3.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_turbofans_are_jets_and_the_rockets_are_not()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return;
-        var (c, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (c, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         bool Jet(string part, bool secondary)
         {
             Assert.True(c.TryGet(part, out var def), part);

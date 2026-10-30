@@ -8,9 +8,10 @@ namespace Periapsis.Data.Tests;
 /// Tests for cross-file PPtr resolution through AssetWorkspace (docs/14 §7.17).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class AssetWorkspaceTests
 {
-    [Fact]
+    [InstallFact]
     public void ExternalsCountRange_Consistent()
     {
         // Per-file externalsCount should be > 0 for all files (docs/14 §7.17.3).
@@ -36,7 +37,7 @@ public class AssetWorkspaceTests
         Assert.True(max >= min, "max should be >= min");
     }
 
-    [Fact]
+    [InstallFact]
     public void PathNameResolution_AllExist()
     {
         // All distinct pathNames resolve to a file that exists (docs/14 §7.17.3).
@@ -73,7 +74,7 @@ public class AssetWorkspaceTests
         Assert.Equal(allPathNames.Count, resolved);
     }
 
-    [Fact]
+    [InstallFact]
     public void GuidDistribution_Consistent()
     {
         // GUID distribution: most are all-zero, a few are nonzero (the Unity builtins).
@@ -104,7 +105,7 @@ public class AssetWorkspaceTests
         Assert.True(nonZeroCount >= 0, "nonzero GUIDs are optional");
     }
 
-    [Fact]
+    [InstallFact]
     public void OneBasedFit_FilesWithExternals()
     {
         // Files that reference their last external (max m_FileID == externalsCount)

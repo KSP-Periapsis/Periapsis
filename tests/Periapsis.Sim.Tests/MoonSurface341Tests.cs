@@ -11,12 +11,13 @@ namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 341: on the moon the ground a craft rests on is the drawn surface. Before the fix the collision radius was floored at the sea-level sphere on every body, so where the
 /// moon's height map is below zero the craft stood on an invisible plateau above the drawn ground.</summary>
+[Trait("Tier", "Install")]
 public class MoonSurface341Tests
 {
     private readonly ITestOutputHelper _out;
     public MoonSurface341Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Collision_surface_equals_the_drawn_surface_on_the_moon()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -51,7 +52,7 @@ public class MoonSurface341Tests
     }
 
     /// <summary>The drawn mesh is the sampler read at the chunk's grid vertices and blended between them: the gap between that blend and the sampler, per quadtree level, at random points.</summary>
-    [Fact]
+    [InstallFact]
     public void Mesh_against_sampler_gap_per_level()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

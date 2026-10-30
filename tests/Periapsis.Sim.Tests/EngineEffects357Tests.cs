@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 357: the exhaust each stock engine's own EFFECTS blocks choose, per mode (corpus-guarded).</summary>
+[Trait("Tier", "Install")]
 public class EngineEffects357Tests
 {
     private readonly ITestOutputHelper _out;
@@ -18,11 +19,11 @@ public class EngineEffects357Tests
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return null;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         return catalogue;
     }
 
-    [Fact]
+    [InstallFact]
     public void Hand_values_of_the_emission_curve()
     {
         var f = new EngineFlame(PlumeStyle.AfterburnerFlame, "smokePoint", new[] { (0.0, 0.0), (0.16, 0.0), (0.3, 0.5), (0.5, 1.0), (1.0, 1.0) }, false);
@@ -33,7 +34,7 @@ public class EngineEffects357Tests
         Assert.Equal(1.0, new EngineFlame(null, null, System.Array.Empty<(double, double)>(), false).EmissionAt(0.4), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Each_stock_engine_shows_the_exhaust_its_effects_define()
     {
         var c = Stock();

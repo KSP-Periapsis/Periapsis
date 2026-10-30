@@ -7,6 +7,7 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 581: the part window of another craft's part, opened by a person outside, offers that person's actions (reach-gated), never "not controlled".</summary>
+[Trait("Tier", "Install")]
 public class EvaPartWindow581Tests
 {
     private static (DemoFreePlaySession S, int Craft, string Goo, string Thermo)? Fixture()
@@ -30,7 +31,7 @@ public class EvaPartWindow581Tests
         return (s, craft, goo, thermo);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_WindowOfTheCraftsPartsOffersTheEvaActions_NeverNotControlled()
     {
         if (Fixture() is not { } f)
@@ -56,7 +57,7 @@ public class EvaPartWindow581Tests
         Assert.Contains(gooActions, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_OutOfReach_GreysTheActionsWithTheReason()
     {
         if (Fixture() is not { } f)
@@ -72,7 +73,7 @@ public class EvaPartWindow581Tests
         Assert.Equal("too far away", run.DisabledReason);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_DeployAndStageActions_AreReachGatedOrSayWhy()
     {
         if (Fixture() is not { } f)

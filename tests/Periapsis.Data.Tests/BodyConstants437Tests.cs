@@ -9,14 +9,15 @@ namespace Periapsis.Data.Tests;
 /// Plan 437: the home body's and its moon's constants as the install stores them, against the figures players read in the original's tracking
 /// station and on community wikis (owner-observable evidence, as in docs/15). Every orbiting body's mu must also equal g x g0 x r^2.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BodyConstants437Tests
 {
-    [Fact]
+    [InstallFact]
     public void Home_body_and_moon_constants_match_the_published_figures()
     {
         var dir = KspCorpus.KspDataDirectory;
         if (dir == null) return;
-        var cat = BodyCatalogue.BuildFromInstall(dir);
+        var cat = InstallCache.BodiesFromInstall(dir);
         var kerbin = cat.GetByName("Kerbin")!;
         var mun = cat.GetByName("Mun")!;
         Assert.Equal(3.5316e12, kerbin.Physical.GravitationalParameter, 3.5316e12 * 1e-5);
@@ -31,12 +32,12 @@ public class BodyConstants437Tests
         Assert.Equal(13_599_840_256, kerbin.Orbit!.SemiMajorAxisMetres, 1);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_body_mu_is_surface_gravity_times_radius_squared_and_every_soi_is_inside_its_parents()
     {
         var dir = KspCorpus.KspDataDirectory;
         if (dir == null) return;
-        var cat = BodyCatalogue.BuildFromInstall(dir);
+        var cat = InstallCache.BodiesFromInstall(dir);
         var count = 0;
         foreach (var name in new[] { "Moho", "Eve", "Gilly", "Kerbin", "Mun", "Minmus", "Duna", "Ike", "Dres", "Jool", "Laythe", "Vall", "Tylo", "Bop", "Pol", "Eeloo" })
         {
@@ -51,12 +52,12 @@ public class BodyConstants437Tests
         Assert.Equal(16, count);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_ideal_transfer_and_capture_cost_from_a_100_km_orbit_is_about_1130()
     {
         var dir = KspCorpus.KspDataDirectory;
         if (dir == null) return;
-        var cat = BodyCatalogue.BuildFromInstall(dir);
+        var cat = InstallCache.BodiesFromInstall(dir);
         var muK = cat.GetByName("Kerbin")!.Physical.GravitationalParameter;
         var mun = cat.GetByName("Mun")!;
         var rMun = mun.Orbit!.SemiMajorAxisMetres;

@@ -159,7 +159,8 @@ public sealed partial class ContractEngine
             SituationGoal.Splashed => v.Situation == ContractSituation.Splashed,
             SituationGoal.Orbit => v.Situation == ContractSituation.Orbiting,
             SituationGoal.Space => v.Situation is ContractSituation.SubOrbital or ContractSituation.Orbiting or ContractSituation.Escaping,
-            SituationGoal.Flying => v.Situation == ContractSituation.Flying,
+            // Plan 761: a person hopping on the ground is not flying; only a vessel reaches the flying goal.
+            SituationGoal.Flying => !v.IsPerson && v.Situation == ContractSituation.Flying,
             _ => false,
         };
     }

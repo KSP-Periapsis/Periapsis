@@ -11,9 +11,10 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 412: the tech tree search, the Crew window's crew report and the experiment animations, on made-up indexes and on the install's Science Jr. craft.</summary>
+[Trait("Tier", "Install")]
 public class Ui412Tests
 {
-    [Fact]
+    [InstallFact]
     public void Search_needs_every_word_in_the_node_text_ignoring_case_and_an_empty_query_matches_nothing()
     {
         var index = new Dictionary<string, string>
@@ -51,7 +52,7 @@ public class Ui412Tests
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
-    [Fact]
+    [InstallFact]
     public void Install_the_crew_report_runs_for_the_person_in_the_pod_and_a_second_press_reviews_it()
     {
         var s = Pad("Science Jr.craft");
@@ -66,17 +67,17 @@ public class Ui412Tests
         Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
         Assert.Null(s.PendingScienceDialog); // plan 648: a notification, no dialog
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.EndsWith("recorded", System.StringComparison.Ordinal));
-        // Plan 746: the report is held and a second press runs the next one (the first moves into the pod's container).
-        Assert.Null(s.CrewReportRefusal(name));
-        Assert.Null(s.RunCrewReport(name));
-        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        // Plan 760: a second press in the same situation is refused; nothing moves.
+        Assert.StartsWith("You already have", s.CrewReportRefusal(name));
+        Assert.StartsWith("You already have", s.RunCrewReport(name));
+        Assert.Empty(s.ScienceStateOf(0, pod).Stored);
         Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
         Assert.Null(s.PendingScienceDialog);
         Assert.False(s.CrewReportAvailable("nobody aboard"));
         Assert.Equal("no crew report here", s.RunCrewReport("nobody aboard"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_goo_doors_open_for_the_experiment_and_the_data_rule_picks_the_animated_parts()
     {
         var s = Pad("Science Jr.craft");

@@ -22,6 +22,12 @@ public static class KspCorpus
 
     private static int _skippedLookups;
 
+    /// <summary>
+    /// Plan 759: whether an install is present, asked without the "no install" note (the install-tier attributes use it
+    /// at discovery, where a note per test would be noise).
+    /// </summary>
+    public static bool Present => Located.Value != null;
+
     /// <summary>The install's <c>KSP_x64_Data</c> directory, or <c>null</c> when no install is present.</summary>
     public static string? KspDataDirectory => Note(Located.Value);
 
@@ -37,7 +43,7 @@ public static class KspCorpus
         if (Interlocked.Increment(ref _skippedLookups) == 1)
         {
             Console.Error.WriteLine(
-                $"[Periapsis] NOTE: no reference install found - install-backed tests are SKIPPED (returning early, reported as passed). Set {InstallEnvironmentVariable} to the install root to run them.");
+                $"[Periapsis] NOTE: no reference install found - install-backed tests are SKIPPED (install-tier classes report skipped; the early-return sites in test bodies still pass until plan 759 slice 10). Set {InstallEnvironmentVariable} to the install root to run them.");
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
                 Console.Error.WriteLine(
                     $"[Periapsis] NOTE: {Volatile.Read(ref _skippedLookups)} install-backed lookup(s) found no install; those tests did not exercise the corpus.");

@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 350 (docs/31): over every part of the install whose config carries a <c>FlagDecal</c> module, does the part's model hold an object of the name
 /// <c>textureQuadName</c> gives, with a mesh in it (the decal the head paints)? Counts are pinned with their denominators.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FlagDecalCensus350Tests
 {
     private readonly ITestOutputHelper _out;
@@ -26,14 +27,14 @@ public class FlagDecalCensus350Tests
         return node.Children.Any(child => FindQuad(child, quad));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_EveryFlagDecalQuadIsAMeshObjectOfItsPartModel()
     {
         var install = KspCorpus.InstallRoot;
         if (install is null)
             return;
         var gameData = Path.Combine(install, "GameData");
-        var catalogue = PartCatalogue.FromDirectory(gameData).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(gameData).Catalogue;
         var withModule = 0;
         var withModel = 0;
         var quadsFound = 0;

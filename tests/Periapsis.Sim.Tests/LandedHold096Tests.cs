@@ -19,6 +19,7 @@ namespace Periapsis.Sim.Tests;
 /// body. If the hold is not carried with the craft it falls behind at the body's spin rate and the wheels
 /// slowly lean the craft toward a stale target. Attitude here is measured in the body-fixed frame.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class LandedHold096Tests
 {
     private const double StepSeconds = 1.0 / 30.0;
@@ -65,7 +66,7 @@ public sealed class LandedHold096Tests
 
     // -- plan 221: a stock craft on the pad in a world that starts after UT 0 ------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0)]
     [InlineData(5400.0)]
     [InlineData(10900.0)]
@@ -79,7 +80,7 @@ public sealed class LandedHold096Tests
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: SpinningBodyText,
@@ -95,7 +96,7 @@ public sealed class LandedHold096Tests
 
     // -- stock Kerbal X: held on its clamps, then released --------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Corpus_clamped_rocket_released_at_zero_throttle_keeps_its_body_fixed_attitude()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -105,7 +106,7 @@ public sealed class LandedHold096Tests
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no Kerbal X or PartDatabase"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: 2,
@@ -226,7 +227,7 @@ public sealed class LandedHold096Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Landed_craft_with_stability_assist_keeps_its_body_fixed_attitude()
     {
         var catalogue = PartCatalogue.FromText(PartsText);

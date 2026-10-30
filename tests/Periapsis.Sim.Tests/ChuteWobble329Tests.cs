@@ -15,6 +15,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 329: a pod under one chute, dropped from 2.5 km and staged at once: how hard it wobbles when the canopy opens.</summary>
+[Trait("Tier", "Install")]
 public class ChuteWobble329Tests
 {
     private readonly ITestOutputHelper _out;
@@ -54,8 +55,8 @@ public class ChuteWobble329Tests
             return null;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-wobble-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -165,7 +166,7 @@ public class ChuteWobble329Tests
     /// A pod falling roughly along its axis when the chute opens (the re-entry case: heat shield down, canopy up) swings once and settles. Measured 2026-10-17
     /// (plan 329): 10 degrees off at 150 m/s peaks at 0.6 rad/s and is under 0.1 rad/s after 0.9 s; 25 degrees peaks at 1.9 rad/s and settles in 1.3 s.
     /// </summary>
-    [Theory]
+    [InstallTheory]
     // Plan 541: 0.05 became 0.5. The loop runs to touchdown, and the pod now lands on the points of its drawn heat shield (a ring of rim points, not four box corners): 0.28 rad/s at the touch, the wobble this guards was 7-9 rad/s.
     [InlineData(0.0, 0.0, 150.0, 0.5, 0.5)]
     [InlineData(10.0, 0.0, 150.0, 1.0, 2.0)]
@@ -182,7 +183,7 @@ public class ChuteWobble329Tests
     }
 
     /// <summary>The broadside cases of plan 329, asserted since plan 333.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData(90.0, 0.0, 0.0)]
     [InlineData(0.0, 60.0, 0.0)]
     [InlineData(45.0, 80.0, 150.0)]

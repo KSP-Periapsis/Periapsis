@@ -8,6 +8,7 @@ using Periapsis.Sim.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 612: sweeps for two owner reports (a service bay's top node took no part; the Poodle-class engine could not be dropped loose), run on the shared placement rules with a screen projection.</summary>
+[Trait("Tier", "Install")]
 public class EditorAttachSweep612Tests
 {
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -17,10 +18,10 @@ public class EditorAttachSweep612Tests
     private const double PixelsPerMetre = 60.0;
     private static (double X, double Y)? Project(Vec3 p) => (p.X * PixelsPerMetre, -p.Y * PixelsPerMetre);
 
-    private static PartCatalogue Catalogue() => PartCatalogue.FromDirectory(Path.Combine(Install!, "GameData")).Item1;
+    private static PartCatalogue Catalogue() => InstallCache.PartCatalogueFrom(Path.Combine(Install!, "GameData")).Item1;
 
     /// <summary>Every bay (a part with ModuleCargoBay), every stack node, every kind of held part, several rotations and offsets: the node is the one offered.</summary>
-    [Fact]
+    [InstallFact]
     public void Every_bay_node_takes_a_held_part_held_on_it()
     {
         if (Install is null)
@@ -82,7 +83,7 @@ public class EditorAttachSweep612Tests
     }
 
     /// <summary>The Poodle-class engine dropped loose: on a grid of cursor positions around a craft, for each rotation, the share of positions where the hover offers no snap (a loose drop), against a tank and another engine.</summary>
-    [Fact]
+    [InstallFact]
     public void The_poodle_class_engine_can_be_dropped_loose_as_well_as_other_parts()
     {
         if (Install is null)
@@ -134,7 +135,7 @@ public class EditorAttachSweep612Tests
     }
 
     /// <summary>A loose drop (no candidate) of every engine, rotated, with radial symmetry on, adds one part and leaves the craft as it was.</summary>
-    [Fact]
+    [InstallFact]
     public void Engines_dropped_loose_rotated_with_symmetry_add_one_part_outside_the_craft()
     {
         if (Install is null)

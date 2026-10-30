@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// (<see cref="PartModelData"/>) and the models they share are extracted once (<see cref="ModelExtractCache"/>). None of that may change what a session is made of: the same install read
 /// serially and at once must give the same catalogues, the same maps and the same session. The install-backed tests return early without one (the convention of the other bootstrap tests).
 /// </summary>
+[Trait("Tier", "Install")]
 public class BootstrapData420Tests
 {
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -25,7 +26,7 @@ public class BootstrapData420Tests
         return File.Exists(craft) ? craft : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void Data_read_at_once_equals_data_read_one_after_another()
     {
         if (Root is not { } root)
@@ -58,7 +59,7 @@ public class BootstrapData420Tests
         Assert.NotNull(parallel.PartModels);
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_models_read_at_once_equal_those_read_one_after_another()
     {
         if (Root is not { } root)
@@ -87,7 +88,7 @@ public class BootstrapData420Tests
         Assert.True(serial.Airlocks.Count >= 10);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_session_from_preloaded_data_equals_one_from_serial_reads()
     {
         if (Root is not { } root || KerbalX() is not { } craft)
@@ -116,7 +117,7 @@ public class BootstrapData420Tests
         Assert.Equal(serial.Session.PadBodyFixedPosition, parallel.Session.PadBodyFixedPosition);
     }
 
-    [Fact]
+    [InstallFact]
     public void Preload_is_kept_and_shared_until_reset()
     {
         if (Root is not { } root)
@@ -130,7 +131,7 @@ public class BootstrapData420Tests
         Assert.False(BootstrapData.IsPreloaded(root));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_extract_cache_shares_one_extraction_while_a_build_runs_and_forgets_it_after()
     {
         if (Root is not { } root)
@@ -164,7 +165,7 @@ public class BootstrapData420Tests
         Assert.Equal(0, ModelExtractCache.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_extract_cache_reads_a_model_that_changed_on_disk_again()
     {
         var source = Root is { } root ? Path.Combine(root, "GameData", "Squad", "Parts", "Command", "mk1pod_v2", "Mk1Pod_v2.mu") : null;
@@ -194,7 +195,7 @@ public class BootstrapData420Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_read_that_fails_is_reported_not_thrown_until_asked_for()
     {
         // An install root with no GameData and no data directory: the reads fail or find nothing, and each says so in its own result.

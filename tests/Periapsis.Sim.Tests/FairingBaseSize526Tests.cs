@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 526: the fairing bases share one mesh and differ by the MODEL block's scale line; the drawn base must be as wide as its shell's first ring (baseRadius), and a picked-up base loses its shell.</summary>
+[Trait("Tier", "Install")]
 public class FairingBaseSize526Tests
 {
     private readonly ITestOutputHelper _out;
@@ -17,11 +18,11 @@ public class FairingBaseSize526Tests
 
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [Fact]
+    [InstallFact]
     public void Block_scale_line_is_read_per_axis()
     {
         if (Install is null) { _out.WriteLine("no install"); return; }
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData")).Item1;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData")).Item1;
         var s = PartModelBlockScale.Read(catalogue.ByName["fairingSize1p5"]);
         Assert.Equal(1.5, s.X, 9);
         Assert.Equal(1.0, s.Y, 9);
@@ -30,12 +31,12 @@ public class FairingBaseSize526Tests
         Assert.Equal(1.0, PartModelBlockScale.Read(catalogue.ByName["fairingSize2"]).X, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_base_is_drawn_as_wide_as_its_base_radius()
     {
         if (Install is null) { _out.WriteLine("no install"); return; }
         var gameData = Path.Combine(Install, "GameData");
-        var catalogue = PartCatalogue.FromDirectory(gameData).Item1;
+        var catalogue = InstallCache.PartCatalogueFrom(gameData).Item1;
         foreach (var name in new[] { "fairingSize1", "fairingSize1p5", "fairingSize2", "fairingSize3", "fairingSize4" })
         {
             var def = catalogue.ByName[name];
@@ -60,7 +61,7 @@ public class FairingBaseSize526Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Picking_up_a_base_clears_its_built_shell()
     {
         var draft = new EditorAssemblyDraft();
@@ -72,7 +73,7 @@ public class FairingBaseSize526Tests
         Assert.Null(taken[0].LaunchSettings?.Fairing);
     }
 
-    [Fact]
+    [InstallFact]
     public void Nose_runs_from_the_last_ring_to_the_axis_tangent_to_the_shell_and_square_to_the_axis()
     {
         var prev = new FairingSection(1.0, 1.25);

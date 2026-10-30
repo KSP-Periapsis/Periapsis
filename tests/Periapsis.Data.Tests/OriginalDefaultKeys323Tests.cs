@@ -9,6 +9,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 323: the default bindings are the original game's, read from the install's own key-binding file (<c>GameData/Squad/Controls/Qwerty.cfg</c>, the default
 /// layout's file), by the position of the key (the names of <see cref="KeyNameCatalog"/> are US-layout key positions, so they are reachable on any layout).
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class OriginalDefaultKeys323Tests
 {
     /// <summary>Catalogue action to the original's action name in <c>Qwerty.cfg</c>. Actions with no counterpart there are ours and are listed in the plan.</summary>
@@ -44,7 +45,7 @@ public sealed class OriginalDefaultKeys323Tests
         ("ui.toggle_pause", "PAUSE"),
     };
 
-    [Fact]
+    [InstallFact]
     public void Eva_turn_and_strafe_pairs_are_swapped_against_the_original_on_purpose()
     {
         Assert.Equal("A", InputActionCatalog.DefaultKeyNameFor("crew.eva_yaw_left"));
@@ -81,7 +82,7 @@ public sealed class OriginalDefaultKeys323Tests
         return map;
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_action_with_an_original_counterpart_defaults_to_the_original_key()
     {
         var original = ReadOriginal();
@@ -105,7 +106,7 @@ public sealed class OriginalDefaultKeys323Tests
         ["Backquote"] = "§ ½", ["Minus"] = "+ ?", ["Equals"] = "´ `", ["Slash"] = "- _",
     };
 
-    [Fact]
+    [InstallFact]
     public void No_default_key_is_unreachable_on_a_Nordic_layout()
     {
         // Every default is a key position the Nordic ISO keyboard has: a letter, digit, function, editing, arrow, numpad or modifier key (the same position and cap), or one of the
@@ -119,7 +120,7 @@ public sealed class OriginalDefaultKeys323Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_warp_reset_default_is_the_Slash_position_which_is_the_minus_key_on_a_Nordic_layout()
     {
         Assert.Equal("Slash", InputActionCatalog.DefaultKeyNameFor("flight.warp_reset"));

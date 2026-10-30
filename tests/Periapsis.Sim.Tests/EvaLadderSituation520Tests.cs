@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 520: a person holding a ladder takes the situation of the craft they hold (floating: splashed, standing on the ground: landed);
 /// a person on their own keeps the old rules (standing: landed, swimming: splashed).
 /// </summary>
+[Trait("Tier", "Install")]
 public class EvaLadderSituation520Tests
 {
     private static readonly Lazy<BodyElevationCatalog?> Shared = new(() => BodyElevationCatalog.Load(Periapsis.Data.Tests.KspCorpus.InstallRoot!));
@@ -80,7 +81,7 @@ public class EvaLadderSituation520Tests
         return dir;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_person_on_the_ladder_of_a_floating_craft_is_splashed_and_one_swimming_alone_is_too()
     {
         var dir = TempDir();
@@ -116,7 +117,7 @@ public class EvaLadderSituation520Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_person_on_the_ladder_of_a_landed_craft_is_landed_and_not_flying_low()
     {
         var dir = TempDir();

@@ -13,6 +13,7 @@ namespace Periapsis.Data.Tests;
 /// global table).
 /// Corpus-backed tests skip when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityTextureDecoderTests
 {
     /// <summary>Regex matching the 33 tier-prefab root names (docs/17 §5.2).</summary>
@@ -21,7 +22,7 @@ public class FacilityTextureDecoderTests
 
     // ===== TextureRefKey portability =====
 
-    [Fact]
+    [InstallFact]
     public void TextureRefKey_IsDeterministicAndDoesNotDependOnGetHashCode()
     {
         Assert.Equal(12345, FacilityModelExtractor.TextureRefKey.For(0, 12345));
@@ -37,7 +38,7 @@ public class FacilityTextureDecoderTests
         Assert.NotEqual(FacilityModelExtractor.TextureRefKey.For(4, 7), FacilityModelExtractor.TextureRefKey.For(4, 8));
     }
 
-    [Fact]
+    [InstallFact]
     public void TextureRefKey_ExtractorUsesSameFormulaAsBuilder()
     {
         // The whole point of the key: the extractor emits it and the Unity builder receives it
@@ -57,7 +58,7 @@ public class FacilityTextureDecoderTests
     /// order). A texture prop whose index falls outside the list, or points at a null PPtr, would
     /// bind the wrong texture — or none — at build time.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void MaterialTextureProperties_IndexIntoEntryTexturePptrs()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -125,7 +126,7 @@ public class FacilityTextureDecoderTests
     /// decode; decoded dimensions must be sane; BC4/BC7 must come out software-decoded RGBA32 at
     /// exactly w·h·4 bytes, everything else raw pass-through.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Decode_ResolvesMostTierPrefabTextures()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -191,7 +192,7 @@ public class FacilityTextureDecoderTests
     /// <summary>
     /// At least one decoded reference carries Unity's <c>m_Name</c> (used to name Texture2D assets).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TextureName_IsAvailableForAtLeastSomeReferences()
     {
         var dataDir = KspCorpus.KspDataDirectory;

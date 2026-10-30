@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// returns when there is none). 300 m/s at 5.8 km on the home body, gear up, engines staged, the throttle trimmed to hold the speed.
 /// Control-frame axes: +Z nose, +Y up, +X the pilot's left. AoA is measured from the cockpit's forward axis.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class PlaneHandling355Tests
 {
     private readonly ITestOutputHelper _out;

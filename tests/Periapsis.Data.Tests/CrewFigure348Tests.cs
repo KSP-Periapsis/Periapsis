@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 348: the crew figure reader against the numbers of docs/30 (corpus tests, early-returning without an install). The reader is the product counterpart of
 /// <c>analysis-tools/assetprobe</c>; the denominators here are the spec's: 28 figure prefabs, 831 skinned renderers, bone counts 76/67/64/58, 86 clips per walking figure.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CrewFigure348Tests
 {
     /// <summary>The 28 figure prefab roots of docs/30 section 1.1.</summary>
@@ -52,7 +53,7 @@ public class CrewFigure348Tests
         return bones;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_two_walking_figures_have_the_spec_nodes_clips_renderers_and_bones()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -77,7 +78,7 @@ public class CrewFigure348Tests
         Assert.Equal("femaleEVA", CrewFigureReader.PrefabNameFor(true));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_root_name_the_file_does_not_have_reads_as_null()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -89,7 +90,7 @@ public class CrewFigure348Tests
     /// docs/30 section 3 over every prefab: 831 skinned renderers, bones 76 / 67 / 64 / 58 for the male and female walking figures and the two in-cockpit figures, every bone index in range and
     /// every vertex's weights summing to 1 (the spec's skin oracle: 242,982 vertex visits, 0 failures).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void All_28_prefabs_carry_831_skinned_renderers_whose_skins_pass_the_oracle()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -177,7 +178,7 @@ public class CrewFigure348Tests
     /// bind pose read row-major (translation in the last column), S being the translation by the local position of <c>globalMove01</c> (the rest hierarchy holds that node 0.2614 m below where the
     /// bind poses were taken). Read column-major the product is far from it.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Bind_poses_are_row_major_and_agree_with_the_rest_hierarchy()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -253,7 +254,7 @@ public class CrewFigure348Tests
     }
 
     /// <summary>docs/30 section 5.2 and 6.2: the clip wrap values over the 86 slots and the curve counts of named rows.</summary>
-    [Fact]
+    [InstallFact]
     public void The_male_clip_table_matches_the_spec_rows()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -306,7 +307,7 @@ public class CrewFigure348Tests
     /// root's own animation component. The other 6 instances, 1 distinct path, are the three parachute nodes' two clips each (one path, <c>canopyrot</c>, relative to the node that owns that
     /// animation, section 6.2 last paragraph), which the spec's probe resolved against the whole prefab. Every key time is ascending and finite.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Curve_paths_resolve_to_nodes_as_the_spec_counts()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -348,7 +349,7 @@ public class CrewFigure348Tests
     }
 
     /// <summary>The 76 skin bones are all animated by the idle clip (docs/30 section 6.3), so playing it moves every one of them.</summary>
-    [Fact]
+    [InstallFact]
     public void The_idle_clip_animates_every_skin_bone()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -364,7 +365,7 @@ public class CrewFigure348Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Playing_a_real_clip_moves_the_pose_and_a_crossfade_lands_on_the_new_clip()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -399,7 +400,7 @@ public class CrewFigure348Tests
     /// composed down the hierarchy, and the slide of its position along the figure's facing over the longest run of samples within 3 cm of its lowest point is the speed. The clips
     /// carry no root motion, so a player plays them at the figure's speed over this one (the constants of <c>CrewClipTable</c>).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Locomotion_clips_walk_at_the_speeds_the_table_plays_them_at()
     {
         var data = KspCorpus.KspDataDirectory;
@@ -461,7 +462,7 @@ public class CrewFigure348Tests
     }
 
     /// <summary>docs/30 section 6.5: the locomotion clips leave the spine where it is (at most 4 mm between the first and last key) and have no position curve on <c>globalMove01</c>.</summary>
-    [Fact]
+    [InstallFact]
     public void Locomotion_clips_carry_no_root_motion()
     {
         var data = KspCorpus.KspDataDirectory;

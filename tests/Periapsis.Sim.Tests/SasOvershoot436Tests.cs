@@ -12,6 +12,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 436, item 3: a direction hold turned through 90 and 180 degrees in orbit does not overshoot and swing back (install-backed; skipped without the install).</summary>
+[Trait("Tier", "Install")]
 public sealed class SasOvershoot436Tests
 {
     private readonly ITestOutputHelper _out;
@@ -69,7 +70,7 @@ public sealed class SasOvershoot436Tests
                 yield return new object[] { craft, degrees };
     }
 
-    [Theory]
+    [InstallTheory]
     [MemberData(nameof(Cases))]
     public void A_direction_hold_turns_without_overshooting_and_settles_quickly(string craft, double degrees)
     {

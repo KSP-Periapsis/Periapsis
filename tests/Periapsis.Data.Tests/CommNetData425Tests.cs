@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 425 (commnet steps 01 and 02): the antenna census over every part of the install and the ground stations, with denominators (<c>docs/38-communication-network.md</c>).
 /// Install-backed tests return early without an install (<see cref="KspCorpus"/>).
 /// </summary>
+[Trait("Tier", "Install")]
 public class CommNetData425Tests
 {
     private readonly ITestOutputHelper _out;
@@ -52,7 +53,7 @@ public class CommNetData425Tests
 
     private static PartDefinition DemoPart() => PartCatalogue.FromText(Part).Parts.Single();
 
-    [Fact]
+    [InstallFact]
     public void The_reader_keeps_stated_values_and_reports_absent_ones_as_null()
     {
         var modules = ScienceStorageModules.ReadTransmitters(DemoPart());
@@ -72,7 +73,7 @@ public class CommNetData425Tests
         Assert.Null(internalAntenna.DeployFxModule);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_key_the_reader_does_not_consume_is_reported()
     {
         Assert.Equal(new[] { "surprise" }, ScienceStorageModules.UnreadTransmitterKeys(DemoPart()));
@@ -89,12 +90,12 @@ public class CommNetData425Tests
         })
         {
             if (Directory.Exists(dir))
-                parts.AddRange(PartCatalogue.FromDirectory(dir).Item1.Parts);
+                parts.AddRange(InstallCache.PartCatalogueFrom(dir).Item1.Parts);
         }
         return parts;
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_antenna_census_with_denominators_and_zero_unconsumed_keys()
     {
         var root = KspCorpus.InstallRoot;
@@ -152,7 +153,7 @@ public class CommNetData425Tests
         Assert.Empty(unread);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_ground_stations_are_the_space_centre_and_five_remote_dishes()
     {
         var root = KspCorpus.InstallRoot;

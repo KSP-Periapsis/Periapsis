@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 330: collider objects carry a mesh but no renderer, and are not drawn (the Terrier's grey shell round the bell).</summary>
+[Trait("Tier", "Install")]
 public class PartColliderDraw330Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,7 +17,7 @@ public class PartColliderDraw330Tests
     private static MeshData Mesh(bool collision = false, int[]? own = null) =>
         new(new float[9], new[] { new SubmeshData(new[] { 0, 1, 2 }) }, materialIndices: own, isCollision: collision);
 
-    [Theory]
+    [InstallTheory]
     [InlineData("COL_BELL", true)]
     [InlineData("COL_Toroid", true)]
     [InlineData("WingCOL2", true)]
@@ -34,7 +35,7 @@ public class PartColliderDraw330Tests
     [InlineData("DrillBody", false)]
     public void Collider_names(string name, bool expected) => Assert.Equal(expected, PartMaterialRules.LooksLikeCollider(name));
 
-    [Fact]
+    [InstallFact]
     public void Rules()
     {
         // A mesh next to a collision mesh with no renderer list: not drawn.
@@ -51,7 +52,7 @@ public class PartColliderDraw330Tests
     }
 
     /// <summary>Plan 664: the large drill's <c>DrillBody</c> has a skinned mesh (its own renderer) and a plain mesh with no renderer: only the skinned one is drawn (the plain one was a second, offset housing).</summary>
-    [Fact]
+    [InstallFact]
     public void A_plain_mesh_beside_a_skinned_one_with_no_material_list_is_not_drawn()
     {
         var plain = Mesh();
@@ -63,7 +64,7 @@ public class PartColliderDraw330Tests
         Assert.True(PartMaterialRules.IsRendered("DrillBody", new[] { 0 }, both, plain));
     }
 
-    [Fact]
+    [InstallFact]
     public void Terrier_draws_its_bell_and_not_its_colliders()
     {
         var root = KspCorpus.InstallRoot;
@@ -87,12 +88,12 @@ public class PartColliderDraw330Tests
     }
 
     /// <summary>The editor and any craft with no saved selection pass no variant name; the default variant must then hide the tall shroud and the long truss (plan 330).</summary>
-    [Fact]
+    [InstallFact]
     public void Terrier_default_variant_hides_the_other_variants_objects()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var def = catalogue.ByName["liquidEngine3_v2"];
         var variants = PartVariantsData.ReadPart(def);
         Assert.NotNull(variants);
@@ -105,7 +106,7 @@ public class PartColliderDraw330Tests
         Assert.True(visible["SmTruss"]);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_census()
     {
         var root = KspCorpus.InstallRoot;

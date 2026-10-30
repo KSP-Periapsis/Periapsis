@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 357: the stock Aeris 4A braking on its runway from touchdown speed (corpus-guarded).</summary>
+[Trait("Tier", "Install")]
 public class Brakes357Tests
 {
     private readonly ITestOutputHelper _out;
@@ -61,7 +62,7 @@ public class Brakes357Tests
         return (dist, t, speed / t, peak, load / 1000, 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Aeris_stops_from_60_ms_on_the_runway()
     {
         var s = RunwaySession();
@@ -73,7 +74,7 @@ public class Brakes357Tests
         Assert.True(t < 10 && d < 300, $"{d} m in {t} s");
     }
 
-    [Fact]
+    [InstallFact]
     public void Aeris_at_rest_on_the_runway_with_assist_on_does_not_flutter_its_surfaces()
     {
         var s = RunwaySession();
@@ -91,7 +92,7 @@ public class Brakes357Tests
         Assert.True(rms < 0.1);
     }
 
-    [Fact]
+    [InstallFact]
     public void Low_speed_fade_is_zero_below_20_Pa_and_one_from_100_Pa()
     {
         Assert.Equal(0.0, Periapsis.Sim.Aero.ControlSurfaces.LowSpeedFade(0.0), 9);
@@ -101,7 +102,7 @@ public class Brakes357Tests
         Assert.Equal(1.0, Periapsis.Sim.Aero.ControlSurfaces.LowSpeedFade(5000.0), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Take_off_roll_with_assist_moves_the_surfaces_smoothly()
     {
         var s = RunwaySession();

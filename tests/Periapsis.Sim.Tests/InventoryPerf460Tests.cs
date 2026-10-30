@@ -23,6 +23,7 @@ namespace Periapsis.Sim.Tests;
 /// the timings print numbers and assert only a loose ceiling, because a wall-clock budget is not a unit test. The 600-part reading needs the benchmark craft's path in
 /// <c>PERIAPSIS_BENCH_CRAFT</c> (the file is never in the repository).
 /// </summary>
+[Trait("Tier", "Install")]
 public class InventoryPerf460Tests
 {
     private readonly ITestOutputHelper _out;
@@ -65,8 +66,8 @@ public class InventoryPerf460Tests
     {
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-460-" + Guid.NewGuid().ToString("N")) };
         Directory.CreateDirectory(rig.Dir);
@@ -108,7 +109,7 @@ public class InventoryPerf460Tests
         return sw.Elapsed.TotalMilliseconds * 1000.0 / calls;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_without_inventory_content_adds_no_state_and_a_step_leaves_the_inventory_states_untouched()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -128,7 +129,7 @@ public class InventoryPerf460Tests
         Assert.Same(before, full.Session.World.Vessels[P].InventoryStates); // 100 steps rewrote nothing
     }
 
-    [Fact]
+    [InstallFact]
     public void Stored_items_do_not_change_the_flight_of_a_craft_and_a_save_mid_outing_returns_every_container_and_the_persons_slots()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -164,7 +165,7 @@ public class InventoryPerf460Tests
         Assert.Equal(12, s.World.Vessels.Where(v => v.Kind == VesselKind.Craft).Sum(v => v.InventoryStates?.Count ?? 0));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_persons_item_answers_follow_a_change_through_the_cache()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -184,7 +185,7 @@ public class InventoryPerf460Tests
         Assert.Equal(0, s.CarriedCount(DemoFreePlaySession.EvaJetpackItem));
     }
 
-    [Fact]
+    [InstallFact]
     public void Inventory_cost_per_step_and_per_refresh_on_a_craft_with_many_containers()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -192,7 +193,7 @@ public class InventoryPerf460Tests
         Measure(root, ManyContainersCraft(120), null, "120 containers");
     }
 
-    [Fact]
+    [InstallFact]
     public void Inventory_cost_per_step_and_per_refresh_on_the_600_part_benchmark_craft()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

@@ -11,12 +11,13 @@ namespace Periapsis.Data.Tests;
 /// chunk (docs/02 §8.8.1); a tag-9 skinned mesh is its own renderer. This census decides whether "draw only objects
 /// with a renderer" is safe. Corpus test: early-returns when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class RendererPresence101Tests
 {
     private readonly ITestOutputHelper _out;
     public RendererPresence101Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Census_of_objects_with_a_visual_mesh_by_renderer_presence()
     {
         var root = KspCorpus.InstallRoot;

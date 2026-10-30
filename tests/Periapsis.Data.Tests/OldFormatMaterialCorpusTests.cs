@@ -15,6 +15,7 @@ namespace Periapsis.Data.Tests;
 /// satisfy the unit-normal constraint, and the four chute canopies resolve
 /// to a different texture than their casing.
 /// </summary>
+[Trait("Tier", "Install")]
 public class OldFormatMaterialCorpusTests
 {
     private readonly ITestOutputHelper _out;
@@ -29,7 +30,7 @@ public class OldFormatMaterialCorpusTests
         0, 1, 3, 2, 4, 3, 5, 6, 2, 3, 1, 4, 2, 2, 0, 3,
     };
 
-    [Fact]
+    [InstallFact]
     public void All_old_format_payloads_decode_with_expected_property_counts()
     {
         var root = KspCorpus.InstallRoot;
@@ -83,7 +84,7 @@ public class OldFormatMaterialCorpusTests
         Assert.True(totalOld >= 370, $"expected at least 370 old-format materials, got {totalOld}");
     }
 
-    [Fact]
+    [InstallFact]
     public void All_texture_slots_are_valid()
     {
         var root = KspCorpus.InstallRoot;
@@ -160,7 +161,7 @@ public class OldFormatMaterialCorpusTests
     /// mostly fail. (Flat grey, the earlier criterion, is not a normal-map signature: a
     /// uniform (0.5, 0.5, 0.5) image passes it and 61 of 362 diffuse textures did.)
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Bump_slot_textures_satisfy_the_unit_normal_constraint()
     {
         var root = KspCorpus.InstallRoot;
@@ -243,7 +244,7 @@ public class OldFormatMaterialCorpusTests
     private static bool IsNear(double value, double target, double tolerance)
         => System.Math.Abs(value - target) <= tolerance;
 
-    [Fact]
+    [InstallFact]
     public void Chute_canopy_material_differs_from_casing()
     {
         var root = KspCorpus.InstallRoot;
@@ -306,7 +307,7 @@ public class OldFormatMaterialCorpusTests
     /// every renderer used to receive the whole material array, so one-submesh meshes drew
     /// with material 0).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Renderer_material_indices_are_in_range_and_pick_the_canopy_material()
     {
         var root = KspCorpus.InstallRoot;

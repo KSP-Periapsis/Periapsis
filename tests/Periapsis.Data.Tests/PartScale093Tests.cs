@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 093: an attach node's position in metres is the config position x <c>scale</c> (absent 1) x
 /// <c>rescaleFactor</c> (absent 1.25); directions are unscaled (docs/01 §7.1 "Units of a node position").
 /// </summary>
+[Trait("Tier", "Install")]
 public class PartScale093Tests
 {
     private readonly ITestOutputHelper _out;
@@ -25,7 +26,7 @@ PART
     {nodeLine}
 }}");
 
-    [Fact]
+    [InstallFact]
     public void Scale_key_without_rescaleFactor_gives_the_saved_node_of_a_tank_engine()
     {
         // The shape of the 1.25 m engines: scale = 0.1, no rescaleFactor, top node 7.21461 -> 0.9018.
@@ -40,7 +41,7 @@ PART
         Assert.Equal(2, n.SizeClass);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unit_keys_leave_positions_unchanged()
     {
         var p = Part("    scale = 1\n    rescaleFactor = 1", "node_stack_top = 0.1, 0.5, -0.2, 0, 1, 0, 1");
@@ -51,7 +52,7 @@ PART
         Assert.Equal(-0.2, n.PosZ, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Both_keys_multiply_the_chute_node()
     {
         // scale = 0.1, rescaleFactor = 1: -0.020649 -> -0.0020649; the model is scaled by rescaleFactor alone.
@@ -61,7 +62,7 @@ PART
         Assert.Equal(-0.0020649, Assert.Single(p.GetAttachmentNodes()).PosY, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void RescaleFactor_half_scales_the_node_by_half()
     {
         var p = Part("    rescaleFactor = 0.5", "node_attach = 1, 2, 3, 1, 0, 0, 0");
@@ -73,7 +74,7 @@ PART
         Assert.Equal(1.0, n.DirX, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Neither_key_means_1_25_and_junk_falls_back_to_the_absent_value()
     {
         var p = Part("", "node_stack_top = 0, 1, 0, 0, 1, 0");
@@ -89,7 +90,7 @@ PART
     /// Over the install's craft: every <c>attN</c> value agrees with the scaled config node, except the
     /// variant-moved <c>bottom</c> nodes. Denominator: resolvable joints (1,037 on the reference install).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_craft_attN_agree_with_scaled_nodes()
     {
         var root = KspCorpus.InstallRoot;
@@ -98,7 +99,7 @@ PART
         var ships = Path.Combine(root, "Ships");
         if (!Directory.Exists(gameData) || !Directory.Exists(ships)) { _out.WriteLine("no GameData/Ships"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var byKey = new Dictionary<string, PartDefinition>();
         foreach (var part in catalogue.Parts)
             byKey.TryAdd(part.JoinKey, part);

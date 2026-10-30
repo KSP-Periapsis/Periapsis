@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 210 acceptance on the reference install (docs/14 §7.22) plus synthetic tests of the shared texel mapping
 /// and the lookup. The corpus tests return early without an install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BiomeMap210Tests
 {
     private readonly ITestOutputHelper _out;
@@ -27,7 +28,7 @@ public class BiomeMap210Tests
         return SerializedFile.Parse(File.ReadAllBytes(Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_maps_load_and_every_texel_resolves()
     {
         var sf = LoadSharedAssets9();
@@ -55,7 +56,7 @@ public class BiomeMap210Tests
         Assert.Equal(texels, resolved);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_map_is_bound_to_a_body_by_pptr()
     {
         var sf = LoadSharedAssets9();
@@ -73,7 +74,7 @@ public class BiomeMap210Tests
         Assert.Equal(15, catalogue.Bindings.Select(b => b.BodyId).Distinct().Count());
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_build_calls_back_once_per_bound_map()
     {
         var sf = LoadSharedAssets9();
@@ -94,7 +95,7 @@ public class BiomeMap210Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_home_body_poles_and_duplicate_colour()
     {
         var sf = LoadSharedAssets9();
@@ -126,7 +127,7 @@ public class BiomeMap210Tests
         _out.WriteLine($"duplicate colour on id {dup.BodyId}: attribute {later} resolves to {earlier}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_display_key_resolves()
     {
         var sf = LoadSharedAssets9();
@@ -170,13 +171,13 @@ public class BiomeMap210Tests
         return new BiomeMapData("m", "m", 1, width, height, payload, attrs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Key_drops_spaces()
     {
         Assert.Equal("AlphaZone", Checker(4, 2).Attributes[0].Key);
     }
 
-    [Fact]
+    [InstallFact]
     public void Same_texel_at_equal_resolution_and_halved_at_half_resolution()
     {
         var rng = new Random(210);
@@ -195,7 +196,7 @@ public class BiomeMap210Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Texel_index_matches_the_uv_the_elevation_sampler_uses()
     {
         var (u, v) = EquirectMap.WrappedUv(0.3, 1.2);
@@ -204,7 +205,7 @@ public class BiomeMap210Tests
         Assert.Equal((int)Math.Floor(v * 500), y);
     }
 
-    [Fact]
+    [InstallFact]
     public void Longitude_seam_wraps_and_poles_clamp()
     {
         const int w = 8, h = 4;
@@ -226,7 +227,7 @@ public class BiomeMap210Tests
         Assert.Equal(0, EquirectMap.NearestTexel(-2.0, 0, w, h).Y);
     }
 
-    [Fact]
+    [InstallFact]
     public void Lookup_returns_the_attribute_at_the_nearest_texel_and_none_without_a_map()
     {
         var map = Checker(8, 4);
@@ -242,7 +243,7 @@ public class BiomeMap210Tests
         Assert.False(catalogue.TryGetMap(11, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Colour_match_is_exact_and_first_attribute_wins_on_a_duplicate()
     {
         var attrs = new[]

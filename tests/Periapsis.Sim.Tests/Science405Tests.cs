@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 405 (career step 05): experiments, data, transmit and recover. The rules with hand-computed answers first, then the install-backed flights:
 /// a crew report and the goo on the pad, transmit, recover, a person's report and a person carrying data to a craft.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Science405Tests
 {
     private readonly ITestOutputHelper _out;
@@ -29,7 +30,7 @@ public class Science405Tests
         ExperimentCatalogue.FromText(
             "EXPERIMENT_DEFINITION\n{\n id = probe\n baseValue = 10\n scienceCap = 13\n dataScale = 2\n situationMask = 63\n biomeMask = 7\n RESULTS\n {\n" + results + " }\n}\n").All[0];
 
-    [Fact]
+    [InstallFact]
     public void A_state_round_trips_through_its_text_with_awkward_characters()
     {
         var d = new ScienceData("probe@BodySrfLandedLaunchPad", "probe", "A;B|C,D=E%F", 12.5, 0.25, 0.3, "#autoLOC_1", "Body", ScienceSituation.Landed);
@@ -49,7 +50,7 @@ public class Science405Tests
         Assert.Null(ScienceStateCodec.Parse(ScienceStateCodec.Format(PartScienceState.Empty)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Dropping_a_default_module_state_keeps_the_part_state_sparse()
     {
         var withData = PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, null));
@@ -57,7 +58,7 @@ public class Science405Tests
         Assert.True(withData.WithModule(new ExperimentModuleState(0, false, false, null)).IsEmpty);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_result_text_is_the_most_specific_key_without_regard_to_case_then_default()
     {
         var def = Definition(
@@ -78,7 +79,7 @@ public class Science405Tests
     private static ScienceExperimentModule Module(int internalMask, int externalMask, bool masks = true) =>
         new(0, "probe", 0.3, true, internalMask, externalMask, null, true, true, false, null, 0, null, HasUsageMasks: masks);
 
-    [Fact]
+    [InstallFact]
     public void Usage_masks_decide_who_can_run_an_experiment()
     {
         var crewReport = Module(5, -1); // the pods' crew report
@@ -93,7 +94,7 @@ public class Science405Tests
         Assert.Null(ScienceUsage.InternalRefusal(Module(0, 0, masks: false), 0)); // a person's own modules state none
     }
 
-    [Fact]
+    [InstallFact]
     public void Transmitting_costs_packets_charge_and_time_from_the_antenna()
     {
         var antenna = new DataTransmitterModule(0, "DIRECT", 0.6, 2, 12.0, "ElectricCharge", 500000, 0);
@@ -107,7 +108,7 @@ public class Science405Tests
         Assert.Equal(6.0, antenna.ResourcePerMit, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_value_estimate_is_capped_and_scaled_by_the_transmit_scalar()
     {
         var def = Definition("");
@@ -125,7 +126,7 @@ public class Science405Tests
         Assert.Equal(5.0, ScienceValueEstimate.Transmitted(def, table, "Moon", ScienceSituation.Landed, 0.3, labBoost: 1.0), 9); // a finished lab lifts it to the full value
     }
 
-    [Fact]
+    [InstallFact]
     public void The_lab_works_faster_with_scientists_and_turns_data_into_science()
     {
         var converter = new ScienceConverterModule(0.5, 0.25, 7, 5, 500, 5, null, null, null);
@@ -136,7 +137,7 @@ public class Science405Tests
         Assert.Equal(0.0, ScienceLabRules.MitsPerSecond(converter with { ResearchTime = 0 }, 1), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stub_ledger_totals_what_it_is_told()
     {
         var ledger = new StubScienceLedger();
@@ -178,7 +179,7 @@ public class Science405Tests
 
     private static string RunAction(string module) => DemoFreePlaySession.ActionScienceRunPrefix + module;
 
-    [Fact]
+    [InstallFact]
     public void Install_a_crew_report_and_the_goo_on_the_pad_give_distinct_subjects_and_texts()
     {
         var s = Pad("Science Jr.craft");
@@ -222,7 +223,7 @@ public class Science405Tests
 
         // Used experiments say so: the goo cannot run twice, the crew report holds its result until it is dealt with.
         Assert.Equal("holds a result", s.ExperimentRunRefusal(0, goo, 0));
-        Assert.Null(s.ExperimentRunRefusal(0, pod, 0)); // plan 746: a crew report stacks
+        Assert.StartsWith("You already have", s.ExperimentRunRefusal(0, pod, 0)); // plan 760: one report per situation
         Assert.Equal(2, s.StubLedger!.Events.Count(e => e.Kind == ScienceEventKind.Collected));
 
         // In orbit the same experiments file under another subject.
@@ -234,7 +235,7 @@ public class Science405Tests
         Assert.Equal("crewReport@KerbinInSpaceLow", s.ScienceStateOf(0, pod).Module(0).Data!.SubjectId);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_goo_cannot_be_reset_from_inside_and_the_crew_report_needs_a_crew()
     {
         var s = Pad("Science Jr.craft");
@@ -250,7 +251,7 @@ public class Science405Tests
         Assert.Contains("temperatureScan@KerbinSrfLandedLaunchPad", s.ScienceStateOf(0, thermometer).Module(0).Data!.SubjectId);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_transmitting_charges_the_packets_scales_by_the_scalar_and_empties_the_goo()
     {
         var s = Pad("Science Jr.craft");
@@ -284,7 +285,7 @@ public class Science405Tests
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmitted"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_transmission_waits_for_charge_instead_of_sending_for_free()
     {
         var s = Pad("Science Jr.craft");
@@ -307,7 +308,7 @@ public class Science405Tests
         Assert.All(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted), e => Assert.True(e.DataMits < data.Amount * 0.01, "sliver only: " + e.DataMits));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_recovery_hands_over_everything_held_once()
     {
         var s = Pad("Science Jr.craft");
@@ -328,7 +329,7 @@ public class Science405Tests
         Assert.Equal(23.0, recovered.Sum(e => e.DataMits), 9); // 10 goo + 5 crew report + 8 thermometer
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_terminated_vessel_loses_its_science_without_events()
     {
         var s = Pad("Science Jr.craft");
@@ -340,7 +341,7 @@ public class Science405Tests
         Assert.DoesNotContain(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.Recovered);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_science_state_survives_a_flight_save_and_a_dock_style_merge()
     {
         var s = Pad("Science Jr.craft");
@@ -358,7 +359,7 @@ public class Science405Tests
         Assert.Null(SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies).Vessels[0].ScienceStates);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_person_runs_the_eva_report_carries_it_and_leaves_it_in_the_pod()
     {
         var s = Pad("Crater Crawler.craft", runway: true); // a lander can a metre or so above the ground: the hatch is a short drop
@@ -421,7 +422,7 @@ public class Science405Tests
 
     private static PartScienceState ScienceStateOf(DemoFreePlaySession s, int vessel, string part) => s.ScienceStateOf(vessel, part);
 
-    [Fact]
+    [InstallFact]
     public void Install_the_container_review_action_counts_what_the_container_holds()
     {
         var s = Pad("Science Jr.craft");
@@ -440,7 +441,7 @@ public class Science405Tests
         Assert.Contains("(1)", carrier[0].Label);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_experiment_actions_are_in_the_action_group_catalogue_with_the_installs_own_ids()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -455,7 +456,7 @@ public class Science405Tests
         Assert.Contains(s.PartActionGroups(0, pod).Select(t => t.Action), a => a.Key.Action == "CollectAllAction");
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_an_action_group_runs_the_experiment_and_queues_its_dialog()
     {
         var s = Pad("Science Jr.craft");

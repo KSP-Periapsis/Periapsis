@@ -19,6 +19,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 373: the part lights. The switch and the EC (a lamp draws its config's rate, a cabin light none, the pool running dry puts the lamps out and leaves the cabin
 /// lights), the colour changer's curves, the light choice and its hysteresis, and a census of the stock install's light parts.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Lights373Tests
 {
     private const int P = DemoFreePlaySession.PrimaryVesselIndex;
@@ -187,7 +188,7 @@ public class Lights373Tests
             s.Step(dt);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_cabin_light_is_a_light_and_a_burn_colour_changer_is_not()
     {
         var s = Session(LampAndCabin);
@@ -202,7 +203,7 @@ public class Lights373Tests
         Assert.Equal(false, s.LightsOn);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_lamp_draws_its_config_rate_and_the_cabin_light_draws_nothing()
     {
         var s = Session(LampAndCabin);
@@ -216,7 +217,7 @@ public class Lights373Tests
         Assert.Equal(0.5, s.LastEcDrawRate, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void An_empty_pool_puts_the_lamp_out_and_leaves_the_cabin_light_on()
     {
         var s = Session(LampAndCabin);
@@ -233,7 +234,7 @@ public class Lights373Tests
         Assert.True(cabinAction.Enabled);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_with_only_a_cabin_light_switches_it_with_the_light_key()
     {
         var s = Session(CabinOnly);
@@ -245,7 +246,7 @@ public class Lights373Tests
         Assert.Equal(0.0, s.LastEcDrawRate, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_lamp_with_no_resource_key_still_switches_and_costs_nothing()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -257,7 +258,7 @@ public class Lights373Tests
 
     // ---- the colour changer -------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_colour_changer_reads_its_curves_from_the_config()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -282,7 +283,7 @@ public class Lights373Tests
         Assert.Null(ColorChangerSpec.TryRead(shield!));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_lamp_config_keys_are_read()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -293,12 +294,12 @@ public class Lights373Tests
         Assert.Equal(ModuleLightSpec.DefaultFadeSpeed, spec.BrightenSpeed, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_light_parts_census()
     {
         if (KspCorpus.InstallRoot is not { } root)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var lamps = catalogue.Parts.Where(p => ModuleLightSpec.TryRead(p) is not null).ToList();
         var cabins = catalogue.Parts.Where(p => ColorChangerSpec.TryRead(p) is not null).ToList();
         _out.WriteLine($"ModuleLight parts: {lamps.Count} of {catalogue.Parts.Count}; light colour changers: {cabins.Count}");
@@ -346,7 +347,7 @@ public class Lights373Tests
         return list;
     }
 
-    [Fact]
+    [InstallFact]
     public void Select_keeps_to_the_limit_and_takes_the_nearest_of_equal_lamps()
     {
         var lights = Row(10, 1.0, 20.0, 2.0, eyeX: 0.0);
@@ -356,7 +357,7 @@ public class Lights373Tests
         Assert.True(real[0] && real[1] && real[2]);
     }
 
-    [Fact]
+    [InstallFact]
     public void Select_takes_the_brighter_of_two_lamps_at_the_same_distance()
     {
         var lights = new List<LightCandidate> { new(0.3, 20, 5), new(2.0, 20, 5), new(0.8, 20, 5) };
@@ -366,7 +367,7 @@ public class Lights373Tests
         Assert.Equal(1, real.Count(r => r));
     }
 
-    [Fact]
+    [InstallFact]
     public void Select_never_chooses_a_lamp_that_is_off()
     {
         var lights = new List<LightCandidate> { new(0.0, 20, 1), new(1.0, 20, 50), new(0.0, 20, 2) };
@@ -377,7 +378,7 @@ public class Lights373Tests
         Assert.False(real[2]);
     }
 
-    [Fact]
+    [InstallFact]
     public void Select_with_fewer_lamps_than_the_limit_chooses_them_all()
     {
         var lights = Row(5, 1.0, 20.0, 2.0, 0.0);
@@ -386,7 +387,7 @@ public class Lights373Tests
         Assert.All(real, r => Assert.True(r));
     }
 
-    [Fact]
+    [InstallFact]
     public void Select_gives_the_same_answer_whatever_the_input_order_ties_included()
     {
         var a = new List<LightCandidate> { new(1, 20, 5), new(1, 20, 5), new(1, 20, 5), new(1, 20, 5) };
@@ -395,7 +396,7 @@ public class Lights373Tests
         Assert.Equal(new[] { true, true, false, false }, real);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_camera_walking_along_a_row_changes_each_lamp_twice_at_most()
     {
         // 30 equal lamps one metre apart, six real lights, the eye moving 0.01 m a step along the row.
@@ -414,7 +415,7 @@ public class Lights373Tests
         Assert.All(perLamp, n => Assert.InRange(n, 0, 2));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_jittering_camera_does_not_flip_two_lamps_of_nearly_equal_score()
     {
         // Two lamps, room for one: the eye sits on the line between them and wobbles by a few centimetres.
@@ -441,7 +442,7 @@ public class Lights373Tests
         Assert.True(freshFlips > 200, $"the fresh choice flipped {freshFlips} times");
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(true, 0.0, 2.5, 0.1, 0.25)]
     [InlineData(true, 0.9, 2.5, 0.1, 1.0)]
     [InlineData(false, 1.0, 2.5, 0.1, 0.75)]
@@ -449,7 +450,7 @@ public class Lights373Tests
     public void Fade_moves_at_the_configured_speed_and_stops_at_the_ends(bool on, double level, double speed, double dt, double expected) =>
         Assert.Equal(expected, ActiveLightSelector.Fade(level, on, speed, dt), 9);
 
-    [Fact]
+    [InstallFact]
     public void Fade_with_an_infinite_speed_jumps()
     {
         Assert.Equal(1.0, ActiveLightSelector.Fade(0.0, true, double.PositiveInfinity, 0.001), 12);

@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 209 M1: census of part variants (module, VARIANT nodes, cube labels, saved craft keys). Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class PartVariantsCensus209Tests
 {
     private readonly ITestOutputHelper _out;
@@ -34,7 +35,7 @@ public class PartVariantsCensus209Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Census()
     {
         var root = KspCorpus.InstallRoot;
@@ -43,7 +44,7 @@ public class PartVariantsCensus209Tests
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var cubes = DragCubeSet.ParseFile(cubesPath);
         var parts = catalogue.Parts;
         var hits = parts.Where(p => p.SourceNode.Nodes.Any(n => IsModule(n, Mod))).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();

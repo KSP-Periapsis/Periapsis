@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 607: a wheeled craft its crew left on EVA keeps full wheel physics (suspension, slopes, brakes) while the person is within about 200 m, and hands over to plan 586's slide beyond.</summary>
+[Trait("Tier", "Install")]
 public class LeftCraftWheels607Tests
 {
     private readonly ITestOutputHelper _out;
@@ -76,7 +77,7 @@ public class LeftCraftWheels607Tests
         return (s, CraftIndex(s));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_rover_left_parked_on_a_slope_with_its_brakes_on_stays_put()
     {
         if (Left(brake: true) is not { } left)
@@ -93,7 +94,7 @@ public class LeftCraftWheels607Tests
         Assert.True(moved < 0.15, $"the braked rover crept {moved:F3} m");
     }
 
-    [Fact]
+    [InstallFact]
     public void An_unbraked_rover_rolls_like_the_active_one_does()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -118,7 +119,7 @@ public class LeftCraftWheels607Tests
         Assert.InRange(leftMoved, activeMoved * 0.7 - 0.2, activeMoved * 1.3 + 0.2);
     }
 
-    [Fact]
+    [InstallFact]
     public void Crossing_200_m_hands_over_to_the_slide_and_back_without_a_jump()
     {
         if (Left(brake: false, 10.0, 20.0) is not { } left)
@@ -172,7 +173,7 @@ public class LeftCraftWheels607Tests
         Assert.InRange(lastHeight - heightOnWheels, -0.15, 0.15);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, false)]

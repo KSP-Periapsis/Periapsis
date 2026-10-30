@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 403: the internal space reader (docs/32). The hand-built cases need no install; the census reads the install's own Spaces, Props and crewed parts.</summary>
+[Trait("Tier", "Install")]
 public class InternalSpace403Tests
 {
     private readonly ITestOutputHelper _out;
@@ -66,7 +67,7 @@ INTERNAL
         return InternalSpaceDefinition.FromNode(result.File!.Nodes.First(), "/x")!;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_space_reads_its_models_seats_cameras_and_props()
     {
         var space = ParseHand();
@@ -92,7 +93,7 @@ INTERNAL
         Assert.Equal(1.2f, prop.Scale[0], 1e-6f);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_prop_without_a_rotation_has_the_identity()
     {
         var result = ConfigParser.Parse(@"INTERNAL
@@ -110,7 +111,7 @@ INTERNAL
         Assert.Equal(new[] { 1f, 1f, 1f }, space.Props[0].Scale);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_node_without_a_name_is_not_a_space()
     {
         var result = ConfigParser.Parse(@"INTERNAL
@@ -134,7 +135,7 @@ INTERNAL
         foreach (var dir in new[] { Path.Combine(gameData, "Squad", "Parts"), Path.Combine(gameData, "SquadExpansion", "MakingHistory", "Parts"), Path.Combine(gameData, "SquadExpansion", "Serenity", "Parts"), Path.Combine(gameData, "Squad", "zDeprecated", "Parts") })
         {
             if (Directory.Exists(dir))
-                parts.AddRange(PartCatalogue.FromDirectory(dir).Item1.Parts);
+                parts.AddRange(InstallCache.PartCatalogueFrom(dir).Item1.Parts);
         }
         var problems = new List<string>();
         int crewed = 0, withInternal = 0, spacesFound = 0, modelsParsed = 0, modelsExpected = 0, seatsFound = 0, seatsExpected = 0, propsResolved = 0, propsExpected = 0;
@@ -200,7 +201,7 @@ INTERNAL
         return new Census(crewed, withInternal, spacesFound, modelsParsed, modelsExpected, seatsFound, seatsExpected, propsResolved, propsExpected, problems);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_crewed_part_with_an_interior_resolves_its_space_models_seats_and_props()
     {
         var root = KspCorpus.InstallRoot;
@@ -214,7 +215,7 @@ INTERNAL
         Assert.True(c.WithInternal >= 20, "the stock install has 24 crewed parts with an interior");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_install_has_its_spaces_and_props()
     {
         var root = KspCorpus.InstallRoot;
@@ -239,7 +240,7 @@ INTERNAL
             Visit(child, node, visit);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_camera_object_is_closed_by_its_own_marker_so_its_siblings_are_not_its_children()
     {
         var root = KspCorpus.InstallRoot;

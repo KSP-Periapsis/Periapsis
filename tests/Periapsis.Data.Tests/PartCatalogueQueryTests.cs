@@ -7,6 +7,7 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 274: the catalogue panel's category, search and order rules, on parts written inline.</summary>
+[Trait("Tier", "Install")]
 public class PartCatalogueQueryTests
 {
     private static PartDefinition Part(string name, string? category, string? title = null) =>
@@ -14,7 +15,7 @@ public class PartCatalogueQueryTests
 
     private static string Display(PartDefinition p) => p.Title ?? p.Name;
 
-    [Fact]
+    [InstallFact]
     public void A_part_is_listed_under_its_category_and_Propulsion_folds_into_FuelTank()
     {
         Assert.Equal("Engine", PartCatalogueQuery.CategoryOf(Part("a", "Engine")));
@@ -22,7 +23,7 @@ public class PartCatalogueQueryTests
         Assert.Equal("FuelTank", PartCatalogueQuery.CategoryOf(Part("c", "Propulsion")));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_with_no_or_an_unknown_category_goes_to_Other()
     {
         Assert.Equal("Other", PartCatalogueQuery.CategoryOf(Part("a", null)));
@@ -30,7 +31,7 @@ public class PartCatalogueQueryTests
         Assert.Equal("Other", PartCatalogueQuery.CategoryOf(Part("c", "engine"))); // category keys are exact
     }
 
-    [Fact]
+    [InstallFact]
     public void Robotics_is_its_own_category_and_is_not_hidden()
     {
         var robot = Part("hinge", "Robotics");
@@ -38,7 +39,7 @@ public class PartCatalogueQueryTests
         Assert.False(robot.HiddenFromCatalogue);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parts_the_original_never_lists_are_hidden_from_the_catalogue_but_still_resolve()
     {
         Assert.True(Part("a", "none").HiddenFromCatalogue);
@@ -51,13 +52,13 @@ public class PartCatalogueQueryTests
         Assert.True(cat.TryGet("a", out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_grid_has_no_Other_section_and_hides_what_the_original_hides()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (cat, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var (cat, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         Assert.DoesNotContain("Other", PartCatalogueQuery.CategoriesWithParts(cat.ListedParts));
         Assert.Equal(22, cat.ListedParts.Count(p => PartCatalogueQuery.CategoryOf(p) == "Robotics"));
         foreach (var hidden in new[] { "kerbalEVA", "flag", "liquidEngine", "liquidEngine2", "spotLight1", "PotatoRoid", "HighGainAntenna5", "mk2LanderCabin" })
@@ -70,13 +71,13 @@ public class PartCatalogueQueryTests
     }
 
     /// <summary>Plan 681: the 76 parts under zDeprecated (absent from the original's patch cache, plan 669) are not listed or found by search, yet resolve by name.</summary>
-    [Fact]
+    [InstallFact]
     public void Install_the_deprecated_parts_are_unlisted_and_unsearchable_but_still_resolve()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (cat, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var (cat, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var deprecated = cat.Parts.Where(p => cat.IsDeprecated(p.Name)).ToList();
         // 76 definitions sit under zDeprecated; 43 share a name with a current part (the current one wins, never a second row), 33 resolve only there.
         Assert.Equal(33, deprecated.Count);
@@ -90,7 +91,7 @@ public class PartCatalogueQueryTests
         Assert.Equal(cat.Parts.Count - deprecated.Count, cat.ListedParts.Count + cat.Parts.Count(p => !cat.IsDeprecated(p.Name) && p.HiddenFromCatalogue));
     }
 
-    [Fact]
+    [InstallFact]
     public void Categories_with_parts_come_in_the_fixed_order_with_Other_last()
     {
         var parts = new[] { Part("x", "Control"), Part("y", null), Part("z", "Aero"), Part("w", "Pods"), Part("v", "Engine") };
@@ -98,7 +99,7 @@ public class PartCatalogueQueryTests
         Assert.Equal(16, PartCatalogueQuery.FixedCategories.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parts_in_a_category_are_sorted_by_display_name_ignoring_case_then_by_part_name()
     {
         var parts = new[]
@@ -113,7 +114,7 @@ public class PartCatalogueQueryTests
         Assert.Equal(groups["Engine"].Select(p => p.Name), reversed["Engine"].Select(p => p.Name));
     }
 
-    [Fact]
+    [InstallFact]
     public void Search_needs_every_term_in_the_name_title_or_category_and_can_be_limited_to_a_category()
     {
         var parts = new[]

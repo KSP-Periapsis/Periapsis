@@ -23,12 +23,13 @@ namespace Periapsis.Sim.Tests;
 /// stops the aero sampler being blamed for it again.
 /// </para>
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class AeroMomentScaleTests
 {
     private readonly ITestOutputHelper _out;
     public AeroMomentScaleTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Real_drag_cubes_for_the_players_craft()
     {
         var dataDir = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;

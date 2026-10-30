@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// the main gear on the Thunderbird) hit the runway alone, the impact swung the craft past its tipping angle and it came to rest on its tail (pitch 14, 2.5 and 11 degrees).
 /// Install-backed (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class RunwaySeating611Tests
 {
     private readonly ITestOutputHelper _out;
@@ -39,7 +40,7 @@ public class RunwaySeating611Tests
         return System.Math.Asin(Vec3.Dot(nose, up)) * 180 / System.Math.PI;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Ravenspear Mk1")]
     [InlineData("Ravenspear Mk3")]
     [InlineData("Thunderbird")]
@@ -84,7 +85,7 @@ public class RunwaySeating611Tests
         return (start, -fall, pf.Position.Magnitude);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Aeris 4A")]
     [InlineData("Thunderbird")]
     public void Reverting_to_launch_from_any_state_puts_the_craft_where_a_fresh_launch_does(string craft)
@@ -118,14 +119,14 @@ public class RunwaySeating611Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_lone_wheel_that_would_carry_most_of_the_weight_is_not_seated()
     {
         // The Albatross 3: two main wheels 8.25 m behind the centre of mass, one small wheel 2.2 m ahead of it (79 % of the weight on one wheel).
         Assert.Null(GearSeating.Solve(new[] { (-8.25, 1.838), (-8.25, 1.838), (2.17, 1.96) }, 0.2));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_nose_wheel_that_reaches_lower_than_the_main_gear_pitches_the_craft_nose_up_until_both_touch()
     {
         // Nose 5.4 m ahead reaching 14 cm lower than the mains just behind the centre of mass (the Thunderbird's gear).
@@ -139,21 +140,21 @@ public class RunwaySeating611Tests
         Assert.Equal(1.449 * c + 0.09 * sn, seat.DepthBelowCentreMetres, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_nose_wheel_that_reaches_higher_pitches_the_craft_nose_down()
     {
         var seat = GearSeating.Solve(new[] { (-0.3, 1.55), (-0.3, 1.55), (6.8, 1.34) }, 0.2)!.Value;
         Assert.True(seat.PitchRadians < 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Wheels_all_ahead_of_the_centre_of_mass_give_no_seat_and_a_pitch_over_the_limit_is_refused()
     {
         Assert.Null(GearSeating.Solve(new[] { (1.0, 1.5), (3.0, 1.5) }, 0.2));
         Assert.Null(GearSeating.Solve(new[] { (-1.0, 1.0), (1.0, 2.0) }, 0.1));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_third_wheel_lower_than_the_line_between_two_others_decides_which_pair_carries_the_craft()
     {
         // Mains at -0.5, a tail wheel at -5 and a nose wheel at +5: the line from tail to nose lies below the mains, so a rigid craft rests on tail and nose and the mains hang just clear.

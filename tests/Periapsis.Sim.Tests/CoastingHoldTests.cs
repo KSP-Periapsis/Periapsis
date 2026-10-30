@@ -22,6 +22,7 @@ namespace Periapsis.Sim.Tests;
 /// could see it, because no test advanced a coasting craft's attitude with a hold mode set.
 /// </para>
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class CoastingHoldTests
 {
     /// <summary>
@@ -78,7 +79,7 @@ public sealed class CoastingHoldTests
         return session;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_coasting_craft_with_a_directional_hold_selected_resolves_one()
     {
         var session = Coasting();
@@ -97,7 +98,7 @@ public sealed class CoastingHoldTests
             "Assist is holding nothing, so the mode does nothing until the engine is lit.");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_hold_is_not_silently_the_crafts_own_attitude()
     {
         // The converse, and the one that fails on the old code even if a hold "exists": hold-current
@@ -119,7 +120,7 @@ public sealed class CoastingHoldTests
             "never command any torque.");
     }
 
-    [Fact]
+    [InstallFact]
     public void Physics_warp_keeps_the_craft_off_rails_so_it_can_still_be_steered()
     {
         // The player's ruling: "as long as the speed is below 10x and we have actively flying the

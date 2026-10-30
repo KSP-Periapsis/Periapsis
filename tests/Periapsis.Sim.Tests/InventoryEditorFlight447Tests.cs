@@ -25,6 +25,7 @@ namespace Periapsis.Sim.Tests;
 /// Inventory roadmap steps 4 and 5 (plan 447): the editor's slots row and what it writes, the cost and gating of stored items, the person's own slots outside and moving items between the
 /// person and a pod. The editor tests run on invented parts (their numbers exercise the rules, not the install); the flight tests run on the install's own data.
 /// </summary>
+[Trait("Tier", "Install")]
 public class InventoryEditorFlight447Tests
 {
     private readonly ITestOutputHelper _out;
@@ -96,7 +97,7 @@ public class InventoryEditorFlight447Tests
 
     // ---- limits shown and enforced -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void A_one_slot_pod_accepts_a_10_item_and_refuses_a_second_with_the_reason()
     {
         var (draft, pod) = Single("pod1");
@@ -115,7 +116,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal("no free slot", row.Choices.First(c => c.PartName == "item20").DisabledReason);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_three_slot_unit_takes_three_20_volume_items_and_refuses_a_25_by_volume()
     {
         var (draft, unit) = Single("unit3");
@@ -127,7 +128,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal("not enough volume", Add(draft, unit, "itemSmall")); // the limits no rearranging can fix are checked before the slots
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_without_an_inventory_has_no_row_and_refuses_the_actions()
     {
         var (draft, plain) = Single("plainPart");
@@ -137,7 +138,7 @@ public class InventoryEditorFlight447Tests
 
     // ---- drag in, between slots and parts, and out ------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Drag_in_move_and_out_change_the_slots_and_the_stack_merges()
     {
         var (draft, unit) = Single("unit3");
@@ -155,7 +156,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal("scienceKit x2", row.Cells[0].Label);
     }
 
-    [Fact]
+    [InstallFact]
     public void Drag_between_two_parts_moves_the_stack_and_a_refusal_changes_nothing()
     {
         var (draft, pod, unit) = Pair("pod1", "unit3");
@@ -171,14 +172,14 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(before, Row(draft, unit).Summary);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_transfer_from_a_part_that_is_not_in_the_draft_is_refused()
     {
         var (draft, unit) = Single("unit3");
         Assert.Equal("no such part in the draft", PartWindowModel.ApplyEditor(draft, unit, Def("unit3"), PartWindowModel.EditorActionInvTransferPrefix + "nope:0:0", 0.0, null, Context()));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_drop_rule_names_the_action_for_each_kind_of_drag()
     {
         var a = new PartWindowInventoryRow(Array.Empty<PartWindowInventoryCell>(), "", Array.Empty<PartWindowInventoryChoice>(), "", 1, "podA");
@@ -196,7 +197,7 @@ public class InventoryEditorFlight447Tests
 
     // ---- the draft saves with the contents ---------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Slots_survive_a_craft_write_and_load_and_the_module_is_kept()
     {
         var (draft, unit) = Single("unit3");
@@ -214,7 +215,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(Row(draft, unit).Summary, row.Summary);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_left_at_its_start_writes_no_inventory_and_an_emptied_default_stays_empty()
     {
         var (draft, unit) = Single("unitDefault");
@@ -229,7 +230,7 @@ public class InventoryEditorFlight447Tests
 
     // ---- cost and gating ---------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Stored_items_join_the_craft_cost()
     {
         var (draft, pod) = Single("pod1");
@@ -243,7 +244,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(750.0, CraftCostRules.OfCraftText(text, lookup, null).Total, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_locked_item_is_refused_in_the_row_and_by_the_action_until_its_node_is_researched()
     {
         var tree = TechTreeCatalogue.FromText(TreeText);
@@ -298,7 +299,7 @@ public class InventoryEditorFlight447Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void The_roster_reads_a_persons_items_into_the_crew_state_and_keeps_them_on_save()
     {
         var node = (ConfigNode)ConfigParser.Parse(RosterText).File!.Elements[0];
@@ -310,7 +311,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(2, back.Find("Jebediah Kerman")!.Inventory!.Stored.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_roster_node_is_written_with_the_names_and_an_empty_one_still_reads_as_the_persons_own()
     {
         var items = new InventoryCatalogue(Catalogue.Parts);
@@ -384,8 +385,8 @@ public class InventoryEditorFlight447Tests
             return null;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-inventory-" + Guid.NewGuid().ToString("N")), Parts = catalogue };
         Directory.CreateDirectory(rig.Dir);
@@ -411,7 +412,7 @@ public class InventoryEditorFlight447Tests
         return rig;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_launches_with_what_its_parts_store()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -425,7 +426,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal("1 of 1 slots, volume 10 of 50", row.Summary); // 2 kits at 5 each in the pod's 50 [C]
     }
 
-    [Fact]
+    [InstallFact]
     public void A_person_outside_has_the_chute_and_jetpack_in_two_of_two_slots_and_the_jetpack_follows_the_item()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -441,7 +442,7 @@ public class InventoryEditorFlight447Tests
         Assert.Null(s.ToggleEvaJetpack());
     }
 
-    [Fact]
+    [InstallFact]
     public void Moving_the_jetpack_to_the_pod_and_back_conserves_the_items_and_gates_the_pack()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -476,7 +477,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(0, s.InventoryRowOf(vessel, part)!.Cells.Count(c => c.PartName is not null));
     }
 
-    [Fact]
+    [InstallFact]
     public void Items_stay_with_the_person_through_boarding_and_a_save_and_the_chute_needs_its_item()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -507,7 +508,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal(2, s.CarriedItems().Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_person_out_of_reach_of_the_pod_cannot_move_items()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

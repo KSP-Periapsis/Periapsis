@@ -10,18 +10,19 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 380: how many materials of a variant part's model carry a main texture, against the part's variant texture swaps. Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class PartVariantsCensus380Tests
 {
     private readonly ITestOutputHelper _out;
     public PartVariantsCensus380Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void ModelMaterialsAgainstTextureSwaps()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         foreach (var def in catalogue.Parts.OrderBy(p => p.Name, StringComparer.Ordinal))
         {
             var entry = PartVariantsData.ReadPart(def);

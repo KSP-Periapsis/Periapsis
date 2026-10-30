@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 392: stock craft stage in the original order (highest istg first, stage 0 last), in the editor and in flight.</summary>
+[Trait("Tier", "Install")]
 public sealed class StagingOrder392Tests
 {
     private readonly ITestOutputHelper _out;
@@ -26,12 +27,12 @@ public sealed class StagingOrder392Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_craft_first_Space_fires_the_top_stage_in_flight_and_editor_lists_it_first()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var bad = new List<string>();
         int legacy = 0, checkedCount = 0, withStages = 0, engineAtTop = 0, clampAtTop = 0, clampCrafts = 0, noEngineTop = 0;
         foreach (var file in StockCraft(root))

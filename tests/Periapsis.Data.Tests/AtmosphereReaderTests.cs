@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Every assertion below is stated with its denominator — 17 CelestialBody instances, 5 of them
 /// atmosphere-bearing — per the project's own standard.
 /// </summary>
+[Trait("Tier", "Install")]
 public class AtmosphereReaderTests
 {
     private static IReadOnlyList<AtmosphereSurveyEntry>? Survey()
@@ -29,7 +30,7 @@ public class AtmosphereReaderTests
     /// single-keyframe second curve. Object size is not what separates them: <c>Sun</c>'s object is far
     /// larger than the 11 empty ones and would pass any size heuristic.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Survey_SplitsCorpusFiveElevenAndSun()
     {
         var survey = Survey();
@@ -62,7 +63,7 @@ public class AtmosphereReaderTests
     /// docs/16 §4's cross-checked sea-level pressures, to every digit the published sources state.
     /// This is the anchor field: if the group-A/group-B offset split were wrong, none of these would land.
     /// </summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbin", 101.325, 400)]
     [InlineData("Eve", 506.625, 396)]
     [InlineData("Duna", 6.755, 396)]
@@ -83,7 +84,7 @@ public class AtmosphereReaderTests
     }
 
     /// <summary>docs/16 §4.1: three physically coherent compositions across the five bodies.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbin", 0.0289644, 1.4)]
     [InlineData("Laythe", 0.0289644, 1.4)]
     [InlineData("Eve", 0.043, 1.2)]
@@ -102,7 +103,7 @@ public class AtmosphereReaderTests
     }
 
     /// <summary>docs/16 §3.3: keyframe counts, sea-level temperature and atmosphere depth, all five bodies.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbin", 9, 288.15, 70000f)]
     [InlineData("Laythe", 8, 277.0, 50000f)]
     [InlineData("Eve", 6, 420.0, 90000f)]
@@ -143,7 +144,7 @@ public class AtmosphereReaderTests
     }
 
     /// <summary>docs/16 §3.2's full home-body table, altitude and temperature, keyframe by keyframe.</summary>
-    [Fact]
+    [InstallFact]
     public void HomeBody_ReproducesSpecTable()
     {
         var survey = Survey();
@@ -180,7 +181,7 @@ public class AtmosphereReaderTests
     /// independently of <c>atmosphereDepth</c> — which is what refutes "keyed by altitude in metres".
     /// No claim is made about what the curve means.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void SecondCurve_EndsAtNinetyOnAllFiveBodies()
     {
         var survey = Survey();
@@ -204,7 +205,7 @@ public class AtmosphereReaderTests
     /// on 5 of 5 bodies; <c>value[0]</c> equals the scalar sea-level pressure on 4 of 5, with <c>Jool</c> at
     /// exactly 10/3 of it (§6 Q7, unexplained).
     /// </summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbin", 21, 101.325, 70000f)]
     [InlineData("Laythe", 8, 60.795, 50000f)]
     [InlineData("Eve", 9, 506.625, 90000f)]
@@ -246,7 +247,7 @@ public class AtmosphereReaderTests
     }
 
     /// <summary>docs/16 §5.5: `Kerbin`'s curve, keyframe by keyframe on altitude and pressure (the full table).</summary>
-    [Fact]
+    [InstallFact]
     public void HomeBody_PressureCurve_ReproducesSpecTable()
     {
         var survey = Survey();
@@ -272,7 +273,7 @@ public class AtmosphereReaderTests
     }
 
     /// <summary>The scalar and the curve agree at altitude zero on four bodies; `Jool` is 10/3 (docs/16 §6 Q7).</summary>
-    [Fact]
+    [InstallFact]
     public void PressureCurve_StartsAtScalarSeaLevelPressure_ExceptJool()
     {
         var survey = Survey();

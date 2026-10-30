@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 194: a part inside a closed cargo or service bay is shielded like a part inside a closed fairing (plan 131); opening the
 /// bay exposes it. Synthetic bays first (a closed box 2 x 4 x 2 m, +Y along the bay), then the install's own bays (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class CargoBayShielding194Tests
 {
     private readonly ITestOutputHelper _out;
@@ -120,7 +121,7 @@ public class CargoBayShielding194Tests
 
     // -- spec from data --------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_spec_is_read_from_the_module_block_and_a_part_without_one_has_none()
     {
         var (def, _) = Bay("bay", 1, 3.5);
@@ -132,7 +133,7 @@ public class CargoBayShielding194Tests
         Assert.Null(CargoBayAero.ReadSpec(Plain("pay")));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_bay_is_closed_within_a_hundredth_of_its_closed_position_and_open_anywhere_else()
     {
         Assert.True(CargoBayAero.IsClosed(1.0, 1));
@@ -146,7 +147,7 @@ public class CargoBayShielding194Tests
 
     // -- enclosure -------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0)]
     [InlineData(1)]
     public void A_part_inside_the_closed_box_is_enclosed_and_the_outsider_the_bay_and_the_outer_node_part_are_not(int closedPosition)
@@ -157,7 +158,7 @@ public class CargoBayShielding194Tests
         Assert.Equal(new[] { "pay_2" }, bay.EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_box_that_pokes_out_of_the_closed_box_is_not_enclosed()
     {
         // The payload's box spans y 0.65..1.15 against the bay's half-height of 2 (+0.1): inside. Moved to y = 2, it reaches 2.25.
@@ -167,7 +168,7 @@ public class CargoBayShielding194Tests
     }
 
     // Plan 194 live check: a part with no drag cube is never inside (no existing test relied on the old cube-less-is-a-point rule).
-    [Fact]
+    [InstallFact]
     public void A_part_with_no_drag_cube_at_the_bay_centre_is_not_inside()
     {
         var f = Stack(1);
@@ -176,7 +177,7 @@ public class CargoBayShielding194Tests
         Assert.DoesNotContain("nocube_5", f.Occlusion().Bays![0].EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_flush_on_the_bays_side_skin_is_not_inside()
     {
         // Bay half-width is 1 m. Box x 0.26..1.03: outer face 0.03 m outside the side, inner face 0.74 m in (0.2 m inside is not
@@ -187,7 +188,7 @@ public class CargoBayShielding194Tests
         Assert.DoesNotContain("pay_2", f.Occlusion().Bays![0].EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_ending_just_past_the_bays_long_end_but_well_within_the_sides_is_inside()
     {
         // Bay half-length is 2 m; the payload's top face is at 2.05 m, inside the 0.1 m outward margin along Y.
@@ -196,7 +197,7 @@ public class CargoBayShielding194Tests
         Assert.Contains("pay_2", f.Occlusion().Bays![0].EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_lookup_radius_bounds_the_enclosure_as_well_as_the_box()
     {
         // A corner of the 0.5 m box at y = 0.5 is 0.25 + 0.5 high and 0.25 across: about 0.79 m from the centre.
@@ -204,7 +205,7 @@ public class CargoBayShielding194Tests
         Assert.Empty(Stack(1, 0.7).Occlusion().Bays![0].EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void Enclosure_follows_the_bays_own_axes()
     {
         // The bay is rolled onto its side (+Y along world +X). A part 1.5 m along world +X is inside; 1.5 m along +Y is not.
@@ -216,7 +217,7 @@ public class CargoBayShielding194Tests
         Assert.Equal(new[] { "pay_2" }, f.Occlusion().Bays![0].EnclosedPartIds);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_without_a_bay_has_no_bay_state_and_apply_changes_nothing()
     {
         var f = new Fixture();
@@ -230,7 +231,7 @@ public class CargoBayShielding194Tests
 
     // -- shielding -------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(1, 1.0, true)]
     [InlineData(1, 0.995, true)]
     [InlineData(1, 0.5, false)]
@@ -248,7 +249,7 @@ public class CargoBayShielding194Tests
         Assert.False(applied.ShieldedParts?.Contains("bay_1") == true);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_bay_with_no_stored_state_is_at_fraction_zero()
     {
         var closed0 = CargoBayAero.Apply(Stack(0).Occlusion(), null);
@@ -257,7 +258,7 @@ public class CargoBayShielding194Tests
         Assert.Null(closed1.ShieldedParts);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_closed_bay_takes_the_drag_of_its_payload_away_and_an_open_one_gives_it_back()
     {
         var f = Stack(1);
@@ -270,7 +271,7 @@ public class CargoBayShielding194Tests
         Assert.Equal(open.DragForce.Magnitude - payload.DragForce.Magnitude, closed.DragForce.Magnitude, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_shielded_payload_has_no_exposed_area_but_keeps_its_radiating_area()
     {
         var f = Stack(1);
@@ -287,7 +288,7 @@ public class CargoBayShielding194Tests
         Assert.True(open["pay_2"].ExposedArea > 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_inside_both_a_closed_fairing_and_a_closed_bay_is_shielded_once_and_the_fairing_shielding_is_kept()
     {
         var f = Stack(1);
@@ -317,7 +318,7 @@ public class CargoBayShielding194Tests
 
     // -- the install's own bays ------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_stock_bay_has_a_spec_and_a_closed_cube_and_the_stock_craft_enclose_parts()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -331,7 +332,7 @@ public class CargoBayShielding194Tests
             return;
         }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(partDatabase));
         var withModule = 0;
         var withSpec = 0;

@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 659: the patch dialect reader (docs/40), one fixture per construct, and the corpus census.</summary>
+[Trait("Tier", "Install")]
 public sealed class PatchDialect659Tests
 {
     private readonly ITestOutputHelper _output;
@@ -30,7 +31,7 @@ public sealed class PatchDialect659Tests
         return Assert.IsType<DialectValue>(Assert.Single(node.Children));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("@PART[a]", DialectOp.Edit)]
     [InlineData("+PART[a]", DialectOp.CopyPlus)]
     [InlineData("$PART[a]", DialectOp.CopyDollar)]
@@ -46,7 +47,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal("a", Assert.Single(node.Target.Name!.Alternatives));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("@k = 1", DialectOp.Edit)]
     [InlineData("+k = 1", DialectOp.CopyPlus)]
     [InlineData("$k = 1", DialectOp.CopyDollar)]
@@ -64,7 +65,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal("1", v.Value);
     }
 
-    [Fact]
+    [InstallFact]
     public void Plain_node_in_a_body_is_an_add_and_a_plain_top_level_node_is_not_a_statement()
     {
         var file = Read("PART\n{\n name = a\n}\n@PART[a]\n{\n MODULE\n {\n  name = M\n }\n}\n");
@@ -75,7 +76,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal("MODULE", child.Target.Type);
     }
 
-    [Fact]
+    [InstallFact]
     public void Name_patterns_exact_wildcard_alternatives()
     {
         var exact = One("@PART[abc]\n{\n}\n").Target.Name!;
@@ -90,7 +91,7 @@ public sealed class PatchDialect659Tests
         Assert.Null(One("@PART:HAS[#x]\n{\n}\n").Target.Name);
     }
 
-    [Fact]
+    [InstallFact]
     public void Node_index_and_all()
     {
         var node = One("@MODULE[X],1\n{\n}\n");
@@ -101,7 +102,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.NodeIndexAll, all.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Negated_name_is_unsupported()
     {
         var node = One("@PART[!a]\n{\n}\n");
@@ -110,7 +111,7 @@ public sealed class PatchDialect659Tests
         Assert.False(DialectConstructInfo.IsSupported(DialectConstruct.NameNegated));
     }
 
-    [Fact]
+    [InstallFact]
     public void Path_across_levels_is_parsed_and_unsupported()
     {
         var node = One("@PART[a]/MODULE[M]\n{\n @k = 1\n}\n");
@@ -120,7 +121,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(node.Issues, i => i.Construct == DialectConstruct.NodePath);
     }
 
-    [Fact]
+    [InstallFact]
     public void Has_clauses_all_kinds_and_separators()
     {
         var node = One("@PART[a]:HAS[@MODULE[M],!MODULE[N]&#k[v],~j[w]]\n{\n}\n");
@@ -138,7 +139,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.HasNoValue, node.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Has_exists_wildcard_or_nested_and_compare()
     {
         var node = One("@PART:HAS[#a,#b[x*],@RESOURCE[R]:HAS[#maxAmount[>0]]|#c]\n{\n}\n");
@@ -156,21 +157,21 @@ public sealed class PatchDialect659Tests
         Assert.Contains(node.Issues, i => i.Construct == DialectConstruct.HasCompare);
     }
 
-    [Fact]
+    [InstallFact]
     public void Has_less_compare()
     {
         var node = One("@PART:HAS[#a[<5]]\n{\n}\n");
         Assert.Equal(DialectHasCompare.Less, Assert.Single(Assert.Single(node.Target.Has!.Alternatives)).Compare);
     }
 
-    [Fact]
+    [InstallFact]
     public void Has_without_a_prefix_is_malformed()
     {
         var node = One("@PART:HAS[MODULE[M]]\n{\n}\n");
         Assert.Contains(DialectConstruct.Malformed, node.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Needs_and_or_not()
     {
         var node = One("@PART[a]:NEEDS[A,B&!C|D/Sub]\n{\n}\n");
@@ -185,7 +186,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.NeedsPath, node.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Needs_on_a_value_key()
     {
         var v = Value("name:NEEDS[Mod] = X");
@@ -197,7 +198,7 @@ public sealed class PatchDialect659Tests
         Assert.True(Assert.Single(Assert.Single(edit.Needs!.Alternatives)).Negated);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("@PART[a]", DialectPass.Default, DialectConstruct.PassDefault)]
     [InlineData("@PART[a]:FIRST", DialectPass.First, DialectConstruct.PassFirst)]
     [InlineData("@PART[a]:BEFORE[M]", DialectPass.Before, DialectConstruct.PassBefore)]
@@ -216,7 +217,7 @@ public sealed class PatchDialect659Tests
             Assert.Equal("M", Assert.Single(node.PassMods));
     }
 
-    [Fact]
+    [InstallFact]
     public void Directive_order_does_not_matter()
     {
         var a = One("@PART[a]:HAS[#x]:NEEDS[M]:FOR[N]\n{\n}\n");
@@ -228,7 +229,7 @@ public sealed class PatchDialect659Tests
         Assert.NotNull(b.Needs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unknown_directive_is_unsupported()
     {
         var node = One("@PART[a]:WIBBLE[x]\n{\n}\n");
@@ -238,7 +239,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.UnknownDirective, noArg.Constructs);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("@k *= 2", DialectAssign.Multiply)]
     [InlineData("@k /= 2", DialectAssign.Divide)]
     [InlineData("@k += 2", DialectAssign.Add)]
@@ -252,7 +253,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal(line[0] == '%' ? DialectOp.EditOrCreate : DialectOp.Edit, v.Op);
     }
 
-    [Fact]
+    [InstallFact]
     public void Regex_replace_splits_pattern_and_replacement()
     {
         var v = Value("@k ^= :foo(.*):bar$1:");
@@ -264,7 +265,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.Malformed, bad.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Power_rename_and_hash_node_are_unsupported()
     {
         var v = Value("@k != 2");
@@ -279,7 +280,7 @@ public sealed class PatchDialect659Tests
         Assert.False(DialectConstructInfo.IsSupported(DialectConstruct.HashNode));
     }
 
-    [Fact]
+    [InstallFact]
     public void Value_index_and_array_index()
     {
         var a = Value("@k,1 = x");
@@ -297,7 +298,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.ValueIndex, both.Constructs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Variable_references_are_found_and_supported_since_plan_660()
     {
         var v = Value("@k += #$../RESOURCE[Oxidizer]/maxAmount$");
@@ -311,7 +312,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal(2, two.References.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Nested_statements_keep_order_and_lines()
     {
         var node = One("@PART[a]\n{\n @mass = 2\n @MODULE[M]\n {\n  @k = 1\n }\n -MODULE[N]\n {\n }\n}\n");
@@ -324,7 +325,7 @@ public sealed class PatchDialect659Tests
         Assert.Equal(4, node.Children[1].Line);
     }
 
-    [Fact]
+    [InstallFact]
     public void Gated_plain_top_level_node_is_a_statement()
     {
         var node = One("PART:NEEDS[Mod]\n{\n name = a\n}\n");
@@ -332,7 +333,7 @@ public sealed class PatchDialect659Tests
         Assert.NotNull(node.Needs);
     }
 
-    [Fact]
+    [InstallFact]
     public void Malformed_header_does_not_throw()
     {
         foreach (var header in new[] { "@", "@PART[a", "@PART[a]x", "@PART[a],x", "@/PART" })
@@ -342,7 +343,7 @@ public sealed class PatchDialect659Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_counts_synthetic_database()
     {
         var root = Path.Combine(Path.GetTempPath(), "periapsis-659-" + Guid.NewGuid().ToString("N"));
@@ -377,7 +378,7 @@ public sealed class PatchDialect659Tests
     /// The corpus acceptance: every non-stock cfg of the install (<c>PERIAPSIS_MOD_CORPUS</c>, else the real install) reads, every patch
     /// statement is classified. Prints the census. Returns early without a mod folder.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_every_patch_file_parses()
     {
         var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;

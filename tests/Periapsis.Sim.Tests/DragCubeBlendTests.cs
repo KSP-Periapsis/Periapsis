@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Drag-cube blending and parachute cube selection (plan 050, Block 3).
 /// </summary>
+[Trait("Tier", "Install")]
 public class DragCubeBlendTests
 {
     private readonly ITestOutputHelper _out;
@@ -28,7 +29,7 @@ public class DragCubeBlendTests
         return new DragCube(label, faces, new Vec3d(c, c, c), new Vec3d(e, e, e));
     }
 
-    [Fact]
+    [InstallFact]
     public void Blend_end_points_equal_the_inputs_and_midpoint_is_halfway()
     {
         var a = Cube("A", 1.0, 0.5, 0.2, 0.0, 1.0);
@@ -55,7 +56,7 @@ public class DragCubeBlendTests
         Assert.Equal(a.Faces[0].Area, DragCubeBlend.Blend(a, b, -1).Faces[0].Area, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Chute_state_selects_packed_semi_deployed_or_a_blend()
     {
         var packed = Cube(DragCubeBlend.PackedLabel, 1, 0.5, 0.5, 0, 1);
@@ -75,7 +76,7 @@ public class DragCubeBlendTests
         Assert.Equal((5 + 200) / 2.0, deploying.Faces[0].Area, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Missing_label_returns_null_so_the_sampler_falls_back()
     {
         var cubes = new PartDragCubes("x/y", new[] { Cube("Default", 1, 0.5, 0.5, 0, 1) });
@@ -95,7 +96,7 @@ public class DragCubeBlendTests
     /// Body frame runs the stack along +Z (<c>CraftAssembly.AssemblyToBodyBasis</c>), so the flow is
     /// along body Z, not Y — flow along body Y meets the canopy edge-on.
     /// </remarks>
-    [Fact]
+    [InstallFact]
     public void Real_Mk16XL_deployed_override_gives_the_probed_drag_area()
     {
         var root = KspInstallRoot();

@@ -294,7 +294,8 @@ public sealed partial class DemoFreePlaySession
             var situation = ClassifySituation(landed, body, state, IsSplashedVessel(i));
             // Plan 507: a craft just placed on the pad settles from a few cm above the deck and reads as flying until it touches down; it is on the pad (prelaunch) until it leaves under its own power
             // (the latch is cleared on lift-off), so the first-launch milestone fires on a real launch, not on the spawn settle.
-            var onPad = i == PrimaryVesselIndex && SpawnedOnPad && _standingOnPadDeck && !IsCrashed && body.Id == PadBodyId;
+            // Plan 761: a person who stepped off is never "prelaunch" (only a vessel leaves the launch site); on the ground it reads as landed.
+            var onPad = entry.Kind != VesselKind.Eva && i == PrimaryVesselIndex && SpawnedOnPad && _standingOnPadDeck && !IsCrashed && body.Id == PadBodyId;
             if (onPad || SiteHoldApplies(i, body.Id, landed, altitude0: state is { } sh ? sh.Position.Magnitude - (body.EquatorialRadius ?? 0.0) : 0.0))
                 situation = VesselSituation.Landed;
             var radius = body.EquatorialRadius ?? 0.0;

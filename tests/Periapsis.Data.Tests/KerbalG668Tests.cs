@@ -6,9 +6,10 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 668: the crew g-load keys of the install's <c>Physics.cfg</c>.</summary>
+[Trait("Tier", "Install")]
 public class KerbalG668Tests
 {
-    [Fact]
+    [InstallFact]
     public void The_install_physics_file_carries_the_values_the_defaults_repeat()
     {
         var root = KspCorpus.InstallRoot;
@@ -21,7 +22,7 @@ public class KerbalG668Tests
         Assert.True(g.ClampGExperienced);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_file_with_other_values_and_a_false_clamp_reads_them()
     {
         var text = System.IO.File.Exists(System.IO.Path.Combine(KspCorpus.InstallRoot ?? "", "Physics.cfg"))

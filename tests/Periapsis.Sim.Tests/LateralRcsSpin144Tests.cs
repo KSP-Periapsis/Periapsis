@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// thrusters through the session's own join (<see cref="DemoFreePlaySession.BuildRcsThrusters"/>) and lists, per firing
 /// nozzle, the arm, the direction and the r x F it contributes (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class LateralRcsSpin144Tests
 {
     private readonly ITestOutputHelper _out;
@@ -41,7 +42,7 @@ public class LateralRcsSpin144Tests
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (craftPath == null || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return null; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var assembly = CraftAssembly.Build(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue, densities);
 
@@ -76,7 +77,7 @@ public class LateralRcsSpin144Tests
 
     private static string V(Vec3 v) => $"({v.X,7:F2},{v.Y,7:F2},{v.Z,7:F2})";
 
-    [Fact]
+    [InstallFact]
     public void Corpus_SuperHeavyLander_right_translate_torque_by_hand()
     {
         var s = Load("Super-Heavy Lander");
@@ -119,7 +120,7 @@ public class LateralRcsSpin144Tests
         Assert.True(System.Math.Abs(result.BodyForce.X) > 2 * System.Math.Abs(result.BodyForce.Y));
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_stock_linear_ports_resolve_a_direction_and_the_ring_does_not_all_push_one_way()
     {
         var s = Load("Super-Heavy Lander");
@@ -135,7 +136,7 @@ public class LateralRcsSpin144Tests
         Assert.True(distinct >= 4, $"only {distinct} distinct port directions across {thrusters.Count} ports");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_turned_block_pushes_along_its_turned_direction()
     {
         // One block whose model-frame push direction is body -Y, placed with its pose turned 90 degrees about assembly +Y

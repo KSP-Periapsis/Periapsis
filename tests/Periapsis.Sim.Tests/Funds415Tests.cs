@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 415 (career step 02): part and craft costs, the funds account, the launch charge and its refusal, the recovery refund by distance, the summary and the mode gating. The expected numbers are
 /// worked by hand from the part and resource figures written in the fixtures below (liquid fuel 0.8, oxidizer 0.18 per unit; the recovery table of <see cref="FundsTuning"/>), not from the code under test.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Funds415Tests
 {
     private readonly ITestOutputHelper _out;
@@ -126,7 +127,7 @@ public class Funds415Tests
 
     // ---- part and craft cost ------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void A_tank_costs_its_cost_full_and_the_cost_less_the_full_content_empty()
     {
         var tank = Def("test.tank");
@@ -138,7 +139,7 @@ public class Funds415Tests
         Assert.Equal(300.0, full.Total, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_half_filled_tank_is_the_dry_cost_plus_half_the_fuel()
     {
         var amounts = new Dictionary<string, double> { ["LiquidFuel"] = 50, ["Oxidizer"] = 60 };
@@ -149,7 +150,7 @@ public class Funds415Tests
         Assert.Equal(198.4, empty.Total, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_variant_adds_its_cost_delta_and_the_default_adds_none()
     {
         Assert.Equal(520.0, PartCostRules.Dry(Def("test.bell"), "Single", Units), 9);
@@ -157,7 +158,7 @@ public class Funds415Tests
         Assert.Equal(500.0, PartCostRules.Dry(Def("test.bell"), null, Units), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_file_costs_the_sum_of_its_parts_and_a_RESOURCE_node_sets_what_the_tank_holds()
     {
         var full = CraftCostRules.OfCraftText(TestCraftHelper.TestCraftText, Lookup, Units);
@@ -172,7 +173,7 @@ public class Funds415Tests
         Assert.Equal(1000.0 - 32.0, partial.Total, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void An_editor_draft_costs_what_is_in_it_with_the_fills_the_player_chose()
     {
         var draft = new EditorAssemblyDraft();
@@ -185,7 +186,7 @@ public class Funds415Tests
         Assert.Equal(198.4 + 40.0, CraftCostRules.OfDraft(draft, Lookup, Units).Total, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_launch_clamp_is_in_the_total_and_left_out_of_the_launch_charge()
     {
         var draft = new EditorAssemblyDraft();
@@ -197,7 +198,7 @@ public class Funds415Tests
         Assert.Equal(1000.0, cost.LaunchCharge, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_the_catalogue_does_not_know_costs_nothing_and_is_counted()
     {
         var cost = CraftCostRules.Compute(new[] { new CostedPart("nope", null, null), new CostedPart("test.pod", null, null) }, Lookup, Units);
@@ -215,7 +216,7 @@ public class Funds415Tests
         return new FundsAccount(s, () => d);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spending_takes_the_amount_with_a_reason_and_refuses_without_taking_when_short()
     {
         var account = Account(1000, out var state);
@@ -231,7 +232,7 @@ public class Funds415Tests
         Assert.Equal(-400.0, changes[0].Amount, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_hire_spends_through_the_crew_funds_interface()
     {
         var account = Account(15000, out _);
@@ -241,7 +242,7 @@ public class Funds415Tests
         Assert.False(purse.TrySpend(CrewHiring.CostOf(1)));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_rewards_multiplier_scales_a_payout()
     {
         var d = DifficultyPresets.ForMode(GameModeRules.Career);
@@ -250,7 +251,7 @@ public class Funds415Tests
         Assert.Equal(300.0, account.Rewarded(200.0), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Revert_to_launch_keeps_the_charge_paid_and_revert_to_the_building_gives_it_back()
     {
         var account = Account(5000, out var state);
@@ -264,7 +265,7 @@ public class Funds415Tests
         Assert.False(account.HasLaunchMark);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_refused_charge_takes_nothing_and_marks_nothing()
     {
         var account = Account(100, out var state);
@@ -273,7 +274,7 @@ public class Funds415Tests
         Assert.False(account.HasLaunchMark);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_launch_mark_survives_the_save_file()
     {
         var account = Account(5000, out var state);
@@ -289,7 +290,7 @@ public class Funds415Tests
     private const double Radius = 600_000.0;
     private static readonly double Half = System.Math.PI * Radius;
 
-    [Fact]
+    [InstallFact]
     public void The_recovery_share_falls_linearly_from_the_ceiling_to_the_floor_and_stays_there()
     {
         // [H] table: 0.98 at the centre, 0.25 at half the circumference, linear between: 0.615 half-way, 0.4325 three quarters of the way.
@@ -300,7 +301,7 @@ public class Funds415Tests
         Assert.Equal(0.98 + (0.25 - 0.98) * 0.25, FundsTuning.RecoveryFraction(Half / 4, Half), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_payout_splits_parts_and_resources_and_leaves_the_clamps_out()
     {
         var draft = new EditorAssemblyDraft();
@@ -316,7 +317,7 @@ public class Funds415Tests
         Assert.Equal(101.6 * 0.615 * 1.5, halfway.ResourcesRefund, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Surface_distance_is_the_arc_between_two_body_fixed_points()
     {
         var a = new Vec3(Radius, 0, 0);
@@ -350,7 +351,7 @@ public class Funds415Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_career_launch_is_charged_its_cost_and_the_balance_drops_by_it()
     {
         var s = Session(GameModeRules.Career, 5000, out var state);
@@ -361,7 +362,7 @@ public class Funds415Tests
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Launch cost"));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_launch_the_funds_cannot_pay_is_refused_with_the_amounts_and_takes_nothing()
     {
         var s = Session(GameModeRules.Career, 999, out var state);
@@ -373,7 +374,7 @@ public class Funds415Tests
         _out.WriteLine(refusal!);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Sandbox")]
     [InlineData("Science")]
     public void Sandbox_and_science_have_no_funds_so_nothing_is_charged_or_refused(string mode)
@@ -388,7 +389,7 @@ public class Funds415Tests
         Assert.Null(s.RecoveryPreview(0));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_that_cannot_be_read_is_never_charged_or_refused()
     {
         var s = Session(GameModeRules.Career, 10, out var state);
@@ -431,7 +432,7 @@ public class Funds415Tests
         return BodyFixedFrame.FromInertial(inertial - centre, body.RotationAngleAt(s.UniversalTime));
     }
 
-    [Fact]
+    [InstallFact]
     public void Recovering_at_the_pad_pays_the_ceiling_share_of_the_vessels_value()
     {
         var s = PodSession(GameModeRules.Career, 100, out var state);
@@ -448,7 +449,7 @@ public class Funds415Tests
         Assert.Equal(980.0, preview.Total, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Recovering_a_quarter_of_the_way_round_pays_the_share_the_table_gives_there_times_the_rewards_multiplier()
     {
         var s = PodSession(GameModeRules.Career, 0, out var state, d => d.FundsGainMultiplier = 2.0);
@@ -463,7 +464,7 @@ public class Funds415Tests
         Assert.Equal(1000.0 * 0.615 * 2.0, state.Funds, 3);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_summary_names_the_vessel_and_the_crew_with_their_experience_and_the_funds_lines()
     {
         var s = PodSession(GameModeRules.Career, 0, out _);
@@ -489,7 +490,7 @@ public class Funds415Tests
             _out.WriteLine(line);
     }
 
-    [Fact]
+    [InstallFact]
     public void Science_mode_shows_the_science_and_crew_but_no_funds()
     {
         var s = PodSession(GameModeRules.Science, 0, out var state);
@@ -503,7 +504,7 @@ public class Funds415Tests
         Assert.Equal(0.0, state.Funds, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Sandbox_shows_neither_funds_nor_science_lines()
     {
         var s = PodSession(GameModeRules.Sandbox, 0, out _);
@@ -514,7 +515,7 @@ public class Funds415Tests
         Assert.DoesNotContain(summary.Lines(), l => l.StartsWith("Funds") || l.StartsWith("Science"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Terminating_a_vessel_pays_nothing_and_leaves_no_summary()
     {
         var s = PodSession(GameModeRules.Career, 50, out var state);
@@ -525,7 +526,7 @@ public class Funds415Tests
 
     // ---- entry purchase (plan 407's hook) ------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void An_entry_cost_is_asked_only_when_the_difficulty_does_not_bypass_it_and_is_paid_once()
     {
         var s = PodSession(GameModeRules.Career, 1000, out var state, d => d.BypassEntryPurchaseAfterResearch = false);
@@ -539,7 +540,7 @@ public class Funds415Tests
         Assert.Equal(300.0, state.Funds, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void An_entry_purchase_is_refused_when_funds_are_short_and_by_default_nothing_is_asked()
     {
         var poor = PodSession(GameModeRules.Career, 699, out var state, d => d.BypassEntryPurchaseAfterResearch = false);
@@ -551,7 +552,7 @@ public class Funds415Tests
 
     // ---- against the install ----------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Install_resource_unit_costs_are_read_from_the_definitions()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -564,13 +565,13 @@ public class Funds415Tests
         Assert.Equal(0.0, costs["ElectricCharge"], 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_stock_tank_costs_its_cfg_cost_full_and_that_less_the_fuel_empty()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var units = Periapsis.Sim.Config.ResourceDefinitionConfig.UnitCostsFromDirectory(Path.Combine(root, "GameData"));
         catalogue.TryGet("fuelTank", out var tank);
         // cost 500, 180 liquid fuel and 220 oxidizer: 180 x 0.8 + 220 x 0.18 = 144 + 39.6 = 183.6, so 316.4 dry.
@@ -581,13 +582,13 @@ public class Funds415Tests
         Assert.Equal(183.6, cost.Resources, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_no_part_costs_less_than_the_fuel_in_it()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var units = Periapsis.Sim.Config.ResourceDefinitionConfig.UnitCostsFromDirectory(Path.Combine(root, "GameData"));
         var withCost = 0;
         var withResources = 0;
@@ -626,7 +627,7 @@ public class Funds415Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_recovering_a_stock_craft_from_the_pad_pays_back_its_value_and_lists_the_science()
     {
         var s = Pad(GameModeRules.Career);

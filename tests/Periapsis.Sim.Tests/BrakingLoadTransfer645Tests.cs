@@ -11,12 +11,13 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 645: braking a rolling buggy moves load to the front axle, so the front springs compress and the rear ones extend.</summary>
+[Trait("Tier", "Install")]
 public class BrakingLoadTransfer645Tests
 {
     private readonly ITestOutputHelper _out;
     public BrakingLoadTransfer645Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Braking_compresses_the_front_suspension_and_unloads_the_rear()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

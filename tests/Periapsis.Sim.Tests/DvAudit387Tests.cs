@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 387: a sim-driven Munsplorer ascent that logs, per phase, the delta-v the engines spent, the ideal and the losses.</summary>
+[Trait("Tier", "Install")]
 public class DvAudit387Tests
 {
     private readonly ITestOutputHelper _out;
@@ -131,7 +132,7 @@ public class DvAudit387Tests
         return (dvSpent, dvGrav, dvDrag, s.PrimaryInventory!.TotalMassKg, t, lastApo, lastPeri);
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_ascent_costs_what_the_rocket_equation_and_the_stage_rows_say()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -149,7 +150,7 @@ public class DvAudit387Tests
         Assert.InRange(6820 - left - r.Dv, 0, 0.06 * r.Dv + 200);
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_long_warp_coast_drains_nothing()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -179,7 +180,7 @@ public class DvAudit387Tests
         Assert.InRange(m1, m0 - 1e-6, m0 + 1e-6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_physics_warp_burn_keeps_dv_and_mass_consistent()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -231,7 +232,7 @@ public class DvAudit387Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_vacuum_stage_burns_match_the_editor_and_the_rocket_equation()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -361,7 +362,7 @@ public class DvAudit387Tests
         return ph;
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_full_mission_audit()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

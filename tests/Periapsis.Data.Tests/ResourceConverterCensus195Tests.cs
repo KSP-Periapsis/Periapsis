@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 195 M1: census of ModuleResourceConverter in the install's parts and stock craft. Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class ResourceConverterCensus195Tests
 {
     private readonly ITestOutputHelper _out;
@@ -33,7 +34,7 @@ public class ResourceConverterCensus195Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Census()
     {
         var saveCulture = CultureInfo.CurrentCulture;
@@ -48,7 +49,7 @@ public class ResourceConverterCensus195Tests
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) { _out.WriteLine("no GameData"); return; }
 
-        var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;
         _out.WriteLine($"covered: every *.cfg under GameData (recursive, incl. zDeprecated); {parts.Count} parts, {errors.Count} cfg parse errors");
         foreach (var top in Directory.GetDirectories(gameData)) _out.WriteLine($"  top folder: {Path.GetFileName(top)}");

@@ -7,16 +7,17 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary><see cref="AblatorData"/> over the reference install (plan 118 §1).</summary>
+[Trait("Tier", "Install")]
 public class AblatorDataTests
 {
     private readonly ITestOutputHelper _out;
     public AblatorDataTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Empty_part_list_gives_no_entries() =>
         Assert.Empty(AblatorData.BuildByPartName(System.Array.Empty<PartDefinition>()));
 
-    [Fact]
+    [InstallFact]
     public void Absent_keys_take_the_census_values()
     {
         var cat = PartCatalogue.FromText("""
@@ -42,7 +43,7 @@ public class AblatorDataTests
         Assert.Equal(6000, e.PyrolysisLossFactor, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_ModuleAblator_block_carries_the_census_values()
     {
         var root = KspCorpus.InstallRoot;
@@ -51,11 +52,11 @@ public class AblatorDataTests
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
         // The census spans the base parts and the Making History expansion (4 shields + 3 pods + the 1.5 m shield).
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var parts = catalogue.Parts.ToList();
         var expansionPath = System.IO.Path.Combine(root, "GameData", "SquadExpansion", "MakingHistory", "Parts");
         if (System.IO.Directory.Exists(expansionPath))
-            parts.AddRange(PartCatalogue.FromDirectory(expansionPath).Item1.Parts);
+            parts.AddRange(InstallCache.PartCatalogueFrom(expansionPath).Item1.Parts);
         var map = AblatorData.BuildByPartName(parts);
 
         // Denominator: every part carrying a ModuleAblator block at all, parsed or not.

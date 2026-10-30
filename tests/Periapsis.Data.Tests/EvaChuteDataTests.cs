@@ -10,17 +10,18 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 196 M1/M2: the person-outside chute keys and the <c>evaChute</c> cube set, read from the whole install.</summary>
+[Trait("Tier", "Install")]
 public class EvaChuteDataTests
 {
     private readonly ITestOutputHelper _out;
     public EvaChuteDataTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Spec_is_read_from_the_full_variants_and_the_canopy_cubes_carry_the_chute_labels()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
 
         Assert.True(EvaChuteSpec.TryRead(catalogue.Parts, out var spec));
         _out.WriteLine($"read from {spec.SourcePartName}: {spec}");

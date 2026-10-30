@@ -10,12 +10,13 @@ using Xunit.Abstractions;
 
 namespace Periapsis.Sim.Tests;
 
+[Trait("Tier", "Install")]
 public class ManoeuvreHold397Tests
 {
     private readonly ITestOutputHelper _out;
     public ManoeuvreHold397Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void ManoeuvreHold_CentresTheNodeMarker()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 638: a VAB rover whose wheels were placed with Radial 2x (the twin of each wheel a flipped copy) drives straight: no pull to either side, the same track as the same rover with the twins as
 /// the turned copies they used to be, and every wheel's drawn spin and steering agree with the sim (the spin sign of each wheel makes its world angular velocity the same vector).
 /// </summary>
+[Trait("Tier", "Install")]
 public class RoverRadialDrive638Tests
 {
     private readonly ITestOutputHelper _out;
@@ -33,7 +34,7 @@ public class RoverRadialDrive638Tests
     private static (CraftDocument Craft, PartCatalogue Catalogue, EditorAssemblyDraft Draft) BuildRover()
     {
         var gameData = Path.Combine(Install!, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var draft = new EditorAssemblyDraft(EditorFacility.VAB);
         var body = draft.PlaceRoot("roverBody_v2");
         draft.ToolMethod = EditorSymmetryMethod.Radial;
@@ -58,7 +59,7 @@ public class RoverRadialDrive638Tests
     {
         var gameData = Path.Combine(Install!, "GameData");
         var dataDir = Path.Combine(Install!, "KSP_x64_Data");
-        var bodiesText = StockBodyConfigGenerator.Generate(Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
         var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var physics = PhysicsConfig.ParseFile(Path.Combine(Install!, "Physics.cfg"));
         var cubes = DragCubeSet.ParseFile(Path.Combine(Install!, "PartDatabase.cfg"));
@@ -111,7 +112,7 @@ public class RoverRadialDrive638Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_vab_rover_with_radial_wheel_pairs_drives_straight_and_as_before()
     {
         if (Install == null)

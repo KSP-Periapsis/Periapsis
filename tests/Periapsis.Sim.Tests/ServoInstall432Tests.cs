@@ -12,6 +12,7 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 432 against the install's own parts: the 12 posable servos, the drag-cube label positions of plan 396, and a real hinge's straight and folded poses (each test returns early without an install).</summary>
+[Trait("Tier", "Install")]
 public class ServoInstall432Tests
 {
     private static (PartCatalogue Catalogue, ServoCatalogue Servos)? Install()
@@ -19,12 +20,12 @@ public class ServoInstall432Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return null;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var geometry = RoboticJointGeometry.BuildByPartName(catalogue.Parts.ToList(), root);
         return (catalogue, new ServoCatalogue(catalogue.ByName, geometry));
     }
 
-    [Fact]
+    [InstallFact]
     public void Thirteen_of_21_robotic_parts_are_posable_servos_and_the_8_rotors_wait_for_step_6()
     {
         if (Install() is not { } install)
@@ -38,7 +39,7 @@ public class ServoInstall432Tests
         Assert.False(install.Servos.IsServo("rotor_01"));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_travel_fraction_at_the_launch_target_equals_plan_396s_initial_fraction_on_all_7_cube_parts()
     {
         if (Install() is not { } install)
@@ -60,7 +61,7 @@ public class ServoInstall432Tests
         Assert.Equal(1.0, ServoMotion.TravelFraction(hinge.Spec, 180.0), 1e-12);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_real_hinge_between_two_tanks_straightens_at_zero_and_the_tip_follows()
     {
         if (Install() is not { } install)
@@ -106,7 +107,7 @@ public class ServoInstall432Tests
         Assert.True((reloaded.Entries[2].AssemblyPose.Position - folded.AssemblyPose.Position).Magnitude < 1e-5);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_real_piston_slides_the_part_on_its_top_node_by_the_extension()
     {
         if (Install() is not { } install)

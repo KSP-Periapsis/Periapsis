@@ -9,6 +9,7 @@ using Periapsis.Data.Cache;
 
 namespace Periapsis.Data.Tests;
 
+[Trait("Tier", "Slow")]
 public class CacheManagerTests
 {
     private class MockCachePathProvider : ICachePathProvider

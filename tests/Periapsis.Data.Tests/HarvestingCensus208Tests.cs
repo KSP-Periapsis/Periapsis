@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 208 M1: census of drills, ore processors, animation groups, resource distribution nodes and Ore storage. Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class HarvestingCensus208Tests
 {
     private readonly ITestOutputHelper _out;
@@ -40,7 +41,7 @@ public class HarvestingCensus208Tests
         foreach (var c in n.Nodes) NodeNames(c, p, into);
     }
 
-    [Fact]
+    [InstallFact]
     public void Census()
     {
         var root = KspCorpus.InstallRoot;
@@ -50,7 +51,7 @@ public class HarvestingCensus208Tests
         var resPath = Path.Combine(root, "GameData", "Squad", "Resources");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var cubes = DragCubeSet.ParseFile(cubesPath);
         var parts = catalogue.Parts;
         _out.WriteLine($"parts loaded: {parts.Count} (listed {catalogue.ListedParts.Count}; deprecated flagged {parts.Count(p => catalogue.IsDeprecated(p.Name))})");

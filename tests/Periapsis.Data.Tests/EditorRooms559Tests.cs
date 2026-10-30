@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// material), the mesh cache tells two files' meshes of one path id apart (the assembly building's elevator truck was a 58 by 72 m strip pattern), and a scene object carries its own materials.
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorRooms559Tests
 {
     private static ObjectNode? Find(ObjectNode node, string name)
@@ -24,7 +25,7 @@ public class EditorRooms559Tests
         return null;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_level3_hangars_main_mesh_has_a_material_for_every_submesh()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -40,7 +41,7 @@ public class EditorRooms559Tests
         Assert.Equal(6, main.MaterialEntries.Distinct().Count());
     }
 
-    [Fact]
+    [InstallFact]
     public void The_assembly_buildings_elevator_truck_is_a_truck_not_a_strip_pattern()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -61,7 +62,7 @@ public class EditorRooms559Tests
         Assert.True(hi - lo < 20f, $"the truck's mesh spans {hi - lo} m");
     }
 
-    [Fact]
+    [InstallFact]
     public void Objects_of_one_name_keep_their_own_materials()
     {
         var dataDir = KspCorpus.KspDataDirectory;

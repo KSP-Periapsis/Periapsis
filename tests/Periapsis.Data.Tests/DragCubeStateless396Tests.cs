@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// change drag); every variant part's <c>Clean</c> cube is its variant <c>0</c> cube; the <c>0</c>/<c>50</c>/<c>100</c> parts are
 /// the robotics. Returns early without an install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DragCubeStateless396Tests
 {
     private readonly ITestOutputHelper _out;
@@ -26,7 +27,7 @@ public class DragCubeStateless396Tests
         return path != null && File.Exists(path) ? DragCubeSet.ParseFile(path) : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void Active_and_deploy_cubes_of_one_part_have_the_same_face_area()
     {
         if (Load() is not { } set) return;
@@ -44,7 +45,7 @@ public class DragCubeStateless396Tests
         Assert.True(checkedParts >= 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Clean_equals_variant_zero_where_both_exist()
     {
         if (Load() is not { } set) return;
@@ -61,7 +62,7 @@ public class DragCubeStateless396Tests
         Assert.Equal(11, checkedParts);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_zero_fifty_hundred_parts_are_the_seven_servos()
     {
         if (Load() is not { } set) return;

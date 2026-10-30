@@ -9,12 +9,13 @@ namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 337: no terraces on the open ground west and south of the space centre. Before the fix the decal's 19-level weight made
 /// 1 to 5 m risers (largest 1 m change 3 m); the largest change per metre must now stay under 0.5 m (27 degrees).</summary>
+[Trait("Tier", "Install")]
 public class TerrainTerraces337Tests
 {
     private readonly ITestOutputHelper _out;
     public TerrainTerraces337Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void No_steps_on_lines_from_the_site_across_the_west_half()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

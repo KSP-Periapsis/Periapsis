@@ -9,6 +9,7 @@ namespace Periapsis.Data.Tests;
 /// including the <c>m_Materials</c> array and static-batch tail (docs/14 §7.19).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SceneMeshRendererTests
 {
     /// <summary>
@@ -16,7 +17,7 @@ public class SceneMeshRendererTests
     /// vector layout produces zero slop across all 3,806 objects in the corpus (§7.19.4).
     /// A wrong offset would either fail to consume enough bytes or run past the object end.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Parse_AllMeshRenderers_ZeroSlop()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -60,7 +61,7 @@ public class SceneMeshRendererTests
     /// Every non-null m_Materials entry resolves to a classId 21 (Material) object.
     /// Research verified 5,480 of 5,480 cross-file and in-file references resolve correctly (§7.19.2).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Materials_AlwaysResolveToClassId21()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -154,7 +155,7 @@ public class SceneMeshRendererTests
     /// Note: we check the internal consistency of the parsed batch info against the material
     /// list; full cross-validation requires resolving sibling MeshFilter submesh counts.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void StaticBatch_Window_InternallyConsistent()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -204,7 +205,7 @@ public class SceneMeshRendererTests
     /// This test confirms that we find at least some MeshRenderers alongside the existing
     /// MeshFilter accounting.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TierPrefabs_HaveMeshRenderersAlongsideMeshFilters()
     {
         var dataDir = KspCorpus.KspDataDirectory;

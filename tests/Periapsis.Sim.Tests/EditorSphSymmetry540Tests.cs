@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 540: symmetry copies of surface-mounted parts on a fuselage in both buildings. A radial copy is the primary turned about the parent's axis; a mirror copy is the reflection of the
 /// primary's frame with the part's own axis (<see cref="EditorPlacement.MirrorNegatedAxis"/>) negated, which the stock craft files fit (<see cref="Stock_mirror_pairs_follow_the_negated_axis_rule"/>).
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorSphSymmetry540Tests
 {
     private readonly ITestOutputHelper _out;
@@ -26,7 +27,7 @@ public class EditorSphSymmetry540Tests
     private static PartCatalogue Catalogue()
     {
         var root = KspCorpus.InstallRoot!;
-        return PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
     private static Vec3 Reflect(Vec3 v, Vec3 n) => v - n * (2.0 * Vec3.Dot(v, n));
@@ -157,7 +158,7 @@ public class EditorSphSymmetry540Tests
         return (total, failures);
     }
 
-    [Fact]
+    [InstallFact]
     public void Sweep_of_radial_and_mirror_copies_in_both_buildings()
     {
         if (KspCorpus.InstallRoot == null)
@@ -173,13 +174,13 @@ public class EditorSphSymmetry540Tests
         Assert.Empty(after.Failures);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_mirror_pairs_follow_the_negated_axis_rule()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int total = 0, hit = 0;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))
         {

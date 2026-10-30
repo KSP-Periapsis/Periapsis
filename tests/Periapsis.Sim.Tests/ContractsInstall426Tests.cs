@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 426 against the reference install: the survey definitions and request rows it states, and the texts of the new contract types written out with the install's own dictionary.</summary>
+[Trait("Tier", "Install")]
 public class ContractsInstall426Tests
 {
     private readonly ITestOutputHelper _out;
@@ -23,7 +24,7 @@ public class ContractsInstall426Tests
         "sensorThermometer", "sensorBarometer", "sensorAccelerometer", "sensorGravimeter", "sensorAtmosphere",
     };
 
-    [Fact]
+    [InstallFact]
     public void The_install_states_five_survey_definitions_with_eight_experiments_and_twelve_request_rows_a_station_and_an_outpost()
     {
         var root = KspCorpus.InstallRoot;
@@ -81,7 +82,7 @@ public class ContractsInstall426Tests
         return new ContractEngine(state, catalogue, rewards, () => difficulty, seed) { HomeBody = "Home", World = () => w };
     }
 
-    [Fact]
+    [InstallFact]
     public void The_new_types_make_offers_from_the_real_data_and_every_text_reads_whole()
     {
         var root = KspCorpus.InstallRoot;

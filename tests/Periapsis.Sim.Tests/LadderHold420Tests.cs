@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// The boxes are placed correctly (the earlier reading of "a missing rescale factor" was wrong): what put a person half a metre off the ladder was holding them the box's half width plus their
 /// radius out of its axis, when the collider is a grab zone standing 0.06 to 0.23 m in front of the rungs.
 /// </summary>
+[Trait("Tier", "Install")]
 public class LadderHold420Tests
 {
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -66,12 +67,12 @@ public class LadderHold420Tests
             CollectPoints(child, world, false, points);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_rungs_lie_behind_the_collider_axis_on_the_outward_face_in_every_stock_ladder()
     {
         if (Root is not { } root)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var behind = new List<double>();
         var boxes = 0;
         foreach (var part in catalogue.Parts)
@@ -115,12 +116,12 @@ public class LadderHold420Tests
         Assert.InRange(median - EvaLadder.HoldOutMetres, 0.05, 0.25);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_with_a_hatch_and_a_ladder_has_them_within_the_hatch_reach()
     {
         if (Root is not { } root)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var ladders = LadderData.BuildByPartName(catalogue.Parts, root);
         var airlocks = AirlockData.BuildByPartName(catalogue.Parts, root);
         var both = 0;

@@ -10,6 +10,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 705: the planned path of a manoeuvre node stays as planned while the node is burned (the current path changes, the plan does not).
 /// A heavy-fuelled craft with a strong engine burns a prograde node from a 100 km orbit about a home body with a moon.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class PlannedPathDuringBurn705Tests
 {
     private readonly ITestOutputHelper _out;

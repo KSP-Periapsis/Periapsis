@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 656: a lit solid booster burns at full thrust whatever the throttle, beside a liquid engine that follows it (sim force and the engine readout).</summary>
+[Trait("Tier", "Install")]
 public class SrbThrottle656Tests
 {
     private readonly ITestOutputHelper _out;
@@ -62,7 +63,7 @@ public class SrbThrottle656Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void A_lit_booster_beside_a_liquid_engine_keeps_full_thrust_at_any_throttle()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

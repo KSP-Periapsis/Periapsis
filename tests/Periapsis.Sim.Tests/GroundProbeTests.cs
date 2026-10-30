@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// Most tests use PlaneGroundProbe for deterministic unit testing; TerrainGroundProbe tests
 /// use null sampler (defaults to equatorial radius) for predictable behaviour.
 /// </summary>
+[Trait("Tier", "Install")]
 public class GroundProbeTests
 {
     private readonly ITestOutputHelper _output;
@@ -23,7 +24,7 @@ public class GroundProbeTests
     {
         _output = output;
     }
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_LevelPlane_HitsAtExpectedDistance()
     {
         // Test plane at origin, normal pointing up (+Z)
@@ -40,7 +41,7 @@ public class GroundProbeTests
         Assert.Equal(planeNormal, hit.Normal, new Vec3EqualityComparer(1e-9));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_TiltedPlane_HitsAndReturnsCorrectNormal()
     {
         // Plane tilted 30 degrees around X axis
@@ -57,7 +58,7 @@ public class GroundProbeTests
         Assert.Equal(planeNormal, hit.Normal, new Vec3EqualityComparer(1e-6));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_ParallelRay_ReturnsNoHit()
     {
         var planePoint = new Vec3(0, 0, 600_000);
@@ -70,7 +71,7 @@ public class GroundProbeTests
         Assert.False(probe.TryCast(origin, direction, 200, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_BehindRay_ReturnsNoHit()
     {
         var planePoint = new Vec3(0, 0, 600_000);
@@ -83,7 +84,7 @@ public class GroundProbeTests
         Assert.False(probe.TryCast(origin, direction, 200, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_BeyondMaxLength_ReturnsNoHit()
     {
         var planePoint = new Vec3(0, 0, 600_000);
@@ -97,7 +98,7 @@ public class GroundProbeTests
         Assert.False(probe.TryCast(origin, direction, 50, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneProbe_OriginOnPlane_HitsAtDistanceZero()
     {
         var planePoint = new Vec3(0, 0, 600_000);
@@ -111,7 +112,7 @@ public class GroundProbeTests
         Assert.Equal(0, hit.Distance, 1e-9);
     }
 
-    [Fact]
+    [InstallFact]
     public void CombinedProbe_ReturnsNearestHit()
     {
         // Two planes at different distances
@@ -128,7 +129,7 @@ public class GroundProbeTests
         Assert.Equal(100, hit.Distance, 1e-6);
     }
 
-    [Fact]
+    [InstallFact]
     public void CombinedProbe_AllMiss_ReturnsNoHit()
     {
         var plane1 = new PlaneGroundProbe(new Vec3(0, 0, 600_000), new Vec3(0, 0, 1));
@@ -141,7 +142,7 @@ public class GroundProbeTests
         Assert.False(combined.TryCast(origin, direction, 300, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void TerrainProbe_DownwardRayFromAbove_HitsAtExpectedHeight()
     {
         // Create a test body with flat terrain (no actual sampler needed for this test design)
@@ -165,7 +166,7 @@ public class GroundProbeTests
         Assert.Equal(100, hit.Distance, 1e-3);
     }
 
-    [Fact]
+    [InstallFact]
     public void TerrainProbe_HitInTheLastSegment_IsNeverMissed()
     {
         // Plan 068 regression: the march accumulated `dist += step` and could round past the last
@@ -187,7 +188,7 @@ public class GroundProbeTests
         Assert.True(misses == 0, $"{misses} of {cases} hits in the last 0.12 m missed or misplaced");
     }
 
-    [Fact]
+    [InstallFact]
     public void TerrainProbe_OriginBelowTerrain_HitsAtDistanceZero()
     {
         var body = new BodyRecord(
@@ -208,7 +209,7 @@ public class GroundProbeTests
         Assert.Equal(0, hit.Distance, 1e-9);
     }
 
-    [Fact]
+    [InstallFact]
     public void TerrainProbe_BeyondMaxLength_ReturnsNoHit()
     {
         var body = new BodyRecord(
@@ -228,7 +229,7 @@ public class GroundProbeTests
         Assert.False(probe.TryCast(origin, direction, 50, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void PadDeckProbe_RayWithinFootprint_Hits()
     {
         var padCenter = new Vec3(0, 0, 600_000);
@@ -246,7 +247,7 @@ public class GroundProbeTests
         Assert.Equal(new Vec3(0, 0, 1), hit.Normal, new Vec3EqualityComparer(1e-6));
     }
 
-    [Fact]
+    [InstallFact]
     public void PadDeckProbe_RayOutsideFootprint_Misses()
     {
         var padCenter = new Vec3(0, 0, 600_000);
@@ -262,7 +263,7 @@ public class GroundProbeTests
         Assert.False(probe.TryCast(origin, direction, 200, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void CombinedProbe_DeckInsideFootprint_WinsOverTerrain()
     {
         // Terrain at 600_000, deck at 600_050, both within footprint
@@ -278,7 +279,7 @@ public class GroundProbeTests
         Assert.Equal(150, hit.Distance, 1e-3);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0, 0)]
     [InlineData(45, 0)]
     [InlineData(-45, 0)]
@@ -311,7 +312,7 @@ public class GroundProbeTests
         Assert.Equal(normal, hit.Normal, new Vec3EqualityComparer(1e-6));
     }
 
-    [Fact]
+    [InstallFact]
     public void TerrainProbe_WithRealSampler_HitsWithinAccuracy()
     {
         // Skip test if the reference install is not available
@@ -385,7 +386,7 @@ public class GroundProbeTests
         _output.WriteLine($"TEST_PASSED: {cases.Length} of {cases.Length} footprints, worst radius error {worst * 1000:F2} mm");
     }
 
-    [Fact]
+    [InstallFact]
     public void CombinedProbe_PointOutsidePadFootprint_TerrainWins()
     {
         // Terrain at 600_000, deck at 600_050 with small footprint (500 m radius)
@@ -404,7 +405,7 @@ public class GroundProbeTests
         Assert.Equal(new Vec3(0, 0, 1), hit.Normal, new Vec3EqualityComparer(1e-6));
     }
 
-    [Fact]
+    [InstallFact]
     public void PlaneAndDeck_OriginBelowSurface_HitAtDistanceZero()
     {
         // Plan 068: a contact pushed through the surface must still see it, or a bottomed-out leg
@@ -423,6 +424,7 @@ public class GroundProbeTests
 }
 
 /// <summary>Helper for comparing Vec3 with epsilon tolerance.</summary>
+[Trait("Tier", "Install")]
 internal class Vec3EqualityComparer : System.Collections.Generic.IEqualityComparer<Vec3>
 {
     private readonly double _epsilon;

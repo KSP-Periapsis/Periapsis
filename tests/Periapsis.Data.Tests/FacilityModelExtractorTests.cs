@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// in sharedassets9.assets and verifies the docs/17 §6 mesh-reference accounting.
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityModelExtractorTests
 {
     /// <summary>
@@ -29,7 +30,7 @@ public class FacilityModelExtractorTests
     /// MeshCollider, no MeshRenderer) flagged as collision, adding 9 filters beyond the
     /// rendered set: 566 internal + 34 external + 1 null = 601 total.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void MeshFilterAccounting_566Plus34Plus1_Equals601()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -62,7 +63,7 @@ public class FacilityModelExtractorTests
     /// are excluded (docs/17 §6 corpus is 337). Plan 042 adds collider-only GOs, contributing
     /// one additional distinct mesh name beyond the 329 rendered set.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void DistinctMeshNames_330()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -85,7 +86,7 @@ public class FacilityModelExtractorTests
     /// <summary>
     /// All 33 tier prefabs produce a non-null root ObjectNode.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void AllTierPrefabs_ProduceRootNode()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -111,7 +112,7 @@ public class FacilityModelExtractorTests
     /// Plan 287: every <c>SkinnedMeshRenderer</c> in the facility scene file parses. The parser read a script-component header where a renderer has a
     /// 64-byte prefix and returned null for all of them. Each has a mesh and bones.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void SkinnedMeshRenderers_AllParse()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -191,7 +192,7 @@ public class FacilityModelExtractorTests
     /// At least one known-inactive node (wreck child, docs/17 §8.4) round-trips
     /// as IsActive == false through FacilityModelExtractor.Extract.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void InactiveNodes_RoundTrip()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -238,7 +239,7 @@ public class FacilityModelExtractorTests
     /// FacilityModelResult.MaterialsByGoName. At least some tier prefabs yield materials
     /// (the VAB has a multi-material renderer with _MainTex / _BumpMap etc.).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void MaterialsCollected_FromMeshRendererComponents()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -265,7 +266,7 @@ public class FacilityModelExtractorTests
         Assert.True(totalMaterials >= 5, $"expected >=5 total material entries, got {totalMaterials}");
     }
     /// <summary>Plan 222: texture properties carry [scaleX, scaleY, offsetX, offsetY].</summary>
-    [Fact]
+    [InstallFact]
     public void ToMaterialData_TexturePropertiesCarryScaleAndOffset()
     {
         var m = new SceneMaterial
@@ -284,7 +285,7 @@ public class FacilityModelExtractorTests
     }
 
     /// <summary>Plan 222: over the facility materials every texture property carries 4 floats; reports non-unit scales.</summary>
-    [Fact]
+    [InstallFact]
     public void FacilityMaterials_TextureScalesCarried()
     {
         var dataDir = KspCorpus.KspDataDirectory;

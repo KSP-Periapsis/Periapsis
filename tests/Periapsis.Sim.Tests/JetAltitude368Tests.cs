@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// speed, the readouts that must show the actual thrust, and the aerospike's vertical acceleration at 42 km. Install-backed: each test
 /// returns when there is no install (<see cref="Plane355"/>).
 /// </summary>
+[Trait("Tier", "Slow")]
 public class JetAltitude368Tests
 {
     private readonly ITestOutputHelper _out;

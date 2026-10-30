@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 111: deployables (gear, legs, antennas, radiators, panels) fly the drag cube of their deploy state,
 /// blended while they move.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DeployedDragCubes111Tests
 {
     private readonly ITestOutputHelper _out;
@@ -32,7 +33,7 @@ public class DeployedDragCubes111Tests
 
     private static PartDragCubes Set(params DragCube[] cubes) => new("x/y", cubes);
 
-    [Fact]
+    [InstallFact]
     public void Gear_family_blends_retracted_to_deployed()
     {
         var set = Set(Cube("Default", 7), Cube("Retracted", 2), Cube("Deployed", 10));
@@ -41,7 +42,7 @@ public class DeployedDragCubes111Tests
         Assert.Equal(10.0, DragCubeBlend.ForDeployFraction(set, 1.0)!.Faces[0].Area, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Extendable_family_prefers_extended_a_and_falls_back_to_b()
     {
         var withA = Set(Cube("RETRACTED", 1), Cube("EXTENDED_A", 5), Cube("EXTENDED_B", 9));
@@ -53,7 +54,7 @@ public class DeployedDragCubes111Tests
         Assert.Equal(1.0, DragCubeBlend.ForDeployFraction(onlyB, 0.0)!.Faces[0].Area, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Fraction_is_clamped_to_zero_one()
     {
         var set = Set(Cube("Retracted", 2), Cube("Deployed", 10));
@@ -61,7 +62,7 @@ public class DeployedDragCubes111Tests
         Assert.Equal(10.0, DragCubeBlend.ForDeployFraction(set, 4)!.Faces[0].Area, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unknown_label_sets_resolve_to_null()
     {
         Assert.Null(DragCubeBlend.ForDeployFraction(Set(Cube("Default", 1)), 1.0));
@@ -88,7 +89,7 @@ public class DeployedDragCubes111Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Deployed_large_folding_radiator_drags_more_than_stowed_by_the_cube_ratio()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -97,7 +98,7 @@ public class DeployedDragCubes111Tests
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var dragCubes = VesselAeroSampler.ResolveByPartName(
             DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var assembly = CraftAssembly.Build(CraftDocument.Parse(RadiatorCraft), catalogue.ByName);
         var part = Assert.Single(assembly.Parts);
 
@@ -146,7 +147,7 @@ public class DeployedDragCubes111Tests
         Assert.InRange(half, System.Math.Min(stowed, deployed), System.Math.Max(stowed, deployed));
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_label_sets_resolve_on_the_shipped_cube_data()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

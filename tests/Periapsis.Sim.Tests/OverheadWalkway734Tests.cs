@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// <see cref="FacilityContactProbe.ContactRayLiftMetres"/> above the point so a point that has sunk into a roof still finds it; the walkway's top chord, within that lift above
 /// a tall craft, was taken for such a roof: the craft stood on a ground plane above its own hull and was lifted into the truss. The expected numbers are the geometry's.
 /// </summary>
+[Trait("Tier", "Install")]
 public class OverheadWalkway734Tests
 {
     private readonly ITestOutputHelper _out;
@@ -40,7 +41,7 @@ public class OverheadWalkway734Tests
         return (u, Vec3.Cross(up, u));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_thin_deck_above_the_craft_is_not_ground_under_its_hull_points()
     {
         var (session, pos, up, attitude) = Setup();
@@ -59,7 +60,7 @@ public class OverheadWalkway734Tests
         Assert.DoesNotContain("ResearchAndDevelopment", result.TouchedFacilities);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_roof_a_hull_point_has_sunk_into_is_still_its_ground()
     {
         var (session, pos, up, attitude) = Setup();
@@ -87,7 +88,7 @@ public class OverheadWalkway734Tests
         Assert.True(System.Math.Abs(hit.Value.PointBodyFixed.Magnitude - topRadius) < 0.01, $"the roof hit is at {hit.Value.PointBodyFixed.Magnitude}, its top at {topRadius}");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_roof_the_craft_stands_on_is_found_with_no_overhang_check_needed()
     {
         // The hull point resting on the roof (a surface within the lift but no higher than the point itself) is the ordinary case: unchanged.
@@ -172,7 +173,7 @@ public class OverheadWalkway734Tests
         return (y, roofHits);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_plane_rests_at_the_same_height_under_the_level_two_walkway_bridge_as_in_the_open()
     {
         var plane = CreateStockPlane();

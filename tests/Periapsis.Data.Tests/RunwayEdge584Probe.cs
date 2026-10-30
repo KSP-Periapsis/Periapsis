@@ -7,13 +7,14 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 584 probe: the runway's nodes at each level, drawn meshes against collision meshes (extent across the strip and height range, node-local numbers composed down the tree).</summary>
+[Trait("Tier", "Install")]
 public class RunwayEdge584Probe
 {
     private readonly ITestOutputHelper _out;
 
     public RunwayEdge584Probe(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void RunwayNodes_DrawnAndCollision()
     {
         var dataDir = KspCorpus.KspDataDirectory;

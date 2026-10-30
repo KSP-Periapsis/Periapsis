@@ -30,7 +30,7 @@ need any of this: ready builds come from the distributable-build workflow (`godo
 ```bash
 git clone https://github.com/onack/Periapsis.git
 cd Periapsis
-dotnet test Periapsis.sln
+dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"   # quick tier, about a minute; drop the filter for the full suite
 ```
 
 If the tests pass, the simulation and data layers are working. To run the graphical client:
@@ -167,10 +167,13 @@ process, which is written down and checkable in this repository.
   deleted, not left as marked-off history.
 
 **Verification.**
-- An automated test suite of more than 5,800 test methods (counted from the `[Fact]` and `[Theory]` attributes
-  in `tests/`; theories run several cases each), run with `dotnet test Periapsis.sln`.
-- About 200 of those tests read a real game install and are skipped on machines without one, so a green run on
-  such a machine proves less; the test run prints a note when that is the case.
+- An automated test suite of about 7,000 test cases (theories run several cases each), run with
+  `dotnet test Periapsis.sln`. The quick tier, about a minute and what a contributor runs while working, is
+  `dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"`; the full suite adds the install tier and the slow
+  simulations (`tools/test-timings.ps1` or `.sh` runs it and lists the slowest tests).
+- About 330 test classes (the install tier, `[Trait("Tier", "Install")]`) read a real game install and are reported
+  as skipped on machines without one, so a green run on such a machine proves less; the test run prints a note when
+  that is the case.
 - Harness scenarios in the Godot client start the real game, drive it, and write JSON measurements and
   screenshots, so behaviour is checked in the running game and not only in unit tests.
 

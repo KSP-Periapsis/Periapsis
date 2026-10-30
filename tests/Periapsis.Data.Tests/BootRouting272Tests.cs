@@ -5,9 +5,10 @@ using Periapsis.Data.Content;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 272: install validation and the boot routing decision both heads share.</summary>
+[Trait("Tier", "Install")]
 public class BootRouting272Tests
 {
-    [Fact]
+    [InstallFact]
     public void Empty_folder_and_folder_without_GameData_are_rejected_and_route_to_the_picker()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-272-" + Guid.NewGuid().ToString("N"));
@@ -26,7 +27,7 @@ public class BootRouting272Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Folder_with_GameData_routes_by_the_request()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-272-" + Guid.NewGuid().ToString("N"));
@@ -44,13 +45,13 @@ public class BootRouting272Tests
         }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(null)]
     [InlineData("")]
     public void No_install_path_routes_to_the_picker(string? path) =>
         Assert.Equal(BootDestination.PathPicker, BootRouting.Decide(path, BootEntry.None));
 
-    [Fact]
+    [InstallFact]
     public void Reference_install_is_accepted()
     {
         if (KspCorpus.InstallRoot is not { } root)

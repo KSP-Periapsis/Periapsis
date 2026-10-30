@@ -11,12 +11,13 @@ namespace Periapsis.Data.Tests;
 /// Corpus test (early-returns without an install): every skinned mesh of every model has a skin, every pair names a bone in range, the weights of a vertex sum to 1,
 /// and the bind poses are affine (last row 0 0 0 1).
 /// </summary>
+[Trait("Tier", "Install")]
 public class SkinData335Tests
 {
     private readonly ITestOutputHelper _out;
     public SkinData335Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Every_skinned_mesh_has_in_range_bones_unit_weights_and_affine_bind_poses()
     {
         var root = KspCorpus.InstallRoot;

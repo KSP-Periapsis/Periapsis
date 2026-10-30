@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 661: the plasma blackout. The rule (threshold and hysteresis), the option's presets, and in a session: a probe loses control in the plasma, a crewed craft keeps it, a transmission is refused, a message says why, and the option off changes nothing.</summary>
+[Trait("Tier", "Install")]
 public class PlasmaBlackout661Tests
 {
     private readonly ITestOutputHelper _out;
@@ -19,7 +20,7 @@ public class PlasmaBlackout661Tests
 
     // ---- the rule --------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_blackout_starts_at_the_on_level_ends_below_the_off_level_and_holds_between()
     {
         Assert.False(PlasmaBlackoutRules.Next(true, false, PlasmaBlackoutRules.OnLevel - 0.01));
@@ -30,14 +31,14 @@ public class PlasmaBlackout661Tests
         Assert.True(PlasmaBlackoutRules.OffLevel < PlasmaBlackoutRules.OnLevel);
     }
 
-    [Fact]
+    [InstallFact]
     public void With_the_option_off_there_is_never_a_blackout()
     {
         Assert.False(PlasmaBlackoutRules.Next(false, true, 1.0));
         Assert.False(PlasmaBlackoutRules.Next(false, false, 1.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_low_orbit_reentry_reaches_the_blackout_level_in_the_bright_part_and_a_climb_never_does()
     {
         // Plan 657's reference states: a 2.5 km/s capsule at 42 km, and a 1 km/s climb at 50 km.
@@ -51,14 +52,14 @@ public class PlasmaBlackout661Tests
 
     // ---- the presets -----------------------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Easy", false)]
     [InlineData("Normal", false)]
     [InlineData("Moderate", false)]
     [InlineData("Hard", true)]
     public void The_option_is_on_from_Hard_upward(string preset, bool expected) => Assert.Equal(expected, DifficultyPresets.Create(preset).CommNet.PlasmaBlackout);
 
-    [Fact]
+    [InstallFact]
     public void The_difficulty_page_shows_the_option_and_it_takes_effect()
     {
         var row = DifficultyOptions.Find("commNetPlasmaBlackout")!;
@@ -66,7 +67,7 @@ public class PlasmaBlackout661Tests
         Assert.Contains(DifficultyOptions.For("Career"), o => o.Id == "commNetPlasmaBlackout");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_option_round_trips_in_the_stored_difficulty()
     {
         var d = DifficultyPresets.Create("Hard");
@@ -109,7 +110,7 @@ public class PlasmaBlackout661Tests
         s.Facilities = new FacilityLevels("Career", CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career")), 3, FacilityPrices.None, null, null, table);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_probe_loses_control_in_the_plasma_and_gets_it_back_and_a_message_says_why()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -146,7 +147,7 @@ public class PlasmaBlackout661Tests
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Blackout over", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_with_the_signal_required_a_probe_in_the_plasma_has_no_control()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -161,7 +162,7 @@ public class PlasmaBlackout661Tests
         Assert.Equal(ControlState.None, s.PrimaryControlState);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_crewed_craft_keeps_control_in_the_plasma()
     {
         var s = Pad("Science Jr.craft");
@@ -177,7 +178,7 @@ public class PlasmaBlackout661Tests
         Assert.Equal(ControlState.Full, s.PrimaryControlState);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_transmission_is_refused_in_the_plasma_and_allowed_after()
     {
         var s = Pad("Science Jr.craft");
@@ -200,7 +201,7 @@ public class PlasmaBlackout661Tests
         Assert.Null(s.TransmitRefusal(0, data));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_with_the_option_off_the_plasma_changes_nothing()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");

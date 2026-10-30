@@ -6,15 +6,16 @@ using Periapsis.Sim.Craft;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 525: a held part with several stack nodes mates by its outer node, and every node that faces the same way shows as able to mate.</summary>
+[Trait("Tier", "Install")]
 public class NodeMarkers525Tests
 {
     private static PartCatalogue? Catalogue()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("ServiceBay_125_v2", "node_stack_top", "node_stack_bottom")]
     [InlineData("ServiceBay_250_v2", "node_stack_top", "node_stack_bottom")]
     [InlineData("fuelTank", "node_stack_top", "node_stack_bottom")]

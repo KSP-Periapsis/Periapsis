@@ -13,9 +13,10 @@ namespace Periapsis.Sim.Tests;
 /// and return early without one. The expected rows come from the Unity head's window as it was before the model moved to sim: the
 /// section order, an engine's thrust limit as the slider instead of a button, the action labels the session gives.
 /// </summary>
+[Trait("Tier", "Install")]
 public class PartWindowModelTests
 {
-    [Fact]
+    [InstallFact]
     public void Texts_by_hand()
     {
         Assert.Equal("LiquidFuel: 180.0 / 360.0  (50%)", PartWindowModel.ResourceText("LiquidFuel", 180, 360));
@@ -30,7 +31,7 @@ public class PartWindowModelTests
         Assert.Equal("Engine: 10 / 20 kN [active], 1.50 EC/s", PartWindowModel.EngineText(new PartEngineInfo(20000, 10000, true, false, 1.5)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Sun_converter_and_drill_texts_by_hand()
     {
         Assert.Equal("Sun: 0% (retracted)", PartWindowModel.SunText(new SolarPanelExposure(0, true, null, false)));
@@ -45,7 +46,7 @@ public class PartWindowModelTests
             PartWindowModel.HibernationText(new HibernationStatus(true, true, true, 1.0, 0.005)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Alternator_and_power_line_rates_show_two_decimals_plan543()
     {
         Assert.Equal("Alternator: makes 8.33 EC/s", PartWindowModel.PowerLineText(new PartPowerLine("Alternator", 8.3333333, false, "")));
@@ -53,7 +54,7 @@ public class PartWindowModelTests
         Assert.Equal("Engine: 10 / 20 kN [active], 8.33 EC/s", PartWindowModel.EngineText(new PartEngineInfo(20000, 10000, true, false, 8.3333333)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Deploy_label_by_hand()
     {
         Assert.Equal("Deploy panel", PartWindowModel.DeployLabel(new DeployState(DeployPhase.Retracted, 0), "Deploy panel"));
@@ -65,7 +66,7 @@ public class PartWindowModelTests
         Assert.Equal("Unknown", PartWindowModel.DeployLabel(null, null));
     }
 
-    [Fact]
+    [InstallFact]
     public void Button_texts_name_the_reason_when_disabled()
     {
         // Plan 539: a refused action keeps its label; the reason is the tooltip.
@@ -75,7 +76,7 @@ public class PartWindowModelTests
         Assert.Equal("Deploy leg", new PartWindowDeployRow(false, "Deploy leg", true, null, "DeployLeg").Text);
     }
 
-    [Fact]
+    [InstallFact]
     public void Snapshot_only_model_orders_tanks_temp_engine_parachute_and_crew()
     {
         var info = new PartInfoSnapshot(
@@ -99,7 +100,7 @@ public class PartWindowModelTests
         Assert.Null(model.Deploy);
     }
 
-    [Fact]
+    [InstallFact]
     public void Structure_key_changes_with_rows_not_values()
     {
         static PartWindowModel Make(double amount, bool enabled)
@@ -133,7 +134,7 @@ public class PartWindowModelTests
         return null;
     }
 
-    [Fact]
+    [InstallFact]
     public void Engine_window_has_the_thrust_slider_and_one_activate_button()
     {
         var found = Find(i => i.Engine.HasValue && i.Engine.Value.MaxThrustNewtons > 0 && !i.IsDecoupler);
@@ -158,7 +159,7 @@ public class PartWindowModelTests
         Assert.Null(model.Deploy);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parachute_window_lists_arm_deploy_cut_in_order()
     {
         var found = Find(i => i.PartName == "parachuteLarge");
@@ -178,7 +179,7 @@ public class PartWindowModelTests
         Assert.Null(model.Thrust);
     }
 
-    [Fact]
+    [InstallFact]
     public void Decoupler_window_lists_stage_and_decouple()
     {
         // Plan 493: a heat shield names its own button ("Jettison Heat Shield"), so it is not the plain decoupler this test is about.

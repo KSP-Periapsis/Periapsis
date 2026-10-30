@@ -12,11 +12,12 @@ namespace Periapsis.Sim.Tests;
 /// model of a hand-built network, and the network options (defaults with their sources, the stored form, the difficulty rows). Every rule that is a hypothesis is labelled <c>[H]</c> in
 /// <c>docs/38</c>; the figures here are arithmetic on those rules, not game values.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CommNetRules429Tests
 {
     // ---- control state -------------------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(false, false, false, false, ControlState.Full)] // the network is off: nothing changes
     [InlineData(false, false, false, true, ControlState.Full)]
     [InlineData(true, true, false, true, ControlState.Full)] // a crewed vessel is never locked, even when signal is required
@@ -28,7 +29,7 @@ public class CommNetRules429Tests
     public void The_control_state_is_the_matrix_of_network_crew_connection_and_the_option(bool on, bool crewed, bool connected, bool require, ControlState expected) =>
         Assert.Equal(expected, ControlRules.Evaluate(on, crewed, connected, require));
 
-    [Fact]
+    [InstallFact]
     public void What_each_state_allows_is_the_wikis_matrix()
     {
         foreach (var action in Enum.GetValues<ControlAction>())
@@ -46,14 +47,14 @@ public class CommNetRules429Tests
         Assert.Contains("partial control", ControlRules.Refusal(ControlState.Partial, ControlAction.ManoeuvreNode));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0, 0.0)]
     [InlineData(0.49, 0.0)]
     [InlineData(0.5, 1.0)]
     [InlineData(1.0, 1.0)]
     public void Partial_control_snaps_the_throttle_to_zero_or_full(double asked, double given) => Assert.Equal(given, ControlRules.PartialThrottle(asked), 9);
 
-    [Theory]
+    [InstallTheory]
     [InlineData(ControlState.Full, true, true, true, false)] // connected crew: nodes fine
     [InlineData(ControlState.Full, true, false, false, true)] // a crew without a connection and without a pilot cannot create or delete nodes
     [InlineData(ControlState.Full, true, false, true, false)] // with a pilot aboard it can
@@ -72,7 +73,7 @@ public class CommNetRules429Tests
         return new CommNetSolution(nodes, Array.Empty<CommLink>(), Array.Empty<CommBlockedLink>(), connections);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_state_flips_only_after_it_held_for_the_hold_count_of_solves_and_the_first_sight_is_silent()
     {
         var watcher = new ConnectionWatcher();
@@ -92,7 +93,7 @@ public class CommNetRules429Tests
         Assert.Equal(new ConnectionChange("a", "name-a", true), Assert.Single(back));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_flicker_at_the_range_edge_raises_no_event_and_a_hold_of_one_follows_at_once()
     {
         var watcher = new ConnectionWatcher();
@@ -107,7 +108,7 @@ public class CommNetRules429Tests
         Assert.Single(quick.Update(Solution(("a", false)), 1));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_vessel_that_leaves_the_network_is_forgotten_and_a_cleared_watcher_starts_over()
     {
         var watcher = new ConnectionWatcher();
@@ -122,7 +123,7 @@ public class CommNetRules429Tests
 
     // ---- the signal indicator ----------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0, true, 1)] // connected: at least one bar
     [InlineData(0.25, true, 1)]
     [InlineData(0.26, true, 2)]
@@ -135,7 +136,7 @@ public class CommNetRules429Tests
     public void Bars_rise_with_the_signal_over_the_tables_bar_count(double strength, bool connected, int bars) =>
         Assert.Equal(bars, SignalDisplay.Bars(strength, connected, CommNetTuning.Default));
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0, SignalBand.Weak)]
     [InlineData(0.33, SignalBand.Weak)]
     [InlineData(0.34, SignalBand.Fair)]
@@ -144,7 +145,7 @@ public class CommNetRules429Tests
     [InlineData(1.0, SignalBand.Strong)]
     public void Bands_are_cut_at_the_tables_thirds(double strength, SignalBand band) => Assert.Equal(band, SignalDisplay.Band(strength, CommNetTuning.Default));
 
-    [Fact]
+    [InstallFact]
     public void The_new_tuning_rows_are_labelled_hypotheses_with_their_defaults()
     {
         var t = CommNetTuning.Default;
@@ -176,7 +177,7 @@ public class CommNetRules429Tests
         return CommNetwork.Solve(nodes, Array.Empty<CommOccluder>(), Linear);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_active_vessels_mode_draws_its_path_and_the_links_that_touch_it_and_marks_the_stations()
     {
         var solution = Network(out var probe);
@@ -202,7 +203,7 @@ public class CommNetRules429Tests
         Assert.DoesNotContain(model.Nodes, n => n.Id == "Q");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_all_mode_draws_every_link_and_flags_only_the_active_path()
     {
         var solution = Network(out var probe);
@@ -217,7 +218,7 @@ public class CommNetRules429Tests
         Assert.Equal(0.95, pr.Strength, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_off_mode_draws_nothing_and_a_blocked_pair_is_drawn_dim_for_the_vessel_it_touches()
     {
         var solution = Network(out var probe);
@@ -236,7 +237,7 @@ public class CommNetRules429Tests
         Assert.Equal("no connection (blocked by Planet)", model.Summary);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_station_carries_its_body_for_the_heads_far_side_test()
     {
         var solution = Network(out var probe);
@@ -249,7 +250,7 @@ public class CommNetRules429Tests
 
     // ---- the multipliers and the facility line ------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Doubling_the_range_of_both_ends_doubles_a_vessel_to_vessel_link_and_the_dsn_multiplier_scales_a_station()
     {
         CommNetSolution At(double factor) => CommNetwork.Solve(new[]
@@ -270,7 +271,7 @@ public class CommNetRules429Tests
         Assert.Null(DsnPowerRules.StationPower(null, 3.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_tracking_stations_tooltip_shows_the_dsn_power_as_a_range_and_not_recorded_until_a_figure_exists()
     {
         var empty = FacilityLimits.None;
@@ -281,7 +282,7 @@ public class CommNetRules429Tests
         Assert.Contains("DSN power: 250 Gm", FacilityLimitsTable.Default.For(FacilityBuildings.TrackingStation, 3).Lines(FacilityBuildings.TrackingStation)); // plan 444 [P]
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_indicators_words_are_the_installs_own()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -302,7 +303,7 @@ public class CommNetRules429Tests
 
     // ---- the options ---------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_options_default_to_off_with_the_modal_values_of_the_shipped_blocks()
     {
         var o = new CommNetOptions();
@@ -316,13 +317,13 @@ public class CommNetRules429Tests
         Assert.True(o.ExtraGroundStations);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Sandbox")]
     [InlineData("Science")]
     [InlineData("Career")]
     public void A_game_without_a_stored_difficulty_has_the_network_off(string mode) => Assert.False(DifficultyPresets.ForMode(mode).CommNet.Enabled);
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Easy", false, 1.0, 0.9, 0.75)]
     [InlineData("Normal", true, 1.0, 0.9, 0.75)]
     [InlineData("Moderate", true, 0.8, 1.0, 0.85)]
@@ -343,7 +344,7 @@ public class CommNetRules429Tests
         Assert.True(o.ExtraGroundStations);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_presets_are_told_apart_by_their_network_block_and_say_where_it_comes_from()
     {
         foreach (var name in new[] { "Easy", "Normal", "Moderate", "Hard" })
@@ -351,7 +352,7 @@ public class CommNetRules429Tests
         Assert.All(DifficultyPresets.Rows, r => Assert.Contains(CommNetTuning.WikiCommNetUrl, r.Source));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_stored_difficulty_without_the_block_reads_as_off_and_the_block_round_trips()
     {
         var old = JsonConvert.DeserializeObject<GameDifficulty>("{\"preset\":\"Normal\",\"allowQuicksave\":false}")!;
@@ -376,7 +377,7 @@ public class CommNetRules429Tests
         Assert.False(back.CommNet.ExtraGroundStations);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_clone_has_its_own_network_options()
     {
         var a = DifficultyPresets.ForMode("Career");
@@ -388,7 +389,7 @@ public class CommNetRules429Tests
         Assert.False(a.SameValues(b));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_difficulty_page_lists_the_network_group_after_the_others_in_science_and_career_and_not_in_sandbox()
     {
         var ids = new[] { "commNetEnabled", "commNetRequireSignal", "commNetPlasmaBlackout", "commNetRangeModifier", "commNetDsnModifier", "commNetOcclusionVacuum", "commNetOcclusionAtmosphere", "commNetExtraStations" };
@@ -405,7 +406,7 @@ public class CommNetRules429Tests
         Assert.Equal(DifficultyEffect.Active, DifficultyOptions.Find("commNetEnabled")!.Effect);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_option_rows_read_and_write_the_block_in_the_players_units()
     {
         var d = DifficultyPresets.ForMode("Career");

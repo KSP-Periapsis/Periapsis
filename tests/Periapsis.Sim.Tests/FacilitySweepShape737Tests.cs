@@ -17,13 +17,14 @@ namespace Periapsis.Sim.Tests;
 /// plane's hull). The stock plane taxis under the level-2 research walkway bridge (underside 3.76 m over the ground, plane hull 3.2 m); a wall that cuts the
 /// plane's hull still stops it.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilitySweepShape737Tests
 {
     private readonly ITestOutputHelper _out;
 
     public FacilitySweepShape737Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void Sample_spheres_cover_the_box_surface_and_stay_inside_it()
     {
         var (points, radius) = PartSweepSamples.Build(new Vec3(1, 2, 3), Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ, new Vec3(0.625, 4.0, 0.625));
@@ -117,7 +118,7 @@ public class FacilitySweepShape737Tests
         return hits;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_plane_taxis_under_the_level_two_walkway_bridge()
     {
         var plane = CreateStockPlane();
@@ -164,7 +165,7 @@ public class FacilitySweepShape737Tests
         Assert.True(comY + heights.Max() < 28.6, "the hull's top is under the bridge");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_wall_across_the_road_still_stops_the_stock_plane()
     {
         var plane = CreateStockPlane();

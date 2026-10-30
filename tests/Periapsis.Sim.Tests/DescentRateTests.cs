@@ -22,6 +22,7 @@ namespace Periapsis.Sim.Tests;
 /// Before plan 054 the DRAG_CD curve clamped past its last key, giving ~20 m/s. With
 /// extrapolation it was 6.52 m/s; plan 204's deployed-drag fit brings it to 5.08 m/s.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DescentRateTests
 {
     private readonly ITestOutputHelper _out;
@@ -56,7 +57,7 @@ public class DescentRateTests
 
     private const double PinnedTerminal = 5.076;
 
-    [Fact]
+    [InstallFact]
     public void Deployed_chute_descent_rate_is_close_to_reference()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -67,8 +68,8 @@ public class DescentRateTests
         var physicsConfig = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var dragCubes = VesselAeroSampler.ResolveByPartName(
             DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts")).Catalogue;
-        var bodies = BodyCatalogue.BuildFromInstall(dataDir);
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts")).Catalogue;
+        var bodies = InstallCache.BodiesFromInstall(dataDir);
         var bodiesText = StockBodyConfigGenerator.Generate(bodies, dataDir);
         var bodyCatalogue = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesText);
 

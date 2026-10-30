@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 263: the engine-free facility collision world. Cast expectations are worked out by hand from the geometry, not from the
 /// implementation; the real facility set (install-backed, skipped without an install) checks the hierarchy against brute force.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityCollisionWorld263Tests
 {
     private readonly ITestOutputHelper _out;
@@ -33,7 +34,7 @@ public class FacilityCollisionWorld263Tests
         return world;
     }
 
-    [Fact]
+    [InstallFact]
     public void Ray_OntoUnitBoxTopFace_HitsAtHandValues()
     {
         var world = UnitBox();
@@ -43,7 +44,7 @@ public class FacilityCollisionWorld263Tests
         Near(Vec3.UnitY, hit.Normal, 1e-12, "normal");
     }
 
-    [Fact]
+    [InstallFact]
     public void Ray_OntoTiltedTriangle_HitsAtHandValues()
     {
         // Vertices (0,0,0), (4,0,0), (0,4,4): the plane y = z. cross(b - a, c - a) = (4,0,0) x (0,4,4) = (0,-16,16): normal (0,-1,1)/sqrt 2.
@@ -60,7 +61,7 @@ public class FacilityCollisionWorld263Tests
         Assert.False(world.TryRaycast(new Vec3(1, 6, 2), -Vec3.UnitY, 20, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void ClockwiseWinding_FlipsTheFrontFace()
     {
         var world = new FacilityCollisionWorld();
@@ -71,13 +72,13 @@ public class FacilityCollisionWorld263Tests
         Near(4.0, hit.Distance, 1e-12, "distance");
     }
 
-    [Fact]
+    [InstallFact]
     public void Ray_StartingInsideABox_FindsNothing()
     {
         Assert.False(UnitBox().TryRaycast(new Vec3(0.1, 0.1, 0.1), Vec3.UnitX, 10, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void SphereCast_AlongAnAxisIntoABox_TravelsGapMinusRadius()
     {
         var world = UnitBox();
@@ -89,7 +90,7 @@ public class FacilityCollisionWorld263Tests
         Assert.False(world.TrySphereCast(new Vec3(5, 0.1, 0.2), 0.75, -Vec3.UnitX, 3.7, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void SphereCast_PastABoxEdge_ContactsTheEdgeNotTheFace()
     {
         var world = UnitBox();
@@ -101,13 +102,13 @@ public class FacilityCollisionWorld263Tests
         Near(new Vec3(0.5, System.Math.Sqrt(0.75), 0), hit.Normal, 1e-9, "edge normal");
     }
 
-    [Fact]
+    [InstallFact]
     public void SphereCast_StartingOverlappingAShape_IgnoresThatShape()
     {
         Assert.False(UnitBox().TrySphereCast(new Vec3(0.9, 0, 0), 0.75, Vec3.UnitX, 10, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void UpwardFilter_RejectsAWall_ButNotTheFloor()
     {
         var world = new FacilityCollisionWorld();
@@ -133,7 +134,7 @@ public class FacilityCollisionWorld263Tests
         Near(3.0, floor.Distance, 1e-12, "floor at y = 0");
     }
 
-    [Fact]
+    [InstallFact]
     public void ClosestPoint_OnABox_IsTheNearestFacePoint()
     {
         var world = UnitBox();
@@ -143,7 +144,7 @@ public class FacilityCollisionWorld263Tests
         Assert.False(world.TryClosestPoint(new Vec3(20, 0, 0), 5, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Bvh_EqualsBruteForce_OnRandomTriangleSoup()
     {
         var rng = new Random(263);
@@ -220,7 +221,7 @@ public class FacilityCollisionWorld263Tests
         return (world, counts, frame);
     }
 
-    [Fact]
+    [InstallFact]
     public void RealSet_Census_AndBvhEqualsBruteForce()
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

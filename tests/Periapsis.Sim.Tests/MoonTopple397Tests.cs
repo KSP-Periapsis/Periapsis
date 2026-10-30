@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// the old known-bugs entry named, is not a lander: its legs hang above its first stage's bells, so on sloping ground it stands on the bells and leans, which is
 /// the ground and not the contact solve (the same craft stays at 0 degrees on a flat site).
 /// </summary>
+[Trait("Tier", "Install")]
 public class MoonTopple397Tests
 {
     private static (double Tilt, double Speed)? Measure(string craft, double lat, double lon, double seconds)
@@ -37,7 +38,7 @@ public class MoonTopple397Tests
         return (tilt, (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Magnitude);
     }
 
-    [Fact]
+    [InstallFact]
     public void TwoStageLander_StandsStillOnItsLegsOnTheMoon()
     {
         var at5 = Measure("Two-Stage Lander", 0.0, 0.0, 5);

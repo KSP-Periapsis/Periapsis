@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// mesh resolution, and validates the static-batch data is carried through.
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorInteriorCatalogueTests
 {
     /// <summary>
@@ -36,7 +37,7 @@ public class EditorInteriorCatalogueTests
     /// <summary>
     /// All six interior scenes resolve and extract without throwing.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void AllSixInteriors_ResolveAndExtract()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -61,7 +62,7 @@ public class EditorInteriorCatalogueTests
     /// than the ~5,500 unfiltered count. For each scene, the interior geometry should be
     /// under 300 nodes (confirmed by block 4 measurement).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void CrewSubtree_IsExcluded()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -98,7 +99,7 @@ public class EditorInteriorCatalogueTests
     /// Cross-file mesh references resolve correctly. level14 (SPHmodern) is the sharpest
     /// case: all 26 MeshFilter references are cross-file (zero in-file meshes).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Level14_AllMeshesAreCrossFile()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -117,7 +118,7 @@ public class EditorInteriorCatalogueTests
     /// and produces the same result as before the refactor, using sharedassets9.assets.
     /// This validates Block 1 is non-regressive.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void PrefabExtractor_StillWorks()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -163,7 +164,7 @@ public class EditorInteriorCatalogueTests
     /// Static-batch window data is carried through the extraction.
     /// At least one scene (level12 or level13) has statically batched renderers.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void StaticBatchData_IsCarriedThrough()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -202,7 +203,7 @@ public class EditorInteriorCatalogueTests
     /// <summary>
     /// Block 3: Verify that all six interior scenes produce the exact baseline statistics.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Block3_AllSixInteriors_MatchBaselineStatistics()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -291,7 +292,7 @@ public class EditorInteriorCatalogueTests
     /// Block 4: Verify level12's static-batch windows tile the shared mesh.
     /// Each submesh of the combined mesh should be claimed by at most one renderer.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Block4_Level12_StaticBatchWindows_TileTheSharedMesh()
     {
         var dataDir = KspCorpus.KspDataDirectory;

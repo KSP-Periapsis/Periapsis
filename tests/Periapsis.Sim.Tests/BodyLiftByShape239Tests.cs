@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// <c>docs/observations/data/OBS-2026-10-14-body-lift-aoa.csv</c> (<c>[P]</c>: 500 m, 100 m/s, q = 5,300 Pa, Mach 0.284).
 /// Skips silently when no reference install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class BodyLiftByShape239Tests
 {
     private const double Deg = System.Math.PI / 180.0;
@@ -31,7 +32,7 @@ public sealed class BodyLiftByShape239Tests
         return Path.Combine(dir!, "docs", "observations", "data", "OBS-2026-10-14-body-lift-aoa.csv");
     }
 
-    [Fact]
+    [InstallFact]
     public void Body_lift_matches_the_reference_across_angle_of_attack_for_five_shapes()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

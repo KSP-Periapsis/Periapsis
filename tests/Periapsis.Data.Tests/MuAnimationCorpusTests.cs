@@ -13,12 +13,13 @@ namespace Periapsis.Data.Tests;
 /// (<see cref="MuReader"/>), which consumes whole files byte-exact; the extractor's decode must find
 /// the same number of chunks in every such file, with finite keys in time order.
 /// </summary>
+[Trait("Tier", "Install")]
 public class MuAnimationCorpusTests
 {
     private readonly ITestOutputHelper _out;
     public MuAnimationCorpusTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Every_tag2_chunk_decodes_on_the_install()
     {
         var root = KspCorpus.InstallRoot;
@@ -77,7 +78,7 @@ public class MuAnimationCorpusTests
     /// Plan 054: shader index 9 decodes as main texture, normal map and cutoff (docs/02 §7.2). The
     /// install has one such material; its texture indices must be in the file's table.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Shader_index_9_decodes_textures_and_cutoff()
     {
         var root = KspCorpus.InstallRoot;

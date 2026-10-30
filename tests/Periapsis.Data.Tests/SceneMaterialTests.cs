@@ -9,6 +9,7 @@ namespace Periapsis.Data.Tests;
 /// including <c>m_SavedProperties</c> fields (docs/14 §7.18).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SceneMaterialTests
 {
     /// <summary>
@@ -16,7 +17,7 @@ public class SceneMaterialTests
     /// This is the strongest oracle: a wrong offset would produce partial reads that run into
     /// the next object's data, failing exact alignment (§7.18 research result).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Parse_AllMaterials_ZeroSlop()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -78,7 +79,7 @@ public class SceneMaterialTests
     /// texture family types (Texture2D = classId 28, plus Texture2DArray, Cubemap, RenderTexture).
     /// Each PPtr resolves through its file's type table and the target's classId is checked.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TexEnvs_ResolvingTextureFamily()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -157,7 +158,7 @@ public class SceneMaterialTests
     /// count distinct Texture2D objects referenced by facility materials.
     /// Research documented 178 distinct textures: 171 in sharedassets9, 7 in sharedassets0.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void FacilityTextures_Census()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -188,7 +189,7 @@ public class SceneMaterialTests
     /// Scale/offset fields on TexEnv entries are identity (1,1)/(0,0) on most entries.
     /// This confirms correct byte ordering: misaligned reads would produce random floats.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TexEnvs_DefaultScaleOffset_ConfirmsByteOrdering()
     {
         var dataDir = KspCorpus.KspDataDirectory;

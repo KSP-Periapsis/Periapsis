@@ -16,6 +16,7 @@ using SysMath = System.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 265: the clip target, sun tracking, linked mesh, canopy trail and heat tint rules, against hand-computed values and stock models.</summary>
+[Trait("Tier", "Install")]
 public class PartStateRules265Tests
 {
     private readonly ITestOutputHelper _out;
@@ -31,7 +32,7 @@ public class PartStateRules265Tests
 
     // ---- clip targets -------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Resolve_target_walks_a_path_and_misses_return_null()
     {
         var root = Node("root", Node("a", Node("b", Node("c"))), Node("d"));
@@ -42,7 +43,7 @@ public class PartStateRules265Tests
         Assert.Equal("d", ClipTargets.ResolveCurveTarget(Tree, root, root.Children[0], "z/d")!.Name);
     }
 
-    [Fact]
+    [InstallFact]
     public void Resolve_owner_tries_the_clone_root_then_the_model_root_then_the_leaf()
     {
         var model = Node("para", Node("body", Node("canopy")));
@@ -57,7 +58,7 @@ public class PartStateRules265Tests
         Assert.Same(wrapper, ClipTargets.ResolveOwner(Tree, wrapper, null));
     }
 
-    [Fact]
+    [InstallFact]
     public void Clip_time_maps_the_fraction_and_reverses_for_a_stowing_clip()
     {
         Assert.Equal(1.5, ClipTargets.ClipTime(1.0, 0.25, 6.0), 12);
@@ -73,7 +74,7 @@ public class PartStateRules265Tests
         var root = KspCorpus.InstallRoot;
         if (root == null) return null;
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         if (!catalogue.TryGet(partName, out var def) || def is null) return null;
         var path = PartModelPathResolver.Resolve(def, gameData)?.Path;
         return path is null ? null : (MuMeshExtractor.ExtractFile(path), def);
@@ -98,7 +99,7 @@ public class PartStateRules265Tests
     /// The stock panel solarPanels4 (hand-listed from its model): the clip's owner path is
     /// solarPanel4/sunPivot/rotator/solarPanel4panels and it drives that anchor itself ("") and the chain panel2 .. panel6 below it.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Stock_solar_panel_clip_targets_are_the_nodes_the_model_names()
     {
         if (LoadStock("solarPanels4") is not { } stock) { _out.WriteLine("no install"); return; }
@@ -128,7 +129,7 @@ public class PartStateRules265Tests
     /// The stock gear GearSmall (model GearMedium.mu): the clip names Base/BayDoor1, Base/BayDoor2, prong, prong/WheelRetract and rod
     /// under the anchor Medium. Its strict paths miss from the model root and resolve by leaf name (docs/21 section 3.4).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Stock_gear_clip_targets_resolve_by_leaf_where_the_path_misses()
     {
         if (LoadStock("GearSmall") is not { } stock) { _out.WriteLine("no install"); return; }
@@ -153,7 +154,7 @@ public class PartStateRules265Tests
 
     // ---- sun tracking ---------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Tracking_target_is_the_angle_in_the_pivot_plane()
     {
         var s = SysMath.Sqrt(0.5);
@@ -170,7 +171,7 @@ public class PartStateRules265Tests
         Assert.Equal(SysMath.PI / 2, c, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Tracking_steps_the_short_way_at_a_limited_rate_and_reports_the_error()
     {
         Assert.Equal(3.1, SunTracking.StepToward(3.0, -3.0, 0.1), 9);
@@ -183,7 +184,7 @@ public class PartStateRules265Tests
 
     // ---- linked mesh ----------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Long_axis_is_the_largest_scaled_extent_and_the_side_it_reaches_to()
     {
         var a = LinkedMeshPose.LongAxis(Vec3.Zero, new Vec3(0.1, 1, 0.1), new Vec3(1, 1, 1))!.Value;
@@ -199,7 +200,7 @@ public class PartStateRules265Tests
     /// The craft Aeris 4A's fuel line (PARTDATA pos = -0.223904356, -0.0542270504, 0.0808728784): hand length
     /// sqrt(0.050132 + 0.002941 + 0.006540) = 0.24416 m. The line's far end must land on the link position.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Line_length_is_the_distance_to_the_link_and_its_far_end_meets_it()
     {
         var to = new Vec3(-0.223904356, -0.0542270504, 0.0808728784);
@@ -223,7 +224,7 @@ public class PartStateRules265Tests
         Near(to, far3, 1e-9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_zero_length_link_collapses_the_mesh_and_keeps_the_rest_rotation()
     {
         var pose = LinkedMeshPose.Line(new Vec3(1, 2, 3), new Vec3(1, 2, 3), Quat.Identity, new Vec3(1, 1, 1), new LinkedLineAxis(1, 1.0, 1.0));
@@ -232,7 +233,7 @@ public class PartStateRules265Tests
         Near(new Vec3(1, 0, 0), pose.Rotation.Rotate(Vec3.UnitX));
     }
 
-    [Fact]
+    [InstallFact]
     public void From_to_rotation_turns_one_vector_onto_another_including_opposite_ones()
     {
         foreach (var (f, t) in new[] { (Vec3.UnitY, Vec3.UnitX), (Vec3.UnitZ, new Vec3(1, 1, 1).Normalized), (Vec3.UnitX, -Vec3.UnitX), (Vec3.UnitY, Vec3.UnitY) })
@@ -241,7 +242,7 @@ public class PartStateRules265Tests
 
     // ---- canopy trail and heat tint --------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Canopy_trail_follows_the_airflow_with_an_exponential_slerp_and_holds_when_slow()
     {
         Near(new Vec3(0, 0, -1), ChuteCanopyPose.TrailDirection(null, new Vec3(0, 0, -5), 50.0, 0.02)!.Value);
@@ -252,7 +253,7 @@ public class PartStateRules265Tests
         Assert.Null(ChuteCanopyPose.TrailDirection(null, null, 50.0, 0.1));
     }
 
-    [Fact]
+    [InstallFact]
     public void Heat_tint_is_clear_at_the_threshold_and_full_at_the_limit()
     {
         Assert.Equal(new HeatTintColor(0, 0, 0, 0), HeatTint.TintFor(0.0));

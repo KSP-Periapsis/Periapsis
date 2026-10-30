@@ -23,6 +23,7 @@ namespace Periapsis.Sim.Tests;
 /// fly the stock plane (Aeris 4A, as it spawns on the runway, gear down) into flat ground at 150 m/s with the session's own steps and need the install (they return early without
 /// one, as the other install-backed tests do). Fixture per AGENTS.md: a runway spawn on a rotating body, the install's physics config, real fuel.
 /// </summary>
+[Trait("Tier", "Install")]
 public class GroundCrashBreakup729Tests
 {
     private const int P = DemoFreePlaySession.PrimaryVesselIndex;
@@ -44,7 +45,7 @@ public class GroundCrashBreakup729Tests
 
     private static double? Limits(string name) => name switch { "tank" => 200.0, "engine" => 50.0, _ => null };
 
-    [Fact]
+    [InstallFact]
     public void A_joint_under_its_limit_holds_and_one_over_it_breaks()
     {
         // The engine is stopped by the ground; the tank and the cockpit hang on it. The joint root-mid carries the cockpit (1000 kg), mid-tail the tank and cockpit (3000 kg).
@@ -58,7 +59,7 @@ public class GroundCrashBreakup729Tests
         Assert.True(broken.LoadNewtonSeconds > broken.LimitNewtonSeconds);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_with_no_limit_takes_the_default_tied_to_its_mass()
     {
         Assert.Equal(ImpactJointLoad.MinimumDefaultLimitKilonewtons, ImpactJointLoad.DefaultLimitKilonewtons(100), 9);
@@ -71,7 +72,7 @@ public class GroundCrashBreakup729Tests
         Assert.Single(huge);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_side_held_by_the_ground_at_both_ends_carries_nothing_and_no_contact_judges_no_joint()
     {
         var both = ImpactJointLoad.Find(Chain(), new HashSet<string>(), new[] { "root", "tail" }, 200.0, Limits, 50.0);
@@ -82,7 +83,7 @@ public class GroundCrashBreakup729Tests
         Assert.Empty(still);
     }
 
-    [Fact]
+    [InstallFact]
     public void Destroyed_parts_are_gone_from_the_walk_and_a_loose_piece_loads_no_joint()
     {
         // The tank is destroyed: the cockpit is loose (nothing of it touches the ground) and the engine is a piece of its own; no surviving joint is left to judge.
@@ -90,7 +91,7 @@ public class GroundCrashBreakup729Tests
         Assert.Empty(result);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stopping_layer_is_reported_by_the_cascade()
     {
         var spheres = new[]
@@ -121,7 +122,7 @@ public class GroundCrashBreakup729Tests
     private static CraftAssemblyPart At(string id, double y, double massKg, string? parent, string name = "p") =>
         new(id, name, new Pose(new Vec3(0, y, 0), Quat.Identity), massKg, ParentInstanceId: parent);
 
-    [Fact]
+    [InstallFact]
     public void A_severed_joint_splits_the_vessel_and_destroys_nothing()
     {
         var world = MakeWorld(out var rails);
@@ -138,7 +139,7 @@ public class GroundCrashBreakup729Tests
         Assert.Contains(world.Vessels[1].AssemblyParts!, p => p.PartInstanceId == "tank");
     }
 
-    [Fact]
+    [InstallFact]
     public void Pieces_keep_the_vessels_momentum_and_move_with_omega_cross_r()
     {
         var world = MakeWorld(out var rails);
@@ -175,7 +176,7 @@ public class GroundCrashBreakup729Tests
         Assert.True((mean - v0).Magnitude < 1e-3 * v0.Magnitude, $"momentum drifted: {(mean - v0).Magnitude}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Without_a_turning_rate_every_piece_takes_the_vessels_velocity()
     {
         var world = MakeWorld(out var rails);
@@ -187,7 +188,7 @@ public class GroundCrashBreakup729Tests
             Assert.True((v.Vessel.RelativeState(3.5316e12).Velocity - v0).Magnitude < 1e-6 * v0.Magnitude);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_controlled_piece_is_the_heaviest_one_with_a_command_part_else_the_heaviest()
     {
         var parts = new[] { At("pod", 6, 800, null), At("dec", 4, 100, "pod"), At("tank", 2, 3000, "dec"), At("eng", 0, 500, "tank") };
@@ -334,7 +335,7 @@ public class GroundCrashBreakup729Tests
         + string.Join("\n  ", r.Timeline);
 
     /// <summary>The owner's acceptance case (2026-10-29): the stock plane flown into flat ground at 150 m/s must end in several pieces, the parts past their crashTolerance gone, the debris despawned later.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData(8.0, true)]
     [InlineData(8.0, false)]
     public void The_plane_flown_into_flat_ground_at_150_ends_in_pieces_that_despawn(double descentDegrees, bool gearDown)
@@ -361,7 +362,7 @@ public class GroundCrashBreakup729Tests
         Assert.Equal(0, s.CrashPieceCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_dive_where_every_part_is_past_its_tolerance_removes_everything_instead_of_leaving_a_whole_wreck()
     {
         // 150 m/s at 60 degrees: the cascade destroys every layer (the owner's picture: an explosion and every part still in place).
@@ -378,7 +379,7 @@ public class GroundCrashBreakup729Tests
         Assert.True(run.EventsAtImpact is >= 1 and <= DemoFreePlaySession.MaxCrashExplosions + 1);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_dive_onto_the_gear_is_no_longer_absorbed_by_the_suspension()
     {
         // 130 m/s into the ground on the gear: the suspension used to stop it in one step with nothing broken (the owner saw it stay whole).
@@ -391,7 +392,7 @@ public class GroundCrashBreakup729Tests
         Assert.Equal(0, run.PrimaryPartsAtEnd);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_same_crash_twice_is_the_same_crash()
     {
         var a = MakePlane(30, 150, 8, true);
@@ -408,7 +409,7 @@ public class GroundCrashBreakup729Tests
 
     // ---- regression: nothing of this changes normal flight -----------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void A_hard_but_survivable_landing_on_the_gear_breaks_nothing_and_makes_no_pieces()
     {
         // 70 m/s along the runway, sinking at about 2.4 m/s onto the gear (tolerance 50 m/s on the gear, 6 on the belly tank, 7 and more on the rest: the cascade's own rule,
@@ -432,7 +433,7 @@ public class GroundCrashBreakup729Tests
         Assert.Equal(0, s.CrashPieceCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_long_rocket_under_full_thrust_neither_breaks_nor_moves_a_part_in_its_frame()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

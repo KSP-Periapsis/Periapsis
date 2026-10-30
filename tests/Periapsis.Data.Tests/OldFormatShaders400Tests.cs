@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 400: an old-format material index resolves to the install's own shader, pinned against the shipped files.</summary>
+[Trait("Tier", "Install")]
 public class OldFormatShaders400Tests
 {
     private readonly ITestOutputHelper _out;
@@ -24,7 +25,7 @@ public class OldFormatShaders400Tests
         }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(1, "KSP/Diffuse", MaterialFamily.Opaque)]
     [InlineData(2, "KSP/Specular", MaterialFamily.Opaque)]
     [InlineData(7, "KSP/Emissive/Bumped Specular", MaterialFamily.Opaque)]
@@ -41,7 +42,7 @@ public class OldFormatShaders400Tests
         Assert.Equal(family, MuMeshExtractor.FamilyFromShaderName(OldFormatShaders.NameOf(index)));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_indices_of_the_layout_table_all_have_a_name_and_14_is_only_a_mod_pack_index()
     {
         // Plan 629: 14 never occurs in the stock install; one part pack's models use it (payload 40 bytes), so it has a name [H] and a layout.
@@ -50,7 +51,7 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>The same surface in both forms carries the same values and the shader the index names (the strongest evidence: values equal to the third decimal).</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("navSphere2", 2, "_SpecColor")]
     [InlineData("Nacelles", 6, "_SpecColor")]
     [InlineData("CamSat", 7, "_EmissiveColor")]
@@ -77,7 +78,7 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>Index 11: the specular colour is grey in 6 of 6 under the corrected layout; the old reading (colour one word early) was grey in 3 of 6.</summary>
-    [Fact]
+    [InstallFact]
     public void Index_11_reads_a_grey_specular_colour_in_every_material()
     {
         var root = KspCorpus.InstallRoot;
@@ -94,7 +95,7 @@ public class OldFormatShaders400Tests
         Assert.Equal(6, n);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_surface_reads_specular_and_roughness_from_the_properties()
     {
         var m = new MaterialData("m", "KSP/Specular", new[]
@@ -118,7 +119,7 @@ public class OldFormatShaders400Tests
     }
 
     /// <summary>The census: how many materials, models and part configs resolve through an old index, and what changed their drawing family.</summary>
-    [Fact]
+    [InstallFact]
     public void Census_of_old_format_materials_models_and_parts()
     {
         var root = KspCorpus.InstallRoot;

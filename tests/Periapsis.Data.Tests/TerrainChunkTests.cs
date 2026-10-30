@@ -4,6 +4,7 @@ using Periapsis.Data.Geometry;
 
 namespace Periapsis.Data.Tests;
 
+[Trait("Tier", "Slow")]
 public class TerrainChunkTests
 {
     [Fact]

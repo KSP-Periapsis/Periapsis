@@ -10,13 +10,14 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 386, item 2: the landing aids as the session serves them (the synthetic lander of plan 068 on a bare airless sphere), their text, and the atmosphere rule.</summary>
+[Trait("Tier", "Install")]
 public sealed class LandingAids386Tests
 {
     private readonly ITestOutputHelper _out;
 
     public LandingAids386Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void A_fall_onto_an_airless_body_predicts_the_landing_and_the_suicide_burn()
     {
         var session = GroundContactSessionTests.CreateLander(heightAboveSurface: 3000.0, verticalSpeed: 50.0);
@@ -47,7 +48,7 @@ public sealed class LandingAids386Tests
         Assert.True(aids.Burn!.Value.SecondsUntilStart < seconds, "the burn starts before the landing");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_vessel_on_the_ground_has_no_landing_aids()
     {
         var session = GroundContactSessionTests.CreateLander();
@@ -59,7 +60,7 @@ public sealed class LandingAids386Tests
         Assert.Null(session.BuildFlightHudSnapshot()!.Value.SuicideBurn);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_planned_nodes_path_that_reaches_the_surface_is_predicted_while_the_present_orbit_is_not()
     {
         var session = GroundContactSessionTests.CreateLander(heightAboveSurface: 200_000.0, verticalSpeed: 0.0);
@@ -94,7 +95,7 @@ public sealed class LandingAids386Tests
     /// The whole chain against the real flight: a craft on a path that meets the airless moon is predicted, then the session flies it down (rails, then physics) and the
     /// point where it first touches the ground is compared with the prediction. The body turns under it during the fall and the ground is the drawn terrain.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void The_predicted_landing_is_where_the_craft_comes_down()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -160,7 +161,7 @@ public sealed class LandingAids386Tests
         Assert.True(off < 600.0, $"the touchdown is within 600 m of the predicted spot; it was {off:F1} m away");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_body_with_an_atmosphere_hides_the_aids()
     {
         var airless = new BodyRecord(6, 6.5e10, 2.4e6, 5, 200_000.0);
@@ -169,7 +170,7 @@ public sealed class LandingAids386Tests
         Assert.True(LandingPrediction.HasAtmosphere(air));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_readout_texts()
     {
         var snapshot = new FlightHudSnapshot
@@ -191,7 +192,7 @@ public sealed class LandingAids386Tests
         Assert.Null(HudText.SuicideBurnTickFraction(snapshot with { SuicideBurn = new SuicideBurnTiming(5, true, true, 1, 1) }));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_navball_box_cycles_radar_sea_level_heading_and_remembers_it()
     {
         var snapshot = new FlightHudSnapshot { RadarAltitudeMetres = 1234.5, SeaLevelAltitudeMetres = -3.26, HeadingDegrees = 89.6 };

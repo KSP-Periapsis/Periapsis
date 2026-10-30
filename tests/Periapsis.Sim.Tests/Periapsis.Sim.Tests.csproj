@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Periapsis.Testing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,6 +34,8 @@
   -->
   <ItemGroup>
     <Compile Include="..\Periapsis.Data.Tests\KspCorpus.cs" LinkBase="Corpus" />
+    <Compile Include="..\Periapsis.Data.Tests\InstallCache.cs" LinkBase="Corpus" />
+    <Compile Include="..\Periapsis.Data.Tests\InstallTier.cs" LinkBase="Corpus" />
   </ItemGroup>
 
 </Project>

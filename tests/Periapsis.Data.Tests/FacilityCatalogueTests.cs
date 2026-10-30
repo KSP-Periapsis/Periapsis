@@ -8,9 +8,10 @@ namespace Periapsis.Data.Tests;
 /// Tests for the facility catalogue (docs/17 §5).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityCatalogueTests
 {
-    [Fact]
+    [InstallFact]
     public void ScriptIdCounts_9And12()
     {
         // 842C23C1 instances in sharedassets9: 9 (the other 9 are in level scenes, docs/17 §5.1).
@@ -29,7 +30,7 @@ public class FacilityCatalogueTests
         Assert.True(catalogue.NonUpgradableComponentCount >= 10, $"expected >=10 non-upgradable, got {catalogue.NonUpgradableComponentCount}");
     }
 
-    [Fact]
+    [InstallFact]
     public void FacilityNodesFound()
     {
         // Facility nodes found — at least 11 under the space-centre prefab (docs/17 §5.3).
@@ -48,7 +49,7 @@ public class FacilityCatalogueTests
         Assert.True(catalogue.Nodes.Count >= 11, $"expected >=11 facility nodes, got {catalogue.Nodes.Count}");
     }
 
-    [Fact]
+    [InstallFact]
     public void AllNodesHaveTierArrays()
     {
         // The 9 upgradable facilities plus FlagPole and Crawlerway (11 of the roster's ~19 nodes)
@@ -84,7 +85,7 @@ public class FacilityCatalogueTests
         Assert.True(withTiers >= 11, $"expected >=11 nodes with a 3-tier array, got {withTiers}");
     }
 
-    [Fact]
+    [InstallFact]
     public void NonUnitScales_Preserved()
     {
         // Non-unit scales are not dropped — FlagPole has scale 0.15, monolith00 has scale 8 (docs/17 §5.3).
@@ -110,7 +111,7 @@ public class FacilityCatalogueTests
         Assert.True(nonUnitCount > 0, "expected at least some nodes with non-unit scale");
     }
 
-    [Fact]
+    [InstallFact]
     public void TierPrefabRefs_Collected()
     {
         // Tier-prefab references are collected from all facility nodes (docs/17 §5.1).
@@ -129,7 +130,7 @@ public class FacilityCatalogueTests
             $"expected >=33 tier refs, got {catalogue.TierPrefabRefs.Count}");
     }
 
-    [Fact]
+    [InstallFact]
     public void TierPrefabsByName_Found()
     {
         // Tier prefabs found by name pattern: 33 scene roots matching /(Level[0-9]+$|_lvl[0-9]+$)/ (docs/17 §5.2).
@@ -146,7 +147,7 @@ public class FacilityCatalogueTests
         Assert.True(byName.Count >= 33, $"expected >=33 tier prefabs by name, got {byName.Count}");
     }
 
-    [Fact]
+    [InstallFact]
     public void TierPrefabRefs_LandOnNamedPrefabs_ClosingTheLoop()
     {
         // docs/17 §5.2's own acceptance bar: two independent enumerations of the tier prefabs
@@ -179,7 +180,7 @@ public class FacilityCatalogueTests
         Assert.True(checkedCount >= 11, $"expected >=11 nodes checked, got {checkedCount}");
     }
 
-    [Fact]
+    [InstallFact]
     public void VehicleAssemblyBuilding_TiersMatchSpecTable()
     {
         // A concrete spot check against docs/17 §5.1's own table: VehicleAssemblyBuilding's tiers
@@ -207,7 +208,7 @@ public class FacilityCatalogueTests
         Assert.Equal("VABLevel4", byPathId[vab.Tiers.Tier3.PathId]);
     }
 
-    [Fact]
+    [InstallFact]
     public void PavedConnectors_HaveTwoRefsEachToTheSharedGroundsPool()
     {
         // docs/17 §5.1: the 8 paved connectors hold 2 references each into a shared pool of just

@@ -8,9 +8,10 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 195 M2: the converter reader against the install's real parts, with the M1 table's literal rates.</summary>
+[Trait("Tier", "Install")]
 public class ResourceConverterData195Tests
 {
-    [Fact]
+    [InstallFact]
     public void The_two_fuel_cells_read_with_the_table_rates_and_the_ore_processors_are_out_of_scope()
     {
         var root = KspCorpus.InstallRoot;
@@ -18,7 +19,7 @@ public class ResourceConverterData195Tests
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) return;
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var byName = ResourceConverterData.BuildByPartName(catalogue.Parts);
 
         Assert.Equal(2, byName.Count); // 4 parts carry the module; ISRU and MiniISRU generate heat

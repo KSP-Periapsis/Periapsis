@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 629 (phase 3 of plan 623): every part of a mod folder resolves its model, its textures and its shaders through the one resolver.</summary>
+[Trait("Tier", "Install")]
 public class ModAssets629Tests
 {
     private readonly ITestOutputHelper _out;
@@ -19,7 +20,7 @@ public class ModAssets629Tests
         p.SourceNode.SourceFile is { } s && (s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) || s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The computed drag cube against the stock cubes (stock install): how close the silhouette areas and the coefficients come, as numbers with denominators.</summary>
-    [Fact]
+    [InstallFact]
     public void Computed_cube_against_the_stock_cubes()
     {
         var root = KspCorpus.InstallRoot;
@@ -90,7 +91,7 @@ public class ModAssets629Tests
         Assert.InRange(mine.Average(), my - 0.03, my + 0.03);
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_of_mod_part_assets()
     {
         var real = KspCorpus.RealInstallRoot;
@@ -155,7 +156,7 @@ public class ModAssets629Tests
     }
 
     /// <summary>Index 14 (plan 629): every old-format material that uses it, in every model of a third-party folder, decodes to a valid texture slot and a colour in [0, 1].</summary>
-    [Fact]
+    [InstallFact]
     public void Old_format_index_14_decodes_to_plausible_values_in_the_pack_models()
     {
         var real = KspCorpus.RealInstallRoot;
@@ -207,7 +208,7 @@ public class ModAssets629Tests
     }
 
     /// <summary>The resolver's rules on a hand-made GameData: beside, by URL, by stem in the model's own folder, by a unique stem, never for an ambiguous one, never for a stock model.</summary>
-    [Fact]
+    [InstallFact]
     public void The_resolver_finds_a_texture_beside_by_url_and_by_stem_and_leaves_the_stock_folders_alone()
     {
         var root = Temp();
@@ -254,7 +255,7 @@ public class ModAssets629Tests
     }
 
     /// <summary>The computed cube measured against a box and a cylinder-like prism built by hand: area, extent and a flat end's coefficient.</summary>
-    [Fact]
+    [InstallFact]
     public void The_computed_cube_of_a_box_has_the_silhouette_areas_and_a_flat_coefficient()
     {
         // A 1 x 2 x 3 box (x, y, z) as 12 triangles in one mesh at the model root.

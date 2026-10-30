@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 640: the first-launch milestone needs the vessel itself to leave the ground (not a person jumping), the explore chain offers the home body's moons first and rates a body by how far it is,
 /// and the editor's crew list offers tourists (who are never put in a seat by the default fill).
 /// </summary>
+[Trait("Tier", "Install")]
 public class Contracts640Tests
 {
     private static ContractWorldInfo World() => new(
@@ -44,7 +45,7 @@ public class Contracts640Tests
         return engine;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_person_jumping_off_at_the_pad_is_not_a_launch()
     {
         if (KspCorpus.InstallRoot == null)
@@ -55,7 +56,21 @@ public class Contracts640Tests
         Assert.False(engine.Book.Has("Launch"));
     }
 
-    [Fact]
+    [InstallFact]
+    public void A_person_alone_jumping_on_the_pad_is_not_a_launch_or_the_flying_goal()
+    {
+        if (KspCorpus.InstallRoot == null)
+            return;
+        var engine = NewEngine();
+        engine.Observe(10.0, new[] { Obs("Jeb", "Home", ContractSituation.PreLaunch, person: true) });
+        engine.Observe(11.0, new[] { Obs("Jeb", "Home", ContractSituation.Flying, person: true) });
+        Assert.False(engine.Book.Has("Launch"));
+        var flying = new ContractParameter { Goal = SituationGoal.Flying };
+        Assert.False(ContractEngine.GoalMet(flying, Obs("Jeb", "Home", ContractSituation.Flying, person: true)));
+        Assert.True(ContractEngine.GoalMet(flying, Obs("Craft", "Home", ContractSituation.Flying)));
+    }
+
+    [InstallFact]
     public void The_vessel_leaving_the_pad_is_the_launch()
     {
         if (KspCorpus.InstallRoot == null)
@@ -67,7 +82,7 @@ public class Contracts640Tests
         Assert.True(engine.Book.Has("Launch"));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_leaving_a_runway_is_the_launch_too()
     {
         if (KspCorpus.InstallRoot == null)
@@ -78,7 +93,7 @@ public class Contracts640Tests
         Assert.True(engine.Book.Has("Launch"));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_explore_chain_goes_through_the_home_moons_before_the_planets()
     {
         var book = new ContractBook();
@@ -96,7 +111,7 @@ public class Contracts640Tests
         Assert.Equal(new[] { "Flyby:Moon", "Orbit:Moon", "Land:Moon", "Flyby:Minor", "Orbit:Minor", "Land:Minor", "Flyby:Hot", "Orbit:Hot", "Land:Hot", "Flyby:Cold" }, order.Take(10));
     }
 
-    [Fact]
+    [InstallFact]
     public void An_explore_step_is_one_star_at_home_two_at_a_moon_of_home_and_three_further_out()
     {
         var world = World();
@@ -108,7 +123,7 @@ public class Contracts640Tests
         Assert.Equal(ContractPrestige.Exceptional, ContractEngine.ExplorePrestige(world, "Cold"));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_offered_explore_contract_carries_the_rating_of_its_body()
     {
         if (KspCorpus.InstallRoot == null)
@@ -126,7 +141,7 @@ public class Contracts640Tests
         Assert.Equal(ContractPrestige.Exceptional, offer.Prestige);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_save_holding_an_out_of_order_explore_offer_has_it_withdrawn_and_the_right_one_offered_while_an_accepted_one_stays()
     {
         if (KspCorpus.InstallRoot == null)
@@ -157,7 +172,7 @@ public class Contracts640Tests
         return roster;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_seats_list_offers_the_default_the_professions_the_tourists_and_empty_in_that_order()
     {
         var crew = new EditorCrewAssignment(RosterWithTourist()) { StarsOf = _ => "***" };
@@ -170,7 +185,7 @@ public class Contracts640Tests
         Assert.EndsWith(" ***)", crew.Describe(crew.Eligible()[0]));
     }
 
-    [Fact]
+    [InstallFact]
     public void Picking_a_tourist_from_the_list_seats_them_and_takes_them_from_the_other_seats_lists()
     {
         var crew = new EditorCrewAssignment(RosterWithTourist());
@@ -182,7 +197,7 @@ public class Contracts640Tests
         Assert.True(crew.Set(3, 0, 2, EditorCrewAssignment.Empty));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_default_fill_never_seats_a_tourist()
     {
         var roster = new CrewRoster(new[] { new CrewMember("Tilly Tourist", CrewRole.Tourist, CrewStatus.Available, SaveType: "Tourist") });

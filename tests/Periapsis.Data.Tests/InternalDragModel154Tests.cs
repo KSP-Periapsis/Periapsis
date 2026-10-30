@@ -7,12 +7,13 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 154: <c>useInternalDragModel</c> splits the stock surfaces into wing-like (True) and body (False).</summary>
+[Trait("Tier", "Install")]
 public class InternalDragModel154Tests
 {
     private readonly ITestOutputHelper _out;
     public InternalDragModel154Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Corpus_census_of_use_internal_drag_model()
     {
         var root = KspCorpus.InstallRoot;
@@ -20,7 +21,7 @@ public class InternalDragModel154Tests
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var entries = LiftingSurfaceData.Build(catalogue.Parts).Entries;
         var control = entries.Where(e => e.ControlRangeDegrees != null).ToList();
         var wingLike = entries.Where(e => e.ControlRangeDegrees == null && e.NormalAxis == 'Z' && e.CurveSetName != "CapsuleBottom").ToList();

@@ -7,6 +7,7 @@ using Periapsis.Mods.Fixtures;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 288: the plugin host. The plugins are built from <c>tests/Periapsis.Mods.*</c> and written into temp mod folders by the fixture builder.</summary>
+[Trait("Tier", "Slow")]
 public sealed class ModHostTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-modhost-" + Guid.NewGuid().ToString("N"));

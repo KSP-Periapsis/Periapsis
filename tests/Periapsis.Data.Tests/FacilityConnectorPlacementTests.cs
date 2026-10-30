@@ -9,12 +9,13 @@ namespace Periapsis.Data.Tests;
 /// Plan 223: the eight paved connectors share a pool of four prefabs whose own roots are fixed authoring
 /// positions, so the placement is each connector node's own transform (composed with its <c>Grounds</c> parent).
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityConnectorPlacementTests
 {
     private readonly ITestOutputHelper _out;
     public FacilityConnectorPlacementTests(ITestOutputHelper output) { _out = output; }
 
-    [Fact]
+    [InstallFact]
     public void ConnectorNodes_HaveDistinctSitePositions_AtThePlateau()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -44,7 +45,7 @@ public class FacilityConnectorPlacementTests
         Assert.Equal(8, positions.Distinct().Count());
     }
 
-    [Fact]
+    [InstallFact]
     public void ConnectorPool_RootsAreSharedAndPlacedPieceIsTheModelVariant()
     {
         var dataDir = KspCorpus.KspDataDirectory;
@@ -71,7 +72,7 @@ public class FacilityConnectorPlacementTests
         Assert.Equal(4, rootPositions.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void TransformCompose_AppliesParentPositionRotationScale()
     {
         // Parent at (0, 24.8, 0) turned 90 degrees about y, scale 2: a child at (1, -2.5, 0) lands at (0, 19.8, -2).

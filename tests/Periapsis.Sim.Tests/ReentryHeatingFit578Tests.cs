@@ -23,6 +23,7 @@ namespace Periapsis.Sim.Tests;
 /// chute end leeward, against <c>OBS-2026-10-23-capsule-reentry</c> (a reconstruction reading: every comparison here is [P] at most).
 /// Corpus-guarded; the asserts are the owner's 10 % rule on the targets the data allows.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ReentryHeatingFit578Tests
 {
     private readonly ITestOutputHelper _out;
@@ -153,8 +154,8 @@ public class ReentryHeatingFit578Tests
         var physicsCfg = Path.Combine(root, "Physics.cfg");
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         return DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 80_000,
@@ -217,7 +218,7 @@ public class ReentryHeatingFit578Tests
     private static Sample At(IEnumerable<Sample> s, double altitude) =>
         s.Where(x => x.Alt <= altitude && x.Speed > 100).OrderBy(x => x.T).FirstOrDefault() ?? s.Last();
 
-    [Fact]
+    [InstallFact]
     public void Mid_reentry_skin_and_interior_survive_a_save_and_resume_and_start_the_next_step_there()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }
@@ -250,12 +251,12 @@ public class ReentryHeatingFit578Tests
         Assert.InRange(row.Kelvin, 399.0, 410.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Pod_thermal_keys_split_the_interior_and_skin_limits_and_read_the_conduction_multiplier()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var keys = PartThermal.Read(catalogue.Parts.Single(p => p.Name == "mk1pod_v2"));
         Assert.Equal(1200.0, keys.InternalLimitKelvin, 9);
         Assert.Equal(2200.0, keys.SkinLimitKelvin, 9);
@@ -267,7 +268,7 @@ public class ReentryHeatingFit578Tests
         Assert.Equal(1.0, chute.SkinInternalConductionMult, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Capsule_entry_matches_the_reading_within_ten_percent()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

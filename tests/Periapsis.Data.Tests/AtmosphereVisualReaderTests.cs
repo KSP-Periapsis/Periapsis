@@ -8,6 +8,7 @@ namespace Periapsis.Data.Tests;
 /// Corpus-backed tests for <see cref="AtmosphereVisualReader"/> (docs/16 §9.1, §9.3; plan 240 block 1). They return
 /// early when no install is located. Each count states its denominator.
 /// </summary>
+[Trait("Tier", "Install")]
 public class AtmosphereVisualReaderTests
 {
     private static IReadOnlyList<AtmosphereShellVisual>? Shells()
@@ -21,7 +22,7 @@ public class AtmosphereVisualReaderTests
     }
 
     /// <summary>5 shells in the corpus, one per atmosphere-bearing body; none on the star or any airless body.</summary>
-    [Fact]
+    [InstallFact]
     public void ReadShells_FindsFiveShellsNamingTheAtmosphereBodies()
     {
         var shells = Shells();
@@ -36,7 +37,7 @@ public class AtmosphereVisualReaderTests
     }
 
     /// <summary>Of 5 shells, 4 carry a non-zero triple (Kerbin is stored as zero, docs/16 §9.3). The 4 lie in 0.3–0.9 µm.</summary>
-    [Fact]
+    [InstallFact]
     public void ReadShells_FourNonZeroTriplesInTheVisibleBand_KerbinStoredAsZero()
     {
         var shells = Shells();

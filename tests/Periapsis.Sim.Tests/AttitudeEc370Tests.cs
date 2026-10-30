@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 370: attitude control draws electric charge and stops without it (the stock <c>Aeris 4A</c> in vacuum, corpus-guarded).</summary>
+[Trait("Tier", "Install")]
 public class AttitudeEc370Tests
 {
     private readonly ITestOutputHelper _out;
@@ -47,7 +48,7 @@ public class AttitudeEc370Tests
         return ec - Ec(s);
     }
 
-    [Fact]
+    [InstallFact]
     public void Wheels_draw_charge_while_turning_and_none_while_idle()
     {
         var s = Vacuum();
@@ -62,7 +63,7 @@ public class AttitudeEc370Tests
         Assert.True(idle / 2.0 < 0.1, $"idle draw {idle / 2.0:F3} EC/s");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_coasting_on_rails_draws_charge_for_its_wheels_too()
     {
         // The owner's report: in orbit, SAS turned the stock plane and the charge never moved, until a trip outside and back.
@@ -85,7 +86,7 @@ public class AttitudeEc370Tests
         Assert.True(drawn > 0.3, $"wheels on rails drew {drawn:F3} EC in a second");
     }
 
-    [Fact]
+    [InstallFact]
     public void Assist_damping_a_spin_draws_charge()
     {
         var s = Vacuum();
@@ -99,7 +100,7 @@ public class AttitudeEc370Tests
         Assert.True(drawn > 0.3, $"damping drew {drawn:F3} EC in a second");
     }
 
-    [Fact]
+    [InstallFact]
     public void An_idle_craft_in_vacuum_with_charge_does_not_turn_by_itself()
     {
         var s = Vacuum();
@@ -109,7 +110,7 @@ public class AttitudeEc370Tests
         Assert.True(s.AngularVelocity.Magnitude < 1e-3, $"free torque: {s.AngularVelocity.Magnitude}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Without_charge_the_wheels_give_no_torque()
     {
         var s = Vacuum();
@@ -122,7 +123,7 @@ public class AttitudeEc370Tests
         Assert.True(Ec(s) < 1e-6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Rcs_translation_burns_propellant()
     {
         var s = Vacuum();
@@ -140,7 +141,7 @@ public class AttitudeEc370Tests
         Assert.True(before - Mono() > 1e-4, $"RCS used {before - Mono()} units");
     }
 
-    [Fact]
+    [InstallFact]
     public void Jet_length_and_opacity_follow_the_thrust_fraction_and_the_nozzle()
     {
         Assert.True(RcsPuffRules.JetLengthMetres(1.0) > RcsPuffRules.JetLengthMetres(0.5));

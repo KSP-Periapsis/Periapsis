@@ -9,6 +9,7 @@ using Periapsis.Sim.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 514: every part can be dropped loose (no candidate) in the editor, whatever its attach rules, and a loose part is not part of the craft.</summary>
+[Trait("Tier", "Install")]
 public class EditorLoose514Tests
 {
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -16,7 +17,7 @@ public class EditorLoose514Tests
     private readonly Xunit.Abstractions.ITestOutputHelper _out;
     public EditorLoose514Tests(Xunit.Abstractions.ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Shift_X_steps_the_symmetry_count_down()
     {
         var draft = new EditorAssemblyDraft();
@@ -44,7 +45,7 @@ public class EditorLoose514Tests
         Assert.Equal(1, draft.RadialCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_section_at_the_cap_radius_closes_the_fairing()
     {
         var spec = new FairingBuildSpec(1.25, 3.0, 0.375, 0.25, 0.015, 0.3, 3.0, 0.06, 6.0);
@@ -54,12 +55,12 @@ public class EditorLoose514Tests
         Assert.False(FairingBuild.IsClosing(spec, last));
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_variants_that_toggle_objects_get_their_own_extent_box()
     {
         if (Install is null)
             return;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData")).Item1;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData")).Item1;
         var withToggles = catalogue.Parts.Where(p => PartVariantsData.ReadPart(p) is { } e && e.Options.Any(o => o.GameObjects.Count > 0)).ToList();
         var boxes = PartMeshBounds.Build(withToggles, _ => true, Install);
         var missing = new List<string>();
@@ -85,12 +86,12 @@ public class EditorLoose514Tests
         Assert.True(heights >= 2, "the two bell variants must not share one box");
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_part_can_be_dropped_loose_and_stays_out_of_the_craft()
     {
         if (Install is null)
             return;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData")).Item1;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData")).Item1;
         var failures = new List<string>();
         foreach (var part in catalogue.Parts)
         {

@@ -10,6 +10,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 071a: crew model tests covering names, roster, config round-trip, and seat assignment.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CrewModelTests
 {
     private readonly ITestOutputHelper _out;
@@ -18,7 +19,7 @@ public class CrewModelTests
 
     #region CrewNames Tests
 
-    [Fact]
+    [InstallFact]
     public void CrewNames_deterministic_for_seed()
     {
         var names1 = CrewNames.Generate(seed: 42, count: 5);
@@ -27,7 +28,7 @@ public class CrewModelTests
         Assert.Equal(names1, names2);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewNames_generates_distinct_names()
     {
         var count = 100;
@@ -37,7 +38,7 @@ public class CrewModelTests
         Assert.Equal(count, names.Distinct().Count());
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewNames_contains_no_forbidden_substring()
     {
         var names = CrewNames.Generate(seed: 71, count: 50);
@@ -52,7 +53,7 @@ public class CrewModelTests
 
     #region CrewRoster Tests
 
-    [Fact]
+    [InstallFact]
     public void CrewRoster_Default_creates_correct_size_and_roles()
     {
         var roster = CrewRoster.Default();
@@ -68,7 +69,7 @@ public class CrewModelTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRoster_Add_prevents_duplicate_names()
     {
         var roster = new CrewRoster();
@@ -84,7 +85,7 @@ public class CrewModelTests
 
     #region CrewRosterConfig Tests
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_round_trip_preserves_state()
     {
         var roster = new CrewRoster();
@@ -106,7 +107,7 @@ public class CrewModelTests
         Assert.False(loaded.Members[1].Female);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_state_numeric_values_read_correctly()
     {
         // State "1" → Assigned, "0" → Available
@@ -137,7 +138,7 @@ public class CrewModelTests
         Assert.Equal(CrewStatus.Available, roster.Members[1].Status);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_Lost_status_reads_as_Dead()
     {
         var node = new ConfigNode(CrewRosterConfig.RosterNode, new List<ConfigElement>
@@ -161,7 +162,7 @@ public class CrewModelTests
         Assert.Equal("Dead", state);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_Eva_writes_as_Assigned()
     {
         var roster = new CrewRoster();
@@ -173,7 +174,7 @@ public class CrewModelTests
         Assert.Equal("Assigned", state);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_preserves_extra_pairs_verbatim()
     {
         var node = new ConfigNode(CrewRosterConfig.RosterNode, new List<ConfigElement>
@@ -200,7 +201,7 @@ public class CrewModelTests
         Assert.Contains(member.Preserved!, p => p is ConfigPair pair && pair.Key == "idx" && pair.Value == "3");
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_preserves_child_nodes_verbatim()
     {
         var node = new ConfigNode(CrewRosterConfig.RosterNode, new List<ConfigElement>
@@ -227,7 +228,7 @@ public class CrewModelTests
         Assert.Contains(member.Preserved!, p => p is ConfigNode n && n.Name == "CAREER_LOG");
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewRosterConfig_Unowned_entry_not_player_crew()
     {
         var node = new ConfigNode(CrewRosterConfig.RosterNode, new List<ConfigElement>
@@ -253,7 +254,7 @@ public class CrewModelTests
 
     #region CrewAssignment Tests
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_seats_pilot_in_root_first_seat()
     {
         var roster = new CrewRoster();
@@ -271,7 +272,7 @@ public class CrewModelTests
         Assert.Equal(new[] { "Alice", "Bob" }, occupancy["root"]);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_fills_remaining_seats_by_part_order()
     {
         var roster = new CrewRoster();
@@ -292,7 +293,7 @@ public class CrewModelTests
         Assert.Equal(new[] { "Engineer1", "Scientist1" }, occupancy["module1"]);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_respects_part_capacity()
     {
         var roster = new CrewRoster();
@@ -314,7 +315,7 @@ public class CrewModelTests
         Assert.Equal(3, occupancy["module1"].Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_omits_zero_capacity_parts()
     {
         var roster = new CrewRoster();
@@ -333,7 +334,7 @@ public class CrewModelTests
         Assert.Contains("root", occupancy.Keys);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_omits_unseated_parts()
     {
         var roster = new CrewRoster();
@@ -352,7 +353,7 @@ public class CrewModelTests
         Assert.False(occupancy.ContainsKey("module1"));
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_empty_roster_returns_empty()
     {
         var roster = new CrewRoster();
@@ -367,7 +368,7 @@ public class CrewModelTests
         Assert.Empty(occupancy);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_sum_of_seated_within_limits()
     {
         var roster = new CrewRoster();
@@ -392,7 +393,7 @@ public class CrewModelTests
         Assert.True(seatedCount <= assignableCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_DefaultFill_no_duplicates()
     {
         var roster = new CrewRoster();
@@ -413,7 +414,7 @@ public class CrewModelTests
         Assert.Equal(allNames.Count, allNames.Distinct().Count());
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_ApplyManifest_drops_unknown_names()
     {
         var roster = new CrewRoster();
@@ -435,7 +436,7 @@ public class CrewModelTests
         Assert.Equal("Alice", occupancy["root"][0]);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_ApplyManifest_drops_unavailable_names()
     {
         var roster = new CrewRoster();
@@ -458,7 +459,7 @@ public class CrewModelTests
         Assert.Equal("Alice", occupancy["root"][0]);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_ApplyManifest_respects_capacity()
     {
         var roster = new CrewRoster();
@@ -481,7 +482,7 @@ public class CrewModelTests
         Assert.Equal(2, occupancy["root"].Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_ApplyManifest_ignores_unknown_parts()
     {
         var roster = new CrewRoster();
@@ -502,7 +503,7 @@ public class CrewModelTests
         Assert.Empty(occupancy);
     }
 
-    [Fact]
+    [InstallFact]
     public void CrewAssignment_MarkAssigned_sets_all_seated_to_Assigned()
     {
         var roster = new CrewRoster();
@@ -526,7 +527,7 @@ public class CrewModelTests
 
     #region Corpus Tests
 
-    [Fact]
+    [InstallFact]
     public void PartCrewCapacity_catalogue_has_crewed_parts()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -537,7 +538,7 @@ public class CrewModelTests
         }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
 
         var total = catalogue.Parts.Count;
         var withCapacity = 0;

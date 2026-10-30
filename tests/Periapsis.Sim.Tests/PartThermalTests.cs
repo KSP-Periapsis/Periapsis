@@ -8,13 +8,14 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 070 Block 2: thermal keys reader tests.
 /// </summary>
+[Trait("Tier", "Install")]
 public class PartThermalTests
 {
     private readonly ITestOutputHelper _out;
 
     public PartThermalTests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void Reads_maxTemp_from_part_node()
     {
         var def = PartDefinition.Parse("""
@@ -31,7 +32,7 @@ public class PartThermalTests
         Assert.False(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void Strips_trailing_comment_from_maxTemp()
     {
         // The config parser already strips // comments, so the value in the node is just the number.
@@ -49,7 +50,7 @@ public class PartThermalTests
         Assert.Equal(2000.0, thermal.LimitKelvin);
     }
 
-    [Fact]
+    [InstallFact]
     public void Missing_maxTemp_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -65,7 +66,7 @@ public class PartThermalTests
         Assert.True(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unparseable_maxTemp_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -82,7 +83,7 @@ public class PartThermalTests
         Assert.True(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void Negative_maxTemp_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -99,7 +100,7 @@ public class PartThermalTests
         Assert.True(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void skinMaxTemp_lower_than_maxTemp_wins()
     {
         var def = PartDefinition.Parse("""
@@ -117,7 +118,7 @@ public class PartThermalTests
         Assert.False(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void maxTemp_lower_than_skinMaxTemp_wins()
     {
         var def = PartDefinition.Parse("""
@@ -135,7 +136,7 @@ public class PartThermalTests
         Assert.False(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void Only_skinMaxTemp_when_maxTemp_missing()
     {
         var def = PartDefinition.Parse("""
@@ -152,7 +153,7 @@ public class PartThermalTests
         Assert.False(thermal.LimitIsFallback);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reads_emissiveConstant()
     {
         var def = PartDefinition.Parse("""
@@ -168,7 +169,7 @@ public class PartThermalTests
         Assert.Equal(0.6, thermal.Emissivity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Missing_emissiveConstant_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -183,7 +184,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackEmissivity, thermal.Emissivity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reads_thermalMassModifier()
     {
         var def = PartDefinition.Parse("""
@@ -199,7 +200,7 @@ public class PartThermalTests
         Assert.Equal(2.5, thermal.ThermalMassModifier);
     }
 
-    [Fact]
+    [InstallFact]
     public void Missing_thermalMassModifier_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -214,7 +215,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackThermalMassModifier, thermal.ThermalMassModifier);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reads_heatConductivity()
     {
         var def = PartDefinition.Parse("""
@@ -230,7 +231,7 @@ public class PartThermalTests
         Assert.Equal(0.06, thermal.Conductivity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Missing_heatConductivity_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -245,7 +246,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackConductivity, thermal.Conductivity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reads_heatProduction_from_ModuleEngines()
     {
         var def = PartDefinition.Parse("""
@@ -265,7 +266,7 @@ public class PartThermalTests
         Assert.Equal(200.0, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reads_heatProduction_from_ModuleEnginesFX()
     {
         var def = PartDefinition.Parse("""
@@ -285,7 +286,7 @@ public class PartThermalTests
         Assert.Equal(150.0, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void HeatProduction_absent_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -300,7 +301,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackHeatProduction, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void HeatProduction_in_non_engine_module_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -320,7 +321,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackHeatProduction, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void Negative_heatProduction_clamped_to_zero()
     {
         var def = PartDefinition.Parse("""
@@ -340,7 +341,7 @@ public class PartThermalTests
         Assert.Equal(0.0, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unparseable_heatProduction_returns_fallback()
     {
         var def = PartDefinition.Parse("""
@@ -360,7 +361,7 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackHeatProduction, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void First_engine_module_used_when_multiple()
     {
         var def = PartDefinition.Parse("""
@@ -385,7 +386,7 @@ public class PartThermalTests
         Assert.Equal(100.0, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void Null_definition_returns_all_fallbacks()
     {
         var thermal = PartThermal.Read(null!);
@@ -397,14 +398,14 @@ public class PartThermalTests
         Assert.Equal(PartThermal.FallbackHeatProduction, thermal.HeatProduction);
     }
 
-    [Fact]
+    [InstallFact]
     public void Catalogue_denominator_reports_fallback_count()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
 
         var total = catalogue.Parts.Count;
         var fallbackCount = 0;

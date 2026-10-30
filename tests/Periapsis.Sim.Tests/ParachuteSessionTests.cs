@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// recovery flight hit the ground at 188 m/s. On the pad the chute's whole cycle runs in one
 /// place: staged → opens (1 atm is above every chute's threshold) → cut (landed, not moving).
 /// </remarks>
+[Trait("Tier", "Install")]
 public class ParachuteSessionTests
 {
     private readonly ITestOutputHelper _out;
@@ -52,7 +53,7 @@ public class ParachuteSessionTests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Staged_chute_on_the_pad_arms_opens_and_is_cut()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -60,8 +61,8 @@ public class ParachuteSessionTests
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-chute-" + Guid.NewGuid().ToString("N"));

@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// over the 33 facility-tier prefabs in sharedassets9.assets (docs/17 §5–§6).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SceneMeshFilterTests
 {
     /// <summary>
@@ -26,7 +27,7 @@ public class SceneMeshFilterTests
     /// Over the 33 tier prefabs, the MeshFilter disposition is
     /// 578 internal + 37 external + 1 null = 616, zero dangling, zero not-a-mesh (docs/17 §6).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void MeshFilterDisposition_578Plus37Plus1()
     {
         var dataDir = KspCorpus.KspDataDirectory;

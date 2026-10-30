@@ -7,9 +7,10 @@ using Xunit;
 
 namespace Periapsis.Sim.Tests;
 
+[Trait("Tier", "Install")]
 public sealed class BootModReport624Tests
 {
-    [Fact]
+    [InstallFact]
     public void Boot_lists_every_GameData_entry_of_the_real_install()
     {
         var real = KspCorpus.RealInstallRoot;

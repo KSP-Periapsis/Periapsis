@@ -13,6 +13,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 380: the variant a part is bound to decides its attach nodes; the shared rule against the install's own craft.</summary>
+[Trait("Tier", "Install")]
 public class PartVariantNodes380Tests
 {
     private readonly ITestOutputHelper _out;
@@ -45,7 +46,7 @@ MODULE
     NODES { node_stack_bottom = 0.0, -2.67668, 0.0, 0.0, -1.0, 0.0, 2 } }
 }";
 
-    [Fact]
+    [InstallFact]
     public void The_bound_variant_moves_the_bottom_node_and_the_default_is_the_first()
     {
         var def = Part(Poodle);
@@ -59,7 +60,7 @@ MODULE
         Assert.Equal(0.0, def.WithVariant("SingleBell").GetAttachmentNodes().First(n => n.Key == "node_stack_top").PosY, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_nodes_of_a_definition_are_read_once_and_a_variant_bound_copy_has_its_own_plan_468()
     {
         var def = Part(Poodle);
@@ -73,14 +74,14 @@ MODULE
         Assert.Equal(-1.5, def.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom").PosY, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Nodes_are_scaled_like_the_parts_own()
     {
         var def = Part(Poodle.Replace("rescaleFactor = 1", "rescaleFactor = 0.5"));
         Assert.Equal(-2.67668 * 0.5, def.WithVariant("SingleBell").GetAttachmentNodes().First(n => n.Key == "node_stack_bottom").PosY, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Parsed_variant_carries_the_display_name_textures_and_deltas()
     {
         var text = Poodle.Replace("GAMEOBJECTS { Shroud1 = false }", "GAMEOBJECTS { Shroud1 = false }\n    TEXTURE { mainTextureURL = Squad/Parts/X/tex\n _BumpMap = Squad/Parts/X/n\n shader = KSP/Bumped Specular }\n    EXTRA_INFO { FairingsTextureURL = a/b }");
@@ -99,7 +100,7 @@ MODULE
         Assert.Equal(0.0, PartVariantsData.CostDelta(e, null), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_with_a_base_display_name_and_no_base_variant_has_an_implicit_base_as_the_default()
     {
         var def = Part(@"
@@ -126,7 +127,7 @@ MODULE
         Assert.Single(e.Variants);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_named_base_variant_is_the_default_and_there_is_no_implicit_base()
     {
         var def = Part(@"
@@ -146,7 +147,7 @@ MODULE
         Assert.Equal("Orange", e.SavedNameFor("Orange"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Object_query_follows_the_active_variant()
     {
         var def = Part(Poodle);
@@ -159,7 +160,7 @@ MODULE
     /// Falsification, over the install's craft: with each placed part bound to the variant its own file saved (the default when it saved none), every resolvable
     /// <c>attN</c> value agrees with the config node. Before plan 380 nine bottom nodes did not (docs/01 section 7.1). Denominator: resolvable joints.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_craft_attN_all_agree_once_the_saved_variant_is_bound()
     {
         var root = KspCorpus.InstallRoot;
@@ -167,7 +168,7 @@ MODULE
         var gameData = Path.Combine(root, "GameData");
         var ships = Path.Combine(root, "Ships");
         if (!Directory.Exists(gameData) || !Directory.Exists(ships)) { _out.WriteLine("no GameData/Ships"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var byKey = new Dictionary<string, PartDefinition>();
         foreach (var part in catalogue.Parts)
             byKey.TryAdd(part.JoinKey, part);

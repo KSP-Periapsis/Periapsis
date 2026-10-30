@@ -5,9 +5,10 @@ using Xunit;
 
 namespace Periapsis.Data.Tests;
 
+[Trait("Tier", "Install")]
 public sealed class ModFolderReport624Tests
 {
-    [Fact]
+    [InstallFact]
     public void ScanLines_counts_parts_and_flags_patch_nodes()
     {
         var (parts, patch) = ModFolderReport.ScanLines(new[]
@@ -24,7 +25,7 @@ public sealed class ModFolderReport624Tests
         Assert.True(patch);
     }
 
-    [Fact]
+    [InstallFact]
     public void Scan_reports_each_top_level_folder_and_marks_stock()
     {
         var root = Path.Combine(Path.GetTempPath(), "periapsis-624-" + Guid.NewGuid().ToString("N"));
@@ -55,7 +56,7 @@ public sealed class ModFolderReport624Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_install_view_keeps_mod_folders_out_of_InstallRoot()
     {
         var real = KspCorpus.RealInstallRoot;

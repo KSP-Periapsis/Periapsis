@@ -8,9 +8,10 @@ namespace Periapsis.Data.Tests;
 /// Plan 130: the shock-temperature blend's band and exponent come from <c>Physics.cfg</c>. Skipped without the
 /// reference install, like <see cref="PhysicsConfigTests"/>.
 /// </summary>
+[Trait("Tier", "Install")]
 public class HeatingLerp130Tests
 {
-    [Fact]
+    [InstallFact]
     public void Corpus_PhysicsCfg_gives_the_blend_band_2_to_5_and_exponent_3()
     {
         var root = KspCorpus.InstallRoot;

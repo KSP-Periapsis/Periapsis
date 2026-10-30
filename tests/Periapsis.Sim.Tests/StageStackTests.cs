@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// engines, and marks the stage the next Space press fires. The marker is checked against what
 /// staging actually does (activated ids and the vessel split), never against the snapshot itself.
 /// </summary>
+[Trait("Tier", "Install")]
 public class StageStackTests
 {
     private readonly ITestOutputHelper _out;
@@ -83,7 +84,7 @@ public class StageStackTests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Recovery_stack_lists_every_stage_and_the_marker_is_what_fires()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -91,8 +92,8 @@ public class StageStackTests
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-stagestack-" + Guid.NewGuid().ToString("N"));

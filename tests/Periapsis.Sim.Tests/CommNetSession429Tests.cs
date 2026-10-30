@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// multipliers, extra stations) and the DSN power follows the limits table as soon as a row is filled. Install-backed (the stock craft on the pad); the DSN figures are fixtures, not game
 /// values (the install holds none, <c>docs/38</c> section 4).
 /// </summary>
+[Trait("Tier", "Install")]
 public class CommNetSession429Tests
 {
     private readonly ITestOutputHelper _out;
@@ -72,7 +73,7 @@ public class CommNetSession429Tests
 
     // ---- control -----------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Install_a_probe_without_a_connection_takes_partial_control_or_none_by_the_option_and_gets_it_back()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -129,7 +130,7 @@ public class CommNetSession429Tests
         Assert.Equal(0.5, s.CurrentControls.PitchRate, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_burning_engine_keeps_burning_when_the_signal_goes()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -148,7 +149,7 @@ public class CommNetSession429Tests
         Assert.Equal(0.8, s.CurrentControls.Throttle, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_crewed_vessel_is_never_locked_and_is_probe_like_without_its_crew()
     {
         var s = Pad("Science Jr.craft");
@@ -171,7 +172,7 @@ public class CommNetSession429Tests
         Assert.Equal(ControlState.None, s.PrimaryControlState);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_with_the_network_off_nothing_changes()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -190,7 +191,7 @@ public class CommNetSession429Tests
         Assert.Null(s.ScienceLink.Refusal("anything"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_loss_and_regain_raise_one_event_and_post_one_message_each_and_a_flicker_raises_none()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -223,7 +224,7 @@ public class CommNetSession429Tests
         Assert.All(s.Messages.NewestFirst().Where(m => m.Title.StartsWith("Signal", StringComparison.Ordinal)), m => Assert.Equal(MessageCategory.Vessel, m.Category));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_action_groups_and_burns_are_refused_without_a_connection_and_the_assist_stays_in_partial_control()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -252,7 +253,7 @@ public class CommNetSession429Tests
         Assert.Contains("cannot be commanded", s.ManeuverFacilityRefusal());
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_network_does_not_wake_a_hibernating_probe()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -272,7 +273,7 @@ public class CommNetSession429Tests
 
     // ---- the options drive the network ---------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Install_the_network_follows_the_difficulty_and_a_hand_set_switch_stands_until_the_difficulty_is_set_again()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -289,7 +290,7 @@ public class CommNetSession429Tests
         Assert.False(s.CommNetEnabled);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_range_and_dsn_multipliers_and_the_extra_stations_option_scale_the_solve()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -321,7 +322,7 @@ public class CommNetSession429Tests
         Assert.True(home.Nodes.Single(n => n.IsStation).IsHome);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_occlusion_multipliers_scale_the_radius_each_body_blocks_with()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -339,7 +340,7 @@ public class CommNetSession429Tests
         Assert.Equal(0.0, RadiusOf(airless.Id), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_pad_craft_has_no_link_through_the_home_planet()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -362,7 +363,7 @@ public class CommNetSession429Tests
         Assert.All(solution.Blocked, b => Assert.Equal(home.Id, b.BodyId));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_dsn_power_follows_the_limits_table_by_level_as_soon_as_a_row_is_filled()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");
@@ -399,7 +400,7 @@ public class CommNetSession429Tests
         return (s, goo, s.ScienceStateOf(0, goo).Module(0).Data!);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_transmission_needs_a_connection_pauses_with_the_link_and_resumes_without_loss()
     {
         if (Goo() is not { } f)
@@ -444,7 +445,7 @@ public class CommNetSession429Tests
         Assert.Equal(10.0, sent.DataMits, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_rate_scales_with_the_signal_strength_and_the_full_rate_is_the_antennas()
     {
         if (Goo() is not { } f)
@@ -489,7 +490,7 @@ public class CommNetSession429Tests
         Assert.Equal(0, s.ScienceTransmissionsInProgress);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_with_the_network_off_a_transmission_needs_no_connection_as_before()
     {
         if (Goo() is not { } f)
@@ -505,7 +506,7 @@ public class CommNetSession429Tests
 
     // ---- the indicator and the overlay ---------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Install_the_hud_state_and_the_overlay_follow_the_connection()
     {
         var s = Pad("Viewmatic Survey Satellite.craft");

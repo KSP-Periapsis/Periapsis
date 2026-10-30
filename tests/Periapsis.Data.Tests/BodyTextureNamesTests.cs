@@ -8,9 +8,10 @@ namespace Periapsis.Data.Tests;
 /// Tests for <see cref="BodyTextureNames"/> (plan 259). Expected names are written out by hand from docs/14 §7.12, not
 /// derived from the table. The install-backed test returns early without the install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BodyTextureNamesTests
 {
-    [Fact]
+    [InstallFact]
     public void Star_has_no_entry_and_every_other_stock_body_has_one()
     {
         Assert.False(BodyTextureNames.TryGet(1, out _));
@@ -20,14 +21,14 @@ public class BodyTextureNamesTests
         Assert.Equal(16, BodyTextureNames.All.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Ids_are_the_stock_body_ids()
     {
         foreach (var id in BodyTextureNames.All.Keys)
             Assert.Contains(id, StockBodyConfigGenerator.BodyIdByName.Values);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(2, "moho01", "moho02")]
     [InlineData(3, "Eve2_00", "Eve2_01")]
     [InlineData(5, "KerbinScaledSpace300", "KerbinScaledSpace301")]
@@ -42,7 +43,7 @@ public class BodyTextureNamesTests
         Assert.Equal(new[] { normal }, names.Normal);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(6, "NewMunSurfaceMapDiffuse")]
     [InlineData(9, "desertplanetmoon00")]
     public void Bodies_without_a_normal_map_have_an_empty_normal_list(int id, string diffuse)
@@ -52,7 +53,7 @@ public class BodyTextureNamesTests
         Assert.Empty(names.Normal);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_listed_name_exists_in_the_install_texture_catalogue()
     {
         var data = KspCorpus.KspDataDirectory;

@@ -8,6 +8,7 @@ namespace Periapsis.Data.Tests;
 /// Corpus-backed tests for spawn markers and MarkerAnchor nodes (docs/17 §7.1).
 /// Skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilitySpawnMarkerTests
 {
     private static string? SharedAssets9Path()
@@ -21,7 +22,7 @@ public class FacilitySpawnMarkerTests
     /// <summary>
     /// Exactly 6 of 33 tier prefabs contain a spawn marker: the 3 LaunchPad tiers and 3 Runway tiers (docs/17 §7.1).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void SixOf33TiersHaveSpawnMarkers()
     {
         var path = SharedAssets9Path();
@@ -43,7 +44,7 @@ public class FacilitySpawnMarkerTests
     /// <summary>
     /// Exactly 30 of 33 tier prefabs contain a MarkerAnchor node; the 3 Crawlerway tiers lack one (docs/17 §7.1).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void ThirtyOf33TiersHaveMarkerAnchor()
     {
         var path = SharedAssets9Path();
@@ -65,7 +66,7 @@ public class FacilitySpawnMarkerTests
     /// <summary>
     /// Each runway tier has exactly 2 spawn markers whose immediate parents are named End09 and End27 (docs/17 §7.1).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void RunwayMarkersHaveTwoPerTierWithEnd09End27Parents()
     {
         var path = SharedAssets9Path();
@@ -103,7 +104,7 @@ public class FacilitySpawnMarkerTests
     /// <summary>
     /// Pad tiers have exactly 1 spawn marker each, named LaunchPad_spawn (docs/17 §7.1).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void PadTiersHaveOneMarkerNamedLaunchPadSpawn()
     {
         var path = SharedAssets9Path();
@@ -133,7 +134,7 @@ public class FacilitySpawnMarkerTests
     /// <summary>
     /// The three Crawlerway tiers lack a MarkerAnchor (docs/17 §7.1).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void CrawlerwayTiersLackMarkerAnchor()
     {
         var path = SharedAssets9Path();
@@ -161,7 +162,7 @@ public class FacilitySpawnMarkerTests
     /// Pad marker x is 0 at all three tiers and end-to-end runway separation grows monotonically (docs/17 §7.1).
     /// These are reported measurements, not hard assertions — logged for visibility.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void SpawnMarkerOffsets_Reported()
     {
         var path = SharedAssets9Path();

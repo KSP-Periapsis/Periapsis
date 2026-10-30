@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 265: which child objects a part variant shows, the rule both heads call.</summary>
+[Trait("Tier", "Install")]
 public class PartVariantsVisibleObjects265Tests
 {
     private readonly ITestOutputHelper _out;
@@ -22,7 +23,7 @@ public class PartVariantsVisibleObjects265Tests
         },
         "A");
 
-    [Fact]
+    [InstallFact]
     public void A_shown_shroud_is_left_to_the_shroud_rule_and_a_hidden_one_is_kept()
     {
         var shroud = new[] { "Shroud" };
@@ -32,7 +33,7 @@ public class PartVariantsVisibleObjects265Tests
         Assert.Equal(new[] { "Shroud=False", "Truss=True" }, b.Select(p => p.Key + "=" + p.Value).ToArray());
     }
 
-    [Fact]
+    [InstallFact]
     public void An_unknown_or_missing_name_gives_the_default_variant()
     {
         var none = PartVariantsData.VisibleObjects(Entry(), null, null);
@@ -44,12 +45,12 @@ public class PartVariantsVisibleObjects265Tests
     /// The stock engine liquidEngine3_v2 (config GAMEOBJECTS lines, hand-read): variant TrussMount lists TallShroud=true,
     /// ShortShroud=false, Toroid=false, LgTruss=true, SmTruss=false; the jettison names are TallShroud and ShortShroud.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Stock_engine_variants_match_their_gameobjects_lines()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts"));
         Assert.True(catalogue.TryGet("liquidEngine3_v2", out var def) && def is not null);
         var entry = PartVariantsData.ReadPart(def!);
         Assert.NotNull(entry);

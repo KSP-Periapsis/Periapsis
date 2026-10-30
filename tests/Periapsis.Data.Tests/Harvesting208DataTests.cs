@@ -11,16 +11,17 @@ namespace Periapsis.Data.Tests;
 /// Plan 208 M2: the harvester, animation-group, widened converter and abundance readers against the install's real configs,
 /// with the M1 census denominators (docs/25) as literals.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Harvesting208DataTests
 {
-    [Fact]
+    [InstallFact]
     public void Both_drills_and_all_eight_processor_modules_and_the_fuel_cells_are_read()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return;
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
         // Drills: 2 of the catalogue's parts, 1 module each (docs/25 §2).
         var drills = ResourceHarvesterData.BuildByPartName(catalogue.Parts);
@@ -93,7 +94,7 @@ public class Harvesting208DataTests
         Assert.Null(groups["ISRU"].DeployAnimationName);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_ore_distribution_gives_eight_percent_everywhere_except_the_two_zeroed_bodies()
     {
         var root = KspCorpus.InstallRoot;

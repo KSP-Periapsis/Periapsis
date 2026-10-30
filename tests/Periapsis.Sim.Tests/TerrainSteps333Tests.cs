@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 333: height steps in the shared terrain sampler near the space centre (the owner saw 2 m terraces with 45 degree risers).</summary>
+[Trait("Tier", "Install")]
 public class TerrainSteps333Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,7 +17,7 @@ public class TerrainSteps333Tests
 
     private static readonly Lazy<BodyElevationCatalog?> Shared = new(() => BodyElevationCatalog.Load(Periapsis.Data.Tests.KspCorpus.InstallRoot!));
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0, 0.0)]
     [InlineData(0.0, 3000.0)]
     [InlineData(2500.0, 0.0)]

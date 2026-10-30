@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 629 (phase 3 of plan 623), on the modded copy of the install (<c>KspCorpus.RealInstallRoot</c>; the tests return early on an install with no mod folder): every part of a
 /// third-party folder is in the catalogue, resolves its model, textures and resources, can be the root of a craft, and sits on the pad and flies a few seconds.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ModParts629Tests
 {
     private readonly ITestOutputHelper _out;
@@ -62,7 +63,7 @@ public class ModParts629Tests
     }
 
     /// <summary>Catalogue level: listed, model, textures, resources, tech node, drag cube, per folder (the numbers of the plan's outcome).</summary>
-    [Fact]
+    [InstallFact]
     public void Mod_parts_are_listed_resolve_their_assets_and_have_a_drag_cube()
     {
         var root = ModRoot();
@@ -141,7 +142,7 @@ public class ModParts629Tests
     }
 
     /// <summary>Every FuelTanksPlus part alone on the pad: the session builds, the vessel stays put for four seconds.</summary>
-    [Fact]
+    [InstallFact]
     public void Every_FuelTanksPlus_part_spawns_on_the_pad_and_stays_there()
     {
         var root = ModRoot();

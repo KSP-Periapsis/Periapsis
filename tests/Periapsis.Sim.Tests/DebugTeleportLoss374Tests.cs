@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 374: the debug window's placements (orbit, land) leave the roster, the crew aboard and the vessel count as they were, and post no loss message.</summary>
+[Trait("Tier", "Install")]
 public class DebugTeleportLoss374Tests
 {
     private readonly ITestOutputHelper _output;
@@ -34,7 +35,7 @@ public class DebugTeleportLoss374Tests
         Assert.False(s.IsCrashed, what);
     }
 
-    [Fact]
+    [InstallFact]
     public void Orbit_from_the_ground_loses_nobody()
     {
         var s = EvaSessionTests.CreatePodOnTheGround();
@@ -44,7 +45,7 @@ public class DebugTeleportLoss374Tests
         AssertClean(s, before, "orbit from ground");
     }
 
-    [Fact]
+    [InstallFact]
     public void Orbit_then_land_then_orbit_loses_nobody()
     {
         var s = EvaSessionTests.CreatePodOnTheGround();
@@ -71,7 +72,7 @@ public class DebugTeleportLoss374Tests
         return result.Session;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbal X.craft")]
     [InlineData("Kerbal 1.craft")]
     public void A_real_craft_on_the_pad_moved_by_every_placement_loses_nobody(string craft)
@@ -94,7 +95,7 @@ public class DebugTeleportLoss374Tests
         AssertClean(s, before, "moon -> orbit");
     }
 
-    [Fact]
+    [InstallFact]
     public void Allow_unsafe_places_an_orbit_inside_the_atmosphere_and_refusal_mentions_the_checkbox()
     {
         var s = PadSession("Kerbal X.craft");
@@ -107,7 +108,7 @@ public class DebugTeleportLoss374Tests
         Assert.Equal(1, s.Messages.NewestFirst().Count(x => x.Title == "Debug: moved"));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(2_000)]
     [InlineData(20_000)]
     [InlineData(45_000)]
@@ -128,7 +129,7 @@ public class DebugTeleportLoss374Tests
         Assert.Equal(ok ? 1 : 0, s.Messages.NewestFirst().Count(x => x.Title == "Debug: moved"));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(30)]
     [InlineData(70)]
     [InlineData(110)]

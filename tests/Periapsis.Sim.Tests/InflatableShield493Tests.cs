@@ -23,6 +23,7 @@ namespace Periapsis.Sim.Tests;
 /// (staging leaves it on the craft), the heat area it presents follows the inflated cube the drag flies, the inflated state is saved, and the part window's labels come from the module's
 /// localization keys. Corpus-guarded.
 /// </summary>
+[Trait("Tier", "Install")]
 public class InflatableShield493Tests
 {
     private readonly ITestOutputHelper _out;
@@ -53,7 +54,7 @@ public class InflatableShield493Tests
         var gameData = Path.Combine(root, "GameData");
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         LocalizationDictionary.Ambient = LocalizationDictionary.Load(File.ReadAllText(Path.Combine(gameData, "Squad", "Localization", "dictionary.cfg")));
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var pod = catalogue.ByName["mk1pod_v2"];
         var shield = catalogue.ByName[Shield];
         var engine = catalogue.ByName["liquidEngine"];
@@ -70,7 +71,7 @@ public class InflatableShield493Tests
         var craftPath = Path.Combine(dir, "shield.craft");
         File.WriteAllText(craftPath, craftText);
 
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"),
@@ -107,7 +108,7 @@ public class InflatableShield493Tests
 
     private static double Area(PartDragCubes cubes, string label) => cubes.ByLabel[label].Faces.Sum(f => f.Area);
 
-    [Fact]
+    [InstallFact]
     public void The_shield_inflates_by_its_own_button_once_and_its_heat_area_follows_the_inflated_cube()
     {
         var f = Reentry(60_000, 2500, -8);
@@ -142,7 +143,7 @@ public class InflatableShield493Tests
         Assert.NotNull(s.ExecuteAction(P, f.ShieldId, DemoFreePlaySession.ActionToggleAnimation));
     }
 
-    [Fact]
+    [InstallFact]
     public void Staging_fires_the_engine_and_leaves_the_shield_on_the_craft()
     {
         var f = Reentry(60_000, 300, -8);
@@ -164,7 +165,7 @@ public class InflatableShield493Tests
         Assert.Contains(f.EngineId, s.World.Vessels[P].ActivatedPartIds ?? (System.Collections.Generic.IReadOnlyCollection<string>)Array.Empty<string>());
     }
 
-    [Fact]
+    [InstallFact]
     public void The_part_window_names_the_inflate_and_jettison_buttons_from_the_install()
     {
         var f = Reentry(60_000, 300, -8);
@@ -176,7 +177,7 @@ public class InflatableShield493Tests
         Assert.DoesNotContain(labels, l => l.Contains("autoLOC", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_inflated_state_is_saved_and_comes_back()
     {
         var f = Reentry(60_000, 300, -8);
@@ -189,7 +190,7 @@ public class InflatableShield493Tests
         Assert.Equal(1.0, saved[f.ShieldId].FractionTowardExtended, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_dive_into_the_atmosphere_heats_an_inflated_shield_over_a_larger_area_than_a_folded_one()
     {
         double Peak(bool inflate)

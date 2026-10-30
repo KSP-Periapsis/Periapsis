@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 394: the core-heat reader and the converters' and drills' <c>ThermalEfficiency</c> curves against the install's configs. Expected
 /// numbers are literals from docs/25 §2 and §4.2 (the census), not from the reader.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CoreHeat394DataTests
 {
     private readonly ITestOutputHelper _out;
@@ -21,14 +22,14 @@ public class CoreHeat394DataTests
     private static double CoreHeatModelCurveAt(System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Curves.Keyframe> curve, double x) =>
         new Periapsis.Sim.Curves.HermiteCurve(curve).Evaluate(x);
 
-    [Fact]
+    [InstallFact]
     public void The_drills_and_processors_name_their_core_goal_shutdown_and_efficiency_curve()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return;
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
         var withCore = catalogue.Parts.Where(p => CoreHeatData.ReadPart(p) is not null).Select(p => p.JoinKey).ToList();
         _out.WriteLine($"parts with a ModuleCoreHeat naming CoreTempGoal: {withCore.Count} of {catalogue.Parts.Count}: {string.Join(", ", withCore)}");

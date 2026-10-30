@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 471: a person seated in a part weighs the install's <c>kerbalCrewMass</c> and the part carries it; the editor's readouts weigh the crew it would launch with.</summary>
+[Trait("Tier", "Install")]
 public class CrewMass471Tests
 {
     private readonly ITestOutputHelper _out;
@@ -34,7 +35,7 @@ public class CrewMass471Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_install_physics_cfg_gives_the_crew_mass()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -43,7 +44,7 @@ public class CrewMass471Tests
         Assert.Equal(0.045, cfg.KerbalCrewMassTonnes, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_seated_person_adds_the_mass_to_the_vessel_its_part_and_the_centre_of_mass()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -97,7 +98,7 @@ public class CrewMass471Tests
         return new Dictionary<string, IReadOnlyList<string>> { [seat.PartInstanceId] = Enumerable.Range(0, people).Select(i => "Person " + i).ToList() };
     }
 
-    [Fact]
+    [InstallFact]
     public void A_saved_vessel_holds_the_mass_without_its_crew_and_a_load_weighs_them_again()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -119,7 +120,7 @@ public class CrewMass471Tests
         Assert.Equal(people, loaded.Crew!.Values.Sum(n => n.Count));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_editor_weighs_the_crew_it_would_launch_with_and_the_delta_v_falls_with_it()
     {
         var cat = PartCatalogue.FromText(SyntheticPartsText);
@@ -155,7 +156,7 @@ public class CrewMass471Tests
         Assert.Empty(assignment.OccupiedByEntryId(draft, name => name == "synthSeat" ? 2 : 0));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("PT Series Munsplorer.craft")]
     [InlineData("Kerbal X.craft")]
     public void Stock_craft_total_delta_v_with_the_default_crew_against_without(string craftName)
@@ -163,7 +164,7 @@ public class CrewMass471Tests
         var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (installRoot == null) return;
         var gameData = Path.Combine(installRoot, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var decouplers = new HashSet<string>(StringComparer.Ordinal);
         foreach (var def in catalogue.Parts)

@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// coasting capsule (throttle 0) stayed on the rails path through the atmosphere after any time warp: no drag, no
 /// heating. Corpus-guarded (real bodies, parts, cubes and Physics.cfg).
 /// </summary>
+[Trait("Tier", "Install")]
 public class RailsCoastEntersAir138Tests
 {
     private readonly ITestOutputHelper _out;
@@ -55,8 +56,8 @@ public class RailsCoastEntersAir138Tests
         if (root == null) { _out.WriteLine("no install"); return null; }
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-138-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -73,7 +74,7 @@ public class RailsCoastEntersAir138Tests
             dragCubes: DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_coasting_craft_on_rails_inside_the_air_leaves_the_rails_and_slows()
     {
         var session = OrbitSession(50_000);
@@ -91,7 +92,7 @@ public class RailsCoastEntersAir138Tests
         Assert.True(after.Velocity.Magnitude < speed0 - 0.01, "drag must slow a craft in the air");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_coasting_craft_above_the_air_stays_on_rails()
     {
         var session = OrbitSession(100_000);

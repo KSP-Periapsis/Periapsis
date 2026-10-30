@@ -6,6 +6,7 @@ using Periapsis.Data.Parts;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 362: the hatch of a crewed part, read from the install's models (docs/02 section 5.1: the Airlock tag). Each test returns early without an install.</summary>
+[Trait("Tier", "Install")]
 public sealed class AirlockData362Tests
 {
     private static ModelExtract? Open(string relative)
@@ -16,7 +17,7 @@ public sealed class AirlockData362Tests
         return MuMeshExtractor.ExtractFile(Path.Combine(root, "GameData", "Squad", "Parts", "Command", relative));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("mk1pod_v2/Mk1Pod_v2.mu")]
     [InlineData("mk1Cockpits/CockpitStandard.mu")]
     [InlineData("mk2CockpitStandard/model.mu")]
@@ -34,7 +35,7 @@ public sealed class AirlockData362Tests
         Assert.True(way.X * p.X + way.Y * p.Y + way.Z * p.Z > 0, $"{model}: hatch at ({p.X:0.###}, {p.Y:0.###}, {p.Z:0.###}) way out ({way.X:0.###}, {way.Y:0.###}, {way.Z:0.###})");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_cockpit_hatch_is_on_the_side_and_the_object_named_airlock_wins_over_the_others()
     {
         var extract = Open("mk1Cockpits/CockpitInline.mu");
@@ -47,7 +48,7 @@ public sealed class AirlockData362Tests
         Assert.True(System.Math.Abs(airlock.Position.X) > 0.3, $"x {airlock.Position.X}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Most_command_models_have_a_hatch()
     {
         var root = KspCorpus.InstallRoot;

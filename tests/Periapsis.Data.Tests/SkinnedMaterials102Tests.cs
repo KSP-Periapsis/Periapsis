@@ -10,12 +10,13 @@ namespace Periapsis.Data.Tests;
 /// Plan 102: a tag-9 skinned mesh starts with a material count and that many material-table indices (docs/02 §8.12),
 /// the same list tag 8 carries. Corpus test: early-returns when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SkinnedMaterials102Tests
 {
     private readonly ITestOutputHelper _out;
     public SkinnedMaterials102Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Every_skinned_mesh_names_exactly_one_material_in_range()
     {
         var root = KspCorpus.InstallRoot;

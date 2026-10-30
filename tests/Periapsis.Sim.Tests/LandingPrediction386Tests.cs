@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 386, item 2a to 2c: where a path lands (with the body turning under it and the terrain height of the spot), and when a suicide burn has to start. Every expectation is
 /// worked from the Kepler state at the reported time, not from the finder's own numbers.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class LandingPrediction386Tests
 {
     private readonly ITestOutputHelper _out;
@@ -42,7 +43,7 @@ public sealed class LandingPrediction386Tests
 
     private static readonly Dictionary<int, Vec3> Zero = new() { [2] = Vec3.Zero };
 
-    [Fact]
+    [InstallFact]
     public void A_path_under_the_ground_lands_where_it_meets_the_radius()
     {
         var body = Planet(null);
@@ -63,7 +64,7 @@ public sealed class LandingPrediction386Tests
         Assert.True(TwoBody.StateFromElements(Mu, vessel.Elements, s.UniversalTime - 1.0).Position.Magnitude > Radius);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_body_turning_during_the_fall_moves_the_spot_by_the_rotation()
     {
         var turning = Planet(21600.0);
@@ -82,14 +83,14 @@ public sealed class LandingPrediction386Tests
         Assert.NotEqual(state.Velocity.Magnitude, spot.ImpactSpeed, 3);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_path_that_stays_above_the_ground_has_no_landing()
     {
         var vessel = Vessel(perigeeAboveGround: 100_000.0);
         Assert.Null(LandingPrediction.Predict(vessel, new[] { Planet(21600.0) }, Zero, null, null, 0.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_search_stops_at_the_given_time()
     {
         var vessel = Vessel(perigeeAboveGround: -150_000.0);
@@ -103,7 +104,7 @@ public sealed class LandingPrediction386Tests
     private const int ChildId = 2;
 
     /// <summary>A transfer that falls into the child's sphere of influence lands on the child: the spot is on the patch, about the child, and the radius there is the child's.</summary>
-    [Fact]
+    [InstallFact]
     public void A_path_into_a_moons_sphere_of_influence_lands_on_the_moon()
     {
         var parent = new BodyRecord(ParentId, 1e14, 5e9, ParentId: null);
@@ -142,7 +143,7 @@ public sealed class LandingPrediction386Tests
         return (body, vessel, spot);
     }
 
-    [Fact]
+    [InstallFact]
     public void Burning_at_the_given_time_stops_the_craft_just_above_the_ground()
     {
         var (body, vessel, spot) = FallFixture();
@@ -196,7 +197,7 @@ public sealed class LandingPrediction386Tests
         Assert.True(lateLowest < 0.5, $"a burn one second later reaches the ground ({lateLowest:F1} m; the one on time stopped at {minHeight:F1} m)");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_already_past_the_burn_point_is_told_to_burn_now()
     {
         var (body, vessel, spot) = FallFixture();
@@ -206,7 +207,7 @@ public sealed class LandingPrediction386Tests
         Assert.Equal(0.0, timing.SecondsUntilStart);
     }
 
-    [Fact]
+    [InstallFact]
     public void Thrust_that_cannot_beat_gravity_is_reported_and_no_thrust_gives_nothing()
     {
         var (body, vessel, spot) = FallFixture();
@@ -215,7 +216,7 @@ public sealed class LandingPrediction386Tests
         Assert.Null(LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 0.0, 5000.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_stronger_stage_starts_later()
     {
         var (body, vessel, spot) = FallFixture();
@@ -226,13 +227,13 @@ public sealed class LandingPrediction386Tests
 
     // ---- terrain (needs the install) ----
 
-    [Fact]
+    [InstallFact]
     public void The_landing_height_is_the_terrain_under_the_spot_not_the_sphere()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root is null) { _out.WriteLine("no install"); return; }
         var dataDir = Path.Combine(root, "KSP_x64_Data");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
         var catalogue = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesText);
         var moonId = StockBodyConfigGenerator.GetBodyId("Mun");
         var moon = catalogue[moonId];

@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// <c>docs/plans/191-jet-flow-cap.md</c> (OBS-2026-10-12 §1, <c>[P]</c>), typed in as literals: not recomputed from
 /// the formula under test.
 /// </summary>
+[Trait("Tier", "Install")]
 public class JetFlowCap191Tests
 {
     private readonly ITestOutputHelper _out;
@@ -37,13 +38,13 @@ public class JetFlowCap191Tests
         if (root == null) return null;
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) return null;
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         Assert.True(catalogue.TryGet("turboFanEngine", out var def));
         Assert.True(DemoEngineModule.TryParseStockEngine(def!, out var spec));
         return spec;
     }
 
-    [Fact]
+    [InstallFact]
     public void Turbofan_matches_reference_table_per_row()
     {
         var spec = LoadTurbofan();
@@ -65,7 +66,7 @@ public class JetFlowCap191Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Below_cap_scale_is_unchanged()
     {
         var spec = LoadTurbofan();
@@ -78,7 +79,7 @@ public class JetFlowCap191Tests
         Assert.Equal(JetThrust.UncappedScale(term, cond), JetThrust.EngineScale(term, cond), 1e-12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Engine_without_cap_is_uncapped()
     {
         var spec = LoadTurbofan();
@@ -89,7 +90,7 @@ public class JetFlowCap191Tests
         Assert.Equal(4.690, JetThrust.EngineScale(term, cond), 2e-3);
     }
 
-    [Fact]
+    [InstallFact]
     public void Flow_cap_key_parses_and_absent_is_null()
     {
         var withCap = PartDefinition.Parse(@"

@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 549: a part held inside a service bay attaches to the bay's inner nodes; one held outside still attaches outside.</summary>
+[Trait("Tier", "Install")]
 public class ServiceBay549Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,10 +17,10 @@ public class ServiceBay549Tests
     private static PartCatalogue? Catalogue()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("ServiceBay_125_v2")]
     [InlineData("ServiceBay_250_v2")]
     public void A_one_node_part_held_inside_the_bay_snaps_to_the_inner_node_and_outside_to_the_outer_one(string bayName)
@@ -57,7 +58,7 @@ public class ServiceBay549Tests
         }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("ServiceBay_125_v2", "probeCoreOcto_v2")]
     [InlineData("ServiceBay_125_v2", "batteryBankMini")]
     [InlineData("ServiceBay_250_v2", "fuelTankSmall")]

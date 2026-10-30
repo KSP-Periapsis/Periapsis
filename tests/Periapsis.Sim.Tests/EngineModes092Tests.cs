@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// picks the module of the selected mode. Corpus denominators come from scanning the raw part nodes, and agree
 /// with <c>analysis-tools/enginemodecensus.py</c> (2 multi-mode parts; 18 modules with an acceleration key).
 /// </summary>
+[Trait("Tier", "Install")]
 public class EngineModes092Tests
 {
     private readonly ITestOutputHelper _out;
@@ -50,7 +51,7 @@ public class EngineModes092Tests
     private static PartDefinition Part(string body, string name = "testPart") =>
         PartDefinition.Parse($"PART\n{{\n    name = {name}\n{body}\n}}");
 
-    [Fact]
+    [InstallFact]
     public void Dry_then_Wet_in_file_order_primary_is_first()
     {
         var def = Part(Engine("Dry", 85, "engineAccelerationSpeed = 0.5\nengineDecelerationSpeed = 0.4")
@@ -74,7 +75,7 @@ public class EngineModes092Tests
         Assert.False(mm.AutoSwitchAvailable);
     }
 
-    [Fact]
+    [InstallFact]
     public void Ids_pick_modes_when_the_file_lists_the_secondary_first()
     {
         var def = Part(Engine("ClosedCycle", 180) + Engine("AirBreathing", 105) + MultiMode("AirBreathing", "ClosedCycle"));
@@ -88,7 +89,7 @@ public class EngineModes092Tests
         Assert.True(mm!.AutoSwitchAvailable);
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_without_MultiModeEngine_has_one_mode_and_ignores_the_flag()
     {
         var def = Part(Engine("Only", 215));
@@ -104,7 +105,7 @@ public class EngineModes092Tests
         Assert.Null(s.DecelerationRate);
     }
 
-    [Fact]
+    [InstallFact]
     public void Engine_without_an_engineID_has_null_id()
     {
         var def = Part(@"
@@ -117,7 +118,7 @@ public class EngineModes092Tests
         Assert.Null(spec!.EngineId);
     }
 
-    [Fact]
+    [InstallFact]
     public void Id_mismatch_falls_back_to_file_order_and_reports_once()
     {
         var name = "mismatchPart_" + Guid.NewGuid().ToString("N");
@@ -139,7 +140,7 @@ public class EngineModes092Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_with_no_engine_module_does_not_parse()
     {
         var def = Part(MultiMode("A", "B"));
@@ -151,14 +152,14 @@ public class EngineModes092Tests
     /// Corpus: 2/2 multi-mode parts resolve both modes by ID with different thrust (turbojet 85 vs 130; RAPIER's
     /// closed-cycle mode burns an oxidizer), and 18/18 engine modules that carry <c>engineAccelerationSpeed</c> parse it.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_multi_mode_parts_and_spool_rates_parse()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var gameDataPath = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameDataPath)) { _out.WriteLine("no GameData dir"); return; }
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameDataPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameDataPath);
 
         int mmDenominator = 0, mmResolved = 0, accelDenominator = 0, accelParsed = 0;
         // Parts, not ListedParts: 2 of the 18 acceleration keys sit in zDeprecated parts the editor list hides.

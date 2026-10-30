@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 753: a part with a ModuleDynamicNodes (the engine plates, the rotors) draws and offers only its chosen mount layout, from the install's own cfgs and models.</summary>
+[Trait("Tier", "Install")]
 public class DynamicNodes753Tests
 {
     private readonly ITestOutputHelper _out;
@@ -27,14 +28,14 @@ public class DynamicNodes753Tests
             var path = Path.Combine(root, "GameData", dir);
             if (!Directory.Exists(path))
                 return null;
-            parts.AddRange(PartCatalogue.FromDirectory(path).Catalogue.Parts);
+            parts.AddRange(InstallCache.PartCatalogueFrom(path).Catalogue.Parts);
         }
         var withSets = parts.Where(p => DynamicNodesData.ReadPart(p) is not null).ToList();
         DynamicNodesData.ResolvePoints(withSets, root);
         return withSets;
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_part_with_node_sets_offers_exactly_the_set_count_of_nodes_per_layout()
     {
         if (Load(out _) is not { } parts)
@@ -58,7 +59,7 @@ public class DynamicNodes753Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_engine_plate_mount_points_down()
     {
         if (Load(out _) is not { } parts)
@@ -70,7 +71,7 @@ public class DynamicNodes753Tests
         Assert.All(mounts, m => Assert.InRange(m.Y, -2e-3, 2e-3));
     }
 
-    [Fact]
+    [InstallFact]
     public void An_engine_plate_draws_only_the_chosen_layout_mesh()
     {
         if (Load(out _) is not { } parts)
@@ -89,7 +90,7 @@ public class DynamicNodes753Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Node_positions_agree_with_the_ones_a_stock_craft_saved_for_the_plate()
     {
         if (Load(out _) is not { } parts)

@@ -544,8 +544,6 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 418: the result of <paramref name="subjectId"/> anywhere on the vessel (every module and container), or null.</summary>
     private ScienceData? HeldSubject(int vesselIndex, string subjectId)
     {
-        if (SubjectStacks(subjectId))
-            return null;
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ScienceStates is not { Count: > 0 } map)
             return null;
         foreach (var text in map.Values)
@@ -568,10 +566,6 @@ public sealed partial class DemoFreePlaySession
         string.Equals(m.ExperimentId, CrewReportExperimentId, StringComparison.Ordinal)
         && ContainerModulesOf(partName).Count > 0
         && ContainerCannotTake(vesselIndex, partId, held, null, true) is null;
-
-    /// <summary>Plan 703 (owner design choice): crew reports stack, so they are exempt from plan 418's one-result-per-subject rule (docs/33 section 11).</summary>
-    private static bool SubjectStacks(string subjectId) =>
-        subjectId.StartsWith(CrewReportExperimentId + "@", StringComparison.Ordinal);
 
     /// <summary>Plan 418: "You already have a crew report from flying low over the Shores aboard".</summary>
     private static string DuplicateMessage(ScienceData held)
@@ -751,12 +745,12 @@ public sealed partial class DemoFreePlaySession
             var experiments = ExperimentModulesOf(p.PartName);
             for (var k = 0; k < experiments.Count; k++)
                 if (CollectAllTakes(experiments[k]) && state.Module(k).Data is { } d)
-                    list.Add((p.PartInstanceId, k, 0, d, !SubjectStacks(d.SubjectId) && !seen.Add(d.SubjectId)));
+                    list.Add((p.PartInstanceId, k, 0, d, !seen.Add(d.SubjectId)));
             // Plan 598 (owner): the collect action takes what any other container holds (an EVA report stored in a pod); the in-vessel transfer keys
             // only gate the one-result transfer, not this gathering.
             if (ContainerModulesOf(p.PartName).Count > 0)
                 for (var i = 0; i < state.Stored.Count; i++)
-                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !SubjectStacks(state.Stored[i].SubjectId) && !seen.Add(state.Stored[i].SubjectId)));
+                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i], !seen.Add(state.Stored[i].SubjectId)));
         }
         return list;
     }

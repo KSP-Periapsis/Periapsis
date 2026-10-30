@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 378: a payload fairing's shell as the craft file saves it. The profile, panel count and ejection force are read (and written back by the editor), the shell's mass
 /// rides on the closed part and leaves on deploy, and the render snapshot says when it has deployed. The stock Ariane 5 is the fixture (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class Fairing378Tests
 {
     private readonly ITestOutputHelper _out;
@@ -56,7 +57,7 @@ public class Fairing378Tests
         return file.Nodes.First();
     }
 
-    [Fact]
+    [InstallFact]
     public void Module_reads_profile_panel_count_and_ejection_force()
     {
         var shell = FairingShell.FromModule(ModuleNode());
@@ -67,7 +68,7 @@ public class Fairing378Tests
         Assert.Equal(3.0, shell.MaxHeight, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Module_without_the_fields_takes_the_defaults()
     {
         var text = Module.Replace("nArcs = 3", "").Replace("ejectionForce = 120", "");
@@ -77,7 +78,7 @@ public class Fairing378Tests
         Assert.Equal(FairingShell.DefaultEjectionForce, shell.EjectionForce, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Shell_mass_is_side_area_times_unit_area_mass()
     {
         var shell = FairingShell.FromModule(ModuleNode())!;
@@ -89,7 +90,7 @@ public class Fairing378Tests
 
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [Fact]
+    [InstallFact]
     public void Corpus_Ariane_shell_is_what_the_craft_file_says_and_its_mass_matches_the_saved_one()
     {
         if (Install == null) { _out.WriteLine("no install"); return; }
@@ -106,20 +107,20 @@ public class Fairing378Tests
         Assert.Equal(0.375, shell.TopRadius, 6);
         // The file saves the panels' mass as modMass (0.574970 t); the area rule must land within 3 % of it.
         var modMass = double.Parse(part.GetValues("modMass")[0], CultureInfo.InvariantCulture);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData"));
         var unit = FairingShell.UnitAreaMassOf(catalogue.ByName["fairingSize2"]);
         Assert.Equal(0.012, unit, 9);
         _out.WriteLine($"shell {shell.ShellMassTonnes(unit):F4} t against the file's modMass {modMass:F4} t");
         Assert.InRange(shell.ShellMassTonnes(unit) / modMass, 0.97, 1.03);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_Ariane_editor_keeps_the_shell_through_load_save_and_load()
     {
         if (Install == null) { _out.WriteLine("no install"); return; }
         var craftPath = Path.Combine(Install, "Ships", "VAB", "Ariane 5.craft");
         if (!File.Exists(craftPath)) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData"));
         var doc = CraftDocument.Parse(File.ReadAllText(craftPath));
         var load = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(doc, catalogue));
         var entry = Assert.Single(load.Draft.Entries, e => e.PartName == "fairingSize2");
@@ -143,13 +144,13 @@ public class Fairing378Tests
         Assert.Equal(shell.EjectionForce, shellAgain.EjectionForce, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_editor_part_variant_of_the_poodle_is_the_craft_files()
     {
         if (Install == null) { _out.WriteLine("no install"); return; }
         var craftPath = Path.Combine(Install, "Ships", "VAB", "Ariane 5.craft");
         if (!File.Exists(craftPath)) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(Install, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData"));
         var load = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue));
         var poodle = Assert.Single(load.Draft.Entries, e => e.PartName == "liquidEngine2-2_v2");
         Assert.Equal("SingleBell", poodle.LaunchSettings?.SelectedVariant);
@@ -172,8 +173,8 @@ public class Fairing378Tests
             return null;
         var dataDir = Path.Combine(Install, "KSP_x64_Data");
         var gameData = Path.Combine(Install, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"),
@@ -196,7 +197,7 @@ public class Fairing378Tests
     private static CraftAssemblyPart FairingPart(DemoFreePlaySession session) =>
         session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!.Single(p => p.Fairing is not null);
 
-    [Fact]
+    [InstallFact]
     public void Corpus_session_deploying_takes_the_panels_mass_off_the_part_and_the_vessel()
     {
         var session = FlyingAriane();
@@ -224,7 +225,7 @@ public class Fairing378Tests
         Assert.Equal(inventoryAgain, session.PrimaryInventory!.DryMassKg, 1);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_session_render_snapshot_carries_the_shell_and_says_when_it_deployed()
     {
         var session = FlyingAriane();
@@ -249,7 +250,7 @@ public class Fairing378Tests
         Assert.True(Rendered().FairingDeployed);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_session_the_fairings_stage_drops_the_mass_too()
     {
         var session = FlyingAriane();
@@ -271,7 +272,7 @@ public class Fairing378Tests
         Assert.True(before - after > 500.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_session_the_fairings_window_offers_a_deploy_button_and_it_deploys()
     {
         var session = FlyingAriane();

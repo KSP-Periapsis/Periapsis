@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// Block 2: control comes from the command part. Pitch, yaw and roll, the stability hold and the navball are about the
 /// pilot's axes (<c>ControlFrame</c>, K), so a plane yaws about its roof and rolls about its nose.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ControlFrame089Tests
 {
     private const double Eps = 1e-9;
@@ -66,7 +67,7 @@ public class ControlFrame089Tests
 
     // ---- Pure thrust-axis tests -----------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Rocket_stack_engine_thrusts_along_body_plus_Z()
     {
         // A VAB engine has identity rotation: its +Y is the stack axis, which is body +Z.
@@ -75,7 +76,7 @@ public class ControlFrame089Tests
         Assert.True(System.Math.Abs(axis.Magnitude - 1.0) < Eps, "unit length");
     }
 
-    [Fact]
+    [InstallFact]
     public void Sph_engine_turned_plus_90_about_assembly_X_thrusts_along_body_minus_Y()
     {
         // +90 deg about X sends the engine's +Y to assembly +Z (the plane's nose). Assembly +Z is body -Y.
@@ -83,7 +84,7 @@ public class ControlFrame089Tests
         AssertNear(-Vec3.UnitY, axis, "thrust axis");
     }
 
-    [Fact]
+    [InstallFact]
     public void Two_opposed_engines_fall_back_to_body_plus_Z_without_NaN()
     {
         // One pushes along assembly +Z (body -Y), the other along assembly -Z (body +Y): they cancel exactly.
@@ -96,7 +97,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitZ, axis, "degenerate sum falls back to body +Z");
     }
 
-    [Fact]
+    [InstallFact]
     public void No_engine_gives_body_plus_Z()
     {
         var catalogue = PartCatalogue.FromText(EnginePartText);
@@ -106,7 +107,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitZ, axis, "nothing activated");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_thrust_limited_engine_weighs_less_in_the_axis()
     {
         // Two equal engines at right angles: e1 forward on the plane (body -Y), e2 straight up the stack (body +Z).
@@ -285,7 +286,7 @@ public class ControlFrame089Tests
         return ((phys.Velocity - radial * vertical).Magnitude, vertical, phys.Velocity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Plane_on_the_runway_accelerates_along_its_nose_not_into_the_air()
     {
         var (position, nose) = Strip(CreatePlane(null, null));
@@ -309,7 +310,7 @@ public class ControlFrame089Tests
             "the velocity gained runs down the strip, the way the nose points");
     }
 
-    [Fact]
+    [InstallFact]
     public void Rocket_on_the_pad_still_thrusts_along_body_plus_Z_and_climbs()
     {
         var session = TestCraftHelper.CreateSession(
@@ -377,7 +378,7 @@ public class ControlFrame089Tests
     private static Quat K(params CraftAssemblyPart[] parts) =>
         ControlFrames.Compute(parts, PartCatalogue.FromText(CommandPartsText).ByName);
 
-    [Fact]
+    [InstallFact]
     public void Control_frame_is_identity_for_a_rocket_stack()
     {
         var k = K(Part("p1", "test_pod", Quat.Identity), Part("e1", "test_engine", Quat.Identity, z: -2));
@@ -386,7 +387,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitX, k.Rotate(Vec3.UnitX), "+X");
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_frame_ignores_a_pod_twisted_90_degrees_about_its_own_stack_axis()
     {
         // Turning about the part's own +Y does not change where it points: the shortest arc ignores the twist.
@@ -396,7 +397,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitY, k.Rotate(Vec3.UnitY), "+Y");
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_frame_of_an_sph_cockpit_sends_nose_to_body_minus_Y_and_top_to_body_plus_Z()
     {
         // Cockpit +Y onto assembly +Z: the plane's nose is body -Y and its roof is body +Z.
@@ -406,7 +407,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitX, k.Rotate(Vec3.UnitX), "control right (+X) -> body +X");
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_part_is_the_first_command_part_and_falls_back_to_the_root()
     {
         // No command part anywhere: the root (part 0) decides, here a plane-style box.
@@ -418,7 +419,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitZ, laterPod.Rotate(Vec3.UnitZ), "first command part decides");
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_frame_of_a_pod_pointing_straight_back_is_a_half_turn_about_body_X()
     {
         // Pod +Y onto assembly -Y = body -Z: antiparallel to +Z, so 180 degrees about body +X.
@@ -438,7 +439,7 @@ public class ControlFrame089Tests
             PlaneK, controls, new AttitudeState(Quat.Identity, Vec3.Zero), 100.0,
             new ReactionWheelData.TorquePerAxis(5000, 5000, 5000), null, false).Torque;
 
-    [Fact]
+    [InstallFact]
     public void Control_law_on_the_plane_pitches_about_the_wing_yaws_about_the_roof_and_rolls_about_the_nose()
     {
         // Positive pitch is about the control X axis, which is body +X (the wing axis).
@@ -457,7 +458,7 @@ public class ControlFrame089Tests
         AssertNear(-Vec3.UnitY, roll.Normalized, "roll torque axis");
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_law_with_identity_frame_is_the_unwrapped_law()
     {
         var controls = Controls(pitch: 0.1, yaw: -0.2, roll: 0.3);
@@ -468,7 +469,7 @@ public class ControlFrame089Tests
         AssertNear(direct.Torque, wrapped.Torque, "torque");
     }
 
-    [Fact]
+    [InstallFact]
     public void Hold_is_converted_once_a_hold_equal_to_the_attitude_produces_no_torque_on_the_plane()
     {
         // A body-frame hold equal to the current orientation is zero error in any frame. Converting it twice (or not
@@ -481,7 +482,7 @@ public class ControlFrame089Tests
         Assert.True(result.Torque.Magnitude < 1e-6, $"torque {result.Torque} should be zero");
     }
 
-    [Fact]
+    [InstallFact]
     public void Hold_displaced_about_the_roof_or_the_nose_pulls_back_about_that_same_body_axis()
     {
         // The hold is 0.1 rad further round the roof (body +Z) than the craft: it must turn +Z. Likewise 0.1 rad
@@ -642,7 +643,7 @@ public class ControlFrame089Tests
     private static DemoFreePlaySession WheelPlane() =>
         CreateStack(WheelStackPartsText, Stack(true, "test.wheelpod", "test.tank"));
 
-    [Fact]
+    [InstallFact]
     public void Session_control_frame_is_identity_for_the_rocket_and_the_half_turn_for_the_plane()
     {
         var rocket = CreateStack(WheelStackPartsText, Stack(false, "test.wheelpod", "test.tank"));
@@ -653,7 +654,7 @@ public class ControlFrame089Tests
         AssertNear(Vec3.UnitZ, plane.ControlFrame.Rotate(Vec3.UnitY), "plane K maps +Y to +Z");
     }
 
-    [Fact]
+    [InstallFact]
     public void Plane_yaw_input_turns_the_nose_about_the_roof_and_roll_input_turns_about_the_nose()
     {
         var yawPlane = WheelPlane();
@@ -687,7 +688,7 @@ public class ControlFrame089Tests
             $"spin is about the nose (body -Y), got {rollRate}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Rocket_yaw_input_is_unchanged_about_body_Y()
     {
         var rocket = CreateStack(WheelStackPartsText, Stack(false, "test.wheelpod", "test.tank"));
@@ -699,7 +700,7 @@ public class ControlFrame089Tests
             $"rocket spin stays about body Y, turned to the pilot's right (about -Y, plan 278), got {w}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Kinematic_fallback_rates_are_control_frame_rates_too()
     {
         // No physics config: the kinematic integrator turns the craft straight from the commanded rate. It must
@@ -720,7 +721,7 @@ public class ControlFrame089Tests
         Assert.True(System.Math.Abs(noseMoved - 0.5) < 0.05, $"the nose swung 0.5 rad, got {noseMoved:F4}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stability_hold_current_on_the_plane_holds_still()
     {
         var plane = WheelPlane();
@@ -742,7 +743,7 @@ public class ControlFrame089Tests
         Assert.True(plane.AngularVelocity.Magnitude < 0.01, $"angular velocity decays, got {plane.AngularVelocity.Magnitude:E3}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stability_hold_prograde_points_the_planes_nose_not_its_roof()
     {
         var plane = WheelPlane();
@@ -766,7 +767,7 @@ public class ControlFrame089Tests
             "the roof (body +Z) is not what points at prograde");
     }
 
-    [Fact]
+    [InstallFact]
     public void Gimbal_pitch_and_yaw_signs_match_the_rocket_in_each_crafts_control_frame()
     {
         // No reaction wheels or RCS on either craft: the engine gimbal is the only torque source. The same input must
@@ -806,7 +807,7 @@ public class ControlFrame089Tests
             $"yaw input moves the nose to the same side of the pilot (rocket {rocketYaw:E2}, plane {planeYaw:E2})");
     }
 
-    [Fact]
+    [InstallFact]
     public void Navball_pitch_is_level_on_the_runway_plane_and_vertical_on_the_pad_rocket()
     {
         var (position, nose) = Strip(CreatePlane(null, null));

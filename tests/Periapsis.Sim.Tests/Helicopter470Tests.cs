@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// (<c>ignorePitch</c>, <c>ignoreYaw</c>, <c>ignoreRoll</c> saved False) within the saved <c>authorityLimiter</c>, the steering authority told to the control law is what the blades give at their collective pitch,
 /// and the assist trim is kept for a craft with rotors and no wing.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Helicopter470Tests
 {
     private readonly ITestOutputHelper _output;
@@ -24,7 +25,7 @@ public class Helicopter470Tests
 
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [Fact]
+    [InstallFact]
     public void A_blade_override_is_read_from_the_kept_text_and_only_what_differs_from_the_part_config_is_kept()
     {
         var saved = new ConfigNode("MODULE", new ConfigElement[]
@@ -94,7 +95,7 @@ public class Helicopter470Tests
         return System.Math.Acos(System.Math.Clamp(Vec3.Dot(s.EffectiveAttitude.Rotate(Vec3.UnitZ), p.Position.Normalized), -1, 1)) * 180 / System.Math.PI;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_helicopters_blades_keep_what_the_craft_saved_on_them()
     {
         var s = StartAloft(true, false);
@@ -112,7 +113,7 @@ public class Helicopter470Tests
         Assert.Equal(2, controls.Count(c => c!.AuthorityLimiterPercent == 0.0 && c.DeployInvert == true));
     }
 
-    [Fact]
+    [InstallFact]
     public void What_the_craft_saved_on_the_blades_survives_the_editor()
     {
         if (Root is not { } root)
@@ -120,7 +121,7 @@ public class Helicopter470Tests
         var file = Directory.EnumerateFiles(root, "Val-Thopter.craft", SearchOption.AllDirectories).FirstOrDefault();
         if (file is null)
             return;
-        var (catalogue, _) = Periapsis.Data.Parts.PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var loaded = (Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Success)Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.Load(Periapsis.Data.Craft.CraftDocument.Parse(File.ReadAllText(file)), catalogue);
         var blades = loaded.Draft.Entries.Where(e => e.PartName == "smallFanBlade").ToList();
         Assert.Equal(12, blades.Count);
@@ -135,7 +136,7 @@ public class Helicopter470Tests
         Assert.Equal(10, controls.Count(c => c!.AuthorityLimiterPercent == 3.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_two_rear_rotors_push_against_each_other_and_the_lift_is_the_side_rotors()
     {
         var s = StartAloft(false, true);
@@ -157,7 +158,7 @@ public class Helicopter470Tests
         Assert.True(System.Math.Abs(two.Sum()) < 0.25 * four.Min(), $"the rear rotors' net {two.Sum():0} N against a side rotor's {four.Min():0}");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_steering_authority_told_to_the_control_law_is_what_the_blades_give_at_their_pitch()
     {
         var s = StartAloft(false, true);
@@ -177,7 +178,7 @@ public class Helicopter470Tests
         Assert.InRange(0.5 * (yawUp.Torque.Y - yawDown.Torque.Y) / yawUp.Authority.Y, 0.75, 1.25);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_helicopter_holds_a_hover_with_assist_on_the_trim_takes_the_thrust_moment()
     {
         var s = StartAloft(true, true);

@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Tests;
 /// the drawn deck; the collision set under it must be the ground collider alone (4.9 m down), because the one other box there,
 /// <c>PadFXReceiver</c>, is a trigger volume and a craft passes through a trigger.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class PadDeck294Tests
 {
     private readonly ITestOutputHelper _out;

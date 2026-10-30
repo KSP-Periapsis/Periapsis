@@ -9,12 +9,13 @@ namespace Periapsis.Data.Tests;
 /// Plan 346 (docs/17 §13): the placed surface objects of the install, read by <see cref="SurfaceObjectCatalogue"/> and opened by <see cref="SurfaceObjectSource"/>.
 /// The denominators are the ones the spec states; every test returns early when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SurfaceObjects346Tests
 {
     private static IReadOnlyList<SurfaceObjectRecord>? Records() =>
         KspCorpus.InstallRoot is { } root ? SurfaceObjectCatalogue.ReadInstall(root) : null;
 
-    [Fact]
+    [InstallFact]
     public void TheInstall_HoldsFiftyFivePlacedRecords_FortyFiveStaticAndTenGeodetic_OnFifteenBodies()
     {
         if (Records() is not { } records)
@@ -27,7 +28,7 @@ public class SurfaceObjects346Tests
         Assert.All(records, r => Assert.True(r.BodyId > 0, r.Name));
     }
 
-    [Fact]
+    [InstallFact]
     public void ExactlyTheEightMunRecordsWithABodySizedTransform_AreTransformPlaced()
     {
         if (Records() is not { } records)
@@ -49,7 +50,7 @@ public class SurfaceObjects346Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void StaticRecords_CarryTheInitialUpAndTheKnownAngles()
     {
         if (Records() is not { } records)
@@ -60,7 +61,7 @@ public class SurfaceObjects346Tests
         Assert.Equal(45f, records.First(r => r.Name == "Randolith").FinalAngleDegrees);
     }
 
-    [Fact]
+    [InstallFact]
     public void RockArchVectors_AreAboutATenthOfTheirTransformPositions()
     {
         if (Records() is not { } records)
@@ -75,7 +76,7 @@ public class SurfaceObjects346Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void TheFourLaunchSites_CarryTheirGeodeticTriples()
     {
         if (Records() is not { } records)
@@ -96,7 +97,7 @@ public class SurfaceObjects346Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void EveryRecordWithAChild_ExtractsWithoutError()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source)
@@ -117,7 +118,7 @@ public class SurfaceObjects346Tests
         Assert.Contains("Kerbin/KSC", meshless);
     }
 
-    [Fact]
+    [InstallFact]
     public void TheSecondCentresMarker_IsAtTheLaunchPadsOwnPosition()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source)
@@ -131,7 +132,7 @@ public class SurfaceObjects346Tests
         Assert.InRange(Math.Abs(marker.Position.Z - pad.Position[2]), 0.0, 0.5);
     }
 
-    [Fact]
+    [InstallFact]
     public void TheIslandDeck_IsFlatAtOneHeight_AndTheSpawnPointStandsJustAboveIt()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source)

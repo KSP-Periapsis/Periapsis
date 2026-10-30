@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 398 (docs/17 section 8.5): what animates in the space centre and the placed scenery, read by <see cref="FacilitySiteSource"/> and <see cref="SurfaceObjectSource"/> with the skin and the
 /// animation components switched on. Corpus tests: each returns early when no install is present. The denominators are the spec's.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityAnimation398Tests
 {
     private readonly ITestOutputHelper _out;
@@ -63,7 +64,7 @@ public class FacilityAnimation398Tests
     }
 
     /// <summary>docs/17 section 8.5: 8 flags and 4 ropes, every one under an Animation component that plays on its own and loops.</summary>
-    [Fact]
+    [InstallFact]
     public void Every_flag_and_rope_hangs_under_an_animation_that_plays_on_its_own_and_loops()
     {
         if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -91,7 +92,7 @@ public class FacilityAnimation398Tests
     }
 
     /// <summary>Every transform curve of every flag clip names a node of its owner's subtree, and every bone of the skinned meshes is one of them or sits under one.</summary>
-    [Fact]
+    [InstallFact]
     public void Every_clip_curve_names_a_node_of_its_owner_and_the_skin_bones_are_in_the_same_subtree()
     {
         if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -133,7 +134,7 @@ public class FacilityAnimation398Tests
     /// (between 0.9 and 3 times it). Read column-major the translation is zero for every bone. **The rest hierarchy is not the bind pose**: it is a snapshot of a posed flag, so the oracle that
     /// closed the crew figure's bind order (the product of the bone's world matrix and its bind pose is the renderer's) does not hold here, and the clip is what poses the cloth.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Facility_bind_poses_are_rigid_row_major_matrices_that_reach_the_bone()
     {
         if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -189,7 +190,7 @@ public class FacilityAnimation398Tests
     /// The skin weights are usable at the pole: every flag and rope vertex has four weights that sum to one, every bone index is inside the mesh's bone list, and every bone that the clip drives
     /// is one of those bones or an ancestor or descendant of one.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Flag_and_rope_skin_weights_sum_to_one_with_every_index_in_range()
     {
         if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -222,7 +223,7 @@ public class FacilityAnimation398Tests
     }
 
     /// <summary>Every Animator component of the facility file has no controller (56 of 56), so none of them drives anything: the buildings' only animation is the Animation components'.</summary>
-    [Fact]
+    [InstallFact]
     public void Every_facility_animator_component_has_no_controller()
     {
         if (KspCorpus.KspDataDirectory is not { } data) { _out.WriteLine("no install"); return; }
@@ -247,7 +248,7 @@ public class FacilityAnimation398Tests
     /// The one float curve of the placed scenery: the island airfield's beacon, its colour's alpha, 1 at the start, 0 at 2.5 s, 1 at 4.98 s, held to 7 s, on an animation that plays on its own
     /// and loops (the clip's own wrap mode is the loop; the component's is the default).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void The_island_beacon_has_an_alpha_curve_that_blinks()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -281,7 +282,7 @@ public class FacilityAnimation398Tests
     }
 
     /// <summary>Across every placed surface object only the island's beacon carries a float curve; the other animations in the scenery have no clips (docs/17 section 8.5).</summary>
-    [Fact]
+    [InstallFact]
     public void Only_the_island_beacon_has_a_float_curve_among_the_placed_objects()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }

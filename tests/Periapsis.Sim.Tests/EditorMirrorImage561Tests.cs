@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 561: a Radial 2x or Mirror twin of a surface part is the exact mirror image of the primary: every feature that points along the fuselage in the primary points the same way along it in
 /// the twin (the owner's landing legs and arm part pointed opposite ways), and the mount axis goes to the reflected outward direction. Swept over every surface-mountable part of the catalogue.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorMirrorImage561Tests
 {
     private readonly ITestOutputHelper _out;
@@ -88,13 +89,13 @@ public class EditorMirrorImage561Tests
         return null;
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_surface_part_twin_is_the_mirror_image_along_the_fuselage()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var normals = new[] { new Vec3(1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, -1).Normalized, new Vec3(0, 0, 1) };
         // Plan 585: off-cardinal mounts (belly, diagonals) and the player's own tilt, swept for the exact-mount check only (parts whose mount direction is tilted off its axis, the landing legs).
         var wideNormals = new[] { new Vec3(1, 0, 0), new Vec3(1, -1, 0).Normalized, new Vec3(1, -0.5, -0.7).Normalized, new Vec3(0, -1, 0), new Vec3(1, 0.5, 0.3).Normalized, new Vec3(-1, -0.3, 0.5).Normalized };

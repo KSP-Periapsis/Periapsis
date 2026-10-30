@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// These run against the read-only reference install located by <see cref="KspCorpus"/>; when no install
 /// is present they return early rather than failing.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SceneHierarchyTests
 {
     private static string? SharedAssets9Path()
@@ -24,7 +25,7 @@ public class SceneHierarchyTests
     /// All Transform objects parse and tile exactly (docs/14 §7.9).
     /// Exact count (49,328) is corpus-specific.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TransformParseAndTile()
     {
         var path = SharedAssets9Path();
@@ -50,7 +51,7 @@ public class SceneHierarchyTests
     /// Parent↔child reciprocity is high (>99%) (docs/14 §8 item 6).
     /// Exact figures (48,861 of 48,884, 23 exceptions) are corpus-specific.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Reciprocity_H1()
     {
         var path = SharedAssets9Path();
@@ -96,7 +97,7 @@ public class SceneHierarchyTests
     /// Tier-prefab roots found by name pattern (docs/17 §5.2).
     /// Exact count (33) is corpus-specific.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void TierPrefabRoots_ByNamePattern()
     {
         var path = SharedAssets9Path();
@@ -127,7 +128,7 @@ public class SceneHierarchyTests
     /// H3: Invertibility — composed world position inverted through parent's world TRS returns stored local TRS.
     /// H4: Scale is actually applied.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void HierarchyOracles_H2H3H4()
     {
         var path = SharedAssets9Path();

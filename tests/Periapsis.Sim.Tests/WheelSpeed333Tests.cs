@@ -20,6 +20,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 333: four RoveMax M1 wheels on flat ground, full throttle: speed against time (owner's reference: about 27 m/s fast, then a creep to about 31 m/s).</summary>
+[Trait("Tier", "Install")]
 public class WheelSpeed333Tests
 {
     private const double G = 9.81;
@@ -76,7 +77,7 @@ public class WheelSpeed333Tests
         return (t27, v30, v, peak, sb.ToString());
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(500.0)]
     [InlineData(1000.0)]
     public void Four_M1_wheels_flat_out_report(double massKg)
@@ -216,8 +217,8 @@ public class WheelSpeed333Tests
                 return (0, 0, 0, "");
             var dataDir = Path.Combine(root, "KSP_x64_Data");
             var gameData = Path.Combine(root, "GameData");
-            bodiesText = StockBodyConfigGenerator.Generate(Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-            (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+            bodiesText = InstallCache.StockBodiesText(dataDir);
+            (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
             densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
             physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
             cubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
@@ -267,7 +268,7 @@ public class WheelSpeed333Tests
         }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -359,7 +360,7 @@ public class WheelSpeed333Tests
         return (vAtKink - vAlong, expected, min);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(5.0, 0.0)]
     [InlineData(10.0, 0.0)]
     [InlineData(5.0, 1.0)]
@@ -403,7 +404,7 @@ public class WheelSpeed333Tests
         return (Vec3.Dot(state.Position, uphill) - start, Vec3.Dot(state.Velocity, uphill), maxTilt);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(500.0, 20.0, 15.0)]
     [InlineData(500.0, 30.0, 8.0)]
     [InlineData(500.0, 45.0, 3.0)]

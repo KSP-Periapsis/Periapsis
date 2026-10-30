@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 129: the heat budget of the stock Kerbal X's radial batteries at 38.4 km and 1,093 m/s (the plan 128 ascent's
 /// overheat), read from the real catalogue through <see cref="DemoFreePlaySession.ThermalBudget"/>. Corpus-guarded.
 /// </summary>
+[Trait("Tier", "Install")]
 public class AscentHeatBudget129Tests
 {
     private readonly ITestOutputHelper _out;
@@ -54,8 +55,8 @@ public class AscentHeatBudget129Tests
         }
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"),
@@ -94,7 +95,7 @@ public class AscentHeatBudget129Tests
         return sb.ToString();
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(35.0)]
     [InlineData(50.0)]
     public void Corpus_battery_budget_at_38km_and_1093(double flightPathDegrees)
@@ -123,13 +124,13 @@ public class AscentHeatBudget129Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_battery_part_data_and_time_to_limit()
     {
         var session = Flying(40.0);
         if (session == null) return;
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var def = catalogue.Parts.Single(p => p.Name == "ksp_r_largeBatteryPack");
         foreach (var pair in def.SourceNode.Pairs)
             _out.WriteLine($"  cfg {pair.Key} = {pair.Value}");

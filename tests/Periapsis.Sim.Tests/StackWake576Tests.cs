@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 576: a stack (Science Jr., Mk1 pod, service bay, heat shield at the bottom) re-entering retrograde, shield first. The parts in the
 /// shield's wake must see little convective heating. Corpus-guarded; prints each part's peak exposed area and temperature fraction.
 /// </summary>
+[Trait("Tier", "Install")]
 public class StackWake576Tests
 {
     private readonly ITestOutputHelper _out;
@@ -46,7 +47,7 @@ public class StackWake576Tests
             : Quat.FromAxisAngle(axis.Normalized, System.Math.Acos(System.Math.Clamp(Vec3.Dot(a, b), -1.0, 1.0)));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0)]
     [InlineData(10.0)]
     [InlineData(25.0)]
@@ -58,10 +59,10 @@ public class StackWake576Tests
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 80_000,
-            bodiesConfigText: StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir),
+            bodiesConfigText: InstallCache.StockBodiesText(dataDir),
             externalCraftPath: craftPath, externalPartCatalogue: catalogue,
             externalResourceDensities: Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData),
             physicsConfig: PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg")),

@@ -17,6 +17,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 572: a lone Mk1 pod (with and without a heat shield) de-orbiting from 80 km circular, periapsis ~30 km: peak temperature per part as a fraction of its limit. Corpus-guarded measurement.</summary>
+[Trait("Tier", "Install")]
 public class PodReentry572Tests
 {
     private readonly ITestOutputHelper _out;
@@ -44,7 +45,7 @@ public class PodReentry572Tests
         return Quat.FromAxisAngle(axis.Normalized, System.Math.Acos(System.Math.Clamp(Vec3.Dot(a, b), -1.0, 1.0)));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void Pod_deorbit_from_80km_peak_fractions(bool shield)
@@ -57,8 +58,8 @@ public class PodReentry572Tests
         var physicsCfg = Path.Combine(root, "Physics.cfg");
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 80_000,

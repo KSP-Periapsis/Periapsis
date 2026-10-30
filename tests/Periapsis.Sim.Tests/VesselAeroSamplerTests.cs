@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// provably different answer), and net-torque direction for hand-built two-part fixtures
 /// (docs/plans/020-vessel-attitude-dynamics-task.md Block 3).
 /// </summary>
+[Trait("Tier", "Install")]
 public class VesselAeroSamplerTests
 {
     // --- shared fixtures --------------------------------------------------------------------
@@ -78,7 +79,7 @@ public class VesselAeroSamplerTests
     /// actually right. Reports matched/total per the project's denominator discipline; returns early
     /// (no assertion) when no reference install is present on this machine.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void ResolveByPartName_join_matches_the_real_catalogue_for_almost_every_part()
     {
         var installRoot = ReferenceInstallRoot;
@@ -86,7 +87,7 @@ public class VesselAeroSamplerTests
             return;
 
         var dragCubes = DragCubeSet.ParseFile(Path.Combine(installRoot, "PartDatabase.cfg"));
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(installRoot, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(installRoot, "GameData"));
 
         var byPartName = VesselAeroSampler.ResolveByPartName(dragCubes);
 
@@ -110,7 +111,7 @@ public class VesselAeroSamplerTests
             "hold for nearly every part; investigate the shortfall rather than lowering this bound.");
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Squad/Parts/Command/mk1pod_v2/mk1Pod_v2/mk1pod_v2", "mk1pod_v2")]
     [InlineData("Squad/Parts/Electrical/10CSolarPanels/SP-10C/solarPanelSP10C", "solarPanelSP10C")]
     [InlineData("Squad/Parts/Aero/aerodynamicNoseCone/aerodynamicNoseCone/noseCone", "noseCone")]
@@ -120,7 +121,7 @@ public class VesselAeroSamplerTests
         Assert.Equal(expected, VesselAeroSampler.UrlToPartName(url));
     }
 
-    [Fact]
+    [InstallFact]
     public void ResolveByPartName_first_occurrence_wins_on_duplicate_derived_key()
     {
         var set = new DragCubeSet(
@@ -146,7 +147,7 @@ public class VesselAeroSamplerTests
     /// stays identity; without the basis step the sampler read the flow as part +Z and scored a side
     /// face, which made ascent drag independent of flow direction and of occlusion.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Nose_first_flight_meets_the_cube_on_its_plus_Y_face()
     {
         var physics = Physics();
@@ -179,7 +180,7 @@ public class VesselAeroSamplerTests
     /// one, so an accidental swap in a future edit is caught here rather than silently producing "a
     /// plausible-looking but wrong rotation" (the task doc's own phrasing).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Sample_composes_orientation_then_part_rotation_not_the_reverse()
     {
         var physics = Physics();
@@ -261,7 +262,7 @@ public class VesselAeroSamplerTests
     /// nonzero, and its sign must match which side carries more drag — this is the plan's actual
     /// acceptance test for "the net torque direction is correct."
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Asymmetric_fore_aft_drag_produces_torque_toward_the_low_drag_side()
     {
         var physics = Physics();
@@ -290,7 +291,7 @@ public class VesselAeroSamplerTests
     /// Same fixture with equal fore/aft drag areas: the two parts' contributions must (near-)cancel,
     /// confirming aero torque isn't just generic noise but genuinely tracks the asymmetry.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Symmetric_fore_aft_drag_nets_to_near_zero_torque()
     {
         var physics = Physics();
@@ -309,7 +310,7 @@ public class VesselAeroSamplerTests
 
     // --- Misc / no-match behaviour ------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Unmatched_part_contributes_nothing_not_an_error()
     {
         var physics = Physics();
@@ -326,7 +327,7 @@ public class VesselAeroSamplerTests
         Assert.Equal(Vec3.Zero, result.NetTorque);
     }
 
-    [Fact]
+    [InstallFact]
     public void Zero_speed_or_vacuum_produces_no_force_or_torque()
     {
         var physics = Physics();

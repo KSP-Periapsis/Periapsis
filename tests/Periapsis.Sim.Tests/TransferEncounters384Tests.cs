@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// and for the inclined one (planned in-plane, with the relative inclination reported). Bodies are the install's (ids 5 home body, 6 and 7 its
 /// moons, <c>docs/06</c> section 3).
 /// </summary>
+[Trait("Tier", "Install")]
 public class TransferEncounters384Tests
 {
     private const int HomeId = 5;
@@ -35,7 +36,7 @@ public class TransferEncounters384Tests
         var data = KspCorpus.KspDataDirectory;
         if (data == null)
             return null;
-        var catalogue = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(data);
+        var catalogue = InstallCache.BodiesFromInstall(data);
         var text = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, data);
         return BodyCatalogueConfig.Parse(text).ToList();
     }
@@ -81,7 +82,7 @@ public class TransferEncounters384Tests
         return null;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(100e3, 100e3, MajorMoonId)]
     [InlineData(100e3, 200e3, MajorMoonId)]
     [InlineData(100e3, 100e3, MinorMoonId)]
@@ -98,7 +99,7 @@ public class TransferEncounters384Tests
         Assert.True(closest.Value > Find(bodies, targetId).EquatorialRadius!.Value, "the path clears the surface");
     }
 
-    [Fact]
+    [InstallFact]
     public void Plan_does_not_depend_on_the_time_of_planning()
     {
         var bodies = LoadBodies();
@@ -112,7 +113,7 @@ public class TransferEncounters384Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Inclined_target_reports_the_relative_inclination()
     {
         var bodies = LoadBodies();

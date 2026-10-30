@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 485: shaping a fairing base's shell, its node choice, the bare ring, and the skin a variant gives. The install's fairing bases are the fixture (corpus-guarded).</summary>
+[Trait("Tier", "Install")]
 public class Fairing485Tests
 {
     private readonly ITestOutputHelper _out;
@@ -19,11 +20,11 @@ public class Fairing485Tests
     private static string? Install => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
     private static PartCatalogue? Catalogue() =>
-        Install is null ? null : PartCatalogue.FromDirectory(Path.Combine(Install, "GameData")).Item1;
+        Install is null ? null : InstallCache.PartCatalogueFrom(Path.Combine(Install, "GameData")).Item1;
 
     private static readonly FairingBuildSpec Spec = new(1.25, 3.0, 0.375, 0.25, 0.015, 0.3, 3.0, 0.06, 6.0);
 
-    [Fact]
+    [InstallFact]
     public void Place_keeps_the_height_in_range_the_radius_between_cap_and_widest_and_snaps()
     {
         var last = FairingBuild.FirstSection(Spec);
@@ -42,7 +43,7 @@ public class Fairing485Tests
         Assert.Equal(0.06, FairingBuild.Place(Spec, last, 0.0, 1.25, true).Height, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Shell_exists_from_the_second_section_and_keeps_the_panel_count_of_the_one_it_replaces()
     {
         var sections = new List<FairingSection> { FairingBuild.FirstSection(Spec) };
@@ -55,7 +56,7 @@ public class Fairing485Tests
         Assert.Equal(FairingShell.DefaultArcCount, FairingBuild.ShellOf(sections)!.ArcCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_fairing_base_has_its_limits_and_only_those_parts_are_bases()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }
@@ -75,7 +76,7 @@ public class Fairing485Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_a_base_mates_by_its_top_and_bottom_nodes_never_an_interstage_node()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }
@@ -97,7 +98,7 @@ public class Fairing485Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_a_base_with_no_shell_saves_and_loads_as_its_bare_ring()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }
@@ -113,7 +114,7 @@ public class Fairing485Tests
         Assert.Null(load.Draft.Entries[0].LaunchSettings?.Fairing);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_a_built_shell_and_a_variant_survive_save_and_load()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }
@@ -130,7 +131,7 @@ public class Fairing485Tests
         Assert.Equal("Orange", settings.Value.SelectedVariant);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_the_variant_names_the_shell_and_ring_pictures_and_the_default_is_the_configs()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }
@@ -146,7 +147,7 @@ public class Fairing485Tests
         Assert.Null(FairingSkin.For(catalogue.ByName["fuelTank"], null));
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_the_part_window_of_a_base_offers_Build_fairing_and_other_parts_do_not()
     {
         if (Catalogue() is not { } catalogue) { _out.WriteLine("no install"); return; }

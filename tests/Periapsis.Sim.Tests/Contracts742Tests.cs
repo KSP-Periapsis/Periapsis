@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 742 (owner design decision, 2026-10-29): a rescue's stranded person floats alone outside, or sits in a crewed part that is not a cockpit and has a usable EVA hatch; never in a cockpit or capsule.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Contracts742Tests
 {
     private readonly ITestOutputHelper _output;
@@ -72,7 +73,7 @@ public class Contracts742Tests
         return (outside, cabin);
     }
 
-    [Fact]
+    [InstallFact]
     public void Without_a_cabin_pool_every_rescue_puts_the_person_outside()
     {
         var (outside, cabin) = Sweep(false, (_, _) => { });
@@ -80,7 +81,7 @@ public class Contracts742Tests
         Assert.Equal(0, cabin);
     }
 
-    [Fact]
+    [InstallFact]
     public void With_a_cabin_pool_a_rescue_is_outside_or_in_a_listed_part_and_is_placed_that_way()
     {
         var (outside, cabin) = Sweep(true);
@@ -88,12 +89,12 @@ public class Contracts742Tests
         Assert.True(outside > 10 && cabin > 10, $"outside {outside}, cabin {cabin}");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_cabin_pool_of_the_install_never_holds_a_cockpit_and_every_part_has_an_eva_hatch()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot is not { } root)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var hatches = AirlockData.BuildByPartName(catalogue.Parts, root);
         var pool = catalogue.Parts.Where(p => DemoFreePlaySession.IsRescueCabin(p, hatches)).ToList();
         _output.WriteLine($"{pool.Count} of {catalogue.Parts.Count} parts: {string.Join(", ", pool.Select(p => p.Name))}");

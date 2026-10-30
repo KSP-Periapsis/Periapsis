@@ -9,12 +9,13 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// <see cref="ParachuteData"/> over the reference install (plan 050, Block 1).
 /// </summary>
+[Trait("Tier", "Install")]
 public class ParachuteDataTests
 {
     private readonly ITestOutputHelper _out;
     public ParachuteDataTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Empty_part_list_gives_no_entries()
     {
         var data = ParachuteData.Build(System.Array.Empty<PartDefinition>());
@@ -22,7 +23,7 @@ public class ParachuteDataTests
         Assert.Equal(0, data.TotalModuleParts);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_resolves_every_stock_chute()
     {
         var root = KspCorpus.InstallRoot;
@@ -30,7 +31,7 @@ public class ParachuteDataTests
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var data = ParachuteData.Build(catalogue.Parts);
 
         // Denominator: every part carrying a ModuleParachute block at all, parsed or not.
@@ -60,7 +61,7 @@ public class ParachuteDataTests
     /// Plan 119 §1: the canopy thermal keys, against the census table. Denominator: parts carrying
     /// <c>ModuleParachute</c> (5 of 5 stock chutes).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_canopy_thermal_keys_match_the_census()
     {
         var root = KspCorpus.InstallRoot;
@@ -68,7 +69,7 @@ public class ParachuteDataTests
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var data = ParachuteData.Build(catalogue.Parts);
         foreach (var e in data.Entries)
             _out.WriteLine($"  {e.PartName}: max={e.CanopyMaxTempKelvin} machMult={e.MachHeatMultBase} massPerArea={e.CanopyThermalMassPerArea}");
@@ -96,13 +97,13 @@ public class ParachuteDataTests
     /// Plan 054: every stock chute names a canopy, and each named clip and transform exists in its
     /// model. Denominator: parts carrying <c>ModuleParachute</c>.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_every_chute_visual_spec_resolves_in_its_model()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var partsPath = System.IO.Path.Combine(root, "GameData", "Squad", "Parts");
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
 
         int withModule = 0, resolved = 0;
         foreach (var part in catalogue.Parts)

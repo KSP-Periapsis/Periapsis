@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 634: a decoupler or pylon with crossfeed on lets fuel flow through it; the state is the file's, else the part config's default.</summary>
+[Trait("Tier", "Install")]
 public class DecouplerCrossfeed634Tests
 {
     private readonly ITestOutputHelper _out;
@@ -83,7 +84,7 @@ public class DecouplerCrossfeed634Tests
         return asm.Parts.Single(p => p.PartName == partName);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_file_that_says_nothing_takes_the_part_configs_default_and_a_stated_value_wins()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -94,7 +95,7 @@ public class DecouplerCrossfeed634Tests
         Assert.Null(DecouplerOf(catalogue, "decPlain", null).CrossFeed);  // no toggle at all: the plain rule
     }
 
-    [Fact]
+    [InstallFact]
     public void A_decoupler_with_crossfeed_on_does_not_cut_the_feed_and_one_with_it_off_does()
     {
         var decouplers = new HashSet<string>(StringComparer.Ordinal) { "decOn" };
@@ -108,7 +109,7 @@ public class DecouplerCrossfeed634Tests
         Assert.Equal(1, Sections(true));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_saved_vessel_part_with_no_state_takes_the_default_of_its_name()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -124,7 +125,7 @@ public class DecouplerCrossfeed634Tests
         Assert.True(PartCrossfeed.FlowsThrough(Part("decOff", true), named));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_toggle_round_trips_through_the_craft_file_and_the_editor_action()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
@@ -156,15 +157,15 @@ public class DecouplerCrossfeed634Tests
         Assert.True(load.Draft.Snapshot(catalogue.ByName).Parts.Single(p => p.PartName == "decOff").CrossFeed);
     }
 
-    [Fact]
+    [InstallFact]
     public void Toggling_crossfeed_in_flight_changes_the_feed_and_the_stage_dv()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(InstallCache.BodiesFromInstall(dataDir), dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId("Kerbin"),
@@ -194,13 +195,13 @@ public class DecouplerCrossfeed634Tests
 
     private static IReadOnlyList<CraftAssemblyPart> World_Primary(DemoFreePlaySession s) => s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
 
-    [Fact]
+    [InstallFact]
     public void The_stock_Stratolauncher_shows_its_real_delta_v_through_the_pylon()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var decouplers = new HashSet<string>(catalogue.Parts.Where(PartStagingEligibility.IsDecouplerOrClamp).Select(d => d.JoinKey), StringComparer.Ordinal);
         var doc = CraftDocument.Parse(File.ReadAllText(Path.Combine(root, "Ships", "SPH", "Stratolauncher.craft")));

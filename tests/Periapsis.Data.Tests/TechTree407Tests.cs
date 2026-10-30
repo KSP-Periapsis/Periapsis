@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 407 (career step 07): the install's tech tree and each part's <c>TechRequired</c>, with denominators (<c>docs/34-tech-tree.md</c>). Install-backed tests return early without an
 /// install (<see cref="KspCorpus"/>).
 /// </summary>
+[Trait("Tier", "Install")]
 public class TechTree407Tests
 {
     private readonly ITestOutputHelper _out;
@@ -77,7 +78,7 @@ public class TechTree407Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Parses_nodes_positions_parents_and_drops_a_link_to_a_missing_node()
     {
         var tree = TechTreeCatalogue.FromText(Sample);
@@ -101,7 +102,7 @@ public class TechTree407Tests
         Assert.Equal(new[] { "b" }, tree.Leaves.Select(n => n.Id).ToArray());
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_reads_its_tech_node_cost_and_entry_cost()
     {
         var part = PartDefinition.Parse("PART\n{\n name = p1\n TechRequired = basicRocketry\n cost = 150\n entryCost = 600\n}\n");
@@ -114,7 +115,7 @@ public class TechTree407Tests
         Assert.Null(bare.EntryCost);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_tree_census_has_the_counts_the_spec_states()
     {
         var root = KspCorpus.InstallRoot;
@@ -167,14 +168,14 @@ public class TechTree407Tests
         Assert.Equal(63, reach.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_every_parts_tech_required_resolves_or_is_the_unresearchable_marker()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
         var tree = TechTreeCatalogue.FromInstall(root);
-        var (catalogue, errors) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         Assert.Empty(errors);
         var none = new List<string>();
         var marker = new List<string>();

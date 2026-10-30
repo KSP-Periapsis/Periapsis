@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// with the unshielded bay is cut by Physics.cfg's shieldedConductionFactor. A probe core outside the bay, hanging on its outer node,
 /// overheats in the same flow. Corpus-guarded.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BayThermalShield572Tests
 {
     private readonly ITestOutputHelper _out;
@@ -46,7 +47,7 @@ public class BayThermalShield572Tests
             : Quat.FromAxisAngle(axis.Normalized, System.Math.Acos(System.Math.Clamp(Vec3.Dot(a, b), -1.0, 1.0)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Closed_bay_keeps_its_probe_cool_while_the_probe_outside_overheats()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -55,10 +56,10 @@ public class BayThermalShield572Tests
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 35_000,
-            bodiesConfigText: StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir),
+            bodiesConfigText: InstallCache.StockBodiesText(dataDir),
             externalCraftPath: craftPath, externalPartCatalogue: catalogue,
             externalResourceDensities: Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData),
             physicsConfig: PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg")),

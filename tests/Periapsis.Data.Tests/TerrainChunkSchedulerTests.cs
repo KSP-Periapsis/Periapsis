@@ -8,6 +8,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 261: the selection, LRU and skirt rules that moved out of the Unity renderer. A fake mesh handle stands in for the head's
 /// meshes; the real build queue runs, and the tests drain it between updates.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class TerrainChunkSchedulerTests
 {
     private const double R = 600_000;

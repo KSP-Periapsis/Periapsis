@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 521: every stack node a config declares is offered, and a part with an open / close animation has the launch choice in the editor window.</summary>
+[Trait("Tier", "Install")]
 public class ServiceBay521Tests
 {
     private readonly ITestOutputHelper _out;
@@ -17,10 +18,10 @@ public class ServiceBay521Tests
     private static PartCatalogue? Catalogue()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_part_offers_every_stack_node_its_config_declares()
     {
         var cat = Catalogue();
@@ -37,7 +38,7 @@ public class ServiceBay521Tests
         Assert.Empty(bad);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("ServiceBay_125_v2")]
     [InlineData("ServiceBay_250_v2")]
     public void A_service_bay_offers_four_stack_nodes_and_a_part_snaps_to_the_top_one_as_to_the_bottom_one(string bayName)
@@ -75,7 +76,7 @@ public class ServiceBay521Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_one_node_part_held_between_the_outer_and_inner_node_snaps_to_the_outer_one()
     {
         var cat = Catalogue();
@@ -95,7 +96,7 @@ public class ServiceBay521Tests
         Assert.Equal("node_stack_bottom", onBottom!.Value.ParentNode.Key);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_service_bay_window_has_an_open_close_row_and_the_choice_is_kept()
     {
         var cat = Catalogue();
@@ -113,7 +114,7 @@ public class ServiceBay521Tests
         Assert.True(PartWindowModel.EditorStartsExtended(bay, draft.Entries[0].LaunchSettings ?? default));
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_part_with_the_animation_module_gets_the_editor_row_except_engines_grapples_and_one_shots()
     {
         var cat = Catalogue();

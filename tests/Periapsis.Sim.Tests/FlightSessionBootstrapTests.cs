@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// the bootstrap: the part count is counted from the craft file's text, the home body id and Kerbin's radius are stock
 /// constants, and the runway and pad positions are the measured constants in <see cref="DemoFreePlaySession"/>.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FlightSessionBootstrapTests
 {
     /// <summary>Kerbin's equatorial radius in stock content, metres.</summary>
@@ -50,7 +51,7 @@ public class FlightSessionBootstrapTests
 
     private static double DegreesOf(double radians) => radians * 180.0 / System.Math.PI;
 
-    [Fact]
+    [InstallFact]
     public void Pad_launch_spawns_the_craft_on_the_home_body_pad()
     {
         var corpus = KerbalX();
@@ -77,7 +78,7 @@ public class FlightSessionBootstrapTests
         Assert.InRange(padRadius, KerbinRadiusMetres - 1_000, KerbinRadiusMetres + 5_000);
     }
 
-    [Fact]
+    [InstallFact]
     public void Runway_launch_spawns_at_the_measured_runway_threshold()
     {
         var corpus = KerbalX();
@@ -104,7 +105,7 @@ public class FlightSessionBootstrapTests
             "runway spawn should be well away from the pad");
     }
 
-    [Fact]
+    [InstallFact]
     public void Orbital_spawn_places_the_craft_in_a_circle_at_the_requested_altitude()
     {
         var corpus = KerbalX();
@@ -128,7 +129,7 @@ public class FlightSessionBootstrapTests
         Assert.InRange(sma, KerbinRadiusMetres + altitude - 1_000, KerbinRadiusMetres + altitude + 1_000);
     }
 
-    [Fact]
+    [InstallFact]
     public void Legacy_demo_body_id_is_remapped_to_the_home_body()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -144,7 +145,7 @@ public class FlightSessionBootstrapTests
         Assert.Equal(KerbinBodyId, FlightSessionBootstrap.HomeBodyId);
     }
 
-    [Fact]
+    [InstallFact]
     public void Space_centre_entry_ignores_the_craft_and_spawns_no_vessel()
     {
         var corpus = KerbalX();
@@ -161,7 +162,7 @@ public class FlightSessionBootstrapTests
         Assert.Empty(result.Session.World.Vessels);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_path_that_does_not_exist_resolves_to_null()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

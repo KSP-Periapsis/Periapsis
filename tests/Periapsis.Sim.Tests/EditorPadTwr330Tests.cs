@@ -12,12 +12,13 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 330: the editor's stage TWR is the sea-level one, so it agrees with the flight readout on the pad at full throttle (it read the vacuum thrust: about 2 against 1.59).</summary>
+[Trait("Tier", "Install")]
 public class EditorPadTwr330Tests
 {
     private readonly ITestOutputHelper _out;
     public EditorPadTwr330Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Editor_twr_matches_the_pad_readout_at_full_throttle()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -25,7 +26,7 @@ public class EditorPadTwr330Tests
         var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft");
         if (!File.Exists(craftPath)) return;
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var load = EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue);

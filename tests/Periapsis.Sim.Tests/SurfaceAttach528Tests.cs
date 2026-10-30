@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 528: every part whose attach rules allow a surface mount can be surface mounted, and a surface-mounted part shows no free marker on the node it used.</summary>
+[Trait("Tier", "Install")]
 public class SurfaceAttach528Tests
 {
     private readonly ITestOutputHelper _out;
@@ -16,10 +17,10 @@ public class SurfaceAttach528Tests
     private static PartCatalogue? Catalogue()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        return root == null ? null : InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_part_that_allows_a_surface_attach_can_be_mounted_on_a_tank()
     {
         var cat = Catalogue();
@@ -42,7 +43,7 @@ public class SurfaceAttach528Tests
         Assert.Empty(failures);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_surface_mounted_part_shows_no_free_stack_node_on_the_node_it_used()
     {
         var cat = Catalogue();
@@ -76,7 +77,7 @@ public class SurfaceAttach528Tests
         Assert.Empty(failures);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("commDish", true)]
     [InlineData("longAntenna", true)]
     [InlineData("fuelTank", false)]
@@ -88,7 +89,7 @@ public class SurfaceAttach528Tests
         Assert.Equal(expected, EditorPlacement.IsRadialFirst(cat.ByName[name]));
     }
 
-    [Fact]
+    [InstallFact]
     public void Plan537_a_part_picked_off_a_sloped_surface_mount_comes_up_upright_but_a_stack_part_keeps_its_rotation()
     {
         var tilt = Periapsis.Sim.Math.Quat.FromAxisAngle(Periapsis.Sim.Math.Vec3.UnitZ, System.Math.PI / 4);
@@ -101,7 +102,7 @@ public class SurfaceAttach528Tests
         Assert.True((kept - tilt.Rotate(Periapsis.Sim.Math.Vec3.UnitY)).Magnitude < 1e-9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_relay_dish_has_a_surface_node_and_mounts()
     {
         var cat = Catalogue();

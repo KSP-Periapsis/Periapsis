@@ -13,6 +13,7 @@ namespace Periapsis.Data.Tests;
 /// the resolver. Stock has no part with a PART-level <c>model</c> key and none that needs the <c>_v2</c> fallback, so
 /// those branches run on a throwaway GameData tree.
 /// </summary>
+[Trait("Tier", "Install")]
 public class PartModelPathResolverTests : IDisposable
 {
     private readonly string _temp = Path.Combine(Path.GetTempPath(), "periapsis-model-path-" + Guid.NewGuid().ToString("N"));
@@ -38,7 +39,7 @@ public class PartModelPathResolverTests : IDisposable
 
     // ----- Synthetic tree: branches stock does not exercise -----
 
-    [Fact]
+    [InstallFact]
     public void Direct_model_key_is_gamedata_rooted_and_gets_mu_appended()
     {
         var expected = Touch("GameData", "Mod", "Parts", "Thing.mu");
@@ -51,7 +52,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.Named, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Direct_model_key_wins_over_MODEL_node_and_mesh()
     {
         var expected = Touch("GameData", "A", "direct.mu");
@@ -64,7 +65,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(expected, r!.Value.Path);
     }
 
-    [Fact]
+    [InstallFact]
     public void MODEL_node_wins_over_mesh_and_first_MODEL_with_a_model_key_is_used()
     {
         var expected = Touch("GameData", "B", "second.mu");
@@ -77,7 +78,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal("B/second", r.Value.Reference);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mesh_key_is_relative_to_the_config_folder()
     {
         var expected = Touch("GameData", "Mod", "Part", "shape.mu");
@@ -89,7 +90,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.Named, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mesh_key_without_extension_gets_mu_appended()
     {
         var expected = Touch("GameData", "Mod", "Part", "shape.mu");
@@ -100,7 +101,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(expected, r!.Value.Path);
     }
 
-    [Fact]
+    [InstallFact]
     public void Model_key_falls_back_to_v2_folder_and_file()
     {
         var expected = Touch("GameData", "Mod", "Cap_v2", "Cap_v2.mu");
@@ -112,7 +113,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.V2Fallback, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mesh_key_falls_back_to_v2_folder_and_file_keeping_the_extension()
     {
         var expected = Touch("GameData", "Mod", "Cap_v2", "body_v2.mu");
@@ -124,7 +125,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.V2Fallback, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mesh_key_falls_back_to_the_single_mu_in_the_config_folder()
     {
         var expected = Touch("GameData", "Mod", "Part", "only.mu");
@@ -137,7 +138,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.SingleMuFallback, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mesh_key_with_two_mu_files_and_no_match_returns_the_named_path()
     {
         Touch("GameData", "Mod", "Part", "one.mu");
@@ -150,7 +151,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.Named, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Model_key_with_nothing_on_disk_returns_the_named_path()
     {
         Directory.CreateDirectory(GameData);
@@ -162,13 +163,13 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.Named, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_without_a_model_reference_resolves_to_null()
     {
         Assert.Null(PartModelPathResolver.Resolve(Part("name = a\nMODEL\n{\nscale = 1,1,1\n}"), GameData, GameData));
     }
 
-    [Fact]
+    [InstallFact]
     public void FindPartNode_searches_nested_nodes_by_name()
     {
         var file = ConfigParser.Parse("OUTER\n{\nPART\n{\nname = x\n}\nINNER\n{\nPART\n{\nname = y\nmesh = y.mu\n}\n}\n}\n").File!;
@@ -191,7 +192,7 @@ public class PartModelPathResolverTests : IDisposable
         return PartModelPathResolver.Resolve(node!, Path.GetDirectoryName(cfg)!, gameData);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_MODEL_node_part_resolves_to_the_listed_file()
     {
         var root = KspCorpus.InstallRoot;
@@ -206,7 +207,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.True(File.Exists(r.Value.Path));
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_MODEL_node_part_with_a_shared_assets_folder_resolves_there()
     {
         var root = KspCorpus.InstallRoot;
@@ -220,7 +221,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.True(File.Exists(r.Value.Path));
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_mesh_key_part_resolves_beside_its_config()
     {
         var root = KspCorpus.InstallRoot;
@@ -234,7 +235,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(PartModelSource.Named, r.Value.Source);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_mesh_key_that_does_not_resolve_uses_the_single_mu_in_its_folder()
     {
         var root = KspCorpus.InstallRoot;
@@ -249,7 +250,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal("MPO_Probe.mu", r.Value.Reference);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_prebuilt_part_without_a_model_resolves_to_null()
     {
         var root = KspCorpus.InstallRoot;
@@ -259,7 +260,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Null(ResolveStock(gd, Path.Combine("Squad", "Parts", "Prebuilt", "flag.cfg"), "flag"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_stock_part_that_names_a_model_resolves_to_an_existing_file_except_the_removed_v1_models()
     {
         var root = KspCorpus.InstallRoot;
@@ -315,7 +316,7 @@ public class PartModelPathResolverTests : IDisposable
         + "VARIANT\n{\nname = White\nGAMEOBJECTS\n{\nfoamCone = false\nnose = true\n}\n}\n"
         + "VARIANT\n{\nname = Orange\nGAMEOBJECTS\n{\nfoamCone = true\nnose = false\n}\n}\n}";
 
-    [Fact]
+    [InstallFact]
     public void Base_variant_objects_in_the_second_MODEL_select_it()
     {
         WriteModel("foam", "foamCone", "foamCol");
@@ -326,7 +327,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(cover, r!.Value.Path);
     }
 
-    [Fact]
+    [InstallFact]
     public void Base_variant_objects_in_the_first_MODEL_keep_the_first()
     {
         var first = WriteModel("foam", "nose", "foamCone");
@@ -337,7 +338,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(first, r!.Value.Path);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_first_MODEL_that_names_no_listed_object_is_kept_when_later_models_hold_the_shown_ones()
     {
         // An engine plate: the plate is the first model, the shrouds the variants switch are the later ones.
@@ -349,7 +350,7 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(plate, r!.Value.Path);
     }
 
-    [Fact]
+    [InstallFact]
     public void Several_MODELs_without_variants_still_use_the_first()
     {
         var first = WriteModel("foam", "foamCone");

@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 131: the payload fairing's shell profile, read from the craft part's <c>ModuleProceduralFairing</c>.</summary>
+[Trait("Tier", "Install")]
 public class FairingShellTests
 {
     private readonly ITestOutputHelper _out;
@@ -48,7 +49,7 @@ public class FairingShellTests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Profile_is_read_in_order_with_its_heights_and_radii()
     {
         var shell = FairingShell.FromCraftPart(CraftDocument.Parse(FairingCraft).Parts[0]);
@@ -61,11 +62,11 @@ public class FairingShellTests
         Assert.Equal(0.5, shell.TopRadius, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Part_without_the_module_has_no_shell() =>
         Assert.Null(FairingShell.FromCraftPart(CraftDocument.Parse(FairingCraft).Parts[1]));
 
-    [Fact]
+    [InstallFact]
     public void Radius_is_interpolated_and_null_outside_the_profile()
     {
         var shell = FairingShell.FromCraftPart(CraftDocument.Parse(FairingCraft).Parts[0])!;
@@ -76,7 +77,7 @@ public class FairingShellTests
         Assert.Null(shell.RadiusAt(5.01));
     }
 
-    [Fact]
+    [InstallFact]
     public void Silhouette_and_surface_areas_follow_the_profile()
     {
         var shell = FairingShell.FromCraftPart(CraftDocument.Parse(FairingCraft).Parts[0])!;
@@ -87,7 +88,7 @@ public class FairingShellTests
         Assert.Equal(System.Math.PI * 2.5 * 3 + System.Math.PI * 1.75 * slant, shell.SurfaceArea(), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Malformed_or_short_profiles_give_no_shell()
     {
         var oneSection = ModuleNode(("h", "0"), ("r", "1"));
@@ -115,7 +116,7 @@ public class FairingShellTests
     }
 
     /// <summary>Census over every craft file of the install: how many carry a fairing, and the shell profile ranges.</summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_census_of_fairing_craft()
     {
         var root = KspCorpus.InstallRoot;

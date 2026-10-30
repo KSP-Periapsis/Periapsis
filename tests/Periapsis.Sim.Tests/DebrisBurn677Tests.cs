@@ -17,6 +17,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 677: a stage dropped with its engine lit keeps burning beside the controlled vessel (thrust, propellant, plume set), at the throttle it was
 /// left at; a solid motor burns at full thrust whatever the throttle; a stage dropped at zero throttle with a liquid engine coasts.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DebrisBurn677Tests
 {
     private readonly ITestOutputHelper _out;
@@ -94,8 +95,8 @@ public class DebrisBurn677Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-burn677-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -146,7 +147,7 @@ public class DebrisBurn677Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_dropped_liquid_stage_left_burning_thrusts_and_uses_its_propellant_and_one_left_at_zero_throttle_coasts()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;
@@ -160,7 +161,7 @@ public class DebrisBurn677Tests
         Assert.True(cold.SpeedGain < 1.0 && cold.MassDrop < 1e-6, $"a stage left at zero throttle gained {cold.SpeedGain:F3} m/s and used {cold.MassDrop:F3} kg");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_solid_motor_left_burning_keeps_its_full_thrust_whatever_the_throttle_was()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) return;

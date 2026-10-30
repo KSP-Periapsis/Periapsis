@@ -14,6 +14,7 @@ using SysMath = System.Math;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 690 (owner design): the lag, the heat ramp, the glow the project gives a part whose model has none, and the fan's spin.</summary>
+[Trait("Tier", "Install")]
 public class PartGlow690Tests
 {
     private readonly ITestOutputHelper _out;
@@ -24,7 +25,7 @@ public class PartGlow690Tests
         var root = KspCorpus.InstallRoot;
         if (root == null) return null;
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         return (catalogue, gameData);
     }
 
@@ -34,7 +35,7 @@ public class PartGlow690Tests
         return path is not null && File.Exists(path) ? MuMeshExtractor.ExtractFile(path) : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void Lag_warms_up_faster_and_cools_down_slower_than_the_configs_own_time_constant()
     {
         // The stock 0.001 is 16.67 s: 2.5 s up, 6.67 s down. A near-instant clip (0.5, 0.033 s) is left alone.
@@ -44,7 +45,7 @@ public class PartGlow690Tests
         Assert.True(GlowDesign.EffectiveSpeed(0.001, true) > GlowDesign.EffectiveSpeed(0.001, false));
     }
 
-    [Fact]
+    [InstallFact]
     public void Own_clip_is_dark_at_rest_and_brightens_to_white_yellow()
     {
         var clip = GlowDesign.OwnClip();
@@ -59,7 +60,7 @@ public class PartGlow690Tests
         Assert.Equal(0.72, At(1, 1.0), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_of_the_parts_that_get_their_own_glow()
     {
         if (Stock() is not { } stock) return;
@@ -82,7 +83,7 @@ public class PartGlow690Tests
         Assert.Equal(3, others);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mainsail_glows_in_seconds_at_full_throttle_and_cools_slowly_after_cut_off()
     {
         if (Stock() is not { } stock) return;
@@ -106,7 +107,7 @@ public class PartGlow690Tests
         Assert.True(after.R > 0.2f && after.R < warm.R, "still a visible red after 5 s");
     }
 
-    [Fact]
+    [InstallFact]
     public void Fan_spins_with_the_throttle_idles_while_running_and_slows_after_cut_off()
     {
         if (Stock() is not { } stock) return;

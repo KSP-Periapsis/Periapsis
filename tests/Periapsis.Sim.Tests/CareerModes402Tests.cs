@@ -19,6 +19,7 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 402 (career step 01): the mode table, the difficulty presets and options, game.json and career.json, and the rules that read a difficulty today.</summary>
+[Trait("Tier", "Install")]
 public class CareerModes402Tests
 {
     private static string TempRoot() => Path.Combine(Path.GetTempPath(), "periapsis-402-" + System.Guid.NewGuid().ToString("N"));
@@ -31,7 +32,7 @@ public class CareerModes402Tests
 
     // ---- the mode table ---------------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Sandbox", false, false, false, false, false, false, false, false, false)]
     [InlineData("Science", false, true, false, false, false, true, false, false, true)]
     [InlineData("Career", true, true, true, true, true, true, true, true, true)]
@@ -48,7 +49,7 @@ public class CareerModes402Tests
         Assert.Equal(options, GameModeRules.HasDifficultyOptions(mode));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(null, "Sandbox")]
     [InlineData("  ", "Sandbox")]
     [InlineData("career", "Career")]
@@ -57,7 +58,7 @@ public class CareerModes402Tests
     public void A_mode_name_is_matched_ignoring_case_and_an_unknown_one_has_no_canonical_name(string? text, string? expected) =>
         Assert.Equal(expected, GameModeRules.Canonical(text));
 
-    [Fact]
+    [InstallFact]
     public void An_unknown_mode_has_no_system_but_keeps_plan_344s_crew_rule()
     {
         Assert.False(GameModeRules.HasFunds("Scenario"));
@@ -66,7 +67,7 @@ public class CareerModes402Tests
         Assert.Equal("Scenario", GameModeRules.DisplayName(" Scenario "));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_crew_rule_of_plan_344_reads_through_the_flags()
     {
         Assert.True(GameModeRules.CrewReturnsAtOnce(null));
@@ -78,7 +79,7 @@ public class CareerModes402Tests
 
     // ---- presets and options ----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_presets_are_the_five_names_of_the_dictionary_and_only_normal_is_known()
     {
         Assert.Equal(new[] { "Easy", "Normal", "Moderate", "Hard" }, DifficultyPresets.Rows.Select(r => r.Name).ToArray());
@@ -86,7 +87,7 @@ public class CareerModes402Tests
         Assert.All(DifficultyPresets.Rows, r => Assert.False(string.IsNullOrWhiteSpace(r.Source)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Normal_values_are_the_install_readings_with_neutral_multipliers()
     {
         var normal = DifficultyPresets.Create("normal");
@@ -101,7 +102,7 @@ public class CareerModes402Tests
         Assert.False(normal.AutoHireCrews || normal.IndestructibleFacilities || normal.AllowStockVessels);
     }
 
-    [Fact]
+    [InstallFact]
     public void Create_hands_out_copies_and_an_unknown_name_starts_a_custom_game_from_normal()
     {
         var a = DifficultyPresets.Create("Normal");
@@ -113,7 +114,7 @@ public class CareerModes402Tests
         Assert.Equal("Custom", DifficultyPresets.Create("nonsense").Preset);
     }
 
-    [Fact]
+    [InstallFact]
     public void Custom_is_detected_when_any_value_differs_from_the_preset()
     {
         var d = DifficultyPresets.Create("Normal");
@@ -126,7 +127,7 @@ public class CareerModes402Tests
         Assert.Equal("Custom", d.DetectedPreset());
     }
 
-    [Fact]
+    [InstallFact]
     public void A_preset_whose_values_are_not_known_keeps_its_name_until_a_value_changes()
     {
         var hard = DifficultyPresets.Create("Hard");
@@ -140,7 +141,7 @@ public class CareerModes402Tests
         Assert.Equal("Normal", plain.DetectedPreset());
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_option_reads_and_writes_in_the_unit_the_player_sees()
     {
         var d = DifficultyPresets.Create("Normal");
@@ -161,7 +162,7 @@ public class CareerModes402Tests
         Assert.All(DifficultyOptions.All, o => Assert.Contains(o.Effect, new[] { DifficultyEffect.Active, DifficultyEffect.Stored }));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_difficulty_page_lists_only_what_the_mode_has()
     {
         Assert.Empty(DifficultyOptions.For("Sandbox"));
@@ -180,7 +181,7 @@ public class CareerModes402Tests
         Assert.Contains("allowQuicksave", science);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Starting Funds: <<1>>", "Starting Funds")]
     [InlineData("Crew respawn timer: <<1>> hours", "Crew respawn timer")]
     [InlineData("Reputation Rewards:<<1>>%", "Reputation Rewards")]
@@ -188,7 +189,7 @@ public class CareerModes402Tests
     [InlineData("Part Upgrades: yes", "Part Upgrades: yes")]
     public void An_option_label_drops_its_value_placeholder(string text, string expected) => Assert.Equal(expected, DifficultyOptions.LabelStem(text));
 
-    [Fact]
+    [InstallFact]
     public void Every_text_key_is_in_the_installs_dictionary_and_the_mode_cards_read()
     {
         var root = KspCorpus.InstallRoot;
@@ -210,7 +211,7 @@ public class CareerModes402Tests
             Assert.DoesNotContain("<<", texts.OptionLabel(option));
     }
 
-    [Fact]
+    [InstallFact]
     public void Texts_without_a_dictionary_show_their_keys_and_list_them()
     {
         var texts = new CareerTexts(null);
@@ -220,7 +221,7 @@ public class CareerModes402Tests
 
     // ---- game.json and career.json ----------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void A_sandbox_game_is_written_as_before_with_no_difficulty_and_no_career_file()
     {
         var root = TempRoot();
@@ -242,7 +243,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_career_game_stores_its_mode_difficulty_and_a_career_file_with_the_starting_values()
     {
         var root = TempRoot();
@@ -280,7 +281,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_science_game_has_science_but_no_funds_or_reputation()
     {
         var root = TempRoot();
@@ -301,7 +302,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_science_or_career_game_with_no_difficulty_given_stores_normal()
     {
         var root = TempRoot();
@@ -320,7 +321,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_game_file_written_before_the_difficulty_existed_reads_as_the_defaults()
     {
         var root = TempRoot();
@@ -345,7 +346,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_difficulty_with_missing_fields_keeps_normals_values_for_them()
     {
         var read = JsonConvert.DeserializeObject<GameDifficulty>("{\"preset\":\"Custom\",\"allowQuicksave\":false}")!;
@@ -354,7 +355,7 @@ public class CareerModes402Tests
         Assert.Equal(7200.0, read.RespawnTimerSeconds, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Career_state_round_trips_and_a_missing_or_damaged_file_reads_empty()
     {
         var root = TempRoot();
@@ -388,7 +389,7 @@ public class CareerModes402Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Deleting_a_game_takes_its_career_file_with_it_and_overwriting_starts_fresh()
     {
         var root = TempRoot();
@@ -430,7 +431,7 @@ public class CareerModes402Tests
         return world;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_respawn_timer_sets_when_a_lost_person_returns()
     {
         var world = CrashedWorld(respawn: true, delaySeconds: 5400);
@@ -442,7 +443,7 @@ public class CareerModes402Tests
         Assert.Equal(new[] { "Pilot_1" }, world.Roster.ReleaseRespawned(world.UniversalTime + 5400.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void With_missing_crews_not_respawning_a_lost_person_has_no_return_time_and_never_comes_back()
     {
         var world = CrashedWorld(respawn: false, delaySeconds: 5400);
@@ -455,7 +456,7 @@ public class CareerModes402Tests
         Assert.Equal(CrewStatus.Missing, world.Roster.Find("Pilot_1")!.Status);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_default_respawn_delay_is_the_installs_two_hours()
     {
         Assert.Equal(7200.0, CrewRoster.RespawnDelaySeconds, 6);
@@ -465,7 +466,7 @@ public class CareerModes402Tests
         Assert.Contains("back in the roster at once", TrackingStationModel.TerminateText(1, true, 2.0));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_messages_say_when_missing_crews_never_return()
     {
         var lost = new[] { "Jeb" };
@@ -474,7 +475,7 @@ public class CareerModes402Tests
         Assert.Contains("do not return", Periapsis.Sim.Messages.MessageTexts.TerminatedBody("Ship", lost, false, ""));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_revert_needs_a_record_and_the_difficultys_permission()
     {
         var record = new RevertRecord("Craft", "c.craft", "VAB", "Pad", 0.0, "x");
@@ -494,7 +495,7 @@ public class CareerModes402Tests
 
     // ---- the seams of plans 406 and 407 ------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Sandbox", false)]
     [InlineData(null, false)]
     [InlineData("Scenario", false)]
@@ -506,7 +507,7 @@ public class CareerModes402Tests
         Assert.Equal(GameModeRules.HasScience(mode), Periapsis.Sim.Science.ScienceModeGate.Enabled(mode));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_career_state_is_the_ledgers_balance_and_holds_the_folded_texts()
     {
         var state = new CareerState { Science = 30 };

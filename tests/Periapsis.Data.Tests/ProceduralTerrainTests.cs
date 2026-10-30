@@ -6,6 +6,7 @@ using Periapsis.Data.Scene;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 347: procedural terrain of the bodies without a height map, and the stored rotation periods.</summary>
+[Trait("Tier", "Install")]
 public class ProceduralTerrainTests
 {
     private static readonly int[] MaplessBodyIds = { 4, 7, 9, 15, 16 };
@@ -31,7 +32,7 @@ public class ProceduralTerrainTests
 
     // ---- no install needed -------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Terms_AddInStoredOrder_AndAreDeterministic()
     {
         var terrain = new ProceduralBodyTerrain(99, new ProceduralHeightTerm[]
@@ -47,7 +48,7 @@ public class ProceduralTerrainTests
         Assert.Equal(8000 + 150 - 700, terrain.MaximumPossibleMetres(), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Seed_ChangesTheField()
     {
         var a = new RollingNoiseTerm(1, 1, 1000, 6, 0.5, 6);
@@ -59,7 +60,7 @@ public class ProceduralTerrainTests
         Assert.True(differing > 40, $"{differing} of 50 points differ");
     }
 
-    [Fact]
+    [InstallFact]
     public void Field_HasNoSeamAtTheDateLineOrPole()
     {
         var terrain = new ProceduralBodyTerrain(99, new ProceduralHeightTerm[] { new RollingNoiseTerm(1, 7, 5000, 8, 0.5, 8) });
@@ -75,7 +76,7 @@ public class ProceduralTerrainTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void PlanetTerm_IsBoundedAndHasALevelFloor()
     {
         var term = new PlanetNoiseTerm(100, 23123, 5000, 4, 0.4, 10, 0.4, 50, 0.5);
@@ -95,7 +96,7 @@ public class ProceduralTerrainTests
         Assert.InRange(max, 3500, term.MaximumMetres);
     }
 
-    [Fact]
+    [InstallFact]
     public void Sampler_UsesTheProceduralTerrain_ForAnyQuery()
     {
         var sampler = BodyElevationSampler.BuildFromBindings(Array.Empty<HeightBinding>());
@@ -114,7 +115,7 @@ public class ProceduralTerrainTests
         Assert.Equal(0.0, sampler.MaximumProceduralElevationMetres(5), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void NaturalElevation_IsTheTerrain_AndALevelledSiteFlattensOnTopOfIt()
     {
         var sampler = BodyElevationSampler.BuildFromBindings(Array.Empty<HeightBinding>());
@@ -138,7 +139,7 @@ public class ProceduralTerrainTests
         Assert.False(sampler.TryGetNaturalElevationMetres(1, lat, lon, out _)); // no map and no terrain
     }
 
-    [Fact]
+    [InstallFact]
     public void MeanMetres_IsDeterministicAndInsideTheRange()
     {
         var terrain = new ProceduralBodyTerrain(7, new ProceduralHeightTerm[] { new RollingNoiseTerm(1, 5, 2000, 4, 0.5, 3) });
@@ -149,7 +150,7 @@ public class ProceduralTerrainTests
 
     // ---- install-backed (return early when no install is found; AGENTS.md "Install-backed tests") ----------------------------
 
-    [Fact]
+    [InstallFact]
     public void Install_MaplessBodies_AreExactlyTheFiveWithNoHeightMap()
     {
         var sf = LoadAssets();
@@ -163,7 +164,7 @@ public class ProceduralTerrainTests
         Assert.DoesNotContain(11, all.Keys);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_Terms_HaveSaneStoredParameters()
     {
         var sf = LoadAssets();
@@ -205,7 +206,7 @@ public class ProceduralTerrainTests
         Assert.Equal(1, offsets);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_HomeBodyNoiseTerm_ReproducesTheRecordedRollingLayer()
     {
         // OBS-2026-10-14 section 1 (plan 256): the home body's positive rolling layer has mean 241.6 m and sd 52.9 m. The home body's own
@@ -220,7 +221,7 @@ public class ProceduralTerrainTests
         Assert.InRange(sd, 52.9 - 6, 52.9 + 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_MaplessBodies_HaveReliefUpToTheirStoredAmplitudes()
     {
         var sf = LoadAssets();
@@ -245,7 +246,7 @@ public class ProceduralTerrainTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Plan609_Install_OnlyTheStarAndTheGasGiantHaveNoTerrain()
     {
         // Plan 609: a body with neither a height map nor procedural terrain has no ground to land on; the contract chain uses that to skip a landing step. Ids 1..17 are the install's bodies.
@@ -259,7 +260,7 @@ public class ProceduralTerrainTests
         Assert.Contains(1, without);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_StoredRotationPeriods_AllSeventeenBodies()
     {
         var sf = LoadAssets();
@@ -272,12 +273,12 @@ public class ProceduralTerrainTests
             Assert.InRange(kv.Value, 5_000, 2_000_000);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_GeneratedBodyConfig_GivesEveryOrbitingBodyAPeriod()
     {
         var dir = KspCorpus.KspDataDirectory;
         if (dir == null) return;
-        var text = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dir), dir);
+        var text = InstallCache.StockBodiesText(dir);
         var periods = new Dictionary<string, double>();
         string? name = null;
         foreach (var raw in text.Split('\n'))
@@ -299,7 +300,7 @@ public class ProceduralTerrainTests
         Assert.Equal(65_517.859375, periods["Duna"], 6); // flag clear: the stored value
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_RotationFlags_SevenSynchronousBodies_HomeBodyStoresASolarDay()
     {
         var sf = LoadAssets();

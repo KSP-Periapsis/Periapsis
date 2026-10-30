@@ -7,9 +7,10 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// Tests for the static object placement and named location readers (docs/17 §2.3, §3.1).
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityPlacementTests
 {
-    [Fact]
+    [InstallFact]
     public void StaticObjectPlacement_Found()
     {
         // 0C1973EC instances: 45 corpus-wide (docs/17 §3.1). In sharedassets9 we find a subset.
@@ -26,7 +27,7 @@ public class FacilityPlacementTests
         Assert.True(placements.Count > 0, "expected at least some 0C1973EC instances");
     }
 
-    [Fact]
+    [InstallFact]
     public void StaticObjectPlacement_DirectionVectors()
     {
         // Direction vectors found at offset −256 from object end (docs/17 §3.1).
@@ -44,7 +45,7 @@ public class FacilityPlacementTests
         Assert.True(withVector > 0, "expected at least some placements with direction vectors");
     }
 
-    [Fact]
+    [InstallFact]
     public void NamedLocation_Found()
     {
         // 6A102EB8 instances: 8 corpus-wide, 7 on the home body (docs/17 §2.3).
@@ -61,7 +62,7 @@ public class FacilityPlacementTests
         Assert.True(locations.Count > 0, "expected at least some 6A102EB8 instances");
     }
 
-    [Fact]
+    [InstallFact]
     public void NamedLocation_DisplayNames()
     {
         // Named locations carry display name strings (docs/17 §2.3).

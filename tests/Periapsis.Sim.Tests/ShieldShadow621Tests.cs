@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 621: a tiny reaction wheel on top of a pod, heat shield below, re-entering shield first at 2,500 m/s from 40 km, must not glow;
 /// the same pod flown sideways does heat. Corpus-guarded.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ShieldShadow621Tests
 {
     private readonly ITestOutputHelper _out;
@@ -52,10 +53,10 @@ public class ShieldShadow621Tests
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var session = DemoFreePlaySession.Create(
             bodyId: StockBodyConfigGenerator.GetBodyId("Kerbin"), altitudeAboveSurface: 40_000,
-            bodiesConfigText: StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir),
+            bodiesConfigText: InstallCache.StockBodiesText(dataDir),
             externalCraftPath: craftPath, externalPartCatalogue: catalogue,
             externalResourceDensities: Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData),
             physicsConfig: PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg")),
@@ -105,7 +106,7 @@ public class ShieldShadow621Tests
         return (wheelPeak, podPeak, wheelArea);
     }
 
-    [Fact]
+    [InstallFact]
     public void Reaction_wheel_behind_the_shield_stays_cool_and_the_same_craft_sideways_heats()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null) { _out.WriteLine("no install"); return; }

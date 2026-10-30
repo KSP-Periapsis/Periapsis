@@ -11,42 +11,12 @@ namespace Periapsis.Data.Tests;
 /// Plan 510: where the base of each building's model stands against the space centre's ground plane (site-local y = 24.8, docs/17 section 5.3), for every upgradable building at every level.
 /// Corpus test (returns early when no install is present). The numbers are the gap in metres: positive = the lowest vertex is above the ground (floats), negative = below it (buried foundation).
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilitySeating510Tests
 {
-    private const double GroundY = 24.8;
     private readonly ITestOutputHelper _out;
 
     public FacilitySeating510Tests(ITestOutputHelper o) => _out = o;
-
-    /// <summary>Lowest vertex of a prefab in the parent frame of its facility node, scaled and rotated by the node (y is up; the nodes only yaw).</summary>
-    private static (double MinY, string Where) LowestVertex(ObjectNode root)
-    {
-        double min = double.MaxValue;
-        string where = "";
-        void Visit(ObjectNode node, double[] parent)
-        {
-            if (!node.IsActive)
-                return;
-            var world = ReferenceEquals(node, root) || node.StaticBatchWindow is not null ? Identity() : Mul(parent, Trs(node.Position, node.Rotation, node.Scale));
-            foreach (var mesh in node.Meshes)
-            {
-                var p = mesh.Positions;
-                for (int i = 0; i + 2 < p.Length; i += 3)
-                {
-                    var y = world[1] * p[i] + world[5] * p[i + 1] + world[9] * p[i + 2] + world[13];
-                    if (y < min)
-                    {
-                        min = y;
-                        where = node.Name;
-                    }
-                }
-            }
-            foreach (var child in node.Children)
-                Visit(child, world);
-        }
-        Visit(root, Identity());
-        return (min, where);
-    }
 
     /// <summary>The y (rounded to 1 cm) most ground-mesh vertices stand at, and the lowest of the non-ground vertices: the surface that meets the terrain, and the lowest thing that does not.</summary>
     private static (double GroundMode, int GroundCount, double LowestOther, string OtherWhere) Surface(ObjectNode root)
@@ -88,7 +58,7 @@ public class FacilitySeating510Tests
         return (best.Key / 100.0, best.Value, lowestOther, otherWhere);
     }
 
-    [Fact]
+    [InstallFact]
     public void Print_the_ground_surface_of_each_building_level()
     {
         if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
@@ -109,25 +79,7 @@ public class FacilitySeating510Tests
         }
     }
 
-    [Fact]
-    public void Print_the_gap_between_each_building_level_and_the_ground_plane()
-    {
-        if (KspCorpus.InstallRoot is not { } root || FacilitySiteSource.Open(root) is not { } source) { _out.WriteLine("no install"); return; }
-        foreach (var node in source.Catalogue.Nodes)
-        {
-            if (node.Tiers is null)
-                continue;
-            for (int level = 1; level <= 3; level++)
-            {
-                var result = source.Extract(FacilitySelection.ChosenTierRef(node, level));
-                if (result.RootNode is null)
-                    continue;
-                var (minY, where) = LowestVertex(result.RootNode);
-                var gap = node.LocalPosition.Y + minY * node.LocalScale.Y - GroundY;
-                _out.WriteLine($"{node.Name,-24} level {level}: node y {node.LocalPosition.Y:F3}, lowest vertex {minY:F3} ({where}), gap to ground {gap:F3} m");
-            }
-        }
-    }
+    // The gap print (lowest vertex against the ground plane) moved to docs/analysis-tools/installprobes (plan 759 slice 2).
 
     private static double[] Identity() => new double[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 

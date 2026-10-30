@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 501: the jets' throttle clips (nozzle, flaps, exhaust light) and the engine mode a clip follows, against the install's own fields.</summary>
+[Trait("Tier", "Install")]
 public class PartGlow501Tests
 {
     private readonly ITestOutputHelper _out;
@@ -24,7 +25,7 @@ public class PartGlow501Tests
         var root = KspCorpus.InstallRoot;
         if (root == null) return null;
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         return (catalogue, gameData);
     }
 
@@ -36,7 +37,7 @@ public class PartGlow501Tests
         return PartGlow.Create(def, MuMeshExtractor.ExtractFile(path).Animations)!;
     }
 
-    [Fact]
+    [InstallFact]
     public void Mode_matching_follows_the_named_engine_only()
     {
         Assert.True(PartGlow.ModeMatches(PartGlow.AnyEngineMode, false));
@@ -47,7 +48,7 @@ public class PartGlow501Tests
         Assert.False(PartGlow.ModeMatches(1, false));
     }
 
-    [Fact]
+    [InstallFact]
     public void Turbojet_reads_its_engine_names_and_plays_each_nozzle_clip_in_its_own_mode()
     {
         if (Stock() is not { } stock) return;
@@ -82,7 +83,7 @@ public class PartGlow501Tests
         Assert.Equal(1.0 - System.Math.Exp(-10.0 / 5.0), heat.Position, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Ramjet_nozzle_clip_drives_flaps_and_a_light_whose_curves_the_install_gives()
     {
         if (Stock() is not { } stock) return;
@@ -113,7 +114,7 @@ public class PartGlow501Tests
         Assert.Equal(0.0, nozzle.Position, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Fan_spin_clip_that_sets_a_speed_and_not_a_position_is_not_played_by_position()
     {
         if (Stock() is not { } stock) return;
@@ -127,7 +128,7 @@ public class PartGlow501Tests
         Assert.True(fan.Spins);
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_of_the_jets_throttle_clips()
     {
         if (Stock() is not { } stock) return;

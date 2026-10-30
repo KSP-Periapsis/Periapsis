@@ -12,6 +12,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 413: the Munsplorer ascent at full throttle and throttled, per-band losses, and the drag force against a by-hand value from the cubes and the atmosphere.</summary>
+[Trait("Tier", "Install")]
 public class AscentDrag413Tests
 {
     private readonly ITestOutputHelper _out;
@@ -196,7 +197,7 @@ public class AscentDrag413Tests
         return new Result(dvT, gravT, dragT, steerT, slT, apo, peri, hud0 - hudEnd, t);
     }
 
-    [Fact]
+    [InstallFact]
     public void Munsplorer_ascent_per_band_losses_and_drag_by_hand()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -212,7 +213,7 @@ public class AscentDrag413Tests
     }
 
     /// <summary>Thrust and flow against throttle at the pad and at 10 km: thrust is linear in throttle, flow too, so the effective Isp does not move with the throttle.</summary>
-    [Fact]
+    [InstallFact]
     public void Munsplorer_thrust_and_flow_are_linear_in_throttle_at_low_altitude()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

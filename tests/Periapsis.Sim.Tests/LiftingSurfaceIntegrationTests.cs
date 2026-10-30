@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Tests;
 /// Integration coverage for lifting-surface aggregation in <see cref="VesselAeroSampler"/>
 /// and corpus-wide parsing in <see cref="LiftingSurfaceData"/> (plan 021b).
 /// </summary>
+[Trait("Tier", "Install")]
 public class LiftingSurfaceIntegrationTests
 {
     // -----------------------------------------------------------------------
@@ -78,7 +79,7 @@ public class LiftingSurfaceIntegrationTests
     /// With identity assembly rotation, the correct normal is B.Rotate(UnitZ) = -UnitY, and
     /// body +Z is perpendicular to -UnitY → zero lift (only induced drag remains).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Flow_in_surface_plane_produces_zero_lift()
     {
         var (parts, normalBody) = BuildFinInBodyFrame(Quat.Identity);
@@ -99,7 +100,7 @@ public class LiftingSurfaceIntegrationTests
     /// Flow with a 5° component toward the fin's +Z face (along the normal in body frame)
     /// should produce nonzero lift, perpendicular to the flow, opposing the normal component.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Small_AoA_produces_lift_opposing_normal_component()
     {
         var (parts, normalBody) = BuildFinInBodyFrame(Quat.Identity);
@@ -128,7 +129,7 @@ public class LiftingSurfaceIntegrationTests
     /// <summary>
     /// Flipping the sign of the AoA (flow hits the other face) should produce equal and opposite lift.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Flipped_AoA_produces_opposite_lift()
     {
         var (parts, _) = BuildFinInBodyFrame(Quat.Identity);
@@ -153,7 +154,7 @@ public class LiftingSurfaceIntegrationTests
     /// <summary>
     /// Spanwise flow (along the fin's span, part +X mapped to body frame) should produce zero lift.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Spanwise_flow_produces_zero_lift()
     {
         var (parts, _) = BuildFinInBodyFrame(Quat.Identity);
@@ -172,7 +173,7 @@ public class LiftingSurfaceIntegrationTests
     /// <summary>
     /// A fin rotated 90° around the stack axis should have its lift rotated 90° too.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Rotated_fin_produces_rotated_lift()
     {
         // Fin at identity assembly rotation.
@@ -220,14 +221,14 @@ public class LiftingSurfaceIntegrationTests
     /// the flow 5° off the nose, the fins' torque must turn the nose back toward the flow, and the
     /// two fins edge-on to the tilt must add no lift.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Real_basicFin_ring_gives_restoring_torque()
     {
         var dataDir = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
         if (dataDir == null)
             return; // No reference install on this machine.
         var installRoot = System.IO.Path.GetDirectoryName(dataDir)!;
-        var (catalogue, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(installRoot, "GameData", "Squad", "Parts", "Aero"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(installRoot, "GameData", "Squad", "Parts", "Aero"));
         var wings = LiftingSurfaceData.Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName);
         Assert.True(wings.ContainsKey("basicFin"), "basicFin must resolve as a lifting surface");
         var physics = Periapsis.Data.Physics.PhysicsConfig.ParseFile(System.IO.Path.Combine(installRoot, "Physics.cfg"));
@@ -265,7 +266,7 @@ public class LiftingSurfaceIntegrationTests
     /// For identity pose, normal = B.Rotate(UnitZ) = -UnitY. Velocity must have a Y component
     /// to produce lift (the old test used pure -X flow which was in the surface plane → zero AoA).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Wing_off_CoM_produces_lift_and_torque()
     {
         var physics = DragCubeSamplerTests.Fixture();
@@ -315,7 +316,7 @@ public class LiftingSurfaceIntegrationTests
     /// A craft with zero lifting-surface parts produces identical results when join is null
     /// vs empty dictionary. Uses only vacuum conditions (zero speed) so no drag-cube fixture needed.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Null_lifting_surfaces_reproduces_prior_behavior()
     {
         var physics = DragCubeSamplerTests.Fixture();
@@ -346,7 +347,7 @@ public class LiftingSurfaceIntegrationTests
         Assert.Equal(resultNull.NetTorque.Z, resultEmpty.NetTorque.Z);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_parse_reports_matched_total()
     {
         // Build from the reference install's Squad/Parts tree (skip test if no install).
@@ -359,7 +360,7 @@ public class LiftingSurfaceIntegrationTests
         if (!System.IO.Directory.Exists(partsPath))
             return; // Can't find parts dir.
 
-        var (catalogue, errors) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(partsPath);
         var data = LiftingSurfaceData.Build(catalogue.Parts);
 
         // Stock winged parts carry ModuleLiftingSurface, so a correct reader MUST resolve some.
@@ -405,7 +406,7 @@ public class LiftingSurfaceIntegrationTests
     /// Flow in the surface plane produces only induced drag; flow along the normal produces max lift.
     /// Updated for plan 049: normal = part +Z through body basis = -UnitY for identity pose.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Different_flow_directions_yield_different_forces()
     {
         var physics = DragCubeSamplerTests.Fixture();
@@ -447,7 +448,7 @@ public class LiftingSurfaceIntegrationTests
     /// of attack gives the same lift as a wing of that area, perpendicular to the flow and opposing the flow's
     /// component along the normal.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Control_surface_entry_lifts_like_a_wing_of_the_same_area()
     {
         var physics = DragCubeSamplerTests.Fixture();

@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 625: the config database reads what the fixed-path readers read on the stock install, and takes a mod's nodes in on the modded copy.</summary>
+[Trait("Tier", "Install")]
 public sealed class ConfigDatabase625Tests
 {
     private readonly ITestOutputHelper _output;
@@ -81,7 +82,7 @@ public sealed class ConfigDatabase625Tests
         return (parts, deprecated, errors, directories);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_parts_equal_the_per_file_reader_down_to_the_node_text()
     {
         var root = KspCorpus.InstallRoot;
@@ -111,7 +112,7 @@ public sealed class ConfigDatabase625Tests
         _output.WriteLine($"stock parts: {catalogue.Parts.Count} ({catalogue.ListedParts.Count} listed), node text identical for all");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_resources_equal_the_per_file_reader()
     {
         var root = KspCorpus.InstallRoot;
@@ -136,7 +137,7 @@ public sealed class ConfigDatabase625Tests
         _output.WriteLine($"stock resources: {densities.Count}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_definition_catalogues_equal_the_single_file_readers()
     {
         var root = KspCorpus.InstallRoot;
@@ -237,7 +238,7 @@ public sealed class ConfigDatabase625Tests
     }
 
     /// <summary>Plan 629 task A: the expansion's experiments are read; a part runs one only through a ModuleScienceExperiment that names it, everything else stays unoffered.</summary>
-    [Fact]
+    [InstallFact]
     public void Expansion_experiments_are_read_and_stay_inert_without_a_carrying_module()
     {
         var root = KspCorpus.InstallRoot;
@@ -259,7 +260,7 @@ public sealed class ConfigDatabase625Tests
         Assert.Equal(56, experiments.All.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_node_carries_its_source_file()
     {
         var root = KspCorpus.InstallRoot;
@@ -277,7 +278,7 @@ public sealed class ConfigDatabase625Tests
         Assert.DoesNotContain('\\', part.SourceNode.SourceFile!);
     }
 
-    [Fact]
+    [InstallFact]
     public void Modded_copy_database_holds_the_mod_nodes_and_resources()
     {
         var real = KspCorpus.RealInstallRoot;
@@ -321,7 +322,7 @@ public sealed class ConfigDatabase625Tests
         _output.WriteLine($"definitions: {experiments.All.Count} experiments, {tree.All.Count} tech nodes");
     }
 
-    [Fact]
+    [InstallFact]
     public void Boot_reads_the_database_once_and_reports_it()
     {
         var root = KspCorpus.InstallRoot;

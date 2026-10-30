@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 660: the patch dialect applied to a config database (docs/40 §10): one fixture per operator, selector, pass and gate, then the corpus.</summary>
+[Trait("Tier", "Install")]
 public sealed class PatchApply660Tests : IDisposable
 {
     private readonly ITestOutputHelper _output;
@@ -49,7 +50,7 @@ public sealed class PatchApply660Tests : IDisposable
         "PART\n{\n name = a\n mass = 2\n cost = 100\n tags = x, y, z\n k = 1\n k = 2\n k = 3\n MODULE\n {\n  name = M1\n  v = 5\n }\n MODULE\n {\n  name = M2\n  v = 6\n }\n RESOURCE\n {\n  name = R1\n  amount = 10\n }\n}\n" +
         "PART\n{\n name = b\n mass = 4\n}\n";
 
-    [Fact]
+    [InstallFact]
     public void Edit_value_and_arithmetic()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @mass = 3\n @cost *= 1.5\n @cost += 10\n @cost -= 1\n @cost /= 2\n}\n"));
@@ -60,7 +61,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(0, db.PatchReport.UnexplainedSkips);
     }
 
-    [Fact]
+    [InstallFact]
     public void Value_index_and_array_index()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @k,1 = 20\n @k,-1 = 30\n @tags[1] = Q\n @tags[2] *= 1\n}\n"));
@@ -71,14 +72,14 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(0, db.PatchReport.UnexplainedSkips);
     }
 
-    [Fact]
+    [InstallFact]
     public void Regex_replace()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @tags ^= :(\\w), :$1;:\n}\n"));
         Assert.Equal("x;y;z", Val(Part(db, "a"), "tags"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Value_create_delete_and_unindexed_delete_removes_all()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n %mass = 9\n %new = 1\n &new = 2\n &other = 3\n !k = x\n !cost,0 = x\n added = 7\n}\n"));
@@ -91,7 +92,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal("7", Val(a, "added"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Node_edit_delete_copy_insert()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -107,7 +108,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal("10", Val(resources[0], "amount"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Node_edit_or_create_and_create_if_absent()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -122,7 +123,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal("R5", Val(r[1], "name"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Top_level_copy_delete_create()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -135,7 +136,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal("c", Val(Part(db, "c"), "name"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Names_wildcard_alternatives_index()
     {
         var db = Db(("Mod/p.cfg", "PART\n{\n name = tank1\n}\nPART\n{\n name = tank2\n}\nPART\n{\n name = pod\n}\nPART\n{\n name = other\n}\n"),
@@ -152,7 +153,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Null(Val(Part(db, "tank2"), "first"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Has_clauses()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -175,7 +176,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Null(Val(a, "h8"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Needs_folders_dlls_negation_or_and_for_names()
     {
         Directory.CreateDirectory(Path.Combine(_root, "Mod B"));
@@ -198,7 +199,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.True(db.PatchReport.GateClosed >= 2);
     }
 
-    [Fact]
+    [InstallFact]
     public void Needs_inside_plain_nodes()
     {
         Directory.CreateDirectory(Path.Combine(_root, "Here"));
@@ -210,7 +211,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(new[] { "a", "y" }, db.TopLevel("PART").Select(n => Val(n.Node, "name")).ToArray());
     }
 
-    [Fact]
+    [InstallFact]
     public void Passes_run_in_documented_order()
     {
         // Each patch appends its tag to 'order'; the files are in an order that would give the wrong result if the file order alone decided.
@@ -221,14 +222,14 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(new[] { "first", "default", "forAlpha", "beforeBeta", "forBeta", "afterBeta", "lastAlpha", "final" }, Vals(a, "order"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Later_patches_see_earlier_results_and_files_run_in_path_order()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/a.cfg", "@PART[a]\n{\n @mass *= 10\n}\n"), ("Mod/b.cfg", "@PART[a]\n{\n @mass += 1\n}\n"));
         Assert.Equal("21", Val(Part(db, "a"), "mass"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Unsupported_constructs_are_skipped_and_reported_with_file_and_line()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -250,7 +251,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(3, db.PatchReport.StatementsSkipped);
     }
 
-    [Fact]
+    [InstallFact]
     public void Variable_references_read_the_tree_as_it_is_now()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
@@ -271,7 +272,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(0, db.PatchReport.UnexplainedSkips);
     }
 
-    [Fact]
+    [InstallFact]
     public void Zero_match_statements_are_listed()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[nothing]\n{\n @mass = 1\n}\n"));
@@ -279,7 +280,7 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Contains("Mod/q.cfg:1", db.PatchReport.ZeroMatchList[0]);
     }
 
-    [Fact]
+    [InstallFact]
     public void No_patches_leaves_the_database_alone()
     {
         var db = Db(("Mod/p.cfg", BaseParts));
@@ -311,7 +312,7 @@ public sealed class PatchApply660Tests : IDisposable
     }
 
     /// <summary>The cost of the patch step at boot (plan 660), measured on the stock install and on the modded copy; the stock database is untouched.</summary>
-    [Fact]
+    [InstallFact]
     public void Boot_cost_on_stock_and_modded_install()
     {
         var stock = KspCorpus.InstallRoot;
@@ -342,7 +343,7 @@ public sealed class PatchApply660Tests : IDisposable
     /// The corpus acceptance (plan 623 phase 5): the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>, else the real install) is patched with no unexplained skip.
     /// Prints the report. Returns early without a mod folder.
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Corpus_is_patched_with_no_unexplained_skip()
     {
         var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;

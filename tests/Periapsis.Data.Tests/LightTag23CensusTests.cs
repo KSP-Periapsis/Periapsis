@@ -13,6 +13,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 124 M1 (docs/02 §8.8.3): census and falsification of the tag-23 chunk as a light. Corpus test: early-returns
 /// when no install is present. The census prints; the assertions are the falsification tests that earn the labels.
 /// </summary>
+[Trait("Tier", "Install")]
 public class LightTag23CensusTests
 {
     private readonly ITestOutputHelper _out;
@@ -46,7 +47,7 @@ public class LightTag23CensusTests
         foreach (var g in groups.Take(12)) _out.WriteLine($"      {g.Key,-14} {g.Count()} of {total}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Tag23_census_and_light_hypothesis()
     {
         var root = KspCorpus.InstallRoot;
@@ -177,7 +178,7 @@ public class LightTag23CensusTests
     /// Plan 124 M2: lit intensity per ModuleLight part, and how many parts carry a model light but no ModuleLight
     /// (those stay off, so the count is the cost of that rule).
     /// </summary>
-    [Fact]
+    [InstallFact]
     public void Lit_intensity_and_non_module_light_parts()
     {
         var root = KspCorpus.InstallRoot;

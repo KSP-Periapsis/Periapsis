@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// </list>
 /// They need the reference install and return early without one.
 /// </summary>
+[Trait("Tier", "Install")]
 public class TurnDirection278Tests
 {
     private readonly ITestOutputHelper _out;
@@ -57,7 +58,7 @@ public class TurnDirection278Tests
     private static double FlightInputPitchDown() =>
         FlightInputRules.Evaluate(new FlightInputFrame { PitchNoseDownHeld = true, DeltaTime = Dt, CurrentWarp = 1.0 }).PitchRate;
 
-    [Fact]
+    [InstallFact]
     public void Yaw_right_held_on_the_runway_raises_the_heading()
     {
         var result = Create(Path.Combine("Ships", "SPH", "Aeris 4A.craft"), runway: true, onPad: true);
@@ -118,7 +119,7 @@ public class TurnDirection278Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Yaw_right_in_space_turns_the_nose_toward_the_physical_right()
     {
         var session = OrbitSession();
@@ -133,7 +134,7 @@ public class TurnDirection278Tests
     }
 
     /// <summary>Plan 330: a rocket on the pad has its pilot's right to the east: the HUD reads heading 090 and a yaw-right command tips the nose east (it read 270 and tipped west).</summary>
-    [Fact]
+    [InstallFact]
     public void Rocket_on_the_pad_reads_heading_090_and_its_right_is_east()
     {
         var result = Create(Path.Combine("Ships", "VAB", "Kerbal X.craft"), runway: false, onPad: true);
@@ -154,7 +155,7 @@ public class TurnDirection278Tests
     }
 
     /// <summary>Plan 330: launched from the pad, holding D leans the rocket east (the nose's horizontal part points east, heading 090); it leaned west before.</summary>
-    [Fact]
+    [InstallFact]
     public void Holding_D_after_lift_off_leans_the_pad_rocket_east()
     {
         var result = Create(Path.Combine("Ships", "VAB", "Kerbal X.craft"), runway: false, onPad: true);
@@ -185,7 +186,7 @@ public class TurnDirection278Tests
         Assert.InRange(hud.HeadingDegrees, 60.0, 120.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Roll_right_in_space_takes_the_right_wing_down()
     {
         var session = OrbitSession();
@@ -223,7 +224,7 @@ public class TurnDirection278Tests
         return (state.Velocity, axes, expected);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("right")]
     [InlineData("up")]
     [InlineData("forward")]
@@ -246,7 +247,7 @@ public class TurnDirection278Tests
         Assert.InRange(along / pushed.Value.ExpectedDv, 0.9, 1.1);
     }
 
-    [Fact]
+    [InstallFact]
     public void Pitch_nose_down_in_space_takes_the_nose_below_the_horizon()
     {
         var session = OrbitSession();

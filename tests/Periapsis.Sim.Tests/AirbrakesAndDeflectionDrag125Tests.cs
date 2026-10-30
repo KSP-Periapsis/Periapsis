@@ -19,6 +19,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 125: the airbrake deflects on the brake input and brakes through its deflection cube; every control surface flies
 /// the cube of its current deflection.
 /// </summary>
+[Trait("Tier", "Install")]
 public class AirbrakesAndDeflectionDrag125Tests
 {
     private const double Deg = System.Math.PI / 180.0;
@@ -57,7 +58,7 @@ public class AirbrakesAndDeflectionDrag125Tests
     // Cube blend
     // -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Deflection_blends_neutral_toward_pos_for_positive_and_neg_for_negative()
     {
         var set = SurfaceCubes(neutral: 0.1, pos: 1.5, neg: 1.0);
@@ -74,7 +75,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         Assert.Equal(-0.5, DragCubeBlend.ForDeflection(set, -90 * Deg, range)!.Centre.Z, 12);
     }
 
-    [Fact]
+    [InstallFact]
     public void Deflection_is_null_without_all_three_labels_or_a_range()
     {
         Assert.Null(DragCubeBlend.ForDeflection(new PartDragCubes("x/y", new[] { Cube("Default", 1) }), 0.1, 0.3));
@@ -87,7 +88,7 @@ public class AirbrakesAndDeflectionDrag125Tests
     // Airbrake deflection
     // -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Brake_on_deflects_the_airbrake_to_70_degrees_at_20_degrees_per_second_and_brake_off_returns_it()
     {
         var parts = new List<CraftAssemblyPart> { Part("brake_1", "brake", new Vec3(0, 0, -2)) };
@@ -119,7 +120,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         Assert.Equal(0.0, state.DeflectionOf("brake_1"), 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_airbrake_takes_no_part_in_steering_and_the_brake_does_not_move_a_control_surface()
     {
         var parts = new List<CraftAssemblyPart>
@@ -191,7 +192,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         return (surfaceState, session.ActivePhysics!.Value.Velocity.Magnitude);
     }
 
-    [Fact]
+    [InstallFact]
     public void Braking_deflects_the_airbrake_in_flight_and_slows_the_craft_more_than_coasting()
     {
         var off = Fly(brake: false);
@@ -206,7 +207,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         Assert.True(on.Speed < off.Speed - 0.5, $"brake on {on.Speed} should be well below brake off {off.Speed}");
     }
 
-    [Fact]
+    [InstallFact]
     public void No_brake_and_no_steering_gives_exactly_the_drag_of_the_craft_without_the_surface_state()
     {
         // Nothing deflects, so no cube is overridden: the label choice (the first label, "neutral") is what flew before.
@@ -247,7 +248,7 @@ public class AirbrakesAndDeflectionDrag125Tests
             dragOcclusion: occlusion).DragForce.Magnitude;
     }
 
-    [Fact]
+    [InstallFact]
     public void Shipped_airbrake_at_70_degrees_drags_several_times_its_neutral_drag()
     {
         if (Fixture(out var physics, out var cubes) == null) { _out.WriteLine("no install"); return; }
@@ -267,7 +268,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         Assert.InRange(half, System.Math.Min(neutral, full), System.Math.Max(neutral, full));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_shipped_elevon_at_full_deflection_flies_its_deflection_cube()
     {
         if (Fixture(out var physics, out var cubes) == null) { _out.WriteLine("no install"); return; }
@@ -287,7 +288,7 @@ public class AirbrakesAndDeflectionDrag125Tests
                        + $"neg {Raw(set.ByLabel["fullDeflectionNeg"]):F3} N");
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_shipped_surface_and_airbrake_lists_neutral_first_and_both_deflections()
     {
         if (Fixture(out _, out var cubes) == null) { _out.WriteLine("no install"); return; }
@@ -310,7 +311,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         Assert.Equal(names.Length, ok);
     }
 
-    [Fact]
+    [InstallFact]
     public void Positive_deflection_force_is_opposite_to_the_side_the_positive_cube_is_displaced_toward()
     {
         // Sign mapping evidence: assembly +Z is body -Y. The sampler's positive deflection pushes the surface down

@@ -14,13 +14,14 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 346: the other launch sites and the ground levelled under the placed objects (docs/17 §13.5 to §13.8).
 /// </summary>
+[Trait("Tier", "Install")]
 public class SurfaceSites346Tests
 {
     private readonly ITestOutputHelper _out;
 
     public SurfaceSites346Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void RunwaysAndPads_AreToldApart_AndSurfaceObjectSitesAreEverythingButThePadAndTheRunway()
     {
         Assert.True(SpawnSite.Runway.IsRunway());
@@ -39,7 +40,7 @@ public class SurfaceSites346Tests
         Assert.False(RevertRule.FromRunway("CovePad", SpawnSite.Runway));
     }
 
-    [Fact]
+    [InstallFact]
     public void ABoundingSphere_HoldsTheWorld()
     {
         var world = new FacilityCollisionWorld();
@@ -53,7 +54,7 @@ public class SurfaceSites346Tests
         Assert.Equal(Vec3.Zero, emptyCentre);
     }
 
-    [Fact]
+    [InstallFact]
     public void TheFlattens_AreTheIslandTheSecondCentreAndTheFourMobilePads_AndTheIslandIsPinnedToItsDeck()
     {
         if (KspCorpus.InstallRoot is not { } root || SharedElevation.Get(root) is not { } catalogue)
@@ -69,7 +70,7 @@ public class SurfaceSites346Tests
         Assert.All(flattens.Where(f => f.Name != "IslandAirfield"), f => Assert.Null(f.Flatten.CentreElevationMetres));
     }
 
-    [Fact]
+    [InstallFact]
     public void WithTheFlattensOn_TheGroundUnderTheIslandDeckIsTheDeckPlane_AndFarAwayItIsUntouched()
     {
         if (KspCorpus.InstallRoot is not { } root || SharedElevation.Get(root) is not { } catalogue)
@@ -104,7 +105,7 @@ public class SurfaceSites346Tests
         Assert.Equal(farBefore, farAfter, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void ARunwaySpawn_StandsOnTheDeck_FacingEast()
     {
         if (KspCorpus.InstallRoot is not { } root || SurfaceObjectSource.Open(root) is not { } source)

@@ -11,11 +11,12 @@ namespace Periapsis.Sim.Tests;
 /// Plan 709: the home body's terrain with this project's procedural relief. Land (the elevation map at or over sea level) is never drawn under the
 /// sea, and the sea keeps its map height (the relief used to lift a map sea into land with puddles, and dip a low desert under the water).
 /// </summary>
+[Trait("Tier", "Install")]
 public class OceanTerrain709Tests
 {
     private const double D = System.Math.PI / 180;
 
-    [Fact]
+    [InstallFact]
     public void Home_body_land_never_dips_under_the_sea_and_the_sea_is_not_raised()
     {
         if (Periapsis.Data.Tests.KspCorpus.InstallRoot is not { } root) return;
@@ -42,7 +43,7 @@ public class OceanTerrain709Tests
         Assert.True(land > 100_000 && sea > 100_000, $"land {land}, sea {sea}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Camera_clearance_leaves_a_camera_under_the_sea_alone()
     {
         // The head measures the camera's height over the drawn ground (the sea bed), not over the sea: 10 m under a sea 50 m deep is 40 m of clear water.

@@ -10,12 +10,13 @@ namespace Periapsis.Data.Tests;
 /// Plan 103 (docs/02 §8.9): object-chunk tag 6 is a box collider, size then centre. Corpus test: early-returns when no
 /// install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BoxColliderTag6_103Tests
 {
     private readonly ITestOutputHelper _out;
     public BoxColliderTag6_103Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Tag6_census_and_radial_decoupler_extracts_whole()
     {
         var root = KspCorpus.InstallRoot;

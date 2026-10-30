@@ -10,13 +10,14 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 706: a non-root part with a wheel attached keeps the wheel when it is picked up and put down again.</summary>
+[Trait("Tier", "Install")]
 public class PickupWheel706Tests
 {
     private readonly ITestOutputHelper _out;
 
     public PickupWheel706Tests(ITestOutputHelper output) => _out = output;
 
-    [Theory]
+    [InstallTheory]
     [InlineData("roverWheel1")]
     [InlineData("roverWheel2")]
     [InlineData("roverWheel3")]
@@ -29,7 +30,7 @@ public class PickupWheel706Tests
     {
         if (KspCorpus.InstallRoot == null)
             return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(KspCorpus.InstallRoot, "GameData")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(KspCorpus.InstallRoot, "GameData")).Catalogue;
         var tank = cat.ByName["fuelTank"];
         var pod = cat.ByName["mk1pod_v2"];
         var wp = cat.ByName[wheel];

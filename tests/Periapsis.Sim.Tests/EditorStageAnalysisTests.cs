@@ -12,6 +12,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// 052 Block 3: editor stage analysis (Δv/TWR per stage) and empty-stage removal.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorStageAnalysisTests
 {
     private readonly ITestOutputHelper _out;
@@ -30,7 +31,7 @@ public class EditorStageAnalysisTests
     private static readonly AttachmentNode StackTop = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
     private static readonly AttachmentNode StackBottom = Node("node_stack_bottom", 0, -1, 0, 0, -1, 0);
 
-    [Fact]
+    [InstallFact]
     public void Empty_stage_removed_when_last_member_detached()
     {
         var draft = new EditorAssemblyDraft();
@@ -54,7 +55,7 @@ public class EditorStageAnalysisTests
         Assert.Equal(1, draft.StageCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void Pickup_and_putback_preserves_stage()
     {
         var draft = new EditorAssemblyDraft();
@@ -83,14 +84,14 @@ public class EditorStageAnalysisTests
         Assert.Equal(0, restored.Stage);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_single_stage_produces_dv_and_twr()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var draft = new EditorAssemblyDraft();
@@ -147,14 +148,14 @@ public class EditorStageAnalysisTests
         Assert.True(row.ThrustToWeightRatio > 0, "TWR should be positive for a craft with engines.");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_total_dv_equals_sum_of_stages()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var draft = new EditorAssemblyDraft();
@@ -196,14 +197,14 @@ public class EditorStageAnalysisTests
         Assert.True(System.Math.Abs(total - sum) < 1e-6, "Total Δv should equal sum of stage Δv.");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_editor_masses_in_tonnes_and_decoupler_feed_give_hand_computed_dv()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         // The editor copies PartDefinition.MassTonnes (tonnes) into each entry; the analysis read it
@@ -245,14 +246,14 @@ public class EditorStageAnalysisTests
         Assert.Equal(engineRow.VacuumThrustToWeightRatio, vac.ThrustToWeightRatio, precision: 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_decoupler_staged_with_next_engine_drops_spent_side_before_that_engine_burns()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         double? M(string n) => catalogue.ByName[n].MassTonnes;
 
@@ -302,14 +303,14 @@ public class EditorStageAnalysisTests
         Assert.Equal(2398.3358241288515, EditorStageAnalysis.TotalDeltaV(rows), precision: 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_decoupler_only_stage_shows_twr_of_carried_core_engine()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         double? M(string n) => catalogue.ByName[n].MassTonnes;
 
@@ -342,7 +343,7 @@ public class EditorStageAnalysisTests
         Assert.True(dropStage.DeltaVMetresPerSecond > 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stage_analysis_synthetic_single_stage_no_install()
     {
         // Build a minimal craft from synthetic PartDefinitions — no KSP install needed.

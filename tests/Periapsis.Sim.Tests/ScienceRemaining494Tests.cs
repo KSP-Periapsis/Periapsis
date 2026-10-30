@@ -8,9 +8,10 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 494 (owner design choice): an experiment's button shows the science still to gain in the situation and biome of now.</summary>
+[Trait("Tier", "Install")]
 public class ScienceRemaining494Tests
 {
-    [Theory]
+    [InstallTheory]
     [InlineData(null, "")]
     [InlineData(0.0, " · 0")]
     [InlineData(5.0, " · 5")]
@@ -41,7 +42,7 @@ public class ScienceRemaining494Tests
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
-    [Fact]
+    [InstallFact]
     public void Install_the_crew_window_report_label_carries_the_science_value_plan_552()
     {
         var s = Pad("Science");
@@ -57,7 +58,7 @@ public class ScienceRemaining494Tests
         Assert.DoesNotContain("+", s.CrewReportButtonLabel(name));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_sandbox_shows_no_figure()
     {
         var s = Pad("Sandbox");
@@ -68,7 +69,7 @@ public class ScienceRemaining494Tests
         Assert.DoesNotContain(s.GetAvailableActions(0, pod), a => a.Label.Contains('·'));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_science_game_shows_the_full_value_then_nothing_once_the_result_is_held_and_less_after_the_archive_earned_some()
     {
         var s = Pad("Science");

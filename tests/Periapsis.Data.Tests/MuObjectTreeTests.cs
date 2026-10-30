@@ -14,6 +14,7 @@ namespace Periapsis.Data.Tests;
 /// Synthetic bytes are written from docs/02's layout, not through the reader's own helpers; the corpus tests
 /// early-return when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class MuObjectTreeTests
 {
     private readonly ITestOutputHelper _out;
@@ -21,7 +22,7 @@ public class MuObjectTreeTests
 
     // ── Synthetic ──────────────────────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void Zero_material_renderer_is_twelve_bytes_so_the_next_sibling_attaches_to_the_parent()
     {
         // docs/02 §8.8.1: tag 8, six header bytes, N == 0 -> a 2-byte tail, chunk size 12. The word after it
@@ -59,7 +60,7 @@ public class MuObjectTreeTests
         Assert.Equal(3, walk.ObjectCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void Version0_renderer_is_a_count_then_indices_and_binds_its_material()
     {
         // docs/02 §8.8.1, version 0: tag 8, uint32 count, then count x uint32 material indices (12 bytes for
@@ -89,7 +90,7 @@ public class MuObjectTreeTests
         Assert.Empty(root.Children[0].Children);
     }
 
-    [Fact]
+    [InstallFact]
     public void Animation_trailer_is_one_byte_so_the_next_sibling_attaches_to_the_parent()
     {
         // docs/02 §8.10: after the default clip name the trailer is a single byte. The word after it is
@@ -140,7 +141,7 @@ public class MuObjectTreeTests
 
     // ── Corpus ─────────────────────────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void No_stock_model_needs_the_naked_header_fallback()
     {
         var root = KspCorpus.InstallRoot;
@@ -169,7 +170,7 @@ public class MuObjectTreeTests
         Assert.Equal(0, total);
     }
 
-    [Fact]
+    [InstallFact]
     public void LaunchClamp_tree_follows_the_close_markers()
     {
         var model = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
@@ -190,7 +191,7 @@ public class MuObjectTreeTests
         Assert.Equal(0, model.RecoveredObjectHeaders);
     }
 
-    [Fact]
+    [InstallFact]
     public void LaunchClamp_truss_binds_the_cutout_truss_material()
     {
         var m = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
@@ -209,7 +210,7 @@ public class MuObjectTreeTests
         Assert.Equal(new[] { 1 }, Child(cap, "obj_girdercap_mesh").MaterialIndices);
     }
 
-    [Fact]
+    [InstallFact]
     public void Every_version0_render_mesh_binds_one_material_inside_its_table()
     {
         var root = KspCorpus.InstallRoot;
@@ -244,7 +245,7 @@ public class MuObjectTreeTests
         Assert.Empty(outside);
     }
 
-    [Fact]
+    [InstallFact]
     public void LaunchClamp_release_clip_targets_direct_children_of_its_owner()
     {
         var model = ExtractStock("Squad", "Parts", "Utility", "launchClamp1", "model.mu");
@@ -274,7 +275,7 @@ public class MuObjectTreeTests
         Assert.Contains("hosebonemid", paths);
     }
 
-    [Fact]
+    [InstallFact]
     public void Poodle_thrust_transforms_point_down()
     {
         var model = ExtractStock("Squad", "Parts", "Engine", "liquidEnginePoodle_v2", "LqdEnginePoodle_v2.mu");
@@ -287,7 +288,7 @@ public class MuObjectTreeTests
             AssertVector(0, -1, 0, z);
     }
 
-    [Fact]
+    [InstallFact]
     public void Puff_thrust_transform_points_down_with_a_small_cant()
     {
         var model = ExtractStock("Squad", "Parts", "Engine", "OMSEngine", "Puff_v2.mu");

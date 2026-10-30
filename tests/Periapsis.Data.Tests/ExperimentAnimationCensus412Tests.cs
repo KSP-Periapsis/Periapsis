@@ -9,18 +9,19 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 412: which experiment parts of the install carry an animation in their config, and in which module, printed with the denominator.</summary>
+[Trait("Tier", "Install")]
 public class ExperimentAnimationCensus412Tests
 {
     private readonly ITestOutputHelper _out;
 
     public ExperimentAnimationCensus412Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void Census_of_experiment_parts_and_their_animation_keys()
     {
         if (KspCorpus.InstallRoot is not { } root)
             return;
-        var catalogue = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData")).Catalogue;
         var experimentParts = 0;
         var animated = 0;
         foreach (var part in catalogue.Parts)

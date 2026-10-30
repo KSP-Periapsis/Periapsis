@@ -10,6 +10,6 @@
       <_PeriapsisHaveInstall Condition="'$(_PeriapsisHaveInstall)' == '' And Exists('$(_PeriapsisSibling)KSP_x64_Data/sharedassets9.assets')">true</_PeriapsisHaveInstall>
     </PropertyGroup>
     <Message Importance="high" Condition="'$(_PeriapsisHaveInstall)' != 'true'"
-             Text="[Periapsis] NOTE: no reference install found (PERIAPSIS_KSP_INSTALL unset or invalid). Install-backed tests will be SKIPPED and reported as passed; set PERIAPSIS_KSP_INSTALL to the install root to run them." />
+             Text="[Periapsis] NOTE: no reference install found (PERIAPSIS_KSP_INSTALL unset or invalid). Install-backed tests will be reported as skipped (install tier); set PERIAPSIS_KSP_INSTALL to the install root to run them." />
   </Target>
 </Project>

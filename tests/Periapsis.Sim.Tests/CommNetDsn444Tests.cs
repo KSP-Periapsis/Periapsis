@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// (100 Gm each, combinable, no stated exponent) make a vessel power of about 1.68e11, the level 3 deep space network (250 Gm) then reaches 2.05e11 m, and at 73.4 Gm the signal is about 71 %.
 /// The antenna figures come from the install's part config at run time (install-backed test); the rest is arithmetic on hand-built antennas with the same figures.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CommNetDsn444Tests
 {
     private readonly ITestOutputHelper _out;
@@ -33,7 +34,7 @@ public class CommNetDsn444Tests
 
     // ---- the wiki's worked example -------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Two_88_88_dishes_make_a_vessel_power_of_about_1_68e11()
     {
         var vessel = Summary(Part("a", Dish()), Part("b", Dish())).BestCombinedMetres;
@@ -41,7 +42,7 @@ public class CommNetDsn444Tests
         Assert.InRange(vessel, 1.67e11, 1.69e11);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_level_3_network_reaches_2_05e11_metres_and_the_signal_at_73_4_gm_is_about_71_percent()
     {
         var vessel = Summary(Part("a", Dish()), Part("b", Dish())).BestCombinedMetres;
@@ -52,7 +53,7 @@ public class CommNetDsn444Tests
         Assert.InRange(strength, 0.705, 0.710);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_whole_chain_through_the_solver_gives_the_same_signal()
     {
         var vessel = Summary(Part("a", Dish()), Part("b", Dish())).BestCombinedMetres;
@@ -73,13 +74,13 @@ public class CommNetDsn444Tests
         Assert.False(far.Of("probe")!.Connected);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_88_88_dishes_power_and_combination_come_from_the_part_config()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var parts = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
+        var parts = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var dish = parts.Single(p => p.Name == "commDish");
         var module = ScienceStorageModules.ReadTransmitters(dish).Single();
         _out.WriteLine($"commDish: {module.AntennaType} {module.AntennaPower:E2} m, combinable {module.Combinable}, exponent {module.CombinableExponent?.ToString() ?? "not stated"}");
@@ -93,7 +94,7 @@ public class CommNetDsn444Tests
 
     // ---- the DSN powers by level -----------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void The_dsn_powers_by_level_are_the_wikis_and_the_dsn_modifier_scales_them()
     {
         var levels = DsnPowerRules.ByLevel(FacilityLimitsTable.Default);
@@ -107,7 +108,7 @@ public class CommNetDsn444Tests
 
     // ---- the combination rule --------------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(1, 1.0)]
     [InlineData(2, 1.681792830507429)] // 2^0.75
     [InlineData(3, 2.2795070569547775)] // 3^0.75
@@ -120,7 +121,7 @@ public class CommNetDsn444Tests
 
     private static void Near(double expected, double actual) => Assert.True(System.Math.Abs(actual - expected) <= expected * 1e-9, $"expected {expected:E9}, got {actual:E9}");
 
-    [Fact]
+    [InstallFact]
     public void A_stated_exponent_is_power_weighted_over_the_combinable_antennas()
     {
         // 100 (exponent 0.5) and 50 (exponent 1): P = 100, S = 150, e = (50 + 50) / 150, so 100 x 1.5^(2/3).
@@ -132,7 +133,7 @@ public class CommNetDsn444Tests
         Assert.Equal(100.0 * System.Math.Pow(1.5, 2.0 / 3.0), group.CombinedMetres, 9);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_relaying_vessel_counts_only_its_relay_antennas_and_its_own_link_counts_direct_and_relay()
     {
         // A relay dish of 1e10 and a direct dish of 1e10: the vessel's own link combines both (1e10 x 2^0.75); what it relays for others is the relay antenna alone.
@@ -144,7 +145,7 @@ public class CommNetDsn444Tests
 
     // ---- the strength curve and the path ---------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.0, 1.0)]
     [InlineData(0.5, 0.5)] // x = 0.5: (3 - 1) x 0.25
     [InlineData(0.25, 0.84375)] // x = 0.75: (3 - 1.5) x 0.5625
@@ -153,7 +154,7 @@ public class CommNetDsn444Tests
     public void The_default_signal_is_three_minus_two_x_times_x_squared(double distanceShare, double strength) =>
         Assert.Equal(strength, LinkMath.Strength(distanceShare * 1000.0, 1000.0, CommNetTuning.Default.StrengthCurve), 9);
 
-    [Fact]
+    [InstallFact]
     public void A_multi_hop_path_multiplies_the_hops()
     {
         // Station at 0, relay at 100 km, probe at 150 km, every power 1e6 (range 1 Mm): the hops are 0.9 and 0.95 on the linear curve; on the default curve each is (3 - 2x) x^2.
@@ -170,7 +171,7 @@ public class CommNetDsn444Tests
 
     // ---- the difficulty presets -------------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Easy", false)]
     [InlineData("Normal", true)]
     [InlineData("Moderate", true)]
@@ -182,7 +183,7 @@ public class CommNetDsn444Tests
         Assert.Equal(on, s.CommNetEnabled);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_session_without_a_difficulty_and_a_stored_game_without_the_block_keep_the_network_off()
     {
         Assert.False(TestCraftHelper.CreateSession().CommNetEnabled);

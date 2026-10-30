@@ -12,19 +12,20 @@ namespace Periapsis.Sim.Tests;
 /// 052 Block 1: the staging icon classifier maps every stageable part to a kind, honouring
 /// explicit <c>stagingIcon</c> keys and falling back to module rules otherwise.
 /// </summary>
+[Trait("Tier", "Install")]
 public class StageIconClassifierTests
 {
     private readonly ITestOutputHelper _out;
     public StageIconClassifierTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Corpus_every_stageable_part_is_classified_with_correct_counts()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
 
         var counts = new Dictionary<StageIconKind, int>();
         var total = 0;
@@ -122,14 +123,14 @@ public class StageIconClassifierTests
         Assert.Equal(explicitCount, explicitKindMatches);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unknown_stagingIcon_key_falls_through_to_module_rules()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
 
         // Find a part with an explicit stagingIcon that is NOT one of the four recognised values.
         // If none exists in the corpus, this test is a no-op (the rule is still exercised by the

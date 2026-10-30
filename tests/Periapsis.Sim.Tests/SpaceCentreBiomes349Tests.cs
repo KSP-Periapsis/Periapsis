@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 349 on the reference install (they return early without one): which biomes lie under and around the space centre, and that none of them dresses as sand.</summary>
+[Trait("Tier", "Install")]
 public class SpaceCentreBiomes349Tests
 {
     private readonly ITestOutputHelper _out;
@@ -37,7 +38,7 @@ public class SpaceCentreBiomes349Tests
         return counts;
     }
 
-    [Fact]
+    [InstallFact]
     public void Biomes_under_and_around_the_space_centre_are_not_sand()
     {
         if (Catalog.Value?.Biomes is not { } biomes) { _out.WriteLine("no install"); return; }

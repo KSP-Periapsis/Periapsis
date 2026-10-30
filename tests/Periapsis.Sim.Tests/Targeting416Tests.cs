@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// (automatic near a vessel, the velocity relative to it), the closest approach (against a brute-force scan), the HUD lines, the planner's use of it and the save round trip.
 /// Synthetic bodies (a star, a home body with a moon of realistic proportions), no install needed.
 /// </summary>
+[Trait("Tier", "Slow")]
 public sealed class Targeting414Tests
 {
     private const int HomeId = 20;

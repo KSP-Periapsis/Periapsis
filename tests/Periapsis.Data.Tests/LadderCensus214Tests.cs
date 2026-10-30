@@ -19,6 +19,7 @@ namespace Periapsis.Data.Tests;
 /// <c>RetractableLadder</c>, and how many ladder parts each stock craft has. Corpus test: returns early when no install is
 /// present. It prints the evidence docs/28 quotes and asserts what the spec states as confirmed.
 /// </summary>
+[Trait("Tier", "Install")]
 public class LadderCensus214Tests
 {
     private readonly ITestOutputHelper _out;
@@ -42,7 +43,7 @@ public class LadderCensus214Tests
     private static string Dist<T>(IEnumerable<T> values) where T : notnull =>
         string.Join(", ", values.GroupBy(v => v).OrderBy(g => g.Key.ToString(), StringComparer.Ordinal).Select(g => $"{g.Key}={g.Count()}"));
 
-    [Fact]
+    [InstallFact]
     public void Census_of_ladder_objects()
     {
         var root = KspCorpus.InstallRoot;
@@ -163,13 +164,13 @@ public class LadderCensus214Tests
         Assert.Equal(ladders.Count, capsules + boxes + spheres);
     }
 
-    [Fact]
+    [InstallFact]
     public void Census_of_parts_and_craft()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;
         _out.WriteLine($"{parts.Count} parts, {errors.Count} cfg errors");
 

@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 603: a node in low moon orbit whose escape burn gives a home-body patch: its line and its Pe and Ap markers are in the set.</summary>
+[Trait("Tier", "Slow")]
 public class NextPatchPeriapsis603Tests
 {
     private readonly ITestOutputHelper _out;

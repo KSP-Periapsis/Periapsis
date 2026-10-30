@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// share fuel through fuel lines together with one stage per decoupler pair (outermost first), and the per-stage delta-v splits at each decoupler drop, in the editor
 /// and in flight, equal to the rocket equation per segment.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FuelFlowAsparagus365Tests
 {
     private readonly ITestOutputHelper _out;
@@ -158,7 +159,7 @@ public class FuelFlowAsparagus365Tests
 
     // ---- editor staging ----------------------------------------------------------------------------------------------------
 
-    [Theory]
+    [InstallTheory]
     [InlineData(false, false, true)]
     [InlineData(true, false, true)]
     [InlineData(false, false, false)]
@@ -183,7 +184,7 @@ public class FuelFlowAsparagus365Tests
         Assert.Equal(3, d.StageCount);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_craft_without_fuel_lines_is_staged_as_before()
     {
         var a = new Asparagus();
@@ -226,7 +227,7 @@ public class FuelFlowAsparagus365Tests
         return sum;
     }
 
-    [Fact]
+    [InstallFact]
     public void Flight_burn_empties_the_outer_pair_while_the_core_is_full_then_the_inner_pair_then_the_core()
     {
         var a = Build(innerFirst: false, linesFirst: false, syncEachPart: true);
@@ -326,7 +327,7 @@ public class FuelFlowAsparagus365Tests
 
     // ---- per-stage delta-v -------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Stage_dv_splits_at_each_decoupler_drop_in_the_editor_and_in_flight_and_equals_the_rocket_equation_per_segment()
     {
         var a = Build(innerFirst: false, linesFirst: false, syncEachPart: true);
@@ -371,14 +372,14 @@ public class FuelFlowAsparagus365Tests
 
     // ---- a stock craft with fuel lines -------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Kerbal_X_rows_split_at_each_decoupler_drop_and_editor_and_flight_agree()
     {
         var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (installRoot == null)
             return;
         var gameData = Path.Combine(installRoot, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var decouplers = new HashSet<string>(StringComparer.Ordinal);
         foreach (var def in catalogue.Parts)

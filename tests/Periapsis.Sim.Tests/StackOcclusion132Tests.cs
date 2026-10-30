@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 132: a stack contact reduces the face the part's attach node points along, even when the node sits at the part's
 /// origin. Stock <c>Ariane 5</c> read from the install (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class StackOcclusion132Tests
 {
     private readonly ITestOutputHelper _out;
@@ -37,7 +38,7 @@ public class StackOcclusion132Tests
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return null; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var assembly = CraftAssembly.Build(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue, densities);
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(partDatabase));
@@ -73,7 +74,7 @@ public class StackOcclusion132Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_Ariane_the_Poodle_top_face_is_reduced_by_its_contact_with_the_flat_tank()
     {
         var s = Load("Ariane 5");

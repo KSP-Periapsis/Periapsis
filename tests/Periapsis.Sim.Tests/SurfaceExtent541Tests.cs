@@ -12,6 +12,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 541: the flight's ground contact rests on the drawn skin of a part, not on the corners of its drag-cube box (a box corner at 45 degrees round a 0.625 m fuselage stands 0.26 m beyond the skin).
 /// Install-backed (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class SurfaceExtent541Tests
 {
     private readonly ITestOutputHelper _out;
@@ -19,12 +20,12 @@ public class SurfaceExtent541Tests
 
     private static readonly (double X, double Y, double Z)[] Dirs = PartHullPoints.Directions.ToArray();
 
-    [Fact]
+    [InstallFact]
     public void The_hull_points_of_every_part_stay_within_5_percent_of_the_drawn_mesh_and_the_old_box_corners_did_not()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var cubes = Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
         var hulls = PartHullPoints.Build(cat.Parts, root);
         int compared = 0, boxOutliers = 0, hullOutliers = 0;
@@ -69,12 +70,12 @@ public class SurfaceExtent541Tests
         Assert.True(boxOutliers > 100, "the census must still show the box corners were beyond the skin (else this test measures nothing)");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_Mk1_fuselage_hull_has_no_point_beyond_its_round_skin()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var hulls = PartHullPoints.Build(new[] { cat.ByName["MK1Fuselage"] }, root);
         var points = hulls["MK1Fuselage"];
         // The part is 0.625 m in radius about its Y axis (the line between its stack nodes), 1.938 m long.
@@ -98,7 +99,7 @@ public class SurfaceExtent541Tests
         return s;
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Aeris 4A")]
     [InlineData("Mallard")]
     [InlineData("Osprey")]

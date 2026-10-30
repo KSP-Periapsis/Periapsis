@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 522: a capsule and the stage it separates from, both in the atmosphere at ~2 km and ~200 m/s, must each decelerate
 /// as drag / mass: the stage (about 3-4 times heavier, similar frontal area) must not fly on far longer than the capsule.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SeparationDrag522Tests
 {
     private readonly ITestOutputHelper _out;
@@ -108,15 +109,15 @@ public class SeparationDrag522Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Lone_pod_drag_is_smooth_over_ten_seconds()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-pod522-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -156,15 +157,15 @@ public class SeparationDrag522Tests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Capsule_and_stage_decelerate_by_their_own_drag_over_mass()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-sep522-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

@@ -12,6 +12,7 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 422 (career step 10): the Mission Control view model, the messages the engine's notices become, and the hub click. Amounts are the fixture's round numbers (a trivial flag at home: advance 2000, reward 5000, reputation 10 and 5).</summary>
+[Trait("Tier", "Install")]
 public class MissionControl422Tests
 {
     private static (DemoFreePlaySession S, CareerState State, MissionControlModel Model) Open(Action<DemoFreePlaySession>? setup = null)
@@ -24,7 +25,7 @@ public class MissionControl422Tests
         return (s, state, s.MissionControl);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_hub_resolves_mission_control_to_its_own_click_and_a_career_game_has_the_model_available()
     {
         Assert.Equal(HubClickKind.OpenMissionControl, HubFacilityRules.Resolve("MissionControl", false).Kind);
@@ -39,7 +40,7 @@ public class MissionControl422Tests
         Assert.NotNull(s);
     }
 
-    [Fact]
+    [InstallFact]
     public void Offers_are_sorted_by_when_they_go_away_and_the_filter_narrows_them()
     {
         var (s, _, model) = Open();
@@ -59,7 +60,7 @@ public class MissionControl422Tests
         Assert.Equal("Milestone", MissionControlModel.TypeLabel(ContractTypes.Progression));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_archive_lists_milestones_and_finished_contracts_newest_first()
     {
         var (s, _, model) = Open();
@@ -74,7 +75,7 @@ public class MissionControl422Tests
         Assert.Contains(model.Rows(), r => r.Id == flag.Id && r.State == ContractState.Declined);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_detail_has_marks_parameters_deadlines_and_the_reward_rows()
     {
         var (s, _, model) = Open();
@@ -97,7 +98,7 @@ public class MissionControl422Tests
         Assert.True(s.Contracts.Book.Find(flag.Id)!.Read); // opening the detail marks the offer read
     }
 
-    [Fact]
+    [InstallFact]
     public void The_penalty_notes_say_what_declining_and_cancelling_cost()
     {
         var (s, _, model) = Open(x => { });
@@ -114,7 +115,7 @@ public class MissionControl422Tests
         Assert.Equal("Declining costs 1,500 funds and 2.5 reputation.", MissionControlModel.PenaltyNote("Declining", new AppliedReward(new CareerReward(RewardReason.ContractDecline, "t"), -1500, 0, -2.5)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Accept_moves_an_offer_to_active_cancel_to_the_archive_and_the_limit_refuses_with_text()
     {
         var (s, state, model) = Open();
@@ -140,7 +141,7 @@ public class MissionControl422Tests
         Assert.True(model.DetailOf(second)!.CanAccept);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_tracker_follows_the_marks_of_active_contracts_and_drops_finished_ones()
     {
         var (s, _, model) = Open();
@@ -156,7 +157,7 @@ public class MissionControl422Tests
         Assert.NotEqual(before, model.TrackerSignature());
     }
 
-    [Fact]
+    [InstallFact]
     public void A_test_part_parameter_lists_its_limits_and_the_live_note()
     {
         var (s, _, model) = Open();
@@ -182,7 +183,7 @@ public class MissionControl422Tests
         Assert.NotNull(s);
     }
 
-    [Fact]
+    [InstallFact]
     public void An_orbit_parameter_lists_apoapsis_periapsis_and_inclination()
     {
         var (_, _, model) = Open();
@@ -198,7 +199,7 @@ public class MissionControl422Tests
         Assert.Contains("90", shown.Lines[2]);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_building_level_that_runs_no_contracts_blocks_the_screen_with_its_level()
     {
         var (s, state, model) = Open();
@@ -215,7 +216,7 @@ public class MissionControl422Tests
 
     private static List<GameMessage> Contract(DemoFreePlaySession s) => s.Messages.NewestFirst().Where(m => m.Category == MessageCategory.Contract).ToList();
 
-    [Fact]
+    [InstallFact]
     public void New_offers_are_announced_once_per_tick_not_once_per_offer()
     {
         var (s, _) = ContractsSession421Tests.CareerSession();
@@ -226,7 +227,7 @@ public class MissionControl422Tests
         Assert.Equal(MessageSeverity.Info, offered[0].Severity);
     }
 
-    [Fact]
+    [InstallFact]
     public void Accepting_completing_failing_cancelling_and_missing_a_deadline_each_post_a_message_with_the_payout()
     {
         var (s, state, model) = Open();
@@ -264,7 +265,7 @@ public class MissionControl422Tests
         Assert.NotNull(state);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_milestone_posts_its_own_message()
     {
         var (s, _) = ContractsSession421Tests.CareerSession();
@@ -277,7 +278,7 @@ public class MissionControl422Tests
 
     // ---- the install's words ----------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void With_the_installs_dictionary_the_screen_reads_in_its_words()
     {
         var root = KspCorpus.InstallRoot;

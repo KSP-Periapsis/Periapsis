@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// sine of the angle of attack of 0.08, 4.6 degrees; the argument is the same sine as the wing sets' default curve, whose keys sit at sin 15, 30 and 45 degrees), and a blade at pitch meets the air in its rotor's plane,
 /// so its angle of attack is its pitch. The pins are what this measures, not an original reading (<c>[H]</c>).
 /// </summary>
+[Trait("Tier", "Install")]
 public class Helicopter495Tests
 {
     private readonly ITestOutputHelper _output;
@@ -49,7 +50,7 @@ public class Helicopter495Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_helicopters_thrust_peaks_a_few_degrees_into_the_throttle_and_full_throttle_is_past_the_peak()
     {
         var s = StartAloft();

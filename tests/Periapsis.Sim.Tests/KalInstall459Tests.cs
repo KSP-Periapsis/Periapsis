@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// stopped at 0, once, forward, full speed, length 5 seconds), their saved form read and written back, and each of the 5 crafts launched and played through, its last key values standing in the servos', rotors' and blades' settings.
 /// Numbers are printed with their denominators; what the controller does with them is <c>[H]</c> (roadmap observation 1 for the program's saved form is now answered for the axes, not for the controlled actions, which the install never fills).
 /// </summary>
+[Trait("Tier", "Install")]
 public class KalInstall459Tests
 {
     private readonly ITestOutputHelper _output;
@@ -24,12 +25,12 @@ public class KalInstall459Tests
 
     private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
 
-    [Fact]
+    [InstallFact]
     public void The_install_holds_one_controller_part_and_it_offers_the_twelve_actions()
     {
         if (Root is not { } root)
             return;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var controllers = catalogue.Parts.Where(p => p.Robotics?.Controller is not null).ToList();
         _output.WriteLine($"controller parts: {controllers.Count}: {string.Join(", ", controllers.Select(p => p.JoinKey))}");
         Assert.Single(controllers);
@@ -80,7 +81,7 @@ public class KalInstall459Tests
         return id => map.TryGetValue(id, out var value) ? value : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void The_installs_8_kal_modules_read_with_every_part_found_and_write_back_to_the_same_program()
     {
         if (Root is not { } root)
@@ -142,7 +143,7 @@ public class KalInstall459Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void Each_of_the_5_stock_crafts_with_a_kal_plays_its_program_and_the_last_key_values_stand_in_the_rotors_and_blades()
     {
         if (Root is not { } root)

@@ -7,7 +7,8 @@ using Xunit;
 
 namespace Periapsis.Sim.Tests;
 
-/// <summary>Plan 703: crew reports are exempt from plan 418's one-result-per-subject rule (they stack), Collect All takes them, and a transmission draws its charge packet by packet.</summary>
+/// <summary>Plan 703/760: a pod holds one crew report per situation (plan 418's rule), Collect All takes them, and a transmission draws its charge packet by packet.</summary>
+[Trait("Tier", "Install")]
 public class Science703Tests
 {
     private static string Part(string name, int n, string pos, string links, string attN) =>
@@ -41,63 +42,60 @@ public class Science703Tests
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
-    [Fact]
-    public void Install_crew_reports_stack_in_the_pod_and_collect_all_takes_each_plan_703()
+    private static void MoveTo(DemoFreePlaySession s, double altitudeMetres)
+    {
+        var home = s.DebugBodies().First(b => b.Name == "Kerbin");
+        Assert.True(s.DebugSetCircularOrbit(home.Id, altitudeMetres, out var message), message);
+        for (var i = 0; i < 100; i++)
+            s.Step(0.02);
+    }
+
+    [InstallFact]
+    public void Install_a_second_crew_report_of_the_same_situation_is_refused_plan_760()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        var pod = PartOf(s, "mk1pod_v2");
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        // Held in the experiment: refused.
+        Assert.StartsWith("You already have a crew report", s.ExperimentRunRefusal(0, pod, 0));
+        Assert.StartsWith("You already have a crew report", s.RunExperiment(0, pod, 0));
+        // Kept in the pod's storage: still refused.
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
+        Assert.Null(s.ExecuteScienceDialogAction(s.PendingScienceDialog!, 0, 0, "keep"));
+        s.DismissScienceDialog();
+        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        Assert.StartsWith("You already have a crew report", s.ExperimentRunRefusal(0, pod, 0));
+        Assert.Single(s.ScienceStateOf(0, pod).AllData());
+    }
+
+    [InstallFact]
+    public void Install_crew_reports_of_different_situations_are_all_held_and_collect_all_takes_each_plan_760()
     {
         var s = PodWithBox();
         if (s == null)
             return;
         var pod = PartOf(s, "mk1pod_v2");
         var box = PartOf(s, "ScienceBox");
-        for (var round = 1; round <= 3; round++)
-        {
-            Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
-            Assert.Null(s.RunExperiment(0, pod, 0));
-            Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceReviewPrefix + "0"));
-            Assert.Null(s.ExecuteScienceDialogAction(s.PendingScienceDialog!, 0, 0, "keep"));
-            s.DismissScienceDialog();
-            Assert.Equal(round, s.ScienceStateOf(0, pod).Stored.Count);
-        }
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        MoveTo(s, 100_000);
+        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        // The earlier report moved into the pod's storage; the new one is held in the experiment.
+        Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
+        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        MoveTo(s, 300_000);
+        Assert.Null(s.RunExperiment(0, pod, 0));
+        Assert.Equal(2, s.ScienceStateOf(0, pod).Stored.Count);
+        Assert.Equal(3, s.ScienceStateOf(0, pod).AllData().Select(d => d.SubjectId).Distinct().Count());
         Assert.Null(s.CollectAllRefusal(0, box));
         Assert.Null(s.ExecuteAction(0, box, DemoFreePlaySession.ActionScienceCollectAll));
         Assert.Equal(3, s.ScienceStateOf(0, box).Stored.Count);
-        Assert.Empty(s.ScienceStateOf(0, pod).Stored);
-        // Collect All also takes a report still held by the pod's experiment.
-        Assert.Null(s.RunExperiment(0, pod, 0));
-        Assert.Null(s.ExecuteAction(0, box, DemoFreePlaySession.ActionScienceCollectAll));
-        Assert.Equal(4, s.ScienceStateOf(0, box).Stored.Count);
-    }
-
-    [Fact]
-    public void Install_three_crew_reports_run_back_to_back_and_are_all_held_plan_746()
-    {
-        var s = PodWithBox();
-        if (s == null)
-            return;
-        var pod = PartOf(s, "mk1pod_v2");
-        var box = PartOf(s, "ScienceBox");
-        for (var round = 1; round <= 3; round++)
-        {
-            Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
-            Assert.Null(s.RunExperiment(0, pod, 0));
-            Assert.NotNull(s.ScienceStateOf(0, pod).Module(0).Data);
-            Assert.Equal(round - 1, s.ScienceStateOf(0, pod).Stored.Count);
-        }
-        Assert.Equal(3, s.ScienceStateOf(0, pod).AllData().Count());
-        // The pod's crew report button stays enabled, and the crew window's run does not open a review instead.
-        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
-        // Transmitting one by one: the module's result, then a stored one.
-        Assert.Null(s.StartTransmission(0, pod, 0, s.ScienceStateOf(0, pod).Module(0).Data!));
-        // Collect All takes the module's result (if still held) and every stored one.
-        for (var i = 0; i < 100 * 60 && s.ScienceTransmissionsInProgress > 0; i++)
-            s.Step(0.02);
-        var left = s.ScienceStateOf(0, pod).AllData().Count();
-        Assert.Null(s.ExecuteAction(0, box, DemoFreePlaySession.ActionScienceCollectAll));
-        Assert.Equal(left, s.ScienceStateOf(0, box).Stored.Count);
         Assert.Empty(s.ScienceStateOf(0, pod).AllData());
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_other_experiments_still_refuse_a_second_run_plan_746()
     {
         var s = JrPad();
@@ -123,7 +121,7 @@ public class Science703Tests
         return s;
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_transmission_draws_its_charge_packet_by_packet_not_at_the_end_plan_703()
     {
         var s = JrPad();
@@ -146,7 +144,7 @@ public class Science703Tests
         Assert.True(before - mid < total * 0.6, "not most of the cost yet: " + (before - mid) + " of " + total);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_transmission_cancels_when_the_charge_runs_out_and_keeps_the_rest_plan_703()
     {
         var s = JrPad();
@@ -205,7 +203,7 @@ public class Science703Tests
         return (drops, seconds, start - Ec(s));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(0.2)]
     [InlineData(1.0)]
     public void Install_a_crew_report_drains_its_charge_smoothly_over_the_whole_time_plan_712(double rate)
@@ -222,7 +220,7 @@ public class Science703Tests
         Assert.InRange(firstHalf / r.Total, 0.35, 0.65);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_total_charge_and_time_are_the_originals_whatever_the_signal_plan_712()
     {
         if (SendCrewReport(1.0) is not { } full || SendCrewReport(0.2) is not { } weak)
@@ -231,7 +229,7 @@ public class Science703Tests
         Assert.InRange(weak.Seconds / full.Seconds, 4.0, 6.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_weak_signal_transmission_cancels_mid_packet_with_a_share_scaled_to_the_data_sent_plan_712()
     {
         var s = PodWithBox();

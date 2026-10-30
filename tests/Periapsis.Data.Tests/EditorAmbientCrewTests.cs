@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// <c>data/OBS-2026-10-23-editor-crew-actors.csv</c> with 243 figures and <c>-waypoints.csv</c> with 210). Every figure and waypoint of the six interior scenes must be found at the room-frame
 /// position and heading the observation measured. Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorAmbientCrewTests
 {
     private static readonly (int Level, EditorFacility Facility, int Tier)[] Scenes =
@@ -39,7 +40,7 @@ public class EditorAmbientCrewTests
 
     private static double P(string s) => double.Parse(s, CultureInfo.InvariantCulture);
 
-    [Fact]
+    [InstallFact]
     public void FiguresAndWaypointsMatchTheObservation()
     {
         var dataDir = KspCorpus.KspDataDirectory;

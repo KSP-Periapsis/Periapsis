@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// catalogue was generated without atmosphere data, and drag cubes were read from part <c>.cfg</c>
 /// files that mostly do not carry them. Both are corpus facts, so both are checked here.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class LiveAeroWiringTests
 {
     private static string? InstallRoot()
@@ -26,7 +27,7 @@ public sealed class LiveAeroWiringTests
         return dataDir == null ? null : System.IO.Path.GetDirectoryName(dataDir);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stock_body_config_carries_atmospheres_only_when_given_the_data_directory()
     {
         var dataDir = Periapsis.Data.Tests.KspCorpus.KspDataDirectory;
@@ -48,7 +49,7 @@ public sealed class LiveAeroWiringTests
             withData.Atmospheres.Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Drag_cubes_come_from_part_database_not_from_part_cfg_files()
     {
         var root = InstallRoot();
@@ -60,7 +61,7 @@ public sealed class LiveAeroWiringTests
         if (!System.IO.Directory.Exists(partsPath) || !System.IO.File.Exists(partDbPath))
             return;
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
 
         var inline = 0;
         foreach (var def in catalogue.Parts)
@@ -85,7 +86,7 @@ public sealed class LiveAeroWiringTests
             + $"only {inline} — the database must be the primary source");
     }
 
-    [Fact]
+    [InstallFact]
     public void Aerodynamic_torque_at_speed_overwhelms_a_small_craft_reaction_wheels()
     {
         // The user-facing symptom this file exists for: flying broadside at speed in thick air must
@@ -112,7 +113,7 @@ public sealed class LiveAeroWiringTests
 
         var physics = Periapsis.Data.Physics.PhysicsConfig.ParseFile(physicsPath);
         var dragCubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(partDbPath));
-        var (parts, _) = PartCatalogue.FromDirectory(partsPath);
+        var (parts, _) = InstallCache.PartCatalogueFrom(partsPath);
         var wheelsByPart = ReactionWheelData.BuildByPartName(parts.Parts);
 
         // A pod-and-tank stack, its long axis across the airflow.

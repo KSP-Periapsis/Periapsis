@@ -14,6 +14,7 @@ namespace Periapsis.Data.Tests;
 /// Tests for CacheManifest concurrency, durability, and serialization.
 /// These are deterministic rather than timing-dependent.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class CacheManifestTests
 {
     private class MockCachePathProvider : ICachePathProvider

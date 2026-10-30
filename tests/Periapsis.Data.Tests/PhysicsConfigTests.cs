@@ -12,6 +12,7 @@ namespace Periapsis.Data.Tests;
 /// when the file is actually present; the test is skipped (not failed) otherwise so CI without the
 /// install still passes.
 /// </summary>
+[Trait("Tier", "Install")]
 public class PhysicsConfigTests
 {
     // Resolved through KspCorpus, never hardcoded (CLAUDE.md): PERIAPSIS_KSP_INSTALL when set,
@@ -27,7 +28,7 @@ public class PhysicsConfigTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void ParseFile_real_PhysicsCfg_has_all_scalars_and_curves_with_zero_failures()
     {
         var physicsCfgPath = PhysicsCfgPath;
@@ -92,7 +93,7 @@ public class PhysicsConfigTests
         Assert.Equal(0.003, config.AnalyticLerpRateSkin);
     }
 
-    [Fact]
+    [InstallFact]
     public void Real_PhysicsCfg_BodyLift_set_is_the_curve_body_lift_reads_plan_120()
     {
         var physicsCfgPath = PhysicsCfgPath;
@@ -119,7 +120,7 @@ public class PhysicsConfigTests
         Assert.All(set.DragMach, k => Assert.Equal(0, k.Value, 12));
     }
 
-    [Fact]
+    [InstallFact]
     public void Thermal_values_parse_and_default()
     {
         // Verify that the thermal keys are read when present and default correctly when absent.

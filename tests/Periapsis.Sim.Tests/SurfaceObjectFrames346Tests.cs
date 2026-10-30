@@ -12,6 +12,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 346: the placement rule for surface objects (docs/17 §13). Two checks use facts the rule was not fitted to: the space centre's
 /// stored heading must turn the reference orientation to true north, and the island airfield's strip must come out east-south-east, the heading its marker and its deck mesh agree on.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SurfaceObjectFrames346Tests
 {
     private readonly ITestOutputHelper _out;
@@ -39,7 +40,7 @@ public class SurfaceObjectFrames346Tests
         return d;
     }
 
-    [Fact]
+    [InstallFact]
     public void SpaceCentre_StoredHeading_TurnsTheReferenceToNorth()
     {
         if (Records() is not { } records)
@@ -53,7 +54,7 @@ public class SurfaceObjectFrames346Tests
         Assert.True(System.Math.Abs(Diff(north, 0)) < 0.5, $"heading {north}");
     }
 
-    [Fact]
+    [InstallFact]
     public void IslandAirfield_Strip_RunsEastWest()
     {
         if (Records() is not { } records)
@@ -72,7 +73,7 @@ public class SurfaceObjectFrames346Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void TransformPlaced_ObjectsStandOnTheLocalVertical()
     {
         if (Records() is not { } records)

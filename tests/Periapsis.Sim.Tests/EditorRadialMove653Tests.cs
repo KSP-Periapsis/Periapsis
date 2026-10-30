@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// afterwards (the offset gizmo's moves and the rotation rings' turns) is reflected onto the other: the component across the plane negated, the rest kept. The check is exact: after a nudge of
 /// one member along or about each of its own axes, every point of the other is the reflection of the first's (1e-9 m), whichever of the two was nudged, in both buildings.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorRadialMove653Tests
 {
     private readonly ITestOutputHelper _out;
@@ -59,7 +60,7 @@ public class EditorRadialMove653Tests
         return result.LandedRoots.Count == 2 ? (draft, result.LandedRoots[0], result.LandedRoots[1]) : (draft, result.LandedRoots[0], "");
     }
 
-    [Fact]
+    [InstallFact]
     public void Nudging_one_Radial_twin_moves_and_turns_the_other_as_its_reflection_for_gear_tank_wing_and_control_surface()
     {
         // Synthetic, asymmetric stand-ins (plan 672) so the test needs no install; the install's real parts are added when present.
@@ -73,7 +74,7 @@ public class EditorRadialMove653Tests
         };
         if (KspCorpus.InstallRoot != null)
         {
-            var cat = PartCatalogue.FromDirectory(Path.Combine(KspCorpus.InstallRoot, "GameData")).Catalogue;
+            var cat = InstallCache.PartCatalogueFrom(Path.Combine(KspCorpus.InstallRoot, "GameData")).Catalogue;
             foreach (var name in new[] { "GearFixed", "GearFree", "structuralWing", "StandardCtrlSrf" })
             {
                 if (cat.ByName.TryGetValue(name, out var p))
@@ -132,7 +133,7 @@ public class EditorRadialMove653Tests
         Assert.Empty(failures);
     }
 
-    [Fact]
+    [InstallFact]
     public void Twin_local_delta_keeps_the_pose_unchanged_for_parts_flipped_alike_or_not_at_all()
     {
         var delta = new Pose(new Vec3(0.1, 0.2, 0.3), Quat.FromAxisAngle(new Vec3(1, 2, 3).Normalized, 0.4));

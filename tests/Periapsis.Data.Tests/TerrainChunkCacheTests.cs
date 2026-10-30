@@ -4,6 +4,7 @@ using Periapsis.Data.Geometry;
 
 namespace Periapsis.Data.Tests;
 
+[Trait("Tier", "Slow")]
 public class TerrainChunkCacheTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-tcc-" + Guid.NewGuid().ToString("N"));

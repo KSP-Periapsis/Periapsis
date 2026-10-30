@@ -13,20 +13,21 @@ namespace Periapsis.Sim.Tests;
 /// Plan 081: every stock craft in the install loads into the editor draft. Denominator is every
 /// <c>Ships/VAB</c> and <c>Ships/SPH</c> craft file; the failures are printed with their first problem.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class StockCraftEditorLoadTests
 {
     private readonly ITestOutputHelper _output;
 
     public StockCraftEditorLoadTests(ITestOutputHelper output) => _output = output;
 
-    [Fact]
+    [InstallFact]
     public void Every_stock_craft_loads_into_the_editor()
     {
         var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (installRoot == null)
             return;
         var gameData = Path.Combine(installRoot, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
 
         var files = new List<string>();
         foreach (var facility in new[] { "VAB", "SPH" })

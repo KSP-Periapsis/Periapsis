@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plans 568 and 569: "Collect All" on an experiment storage unit moves every result the craft's experiments give into it; duplicates are discarded.
 /// Only the storage unit offers it (not a pod), and it needs no crew.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Science568Tests
 {
     private static string Part(string name, int n, string pos, string links, string attN) =>
@@ -50,7 +51,7 @@ public class Science568Tests
     private static string PartOf(DemoFreePlaySession s, string partName) =>
         s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
-    [Fact]
+    [InstallFact]
     public void Install_uncrewed_probe_storage_unit_collects_unique_results_and_discards_a_duplicate()
     {
         var s = Pad(WriteProbeCraft(""));
@@ -89,7 +90,7 @@ public class Science568Tests
     }
 
     /// <summary>Plan 598: a crewed craft; the pod (no transfer keys) holds a stored result, and the thermometer carries one.</summary>
-    [Fact]
+    [InstallFact]
     public void Install_collect_all_takes_a_result_stored_in_a_pod_without_transfer_keys()
     {
         var text = "ship = Pod598\nversion = 1.6.0\ntype = VAB\nsize = 1,1,1\nrot = 0,0,0,1\nvesselType = Ship\n"
@@ -128,7 +129,7 @@ public class Science568Tests
         Assert.Contains(thermoSubject, held);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_a_pod_does_not_offer_collect_all()
     {
         var s = Pad();

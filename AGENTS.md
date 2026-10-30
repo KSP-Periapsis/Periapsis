@@ -102,16 +102,26 @@ first for layout, build, and test commands; this file is rules and workflow, not
 ## Build & test
 
 ```
-dotnet test Periapsis.sln
+dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"   # quick tier, about 1 minute: what an agent runs
+dotnet test Periapsis.sln                                         # full suite: the orchestrator, about once per 3 merges
 ```
 
-Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
-declaring anything done.
+Full command list in `README.md`. After touching `sim/`/`data/` run the **quick tier plus your own targeted tests**
+(`--filter` on the classes you changed, slow or install-backed ones included) before declaring anything done; the
+full suite is the orchestrator's (see Workflow notes).
 
-**Install-backed tests (plan 292).** About 200 tests read the reference install (`KspCorpus`). They find it
+**Test tiers (plan 759).** `[Trait("Tier", "Install")]` marks a class that reads the reference install (`KspCorpus`,
+the part catalogue, big `.assets`); its tests use `[InstallFact]`/`[InstallTheory]` (`tests/Periapsis.Data.Tests/InstallTier.cs`),
+which report **Skipped** when no install is found. `[Trait("Tier", "Slow")]` marks an install-free class with a test over
+about 0.5 s (long simulations). A new test of our own logic carries no trait and must stay fast (target under 200 ms); a test that
+needs the install is `[InstallFact]` in a class tagged `Install`. Load the part catalogue and bodies through `InstallCache`
+(`PartCatalogueFrom`, `BodiesFromInstall`, `StockBodiesText`), not by calling `PartCatalogue.FromDirectory` on the install again
+per test: the shared result is read-only. `tools/test-timings.ps1` / `.sh` list the slowest tests and per-class totals.
+
+**Install-backed tests (plan 292, 759).** About 330 test classes read the reference install (`KspCorpus`). They find it
 through `PERIAPSIS_KSP_INSTALL` or by walking up from the test binary to an install folder sitting next to
 this repository. A worktree outside the KSP workshop folder (a scratchpad or temp worktree) finds nothing and
-those tests **return early and report passed**, so a green run proves less than it looks. Before `dotnet test`
+those tests are **reported Skipped** (the old early-return sites in the test bodies are gone only after plan 759 slice 10; they pass). Before `dotnet test`
 in such a worktree, set `PERIAPSIS_KSP_INSTALL` to the install root (the folder holding `KSP_x64_Data`,
 `GameData` and `Physics.cfg`; e.g. `export PERIAPSIS_KSP_INSTALL="<workshop>/Kerbal Space Program"`). When no
 install is found the run prints `[Periapsis] NOTE: no reference install found ...` at the start
@@ -242,7 +252,8 @@ framerate when it did not need to.
 ## Workflow notes
 
 - **Delegated agents do not run the full test suite** (owner, 2026-10-30; replaces "once per task" of 2026-10-16). An agent runs
-  the targeted tests for what it changed (`dotnet test --filter ...`, new tests included) and the harness scenario that exercises
+  the quick tier (`dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"`, plan 759) plus the targeted tests for what it
+  changed (`dotnet test --filter ...`, new tests included, slow or install-backed ones too) and the harness scenario that exercises
   the change, and reports which. The orchestrator runs the full suite (two `Passed!` lines) on the merged result before pushing,
   once for every batch of branches merged together. Several agents each running the whole suite on one shared machine made every
   run slow and cut some short (a "full" run with half the Sim tests).

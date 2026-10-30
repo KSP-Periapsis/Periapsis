@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// and the home body's own solar orbit is left out of its local view. (The drag cadence and the held burn bar are measured by the harness: <c>manoeuvre</c> with
 /// <c>PERIAPSIS_DV_DRAG_DIRECT=1</c> and <c>burnbands</c>.)
 /// </summary>
+[Trait("Tier", "Install")]
 public class Plan435Tests
 {
     private const int StockHomeId = 5;
@@ -81,11 +82,11 @@ public class Plan435Tests
         var data = KspCorpus.KspDataDirectory;
         if (data == null)
             return null;
-        var catalogue = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(data);
+        var catalogue = InstallCache.BodiesFromInstall(data);
         return BodyCatalogueConfig.Parse(Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, data)).ToList();
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(256)]
     [InlineData(2048)]
     public void A_transfers_patch_arcs_reach_the_periapsis_they_are_marked_with(int samples)
@@ -114,7 +115,7 @@ public class Plan435Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_hyperbolic_path_takes_a_node_until_it_leaves_the_sphere_of_influence_and_the_chain_is_built()
     {
         var session = Session();
@@ -143,7 +144,7 @@ public class Plan435Tests
         Assert.True(second.TryAddManoeuvreNode(10.0, 0.0, 0.0, out var defaultReason), defaultReason);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_body_targets_closest_approach_is_measured_to_its_surface_and_hidden_when_the_path_meets_its_sphere_of_influence()
     {
         // A path that stays well inside the moon's orbit: no encounter, so the closest approach shows, to the surface.
@@ -176,7 +177,7 @@ public class Plan435Tests
         Assert.True(met > 0, "no phase of the test ellipse meets the moon: the test did not exercise the rule");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_focused_planets_own_solar_orbit_shows_at_the_system_scale_only()
     {
         const int Star = OrbitLines.StarBodyId;

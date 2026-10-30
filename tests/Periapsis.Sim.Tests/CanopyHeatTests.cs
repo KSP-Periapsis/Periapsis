@@ -19,6 +19,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 119: a deployed canopy has its own temperature and burns away above its limit. The model is a designed
 /// reading ([H]) of the <c>ModuleParachute</c> canopy keys, so these tests check the plan's stated cases.
 /// </summary>
+[Trait("Tier", "Install")]
 public class CanopyHeatTests
 {
     private readonly ITestOutputHelper _out;
@@ -56,7 +57,7 @@ public class CanopyHeatTests
         return double.PositiveInfinity;
     }
 
-    [Fact]
+    [InstallFact]
     public void OpenedAt250MetresPerSecondNearSeaLevel_StaysBelowTheLimit()
     {
         var flow = SeaLevel250();
@@ -72,7 +73,7 @@ public class CanopyHeatTests
         Assert.True(t < flow.RecoveryKelvin + 1e-6, "never driven past the recovery temperature");
     }
 
-    [Fact]
+    [InstallFact]
     public void OpenedWhereTheRecoveryTemperatureFarExceedsTheLimit_IsCutWithinSeconds()
     {
         var flow = Fast();
@@ -82,7 +83,7 @@ public class CanopyHeatTests
         Assert.True(seconds < 10, $"burned after {seconds} s");
     }
 
-    [Fact]
+    [InstallFact]
     public void MachHeatMultBase_SlowsTheHeating()
     {
         var flow = Fast();
@@ -95,7 +96,7 @@ public class CanopyHeatTests
         Assert.True(TimeToBurn(slow, flow, 217, 60) > TimeToBurn(Mk16, flow, 217, 60));
     }
 
-    [Fact]
+    [InstallFact]
     public void CanopyHeatsAndCoolsOverTheSameArea_AndHoldsWithNoFlowAndNoArea()
     {
         // No exposed area: nothing to heat or radiate.
@@ -107,7 +108,7 @@ public class CanopyHeatTests
         Assert.InRange(t, 280, 500);
     }
 
-    [Fact]
+    [InstallFact]
     public void Step_AgreesAcrossStepSizes()
     {
         var flow = Fast();
@@ -118,7 +119,7 @@ public class CanopyHeatTests
         Assert.InRange(t, once - 1.0, once + 1.0); // the implicit scheme's step-size error, not a different answer
     }
 
-    [Fact]
+    [InstallFact]
     public void BurnMessage_NamesTheCanopy()
     {
         Assert.Equal("Mk16 Parachute canopy burned", DemoFreePlaySession.FormatCanopyBurnMessage(new[] { "Mk16 Parachute" }));
@@ -164,8 +165,8 @@ public class CanopyHeatTests
         if (root == null) { _out.WriteLine("no install"); return null; }
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         dir = Path.Combine(Path.GetTempPath(), "periapsis-119-" + System.Guid.NewGuid().ToString("N"));
@@ -199,7 +200,7 @@ public class CanopyHeatTests
         s.Step(0.02);
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_StowedChute_HasNoCanopyLine()
     {
         var s = FallingSession(8000, 100, out var dir);
@@ -215,7 +216,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_OpenCanopy_ShowsALineAndIsSeededFromThePart()
     {
         var s = FallingSession(8000, 100, out var dir);
@@ -237,7 +238,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_CanopyAboveItsLimit_IsCutWithAMessage_AndThePartStays()
     {
         var s = FallingSession(8000, 100, out var dir);
@@ -266,7 +267,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_StagedChute_AtReentrySpeed_WaitsArmed_OpensOnceSlow_AndLands()
     {
         // 13 km, not 20 km: with the stored pressure profile (docs/16 §5.5, plan 146) the air at 20 km is ~4x thinner than
@@ -306,7 +307,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_ManualDeploy_AtReentrySpeed_OpensAtOnce_AndBurns()
     {
         // Plan 578: 13 km at 1,800 m/s (was 20 km at 2,000). With Physics.cfg's convective law (fitted to a re-entry reading) the air at
@@ -335,7 +336,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_StagedChute_ForcedByHandWhileWaiting_OpensAtOnce()
     {
         var s = FallingSession(13000, 1400, out var dir); // 13 km: see the note on the test above
@@ -353,7 +354,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(300.0, true)]
     [InlineData(584.9, true)]
     [InlineData(585.1, false)]
@@ -361,7 +362,7 @@ public class CanopyHeatTests
     public void SafeOpen_IsRecoveryBelowNinetyPercentOfTheLimit(double recovery, bool safe) =>
         Assert.Equal(safe, CanopyThermalModel.IsSafeToOpen(recovery, Mk16));
 
-    [Fact]
+    [InstallFact]
     public void ParachuteState_ArmedAndUnsafe_StaysArmed_UnlessForced()
     {
         var module = Mk16;
@@ -374,7 +375,7 @@ public class CanopyHeatTests
         Assert.Equal(ParachutePhase.SemiDeploying, safe.Phase);
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_OpenedFast_BurnsOnItsOwnHeating()
     {
         // By hand at 20 km, falling at 2000 m/s (plan 172: was 1400; the pod's Cd-1 body drag now sheds speed before the canopy opens): no seam, the canopy's own heating has to cut it.
@@ -397,7 +398,7 @@ public class CanopyHeatTests
         finally { Directory.Delete(dir, recursive: true); }
     }
 
-    [Fact]
+    [InstallFact]
     public void Session_CanopyBelowItsLimit_StaysOpen()
     {
         var s = FallingSession(8000, 100, out var dir);

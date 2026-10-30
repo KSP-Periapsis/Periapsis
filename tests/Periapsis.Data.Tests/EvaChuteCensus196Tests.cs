@@ -12,6 +12,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 196 census: kerbalEVA* part configs, non-ModuleParachute chute modules, kerbalEVA drag cubes. Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class EvaChuteCensus196Tests
 {
     private readonly ITestOutputHelper _out;
@@ -28,7 +29,7 @@ public class EvaChuteCensus196Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Census()
     {
         var save = CultureInfo.CurrentCulture;
@@ -43,7 +44,7 @@ public class EvaChuteCensus196Tests
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) { _out.WriteLine("no GameData"); return; }
 
-        var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;
         _out.WriteLine($"covered: every *.cfg under GameData (recursive); {parts.Count} parts, {errors.Count} cfg parse errors");
 

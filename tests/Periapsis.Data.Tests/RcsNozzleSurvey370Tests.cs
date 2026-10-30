@@ -6,17 +6,18 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 370: every RCS part of the install gives a nozzle position for each nozzle direction (so no jet starts at the part origin).</summary>
+[Trait("Tier", "Install")]
 public class RcsNozzleSurvey370Tests
 {
     private readonly ITestOutputHelper _out;
     public RcsNozzleSurvey370Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Every_stock_rcs_part_has_a_position_for_each_nozzle()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null) return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
         var rcs = RcsData.ResolveDirections(RcsData.BuildByPartName(catalogue.Parts), root);
         Assert.NotEmpty(rcs);
         foreach (var (name, e) in rcs)

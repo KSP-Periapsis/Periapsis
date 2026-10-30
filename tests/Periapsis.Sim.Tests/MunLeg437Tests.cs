@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 437: the Munsplorer's transfer burn flown on the stability hold at 1x and 3x physics warp, and the ideal Hohmann cost from the install's constants.</summary>
+[Trait("Tier", "Install")]
 public class MunLeg437Tests
 {
     private readonly ITestOutputHelper _out;
@@ -53,7 +54,7 @@ public class MunLeg437Tests
         return (dv, h.ApoapsisAltitudeMetres ?? 0, h.PeriapsisAltitudeMetres, t, m0, s.PrimaryInventory!.TotalMassKg);
     }
 
-    [Fact]
+    [InstallFact]
     public void Transfer_burn_on_the_prograde_hold_costs_the_same_at_1x_and_3x_warp()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -68,7 +69,7 @@ public class MunLeg437Tests
         Assert.InRange(one.Dv, 800, 900);
     }
 
-    [Fact]
+    [InstallFact]
     public void Retrograde_burn_on_the_hold_costs_the_same_at_1x_and_3x_warp()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

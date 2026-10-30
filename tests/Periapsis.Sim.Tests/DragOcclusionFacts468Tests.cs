@@ -15,6 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// centre-of-lift offsets, compound link, servo start, cargo bay data); the result must be what reading the definition each time gave. Stock Kerbal X and
 /// Aeris 4A from the install (corpus-guarded).
 /// </summary>
+[Trait("Tier", "Install")]
 public class DragOcclusionFacts468Tests
 {
     private readonly ITestOutputHelper _out;
@@ -28,7 +29,7 @@ public class DragOcclusionFacts468Tests
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return null; }
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var assembly = CraftAssembly.Build(CraftDocument.Parse(File.ReadAllText(craftPath)), catalogue, densities);
         var cubes = VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(partDatabase));
@@ -37,7 +38,7 @@ public class DragOcclusionFacts468Tests
         return (assembly.Parts, catalogue, cubes, wings, occlusion);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbal X", "VAB")]
     [InlineData("Aeris 4A", "SPH")]
     public void Corpus_the_offsets_and_compound_parts_are_what_the_definition_says(string craft, string folder)
@@ -61,7 +62,7 @@ public class DragOcclusionFacts468Tests
         _out.WriteLine($"{craft}: {s.Parts.Count} parts, {checkedOffsets} with an offset");
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Kerbal X", "VAB")]
     [InlineData("Aeris 4A", "SPH")]
     public void Corpus_a_second_run_and_a_run_on_freshly_read_definitions_give_the_same_occlusion(string craft, string folder)

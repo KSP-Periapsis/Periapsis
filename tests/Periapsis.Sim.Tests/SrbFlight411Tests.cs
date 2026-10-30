@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 411: a solid booster of the install (throttleLocked, allowShutdown = False) lights only when staged, ignores the throttle once lit, and cannot be shut down.</summary>
+[Trait("Tier", "Install")]
 public class SrbFlight411Tests
 {
     private readonly ITestOutputHelper _out;
@@ -40,7 +41,7 @@ public class SrbFlight411Tests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void A_booster_does_not_light_from_the_throttle_burns_at_full_thrust_without_it_and_cannot_be_shut_down()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

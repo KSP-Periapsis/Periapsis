@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Tests;
 /// Tests for interplanetary Hohmann transfer: vessel orbits a planet that orbits a star.
 /// The transfer must account for the planet's gravity well (patched conic correction).
 /// </summary>
+[Trait("Tier", "Slow")]
 public class InterplanetaryTransferTests
 {
     // Star (Sun-like)

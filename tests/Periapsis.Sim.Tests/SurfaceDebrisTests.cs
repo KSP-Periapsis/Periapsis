@@ -18,12 +18,13 @@ namespace Periapsis.Sim.Tests;
 /// <summary>
 /// Plan 067: debris comes to rest on the ground or is destroyed by it — never orbits underground.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SurfaceDebrisTests
 {
     private readonly ITestOutputHelper _out;
     public SurfaceDebrisTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Underground_rails_orbit_is_removed_when_it_crosses_the_surface()
     {
         var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
@@ -53,7 +54,7 @@ public class SurfaceDebrisTests
         Assert.NotNull(session.LastDebrisLoss);
     }
 
-    [Fact]
+    [InstallFact]
     public void Debris_destroyed_by_the_ground_queues_one_destruction_at_the_surface_for_the_head()
     {
         // Plan 480: a destroyed piece shows as a fireball and a boom; the session hands the head where (body-fixed) and how big.
@@ -149,8 +150,8 @@ public class SurfaceDebrisTests
 
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         dir = Path.Combine(Path.GetTempPath(), "periapsis-debris-" + Guid.NewGuid().ToString("N"));
@@ -194,7 +195,7 @@ public class SurfaceDebrisTests
         return sb.ToString();
     }
 
-    [Fact]
+    [InstallFact]
     public void Booster_split_at_300_m_ends_landed_or_destroyed_and_stays_through_warp()
     {
         var session = CreateOnInstall(Craft(chutes: false), out var dir);
@@ -228,7 +229,7 @@ public class SurfaceDebrisTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Booster_with_a_chute_from_1_km_lands_below_its_tolerance()
     {
         var session = CreateOnInstall(Craft(chutes: true), out var dir);

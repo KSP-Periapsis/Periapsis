@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 527: the drawn model of the Mk2/Mk3 fuselage-like parts has its long axis along the line between its stack nodes (the Mk3 bays were drawn turned 90 degrees).</summary>
+[Trait("Tier", "Install")]
 public class ModelAxis527Tests
 {
     private readonly ITestOutputHelper _out;
@@ -14,10 +15,10 @@ public class ModelAxis527Tests
     private static (PartCatalogue cat, string root)? Load()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
-        return root == null ? null : (PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue, root);
+        return root == null ? null : (InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue, root);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("mk3CargoBayS", 2.5)]
     [InlineData("mk3CargoBayM", 5.0)]
     [InlineData("mk3CargoBayL", 10.0)]
@@ -31,7 +32,7 @@ public class ModelAxis527Tests
         Assert.True(box.Extent.Z < 4.0 && box.Extent.X < 4.0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Mk2_and_Mk3_models_lie_along_their_node_axis()
     {
         if (Load() is not { } l) return;

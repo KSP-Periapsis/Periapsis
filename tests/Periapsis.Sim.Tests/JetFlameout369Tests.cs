@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 369: a jet flames out below 5 % of rated air thrust (zero thrust, no propellant or intake air, no effects) and relights above 7 %.
 /// The rule tests need no install; the Aeris tests return early without one (<see cref="Plane355"/>).
 /// </summary>
+[Trait("Tier", "Slow")]
 public class JetFlameout369Tests
 {
     private readonly ITestOutputHelper _out;

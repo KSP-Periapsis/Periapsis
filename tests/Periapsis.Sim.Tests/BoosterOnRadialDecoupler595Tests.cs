@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 595: a booster on a radial decoupler has a twin on the other decoupler that stands the same way up (nozzle down), in the VAB with a vertical tank.</summary>
+[Trait("Tier", "Install")]
 public class BoosterOnRadialDecoupler595Tests
 {
     private readonly ITestOutputHelper _out;
@@ -15,12 +16,12 @@ public class BoosterOnRadialDecoupler595Tests
     public BoosterOnRadialDecoupler595Tests(ITestOutputHelper output) => _out = output;
 
     /// <summary>Every surface part mounted upright on the outside of a radial decoupler pair keeps its vertical in the VAB twin (numerically, not by eye).</summary>
-    [Fact]
+    [InstallFact]
     public void Every_surface_part_on_a_decoupler_pair_keeps_its_vertical_in_the_vab_twin()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         Assert.True(EditorPlacement.TryGetSurfaceNode(dec.GetAttachmentNodes(), out var decNode));
         var up = Vec3.UnitY;
@@ -52,7 +53,7 @@ public class BoosterOnRadialDecoupler595Tests
     }
 
     /// <summary>Mirror 3x and 4x are rings about the vertical in the VAB: the decouplers' ring images (<c>ImagesAbout</c>) and the boosters carried onto them all stand nozzle down at one height.</summary>
-    [Theory]
+    [InstallTheory]
     [InlineData("solidBooster1-1", 3)]
     [InlineData("MassiveBooster", 3)]
     [InlineData("Pollux", 4)]
@@ -61,7 +62,7 @@ public class BoosterOnRadialDecoupler595Tests
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         var srb = cat.ByName[booster];
         Assert.True(EditorPlacement.TryGetSurfaceNode(dec.GetAttachmentNodes(), out var decNode));
@@ -81,7 +82,7 @@ public class BoosterOnRadialDecoupler595Tests
         }
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("solidBooster1-1", true)]
     [InlineData("MassiveBooster", true)]
     [InlineData("Pollux", true)]
@@ -91,11 +92,11 @@ public class BoosterOnRadialDecoupler595Tests
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         Assert.Equal(expected, EditorPlacement.IsRadialFirst(cat.ByName[name]));
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("solidBooster1-1")]
     [InlineData("MassiveBooster")]
     [InlineData("solidBooster_v2")]
@@ -104,7 +105,7 @@ public class BoosterOnRadialDecoupler595Tests
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) return;
-        var cat = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
         var dec = cat.ByName["radialDecoupler"];
         var srb = cat.ByName[booster];
         Assert.True(EditorPlacement.TryGetSurfaceNode(dec.GetAttachmentNodes(), out var decNode));

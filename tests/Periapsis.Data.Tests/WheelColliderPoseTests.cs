@@ -11,12 +11,13 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 264: the wheel collider pose rule (moved from the two heads), against the stock small gear.</summary>
+[Trait("Tier", "Install")]
 public class WheelColliderPoseTests
 {
     private readonly ITestOutputHelper _out;
     public WheelColliderPoseTests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Stock_small_gear_collider_object_gets_an_identity_pose_and_nothing_else_changes()
     {
         var root = KspCorpus.InstallRoot;
@@ -48,7 +49,7 @@ public class WheelColliderPoseTests
         Assert.NotSame(original, neutral);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_without_the_key_is_returned_unchanged()
     {
         var def = PartDefinition.Parse("PART\n{\n\tname = noWheel\n\tmodule = Part\n}\n");

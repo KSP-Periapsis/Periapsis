@@ -8,16 +8,17 @@ using Xunit;
 
 namespace Periapsis.Sim.Tests;
 
+[Trait("Tier", "Install")]
 public sealed class PerWheelBrake397Tests
 {
-    [Fact]
+    [InstallFact]
     public void NoList_EveryWheelFollowsTheBrakeInput()
     {
         Assert.True(new DriveCommand(0, 0, true).BrakesWheel("a"));
         Assert.False(new DriveCommand(0, 0, false).BrakesWheel("a"));
     }
 
-    [Fact]
+    [InstallFact]
     public void AList_BrakesOnlyTheListedWheels_WhateverTheInput()
     {
         var set = new HashSet<string> { "a" };
@@ -28,9 +29,10 @@ public sealed class PerWheelBrake397Tests
     }
 }
 
+[Trait("Tier", "Install")]
 public sealed class PerWheelBrakeSession397Tests
 {
-    [Fact]
+    [InstallFact]
     public void ABrakeTakenOutOfTheBrakesGroup_DoesNotBrakeWithTheBrakeKey_AndABrakeInACustomGroupBrakesWithThatGroup()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

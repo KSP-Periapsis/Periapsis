@@ -14,6 +14,7 @@ namespace Periapsis.Data.Tests;
 /// <summary>
 /// Plan 074 Block B: deploy animation spec parsing and curve target kind.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DeployAnimationDataTests
 {
     private readonly ITestOutputHelper _out;
@@ -21,7 +22,7 @@ public class DeployAnimationDataTests
 
     // ── Curve target kind ──────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void Curve_target_kind_is_read_from_mu()
     {
         var root = KspCorpus.InstallRoot;
@@ -44,7 +45,7 @@ public class DeployAnimationDataTests
         Assert.Contains(AnimationCurveKind.Transform, kinds);
     }
 
-    [Fact]
+    [InstallFact]
     public void Curve_kind_partition_matches_corpus_expectation()
     {
         var root = KspCorpus.InstallRoot;
@@ -75,7 +76,7 @@ public class DeployAnimationDataTests
         Assert.Equal(30, totalComponent);
     }
 
-    [Fact]
+    [InstallFact]
     public void Byte_consumption_unchanged_after_kind_read()
     {
         var root = KspCorpus.InstallRoot;
@@ -100,7 +101,7 @@ public class DeployAnimationDataTests
 
     // ── Owner path ─────────────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void Owner_path_is_recorded_for_nested_animated_objects()
     {
         var root = KspCorpus.InstallRoot;
@@ -132,7 +133,7 @@ public class DeployAnimationDataTests
         return PartDefinition.Parse(cfg);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_parsed_for_solar_panel_with_animationName()
     {
         var part = MakePart(@"
@@ -153,7 +154,7 @@ PART {
         Assert.True(spec.Value.TracksSun);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_absent_for_static_panel_without_animationName()
     {
         var part = MakePart(@"
@@ -167,7 +168,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_absent_for_part_with_no_deploy_module()
     {
         var part = MakePart(@"
@@ -180,7 +181,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_parsed_for_wheel_deployment_with_deployedPosition_1()
     {
         var part = MakePart(@"
@@ -202,7 +203,7 @@ PART {
         Assert.False(spec.Value.TracksSun);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_parsed_for_wheel_deployment_with_deployedPosition_0()
     {
         var part = MakePart(@"
@@ -222,7 +223,7 @@ PART {
         Assert.True(spec.Value.IsWheelDeployment);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_parsed_for_antenna_no_tracking()
     {
         var part = MakePart(@"
@@ -240,7 +241,7 @@ PART {
         Assert.False(spec.Value.TracksSun);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_parsed_for_radiator_with_tracking_speed()
     {
         var part = MakePart(@"
@@ -258,7 +259,7 @@ PART {
         Assert.Equal(0.1, spec.Value.TrackingSpeed);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_records_pivot_name_when_present()
     {
         var part = MakePart(@"
@@ -275,7 +276,7 @@ PART {
         Assert.Equal("rotPivot", spec!.Value.PivotName);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_pivot_name_null_when_absent()
     {
         var part = MakePart(@"
@@ -290,7 +291,7 @@ PART {
         Assert.Null(spec!.Value.PivotName);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_absent_when_clip_name_is_empty()
     {
         var part = MakePart(@"
@@ -305,7 +306,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_read_for_animate_generic_maps_fraction_straight_to_clip_time()
     {
         var part = MakePart(@"
@@ -325,7 +326,7 @@ PART {
         Assert.Null(spec.Value.AnchorTransformName);
     }
 
-    [Fact]
+    [InstallFact]
     public void Spec_absent_for_animate_generic_without_animationName()
     {
         var part = MakePart(@"PART
@@ -339,7 +340,7 @@ PART {
         Assert.False(DeployAnimationData.TryParse(part, out _));
     }
 
-    [Fact]
+    [InstallFact]
     public void BuildByPartName_returns_correct_count()
     {
         var parts = new List<PartDefinition>

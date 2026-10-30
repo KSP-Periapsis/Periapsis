@@ -14,12 +14,13 @@ namespace Periapsis.Sim.Tests;
 /// Reference (OBS-2026-10-11-wing-lift-reconstruction.md, <c>[P]</c> ceiling): lift 87,479 N, drag 11,852 N.
 /// Skips silently when no reference install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class LoneWingLift170Tests
 {
     private readonly ITestOutputHelper _out;
     public LoneWingLift170Tests(ITestOutputHelper o) => _out = o;
 
-    [Fact]
+    [InstallFact]
     public void Lone_delta_wing_matches_the_reference_lift_and_drag()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -28,7 +29,7 @@ public sealed class LoneWingLift170Tests
         var physicsPath = Path.Combine(root, "Physics.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(physicsPath)) { _out.WriteLine("no parts/Physics.cfg"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var entry = LiftingSurfaceData.Build(catalogue.Parts).Entries.First(e => e.PartName == "deltaWing");
         var physics = PhysicsConfig.ParseFile(physicsPath);
         var set = physics.LiftingSurfaceCurves[entry.CurveSetName];

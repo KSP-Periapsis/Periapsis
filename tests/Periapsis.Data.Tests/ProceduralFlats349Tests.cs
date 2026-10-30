@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 349: the level floor of the small moon's planet term (stored lowest band 0.001 of the amplitude wide).</summary>
+[Trait("Tier", "Slow")]
 public class ProceduralFlats349Tests
 {
     private readonly ITestOutputHelper _out;

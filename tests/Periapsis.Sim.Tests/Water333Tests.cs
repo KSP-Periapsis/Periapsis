@@ -16,6 +16,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 333: a craft in the sea floats on buoyancy, splashes down through the impact cascade, and does not jump.</summary>
+[Trait("Tier", "Install")]
 public class Water333Tests
 {
     private readonly ITestOutputHelper _out;
@@ -109,7 +110,7 @@ public class Water333Tests
         return new Run { Session = session, Body = body, Dir = dir };
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(3.0)]
     [InlineData(20.0)]
     public void Pod_splashes_down_floats_and_does_not_jump(double impactSpeed)
@@ -147,7 +148,7 @@ public class Water333Tests
         Assert.True(maxRiseSpeed < 8.0, $"jumped: rose at {maxRiseSpeed:F1} m/s");
     }
 
-    [Fact]
+    [InstallFact]
     public void Heavy_rocket_sinks_without_jumping_to_the_surface()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

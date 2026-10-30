@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 053: <see cref="CraftResourceBuilder.BuildInventory"/> on the <b>raw</b> (tonnes) install
 /// catalogue. Before 053 this path summed dry tonnes with fuel kg: 1.465 + 1,040 = 1,041.5 "kg".
 /// </summary>
+[Trait("Tier", "Install")]
 public class CraftResourceBuilderRawCatalogueTests
 {
     private readonly ITestOutputHelper _out;
@@ -46,14 +47,14 @@ public class CraftResourceBuilderRawCatalogueTests
         }
         """;
 
-    [Fact]
+    [InstallFact]
     public void Raw_catalogue_gives_kg_dry_fuel_and_total()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null) { _out.WriteLine("no install"); return; }
 
         var gameData = Path.Combine(root, "GameData");
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(gameData, "Squad", "Parts"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
         var built = CraftResourceBuilder.BuildInventory(CraftDocument.Parse(Craft), catalogue, densities);

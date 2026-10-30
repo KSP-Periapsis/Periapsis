@@ -8,9 +8,10 @@ namespace Periapsis.Data.Tests;
 /// Structural parse tests for Unity Mesh (classId 43, docs/20).
 /// Corpus-backed: skips when no install is present.
 /// </summary>
+[Trait("Tier", "Install")]
 public class SceneMeshTests
 {
-    [Fact]
+    [InstallFact]
     public void StructuralParse_ExactConsumption()
     {
         // 2,156 of 2,156 Mesh objects parse and land exactly on the object's end (docs/20 §2, §13).
@@ -63,7 +64,7 @@ public class SceneMeshTests
         Assert.True(filesWithMeshes > 0, "expected at least some files with meshes");
     }
 
-    [Fact]
+    [InstallFact]
     public void EmptyCompressedMesh_Is164Bytes()
     {
         // Empty m_CompressedMesh block is 164 bytes on all plain meshes (docs/20 §8.2).
@@ -100,7 +101,7 @@ public class SceneMeshTests
         Assert.Equal(plainCount, correctSize);
     }
 
-    [Fact]
+    [InstallFact]
     public void SubMeshes_TileIndexBuffer()
     {
         // Submeshes tile the index buffer exactly on all non-compressed meshes (docs/20 §4).
@@ -158,7 +159,7 @@ public class SceneMeshTests
         Assert.Equal(checked_, tiled);
     }
 
-    [Fact]
+    [InstallFact]
     public void SharedAssets9_MeshCount()
     {
         // sharedassets9.assets holds the most Mesh objects (docs/20 §13).
@@ -183,7 +184,7 @@ public class SceneMeshTests
         Assert.True(totalBytes > 60_000_000, $"expected >60MB of mesh data, got {totalBytes}");
     }
 
-    [Fact]
+    [InstallFact]
     public void AABBOracle_BitIdentical()
     {
         // Decoded positions reproduce m_LocalAABB bit-identically on all non-compressed meshes
@@ -238,7 +239,7 @@ public class SceneMeshTests
         Assert.Equal(checked_, withinTolerance);
     }
 
-    [Fact]
+    [InstallFact]
     public void VertexBlockStride_PredictedEqualsStored()
     {
         // vertexCount × stride == stored vertex block length, exactly (docs/20 §5).
@@ -309,7 +310,7 @@ public class SceneMeshTests
         Assert.Equal(checked_, matched);
     }
 
-    [Fact]
+    [InstallFact]
     public void StreamedMeshes_FileExistsBoundsOkSizeExact()
     {
         // Streamed meshes: file exists, offset+size within file, size matches predicted (docs/20 §6).
@@ -375,7 +376,7 @@ public class SceneMeshTests
         Assert.Equal(streamed, sizeExact);
     }
 
-    [Fact]
+    [InstallFact]
     public void StreamedMeshes_AABBOracle()
     {
         // Streamed meshes also pass the AABB oracle when vertex data is read from .resS.
@@ -418,7 +419,7 @@ public class SceneMeshTests
         Assert.Equal(checked_, withinTolerance);
     }
 
-    [Fact]
+    [InstallFact]
     public void CompressedMesh_NumItemsTieAndSizesOk()
     {
         // Compressed mesh: packed vector numItems tie to submesh counts, data sizes match (docs/20 §8.3).
@@ -492,7 +493,7 @@ public class SceneMeshTests
         Assert.Equal(compressed, sizesOk);
     }
 
-    [Fact]
+    [InstallFact]
     public void CompressedMesh_AABBOracle()
     {
         // Compressed mesh: decoded positions agree with m_LocalAABB within 1e-5 relative (docs/20 §7).

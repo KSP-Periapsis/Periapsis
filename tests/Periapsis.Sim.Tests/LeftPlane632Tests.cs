@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// a wheel through the ground. Install-backed (corpus-guarded). The head's wheel-hit reports (the paving under each wheel) are not in these tests; the harness covers them
 /// (<c>-harness rover-terrain -site runway -rt-body site -rt-left free</c>, the <c>leftCraft</c> block).
 /// </summary>
+[Trait("Tier", "Install")]
 public class LeftPlane632Tests
 {
     private readonly ITestOutputHelper _out;
@@ -178,7 +179,7 @@ public class LeftPlane632Tests
         return (worstDrop, fewest, peakV, worstLoss);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Aeris 4A", true)]
     [InlineData("Aeris 4A", false)]
     [InlineData("Aeris 3A", true)]
@@ -192,7 +193,7 @@ public class LeftPlane632Tests
         Assert.Equal(0, m.WheelsLeftGround);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_small_plane_on_LY01_rear_gear_does_not_jump_when_its_crew_steps_out()
     {
         var m = MeasureEva(SmallPlane(), _out, "small plane");
@@ -202,7 +203,7 @@ public class LeftPlane632Tests
         Assert.Equal(0, m.WheelsLeftGround);
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("Aeris 4A")]
     [InlineData("Aeris 3A")]
     [InlineData("")]
@@ -213,7 +214,7 @@ public class LeftPlane632Tests
         Assert.True(change < 0.01, $"{name}: the drawn wheel compression changed by {change:F3} m when the crew left ({detail})");
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData(1.5)]
     [InlineData(3.0)]
     [InlineData(6.0)]

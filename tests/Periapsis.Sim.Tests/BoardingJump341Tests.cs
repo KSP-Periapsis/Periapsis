@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 341: a person boarding a landed craft must not make it jump. The craft's height over the ground and its vertical speed are read every step across the EVA and the boarding.</summary>
+[Trait("Tier", "Install")]
 public class BoardingJump341Tests
 {
     private readonly ITestOutputHelper _out;
@@ -86,7 +87,7 @@ public class BoardingJump341Tests
         return new Result(before.Height, minH, maxH, peakV, peakS, peakC, sb.ToString());
     }
 
-    [Theory]
+    [InstallTheory]
     [InlineData("SPH/Prospector Rover.craft", true, 10.0, 20.0)]
     [InlineData("SPH/Prospector Rover.craft", false, -0.5, -74.7)]
     [InlineData("SPH/Aeris 4A.craft", false, -0.5, -74.7)]

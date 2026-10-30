@@ -14,6 +14,7 @@ namespace Periapsis.Data.Tests;
 /// not a texture. This test is the check that settled the texture side: for every material of every part of a third-party folder, the texture bound as the albedo (<c>_MainTex</c>) is the one the model
 /// names, resolved through the part's overrides, and is not a normal-map file; the albedo of a stock part resolves as it did before the resolver.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ModAlbedo637Tests
 {
     private static readonly Regex NormalName = new(@"(_n|_nrm|_nm|_normal|_bump|normal|bump)(map)?(\.|$)", RegexOptions.IgnoreCase);
@@ -25,7 +26,7 @@ public class ModAlbedo637Tests
     private static bool IsStock(PartDefinition p) =>
         p.SourceNode.SourceFile is { } s && (s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) || s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase));
 
-    [Fact]
+    [InstallFact]
     public void Every_albedo_of_a_third_party_part_is_the_texture_the_model_names_and_none_is_a_normal_map()
     {
         var real = KspCorpus.RealInstallRoot;
@@ -83,7 +84,7 @@ public class ModAlbedo637Tests
     }
 
     /// <summary>The stock install's albedo resolution is the beside-the-model rule, as before the resolver (a stock model never takes the URL or file-name rules).</summary>
-    [Fact]
+    [InstallFact]
     public void A_stock_albedo_resolves_as_before_the_resolver()
     {
         var root = KspCorpus.InstallRoot;

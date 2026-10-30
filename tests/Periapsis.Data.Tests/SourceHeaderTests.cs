@@ -8,6 +8,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 243: every project-authored source file starts with the SPDX and copyright lines that match <c>NOTICE</c>
 /// (<c>AGENTS.md</c>, Hard rules). Third-party content and the temporary analysis tools are excluded.
 /// </summary>
+[Trait("Tier", "Slow")]
 public class SourceHeaderTests
 {
     private const string Spdx = "SPDX-License-Identifier: Apache-2.0";

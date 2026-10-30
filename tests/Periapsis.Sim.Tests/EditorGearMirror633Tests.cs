@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// face the same way (the wheel rolls along the part's own Z, its axle is X: the twin negates the axle, whatever the player's rotation puts along the fuselage). The LY-01's default placement has its
 /// wheel rolling along the parent's axis (its node direction (0.011, 1, 0) used to leave its axle along it).
 /// </summary>
+[Trait("Tier", "Install")]
 public class EditorGearMirror633Tests
 {
     private readonly ITestOutputHelper _out;
@@ -24,9 +25,9 @@ public class EditorGearMirror633Tests
 
     private static readonly string[] Gears = { "GearFixed", "GearFree", "GearSmall", "GearMedium", "GearLarge" };
 
-    private static PartCatalogue Catalogue() => PartCatalogue.FromDirectory(Path.Combine(KspCorpus.InstallRoot!, "GameData")).Catalogue;
+    private static PartCatalogue Catalogue() => InstallCache.PartCatalogueFrom(Path.Combine(KspCorpus.InstallRoot!, "GameData")).Catalogue;
 
-    [Fact]
+    [InstallFact]
     public void Gear_twin_rolls_the_mirror_image_of_the_primary_at_any_rotation()
     {
         if (KspCorpus.InstallRoot == null)
@@ -90,7 +91,7 @@ public class EditorGearMirror633Tests
         Assert.Empty(failures);
     }
 
-    [Fact]
+    [InstallFact]
     public void Gear_default_placement_rolls_along_the_parents_axis()
     {
         if (KspCorpus.InstallRoot == null)

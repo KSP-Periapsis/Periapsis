@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 375 in the editor draft: assignment with symmetry, copy with the part, the craft loader and writer, the corpus.</summary>
+[Trait("Tier", "Install")]
 public class ActionGroupsDraft375Tests
 {
     private readonly ITestOutputHelper _out;
@@ -22,13 +23,13 @@ public class ActionGroupsDraft375Tests
         return string.Join("\n", rows);
     }
 
-    [Fact]
+    [InstallFact]
     public void Assigning_on_one_member_of_a_symmetry_set_fills_the_set_and_removing_empties_it()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         var checkedSets = 0;
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "Ships"), "*.craft", SearchOption.AllDirectories))
         {
@@ -63,13 +64,13 @@ public class ActionGroupsDraft375Tests
         Assert.True(checkedSets > 5);
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_crafts_load_write_and_load_again_with_equal_assignments()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int total = 0, loaded = 0, equal = 0, withAssigned = 0;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))
         {
@@ -92,7 +93,7 @@ public class ActionGroupsDraft375Tests
         Assert.Equal(loaded, equal);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_part_placed_new_writes_its_default_group_and_a_removed_default_stays_removed()
     {
         var cat = PartCatalogue.FromText(@"

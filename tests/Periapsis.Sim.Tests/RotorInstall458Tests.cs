@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// parts a rotor spins, the stock crafts that use blades have no rotor and so keep the plain surface path, the tip Mach of the nine blades at the rpm limit, and a real rotor with four medium blades in
 /// a flight session (thrust, torque, the gyroscopic effect). Numbers are printed with their denominators: readings with no owner observation behind them are <c>[H]</c> (roadmap observation 5).
 /// </summary>
+[Trait("Tier", "Install")]
 public class RotorInstall458Tests
 {
     private readonly ITestOutputHelper _output;
@@ -33,7 +34,7 @@ public class RotorInstall458Tests
         var root = Root;
         if (root == null)
             return null;
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var geometry = RoboticJointGeometry.BuildByPartName(catalogue.Parts.ToList(), root);
         return (catalogue, new ServoCatalogue(catalogue.ByName, geometry));
     }
@@ -41,7 +42,7 @@ public class RotorInstall458Tests
     private static List<PartDefinition> BladeParts(PartCatalogue catalogue) =>
         catalogue.Parts.Where(p => LiftingSurfaceData.TryReadEntry(p, out var e) && e.DisplaceVelocity).ToList();
 
-    [Fact]
+    [InstallFact]
     public void The_8_rotors_and_rotor_engines_are_found_with_their_geometry_and_are_not_posable_servos()
     {
         if (Install() is not { } install)
@@ -65,7 +66,7 @@ public class RotorInstall458Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_9_blades_are_the_parts_with_displaced_velocity_and_their_tip_speed_at_460_rpm_stays_inside_the_mach_curve()
     {
         if (Install() is not { } install)
@@ -100,7 +101,7 @@ public class RotorInstall458Tests
         _output.WriteLine($"largest tip Mach {cubes.Values.Max():0.00} of {cubes.Count} blades");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_crafts_that_use_blades_have_no_rotor_so_their_blades_stay_the_plain_surfaces_they_were()
     {
         if (Install() is not { } install)
@@ -135,7 +136,7 @@ public class RotorInstall458Tests
         Assert.Equal(0, bladesNoRotor);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_saved_rotor_modules_of_the_stock_crafts_are_listed_with_the_keys_they_hold()
     {
         if (Install() is not { } install)
@@ -210,7 +211,7 @@ public class RotorInstall458Tests
         s.SetPrimaryAttitude(Plane355.FromTo(Vec3.UnitZ, position.Normalized));
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_rotor_crafts_give_every_rotor_its_blades_and_the_blades_normal_stands_along_the_rotor_axis()
     {
         if (Install() is not { } install)
@@ -248,7 +249,7 @@ public class RotorInstall458Tests
         Assert.True(rotorsSeen > 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void The_stock_rotor_crafts_at_their_saved_rpm_in_sea_level_air_report_their_thrust_against_their_weight()
     {
         if (Install() is not { } install)
@@ -282,7 +283,7 @@ public class RotorInstall458Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_gyroscopic_momentum_of_a_stock_rotor_at_its_limit_is_far_below_a_tenth_of_what_its_craft_turns_with_so_the_term_is_off()
     {
         if (Install() is not { } install)

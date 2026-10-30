@@ -12,6 +12,7 @@ namespace Periapsis.Sim.Tests;
 /// (<c>#autoLOC_502050</c>); it is resolved through the install's dictionary where it is read, and no raw key reaches the interface.
 /// </summary>
 [Collection("Ambient localization")]
+[Trait("Tier", "Install")]
 public class GuiNameLocalization485Tests
 {
     private static PartDefinition Part(params (string Key, string Value)[] names)
@@ -23,7 +24,7 @@ public class GuiNameLocalization485Tests
             new ConfigNode("PART", new ConfigElement[] { new ConfigPair("name", "test.part"), new ConfigNode("MODULE", elements.ToArray()) }));
     }
 
-    [Fact]
+    [InstallFact]
     public void A_localization_key_resolves_through_the_dictionary_and_an_unknown_key_falls_back()
     {
         var before = LocalizationDictionary.Ambient;
@@ -42,7 +43,7 @@ public class GuiNameLocalization485Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_no_displayed_label_of_any_install_part_module_is_a_localization_key()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -59,7 +60,7 @@ public class GuiNameLocalization485Tests
             foreach (var directory in new[] { Path.Combine(root, "GameData", "Squad", "Parts"), Path.Combine(root, "GameData", "SquadExpansion", "MakingHistory", "Parts"), Path.Combine(root, "GameData", "SquadExpansion", "Serenity", "Parts") })
             {
                 if (Directory.Exists(directory))
-                    parts.AddRange(PartCatalogue.FromDirectory(directory).Item1.Parts);
+                    parts.AddRange(InstallCache.PartCatalogueFrom(directory).Item1.Parts);
             }
             Assert.NotEmpty(parts);
             var labels = 0;

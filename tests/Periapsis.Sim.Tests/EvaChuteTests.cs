@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 196: the parachute a person outside carries. Everything runs on the install's own data: the <c>ModuleEvaChute</c> keys,
 /// the stock chute cube set the open canopy flies, <c>Physics.cfg</c>, and the home body's atmosphere.
 /// </summary>
+[Trait("Tier", "Install")]
 public class EvaChuteTests
 {
     private readonly ITestOutputHelper _out;
@@ -59,8 +60,8 @@ public class EvaChuteTests
             return null;
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");
-        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
-        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var bodiesText = InstallCache.StockBodiesText(dataDir);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
         var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-evachute-" + Guid.NewGuid().ToString("N")) };
         Directory.CreateDirectory(rig.Dir);
@@ -100,7 +101,7 @@ public class EvaChuteTests
         return Vec3.Dot(p.Velocity - BodyFixedFrame.SurfaceVelocity(p.Position, body.RotationPeriod), p.Position.Normalized);
     }
 
-    [Fact]
+    [InstallFact]
     public void Terminal_speed_under_the_full_canopy_matches_the_cube_balance()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -149,7 +150,7 @@ public class EvaChuteTests
         Assert.InRange(speed, expected * 0.98, expected * 1.02);
     }
 
-    [Fact]
+    [InstallFact]
     public void Stowed_adds_nothing_the_open_canopy_does()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -173,7 +174,7 @@ public class EvaChuteTests
         Assert.True(Vec3.Dot(f, new Vec3(3, 4, 0)) < 0 && System.Math.Abs(Vec3.Cross(f, new Vec3(3, 4, 0)).Magnitude) < 1e-6 * f.Magnitude * 5);
     }
 
-    [Fact]
+    [InstallFact]
     public void Deploy_is_refused_in_vacuum_and_in_thin_air_and_the_data_is_the_installs()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -200,7 +201,7 @@ public class EvaChuteTests
         Assert.NotNull(low.Session.DeployEvaChute()); // already armed
     }
 
-    [Fact]
+    [InstallFact]
     public void Descent_semi_then_full_below_the_deploy_altitude_cut_on_landing_and_survived_from_a_save()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
@@ -261,7 +262,7 @@ public class EvaChuteTests
         Assert.NotNull(s.DeployEvaChute()); // on the ground: refused
     }
 
-    [Fact]
+    [InstallFact]
     public void Cut_by_hand_stops_the_canopy_and_the_toggle_reopens_it()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;

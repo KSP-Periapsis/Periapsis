@@ -13,6 +13,7 @@ namespace Periapsis.Sim.Tests;
 /// Reaction-wheel and RCS control authority (plan 021d), and the corpus-wide reader counts the
 /// original implementation of that plan never checked.
 /// </summary>
+[Trait("Tier", "Install")]
 public sealed class ControlAuthorityTests
 {
     private static FlightControls RollCommand(double rollRate) =>
@@ -22,7 +23,7 @@ public sealed class ControlAuthorityTests
 
     // ---- reaction wheels -------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void No_wheels_and_no_rcs_produces_exactly_zero_torque()
     {
         var result = FlightControls.ControlTorque(
@@ -38,7 +39,7 @@ public sealed class ControlAuthorityTests
         Assert.Null(result.RcsResourceName);
     }
 
-    [Fact]
+    [InstallFact]
     public void Wheel_torque_is_capped_by_capacity_not_by_demand()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(Pitch: 500, Yaw: 500, Roll: 500);
@@ -50,7 +51,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(500, heavy.Torque.Z, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Same_wheels_spin_a_heavier_craft_up_more_slowly()
     {
         // This is the property plan 021d exists to produce, and the one that
@@ -72,7 +73,7 @@ public sealed class ControlAuthorityTests
             $"heavy craft should spin up far slower: {heavyAlpha} vs {lightAlpha} rad/s²");
     }
 
-    [Fact]
+    [InstallFact]
     public void Torque_falls_to_zero_as_the_commanded_rate_is_reached()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(1e9, 1e9, 1e9);
@@ -95,7 +96,7 @@ public sealed class ControlAuthorityTests
             new FlightControls.RcsThruster(new Vec3(0, -1, 0), thrustNewtons, 240, "MonoPropellant"),
         };
 
-    [Fact]
+    [InstallFact]
     public void Rcs_disabled_contributes_no_torque_and_no_propellant()
     {
         var result = FlightControls.ControlTorque(
@@ -105,7 +106,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(0, result.RcsPropellantMassFlowKgPerSec);
     }
 
-    [Fact]
+    [InstallFact]
     public void Rcs_enabled_produces_bounded_torque_and_costs_propellant()
     {
         var result = FlightControls.ControlTorque(
@@ -119,7 +120,7 @@ public sealed class ControlAuthorityTests
         Assert.True(result.Torque.Z <= 4000 + 1e-9, $"torque {result.Torque.Z} exceeded capacity 4000");
     }
 
-    [Fact]
+    [InstallFact]
     public void Rcs_is_used_before_wheels_when_rcs_is_enabled()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(1e6, 1e6, 1e6);
@@ -134,7 +135,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(0, result.ReactionWheelTorque.Magnitude, 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void Wheels_are_used_when_rcs_is_disabled()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(1e6, 1e6, 1e6);
@@ -149,7 +150,7 @@ public sealed class ControlAuthorityTests
 
     // ---- stability assist -------------------------------------------------------------------
 
-    [Fact]
+    [InstallFact]
     public void Without_stability_assist_an_uncommanded_axis_produces_no_torque()
     {
         // The defect this covers: wheels acted as permanently-engaged SAS, so releasing the
@@ -166,7 +167,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(0, free.Torque.Magnitude);
     }
 
-    [Fact]
+    [InstallFact]
     public void With_stability_assist_an_uncommanded_axis_is_damped()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(5000, 5000, 5000);
@@ -181,7 +182,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(5000, System.Math.Abs(held.Torque.X), 6);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_commanded_axis_still_produces_torque_without_stability_assist()
     {
         var wheels = new ReactionWheelData.TorquePerAxis(5000, 5000, 5000);
@@ -193,7 +194,7 @@ public sealed class ControlAuthorityTests
         Assert.True(result.Torque.Z > 0, "holding a control must work with SAS off");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stability_assist_off_leaves_other_axes_free_while_one_is_commanded()
     {
         // Rolling deliberately while pitching uncommanded: the pitch axis must stay free.
@@ -208,7 +209,7 @@ public sealed class ControlAuthorityTests
         Assert.True(result.Torque.Z > 0);
     }
 
-    [Fact]
+    [InstallFact]
     public void Moment_of_inertia_must_be_positive()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -222,7 +223,7 @@ public sealed class ControlAuthorityTests
         Vec3 position, Vec3 direction, double thrust = 1000) =>
         new(position, thrust, 240, "MonoPropellant", Direction: direction);
 
-    [Fact]
+    [InstallFact]
     public void Balanced_torque_pair_produces_zero_residual_translation()
     {
         // Two thrusters at (0,1,0) and (0,-1,0) pushing in opposite directions (+X and -X).
@@ -243,7 +244,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(0, result.ResidualTranslationForce.Magnitude, 3);
     }
 
-    [Fact]
+    [InstallFact]
     public void Unbalanced_torque_pair_produces_nonzero_residual()
     {
         // Two thrusters at (0,1,0) and (0,0,1) pushing +X. They produce torque but their
@@ -263,7 +264,7 @@ public sealed class ControlAuthorityTests
             "unbalanced pair should produce residual translation");
     }
 
-    [Fact]
+    [InstallFact]
     public void Rcs_firing_thrusters_output_has_correct_length()
     {
         var thrusters = FourBlocks();
@@ -274,7 +275,7 @@ public sealed class ControlAuthorityTests
         Assert.Equal(4, result.RcsFiringThrusters!.Length);
     }
 
-    [Fact]
+    [InstallFact]
     public void Directional_capacity_uses_cross_product_formula()
     {
         // A single directional thruster at (1,0,0) pushing +Y.
@@ -301,7 +302,7 @@ public sealed class ControlAuthorityTests
         var partsPath = System.IO.Path.Combine(installRoot!, "GameData", "Squad", "Parts");
         if (!System.IO.Directory.Exists(partsPath))
             return null;
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         return catalogue;
     }
 
@@ -322,7 +323,7 @@ public sealed class ControlAuthorityTests
         return n;
     }
 
-    [Fact]
+    [InstallFact]
     public void Reaction_wheel_reader_resolves_stock_parts()
     {
         var catalogue = StockParts();
@@ -341,7 +342,7 @@ public sealed class ControlAuthorityTests
             Assert.False(torque.IsZero, $"{name} matched ModuleReactionWheel but has no torque on any axis");
     }
 
-    [Fact]
+    [InstallFact]
     public void Rcs_reader_resolves_stock_parts()
     {
         var catalogue = StockParts();
@@ -364,7 +365,7 @@ public sealed class ControlAuthorityTests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void Reaction_wheel_capacity_sums_per_vessel_not_per_catalogue()
     {
         var catalogue = StockParts();
@@ -429,7 +430,7 @@ public sealed class ControlAuthorityTests
             stabilityAssist: stabilityAssist,
             holdAttitude: hold);
 
-    [Fact]
+    [InstallFact]
     public void Attitude_hold_can_reach_the_wheels_the_craft_actually_carries()
     {
         // 45 degrees off, at rest, on the declared capacity of a stock Mk1 pod's wheels. The
@@ -445,7 +446,7 @@ public sealed class ControlAuthorityTests
             "before 026 this figure was 5 %, and a flat angular-acceleration ceiling is the symptom.");
     }
 
-    [Fact]
+    [InstallFact]
     public void Stronger_wheels_produce_more_torque_at_the_same_attitude_error()
     {
         // The whole bug expressed as one property. Same craft, same error, twice the wheels.
@@ -461,7 +462,7 @@ public sealed class ControlAuthorityTests
             "the result at all, which is the 026 defect exactly.");
     }
 
-    [Fact]
+    [InstallFact]
     public void The_same_wheels_turn_a_heavier_craft_more_slowly()
     {
         // 021d's mass-awareness property, which 026 must not trade away to get the authority back.
@@ -480,7 +481,7 @@ public sealed class ControlAuthorityTests
             "which is the on-rails rotation the whole 021 series exists to remove.");
     }
 
-    [Fact]
+    [InstallFact]
     public void Attitude_hold_settles_without_a_limit_cycle()
     {
         // The plausible failure mode of making the loop stiff: a saturating controller chattering
@@ -531,7 +532,7 @@ public sealed class ControlAuthorityTests
             $"({alternations} times over the full 60 s). That is a limit cycle, not a hold.");
     }
 
-    [Fact]
+    [InstallFact]
     public void A_weak_craft_brakes_onto_the_target_rather_than_sailing_past_it()
     {
         // The braking-distance limit exists so that authority and overshoot protection stop
@@ -566,7 +567,7 @@ public sealed class ControlAuthorityTests
             "attitude before coming back. The braking limit is not bounding the commanded rate.");
     }
 
-    [Fact]
+    [InstallFact]
     public void With_assist_off_an_uncommanded_axis_still_produces_exactly_zero_torque()
     {
         // 021d's deliberate property, and the one 026 must not weaken: with assist off the wheels
@@ -595,7 +596,7 @@ public sealed class ControlAuthorityTests
     // the error axis. These tests run an anisotropic fixture through the mixed-axis scenarios
     // the hold modes create, asserted against per-axis capacity figures known independently.
 
-    [Fact]
+    [InstallFact]
     public void Roll_capacity_does_not_leak_into_pure_pitch_slew()
     {
         // A craft with strong roll and weak pitch commands the *same* torque as one with that weak
@@ -637,7 +638,7 @@ public sealed class ControlAuthorityTests
             $"zero-roll {zeroRollResult.Torque.X:F1}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Mixed_axis_error_settles_without_overshoot_on_weak_axis()
     {
         // A 45° mixed pitch-and-roll error on an anisotropic craft (weak pitch, strong roll) settles
@@ -716,7 +717,7 @@ public sealed class ControlAuthorityTests
     // was not worth making unprompted. Flagged in 023b's Verification table instead.
 
 
-    [Fact]
+    [InstallFact]
     public void A_slew_about_a_strong_axis_arrives_sooner_than_about_a_weak_one()
     {
         // The behavioural half of the same property, on an ANISOTROPIC craft: the resolution must
@@ -775,7 +776,7 @@ public sealed class ControlAuthorityTests
         return maxSteps;
     }
 
-    [Fact]
+    [InstallFact]
     public void Mixed_axis_holds_settle_without_limit_cycle()
     {
         // A large mixed-axis error (45° pitch + roll) on an anisotropic craft (weak pitch, strong

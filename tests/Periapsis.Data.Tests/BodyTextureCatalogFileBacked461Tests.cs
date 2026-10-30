@@ -9,9 +9,10 @@ namespace Periapsis.Data.Tests;
 /// The pixels it hands out must be the ones the whole-file read gave, for an inline texture (read from its own object in the file) and a streamed one (from its .resS file).
 /// Install-backed: returns early without the install.
 /// </summary>
+[Trait("Tier", "Install")]
 public class BodyTextureCatalogFileBacked461Tests
 {
-    [Fact]
+    [InstallFact]
     public void Pixel_bytes_of_inline_and_streamed_textures_equal_the_whole_file_read()
     {
         var data = KspCorpus.KspDataDirectory;

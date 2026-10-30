@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 418: a vessel holds one result per subject (owner design choice). A result kept from inside a crewed part goes to the part's own container and frees the
 /// experiment; a same-subject run, store, collect or boarding is refused; a new situation or biome is allowed.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Science418Tests
 {
     private readonly ITestOutputHelper _out;
@@ -43,7 +44,7 @@ public class Science418Tests
     private static string PartOf(DemoFreePlaySession s, int vessel, string partName) =>
         s.World.Vessels[vessel].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
 
-    [Fact]
+    [InstallFact]
     public void Install_running_an_experiment_posts_a_toast_and_opens_no_dialog_plan_648()
     {
         var s = Pad("Science Jr.craft");
@@ -56,7 +57,7 @@ public class Science418Tests
         Assert.Contains(toasts, t => t.Text.Contains("recorded"));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_keep_in_the_pod_stores_the_report_and_a_same_subject_rerun_is_refused_but_a_new_situation_is_allowed()
     {
         var s = Pad("Science Jr.craft");
@@ -73,8 +74,8 @@ public class Science418Tests
         s.DismissScienceDialog();
         Assert.Null(s.ScienceStateOf(0, pod).Module(0).Data);
         Assert.Single(s.ScienceStateOf(0, pod).Stored);
-        // Plan 703: the crew report is exempt from the rule, so the same subject again (same place) runs.
-        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
+        // Plan 760: the crew report follows the rule too, so the same subject again (same place) is refused.
+        Assert.StartsWith("You already have", s.ExperimentRunRefusal(0, pod, 0));
         // A new situation is a new subject: it runs, and Keep stores a second result.
         var home = s.DebugBodies().First(b => b.Name == "Kerbin");
         Assert.True(s.DebugSetCircularOrbit(home.Id, 100_000, out var message), message);
@@ -84,12 +85,12 @@ public class Science418Tests
         Assert.Null(s.ExecuteScienceDialogAction(s.PendingScienceDialog!, 0, 0, "keep"));
         Assert.Equal(2, s.ScienceStateOf(0, pod).Stored.Count);
         Assert.NotEqual(s.ScienceStateOf(0, pod).Stored[0].SubjectId, s.ScienceStateOf(0, pod).Stored[1].SubjectId);
-        Assert.Null(s.ExperimentRunRefusal(0, pod, 0));
+        Assert.StartsWith("You already have", s.ExperimentRunRefusal(0, pod, 0));
         // Moving a stored duplicate inside the vessel never creates a second copy, and a transmit-free vessel keeps both.
         Assert.Equal(2, s.ScienceDataOf(0).Count);
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_the_eva_store_and_rerun_collect_all_and_boarding_all_refuse_a_duplicate()
     {
         var s = Pad("Crater Crawler.craft", runway: true);

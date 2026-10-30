@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// slow patch of the machine hits both alike; the zero-work and cache checks are exact. Numbers are printed; the asserts are loose ceilings because a wall-clock budget is not a unit test. Everything returns early without an install;
 /// the 600-part cases need the benchmark craft's path in <c>PERIAPSIS_BENCH_CRAFT</c> (the file is never in the repository).
 /// </summary>
+[Trait("Tier", "Install")]
 public class RoboticsPerf469Tests
 {
     private readonly ITestOutputHelper _out;
@@ -240,7 +241,7 @@ public class RoboticsPerf469Tests
 
     // ── The install's own robotics crafts ────────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void The_installs_6_robotics_crafts_cost_per_step_idle_moving_spinning_and_with_the_KAL_playing()
     {
         if (Root is not { } root) { _out.WriteLine("no install"); return; }
@@ -259,7 +260,7 @@ public class RoboticsPerf469Tests
     /// </summary>
     private static string BenchWithHingeChain(string root, string benchText, int hinges)
     {
-        var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData")).Catalogue;
+        var catalogue = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData")).Catalogue;
         var draft = ((EditorAssemblyDraftCraftLoader.LoadResult.Success)EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(benchText), catalogue)).Draft;
         Assert.True(catalogue.TryGet("hinge_03", out var hingeDef) && hingeDef is not null);
         Assert.True(catalogue.TryGet("fuelTankSmall", out var tankDef) && tankDef is not null);
@@ -301,7 +302,7 @@ public class RoboticsPerf469Tests
         return !string.IsNullOrEmpty(path) && File.Exists(path) ? path : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void A_600_part_craft_without_a_robotic_part_holds_no_robotic_state_and_a_step_leaves_it_alone()
     {
         if (Root is null || BenchPath() is not { } bench) { _out.WriteLine("no install or no PERIAPSIS_BENCH_CRAFT"); return; }
@@ -318,7 +319,7 @@ public class RoboticsPerf469Tests
         Assert.Equal(0.0, s.LastServoDrawRate, 1e-15);
     }
 
-    [Fact]
+    [InstallFact]
     public void A_chain_of_20_hinges_on_the_600_part_craft_costs_per_step_idle_with_the_first_one_moving_and_with_all_moving()
     {
         if (Root is null || BenchPath() is not { } bench) { _out.WriteLine("no install or no PERIAPSIS_BENCH_CRAFT"); return; }
@@ -405,7 +406,7 @@ public class RoboticsPerf469Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void A_moving_hinge_on_the_600_part_craft_flies_the_same_twice_to_the_bit_through_the_fixed_aero_chunks()
     {
         if (Root is null || BenchPath() is not { } bench) { _out.WriteLine("no install or no PERIAPSIS_BENCH_CRAFT"); return; }
@@ -444,7 +445,7 @@ public class RoboticsPerf469Tests
 
     // ── Plan 474: a pose change is local ─────────────────────────────────────────────
 
-    [Fact]
+    [InstallFact]
     public void A_moving_hinge_on_the_600_part_craft_leaves_every_pose_cache_equal_to_a_full_rebuild()
     {
         if (Root is null || BenchPath() is not { } bench) { _out.WriteLine("no install or no PERIAPSIS_BENCH_CRAFT"); return; }
@@ -484,7 +485,7 @@ public class RoboticsPerf469Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void The_installs_robotics_crafts_moving_their_servos_leave_every_pose_cache_equal_to_a_full_rebuild()
     {
         if (Root is not { } root) { _out.WriteLine("no install"); return; }
@@ -554,7 +555,7 @@ public class RoboticsPerf469Tests
         return sb.ToString();
     }
 
-    [Fact]
+    [InstallFact]
     public void Eight_rotors_with_24_blades_each_cost_per_step_spinning()
     {
         if (Root is null) { _out.WriteLine("no install"); return; }

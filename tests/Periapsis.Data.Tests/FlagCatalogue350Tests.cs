@@ -11,6 +11,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 350 (docs/31): which flag images exist and how a flag url becomes a file. The synthetic tests build a tiny GameData and user folder; the install-backed ones
 /// count the corpus (27 flags in <c>Squad/Flags</c>; the urls the install's own crafts name).
 /// </summary>
+[Trait("Tier", "Install")]
 public class FlagCatalogue350Tests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-flagcat-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +30,7 @@ public class FlagCatalogue350Tests : IDisposable
         return path;
     }
 
-    [Fact]
+    [InstallFact]
     public void Lists_FlagsFoldersOnly_DefaultFirst_ThenUserImages()
     {
         Touch("GameData/Squad/Flags/rings.png");
@@ -48,7 +49,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Equal("alpha", catalogue.Entries[1].DisplayName);
     }
 
-    [Fact]
+    [InstallFact]
     public void Resolve_FindsListedAndUnlistedFlags_AndRefusesUnsafeUrls()
     {
         var rings = Touch("GameData/Squad/Flags/rings.png");
@@ -69,7 +70,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Equal(FlagCatalogue.DefaultUrl, catalogue.UrlOrDefault("User/missing"));
     }
 
-    [Fact]
+    [InstallFact]
     public void MissingFolders_GiveAnEmptyCatalogue()
     {
         var catalogue = FlagCatalogue.Scan(Path.Combine(_root, "nothing"), null);
@@ -77,7 +78,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.Null(catalogue.Resolve(FlagCatalogue.DefaultUrl));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_ListsTheSquadFlags_AndResolvesEveryUrlItsCraftsName()
     {
         var install = KspCorpus.InstallRoot;
@@ -112,7 +113,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.All(unresolved, u => Assert.Equal(FlagCatalogue.DefaultUrl, catalogue.UrlOrDefault(u)));
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_EveryFlagImageIs512By256()
     {
         var install = KspCorpus.InstallRoot;
@@ -139,7 +140,7 @@ public class FlagCatalogue350Tests : IDisposable
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {png} flag PNGs are not 512 x 256: {string.Join(", ", wrong)}");
     }
 
-    [Fact]
+    [InstallFact]
     public void Install_FlagDecalModules_AreOnTheCountedParts()
     {
         var install = KspCorpus.InstallRoot;

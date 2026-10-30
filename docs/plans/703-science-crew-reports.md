@@ -1,6 +1,6 @@
 # 703 - Science: stacking crew reports, Collect All, transmission charge
 
-**Status:** DONE (2026-10-28).
+**Status:** DONE (2026-10-28). **Plan 760 (2026-10-30) reverses the stacking half**: the crew report is no longer exempt from the one-result-per-subject rule for the same subject; Collect All and the charge changes stand.
 **Fixes:** known-bugs entries "Science: a second crew report can no longer be stored" (both halves: the second report and the storage unit's Collect All) and "Science: transmission takes its electric charge in one chunk at the end" (deleted from the list).
 
 ## Cause

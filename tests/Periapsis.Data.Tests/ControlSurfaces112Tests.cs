@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// Plan 112 M1: every <c>ModuleControlSurface</c> part in the reference install becomes a lifting-surface entry,
 /// and its normal axis is the axis of the part's broad drag-cube face.
 /// </summary>
+[Trait("Tier", "Install")]
 public class ControlSurfaces112Tests
 {
     private readonly ITestOutputHelper _out;
@@ -22,7 +23,7 @@ public class ControlSurfaces112Tests
         "wingShuttleElevon1", "wingShuttleElevon2", "wingShuttleRudder",
     };
 
-    [Fact]
+    [InstallFact]
     public void Corpus_has_15_control_surfaces_whose_normal_axis_is_the_broad_drag_cube_face()
     {
         var root = KspCorpus.InstallRoot;
@@ -31,7 +32,7 @@ public class ControlSurfaces112Tests
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var cubes = DragCubeSet.ParseFile(cubesPath);
         var data = LiftingSurfaceData.Build(catalogue.Parts);
 
@@ -80,7 +81,7 @@ public class ControlSurfaces112Tests
         Assert.True(mismatches.Count == 0, "normal axis differs from the broad drag-cube face: " + string.Join(", ", mismatches));
     }
 
-    [Fact]
+    [InstallFact]
     public void Corpus_has_one_airbrake_entry_with_its_module_values()
     {
         var root = KspCorpus.InstallRoot;
@@ -88,7 +89,7 @@ public class ControlSurfaces112Tests
         var partsPath = Path.Combine(root, "GameData", "Squad", "Parts");
         if (!Directory.Exists(partsPath)) { _out.WriteLine("no parts dir"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var data = LiftingSurfaceData.Build(catalogue.Parts);
 
         var withModule = catalogue.Parts.Count(p => p.SourceNode.Nodes.Any(n =>
@@ -115,7 +116,7 @@ public class ControlSurfaces112Tests
         Assert.Equal(15, data.Entries.Count(e => e.ControlRangeDegrees != null && !e.IsAirbrake));
     }
 
-    [Fact]
+    [InstallFact]
     public void Control_surface_cubes_name_neutral_and_both_full_deflections()
     {
         var root = KspCorpus.InstallRoot;
@@ -124,7 +125,7 @@ public class ControlSurfaces112Tests
         var cubesPath = Path.Combine(root, "PartDatabase.cfg");
         if (!Directory.Exists(partsPath) || !File.Exists(cubesPath)) { _out.WriteLine("no parts dir / PartDatabase"); return; }
 
-        var (catalogue, _) = PartCatalogue.FromDirectory(partsPath);
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(partsPath);
         var cubes = DragCubeSet.ParseFile(cubesPath);
         var data = LiftingSurfaceData.Build(catalogue.Parts);
         var surfaces = data.Entries.Where(e => e.ControlRangeDegrees != null).ToList();

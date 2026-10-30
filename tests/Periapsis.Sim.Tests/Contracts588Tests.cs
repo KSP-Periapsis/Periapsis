@@ -14,6 +14,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 588: a career at three stages (fresh, after the first launch, after the first orbit) over many offer refreshes with the real catalogue,
 /// tallying the pool by type and star level, and the progress chain (launch, space, orbit, the next body) offered one step at a time.
 /// </summary>
+[Trait("Tier", "Install")]
 public class Contracts588Tests
 {
     private readonly ITestOutputHelper _out;
@@ -44,7 +45,7 @@ public class Contracts588Tests
         var root = KspCorpus.InstallRoot!;
         var catalogue = ContractsCatalogue.FromInstall(root);
         var difficulty = DifficultyPresets.ForMode("Career");
-        var parts = PartCatalogue.FromDirectory(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
+        var parts = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Item1.Parts;
         var testParts = parts.Where(p => TestSubjectData.ReadPart(p) is not null).Select(p => new ContractTestPart(p.Name, p.Name, TestSubjectData.ReadPart(p)!)).ToList();
         var table = new Dictionary<string, int[]>();
         var offers = 0;
@@ -97,7 +98,7 @@ public class Contracts588Tests
 
     private static string? ExploreOffer(ContractEngine engine) => engine.Offered.SingleOrDefault(c => c.TypeName == ContractTypes.Explore)?.Milestone;
 
-    [Fact]
+    [InstallFact]
     public void The_explore_chain_is_offered_one_step_at_a_time_from_the_start()
     {
         if (KspCorpus.InstallRoot == null)
@@ -131,7 +132,7 @@ public class Contracts588Tests
         Assert.Equal(1, engine.Offered.Count(c => c.TypeName == ContractTypes.Explore));
     }
 
-    [Fact]
+    [InstallFact]
     public void After_an_orbit_reached_through_observation_a_pool_of_eight_holds_two_2_star_and_one_3_star()
     {
         if (KspCorpus.InstallRoot == null)
@@ -155,7 +156,7 @@ public class Contracts588Tests
         _out.WriteLine("pool of 8 (1 explore + generated) after orbit, 1/2/3-star counts over 20 seeds: " + string.Join(", ", mixes.Select(kv => kv.Key + " x" + kv.Value)));
     }
 
-    [Fact]
+    [InstallFact]
     public void After_the_first_orbit_the_easy_prestige_is_no_longer_the_majority()
     {
         if (KspCorpus.InstallRoot == null)
@@ -169,7 +170,7 @@ public class Contracts588Tests
         Assert.True(Easy(launched) > 0.99);
     }
 
-    [Fact]
+    [InstallFact]
     public void Offer_pool_by_type_and_star_at_three_career_stages()
     {
         if (KspCorpus.InstallRoot == null)

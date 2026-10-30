@@ -10,6 +10,7 @@ namespace Periapsis.Data.Tests;
 /// install's bytes (the tooltip text stored with each level); the prices are asserted by shape (every one of the nine buildings has three levels, a price that rises) and the exact
 /// figures are printed so a reader can compare them with the specification.
 /// </summary>
+[Trait("Tier", "Install")]
 public class FacilityLevels417Tests
 {
     private readonly ITestOutputHelper _out;
@@ -30,7 +31,7 @@ public class FacilityLevels417Tests
         return File.Exists(path) ? FacilityCatalogue.Build(SerializedFile.Open(path)) : null;
     }
 
-    [Fact]
+    [InstallFact]
     public void EveryBuildingHasThreeLevels_WithRisingPrices()
     {
         if (Open() is not { } catalogue)
@@ -47,7 +48,7 @@ public class FacilityLevels417Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void StatKeys_AreTheSameAtEveryLevel_AndNameTheLimitsTheStepEnforces()
     {
         if (Open() is not { } catalogue)
@@ -72,7 +73,7 @@ public class FacilityLevels417Tests
         }
     }
 
-    [Fact]
+    [InstallFact]
     public void ConnectorsAndTheFlagPole_HaveNoLevelList()
     {
         if (Open() is not { } catalogue)
@@ -81,28 +82,12 @@ public class FacilityLevels417Tests
             Assert.Null(node.Levels);
     }
 
-    [Fact]
+    [InstallFact]
     public void LevelInfo_StatKeys_SkipLocalisationLabels()
     {
         var level = new FacilityLevelInfo(1.0, "[#autoLOC_6002236] [CrewCount] [#autoLOC_6002237]\n[EVA]\n[EVAFlags]");
         Assert.Equal(new[] { "CrewCount", "EVA", "EVAFlags" }, level.StatKeys);
     }
 
-    [Fact]
-    public void SpawnMarkersByLevel_ProbeForThePlan()
-    {
-        var dataDir = KspCorpus.KspDataDirectory;
-        if (dataDir == null)
-            return;
-        var source = FacilitySiteSource.Open(Path.GetDirectoryName(dataDir)!);
-        if (source is null)
-            return;
-        for (var tier = 1; tier <= 3; tier++)
-        {
-            var pad = source.TryGetSpawnMarkerSiteOffset("LaunchPad", tier, "LaunchPad_spawn", null, out var p);
-            var e09 = source.TryGetSpawnMarkerSiteOffset("Runway", tier, "SpawnPoint", "End09", out var a);
-            var e27 = source.TryGetSpawnMarkerSiteOffset("Runway", tier, "SpawnPoint", "End27", out var b);
-            _out.WriteLine($"tier {tier}: pad {pad} {p}; End09 {e09} {a}; End27 {e27} {b}");
-        }
-    }
+    // The spawn-marker probe moved to docs/analysis-tools/installprobes (plan 759 slice 2).
 }

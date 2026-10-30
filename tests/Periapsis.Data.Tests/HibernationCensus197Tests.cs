@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 197: census of ModuleCommand (hibernation) in the install's parts and stock craft. Prints; asserts only that data loaded.</summary>
+[Trait("Tier", "Install")]
 public class HibernationCensus197Tests
 {
     private readonly ITestOutputHelper _out;
@@ -27,7 +28,7 @@ public class HibernationCensus197Tests
     private static string One(ConfigNode n, string key) =>
         n.GetValues(key) is { Count: > 0 } v ? string.Join("|", v) : "-";
 
-    [Fact]
+    [InstallFact]
     public void Census()
     {
         var save = CultureInfo.CurrentCulture;
@@ -44,7 +45,7 @@ public class HibernationCensus197Tests
         var gameData = Path.Combine(root, "GameData");
         if (!Directory.Exists(gameData)) { _out.WriteLine("no GameData"); return; }
 
-        var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
+        var (catalogue, errors) = InstallCache.PartCatalogueFrom(gameData);
         var parts = catalogue.Parts;
         _out.WriteLine($"covered: every *.cfg under GameData (recursive); {parts.Count} parts, {errors.Count} cfg parse errors");
 

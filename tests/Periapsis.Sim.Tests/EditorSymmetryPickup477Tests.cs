@@ -10,19 +10,20 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 477: picking up one part of a symmetry set of a loaded craft takes the set with it (no copy stays attached).</summary>
+[Trait("Tier", "Install")]
 public class EditorSymmetryPickup477Tests
 {
     private readonly ITestOutputHelper _out;
 
     public EditorSymmetryPickup477Tests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [InstallFact]
     public void Picking_up_one_part_of_a_loaded_symmetry_set_leaves_no_copy_attached()
     {
         var root = KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var (catalogue, _) = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"));
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData"));
         int crafts = 0, sets = 0, failures = 0;
         foreach (var file in Directory.EnumerateFiles(root, "*.craft", SearchOption.AllDirectories))
         {
