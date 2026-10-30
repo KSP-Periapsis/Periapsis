@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Parachute lines are not antialiased - [reported, owner 2026-10-30]
+
+The antialiasing setting smooths the scene but not the parachute's shroud lines, which stay jagged. Likely the lines are
+drawn as 1-pixel line primitives or very thin geometry that MSAA/FXAA/TAA does not cover (or a material that skips the
+AA pass). Check how the chute lines are drawn and make them thin camera-facing quads (or enable line smoothing) so
+every AA setting applies; compare with the original's look.
+
 ### Contracts: a station/base contract's group line reads "Build a new station that ." - [found 2026-10-30, plan 756 screenshot]
 
 The parent line above plan 756's per-requirement lines shows the install's text with an empty argument ("Build a new
