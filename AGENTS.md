@@ -241,9 +241,11 @@ framerate when it did not need to.
 
 ## Workflow notes
 
-- **Run the full test suite and the regression scenario list once per task, at completion** (owner, 2026-10-16). While working, run
-  only targeted tests (`dotnet test --filter ...`) and the harness scenario that exercises the change. Reviewers do not rerun a full
-  suite the implementer already ran; rerun only after a merge combines branches.
+- **Delegated agents do not run the full test suite** (owner, 2026-10-30; replaces "once per task" of 2026-10-16). An agent runs
+  the targeted tests for what it changed (`dotnet test --filter ...`, new tests included) and the harness scenario that exercises
+  the change, and reports which. The orchestrator runs the full suite (two `Passed!` lines) on the merged result before pushing,
+  once for every batch of branches merged together. Several agents each running the whole suite on one shared machine made every
+  run slow and cut some short (a "full" run with half the Sim tests).
 
 - **Agent working rules** (owner, 2026-10-16 to 2026-10-20). Several agents work in parallel while the owner tests in the main checkout:
   - Work only in your own git worktree under the session scratchpad (`git -C <repo> worktree add <absolute path>`); never edit, build
