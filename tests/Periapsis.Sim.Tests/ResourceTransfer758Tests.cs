@@ -67,7 +67,7 @@ public class ResourceTransfer758Tests
         Assert.Equal(0.0, ResourceTransfer.Move(inv, "LiquidFuel", "a", "b", 10).Moved); // the only tank of a holding it is NoFlow
         Assert.Equal(0.0, ResourceTransfer.Move(inv, "Oxidizer", "a", "b", 10).Moved);
         Assert.Equal(0.0, ResourceTransfer.Move(inv, "LiquidFuel", "b", "b", 10).Moved);
-        Assert.Empty(ResourceTransfer.MovableResources(inv, "a").Where(n => n == "ElectricCharge"));
+        Assert.DoesNotContain(ResourceTransfer.MovableResources(inv, "a"), n => n == "ElectricCharge");
     }
 
     [Fact]
