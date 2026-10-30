@@ -802,7 +802,7 @@ public class Contracts421Tests
     [Fact]
     public void An_offer_that_is_not_accepted_in_time_is_withdrawn_and_a_read_one_lowers_the_weight_by_two()
     {
-        var f = new ContractFixture();
+        var f = new ContractFixture().WithProgress("Space", "Orbit:Home");
         f.Engine.RefreshOffers(f.Ut, false);
         var read = f.Engine.Offered[0];
         var seen = f.Engine.Offered[1];
@@ -824,7 +824,7 @@ public class Contracts421Tests
     [Fact]
     public void The_list_is_topped_up_on_a_tick_after_the_interval_not_before()
     {
-        var f = new ContractFixture();
+        var f = new ContractFixture().WithProgress("Space", "Orbit:Home");
         f.Engine.Tick(f.Ut);
         Assert.Equal(3, f.Engine.Offered.Count);
         var first = f.Engine.Offered[0];

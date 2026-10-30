@@ -41,6 +41,9 @@ public sealed class ChuteNodes
     }
 
     public Node3D Canopy => _canopy;
+
+    /// <summary>How many shroud lines are drawn as pixel-wide ribbons (plan 766, <see cref="ChuteCords"/>); 0 when the canopy has none or the diagnostic switch is off.</summary>
+    public int CordRibbons { get; private init; }
     public Node3D? Cap => _cap;
     public ModelClip? SemiClip => _semi;
     public ModelClip? FullClip => _full;
@@ -63,6 +66,8 @@ public sealed class ChuteNodes
         var canopy = GodotClipTree.Find(clone, spec.CanopyName);
         if (canopy is null)
             return null;
+        // Plan 766: the shroud lines are quads far thinner than a pixel; they are drawn as ribbons the shader keeps a pixel and a half wide, so antialiasing covers them.
+        var cords = ChuteCords.Apply(canopy);
         ModelClip? semi = null, full = null;
         if (model is not null)
         {
@@ -72,7 +77,7 @@ public sealed class ChuteNodes
                 full ??= animation.FindClip(spec.FullyDeployedAnimation);
             }
         }
-        return new ChuteNodes(canopy, GodotClipTree.Find(clone, spec.CapName), spec.CanopyName, semi, full);
+        return new ChuteNodes(canopy, GodotClipTree.Find(clone, spec.CapName), spec.CanopyName, semi, full) { CordRibbons = cords };
     }
 
     /// <summary>Poses the chute for this frame.</summary>

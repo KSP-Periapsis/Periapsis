@@ -222,10 +222,6 @@ Note: orbit and flyby are cheap compared with the landing already paid by the mi
 
 ## Owner principles for the rebalance (2026-10-29)
 
-- **No "science data from the surface of" the home body (owner, 2026-10-30).** The collect-science contract that asks for
-  data from the surface of a body is too easy on the home body (a thermometer on the pad); do not offer it for the home
-  body's surface. Other situations at home and other bodies' surfaces stay.
-
 - **Survey waypoints must give science (owner, 2026-10-30).** Today a survey waypoint is placed at random and ignores
   what the player has collected, so its experiment often yields nothing. It need not favour new biomes, but each
   waypoint's request must leave science above zero: pick the place and the instrument(s) so at least one requested

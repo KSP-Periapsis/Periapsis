@@ -664,10 +664,15 @@ public sealed class AnimationCheck
             && _chutePhasesSeen.Contains(ParachutePhase.Deploying) && _chutePhasesSeen.Contains(ParachutePhase.Deployed) && _chutePhasesSeen.Contains(ParachutePhase.Cut);
         var within = phasesOk && _chuteVisibilityMismatch == 0 && _chuteMaxScaleError < PoseTolerance && _chuteMaxEndKeyError < PoseTolerance
             && _chuteEndKeySamples > 0 && _chuteAxisErrorFinal < AxisToleranceDegrees;
+        // Plan 766: every chute whose model has shroud lines draws them as ribbons (unless PERIAPSIS_CHUTE_CORDS=off took them out for a before picture).
+        var cordsOff = string.Equals(System.Environment.GetEnvironmentVariable("PERIAPSIS_CHUTE_CORDS"), "off", StringComparison.OrdinalIgnoreCase);
+        var cordsOk = cordsOff || _vessel.Chutes.Where(c => c is not null).All(c => c!.CordRibbons > 0);
+        within &= cordsOk;
         Failed |= !within;
         return new
         {
             chutes = _vessel.Chutes.Count(c => c is not null),
+            cordRibbons = _vessel.Chutes.Where(c => c is not null).Select(c => c!.CordRibbons).ToArray(),
             samples = _chuteSamples,
             phasesSeen = _chutePhasesSeen.Select(p => p.ToString()).OrderBy(x => x).ToArray(),
             visibilityMismatches = _chuteVisibilityMismatch,
@@ -889,6 +894,20 @@ public sealed class AnimationCheck
         // An engine's origin is its mount at the top; aim well below it so the shroud and nozzle are in the shot.
         if (_scenario == Harness.VariantsScenario)
             target -= up * 2.5;
+        // Plan 766: PERIAPSIS_CHUTE_SHOT="distance:rise:aimUp" (metres) takes the chute picture from elsewhere, e.g. under the open canopy to see its lines.
+        if (_scenario == Harness.ChuteScenario && System.Environment.GetEnvironmentVariable("PERIAPSIS_CHUTE_SHOT") is { Length: > 0 } shot)
+        {
+            var fields = shot.Split(':');
+            if (fields.Length == 3
+                && double.TryParse(fields[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shotDistance)
+                && double.TryParse(fields[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shotRise)
+                && double.TryParse(fields[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shotAim))
+            {
+                distance = shotDistance;
+                rise = shotRise;
+                target += up * shotAim;
+            }
+        }
         camera.SetFreeView(target + side * distance + back * (distance * 0.35) + up * rise, target, up);
     }
 

@@ -54,7 +54,7 @@ public class ContractsUi484Tests
     [Fact]
     public void Every_offer_gets_its_own_short_number_and_accepting_or_finishing_does_not_change_it()
     {
-        var f = new ContractFixture(tune: t => t.OfferTarget = 12).WithProgress("Space", "Orbit:Home");
+        var f = new ContractFixture(tune: t => t.OfferTarget = 12).WithProgress("Space", "Orbit:Home", "Land:Moon");
         f.Engine.ActiveLimit = () => 5;
         f.Engine.RefreshOffers(f.Ut, false);
         var offers = f.Engine.Offered;

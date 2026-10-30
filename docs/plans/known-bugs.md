@@ -57,12 +57,6 @@ install), which finds them regardless. Gate detection by the facility level (rea
 key from the install's facility config, as `FacilityLimits` does) or a working survey telescope; keep objects that are
 already tracked or have been visited.
 
-### Parachute lines are not antialiased - [reported, owner 2026-10-30]
-
-The antialiasing setting smooths the scene but not the parachute's shroud lines, which stay jagged. Likely the lines are
-drawn as 1-pixel line primitives or very thin geometry that MSAA/FXAA/TAA does not cover (or a material that skips the
-AA pass). Check how the chute lines are drawn and make them thin camera-facing quads (or enable line smoothing) so
-every AA setting applies; compare with the original's look.
 
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
 

@@ -163,7 +163,8 @@ public sealed partial class ContractGenerator
         {
             if (book.Has("Orbit:" + b.Name) || book.Has("Flyby:" + b.Name) || (b.IsHome && book.Has("Space")))
                 options.Add((b, ScienceScope.Space));
-            if (b.IsHome || book.Has("Land:" + b.Name))
+            // Plan 768: no surface science at the home body (a thermometer on the pad); its other situations stay.
+            if (!b.IsHome && book.Has("Land:" + b.Name))
                 options.Add((b, ScienceScope.Surface));
         }
         options = options.Where(o => !Duplicate(book, def.Name, c => c.Body == o.Body.Name && c.Parameters.Any(p => p.Scope == o.Scope))).ToList();
