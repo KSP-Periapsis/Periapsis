@@ -41,7 +41,7 @@ public class AtmosphereReaderTests
         var bearing = survey.Where(e => e.HasAtmosphere).Select(e => e.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { "Duna", "Eve", "Jool", "Kerbin", "Laythe" }, bearing);
 
-        var sun = Assert.Single(survey.Where(e => e.Name == "Sun"));
+        var sun = Assert.Single(survey, e => e.Name == "Sun");
         Assert.False(sun.HasAtmosphere);
         Assert.True(sun.TemperatureKeyframeCount > 0,
             "Sun carries a genuinely populated temperature curve — it is N2, not N, that excludes it.");
@@ -74,7 +74,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var data = Assert.Single(survey.Where(e => e.Name == body)).Data;
+        var data = Assert.Single(survey, e => e.Name == body).Data;
         Assert.NotNull(data);
 
         // Stored as a double holding a float-precision authored value; compare at float precision.
@@ -95,7 +95,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var data = Assert.Single(survey.Where(e => e.Name == body)).Data;
+        var data = Assert.Single(survey, e => e.Name == body).Data;
         Assert.NotNull(data);
         Assert.Equal(molarMass, data!.MeanMolarMass, 7);
         Assert.Equal(gamma, data.AdiabaticIndex, 5);
@@ -114,7 +114,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var data = Assert.Single(survey.Where(e => e.Name == body)).Data;
+        var data = Assert.Single(survey, e => e.Name == body).Data;
         Assert.NotNull(data);
 
         Assert.Equal(keyframeCount, data!.TemperatureCurve.Count);
@@ -150,7 +150,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var data = Assert.Single(survey.Where(e => e.Name == "Kerbin")).Data;
+        var data = Assert.Single(survey, e => e.Name == "Kerbin").Data;
         Assert.NotNull(data);
 
         var expected = new (float Altitude, float Temperature)[]
@@ -216,7 +216,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var data = Assert.Single(survey.Where(e => e.Name == body)).Data;
+        var data = Assert.Single(survey, e => e.Name == body).Data;
         Assert.NotNull(data);
         var curve = data!.PressureCurve;
         Assert.NotNull(curve);
@@ -253,7 +253,7 @@ public class AtmosphereReaderTests
         if (survey == null)
             return;
 
-        var curve = Assert.Single(survey.Where(e => e.Name == "Kerbin")).Data!.PressureCurve!;
+        var curve = Assert.Single(survey, e => e.Name == "Kerbin").Data!.PressureCurve!;
         var expected = new (double H, double P)[]
         {
             (0, 101.325), (1241.03, 84.0292), (2439.59, 69.6814), (3597.11, 57.78), (4714.94, 47.9086),

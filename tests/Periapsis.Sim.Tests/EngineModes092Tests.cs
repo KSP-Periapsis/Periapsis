@@ -131,7 +131,7 @@ public class EngineModes092Tests
             Assert.True(DemoEngineModule.TryParseStockEngine(def, true, out var s));
             Assert.Equal(10, p!.MaxThrustKiloNewtons, Eps);
             Assert.Equal(20, s!.MaxThrustKiloNewtons, Eps);
-            Assert.Single(reports.Where(r => r == name));
+            Assert.Single(reports, r => r == name);
         }
         finally
         {

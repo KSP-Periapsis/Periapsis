@@ -136,7 +136,7 @@ public class Science405LabTests
             s.Step(0.5);
         var half = s.ScienceStateOf(P, lab);
         Assert.True(half.Stored[0].LabBoost > 0.35 && half.Stored[0].LabBoost < 0.55, "after 50 s about 0.446 of the way: " + half.Stored[0].LabBoost);
-        Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.LabProcessed));
+        Assert.DoesNotContain(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.LabProcessed);
         for (var i = 0; i < 100 * 2; i++)
             s.Step(0.5);
         var done = s.ScienceStateOf(P, lab);

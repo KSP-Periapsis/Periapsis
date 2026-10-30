@@ -337,7 +337,7 @@ public class Science405Tests
         Run(s, 1);
         Assert.Null(s.RunExperiment(0, PartOf(s, 0, "GooExperiment"), 0));
         Assert.Null(s.RemoveVessel(0, VesselRemoval.Terminate));
-        Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Recovered));
+        Assert.DoesNotContain(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.Recovered);
     }
 
     [Fact]

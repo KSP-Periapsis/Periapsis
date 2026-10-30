@@ -133,7 +133,7 @@ public class CommNetData425Tests
         Assert.Equal(6, types["RELAY"]);
         Assert.Equal(5, types["DIRECT"]);
         Assert.Equal(3, types.Count);
-        Assert.Empty(withTransmitter.Where(t => t.Modules.Count > 1));
+        Assert.DoesNotContain(withTransmitter, t => t.Modules.Count > 1);
         Assert.All(modules.Where(m => m.AntennaType == "INTERNAL"), m => { Assert.Equal(5000, m.AntennaPower); Assert.Null(m.Combinable); Assert.Null(m.CombinableExponent); });
         Assert.Equal(new double[] { 500_000, 500_000, 2_000_000_000, 15_000_000_000, 100_000_000_000 }, modules.Where(m => m.AntennaType == "DIRECT").Select(m => m.AntennaPower).OrderBy(x => x));
         Assert.Equal(new double[] { 5_000_000, 5_000_000, 2_000_000_000, 2_000_000_000, 15_000_000_000, 100_000_000_000 }.OrderBy(x => x), modules.Where(m => m.AntennaType == "RELAY").Select(m => m.AntennaPower).OrderBy(x => x));

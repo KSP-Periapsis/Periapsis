@@ -168,7 +168,7 @@ public class Science703Tests
         Assert.NotNull(kept);
         Assert.True(kept!.Amount < data.Amount, "the sent packets left the data: " + kept.Amount + " of " + data.Amount);
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
-        Assert.Empty(s.Messages.NewestFirst().Where(m => m.Title.StartsWith("Transmitted")));
+        Assert.DoesNotContain(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmitted"));
     }
 
     private sealed class FixedRate : Periapsis.Sim.Science.IScienceLink

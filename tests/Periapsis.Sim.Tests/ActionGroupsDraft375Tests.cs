@@ -51,7 +51,7 @@ public class ActionGroupsDraft375Tests
                     var flags = ActionCatalogue.Effective(action, draft.ActionAssignmentsOf(m.EntryId));
                     Assert.True((flags & ActionGroupFlags.Custom03) != 0, file + " " + m.EntryId);
                 }
-                Assert.Single(EditorActionGroups.Contents(draft, catalogue, ActionGroupFlags.Custom03).Where(r => r.EntryIds.Count == members.Count && r.Action.Key == action.Key));
+                Assert.Single(EditorActionGroups.Contents(draft, catalogue, ActionGroupFlags.Custom03), r => r.EntryIds.Count == members.Count && r.Action.Key == action.Key);
                 EditorActionGroups.Remove(draft, entry.EntryId, action, ActionGroupFlags.Custom03);
                 foreach (var m in members)
                     Assert.Equal(0, (int)(ActionCatalogue.Effective(action, draft.ActionAssignmentsOf(m.EntryId)) & ActionGroupFlags.Custom03));

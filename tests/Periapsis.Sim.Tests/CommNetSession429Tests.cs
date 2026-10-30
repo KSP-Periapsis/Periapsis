@@ -431,7 +431,7 @@ public class CommNetSession429Tests
         Assert.Equal(paused, Status());
         Assert.Equal(1, s.ScienceTransmissionsInProgress);
         Assert.NotNull(s.ScienceStateOf(0, goo).Module(0).Data);
-        Assert.Empty(s.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted));
+        Assert.DoesNotContain(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.Transmitted);
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission paused", StringComparison.Ordinal));
 
         // The link returns: it resumes where it was and banks exactly once at the end.
@@ -522,7 +522,7 @@ public class CommNetSession429Tests
         Assert.StartsWith("signal ", hud.Summary);
         Assert.Contains(" -> ", hud.PathText);
         var overlay = s.NetworkOverlayNow(NetworkOverlayMode.ActiveVessel);
-        Assert.Single(overlay.Links.Where(l => l.OnActivePath));
+        Assert.Single(overlay.Links, l => l.OnActivePath);
         Assert.Contains(overlay.Nodes, n => n.IsStation && n.BodyId >= 0);
         Assert.Equal(hud.Summary, overlay.Summary);
 
