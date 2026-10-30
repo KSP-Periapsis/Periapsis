@@ -3462,6 +3462,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TickScience();
             TickCrewLog();
             TickCrewG(deltaTime, warpRate);
+            TickResourceTransfers(deltaTime); // plan 758
             TickContracts();
             TickStrategies();
             TickCommNet();

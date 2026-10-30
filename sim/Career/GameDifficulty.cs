@@ -79,6 +79,13 @@ public sealed class GameDifficulty
     [JsonProperty("resourceAbundance")]
     public double ResourceAbundance { get; set; } = 1.0;
 
+    /// <summary>
+    /// Manual resource transfer only flows where the fuel itself could (the shipped <c>ResourceTransferObeyCrossfeed</c>, plan 758): False in 15 of 16 shipped mission and scenario blocks, True in 1,
+    /// so off by default [P]. On: no transfer through a decoupler that does not cross-feed.
+    /// </summary>
+    [JsonProperty("resourceTransferObeysCrossfeed")]
+    public bool ResourceTransferObeysCrossfeed { get; set; }
+
     /// <summary>Crew pass out under sustained high g (the shipped <c>GKerbalLimits</c>, plan 668; false in the install's default saves, true in 5 of 8 saves with a block); off: g never affects a person.</summary>
     [JsonProperty("gKerbalLimits")]
     public bool GKerbalLimits { get; set; }

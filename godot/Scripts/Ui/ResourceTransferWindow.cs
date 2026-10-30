@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using Godot;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// Plan 758: the resource transfer window, opened by a part's "Transfer resources" action. Pick a resource the part holds; every other part of the vessel that holds it is listed with its
+/// amount and two buttons, Out (this part to that one) and In (that one to this part). A pair the rules refuse (no crossfeed between them with the game's option on, the research
+/// building's level) has its buttons greyed out and the reason beside it. A running transfer moves at the rate slider's share of <see cref="ResourceTransfer.RateUnitsPerSecond"/> and is
+/// listed with a Stop button. The rules and the stepping are the session's.
+/// </summary>
+public sealed partial class ResourceTransferWindow : DraggablePanel
+{
+    /// <summary>Unscaled width of the window. [H] our choice.</summary>
+    public const float Width = 420f;
+
+    /// <summary>Unscaled height of the partner list before it scrolls. [H] our choice.</summary>
+    public const float ListHeight = 220f;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly string _partId;
+    private readonly string _partTitle;
+    private readonly Label _source;
+    private readonly HBoxContainer _choiceHost;
+    private readonly VBoxContainer _partners;
+    private readonly VBoxContainer _active;
+    private readonly Label _rateText;
+    private readonly HSlider _rate;
+    private readonly Label _status;
+    private readonly Dictionary<string, (Button Out, Button In, Label Amount)> _rows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _stops = new(StringComparer.Ordinal);
+    private readonly List<string> _resources = new();
+    private string _resource = "";
+    private string _shown = "";
+    private string _shownActive = "";
+    private string _choiceSignature = "";
+
+    /// <summary>Raised when the window was closed.</summary>
+    public event Action<ResourceTransferWindow>? Finished;
+
+    public ResourceTransferWindow(DemoFreePlaySession session, int vesselIndex, string partId)
+    {
+        _session = session;
+        VesselIndex = vesselIndex;
+        _partId = partId;
+        _partTitle = session.GetPartInfo(vesselIndex, partId)?.DisplayName ?? partId;
+        WindowKey = "resource-transfer";
+        CloseOnEscape = true;
+        MouseFilter = MouseFilterEnum.Stop;
+        Name = "ResourceTransferWindow";
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
+        CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0);
+
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        column.AddChild(UiKit.TitleBar(this, "TRANSFER RESOURCES", out var close));
+        close.Pressed += () => Finished?.Invoke(this);
+        _source = UiKit.Text(_partTitle, UiTheme.FontBody, UiTheme.Text);
+        _source.Name = "Source";
+        column.AddChild(_source);
+        _choiceHost = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "ResourceChoice" };
+        column.AddChild(_choiceHost);
+        column.AddChild(UiKit.Section("Out sends from this part, In brings to it"));
+        _partners = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Partners", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _partners.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var scroll = UiKit.Scroll(_partners);
+        scroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(ListHeight));
+        column.AddChild(scroll);
+        column.AddChild(UiKit.HorizontalDivider());
+        var rateRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        rateRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _rateText = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _rateText.Name = "RateText";
+        _rateText.CustomMinimumSize = new Vector2(UiTheme.Px(110f), 0);
+        _rate = UiKit.Slider(1.0, ResourceTransfer.MinRateFraction, 1.0, 0.05);
+        _rate.Name = "Rate";
+        _rate.ValueChanged += _ => ShowRate();
+        rateRow.AddChild(_rateText);
+        rateRow.AddChild(_rate);
+        column.AddChild(rateRow);
+        ShowRate();
+        _active = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Running" };
+        _active.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        column.AddChild(_active);
+        _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.Loss);
+        _status.Name = "Status";
+        _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _status.CustomMinimumSize = new Vector2(UiTheme.Px(Width - 40f), 0); // a wrapping label needs a width to wrap at
+        column.AddChild(_status);
+        AddChild(column);
+    }
+
+    /// <summary>The vessel the window belongs to.</summary>
+    public int VesselIndex { get; set; }
+
+    /// <summary>The part the window was opened on.</summary>
+    public string PartId => _partId;
+
+    /// <summary>The resource shown now.</summary>
+    public string Resource => _resource;
+
+    /// <summary>The slider's share of the full rate (0.05 to 1).</summary>
+    public double RateFraction => _rate.Value;
+
+    /// <summary>The slider, for the harness.</summary>
+    public HSlider RateSlider => _rate;
+
+    /// <summary>The status line, empty for none.</summary>
+    public string StatusText => _status.Text;
+
+    /// <summary>The Out button of a partner part (this part sends to it), or null.</summary>
+    public Button? OutButton(string partId) => _rows.TryGetValue(partId, out var row) ? row.Out : null;
+
+    /// <summary>The In button of a partner part (it sends to this part), or null.</summary>
+    public Button? InButton(string partId) => _rows.TryGetValue(partId, out var row) ? row.In : null;
+
+    /// <summary>The partner parts listed, in order.</summary>
+    public IReadOnlyCollection<string> PartnerIds => _rows.Keys;
+
+    /// <summary>The Stop button of a running transfer's resource, or null.</summary>
+    public Button? StopButton(string resource) => _stops.TryGetValue(resource, out var button) ? button : null;
+
+    /// <summary>Chooses the resource the list is for, as its button does; false when this part does not hold it.</summary>
+    public bool Choose(string resource)
+    {
+        if (!_resources.Contains(resource))
+            return false;
+        _resource = resource;
+        _shown = "";
+        Refresh();
+        return true;
+    }
+
+    private void ShowRate() =>
+        _rateText.Text = "Rate: " + (_rate.Value * ResourceTransfer.RateUnitsPerSecond).ToString("0.#", CultureInfo.InvariantCulture) + " units/s";
+
+    /// <summary>Brings the window up to date with the session (amounts in place, the lists rebuilt when the parts, the rules or the running transfers changed).</summary>
+    public void Refresh()
+    {
+        var held = _session.TransferableResourcesOf(VesselIndex, _partId);
+        if (held.Count == 0)
+        {
+            Finished?.Invoke(this);
+            return;
+        }
+        var choiceSignature = string.Join('|', held);
+        if (choiceSignature != _choiceSignature)
+        {
+            _choiceSignature = choiceSignature;
+            _resources.Clear();
+            _resources.AddRange(held);
+            if (!_resources.Contains(_resource))
+                _resource = _resources[0];
+            foreach (var child in _choiceHost.GetChildren())
+                child.QueueFree();
+            if (_resources.Count > 1)
+                _choiceHost.AddChild(UiKit.Segmented(_resources, _resources.IndexOf(_resource), index => Choose(_resources[index])));
+        }
+        RefreshPartners();
+        RefreshActive();
+        var (amount, capacity) = ResourceTransfer.Held(_session.World.Vessels[VesselIndex].Inventory!, _resource, _partId);
+        _source.Text = _partTitle + "   " + _resource + " " + Format(amount) + " / " + Format(capacity);
+    }
+
+    private static string Format(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private void RefreshPartners()
+    {
+        var partners = _session.ResourceTransferPartners(VesselIndex, _partId, _resource);
+        var signature = new StringBuilder(_resource).Append('#');
+        foreach (var p in partners)
+            signature.Append(p.PartId).Append(':').Append(p.Refusal).Append('|');
+        if (signature.ToString() != _shown)
+        {
+            _shown = signature.ToString();
+            foreach (var child in _partners.GetChildren())
+                child.QueueFree();
+            _rows.Clear();
+            if (partners.Count == 0)
+            {
+                var none = UiKit.Text("No other part holds " + _resource + ".", UiTheme.FontBody, UiTheme.TextDim);
+                none.Name = "None";
+                _partners.AddChild(none);
+            }
+            foreach (var partner in partners)
+                AddPartnerRow(partner);
+        }
+        foreach (var partner in partners)
+        {
+            if (_rows.TryGetValue(partner.PartId, out var row))
+                row.Amount.Text = partner.Title + "   " + Format(partner.Amount) + " / " + Format(partner.Capacity);
+        }
+    }
+
+    private void AddPartnerRow(ResourceTransferPartner partner)
+    {
+        var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Row_" + partner.PartId };
+        box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
+        var amount = UiKit.Text(partner.Title, UiTheme.FontBody, UiTheme.Text);
+        amount.ClipText = true;
+        box.AddChild(amount);
+        var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        buttons.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var partnerId = partner.PartId;
+        var send = UiKit.ActionButton("Out", partner.Refusal ?? "Move " + _resource + " from this part to " + partner.Title);
+        send.Name = "Out_" + partner.PartId;
+        send.Disabled = partner.Refusal is not null;
+        send.Pressed += () => Start(_partId, partnerId);
+        var receive = UiKit.ActionButton("In", partner.Refusal ?? "Move " + _resource + " from " + partner.Title + " to this part");
+        receive.Name = "In_" + partner.PartId;
+        receive.Disabled = partner.Refusal is not null;
+        receive.Pressed += () => Start(partnerId, _partId);
+        buttons.AddChild(send);
+        buttons.AddChild(receive);
+        box.AddChild(buttons);
+        if (partner.Refusal is { } why)
+        {
+            var note = UiKit.Text(why, UiTheme.FontCaption, UiTheme.TextDim);
+            note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            note.CustomMinimumSize = new Vector2(UiTheme.Px(Width - 60f), 0);
+            box.AddChild(note);
+        }
+        _partners.AddChild(box);
+        _rows[partner.PartId] = (send, receive, amount);
+    }
+
+    /// <summary>Starts a transfer of the shown resource between two parts at the slider's rate (what Out and In press). A refusal is shown in the status line.</summary>
+    public void Start(string fromPartId, string toPartId)
+    {
+        _status.Text = _session.StartResourceTransfer(VesselIndex, _resource, fromPartId, toPartId, _rate.Value) ?? "";
+        RefreshActive();
+    }
+
+    private void RefreshActive()
+    {
+        var running = _session.ActiveResourceTransfers;
+        var signature = new StringBuilder();
+        foreach (var t in running)
+            signature.Append(t.Resource).Append(':').Append(t.FromPartId).Append('>').Append(t.ToPartId).Append('|');
+        if (signature.ToString() == _shownActive)
+            return;
+        _shownActive = signature.ToString();
+        foreach (var child in _active.GetChildren())
+            child.QueueFree();
+        _stops.Clear();
+        foreach (var transfer in running)
+        {
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Running_" + transfer.Resource };
+            row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            var from = _session.GetPartInfo(VesselIndex, transfer.FromPartId)?.DisplayName ?? transfer.FromPartId;
+            var to = _session.GetPartInfo(VesselIndex, transfer.ToPartId)?.DisplayName ?? transfer.ToPartId;
+            var label = UiKit.Text(transfer.Resource + ": " + from + " to " + to, UiTheme.FontCaption, UiTheme.TextDim);
+            label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            label.ClipText = true;
+            var stop = UiKit.ActionButton("Stop", "Stop this transfer");
+            stop.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+            var resource = transfer.Resource;
+            stop.Pressed += () =>
+            {
+                _session.StopResourceTransfer(resource);
+                RefreshActive();
+            };
+            row.AddChild(label);
+            row.AddChild(stop);
+            _active.AddChild(row);
+            _stops[transfer.Resource] = stop;
+        }
+    }
+}

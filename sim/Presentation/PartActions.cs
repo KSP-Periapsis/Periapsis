@@ -234,7 +234,12 @@ public sealed partial class DemoFreePlaySession
                 $"Go EVA: {name}",
                 evaRefusal is null,
                 evaRefusal));
+            // Plan 758: and one to move the person to another part with a free seat.
+            AddTransferCrewAction(actions, vesselIndex, name, isControlled);
         }
+
+        // Plan 758: resources held in tanks that can be moved.
+        AddTransferResourcesAction(actions, vesselIndex, partInstanceId, isControlled);
 
         // Board (plan 323): a person outside offered a free seat of a part of another craft; disabled, with the reason, when it is out of reach or too fast.
         if (!isControlled && PrimaryKind == VesselKind.Eva && entry.Kind == VesselKind.Craft && CrewCapacityOf(partName) > 0)
@@ -552,6 +557,9 @@ public sealed partial class DemoFreePlaySession
         }
         if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
             return BoardPart(vesselIndex, partInstanceId);
+        // Plan 758: the transfer windows are the head's; the session only says whether this vessel may open one.
+        if (IsTransferActionId(actionId))
+            return TransferWindowRefusal(vesselIndex);
         // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
         if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);

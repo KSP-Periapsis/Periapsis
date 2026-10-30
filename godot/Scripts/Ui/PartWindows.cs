@@ -38,6 +38,10 @@ public sealed partial class PartWindows : Control
     /// </summary>
     private void OnRemapped(Func<int, int> remap)
     {
+        if (CrewTransfer is { } crewTransfer)
+            crewTransfer.VesselIndex = remap(crewTransfer.VesselIndex);
+        if (ResourceTransfer is { } resourceTransfer)
+            resourceTransfer.VesselIndex = remap(resourceTransfer.VesselIndex);
         foreach (var window in _windows)
         {
             var wasPrimary = window.VesselIndex == DemoFreePlaySession.PrimaryVesselIndex;
@@ -142,6 +146,8 @@ public sealed partial class PartWindows : Control
             }
             window.SetModel(PartWindowModel.Build(_session, info));
         }
+        CrewTransfer?.Refresh();
+        ResourceTransfer?.Refresh();
         _sinceRefresh = 0;
     }
 
@@ -149,7 +155,7 @@ public sealed partial class PartWindows : Control
     public void Tick(double deltaSeconds)
     {
         _sinceRefresh += deltaSeconds;
-        if (_windows.Count == 0 || _sinceRefresh < 1.0 / PartWindowModel.RefreshHz)
+        if ((_windows.Count == 0 && CrewTransfer is null && ResourceTransfer is null) || _sinceRefresh < 1.0 / PartWindowModel.RefreshHz)
             return;
         if (Input.IsMouseButtonPressed(MouseButton.Left))
             return;
@@ -177,11 +183,82 @@ public sealed partial class PartWindows : Control
         return Kal;
     }
 
+    /// <summary>Plan 758: the crew transfer window (one at a time), or null.</summary>
+    public CrewTransferWindow? CrewTransfer { get; private set; }
+
+    /// <summary>Plan 758: the resource transfer window (one at a time), or null.</summary>
+    public ResourceTransferWindow? ResourceTransfer { get; private set; }
+
+    /// <summary>Plan 758: opens the crew transfer window for a person of a vessel, replacing an open one.</summary>
+    public CrewTransferWindow OpenCrewTransfer(int vesselIndex, string crewName, Vector2 near)
+    {
+        CloseCrewTransfer();
+        var window = new CrewTransferWindow(_session, vesselIndex, crewName);
+        window.Finished += _ => CloseCrewTransfer();
+        AddChild(window);
+        window.Refresh();
+        Place(window, near);
+        CrewTransfer = window;
+        return window;
+    }
+
+    /// <summary>Plan 758: opens the resource transfer window for a part, replacing an open one.</summary>
+    public ResourceTransferWindow OpenResourceTransfer(int vesselIndex, string partId, Vector2 near)
+    {
+        CloseResourceTransfer();
+        var window = new ResourceTransferWindow(_session, vesselIndex, partId);
+        window.Finished += _ => CloseResourceTransfer();
+        AddChild(window);
+        window.Refresh();
+        Place(window, near);
+        ResourceTransfer = window;
+        return window;
+    }
+
+    private static void Place(DraggablePanel window, Vector2 near)
+    {
+        if (window.Moved)
+            window.ApplyAnchor();
+        else
+            window.Position = near + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
+        window.Resized += () => window.MoveTo(window.GlobalPosition);
+    }
+
+    /// <summary>Closes the crew transfer window.</summary>
+    public void CloseCrewTransfer()
+    {
+        CrewTransfer?.QueueFree();
+        CrewTransfer = null;
+    }
+
+    /// <summary>Closes the resource transfer window.</summary>
+    public void CloseResourceTransfer()
+    {
+        ResourceTransfer?.QueueFree();
+        ResourceTransfer = null;
+    }
+
     private void Run(PartWindow window, string actionId, double value)
     {
         if (actionId == DemoFreePlaySession.ActionKalOpenEditor)
         {
             OpenKal(window.VesselIndex, window.PartId);
+            return;
+        }
+        // Plan 758: the transfer windows are the head's; the session says whether this vessel may open one.
+        if (actionId.StartsWith(DemoFreePlaySession.ActionTransferCrewPrefix, StringComparison.Ordinal)
+            || actionId == DemoFreePlaySession.ActionTransferResources)
+        {
+            if (_session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value) is { } refused)
+            {
+                _log("[Periapsis.Godot] Part action " + actionId + ": " + refused);
+                return;
+            }
+            var beside = window.GlobalPosition + new Vector2(window.Size.X, 0);
+            if (actionId == DemoFreePlaySession.ActionTransferResources)
+                OpenResourceTransfer(window.VesselIndex, window.PartId, beside);
+            else
+                OpenCrewTransfer(window.VesselIndex, actionId.Substring(DemoFreePlaySession.ActionTransferCrewPrefix.Length), beside);
             return;
         }
         var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);

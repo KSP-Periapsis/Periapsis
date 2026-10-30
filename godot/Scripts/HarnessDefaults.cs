@@ -17,6 +17,7 @@ public static class HarnessDefaults
 
     private const string KerbalX = "Ships/VAB/Kerbal X.craft";
     private const string StationCore = "Ships/VAB/Space Station Core.craft";
+    private const string SlimShuttle = "Ships/VAB/Slim Shuttle.craft"; // plan 758: a cockpit and two crew cabins, tanks and radial decouplers
     private const string Aeris = "Ships/SPH/Aeris 4A.craft";
 
     private static readonly Dictionary<string, Entry> Table = new(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +35,7 @@ public static class HarnessDefaults
         ["glow"] = new(KerbalX, null),
         ["sound"] = new(KerbalX, null),
         ["resources"] = new(KerbalX, null),
+        ["transfer"] = new(SlimShuttle, null), // plan 758
         ["partwindow"] = new(KerbalX, null),
         ["hud-layout"] = new(KerbalX, null),
         ["ascent"] = new(KerbalX, null),

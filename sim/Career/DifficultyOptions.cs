@@ -162,6 +162,8 @@ public static class DifficultyOptions
         // Plan 668: g blackout. The labels are the dictionary's "Kerbal G-Force Limits" and "Kerbal G-Force Tolerance" ("Multiplier to how much G-force Kerbals tolerate before going unconscious").
         Toggle("gKerbalLimits", "#autoLOC_140953", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.GKerbalLimits, (d, v) => d.GKerbalLimits = v),
         Multiplier("kerbalGToleranceMultiplier", "#autoLOC_140956", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.KerbalGToleranceMultiplier, (d, v) => d.KerbalGToleranceMultiplier = v, 10, 500, 5),
+        // Plan 758: "Resource Transfer Obeys Crossfeed Rules" (the dictionary's label; its tooltip is autoLoc_6002207).
+        Toggle("resourceTransferObeysCrossfeed", "#autoLOC_140960", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.ResourceTransferObeysCrossfeed, (d, v) => d.ResourceTransferObeysCrossfeed = v),
         Multiplier("buildingImpactDamageMultiplier", "#autoLOC_140966", DifficultyGroup.Systems, DifficultyEffect.Stored, d => d.BuildingImpactDamageMultiplier, (d, v) => d.BuildingImpactDamageMultiplier = v, 0, 100, 1, f => f.FacilityLevels),
 
         // The communication network (plan 429, commnet step 08; the dictionary's "CommNet Options"; the enable label is the one the game-systems group carries). The on switch is first:
