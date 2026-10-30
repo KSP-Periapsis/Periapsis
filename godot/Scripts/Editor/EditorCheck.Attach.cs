@@ -187,5 +187,72 @@ public sealed partial class EditorCheck
             }
             sheet.SavePng(Path.Combine(_outDir, "editor-attach-contact-sheet.png"));
         });
+
+        AddControlSurfaceAttach();
+    }
+
+    /// <summary>
+    /// Plan 774: control surfaces (elevon, canard, rudder) held over the face of a wing with real cursor motion and a click, in both buildings, angle snap on and off, no symmetry, Radial 2x and Mirror 2x:
+    /// the hover must name the wing's surface node (a surface candidate) and the click must place the surface on that wing, plus its twin.
+    /// </summary>
+    private void AddControlSurfaceAttach()
+    {
+        var wings = new[] { "structuralWing", "deltaWing" };
+        var surfaces = new[] { "StandardCtrlSrf", "elevon2", "wingShuttleElevon1", "AdvancedCanard" };
+        foreach (var facility in new[] { CraftFacility.Vab, CraftFacility.Sph })
+        {
+            OpenAndWait(facility);
+            Do(() => Editor.SetUiVisible(false));
+            foreach (var wingName in wings)
+            foreach (var surfaceName in surfaces)
+            foreach (var snap in new[] { true, false })
+            foreach (var mode in new[] { "none", "radial", "mirror" })
+            {
+                var wing = wingName;
+                var surface = surfaceName;
+                var snapOn = snap;
+                var symmetry = mode;
+                var label = $"{facility}-{wing}-{surface}-snap{(snapOn ? "On" : "Off")}-{symmetry}";
+                ResetHangar(wing);
+                Do(() =>
+                {
+                    Editor.Draft.SurfaceSnap = snapOn;
+                    if (symmetry != "none")
+                    {
+                        PressSegment(Editor.Symmetry.MethodRow, symmetry == "mirror" ? 1 : 0);
+                        PressSegment(Editor.Symmetry.CountRow, 1);
+                    }
+                    else
+                    {
+                        PressSegment(Editor.Symmetry.CountRow, 0);
+                    }
+                    PickFromCatalogue(surface);
+                    var box = BoundsOf(0);
+                    var thin = Thinnest(Extent(box));
+                    var towardCamera = Axis(thin);
+                    var other = new[] { 0, 1, 2 }.Where(a => a != thin).ToArray();
+                    // A point on the face a third of the way along its longer side, seen along the thin axis.
+                    var target = Centre(box) + Axis(other[0]) * (Extent(box)[other[0]] * 0.2);
+                    Aim(target, towardCamera);
+                });
+                Add(() => _stepSeconds > 0.4);
+                Do(() =>
+                {
+                    var text = Describe(Editor.Draft, Editor.Placement);
+                    _log.Add($"{label}: {text}");
+                    Check(text.Contains(" surface", StringComparison.Ordinal) && text.StartsWith($"candidate={Entry(0).EntryId}/", StringComparison.Ordinal), $"{label}: a control surface over a wing's face must name a surface candidate on the wing: {text}");
+                    _report["cs-hover-" + label] = text;
+                });
+                Do(() => ClickAim());
+                Add(() => _stepSeconds > 0.3);
+                Do(() =>
+                {
+                    var expected = symmetry == "none" ? 2 : 3;
+                    var onWing = Editor.Draft.Entries.Count(e => e.ParentEntryId == Entry(0).EntryId && e.PartName == surface);
+                    Check(onWing == expected - 1, $"{label}: {expected - 1} control surface(s) on the wing expected, found {onWing} (entries {Editor.Draft.Entries.Count})");
+                    Editor.Placement.Cancel();
+                });
+            }
+        }
     }
 }

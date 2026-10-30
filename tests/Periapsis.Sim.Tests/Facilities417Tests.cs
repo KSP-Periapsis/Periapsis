@@ -92,8 +92,8 @@ public class Facilities417Tests : IDisposable
         var table = FacilityLimitsTable.Default;
         Assert.Equal(27 * 3, table.Rows.Count);
         Assert.All(table.Rows, r => Assert.True(r.Source == "[none]" || r.Source.StartsWith("[P] https://wiki.kerbalspaceprogram.com/wiki/", System.StringComparison.Ordinal), r.Source));
-        // The stats the wiki does not give stay unrecorded: DSN power, tracked object class, the tracking station's own node stat.
-        Assert.All(table.Rows.Where(r => r.Key is FacilityLimitKeys.TrackedObjectClass or FacilityLimitKeys.ManeuverNodes), r => Assert.Equal("[none]", r.Source));
+        // The stats the wiki does not give stay unrecorded: DSN power, the tracking station's own node stat (plan 772: the tracked object class carries the owner's level-3 figure).
+        Assert.All(table.Rows.Where(r => r.Key is FacilityLimitKeys.ManeuverNodes), r => Assert.Equal("[none]", r.Source));
         Assert.Equal(30, table.For(FacilityBuildings.Vab, 1).MaxParts);
         Assert.Equal(255, table.For(FacilityBuildings.Sph, 2).MaxParts);
         Assert.Null(table.For(FacilityBuildings.Vab, 3).MaxParts);

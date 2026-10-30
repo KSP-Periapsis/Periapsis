@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Periapsis.Data.Config;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.SpaceObjects;
 using Periapsis.Sim.Vessel;
 using Periapsis.Sim.World;
@@ -48,6 +49,60 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The asteroid vessel <paramref name="index"/> is, or null for any other vessel.</summary>
     public AsteroidState? SpaceObjectAt(int index) =>
         index >= 0 && index < World.Vessels.Count && World.Vessels[index].Kind == VesselKind.SpaceObject ? World.Vessels[index].SpaceObject : null;
+
+    /// <summary>The module the infrared survey telescope part carries (a byte-matched install name, docs/41 section 2.1).</summary>
+    public const string SurveyTelescopeModule = "SentinelModule";
+
+    /// <summary>
+    /// Plan 772 (owner): whether objects nobody tracks can be detected now: the tracking station's level allows it (<see cref="FacilityLimitKeys.TrackedObjectClass"/>; a game without levels
+    /// allows it), or a vessel with the infrared survey telescope is in space (orbiting, escaping or on a sub-orbital path, not landed).
+    /// </summary>
+    public bool UnknownObjectsDetectable
+    {
+        get
+        {
+            if (LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0)
+                return true;
+            if (_partCatalogueByName is null)
+                return false;
+            for (var i = 0; i < World.Vessels.Count; i++)
+            {
+                var entry = World.Vessels[i];
+                if (entry.Kind == VesselKind.SpaceObject || entry.Kind == VesselKind.GroundFixture || !CarriesSurveyTelescope(entry))
+                    continue;
+                var body = FindBody(World, entry.Vessel.DominantBodyId);
+                var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body), IsSplashedVessel(i));
+                if (situation is VesselSituation.Orbiting or VesselSituation.Escaping or VesselSituation.SubOrbital)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    private bool CarriesSurveyTelescope(WorldVessel entry)
+    {
+        if (entry.AssemblyParts is { } parts)
+        {
+            foreach (var part in parts)
+            {
+                if (_partCatalogueByName!.TryGetValue(part.PartName, out var def) && Periapsis.Sim.Contracts.ContractModules.Has(def, SurveyTelescopeModule))
+                    return true;
+            }
+        }
+        else if (entry.PartNames is { } names)
+        {
+            foreach (var name in names)
+            {
+                if (_partCatalogueByName!.TryGetValue(name, out var def) && Periapsis.Sim.Contracts.ContractModules.Has(def, SurveyTelescopeModule))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Plan 772: whether the object at <paramref name="index"/> is known to the player: not an unknown object, one somebody tracks, or one that <see cref="UnknownObjectsDetectable"/> lets be seen.</summary>
+    public bool SpaceObjectKnown(int index) =>
+        SpaceObjectAt(index) is not { IsTracked: false } || UnknownObjectsDetectable;
 
     /// <summary>How many asteroids nobody tracks.</summary>
     public int UntrackedSpaceObjectCount()

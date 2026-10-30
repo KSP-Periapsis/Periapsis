@@ -52,7 +52,7 @@ public sealed partial class DemoFreePlaySession
 
     // ---- antennas and the charge -------------------------------------------------------------------------------------------------------
 
-    private (string PartId, DataTransmitterModule Module)? BestAntenna(WorldVessel entry, out string? why)
+    private (string PartId, DataTransmitterModule Module)? BestAntenna(WorldVessel entry, out string? why, string? onlyPartId = null)
     {
         why = "no antenna";
         (string, DataTransmitterModule)? best = null;
@@ -60,6 +60,8 @@ public sealed partial class DemoFreePlaySession
             return null;
         foreach (var part in parts)
         {
+            if (onlyPartId is not null && part.PartInstanceId != onlyPartId)
+                continue;
             var modules = TransmitterModulesOf(part.PartName);
             if (modules.Count == 0)
                 continue;
@@ -114,14 +116,14 @@ public sealed partial class DemoFreePlaySession
     // ---- transmit ----------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Null when <paramref name="data"/> can start transmitting from vessel <paramref name="vesselIndex"/> now, else why not (plan 405).</summary>
-    public string? TransmitRefusal(int vesselIndex, ScienceData data)
+    public string? TransmitRefusal(int vesselIndex, ScienceData data, string? antennaPartId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return "no such vessel";
         var entry = World.Vessels[vesselIndex];
         if (ScienceLink.Refusal(VesselNameOf(vesselIndex)) is { } noLink)
             return noLink;
-        if (BestAntenna(entry, out var why) is not { } antenna)
+        if (BestAntenna(entry, out var why, antennaPartId) is not { } antenna)
             return why;
         if (!ScienceTransmission.Cost(data.Amount, antenna.Module).IsPossible)
             return "the antenna cannot send";
@@ -137,16 +139,16 @@ public sealed partial class DemoFreePlaySession
     /// Starts transmitting <paramref name="data"/>, held in module <paramref name="module"/> (or a container, <see cref="ScienceDialogRequest.ContainerModule"/>) of a part
     /// (plan 405). The best antenna sends it packet by packet, each packet costing its charge; the data leaves its holder with the last packet. Returns null, or why not.
     /// </summary>
-    public string? StartTransmission(int vesselIndex, string partId, int module, ScienceData data)
+    public string? StartTransmission(int vesselIndex, string partId, int module, ScienceData data, string? antennaPartId = null)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ActorFor(vesselIndex, part.PartName) is not (ScienceActor.Inside or ScienceActor.Self))
             return "not controlled";
-        if (TransmitRefusal(vesselIndex, data) is { } refusal)
+        if (TransmitRefusal(vesselIndex, data, antennaPartId) is { } refusal)
             return refusal;
         var entry = World.Vessels[vesselIndex];
-        var antenna = BestAntenna(entry, out _)!.Value;
+        var antenna = BestAntenna(entry, out _, antennaPartId)!.Value;
         var cost = ScienceTransmission.Cost(data.Amount, antenna.Module);
         _scienceJobs.Add(new ScienceTransmitJob
         {
@@ -204,6 +206,9 @@ public sealed partial class DemoFreePlaySession
                 _scienceJobs.RemoveAt(j);
                 continue;
             }
+            // Plan 773: one antenna sends one result at a time; a later one waits until the earlier ones of the same antenna are done (the queue of "Transmit all").
+            if (WaitsForEarlierJob(j))
+                continue;
             // Plan 429 (commnet step 06): with the network on, the packets go out only while there is a connection, at the antenna's rate times the signal; a lost link pauses the
             // transmission (nothing is lost) and a regained one resumes it. With the network off the link is the always-available one and this changes nothing.
             if (ScienceLink.Refusal(job.VesselName) is { } linkRefusal)
@@ -241,6 +246,7 @@ public sealed partial class DemoFreePlaySession
                     job.Sent = (int)System.Math.Floor(job.Timer / job.IntervalSeconds + 1e-9);
                     _scienceJobs.RemoveAt(j);
                     CancelTransmission(vi, job, sourcePart.PartName, data);
+                    DropQueuedAfter(j, job);
                     cancelled = true;
                 }
                 else
@@ -257,6 +263,106 @@ public sealed partial class DemoFreePlaySession
             _scienceJobs.RemoveAt(j);
             CompleteTransmission(vi, job, sourcePart.PartName, data);
         }
+    }
+
+    private bool WaitsForEarlierJob(int index)
+    {
+        var job = _scienceJobs[index];
+        for (var i = 0; i < index; i++)
+            if (_scienceJobs[i].VesselName == job.VesselName && _scienceJobs[i].AntennaPartId == job.AntennaPartId)
+                return true;
+        return false;
+    }
+
+    /// <summary>Plan 773: the charge ran out under <paramref name="cancelled"/>; the results queued behind it on the same antenna are not started (they stay where they are) and one message says how many.</summary>
+    private void DropQueuedAfter(int from, ScienceTransmitJob cancelled)
+    {
+        var dropped = 0;
+        for (var k = _scienceJobs.Count - 1; k >= from; k--)
+        {
+            var other = _scienceJobs[k];
+            if (other.VesselName != cancelled.VesselName || other.AntennaPartId != cancelled.AntennaPartId || other.Timer > 0)
+                continue;
+            _scienceJobs.RemoveAt(k);
+            dropped++;
+        }
+        if (dropped > 0)
+            PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmit all stopped",
+                dropped.ToString(CultureInfo.InvariantCulture) + (dropped == 1 ? " result" : " results") + " not sent: out of electric charge; the data is kept");
+    }
+
+    /// <summary>Plan 773: true when a result's transmission would carry nothing at all (a sample: <c>xmitDataScalar</c> 0 and no lab boost <c>[H]</c>), so "Transmit all" leaves it aboard.</summary>
+    private static bool IsSample(ScienceData d) => d.TransmitScalar <= 1e-9 && d.LabBoost <= 1e-9;
+
+    private List<(string PartId, int Module, ScienceData Data)> ResultsAboard(int vesselIndex)
+    {
+        var list = new List<(string, int, ScienceData)>();
+        if (World.Vessels[vesselIndex].AssemblyParts is not { } parts)
+            return list;
+        foreach (var p in parts)
+        {
+            var state = ScienceStateOf(vesselIndex, p.PartInstanceId);
+            foreach (var e in state.Experiments)
+                if (e.Data is { } held)
+                    list.Add((p.PartInstanceId, e.Module, held));
+            foreach (var s in state.Stored)
+                list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, s));
+        }
+        return list;
+    }
+
+    /// <summary>Why the antenna's "Transmit all" cannot run now, or null (plan 773: needs a result that can be sent, and the antenna ready).</summary>
+    public string? TransmitAllRefusal(int vesselIndex, string antennaPartId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], antennaPartId, out var antennaPart))
+            return "no such part";
+        if (ActorFor(vesselIndex, antennaPart.PartName) != ScienceActor.Inside)
+            return "not controlled";
+        var results = ResultsAboard(vesselIndex);
+        if (results.Count == 0)
+            return "no science aboard";
+        string? first = null;
+        var sendable = 0;
+        foreach (var r in results)
+        {
+            if (IsSample(r.Data))
+                continue;
+            sendable++;
+            var why = TransmitRefusal(vesselIndex, r.Data, antennaPartId);
+            if (why is null)
+                return null;
+            first ??= why;
+        }
+        return sendable == 0 ? "only samples aboard" : first;
+    }
+
+    /// <summary>
+    /// Plan 773 (our own addition: the original has no antenna action that sends everything): queues every result aboard the vessel through the antenna
+    /// <paramref name="antennaPartId"/>, one after the other, each by the usual rules (a charge per packet, cancelled when the charge runs out). A sample is left aboard and a message names
+    /// what was skipped. Returns null, or why nothing was queued.
+    /// </summary>
+    public string? TransmitAll(int vesselIndex, string antennaPartId)
+    {
+        if (TransmitAllRefusal(vesselIndex, antennaPartId) is { } refusal)
+            return refusal;
+        var started = 0;
+        var samples = 0;
+        var refused = 0;
+        foreach (var r in ResultsAboard(vesselIndex))
+        {
+            if (IsSample(r.Data))
+                samples++;
+            else if (StartTransmission(vesselIndex, r.PartId, r.Module, r.Data, antennaPartId) is null)
+                started++;
+            else
+                refused++;
+        }
+        if (samples > 0 || refused > 0)
+            PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmit all",
+                started.ToString(CultureInfo.InvariantCulture) + " queued"
+                + (samples > 0 ? ", " + samples.ToString(CultureInfo.InvariantCulture) + " skipped (samples cannot be transmitted)" : "")
+                + (refused > 0 ? ", " + refused.ToString(CultureInfo.InvariantCulture) + " left aboard (already sending or refused)" : ""));
+        return null;
     }
 
     /// <summary>

@@ -98,6 +98,8 @@ public sealed class FacilityLimitsTable
         (FacilityBuildings.TrackingStation, FacilityLimitKeys.PatchedConics, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
         // Plan 444: the deep space network's range in metres, 2 Gm, 50 Gm and 250 Gm (the wiki's CommNet page, [P]).
         (FacilityBuildings.TrackingStation, FacilityLimitKeys.DsnPower, new double?[] { 2e9, 5e10, 2.5e11 }, "CommNet"),
+        // Plan 772 (owner observation, [H]; the page is only the row's source label): unowned objects are detected from level 3; 1 = detected. The install's tag is UnownedObjects, the figure is in no file.
+        (FacilityBuildings.TrackingStation, FacilityLimitKeys.TrackedObjectClass, new double?[] { 0, 0, 1 }, "Kerbal_Space_Center"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ScienceLimit, new double?[] { 100, 500, null }, "Kerbal_Space_Center"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.EvaSurfaceSamples, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ResourceTransfer, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),

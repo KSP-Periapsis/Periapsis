@@ -49,6 +49,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Starts or stops a lab's research.</summary>
     public const string ActionScienceLabToggle = "ScienceLabToggle";
 
+    /// <summary>Plan 773: an antenna's "Transmit all".</summary>
+    public const string ActionScienceTransmitAll = "ScienceTransmitAll";
+
     /// <summary>Metres a person outside may be from an experiment whose config states no <c>interactionRange</c> [H].</summary>
     public const double DefaultScienceReachMetres = 1.5;
 
@@ -867,6 +870,12 @@ public sealed partial class DemoFreePlaySession
 
     private void AddScienceActions(List<PartAction> actions, int vesselIndex, WorldVessel entry, string partInstanceId, string partName)
     {
+        // Plan 773: an antenna sends every result aboard (our own addition).
+        if (TransmitterModulesOf(partName).Count > 0 && ActorFor(vesselIndex, partName) == ScienceActor.Inside)
+        {
+            var allWhy = TransmitAllRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceTransmitAll, "Transmit all", allWhy is null, allWhy));
+        }
         if (!HasScienceModules(partName))
             return;
         var actor = ActorFor(vesselIndex, partName);
@@ -962,6 +971,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceContainerCollect: return CollectContainerData(vesselIndex, partInstanceId);
             case ActionScienceCollectAll: return CollectAllIntoContainer(vesselIndex, partInstanceId);
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
+            case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);
         }
         return "unknown science action";
     }

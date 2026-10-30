@@ -25,22 +25,6 @@ show their shroud when something is attached below. Compare the two parts' confi
 bottomNodeName, shroud/fairing transforms, variant) and why ours shows one and not the other; also check that the
 shroud's size follows the attached part as in the original. Sweep every engine with a `ModuleJettison` for the same.
 
-### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
-
-The owner wants a "Transmit all" action in an antenna's part window: send every science result aboard the vessel (all
-containers and experiments) through that antenna in one go, queued packet by packet with the existing transmission
-rules (plan 703's per-packet charge and cancel). Check whether the original's antenna window has a transmit action
-(follow it if so; otherwise this is our own addition, recorded as such). Results that cannot be transmitted (non-transmittable
-samples) are skipped with a note.
-
-### Asteroids are visible from a level-1 tracking station - [reported, owner 2026-10-30]
-
-Unknown objects (asteroids, and comets when they exist) show in the tracking station and map at tracking station level 1.
-In the original the station must be upgraded (owner: level 3) before unknown objects are detected and tracked, unless the
-player has an infrared survey telescope in space (the SENTINEL part, `ModuleInfraredTelescope`-style module in the
-install), which finds them regardless. Gate detection by the facility level (read the level and the facility-limit
-key from the install's facility config, as `FacilityLimits` does) or a working survey telescope; keep objects that are
-already tracked or have been visited.
 
 
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]

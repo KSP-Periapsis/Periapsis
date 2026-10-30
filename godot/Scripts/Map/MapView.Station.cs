@@ -240,6 +240,8 @@ public sealed partial class MapView
             var entry = world.Vessels[i];
             if (entry.Kind == VesselKind.GroundFixture || !_session.TryVesselInertialPosition(i, out var inertial))
                 continue;
+            if (!_session.SpaceObjectKnown(i))
+                continue; // plan 772: an unknown object the station's level does not detect is not marked
             var selected = i == FocusVesselIndex;
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
                 entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i), dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);

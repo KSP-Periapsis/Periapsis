@@ -274,6 +274,8 @@ public sealed partial class MapView
             var entry = world.Vessels[i];
             if (i == primary || entry.Kind == VesselKind.GroundFixture || !_session.TryVesselInertialPosition(i, out var inertial))
                 continue;
+            if (!_session.SpaceObjectKnown(i))
+                continue; // plan 772: not detected at this station level
             var isTarget = _session.TargetVesselIndex == i;
             // Plan 688: an asteroid nobody tracks is not marked in the flight map (it is an unknown object until it is tracked), unless it is the target.
             if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is not { IsTracked: true } && !isTarget)

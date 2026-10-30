@@ -105,9 +105,12 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return rows;
         var haveReference = TryPrimaryPhys(out var primaryPhys, out var primaryBody);
+        var unknownSeen = UntrackedSpaceObjectCount() == 0 || UnknownObjectsDetectable; // plan 772
         for (var i = 0; i < World.Vessels.Count; i++)
         {
             var entry = World.Vessels[i];
+            if (!unknownSeen && entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false })
+                continue; // plan 772: the station's level (or a survey telescope in space) does not detect it
             var bodyId = entry.Vessel.DominantBodyId;
             var body = FindBody(World, bodyId);
             var controlled = i == PrimaryVesselIndex;
