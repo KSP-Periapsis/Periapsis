@@ -221,6 +221,13 @@ public sealed partial class EditorCheck
             AddP754();
             return;
         }
+        if (_p764 is not null)
+        {
+            Do(() => _report["fixes"] = _fixes);
+            AddMove764();
+            Do(Finish);
+            return;
+        }
         if (_sym638 is not null)
         {
             Do(() => _report["fixes"] = _fixes);

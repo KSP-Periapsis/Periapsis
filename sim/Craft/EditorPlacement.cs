@@ -798,9 +798,17 @@ public static class EditorPlacement
         // The same descendant on every copy is one symmetric set too.
         if (subtree is not null && copyMaps.Count >= 2)
         {
+            // Plan 764: only a group with two or more members INSIDE the branch is made again by CommitSubtreeOnto. A part whose group reaches outside the branch (its twins hung on the
+            // removed siblings' branches) must still be grouped here, or its own symmetry copies find no counterpart.
+            var inside = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 1; i < subtree.Count; i++)
             {
-                if (!string.IsNullOrEmpty(subtree[i].SymmetryGroupId))
+                if (subtree[i].SymmetryGroupId is { Length: > 0 } g)
+                    inside[g] = inside.GetValueOrDefault(g) + 1;
+            }
+            for (var i = 1; i < subtree.Count; i++)
+            {
+                if (subtree[i].SymmetryGroupId is { Length: > 0 } og && inside[og] >= 2)
                     continue; // plan 755: a part of a group inside the branch keeps its group in each copy (CommitSubtreeOnto)
                 var layer = new List<string>();
                 foreach (var map in copyMaps)
