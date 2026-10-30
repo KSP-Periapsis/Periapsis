@@ -26,7 +26,10 @@ pays 0. Only recovering the data can earn the rest. (If the original creeps the 
 it; record it so in docs/33.) Check `ScienceLedger` and the transmit path (plan 703, docs/33).
 Also show each experiment's transmission efficiency (its `xmitDataScalar`: crew report 100 %, thermometer and barometer
 50 %, accelerometer 45 %, gravity scanner 40 %, goo 30 %; owner checked the community wiki: thermometer 50 %) in the part
-window and the science result dialog ("Transmits: 50 %"), as the original's part info does.
+window and the science result dialog ("Transmits: 50 %"), as the original's part info does. Owner, same day: in the
+transmission window, a result that will not pay in full shows an orange warning with what it gives
+("Transmitting gives only 1.2 of 2.4 science"; "gives 0 science" once the transmit share is used up), using
+`UiTheme`'s warning colour.
 
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
