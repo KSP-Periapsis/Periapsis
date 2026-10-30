@@ -24,6 +24,9 @@ again pays half of what is left, and so on, so repeated transmissions creep towa
 transmissions together pay at most what one transmission pays (value x scalar); once that is reached, transmitting again
 pays 0. Only recovering the data can earn the rest. (If the original creeps the same way, this is our own improvement on
 it; record it so in docs/33.) Check `ScienceLedger` and the transmit path (plan 703, docs/33).
+Also show each experiment's transmission efficiency (its `xmitDataScalar`: crew report 100 %, thermometer and barometer
+50 %, accelerometer 45 %, gravity scanner 40 %, goo 30 %; owner checked the community wiki: thermometer 50 %) in the part
+window and the science result dialog ("Transmits: 50 %"), as the original's part info does.
 
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
