@@ -29,7 +29,8 @@ Also show each experiment's transmission efficiency (its `xmitDataScalar`: crew 
 window and the science result dialog ("Transmits: 50 %"), as the original's part info does. Owner, same day: in the
 transmission window, a result that will not pay in full shows an orange warning with what it gives
 ("Transmitting gives only 1.2 of 2.4 science"; "gives 0 science" once the transmit share is used up), using
-`UiTheme`'s warning colour.
+`UiTheme`'s warning colour. A transmission that pays 0 science is still allowed (warned, not refused) and still counts as
+data received for contracts that ask for it (owner, same day).
 
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
