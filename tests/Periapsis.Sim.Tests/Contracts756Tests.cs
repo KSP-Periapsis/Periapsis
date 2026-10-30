@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Contracts;
+using Periapsis.Data.Localization;
 using Periapsis.Sim.Contracts;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
@@ -15,8 +16,42 @@ public class Contracts756Tests
     {
         Id = 1, Kind = ParameterKind.BuildVessel, Body = "Home", VesselType = "Station", Goal = SituationGoal.Orbit, Count = 2,
         Capabilities = new List<string> { ContractCapabilities.DockingPort, ContractCapabilities.Power },
-        TitleKey = ContractTextKeys.BuildParameter, TitleArgs = new List<string> { "", "station", "" },
+        TitleKey = ContractTextKeys.BuildParameter, TitleArgs = new List<string> { "orbital", "station", ContractGenerator.CapabilitiesPhrase(new[] { ContractCapabilities.DockingPort, ContractCapabilities.Power }) },
     };
+
+    [Fact]
+    public void Generated_station_and_base_parent_lines_have_no_empty_argument()
+    {
+        // The install's text is "Build a new <<1>> <<2>> that <<3>>."; the arguments are the place word, the vessel word and the capabilities phrase (plan 767).
+        var texts = new ContractTexts(LocalizationDictionary.Load("""
+            Localization
+            {
+                en-us
+                {
+                    #autoLOC_7001085 = Build a new <<1>> <<2>> that <<3>>.
+                    #autoLOC_7001017 = station
+                    #autoLOC_7001078 = outpost
+                    #autoLOC_7001075 = has an antenna
+                    #autoLOC_7001076 = has a docking port
+                    #autoLOC_7001077 = can generate power
+                    #autoLOC_7001081 = <<1>>
+                    #autoLOC_7001082 = <<1>> and <<2>>
+                    #autoLOC_7001083 = <<1>>, <<2>> and <<3>>
+                }
+            }
+            """));
+        var f = new ContractFixture426(7, null).WithProgress("Launch", "Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        foreach (var type in new[] { ContractTypes.Station, ContractTypes.Base })
+        {
+            var c = f.Offer(type, x => x.Body == "Moon");
+            Assert.NotNull(c);
+            var line = texts.Render(c!.Parameters[0].TitleKey, c.Parameters[0].TitleArgs);
+            Assert.StartsWith("Build a new ", line);
+            Assert.DoesNotContain(" .", line);
+            Assert.DoesNotContain("  ", line);
+            Assert.Matches(@"that (has|can) ", line);
+        }
+    }
 
     private static MissionControlModel Model() => ContractsSession421Tests.CareerSession().Item1.MissionControl;
 

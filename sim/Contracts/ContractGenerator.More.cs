@@ -339,7 +339,8 @@ public sealed partial class ContractGenerator
             Count = crew,
             Capabilities = capabilities,
             TitleKey = ContractTextKeys.BuildParameter,
-            TitleArgs = new List<string> { "", vesselWord, CapabilitiesPhrase(capabilities) },
+            // <<1>> is the place word, as in "Build a new orbital station" and "Build a new surface outpost" (7001020, 7001080) [H].
+            TitleArgs = new List<string> { station ? "orbital" : "surface", vesselWord, CapabilitiesPhrase(capabilities) },
         };
         contract.Parameters.Add(build);
 

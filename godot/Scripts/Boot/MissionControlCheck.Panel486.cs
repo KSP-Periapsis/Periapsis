@@ -149,7 +149,7 @@ public sealed partial class MissionControlCheck
             {
                 Id = 1, Kind = ParameterKind.BuildVessel, Body = home, VesselType = "Station", Goal = SituationGoal.Orbit, Count = 1,
                 Capabilities = new List<string> { ContractCapabilities.Antenna, ContractCapabilities.DockingPort, ContractCapabilities.Power },
-                TitleKey = ContractTextKeys.BuildParameter, TitleArgs = new List<string> { "", "station", "" },
+                TitleKey = ContractTextKeys.BuildParameter, TitleArgs = new List<string> { "orbital", "station", ContractGenerator.CapabilitiesPhrase(new[] { ContractCapabilities.Antenna, ContractCapabilities.DockingPort, ContractCapabilities.Power }) },
             });
             contract.Parameters.Add(new ContractParameter
             {

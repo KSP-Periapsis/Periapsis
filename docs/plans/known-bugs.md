@@ -24,13 +24,6 @@ drawn as 1-pixel line primitives or very thin geometry that MSAA/FXAA/TAA does n
 AA pass). Check how the chute lines are drawn and make them thin camera-facing quads (or enable line smoothing) so
 every AA setting applies; compare with the original's look.
 
-### Contracts: a station/base contract's group line reads "Build a new station that ." - [found 2026-10-30, plan 756 screenshot]
-
-The parent line above plan 756's per-requirement lines shows the install's text with an empty argument ("Build a new
-station that ."). Find which dictionary key and argument it uses (`ContractTexts`, the build contract's parent parameter)
-and fill the argument as the original does (likely the requirement summary) or use the key without it.
-
-
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
 
 Near latitude -0.054, longitude 176.588 on the home body the ground drops to the beach as a big, steep wall, while the
