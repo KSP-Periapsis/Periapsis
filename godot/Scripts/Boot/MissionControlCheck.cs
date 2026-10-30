@@ -368,6 +368,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Shot("mc-tracker-done.png");
         });
         BuildFlightPanelSteps(); // plan 486
+        BuildStationLineSteps(); // plan 756
         BuildFlightMarkerSteps();
         BuildRescueMapSteps(); // plan 644
     }

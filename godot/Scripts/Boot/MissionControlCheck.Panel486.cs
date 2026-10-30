@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Periapsis.Sim.Contracts;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
@@ -126,6 +127,88 @@ public sealed partial class MissionControlCheck
             Check(Fits(tracker), "the tracker must fit on screen");
             Shot("ec-flight.png");
             Check(Session.CancelContract(_panelContractId) is null, "the injected test must be cancelled again");
+        });
+        WaitSeconds(0.5);
+    }
+
+    /// <summary>Plan 756: a station contract on the pad: its craft lines are live (some tick, the type and the orbit do not); "Rename vessel" in a command part's window sets the name and type, and the type line ticks.</summary>
+    private void BuildStationLineSteps()
+    {
+        var stationId = 0;
+        Do(() =>
+        {
+            var book = Session.Contracts!.Book;
+            var home = Session.Contracts!.HomeBody ?? "Kerbin";
+            var contract = new Contract
+            {
+                Id = book.NextId++, TypeName = ContractTypes.Station, Body = home, State = ContractState.Active, Prestige = ContractPrestige.Significant,
+                TitleKey = ContractTextKeys.StationTitle, TitleArgs = new List<string> { home }, SynopsisKey = ContractTextKeys.StationSynopsis, SynopsisArgs = new List<string> { "1", home },
+                AcceptedUt = Session.UniversalTime - 1.0, DeadlineUt = Session.UniversalTime + 3600.0 * 24 * 30,
+            };
+            contract.Parameters.Add(new ContractParameter
+            {
+                Id = 1, Kind = ParameterKind.BuildVessel, Body = home, VesselType = "Station", Goal = SituationGoal.Orbit, Count = 1,
+                Capabilities = new List<string> { ContractCapabilities.Antenna, ContractCapabilities.DockingPort, ContractCapabilities.Power },
+                TitleKey = ContractTextKeys.BuildParameter, TitleArgs = new List<string> { "", "station", "" },
+            });
+            contract.Parameters.Add(new ContractParameter
+            {
+                Id = 2, Kind = ParameterKind.HasResource, ResourceName = "LiquidFuel", Amount = 1.0,
+                TitleKey = ContractTextKeys.ResourceParameter, TitleArgs = new List<string> { "1", "Liquid fuel", "station" },
+            });
+            contract.Parameters.Add(new ContractParameter
+            {
+                Id = 3, Kind = ParameterKind.HasResource, ResourceName = "LiquidFuel", Amount = 900000.0,
+                TitleKey = ContractTextKeys.ResourceParameter, TitleArgs = new List<string> { "900,000", "Liquid fuel", "station" },
+            });
+            book.AssignNumber(contract);
+            book.Contracts.Add(contract);
+            stationId = contract.Id;
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            tracker.Visible = true;
+            tracker.Refresh();
+        });
+        WaitSeconds(0.8);
+        Do(() =>
+        {
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            tracker.Refresh();
+            _report["stationLines"] = tracker.Lines.ToArray();
+            _report["stationGreen"] = tracker.GreenLines.ToArray();
+            Check(tracker.Lines.Any(l => l.Contains("Vessel type: station", StringComparison.Ordinal)), "the vessel type must be a line of its own");
+            Check(tracker.Lines.Any(l => l.Contains("[ ]", StringComparison.Ordinal) && l.Contains("In orbit of", StringComparison.Ordinal)), "the orbit line must wait on the pad");
+            Check(tracker.GreenLines.Any(l => l.Contains("Liquid fuel", StringComparison.Ordinal)), "the small fuel line must tick from what is aboard, whatever the type");
+            Check(!tracker.GreenLines.Any(l => l.Contains("Vessel type", StringComparison.Ordinal)), "the type line must wait while the vessel is a ship");
+            Check(Fits(tracker), "the tracker must fit on screen");
+            Shot("station-lines-pad.png");
+            var pid = Session.World.Vessels[0].AssemblyParts!.Select(p => p.PartInstanceId).FirstOrDefault(id => Session.GetAvailableActions(0, id).Any(a => a.ActionId == DemoFreePlaySession.ActionRenameVessel));
+            Check(pid is not null, "a command part must offer Rename vessel");
+            if (pid is not null)
+                Check(Session.ExecuteAction(0, pid, DemoFreePlaySession.ActionRenameVessel) is null, "Rename vessel must open the dialog");
+        });
+        WaitSeconds(0.6);
+        Do(() =>
+        {
+            var dialog = Flight.RenameVesselDialog;
+            Check(dialog is not null, "the rename dialog must be open");
+            if (dialog is null)
+                return;
+            dialog.NameField.Text = "Orbital Hub";
+            dialog.TypeChoice!.Select(Periapsis.Sim.Presentation.VesselTypes.Choices.ToList().IndexOf("Station"));
+            Shot("rename-vessel-dialog.png");
+            dialog.OkButton.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        WaitSeconds(0.8);
+        Do(() =>
+        {
+            Check(Flight.RenameVesselDialog is null, "OK must close the dialog");
+            Check(Session.World.Vessels[0].Vessel.Name == "Orbital Hub" && Session.World.Vessels[0].TypeName == "Station", "the vessel must carry the new name and type");
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            tracker.Refresh();
+            _report["stationGreenAfter"] = tracker.GreenLines.ToArray();
+            Check(tracker.GreenLines.Any(l => l.Contains("Vessel type: station", StringComparison.Ordinal)), "the type line must tick once the vessel is a station");
+            Shot("station-lines-retyped.png");
+            Check(Session.CancelContract(stationId) is null, "the injected station must be cancelled again");
         });
         WaitSeconds(0.5);
     }

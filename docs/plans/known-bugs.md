@@ -41,18 +41,11 @@ can pass through the camera or run away from the viewer, so the part flies off o
 camera and passes through the centre of the root part, so the held part always moves across the screen at the craft's
 depth. Check what the original does (it behaves like this) and do the same in both buildings.
 
-### Contracts: a station or base contract shows one checkmark, only when everything is met in orbit - [reported, owner 2026-10-29]
+### Contracts: a station/base contract's group line reads "Build a new station that ." - [found 2026-10-30, plan 756 screenshot]
 
-A station/base contract has several requirements (crew capacity, docking port, power, antenna, a resource amount, the
-orbit or place), but the contract window shows a single checkmark that ticks only once all are met at the target. Wanted
-(the original does this): each requirement its own line with its own checkmark, evaluated live against the active
-vessel, so the craft-shape requirements (seats, port, power, fuel, ...) tick already on the pad and only the
-place/orbit line waits for the flight. The contract completes when all lines hold at once at the target.
-Owner, same day: a station in orbit with the 4,000-unit fuel aboard did not tick the fuel line until the vessel's type was
-changed from ship to station. Needing the station type for the contract is fine (as in the original); the fuel line
-(and every craft-content line) must not depend on the type: it should tick from what is aboard. The type itself gets its
-own line ("Vessel type: station") so the player sees why it has not completed, and the type can be set in flight: the
-original does it from a command part's window ("Rename vessel", a dialog with the name and the type list); add that.
+The parent line above plan 756's per-requirement lines shows the install's text with an empty argument ("Build a new
+station that ."). Find which dictionary key and argument it uses (`ContractTexts`, the build contract's parent parameter)
+and fill the argument as the original does (likely the requirement summary) or use the key without it.
 
 ### Editor: attach nodes behind parts are shown and win over the surface under the cursor - [reported, owner 2026-10-29]
 

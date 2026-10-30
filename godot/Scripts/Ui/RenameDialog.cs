@@ -19,14 +19,19 @@ public sealed partial class RenameDialog : Control
     private readonly string _cancelText;
     private readonly string _initialName;
     private readonly string _initialPlaque;
+    private readonly System.Collections.Generic.IReadOnlyList<string>? _types;
+    private readonly string? _currentType;
+    private OptionButton? _typeChoice;
     private LineEdit _name = null!;
     private LineEdit? _plaque;
     private Button _ok = null!;
     private Button _cancel = null!;
 
     /// <summary>Creates the dialog. <paramref name="plaqueCaption"/> null leaves the plaque box out.</summary>
-    public RenameDialog(string title, string nameCaption, string? plaqueCaption, string okText, string cancelText, string initialName, string initialPlaque = "")
+    public RenameDialog(string title, string nameCaption, string? plaqueCaption, string okText, string cancelText, string initialName, string initialPlaque = "", System.Collections.Generic.IReadOnlyList<string>? types = null, string? currentType = null)
     {
+        _types = types;
+        _currentType = currentType;
         _title = title;
         _nameCaption = nameCaption;
         _plaqueCaption = plaqueCaption;
@@ -47,6 +52,12 @@ public sealed partial class RenameDialog : Control
 
     /// <summary>The plaque box, or null for a name-only dialog.</summary>
     public LineEdit? PlaqueField => _plaque;
+
+    /// <summary>Plan 756: the vessel type list, or null for a dialog without one.</summary>
+    public OptionButton? TypeChoice => _typeChoice;
+
+    /// <summary>Plan 756: the type chosen in the list, or null for a dialog without one.</summary>
+    public string? SelectedType => _typeChoice is { Selected: >= 0 } choice && _types is not null ? _types[choice.Selected] : null;
 
     /// <summary>The OK button.</summary>
     public Button OkButton => _ok;
@@ -81,6 +92,19 @@ public sealed partial class RenameDialog : Control
             _plaque.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             _plaque.TextSubmitted += _ => Confirm();
             column.AddChild(_plaque);
+        }
+        if (_types is not null)
+        {
+            column.AddChild(UiKit.Section("Type:"));
+            _typeChoice = new OptionButton { Name = "RenameType", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None };
+            _typeChoice.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
+            for (var i = 0; i < _types.Count; i++)
+            {
+                _typeChoice.AddItem(_types[i]);
+                if (string.Equals(_types[i], _currentType, StringComparison.OrdinalIgnoreCase))
+                    _typeChoice.Select(i);
+            }
+            column.AddChild(_typeChoice);
         }
         column.AddChild(UiKit.HorizontalDivider());
         var row = new HBoxContainer();

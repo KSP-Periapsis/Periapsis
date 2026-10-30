@@ -27,6 +27,36 @@ public sealed partial class ContractEngine
             _save?.Invoke();
     }
 
+    /// <summary>
+    /// Plan 756: a vessel was renamed. The contracts remember by name which vessels existed when they were accepted (<see cref="ContractParameter.Excluded"/>); the entry follows the new name, or the old
+    /// vessel would count as a new one.
+    /// </summary>
+    public void VesselRenamed(string oldName, string newName)
+    {
+        var changed = false;
+        foreach (var c in _book.ActiveContracts)
+        {
+            foreach (var p in c.Parameters)
+            {
+                for (var i = 0; i < p.Excluded.Count; i++)
+                {
+                    if (string.Equals(p.Excluded[i], oldName, StringComparison.Ordinal))
+                    {
+                        p.Excluded[i] = newName;
+                        changed = true;
+                    }
+                    else if (p.Excluded[i].StartsWith(oldName + "|", StringComparison.Ordinal))
+                    {
+                        p.Excluded[i] = newName + p.Excluded[i][oldName.Length..];
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed)
+            _save?.Invoke();
+    }
+
     private static bool PruneExclusions(Contract c, IReadOnlyList<VesselObservation> vessels)
     {
         var changed = false;
@@ -152,13 +182,10 @@ public sealed partial class ContractEngine
     public static bool BuildMet(ContractParameter p, VesselObservation v, out string? note)
     {
         note = null;
-        if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal))
+        if (!BuildPlaceMet(p, v))
             return false;
-        var inPlace = p.Goal == SituationGoal.Landed ? SituationMeets(v.Situation, ContractSituation.Landed) : v.Situation == ContractSituation.Orbiting;
-        if (!inPlace)
-            return false;
-        var typeOk = string.Equals(v.VesselType, p.VesselType, StringComparison.OrdinalIgnoreCase);
-        var crewOk = v.CrewCapacity >= (p.Count ?? 0);
+        var typeOk = BuildTypeMet(p, v);
+        var crewOk = BuildCrewMet(p, v);
         var missing = p.Capabilities.Where(cap => !v.Can(cap)).ToList();
         var parts = new List<string>();
         if (!typeOk)
@@ -170,6 +197,17 @@ public sealed partial class ContractEngine
         note = parts.Count == 0 ? null : v.Name + ": " + string.Join("; ", parts);
         return parts.Count == 0;
     }
+
+    /// <summary>Plan 756: a station or outpost's place line: the vessel is at the body, in orbit (a station) or on the ground (an outpost).</summary>
+    public static bool BuildPlaceMet(ContractParameter p, VesselObservation v) =>
+        string.Equals(p.Body, v.Body, StringComparison.Ordinal)
+        && (p.Goal == SituationGoal.Landed ? SituationMeets(v.Situation, ContractSituation.Landed) : v.Situation == ContractSituation.Orbiting);
+
+    /// <summary>Plan 756: a station or outpost's type line: the vessel's type is the build's (what it holds is its own lines, whatever the type).</summary>
+    public static bool BuildTypeMet(ContractParameter p, VesselObservation v) => string.Equals(v.VesselType, p.VesselType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Plan 756: a station or outpost's crew line: the vessel seats at least the asked number.</summary>
+    public static bool BuildCrewMet(ContractParameter p, VesselObservation v) => v.CrewCapacity >= (p.Count ?? 0);
 
     /// <summary>The surface distance in metres from the vessel to a waypoint along the body (plan 426), or null when the vessel's body-fixed position or the waypoint's place is unknown.</summary>
     public static double? WaypointDistance(ContractParameter p, VesselObservation v)

@@ -132,6 +132,50 @@ public partial class Boot
         _modalLayer.AddChild(_flagDialog);
     }
 
+    // ---- plan 756: rename vessel (a command part's window): the name and the type, saved with the vessel ---------------------------------
+
+    private RenameDialog? _renameVesselDialog;
+
+    /// <summary>The open "Rename vessel" dialog (the harness fills and confirms it), or null.</summary>
+    public RenameDialog? RenameVesselDialog => _renameVesselDialog;
+
+    /// <summary>Asks for the controlled vessel's name and type (the original's "Rename Vessel"). OK renames and retypes and saves the game; Cancel or Escape changes nothing.</summary>
+    public void OpenRenameVesselDialog(int vesselIndex)
+    {
+        if (_renameVesselDialog is not null || _modalLayer is null || _session is null || vesselIndex < 0 || vesselIndex >= _session.World.Vessels.Count)
+            return;
+        var s = _session;
+        var entry = s.World.Vessels[vesselIndex];
+        _renameVesselDialog = new RenameDialog(
+            "Rename vessel", "Vessel name:", null,
+            s.DialogText("#autoLOC_226975", "OK"), s.DialogText("#autoLOC_226976", "Cancel"), entry.Vessel.Name ?? "",
+            types: VesselTypes.Choices, currentType: VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName));
+        var dialog = _renameVesselDialog;
+        dialog.Confirmed += (name, _) =>
+        {
+            var type = dialog.SelectedType;
+            CloseRenameVesselDialog();
+            // A type left as it was is not written (a debris-named vessel stays debris by its name until the player chooses).
+            if (string.Equals(type, VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName), StringComparison.OrdinalIgnoreCase))
+                type = null;
+            if (s.RenameAndRetype(vesselIndex, name, type) is { } refusal)
+                GD.Print("[Periapsis.Godot] cannot rename the vessel: " + refusal);
+            else
+                _quick?.Autosave("rename vessel");
+        };
+        dialog.Cancelled += CloseRenameVesselDialog;
+        _modalLayer.AddChild(dialog);
+    }
+
+    private void CloseRenameVesselDialog()
+    {
+        if (_renameVesselDialog is null)
+            return;
+        _modalLayer!.RemoveChild(_renameVesselDialog);
+        _renameVesselDialog.QueueFree();
+        _renameVesselDialog = null;
+    }
+
     private void CloseFlagDialog()
     {
         if (_flagDialog is null)

@@ -314,10 +314,25 @@ public sealed class MissionControlModel
                     lines.Add("Needs crew aboard");
                 break;
             case ParameterKind.BuildVessel:
-                lines.Add("A new " + (p.VesselType ?? "vessel").ToLowerInvariant() + " that seats " + (p.Count ?? 0).ToString(Inv));
+            {
+                // Plan 756: every requirement is a line of its own with its own mark, read live against the vessel the player flies: the craft's own lines (type, seats, port, power, antenna) hold on the pad,
+                // and only the place line waits for the flight. A vessel that was there when the contract was accepted counts for none of them (a new vessel is asked for).
+                var asked = live is not null && !done && _session.ContractsActive && !p.Excluded.Contains(live.Name) ? live : null;
+                void Requirement(string text, Func<VesselObservation, bool> holds)
+                {
+                    lines.Add(text);
+                    conditions.Add(new MissionControlCondition(text, done || (asked is not null && holds(asked))));
+                }
+                Requirement("Vessel type: " + (p.VesselType ?? "vessel").ToLowerInvariant(), v => ContractEngine.BuildTypeMet(p, v));
+                Requirement("Crew capacity: " + (p.Count ?? 0).ToString(Inv), v => ContractEngine.BuildCrewMet(p, v));
                 foreach (var capability in p.Capabilities)
-                    lines.Add(Texts.Render(CapabilityKey(capability)));
+                {
+                    var wanted = capability;
+                    Requirement(Texts.Render(CapabilityKey(capability)), v => v.Can(wanted));
+                }
+                Requirement((p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body"), v => ContractEngine.BuildPlaceMet(p, v));
                 break;
+            }
             case ParameterKind.RecoverPart:
                 // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).
                 lines.Add(p.TestSituation == ContractSituation.Landed && p.Latitude is double strandedLat && p.Longitude is double strandedLon
@@ -355,9 +370,14 @@ public sealed class MissionControlModel
         }
         if (p.Kind == ParameterKind.ReachSituation && live is not null && !done && ContractEngine.GoalMet(p, live))
             liveMet = true;
-        if (!string.IsNullOrEmpty(p.Detail) && p.State == ParameterState.Incomplete)
+        // Plan 756: a part, a resource or a crew trait asked of the vessel is a line with its own mark, ticked from what the vessel the player flies holds (never from its type or its place).
+        var companion = p.Kind is ParameterKind.HasPart or ParameterKind.HasResource or ParameterKind.HasCrewTrait;
+        if (companion && live is not null && !done && _session.ContractsActive && !p.Excluded.Contains(live.Name) && ContractEngine.CompanionMetFor(p, live))
+            liveMet = true;
+        // The build's own lines say what is missing, and a companion that holds has nothing missing.
+        if (!string.IsNullOrEmpty(p.Detail) && p.State == ParameterState.Incomplete && p.Kind != ParameterKind.BuildVessel && !(companion && liveMet))
             lines.Add(p.Detail!);
-        return new MissionControlParameter(p.State, Mark(p.State), Texts.Render(p.TitleKey, p.TitleArgs), lines, Conditions: conditions, LiveMet: liveMet);
+        return new MissionControlParameter(p.State, companion && liveMet ? "[x]" : Mark(p.State),Texts.Render(p.TitleKey, p.TitleArgs), lines, Conditions: conditions, LiveMet: liveMet);
     }
 
     private static string CapabilityKey(string capability) => capability switch

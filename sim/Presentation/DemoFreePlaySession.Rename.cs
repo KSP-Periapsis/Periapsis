@@ -53,7 +53,31 @@ public sealed partial class DemoFreePlaySession
             World.SetSpaceObject(index, rock.WithName(cleaned));
         if (index == PrimaryVesselIndex && _flight is not null)
             _flight = _flight.WithName(cleaned);
+        // Plan 756: a contract that remembers the vessel by name follows it.
+        if (!string.IsNullOrEmpty(entry.Vessel.Name))
+            Contracts?.VesselRenamed(entry.Vessel.Name!, cleaned);
         return null;
+    }
+
+    /// <summary>
+    /// Plan 756: set by a head that asks the player for the controlled vessel's name and type (the original's "Rename Vessel" in a command part's window: a name and the list of types). While set,
+    /// <see cref="ExecuteAction"/> of <see cref="ActionRenameVessel"/> calls it with the vessel's index; the dialog's OK then calls <see cref="RenameAndRetype"/>.
+    /// </summary>
+    public Action<int>? RenameVesselPrompt { get; set; }
+
+    /// <summary>Plan 756: renames craft <paramref name="index"/> and gives it the type <paramref name="typeName"/> (null leaves the type); both are saved with the vessel. Returns null, or why not (the name is checked first and nothing changes on a refusal).</summary>
+    public string? RenameAndRetype(int index, string? name, string? typeName)
+    {
+        if (index < 0 || index >= World.Vessels.Count)
+            return "no such vessel";
+        if (VesselTypes.CleanName(name) is null)
+            return "a vessel needs a name";
+        if (typeName is not null && (World.Vessels[index].Kind != VesselKind.Craft || !VesselTypes.IsChoice(VesselTypes.Canonical(typeName))))
+            return "not a vessel type";
+        // The type first: a rename that makes a debris-named vessel a ship keeps its type (see RenameVesselTo).
+        if (typeName is not null && SetVesselTypeTo(index, typeName) is { } typeRefusal)
+            return typeRefusal;
+        return RenameVesselTo(index, name);
     }
 
     /// <summary>The longest plaque text a flag takes.</summary>

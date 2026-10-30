@@ -111,6 +111,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Toggle all landing legs on the vessel.</summary>
     public const string ActionToggleGear = "ToggleGear";
 
+    /// <summary>Plan 756: a command part's "Rename vessel" (the original's name-and-type dialog for the controlled vessel).</summary>
+    public const string ActionRenameVessel = "RenameVessel";
+
     // ── Action list ──────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -426,6 +429,10 @@ public sealed partial class DemoFreePlaySession
                 isControlled,
                 isControlled ? null : "not controlled"));
 
+        // Plan 756: a command part renames the vessel and sets its type, in flight like the original (a craft only: a person or a flag has no command part).
+        if (isControlled && entry.Kind == VesselKind.Craft && PartDefinitionByName(partName) is { } commandDefinition && Periapsis.Sim.Contracts.ContractModules.Has(commandDefinition, "ModuleCommand"))
+            actions.Add(new PartAction(ActionRenameVessel, "Rename vessel", true, null));
+
         // Probe hibernation (plan 197): Hibernate / Wake, and Hibernate in warp on / off. Waking stays possible asleep.
         if (IsHibernationPart(partName))
         {
@@ -630,6 +637,15 @@ public sealed partial class DemoFreePlaySession
         // Orbital survey (plan 685)
         if (string.Equals(actionId, ActionSurvey, StringComparison.Ordinal))
             return PerformSurvey(vesselIndex, partInstanceId);
+
+        // Plan 756: the head's name and type dialog (no dialog, nothing to ask: refused).
+        if (string.Equals(actionId, ActionRenameVessel, StringComparison.Ordinal))
+        {
+            if (RenameVesselPrompt is null)
+                return "no dialog to ask the name";
+            RenameVesselPrompt(vesselIndex);
+            return null;
+        }
 
         // Probe hibernation (plan 197)
         if (string.Equals(actionId, ActionToggleHibernation, StringComparison.Ordinal))

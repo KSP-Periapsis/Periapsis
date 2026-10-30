@@ -676,6 +676,7 @@ public partial class Boot : Node3D
         {
             _session = _boot.Session;
             _session.FlagNamePrompt = OpenFlagDialog;
+            _session.RenameVesselPrompt = OpenRenameVesselDialog; // plan 756
             // Plan 391: the Δv rows refresh on a worker thread in the player's game (a scripted run reads exact values, unless PERIAPSIS_ASYNC_ANALYSIS=1 asks for the player's behaviour).
             _session.AsyncFlightAnalysis = harnessScenario is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYNC_ANALYSIS") == "1";
             // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
