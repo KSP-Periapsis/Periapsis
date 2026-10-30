@@ -147,7 +147,7 @@ public partial class Boot
         var s = _session;
         var entry = s.World.Vessels[vesselIndex];
         _renameVesselDialog = new RenameDialog(
-            "Rename vessel", "Vessel name:", null,
+            "Vessel properties", "Vessel name:", null,
             s.DialogText("#autoLOC_226975", "OK"), s.DialogText("#autoLOC_226976", "Cancel"), entry.Vessel.Name ?? "",
             types: VesselTypes.Choices, currentType: VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName));
         var dialog = _renameVesselDialog;

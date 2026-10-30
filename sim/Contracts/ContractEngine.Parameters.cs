@@ -28,8 +28,8 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>
-    /// Plan 756: a vessel was renamed. The contracts remember by name which vessels existed when they were accepted (<see cref="ContractParameter.Excluded"/>); the entry follows the new name, or the old
-    /// vessel would count as a new one.
+    /// Plan 756: a vessel was renamed. The contracts remember which vessels existed when they were accepted (<see cref="ContractParameter.Excluded"/>) by the vessel's id (plan 777), which a rename does not change; a host
+    /// that gives no id (a test) is told apart by name, and then the entry follows the new name, or the old vessel would count as a new one.
     /// </summary>
     public void VesselRenamed(string oldName, string newName)
     {
@@ -65,8 +65,8 @@ public sealed partial class ContractEngine
             if (p.Excluded.Count == 0)
                 continue;
             var names = p.Kind == ParameterKind.TestPart
-                ? vessels.SelectMany(v => v.ActivatedParts.Select(a => v.Name + "|" + a.Id)).ToHashSet(StringComparer.Ordinal)
-                : vessels.Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
+                ? vessels.SelectMany(v => v.ActivatedParts.Select(a => v.Key + "|" + a.Id)).ToHashSet(StringComparer.Ordinal)
+                : vessels.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
             changed |= p.Excluded.RemoveAll(e => !names.Contains(e)) > 0;
         }
         return changed;
@@ -82,7 +82,7 @@ public sealed partial class ContractEngine
         {
             VesselObservation? winner = null;
             string? detail = null;
-            foreach (var v in vessels.Where(v => !anchor.Excluded.Contains(v.Name)))
+            foreach (var v in vessels.Where(v => !anchor.Excluded.Contains(v.Key)))
             {
                 string? note;
                 var anchored = anchor.Kind == ParameterKind.ReachOrbit ? OrbitMet(anchor, v, out note) : BuildMet(anchor, v, out note);
@@ -119,7 +119,7 @@ public sealed partial class ContractEngine
         {
             foreach (var companion in companions)
             {
-                if (vessels.FirstOrDefault(v => !companion.Excluded.Contains(v.Name) && CompanionMet(companion, v)) is { } holder)
+                if (vessels.FirstOrDefault(v => !companion.Excluded.Contains(v.Key) && CompanionMet(companion, v)) is { } holder)
                 {
                     MarkComplete(c, companion, holder.Name, ut);
                     changed = true;
@@ -131,7 +131,7 @@ public sealed partial class ContractEngine
             switch (p.Kind)
             {
                 case ParameterKind.ReachSituation:
-                    if (vessels.FirstOrDefault(v => !p.Excluded.Contains(v.Name) && GoalMet(p, v)) is { } reached)
+                    if (vessels.FirstOrDefault(v => !p.Excluded.Contains(v.Key) && GoalMet(p, v)) is { } reached)
                     {
                         MarkComplete(c, p, reached.Name, ut);
                         changed = true;
@@ -313,7 +313,7 @@ public sealed partial class ContractEngine
                 continue;
             var placeOk = TestPlaceMet(p, v);
             var limitsOk = ConstraintsMet(p.Constraints, v, out var why);
-            var fresh = v.ActivatedParts.Where(a => ContractPartNames.Same(a.Name, p.PartName) && !p.Excluded.Contains(v.Name + "|" + a.Id)).ToList();
+            var fresh = v.ActivatedParts.Where(a => ContractPartNames.Same(a.Name, p.PartName) && !p.Excluded.Contains(v.Key + "|" + a.Id)).ToList();
             if (fresh.Count > 0 && placeOk && limitsOk)
             {
                 MarkComplete(c, p, v.Name, ut);
@@ -325,7 +325,7 @@ public sealed partial class ContractEngine
             {
                 // Activated outside the parameters: it does not count, and it will not until it is activated again.
                 foreach (var a in fresh)
-                    p.Excluded.Add(v.Name + "|" + a.Id);
+                    p.Excluded.Add(v.Key + "|" + a.Id);
                 changed = true;
                 // Wrong place first (the owner saw "not activated" for an engine staged in flight on a splashed-down test); then the limit.
                 note = placeOk ? "activated, but " + why + "; activate it again inside the limits" : TestPlaceNote(p, v);
@@ -571,7 +571,7 @@ public sealed partial class ContractEngine
         {
             // Plan 609: a stranded part is home when the vessel recovered holds its part (it may have been docked or grabbed on the way) or is its own craft.
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RecoverPart && p.State == ParameterState.Incomplete
-                && ((c.SpawnedPartId is { } id && partIds is not null && partIds.Contains(id)) || (c.SpawnedPartVessel is { } own && string.Equals(own, vessel, StringComparison.Ordinal)))).ToList())
+                && ((c.SpawnedPartId is { } id && partIds is not null && partIds.Contains(id)) || (c.SpawnedPartId is null && c.SpawnedPartVessel is { } own && string.Equals(own, vessel, StringComparison.Ordinal)))).ToList())
                 MarkComplete(c, p, vessel, ut);
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RescuePerson && p.State == ParameterState.Incomplete && p.PersonName is { } who && crew.Contains(who)).ToList())
                 MarkComplete(c, p, vessel, ut);

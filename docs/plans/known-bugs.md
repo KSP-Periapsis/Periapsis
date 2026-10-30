@@ -27,13 +27,6 @@ shroud's size follows the attached part as in the original. Sweep every engine w
 
 
 
-### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
-
-Near latitude -0.054, longitude 176.588 on the home body the ground drops to the beach as a big, steep wall, while the
-mountain above it is less steep. Not yet measured: compare our height there (and the slope over a few hundred metres) with
-the install's height map and procedural terrain at that spot; a steep step at a coast is the shape a height-map seam or a
-coast/ocean blend would leave.
-
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
 
 `editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.

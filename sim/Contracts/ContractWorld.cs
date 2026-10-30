@@ -33,8 +33,15 @@ public sealed record VesselObservation(
     IReadOnlyDictionary<string, double>? Resources = null,
     IReadOnlyList<string>? Capabilities = null,
     Vec3? BodyFixed = null,
-    string? Biome = null)
+    string? Biome = null,
+    string? Pid = null)
 {
+    /// <summary>
+    /// Plan 777: what a contract remembers a vessel by: its own id (<see cref="Pid"/>), never its name (two vessels can share a name, and the craft's default name is one every launch gets). A host that gives no id
+    /// (a test) is told apart by name.
+    /// </summary>
+    public string Key => Pid is { Length: > 0 } ? Pid : Name;
+
     /// <summary>The crew traits aboard (plan 426); empty when the game did not say.</summary>
     public IReadOnlyList<string> TraitsAboard => CrewTraits ?? System.Array.Empty<string>();
 

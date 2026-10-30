@@ -98,12 +98,15 @@ public static class EditorCraftFiles
             || name.StartsWith("autosave-", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Writes the draft as the launch file of <paramref name="editorDirectory"/> (a game's editor folder). Returns the path.</summary>
-    public static string WriteLaunch(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory)
+    /// <summary>
+    /// Writes the draft as the launch file of <paramref name="editorDirectory"/> (a game's editor folder). Returns the path. Plan 777: the file carries the craft's own name (<paramref name="shipName"/>, the one typed
+    /// or saved in the editor), because the launched vessel is called by it, as in the original; a craft nobody named keeps <see cref="LaunchShipName"/>.
+    /// </summary>
+    public static string WriteLaunch(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory, string? shipName = null)
     {
         Directory.CreateDirectory(editorDirectory);
         var path = Path.Combine(editorDirectory, LaunchFileName);
-        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, LaunchShipName);
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, IsUntitled(shipName) ? LaunchShipName : shipName!.Trim());
         ConfigWriter.WriteFile(document.ToConfigFile(), path);
         return path;
     }

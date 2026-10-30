@@ -204,14 +204,23 @@ public sealed partial class DemoFreePlaySession
     {
         if (!ContractsActive || Contracts!.Book.Find(contractId) is not { State: ContractState.Active } contract)
             return -1;
-        foreach (var name in new[] { contract.SpawnedPerson, contract.SpawnedPartVessel })
+        // Plan 777: the person is found by name (a person's name is their identity), the stranded craft by the id of its part, never by its name (two rescues can strand the same part title).
+        foreach (var key in new[] { contract.SpawnedPerson, contract.SpawnedPartId is null ? contract.SpawnedPartVessel : null })
         {
-            if (string.IsNullOrEmpty(name))
+            if (string.IsNullOrEmpty(key))
                 continue;
             for (var i = 0; i < World.Vessels.Count; i++)
             {
                 var entry = World.Vessels[i];
-                if (entry.Kind is VesselKind.Eva or VesselKind.Craft && string.Equals(entry.Vessel.Name, name, StringComparison.Ordinal))
+                if (entry.Kind is VesselKind.Eva or VesselKind.Craft && string.Equals(entry.Vessel.Name, key, StringComparison.Ordinal))
+                    return i;
+            }
+        }
+        if (contract.SpawnedPartId is { } partId)
+        {
+            for (var i = 0; i < World.Vessels.Count; i++)
+            {
+                if (HoldsPart(World.Vessels[i], partId))
                     return i;
             }
         }
@@ -229,7 +238,7 @@ public sealed partial class DemoFreePlaySession
             return kept;
         foreach (var contract in Contracts!.Active)
         {
-            foreach (var name in new[] { contract.SpawnedPerson, contract.SpawnedPartVessel })
+            foreach (var name in new[] { contract.SpawnedPerson, contract.SpawnedPartId is null ? contract.SpawnedPartVessel : null })
             {
                 if (string.IsNullOrEmpty(name))
                     continue;
@@ -239,8 +248,29 @@ public sealed partial class DemoFreePlaySession
                         kept.Add(entry);
                 }
             }
+            if (contract.SpawnedPartId is { } partId)
+            {
+                foreach (var entry in World.Vessels)
+                {
+                    if (entry.Kind is VesselKind.Craft && HoldsPart(entry, partId) && !kept.Contains(entry))
+                        kept.Add(entry);
+                }
+            }
         }
         return kept;
+    }
+
+    /// <summary>Plan 777: true when the vessel holds the part with this instance id (the id a rescue contract recorded, unique for good).</summary>
+    private static bool HoldsPart(WorldVessel entry, string partId)
+    {
+        if (entry.AssemblyParts is not { } parts)
+            return false;
+        foreach (var part in parts)
+        {
+            if (string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private static string Signed(double value) => (value >= 0 ? "+" : "-") + System.Math.Abs(value).ToString("N0", CultureInfo.InvariantCulture);

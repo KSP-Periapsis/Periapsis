@@ -72,6 +72,28 @@ PART
     }
 
     [Fact]
+    public void The_launch_file_carries_the_crafts_own_name_so_the_vessel_is_called_by_it()
+    {
+        var catalogue = PartCatalogue.FromText(Parts);
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("podA");
+        var directory = Path.Combine(Path.GetTempPath(), "periapsis-777-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var named = EditorCraftFiles.WriteLaunch(draft, catalogue, directory, "station2");
+            Assert.Equal("station2", EditorCraftFiles.ShipNameOf(File.ReadAllText(named)));
+            // A craft nobody named keeps the placeholder; a placeholder name does not become a vessel's.
+            Assert.Equal(EditorCraftFiles.LaunchShipName, EditorCraftFiles.ShipNameOf(File.ReadAllText(EditorCraftFiles.WriteLaunch(draft, catalogue, directory, null))));
+            Assert.Equal(EditorCraftFiles.LaunchShipName, EditorCraftFiles.ShipNameOf(File.ReadAllText(EditorCraftFiles.WriteLaunch(draft, catalogue, directory, EditorCraftFiles.UntitledShipName))));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_missing_or_broken_file_says_why()
     {
         var catalogue = PartCatalogue.FromText(Parts);

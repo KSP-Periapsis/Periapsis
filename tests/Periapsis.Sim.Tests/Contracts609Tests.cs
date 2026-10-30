@@ -152,7 +152,8 @@ public class Contracts609Tests
         var spawned = Assert.Single(host.Parts);
         Assert.Equal(offer.Parameters[0].Latitude, spawned.Lat);
         Assert.Equal(offer.Parameters[0].Longitude, spawned.Lon);
-        fx.Engine.OnRecovered(Array.Empty<string>(), spawned.Vessel, fx.Ut);
+        // Plan 777: the craft is known by its part's id, not its name (the game always lists the parts of what it recovers).
+        fx.Engine.OnRecovered(Array.Empty<string>(), spawned.Vessel, fx.Ut, new[] { spawned.Id });
         Assert.Equal(ContractState.Completed, offer.State);
     }
 
@@ -206,7 +207,7 @@ public class Contracts609Tests
         Assert.Equal(vessel, back.SpawnedPartVessel);
         Assert.Equal(2, back.Parameters.Count);
         resumed.Engine.OnRecovered(new[] { back.Parameters.Single(p => p.Kind == ParameterKind.RescuePerson).PersonName! }, "Rescuer", resumed.Ut);
-        resumed.Engine.OnRecovered(Array.Empty<string>(), vessel, resumed.Ut);
+        resumed.Engine.OnRecovered(Array.Empty<string>(), vessel, resumed.Ut, new[] { id });
         Assert.Equal(ContractState.Completed, back.State);
     }
 

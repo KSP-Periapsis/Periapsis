@@ -22,7 +22,7 @@ namespace Periapsis.Data.Scene;
 public sealed class TerrainDetail
 {
     /// <summary>Changing any constant must change this, so terrain caches rebuild.</summary>
-    public const int Version = 2;
+    public const int Version = 3; // 3: plan 776 widened the shore fade (it lives in the sampler, and is part of what the cache holds)
 
     public const double RollingMeanMetres = 241.6;
     public const double RollingSdMetres = 52.9;

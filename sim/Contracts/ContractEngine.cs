@@ -307,10 +307,10 @@ public sealed partial class ContractEngine
                 case ParameterKind.HasResource:
                 case ParameterKind.HasCrewTrait:
                 case ParameterKind.ReachSituation:
-                    p.Excluded.AddRange(current.Select(v => v.Name).Distinct(StringComparer.Ordinal));
+                    p.Excluded.AddRange(current.Select(v => v.Key).Distinct(StringComparer.Ordinal));
                     break;
                 case ParameterKind.TestPart:
-                    p.Excluded.AddRange(current.SelectMany(v => v.ActivatedParts.Select(a => v.Name + "|" + a.Id)).Distinct(StringComparer.Ordinal));
+                    p.Excluded.AddRange(current.SelectMany(v => v.ActivatedParts.Select(a => v.Key + "|" + a.Id)).Distinct(StringComparer.Ordinal));
                     break;
             }
         }

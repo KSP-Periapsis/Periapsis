@@ -77,16 +77,20 @@ public sealed partial class DemoFreePlaySession
                 World.RemoveVessel(i);
         }
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var partIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var contract in Contracts!.Active)
         {
             if (!string.IsNullOrEmpty(contract.SpawnedPerson))
                 names.Add(contract.SpawnedPerson);
-            if (!string.IsNullOrEmpty(contract.SpawnedPartVessel))
+            // Plan 777: the stranded craft is known by the id of its part (a name may be shared); only a contract from before has just the name.
+            if (contract.SpawnedPartId is { } partId)
+                partIds.Add(partId);
+            else if (!string.IsNullOrEmpty(contract.SpawnedPartVessel))
                 names.Add(contract.SpawnedPartVessel);
         }
         foreach (var vessel in snapshot)
         {
-            if (vessel.Vessel.Name is { } name && names.Contains(name) && !World.Vessels.Contains(vessel))
+            if (((vessel.Vessel.Name is { } name && names.Contains(name)) || partIds.Any(id => HoldsPart(vessel, id))) && !World.Vessels.Contains(vessel))
                 World.AddVessel(vessel);
         }
     }

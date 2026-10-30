@@ -1273,7 +1273,7 @@ public sealed partial class VesselEditor : Node
         _placement.Cancel();
         try
         {
-            var path = EditorCraftFiles.WriteLaunch(_draft, _catalogue, directory);
+            var path = EditorCraftFiles.WriteLaunch(_draft, _catalogue, directory, TypedShipName);
             GD.Print($"[Periapsis.Godot] editor launch file {path}");
             // The launched craft is what the building shows next time (plan 309; the Unity editor copies launch.craft the same way).
             EditorCraftFiles.CopyLaunchToAutosave(path, directory, _facility);

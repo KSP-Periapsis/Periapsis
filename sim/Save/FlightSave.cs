@@ -165,6 +165,7 @@ public static class FlightSave
             coreEnergies: ExtractPartDoubles(vessel, "PERIAPSIS_CORE_ENERGY"))
         {
             SpaceObjectNode = spaceObjectNode,
+            Pid = FirstPair(vessel, "pid") is { Length: > 0 } pid ? pid : null,
         };
         return true;
     }

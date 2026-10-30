@@ -121,6 +121,9 @@ public sealed class FlightVesselSnapshot
     /// <summary>Plan 688: for a <see cref="VesselKind.SpaceObject"/>, the <c>VESSEL</c> node as read (written back unchanged); null for every other kind.</summary>
     public Periapsis.Data.Config.ConfigNode? SpaceObjectNode { get; init; }
 
+    /// <summary>Plan 777: the vessel's own id (the node's <c>pid</c>); null in a save from before it was written (the world then gives it one).</summary>
+    public string? Pid { get; init; }
+
     /// <summary>Plan 608: the turning rate (rad/s, body frame) a piece of debris had when saved, or null.</summary>
     public Periapsis.Sim.Math.Vec3? AngularVelocity { get; }
 

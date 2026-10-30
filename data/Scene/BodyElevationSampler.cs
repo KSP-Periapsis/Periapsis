@@ -176,8 +176,12 @@ public sealed class BodyElevationSampler
         return relief < mapMetres ? mapMetres : relief;
     }
 
-    /// <summary>Plan 709: height above the shore (m) over which the procedural relief fades in.</summary>
-    public const double CoastReliefFadeMetres = 150.0;
+    /// <summary>
+    /// Plan 709: height above the shore (m) over which the procedural relief fades in. Plan 776: 600, was 150. The relief carries a +240 m
+    /// mean, and where the map climbs from the sea at about 0.3 (the home body's east coast) 150 m of height is only 500 m of ground, so the
+    /// relief tripled the slope there (a wall, 45 degrees against the map's 17). Over 600 m of height it adds under half the map's own slope.
+    /// </summary>
+    public const double CoastReliefFadeMetres = 600.0;
 
     private BodyElevationSampler(
         Dictionary<string, HeightBinding> bindingsByMapName,

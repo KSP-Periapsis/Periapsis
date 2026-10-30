@@ -319,7 +319,7 @@ public sealed class MissionControlModel
                 // and only the place line waits for the flight. A vessel that was there when the contract was accepted counts for none of them (a new vessel is asked for).
                 // Plan 771: the lines read the vessel as it is, also one that was flying at the accept (those ticked nothing, so the owner's craft in orbit showed no green); completion still asks for a new vessel, and a note says so.
                 var asked = live is not null && !done && _session.ContractsActive ? live : null;
-                if (asked is not null && p.Excluded.Contains(asked.Name))
+                if (asked is not null && p.Excluded.Contains(asked.Key))
                     lines.Add("This vessel was flying when the contract was accepted; a new vessel completes it");
                 void Requirement(string text, Func<VesselObservation, bool> holds)
                 {

@@ -392,7 +392,8 @@ public sealed partial class DemoFreePlaySession
                 resources,
                 capabilities,
                 bodyFixed,
-                Biome: state is { } biomeState && _biomes?.AtInertialPosition(body.Id, biomeState.Position, body.RotationAngleAt(World.UniversalTime)) is { } biomeHere && !string.IsNullOrEmpty(biomeHere.DisplayName) ? biomeHere.DisplayName : null);
+                Biome: state is { } biomeState && _biomes?.AtInertialPosition(body.Id, biomeState.Position, body.RotationAngleAt(World.UniversalTime)) is { } biomeHere && !string.IsNullOrEmpty(biomeHere.DisplayName) ? biomeHere.DisplayName : null,
+                Pid: entry.Pid);
         }
     }
 
@@ -897,7 +898,8 @@ public sealed partial class DemoFreePlaySession
             return null;
         var massKg = MassUnits.PartMassKg(def) ?? 1.0;
         var ut = World.UniversalTime;
-        var partId = partName + "_stranded_" + World.Vessels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" + ((long)ut).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Plan 777: unique for good (an index and a clock second could repeat after a vessel is removed); the contract finds the stranded craft by this id, not by its name.
+        var partId = partName + "_stranded_" + Periapsis.Sim.World.World.NewPid()[..12];
         var parts = new[] { new CraftAssemblyPart(partId, partName, new Pose(Vec3.Zero, Quat.Identity), massKg) };
         var inventory = new ResourceInventory(massKg);
         if (latitudeDegrees is double lat && longitudeDegrees is double lon)

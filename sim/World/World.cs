@@ -107,7 +107,7 @@ public sealed class World
         bool onRails = true)
     {
         Guard.ThrowIfNull(vessel);
-        _vessels.Add(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude, onRails));
+        AddStamped(new WorldVessel(vessel, inventory, partNames, sit, assemblyParts, attitude, onRails));
     }
 
     /// <summary>
@@ -117,8 +117,13 @@ public sealed class World
     public void AddVessel(WorldVessel entry)
     {
         Guard.ThrowIfNull(entry.Vessel);
-        _vessels.Add(entry);
+        AddStamped(entry);
     }
+
+    /// <summary>Plan 777: a vessel's own id (the save's pid), made when the vessel comes to exist; never derived from its name.</summary>
+    public static string NewPid() => Guid.NewGuid().ToString("N");
+
+    private void AddStamped(WorldVessel entry) => _vessels.Add(entry.Pid is { Length: > 0 } ? entry : entry with { Pid = NewPid() });
 
     /// <summary>Replace the rails vessel at <paramref name="index"/> (inventory / metadata retained).</summary>
     public void ReplaceVessel(int index, RailsVessel vessel)
@@ -171,7 +176,7 @@ public sealed class World
         Guard.ThrowIfNull(entry.Vessel);
         if (index < 0 || index >= _vessels.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
-        _vessels[index] = entry;
+        _vessels[index] = entry.Pid is { Length: > 0 } ? entry : entry with { Pid = NewPid() };
     }
 
     /// <summary>Set the kind of the vessel at <paramref name="index"/> (plan 078: released clamps become fixtures).</summary>
@@ -851,6 +856,7 @@ public sealed class World
                 Kind: snap.Kind,
                 FlagPlanter: snap.FlagPlanter,
                 LaunchSite: snap.LaunchSite,
+                Pid: snap.Pid,
                 ThrustLimits: snap.ThrustLimits,
                 DeployStates: snap.DeployStates,
                 LastEcAdvanceUt: snap.LastEcAdvanceUt,
@@ -927,7 +933,7 @@ public sealed class World
             AgencyFlag = agencyFlag,
         };
         foreach (var v in loaded)
-            world._vessels.Add(v);
+            world.AddStamped(v);
         // A piece saved resting on the ground (plan 064) is held where its saved state puts it.
         for (var i = 0; i < world._vessels.Count; i++)
         {
@@ -1158,7 +1164,7 @@ public sealed class World
             }
         }
 
-        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind,
+        var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind, Pid: a.Pid,
             ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, bThrustLimits), asmParts),
             DeployStates: KeepForParts(MergeById(a.DeployStates, bDeployStates), asmParts),
             EngineModes: KeepForParts(MergeById(a.EngineModes, bEngineModes), asmParts),
@@ -1446,8 +1452,8 @@ public sealed class World
             }
         }
 
-        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite);
-        _vessels.Add(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
+        _vessels[vesselIndex] = new WorldVessel(railsA, invA, partsA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite, Pid: parent.Pid);
+        AddStamped(new WorldVessel(railsB, invB, partsB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -1520,8 +1526,8 @@ public sealed class World
             }
         }
 
-        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite);
-        _vessels.Add(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
+        _vessels[vesselIndex] = new WorldVessel(railsA, parent.Inventory, namesA, parent.Sit, asmA, attitude, OnRails: parent.OnRails, Crew: crewA, Kind: parent.Kind, LaunchSite: parent.LaunchSite, Pid: parent.Pid);
+        AddStamped(new WorldVessel(railsB, Inventory: null, namesB, parent.Sit, asmB, attitude, OnRails: parent.OnRails, Crew: crewB, Kind: parent.Kind));
         return UndockResult.Ok(_vessels.Count - 1);
     }
 
@@ -2037,7 +2043,7 @@ public sealed class World
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
-            Crew: primaryCrew, Kind: parent.Kind,
+            Crew: primaryCrew, Kind: parent.Kind, Pid: parent.Pid,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
@@ -2085,7 +2091,7 @@ public sealed class World
             var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, name);
             var names = indices.Select(idx => parts[idx].PartName).ToList();
 
-            _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
+            AddStamped(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677: a piece with a lit engine keeps the throttle it was left at
@@ -2190,7 +2196,7 @@ public sealed class World
             var emptyParts = Array.Empty<CraftAssemblyPart>();
             var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
             _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
-                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite);
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite, Pid: parent.Pid);
             return 0;
         }
 
@@ -2211,7 +2217,7 @@ public sealed class World
             var emptyParts = Array.Empty<CraftAssemblyPart>();
             var emptyInv = new ResourceInventory(0.001, Array.Empty<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
             _vessels[vesselIndex] = new WorldVessel(parent.Vessel, emptyInv, Array.Empty<string>(),
-                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite);
+                parent.Sit, emptyParts, parent.Attitude, OnRails: parent.OnRails, LaunchSite: parent.LaunchSite, Pid: parent.Pid);
             return 0;
         }
 
@@ -2663,7 +2669,7 @@ public sealed class World
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
-            Crew: primaryCrew, Kind: parent.Kind,
+            Crew: primaryCrew, Kind: parent.Kind, Pid: parent.Pid,
             ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
@@ -2697,7 +2703,7 @@ public sealed class World
             var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, name);
             var names = indices.Select(idx => survivingParts[idx].PartName).ToList();
 
-            _vessels.Add(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
+            AddStamped(new WorldVessel(rails, debrisInvs[i - 1], names, parent.Sit, compParts,
                 attitude, OnRails: parent.OnRails, ActivatedPartIds: debrisActivated[i - 1],
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677
@@ -2761,6 +2767,9 @@ public sealed class World
         if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { } asteroid)
             return asteroid.Node;
         var kids = new List<ConfigElement>();
+        // Plan 777: the vessel's own id (the original writes pid too); contracts and links find a vessel by it, never by its name.
+        if (!string.IsNullOrEmpty(entry.Pid))
+            kids.Add(new ConfigPair("pid", entry.Pid!));
         if (!string.IsNullOrEmpty(entry.Vessel.Name))
             kids.Add(new ConfigPair("name", entry.Vessel.Name));
 
@@ -3408,7 +3417,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, double>? PartSkinTemperatures = null,
     Vec3? AngularVelocity = null,
     IReadOnlyDictionary<string, double>? CoreEnergies = null, // plan 687: core thermal energy (kJ) by part instance id
-    Periapsis.Sim.SpaceObjects.AsteroidState? SpaceObject = null); // plan 688: the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its VESSEL node, whole)
+    Periapsis.Sim.SpaceObjects.AsteroidState? SpaceObject = null, // plan 688: the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its VESSEL node, whole)
+    string? Pid = null); // plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

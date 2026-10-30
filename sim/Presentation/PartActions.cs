@@ -436,7 +436,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 756: a command part renames the vessel and sets its type, in flight like the original (a craft only: a person or a flag has no command part).
         if (isControlled && entry.Kind == VesselKind.Craft && PartDefinitionByName(partName) is { } commandDefinition && Periapsis.Sim.Contracts.ContractModules.Has(commandDefinition, "ModuleCommand"))
-            actions.Add(new PartAction(ActionRenameVessel, "Rename vessel", true, null));
+            actions.Add(new PartAction(ActionRenameVessel, "Vessel properties", true, null));
 
         // Probe hibernation (plan 197): Hibernate / Wake, and Hibernate in warp on / off. Waking stays possible asleep.
         if (IsHibernationPart(partName))
