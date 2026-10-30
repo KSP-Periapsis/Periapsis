@@ -367,7 +367,11 @@ public sealed class ModelBuilder
         }
 
         Vector2[]? uvs2 = null;
-        if (siteFromMesh is not null && md.Uv1 is { Length: >= 2 } uv1 && uv1.Length >= vertexCount * 2)
+        // Plan 765: a ground mesh that carries a single texture set (the level-1 assembly building's ground plane and the crater's: 303 vertices, u 0.067..0.933 over the whole
+        // hexagon, the range every other ground's second set has) has the mask in its first set, so that one is the mask's coordinate; read at (0, 0) the whole hexagon was grass.
+        // Only when that set lies in 0..1: the tier-3 research buildings' meshes tile their first set far outside it.
+        var maskUv = md.Uv1 is { Length: >= 2 } second && second.Length >= vertexCount * 2 ? second : (md.Uv0 is { } first && first.All(c => c >= -0.001f && c <= 1.001f) ? first : null);
+        if (siteFromMesh is not null && maskUv is { Length: >= 2 } uv1 && uv1.Length >= vertexCount * 2)
         {
             uvs2 = new Vector2[vertexCount];
             for (var i = 0; i < vertexCount; i++)

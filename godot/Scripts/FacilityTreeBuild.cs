@@ -190,7 +190,20 @@ public sealed class FacilityTreeBuild
         if (Census is not null)
         {
             var visual = node.Meshes.Where(m => !m.IsCollision).ToList();
-            Census($"{_holder.Name}	{PathOf(holder)}	built	{visual.Count}	{visual.Sum(m => m.VertexCount)}	{visual.Sum(m => m.Submeshes.Count)}	{entries?.Length ?? 0}	{mesh.GetSurfaceCount()}");
+            foreach (var m in visual.Where(m => m.Uv1 is not { Length: > 0 } && entries is { Length: > 0 } && entries.Any(e => GroundSplatRules.IsSplat(e.Material.Properties))))
+                Census($"{_holder.Name}\tnouv1\t{PathOf(holder)}\tverts={m.VertexCount}\tuv0={(m.Uv0 is null ? "none" : m.Uv0.Length.ToString())}\tuv0range={(m.Uv0 is { Length: >= 2 } a ? $"u {Enumerable.Range(0, a.Length / 2).Min(i => a[i * 2]):F3}..{Enumerable.Range(0, a.Length / 2).Max(i => a[i * 2]):F3} v {Enumerable.Range(0, a.Length / 2).Min(i => a[i * 2 + 1]):F3}..{Enumerable.Range(0, a.Length / 2).Max(i => a[i * 2 + 1]):F3}" : "-")}\tcolors={(m.Colors is null ? "none" : m.Colors.Length.ToString())}\tname={m.Name}");
+            foreach (var m in visual.Where(m => m.Uv1 is { Length: > 0 }))
+            {
+                var u = m.Uv1!;
+                float minU = float.MaxValue, maxU = float.MinValue, minV = float.MaxValue, maxV = float.MinValue;
+                for (var i = 0; i + 1 < u.Length; i += 2)
+                {
+                    minU = Math.Min(minU, u[i]); maxU = Math.Max(maxU, u[i]);
+                    minV = Math.Min(minV, u[i + 1]); maxV = Math.Max(maxV, u[i + 1]);
+                }
+                Census($"{_holder.Name}\tuv1\t{PathOf(holder)}\tverts={m.VertexCount}\tuv1len={u.Length}\tu={minU:F3}..{maxU:F3}\tv={minV:F3}..{maxV:F3}");
+            }
+            Census($"{_holder.Name}	{PathOf(holder)}	built{visual.Count}	{visual.Sum(m => m.VertexCount)}	{visual.Sum(m => m.Submeshes.Count)}	{entries?.Length ?? 0}	{mesh.GetSurfaceCount()}");
         }
 
         foreach (var child in node.Children)
@@ -349,6 +362,7 @@ public sealed class FacilityTreeBuild
         var near = TextureOf(entry, GroundSplatRules.NearGrassProperty);
         var far = TextureOf(entry, GroundSplatRules.FarGrassProperty);
         var tarmac = TextureOf(entry, GroundSplatRules.TarmacProperty);
+        Census?.Invoke($"{_holder.Name}\tground\t{entry.Material.Name}\t{entry.Material.ShaderName}\tmask={mask?.ResourceName ?? "none"}\tnear={near?.ResourceName ?? "none"}\tfar={far?.ResourceName ?? "none"}\ttarmac={tarmac?.ResourceName ?? "none"}\tcutoff={parameters.Cutoff}\ttarmacTint={string.Join(",", parameters.TarmacColor)}");
         if (mask is null && near is null && far is null && tarmac is null)
         {
             // None of the four resolved: the flat terrain tint, as the Unity head falls back.
