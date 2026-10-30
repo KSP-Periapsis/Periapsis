@@ -180,6 +180,12 @@ void fragment() {
         }
     }
 
+    /// <summary>How far downwind of its step a collar's centre sits, as a fraction of the collar's radius [H] (plan 757; owner: a modest offset, never off the body).</summary>
+    public const float DownwindOffsetFraction = 0.25f;
+
+    /// <summary>Harness: prints each collar's place when it is worked out.</summary>
+    public static bool LogPlacement { get; set; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_AEROFX_SCENE") is { Length: > 0 };
+
     /// <summary>Each collar in the vessel root's frame: just behind its step, as wide as the larger side plus a little, flat along the axis.</summary>
     private void Place(CraftFlowProfile profile)
     {
@@ -195,7 +201,11 @@ void fragment() {
             // 1.5 radii wide at its mouth and only a few metres long whatever the craft's size (owner, 2026-10-29: 3.4 radii drew a plane's cone tens of metres long).
             var r = step.Radius;
             var length = Mathf.Clamp(1.2f * r, 1f, 3f);
-            var origin = profile.FrontLocal + axis * step.U;
+            // Plan 757: centred on the craft's own cross-section at the step (not on the line through the front point along the flow, which leaves a craft whose
+            // nose is off the flow), pushed a little downwind: the air bends the cone, never takes it off the body.
+            var origin = axis * (profile.FrontLocal.Dot(axis) + step.U + DownwindOffsetFraction * r) + step.Centre;
+            if (LogPlacement)
+                GD.Print($"[machfx-place] i {i} U {step.U:F3} r {r:F3} origin {origin.X:F3} {origin.Y:F3} {origin.Z:F3} axis {axis.X:F4} {axis.Y:F4} {axis.Z:F4} front {profile.FrontLocal.X:F3} {profile.FrontLocal.Y:F3} {profile.FrontLocal.Z:F3}");
             _local[i] = new Transform3D(new Basis(x * (1.5f * r), axis * length, z * (1.5f * r)), origin);
         }
     }

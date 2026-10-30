@@ -98,7 +98,7 @@ dotnet build godot/Periapsis.Godot.csproj
 `Scripts/MachFxNodes.cs` draws short white collars behind the craft's sharpest steps while it crosses Mach 1 in thick air; `Scripts/PlasmaFxNodes.cs` draws the re-entry plasma (shock
 shell, hull-hugging edge layer, wake, rim streamers, a far-view point and trail, ablation sparks); both read the outline `Scripts/CraftFlowProfile.cs` makes from the drawn meshes and the
 levels of `sim/Presentation/AeroFxRules.cs` (`PrimaryAeroFx`; `Plasma` is the intensity a blackout option would read, `PlasmaFxNodes.Intensity` its drawn value). Pictures of a flight state:
-`PERIAPSIS_AEROFX_SCENE="altitude:speed:descentDegrees:noseIntoFlow"` with `-harness pad-idle` (`-site pad` for a sky, `-site orbit` for black space), `PERIAPSIS_AEROFX_HIDE_HUD=1`,
+`PERIAPSIS_AEROFX_SCENE="altitude:speed:descentDegrees:noseIntoFlow[:angleOfAttackDegrees]"` with `-harness pad-idle` (`-site pad` for a sky, `-site orbit` for black space), `PERIAPSIS_AEROFX_HIDE_HUD=1`,
 `PERIAPSIS_FX_SHOTS="t|cam|distance|pitch/yaw;t|shot|label"` (plan 473); `PERIAPSIS_MACH_FX=0` and `PERIAPSIS_PLASMA_FX=0` turn the two off, `PERIAPSIS_MACH_FX_FORCE="cond:plasma:orange[:warmth]"`
 forces levels, `PERIAPSIS_PLASMA_SPARKS=<units/s>` forces the spark rate.
 

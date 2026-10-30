@@ -21,7 +21,8 @@ public sealed class CraftFlowProfile
     public const int Sectors = 8;
 
     /// <summary>A step where the diameter grows going aft: where it is on the axis, how big the larger side is and the step's height, metres.</summary>
-    public readonly record struct Step(float U, float Radius, float Height);
+    /// <param name="Centre">Where the craft's own cross-section at this step is centred, across the axis (perpendicular to the flow, in the vessel root's frame; plan 757).</param>
+    public readonly record struct Step(float U, float Radius, float Height, Vector3 Centre);
 
     /// <summary>The largest radius at each step, metres, lightly smoothed.</summary>
     public readonly float[] Radius = new float[Bins];
@@ -155,6 +156,10 @@ public sealed class CraftFlowProfile
         var cb = 0.5f * (bMin + bMax);
         var length = Math.Max(sMax - sMin, 0.5f);
         Array.Clear(Radius, 0, Bins);
+        // Plan 757: per step, the centroid of the parts' cross-sections (each box's centre line at that height, weighted by the box's area), across the axis.
+        var sliceWeight = new float[Bins];
+        var sliceSum = new Vector3[Bins];
+        var defaultCentre = e1 * ca + e2 * cb;
         for (var k = 0; k < Sectors; k++)
         {
             SectorRadius[k] = 0f;
@@ -192,8 +197,29 @@ public sealed class CraftFlowProfile
             var rBox = Math.Max(rFace, 0.75f * rCorner);
             var b0 = Math.Clamp((int)Math.Floor(u0 / length * Bins), 0, Bins - 1);
             var b1 = Math.Clamp((int)Math.Floor(u1 / length * Bins - 1e-4f), 0, Bins - 1);
+            // The box's centre line: the farthest-apart pair of opposite face centres.
+            var cl0 = pts[8];
+            var cl1 = pts[9];
+            for (var f = 10; f <= 12; f += 2)
+            {
+                if ((pts[f] - pts[f + 1]).LengthSquared() > (cl0 - cl1).LengthSquared())
+                {
+                    cl0 = pts[f];
+                    cl1 = pts[f + 1];
+                }
+            }
+            var s0 = (float)cl0.Dot(axis) - sMin;
+            var s1 = (float)cl1.Dot(axis) - sMin;
             for (var b = b0; b <= b1; b++)
+            {
                 Radius[b] = Math.Max(Radius[b], rBox);
+                var uBin = (b + 0.5f) * length / Bins;
+                var t = Math.Abs(s1 - s0) < 1e-3f ? 0.5f : Math.Clamp((uBin - s0) / (s1 - s0), 0f, 1f);
+                var centre = cl0.Lerp(cl1, t);
+                var w = rBox * rBox + 1e-4f;
+                sliceWeight[b] += w;
+                sliceSum[b] += (centre - axis * (float)centre.Dot(axis)) * w;
+            }
         }
         // Gaps (a bin no box reaches) take the larger neighbour; then one smoothing pass that keeps the steps.
         for (var b = 1; b < Bins - 1; b++)
@@ -230,7 +256,8 @@ public sealed class CraftFlowProfile
             }
             if (near)
                 continue;
-            Collars.Add(new Step(bin * length / Bins, Radius[bin], height));
+            var sliceCentre = sliceWeight[bin] > 0f ? sliceSum[bin] / sliceWeight[bin] : defaultCentre;
+            Collars.Add(new Step(bin * length / Bins, Radius[bin], height, sliceCentre));
             if (Collars.Count == 3)
                 break;
         }

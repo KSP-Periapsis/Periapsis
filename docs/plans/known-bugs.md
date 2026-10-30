@@ -66,15 +66,6 @@ later editor change) before any per-part cause; bisect against plan 593's merge.
 hit is used only when it stands close enough to the drawn one, added for the wing's inset hull): near a tank's rim the
 dome curves away from the flat collider end and the fallback to the drawn skin may be what follows the curve.
 
-### Vapour cone sits beside the craft at any angle of attack - [reported, owner 2026-10-29, screenshot]
-
-The cone is right when the craft points straight into the airflow, but with the nose off the flow it hangs to one side of
-the craft at the step, missing the body. `MachFxNodes.Place` puts each collar at `FrontLocal + axis * U` with `axis`
-the flow direction, so the collar's centre runs along a line through the front point parallel to the flow, which leaves
-the tilted body. Likely fix: centre each collar on the craft's own cross-section at that step (the centroid of the slice)
-while keeping it opening along the flow. Owner (2026-10-29): the airflow may push the cone a little downwind (it is
-logical that it bends with the air), but only as a modest offset from the body, never off it.
-
 ### Terrain: a steep wall down to the beach near the home body's equator - [reported, owner 2026-10-29]
 
 Near latitude -0.054, longitude 176.588 on the home body the ground drops to the beach as a big, steep wall, while the

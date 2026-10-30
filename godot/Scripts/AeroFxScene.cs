@@ -21,6 +21,7 @@ public sealed class AeroFxScene
     private readonly double _speed;
     private readonly double _descent;
     private readonly bool _noseIntoFlow;
+    private readonly double _aoa;
     private bool _placed;
 
     /// <summary>The scene the environment asks for, or null.</summary>
@@ -33,11 +34,14 @@ public sealed class AeroFxScene
         if (f.Length < 4 || !double.TryParse(f[0], System.Globalization.NumberStyles.Float, ci, out var alt) || !double.TryParse(f[1], System.Globalization.NumberStyles.Float, ci, out var speed)
             || !double.TryParse(f[2], System.Globalization.NumberStyles.Float, ci, out var descent))
             return null;
-        return new AeroFxScene(session, alt, speed, descent, f[3] == "1");
+        // Plan 757: an optional fifth field, the angle of attack in degrees (the nose turned off the flow, in the plane of the flow and the vertical).
+        var aoa = f.Length > 4 && double.TryParse(f[4], System.Globalization.NumberStyles.Float, ci, out var a) ? a : 0.0;
+        return new AeroFxScene(session, alt, speed, descent, f[3] == "1", aoa);
     }
 
-    private AeroFxScene(DemoFreePlaySession session, double altitude, double speed, double descentDegrees, bool noseIntoFlow)
+    private AeroFxScene(DemoFreePlaySession session, double altitude, double speed, double descentDegrees, bool noseIntoFlow, double aoaDegrees)
     {
+        _aoa = aoaDegrees * System.Math.PI / 180.0;
         _session = session;
         _altitude = altitude;
         _speed = speed;
@@ -68,6 +72,11 @@ public sealed class AeroFxScene
         _session.SetPrimaryPhysics(phys with { Velocity = surface + direction * _speed });
         var noseNow = _session.ControlAttitude.Rotate(Vec3.UnitZ);
         var want = _noseIntoFlow ? direction : -direction;
+        if (_aoa != 0.0)
+        {
+            var turnAxis = Vec3.Cross(want, up).Normalized;
+            want = Quat.FromAxisAngle(turnAxis, _aoa).Rotate(want);
+        }
         _session.SetPrimaryAttitude((FromTo(noseNow, want) * _session.EffectiveAttitude).Normalized);
     }
 
