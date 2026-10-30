@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Science: transmitting the same subject again pays again - [reported, owner 2026-10-30]
+
+A transmission pays the subject's value times the experiment's transmit scalar (e.g. half). Transmitting the same subject
+again pays half of what is left, and so on, so repeated transmissions creep toward the full value. Owner rule: a subject's
+transmissions together pay at most what one transmission pays (value x scalar); once that is reached, transmitting again
+pays 0. Only recovering the data can earn the rest. (If the original creeps the same way, this is our own improvement on
+it; record it so in docs/33.) Check `ScienceLedger` and the transmit path (plan 703, docs/33).
+
 ### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
 
 The owner wants a "Transmit all" action in an antenna's part window: send every science result aboard the vessel (all
