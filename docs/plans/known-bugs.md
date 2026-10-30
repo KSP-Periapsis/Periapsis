@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Antenna window: add "Transmit all" - [owner wish, 2026-10-30]
+
+The owner wants a "Transmit all" action in an antenna's part window: send every science result aboard the vessel (all
+containers and experiments) through that antenna in one go, queued packet by packet with the existing transmission
+rules (plan 703's per-packet charge and cancel). Check whether the original's antenna window has a transmit action
+(follow it if so; otherwise this is our own addition, recorded as such). Results that cannot be transmitted (non-transmittable
+samples) are skipped with a note.
+
 ### Asteroids are visible from a level-1 tracking station - [reported, owner 2026-10-30]
 
 Unknown objects (asteroids, and comets when they exist) show in the tracking station and map at tracking station level 1.
