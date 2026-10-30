@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Asteroids are visible from a level-1 tracking station - [reported, owner 2026-10-30]
+
+Unknown objects (asteroids, and comets when they exist) show in the tracking station and map at tracking station level 1.
+In the original the station must be upgraded (owner: level 3) before unknown objects are detected and tracked, unless the
+player has an infrared survey telescope in space (the SENTINEL part, `ModuleInfraredTelescope`-style module in the
+install), which finds them regardless. Gate detection by the facility level (read the level and the facility-limit
+key from the install's facility config, as `FacilityLimits` does) or a working survey telescope; keep objects that are
+already tracked or have been visited.
+
 ### Parachute lines are not antialiased - [reported, owner 2026-10-30]
 
 The antialiasing setting smooths the scene but not the parachute's shroud lines, which stay jagged. Likely the lines are
