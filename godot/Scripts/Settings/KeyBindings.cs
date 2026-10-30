@@ -35,7 +35,13 @@ public sealed class KeyBindings
     /// True while the action's key is held (plan 323). Bindings are key POSITIONS (the names of <see cref="KeyNameCatalog"/> are US-layout positions), so this reads
     /// the physical key: <c>;</c>, <c>/</c> and <c>[</c> are not single keys on a Nordic layout but their positions are.
     /// </summary>
-    public bool IsHeld(string actionId) => Resolve(actionId) is var key && key != Key.None && Input.IsPhysicalKeyPressed(key);
+    public bool IsHeld(string actionId) => Resolve(actionId) is var key && key != Key.None && !TextInputHasFocus() && Input.IsPhysicalKeyPressed(key);
+
+    /// <summary>
+    /// Plan 762: true while a LineEdit or TextEdit has the keyboard. The flight, EVA and map keys are polled (not events), so a typed W or space reached the
+    /// controls as well as the field; every polled binding goes through <see cref="IsHeld"/>, so the guard is here once.
+    /// </summary>
+    public static bool TextInputHasFocus() => (Engine.GetMainLoop() as SceneTree)?.Root.GuiGetFocusOwner() is LineEdit or TextEdit;
 
     /// <summary>True when <paramref name="e"/> is a press of the action's key, by the physical key (plan 323); an event with no physical key falls back to its layout key.</summary>
     public bool Matches(string actionId, InputEventKey e)

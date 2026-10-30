@@ -100,6 +100,31 @@ public sealed partial class EvaCheck
 
     private int Persons() => _session.World.Vessels.Count(v => v.Kind == VesselKind.Eva);
 
+    /// <summary>Plan 762: with the dialog's name box focused, a pressed W / A / S / D / space is typed into the box and reads as no held flight or EVA key.</summary>
+    private void TypingBlocksKeys(Ui.RenameDialog dialog)
+    {
+        var bindings = new KeyBindings(null);
+        dialog.NameField.GrabFocus();
+        dialog.NameField.Text = "";
+        var held = new List<string>();
+        foreach (var key in new[] { Key.W, Key.A, Key.S, Key.D, Key.Space })
+        {
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true, Unicode = key == Key.Space ? ' ' : (uint)char.ToLowerInvariant((char)key) });
+            Input.FlushBufferedEvents();
+            foreach (var id in new[] { "crew.eva_forward", "crew.eva_back", "crew.eva_left", "crew.eva_right", "crew.eva_jump", "flight.stage" })
+                if (bindings.IsHeld(id))
+                    held.Add(id);
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = false });
+            Input.FlushBufferedEvents();
+        }
+        Step("typingBlocksKeys", new Dictionary<string, object?>
+        {
+            ["textInputHasFocus"] = KeyBindings.TextInputHasFocus(),
+            ["heldWhileTyping"] = held.ToArray(),
+            ["typedText"] = dialog.NameField.Text,
+        }, KeyBindings.TextInputHasFocus() && held.Count == 0 && dialog.NameField.Text.Length > 0);
+    }
+
     private int Flags() => _session.World.Vessels.Count(v => v.Kind == VesselKind.Flag);
 
     /// <summary>The figure drawn for the controlled person (plan 348: the install's figure, <see cref="CrewFigureActor"/>): the number of nodes of its skeleton and tree; 0 when none is drawn.</summary>
@@ -550,6 +575,7 @@ public sealed partial class EvaCheck
                     _flagNamed = true;
                     if (dialog is not null)
                     {
+                        TypingBlocksKeys(dialog);
                         dialog.NameField.Text = "Landing Site Alpha";
                         dialog.PlaqueField!.Text = "First footsteps";
                         dialog.OkButton.EmitSignal(BaseButton.SignalName.Pressed);
