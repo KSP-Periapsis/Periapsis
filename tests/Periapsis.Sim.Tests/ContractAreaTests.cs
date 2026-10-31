@@ -53,6 +53,30 @@ public class ContractAreaTests
     }
 
     [Fact]
+    public void A_line_of_any_kind_with_a_biome_has_a_place_and_survey_waypoints_are_discs()
+    {
+        var line = new Contract { Body = "Home", Parameters = { new ContractParameter { Id = 1, Kind = ParameterKind.ReachSituation, Goal = SituationGoal.Landed, BiomeName = "Deserts" } } };
+        Assert.Equal(new ContractArea("Home", "Deserts", ContractAreaSituation.Landed), ContractArea.Of(line));
+
+        var survey = new Contract
+        {
+            Body = "Home",
+            Parameters =
+            {
+                new ContractParameter { Id = 1, Kind = ParameterKind.SurveyPoint, Latitude = 1.0, Longitude = 2.0, RangeMetres = 500.0 },
+                new ContractParameter { Id = 2, Kind = ParameterKind.SurveyPoint, Latitude = 3.0, Longitude = 4.0, RangeMetres = 500.0, State = ParameterState.Complete },
+            },
+        };
+        var place = ContractArea.Of(survey);
+        Assert.NotNull(place);
+        Assert.Single(place!.Discs!);
+        Assert.Equal(place, ContractArea.Of(survey));
+        Assert.Equal(place.GetHashCode(), ContractArea.Of(survey)!.GetHashCode());
+        Assert.Equal("Survey sites (1)", place.Describe());
+        Assert.True(ContractAreaMap.BuildDiscs(place, 600_000.0)!.CellCount >= 1);
+    }
+
+    [Fact]
     public void The_place_reads_in_words()
     {
         Assert.Equal("Splashed down in Deserts", new ContractArea("Home", "Deserts", ContractAreaSituation.Splashed).Describe());

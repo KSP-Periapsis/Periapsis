@@ -26,7 +26,10 @@ public sealed partial class DemoFreePlaySession
             var sampler = ElevationSampler;
             var biomes = _biomes;
             var bodyId = BodyNamed(area.Body) is { } body ? body.Id : -1;
-            var task = sampler is null || biomes is null || bodyId < 0
+            var radius = BodyNamed(area.Body)?.EquatorialRadius ?? 0.0;
+            var task = area.Discs is not null
+                ? Task.FromResult(ContractAreaMap.BuildDiscs(area, radius))
+                : sampler is null || biomes is null || bodyId < 0
                 ? Task.FromResult<ContractAreaMap?>(null)
                 : Task.Run(() => ContractAreaMap.Build(sampler, biomes, bodyId, area));
             _contractAreaMaps[area] = task;

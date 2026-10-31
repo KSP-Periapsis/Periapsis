@@ -17,13 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Mission-control harness: "a completed contract must leave the tracker" fails - [reported, plan 795]
-
-`-harness mission-control` fails its early check that a completed contract leaves the flight tracker (it reads "1 active
-contract"), on `origin/main` before plan 795 as well (a baseline run of `b783b810` gives the same single failure). The
-step completes the first accepted contract through `OnScience`, one result per star. Not diagnosed: either the contract
-it completes is no longer one that call finishes (plans 783 and 789 changed the science types) or the tracker keeps it.
-
 ### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
 
 A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major

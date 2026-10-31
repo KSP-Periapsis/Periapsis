@@ -99,6 +99,58 @@ public sealed partial class MissionControlCheck
         return count;
     }
 
+    /// <summary>
+    /// The places other kinds of line give a contract: a situation line with a biome (goal splashed) is the same place as a research line's; a survey contract's waypoints are discs of their trigger range, whose texel count
+    /// is the disc's area over the texel's (read at the equator, within 10 percent) and always include each disc's own texel, so a disc smaller than a texel still shows.
+    /// </summary>
+    private void CheckOtherPlaces(Periapsis.Sim.Bodies.BodyRecord home)
+    {
+        var name = home.Name ?? "";
+        var radius = home.EquatorialRadius ?? 600_000.0;
+        var biomeLine = new Contract
+        {
+            TypeName = ContractTypes.Test,
+            Body = name,
+            Parameters = { new ContractParameter { Id = 1, Kind = ParameterKind.ReachSituation, Body = name, Goal = SituationGoal.Splashed, BiomeName = "Deserts" } },
+        };
+        var biomePlace = ContractArea.Of(biomeLine);
+        _report["otherPlaceBiomeLine"] = biomePlace?.Describe();
+        Check(biomePlace is { Biome: "Deserts", Situation: ContractAreaSituation.Splashed, Discs: null }, $"a situation line with a biome must give the same kind of place (read {biomePlace})");
+
+        var survey = new Contract
+        {
+            TypeName = ContractTypes.Survey,
+            Body = name,
+            State = ContractState.Offered,
+            Parameters =
+            {
+                new ContractParameter { Id = 1, Kind = ParameterKind.SurveyPoint, Body = name, Latitude = 0.0, Longitude = 0.0, RangeMetres = 20_000.0 },
+                new ContractParameter { Id = 2, Kind = ParameterKind.SurveyPoint, Body = name, Latitude = 40.0, Longitude = 100.0, RangeMetres = 100.0 },
+                new ContractParameter { Id = 3, Kind = ParameterKind.SurveyPoint, Body = name, Latitude = -10.0, Longitude = 50.0, RangeMetres = 5_000.0, State = ParameterState.Complete },
+            },
+        };
+        var place = ContractArea.Of(survey);
+        Check(place is { Discs.Count: 2 }, $"a survey contract's places must be the discs of its unfinished waypoints (read {place?.Describe()})");
+        Check(MissionControlModel.HasWaypoints(survey), "a survey contract must offer View in tracking station");
+        if (place is null)
+            return;
+        var map = ContractAreaMap.BuildDiscs(place, radius)!;
+        var texelMetres = radius * System.Math.PI / map.Height;
+        var expected = System.Math.PI * 20_000.0 * 20_000.0 / (texelMetres * texelMetres) + 1.0;
+        var northCells = 0;
+        for (var y = map.Height * 120 / 180; y < map.Height; y++)
+        {
+            for (var x = 0; x < map.Width; x++)
+            {
+                if (map.Covers(x, y))
+                    northCells++;
+            }
+        }
+        _report["otherPlaceDiscs"] = new { cells = map.CellCount, expected = System.Math.Round(expected, 1), describe = place.Describe(), texelKm = System.Math.Round(texelMetres / 1000.0, 2) };
+        Check(map.CellCount > expected * 0.9 && map.CellCount < expected * 1.1 + 1.0, $"the 20 km disc must cover about {expected:F0} texels (read {map.CellCount} for both discs)");
+        Check(northCells == 1, $"the 100 m disc at 40 degrees north must show as exactly its own texel (read {northCells} texels north of 30 degrees)");
+    }
+
     private void BuildAreaStationSteps()
     {
         Vec3? centre = null;
@@ -122,6 +174,7 @@ public sealed partial class MissionControlCheck
             _areaPlainId = Offer(NewAreaContract(home.Name ?? "", null));
             Check(MissionControlModel.HasWaypoints(Session.Contracts!.Book.Find(_areaId)!), "a contract with a place must count as having one");
             Check(!MissionControlModel.HasWaypoints(Session.Contracts.Book.Find(_areaPlainId)!), "a contract without a biome must not");
+            CheckOtherPlaces(home);
             Flight.Hub!.View.OpenMissionControl(Session, true);
             Window!.ShowTab(MissionControlTab.Available);
         });

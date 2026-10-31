@@ -92,6 +92,49 @@ public sealed class ContractAreaMap
     }
 
     /// <summary>
+    /// The raster of a survey contract's waypoint discs: every texel whose centre is within a disc's range along the surface (great circle on a sphere of <paramref name="radiusMetres"/>), and always the texel the
+    /// disc's centre is in, so a disc smaller than a texel still shows. Null when the area has no discs or the body no radius.
+    /// </summary>
+    public static ContractAreaMap? BuildDiscs(ContractArea area, double radiusMetres, int width = DefaultWidth)
+    {
+        if (area.Discs is not { Count: > 0 } discs || radiusMetres <= 0.0)
+            return null;
+        var height = System.Math.Max(1, width / 2);
+        var covered = new bool[width * height];
+        foreach (var d in discs)
+        {
+            // A waypoint's longitude is the geodetic one; the raster's is the elevation maps' (BodyFixedFrame).
+            var unit = Periapsis.Sim.Frames.BodyFixedFrame.ToCartesian(d.LatitudeDegrees * System.Math.PI / 180.0, d.LongitudeDegrees * System.Math.PI / 180.0, 1.0);
+            var (lat0, lon0, _) = Periapsis.Sim.Frames.BodyFixedFrame.ToElevationSpherical(unit);
+            var angle = d.RangeMetres / radiusMetres;
+            var centreRow = System.Math.Clamp((int)System.Math.Floor((lat0 + System.Math.PI / 2.0) / System.Math.PI * height), 0, height - 1);
+            var lonU = (lon0 / (2.0 * System.Math.PI)) - System.Math.Floor(lon0 / (2.0 * System.Math.PI));
+            var centreCol = System.Math.Clamp((int)System.Math.Floor(lonU * width), 0, width - 1);
+            covered[centreRow * width + centreCol] = true;
+            for (var y = 0; y < height; y++)
+            {
+                var latitude = (y + 0.5) / height * System.Math.PI - System.Math.PI / 2.0;
+                if (System.Math.Abs(latitude - lat0) > angle)
+                    continue;
+                for (var x = 0; x < width; x++)
+                {
+                    var longitude = (x + 0.5) / width * 2.0 * System.Math.PI;
+                    var cos = (System.Math.Sin(lat0) * System.Math.Sin(latitude)) + (System.Math.Cos(lat0) * System.Math.Cos(latitude) * System.Math.Cos(longitude - lon0));
+                    if (System.Math.Acos(System.Math.Clamp(cos, -1.0, 1.0)) <= angle)
+                        covered[y * width + x] = true;
+                }
+            }
+        }
+        var count = 0;
+        foreach (var c in covered)
+        {
+            if (c)
+                count++;
+        }
+        return new ContractAreaMap(area, width, height, covered, count);
+    }
+
+    /// <summary>
     /// How many texels (each about 3 km on the home body) the drawing grows every covered texel by, so a lake of a few texels inside a desert is a patch the eye finds. A drawing choice only: <see cref="CellCount"/>
     /// and <see cref="Covers"/> stay the exact cells. [H]
     /// </summary>

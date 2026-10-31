@@ -309,9 +309,26 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         Do(() =>
         {
             Session.RefreshContractOffers();
-            var science = Session.Contracts!.Offered.FirstOrDefault(c => c.TypeName == ContractTypes.Science) ?? Session.Contracts.Offered.First();
-            _firstId = science.Id;
-            Check(Session.AcceptContract(science.Id) is null, "a science contract must be accepted");
+            // A new game is offered no science contract (it needs the space milestone), and the first offer of another type has no science line for OnScience to finish: the contract is made here, one result at the home body.
+            var homeName = HomeBody().Name ?? "";
+            _firstId = Offer(new Contract
+            {
+                TypeName = ContractTypes.Science,
+                Body = homeName,
+                Prestige = ContractPrestige.Trivial,
+                TitleKey = ContractTextKeys.ScienceSpaceTitle,
+                TitleArgs = new() { homeName },
+                SynopsisKey = ContractTextKeys.ScienceSpaceSynopsis,
+                SynopsisArgs = new() { homeName },
+                CompleteKey = ContractTextKeys.ScienceSpaceComplete,
+                CompleteArgs = new() { homeName },
+                Parameters =
+                {
+                    new ContractParameter { Id = 1, Kind = ParameterKind.ReturnScience, Body = homeName, Scope = ScienceScope.Space, Count = 1, TitleKey = ContractTextKeys.ScienceSpaceParameter, TitleArgs = new() { homeName } },
+                },
+                Rewards = new ContractRewards { AdvanceFunds = 1000, RewardFunds = 5000, RewardReputation = 5, FailureReputation = 2 },
+            });
+            Check(Session.AcceptContract(_firstId) is null, "a science contract must be accepted");
             Flight.Hub!.View.OpenMissionControl(Session, false);
             Session.UnlockAllTech(); // the stock craft needs the research the cheat gives
             Session.UpgradeAllFacilities(); // plan 427: and a building at level 1 allows 30 parts, the Science Jr has 33 (plan 423's figures)
