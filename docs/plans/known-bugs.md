@@ -31,7 +31,7 @@ is not reproduced. Needs the owner's exact steps (which part, which node, which 
 
 ### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
 
-`-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet.
+`-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet. The 2026-10-31 sweep (`docs/plans/sweep-2026-10-31.md`) saw the same message and the same 0.481 on `origin/main` `1cd4c892` and on this morning's `74a80e12`, so no merge of 2026-10-31 caused it. The failed check is the 25-point cursor sweep over the wing's flat face (`wingFaceSweep`), after the point and parent checks passed; the run goes on and writes its pictures.
 
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
