@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Contract flight waypoints can lie inside the terrain - [reported, owner 2026-10-31]
+
+Contract altitudes are above sea level (checked, see `backlog/contract-condition-checks.md`). A survey or flight
+waypoint whose altitude window is drawn at random can end up below the ground over high terrain (e.g. "below 1,500 m"
+over 2,000 m mountains), so it cannot be met. The generator must check the terrain height at the waypoint: the window's
+top must be above the terrain plus a safe margin (and the bottom raised to at least the terrain plus margin), or the
+waypoint is re-drawn. Test by numbers over the home body's mountains.
+
 ### Editor harness scenarios stuck at the start menu (late 2026-10-31) - [reported, plan 809 surface-attach agent]
 
 `-harness editor-fixes` (full and `-mounts-only 1`) and the unchanged `editor-attach` stayed at "screen: start menu" and
