@@ -226,7 +226,7 @@ public sealed partial class ContractGenerator
             });
         }
         var inSpace = first.Situation is ScienceSituation.InSpaceLow or ScienceSituation.InSpaceHigh;
-        contract.Rewards = Priced(def, prestige, Pricing.FieldResearchPay(target, first.Situation, picked.Count), PlaceFactor(target, landing: !inSpace), 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.FieldResearchPay(target, first.Situation, picked.Count, first.SiteDistanceMetres), PlaceFactor(target, landing: !inSpace), 1.0, 1.0);
         return contract;
     }
 }

@@ -530,11 +530,37 @@ public sealed partial class DemoFreePlaySession
                     var subject = ScienceSubjects.Build(def, bodyName, situation, biome?.Key);
                     var remaining = ledger.Preview(ScienceEventKind.Recovered, def.Id, bodyName, situation, subject.Id, def.BaseValue * def.DataScale, 1.0);
                     if (remaining > 0.0)
-                        list.Add(new ResearchSubjectOption(def.Id, def.Title, bodyName, situation, subject.BiomeKey, biome?.DisplayName, subject.Id, remaining));
+                        list.Add(new ResearchSubjectOption(def.Id, def.Title, bodyName, situation, subject.BiomeKey, biome?.DisplayName, subject.Id, remaining,
+                            biome is { } b ? NearestBiomeDistanceMetres(body.Id, body.EquatorialRadius ?? 0.0, b.Key) : null));
                 }
             }
         }
         return list;
+    }
+
+    private readonly Dictionary<int, Dictionary<string, double>> _biomeSiteDistances = new();
+
+    /// <summary>
+    /// Plan 801 (owner design choice, <c>[H]</c>): the great-circle distance from the body's launch site to the nearest cell of the biome <paramref name="biomeKey"/>, found on a 2 degree grid of the biome
+    /// map (the nearest cell, not the centroid; the surface or water situation is not told apart). Null when the body has no known site (only the home body has one) or no biome map.
+    /// </summary>
+    private double? NearestBiomeDistanceMetres(int bodyId, double radius, string biomeKey)
+    {
+        if (_biomes is null || !_biomes.HasMap(bodyId) || bodyId != PadBodyId || radius <= 0.0)
+            return null;
+        if (!_biomeSiteDistances.TryGetValue(bodyId, out var byBiome))
+        {
+            byBiome = new Dictionary<string, double>(StringComparer.Ordinal);
+            var home = new ContractBodyInfo("", true, false, false, false, radius, 0.0, 0.0, 1.0, (StockPadLatitudeDegrees, StockPadLongitudeDegrees));
+            for (var lat = -89.0; lat <= 89.0; lat += 2.0)
+                for (var lon = -179.0; lon <= 179.0; lon += 2.0)
+                    if (_biomes.AtGeodeticDegrees(bodyId, lat, lon) is { } cell
+                        && ContractGenerator.DistanceFromSite(home, lat, lon) is { } d
+                        && (!byBiome.TryGetValue(cell.Key, out var best) || d < best))
+                        byBiome[cell.Key] = d;
+            _biomeSiteDistances[bodyId] = byBiome;
+        }
+        return byBiome.TryGetValue(biomeKey, out var metres) ? metres : null;
     }
 
     /// <summary>

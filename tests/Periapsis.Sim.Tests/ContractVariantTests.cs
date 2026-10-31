@@ -332,14 +332,23 @@ public class ContractVariantTests
         var pricing = Generator().Pricing;
         var home = ContractFixture426.Home;
         var moon = ContractFixture426.Moon;
-        // 22,000 x 0.6 = 13,200 per experiment times the unit: landed at home 0.15, in space at home 0.5 (low) and 0.6 (high), flying low a tenth.
-        Assert.Equal(13_200.0 * 0.15, pricing.FieldResearchPay(home, ScienceSituation.Landed, 1), 6);
-        Assert.Equal(13_200.0 * 0.5 * 2, pricing.FieldResearchPay(home, ScienceSituation.InSpaceLow, 2), 6);
-        Assert.Equal(13_200.0 * 0.6, pricing.FieldResearchPay(home, ScienceSituation.InSpaceHigh, 1), 6);
-        Assert.Equal(13_200.0 * 0.4 * 0.25, pricing.FieldResearchPay(home, ScienceSituation.FlyingLow, 1), 6);
-        // Far places pay their own factor: the moon's surface its landing's, its space its reach.
-        Assert.Equal(13_200.0 * PricingFixtureNumbers.MoonLand, pricing.FieldResearchPay(moon, ScienceSituation.Landed, 1), 6);
-        Assert.Equal(13_200.0 * 2.0, pricing.FieldResearchPay(moon, ScienceSituation.InSpaceLow, 1), 6);
+        // Plan 801: 22,000 x 0.7 = 15,400 per experiment times the unit: home landed 0.2 (x1 near the site, x3 far), flying low 0.3, high 0.5, space low 0.8, high 1.0.
+        Assert.Equal(15_400.0 * 0.2, pricing.FieldResearchPay(home, ScienceSituation.Landed, 1, 5_000.0), 6);
+        Assert.Equal(15_400.0 * 0.2 * 3.0, pricing.FieldResearchPay(home, ScienceSituation.Landed, 1, 1_500_000.0), 6);
+        Assert.Equal(15_400.0 * 0.8 * 2, pricing.FieldResearchPay(home, ScienceSituation.InSpaceLow, 2), 6);
+        Assert.Equal(15_400.0 * 1.0, pricing.FieldResearchPay(home, ScienceSituation.InSpaceHigh, 1), 6);
+        Assert.Equal(15_400.0 * 0.3, pricing.FieldResearchPay(home, ScienceSituation.FlyingLow, 1), 6);
+        // Home: space pays more than the ground, even the farthest ground.
+        var farGround = pricing.FieldResearchPay(home, ScienceSituation.Landed, 1, 2_000_000.0);
+        Assert.True(pricing.FieldResearchPay(home, ScienceSituation.FlyingHigh, 1) > pricing.FieldResearchPay(home, ScienceSituation.Landed, 1, 5_000.0));
+        Assert.True(pricing.FieldResearchPay(home, ScienceSituation.InSpaceLow, 1) > farGround);
+        Assert.True(pricing.FieldResearchPay(home, ScienceSituation.InSpaceHigh, 1) > pricing.FieldResearchPay(home, ScienceSituation.InSpaceLow, 1));
+        // Away from home the surface pays more than the space around it, and at least its landing's factor.
+        var moonSurface = pricing.FieldResearchPay(moon, ScienceSituation.Landed, 1);
+        Assert.True(moonSurface >= 15_400.0 * PricingFixtureNumbers.MoonLand - 1e-6);
+        Assert.Equal(15_400.0 * 2.0, pricing.FieldResearchPay(moon, ScienceSituation.InSpaceLow, 1), 6);
+        Assert.True(moonSurface > pricing.FieldResearchPay(moon, ScienceSituation.InSpaceHigh, 1));
+        Assert.True(pricing.FieldResearchPay(moon, ScienceSituation.InSpaceHigh, 1) > pricing.FieldResearchPay(moon, ScienceSituation.InSpaceLow, 1));
     }
 
     [Fact]

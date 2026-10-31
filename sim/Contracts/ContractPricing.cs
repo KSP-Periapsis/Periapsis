@@ -173,22 +173,38 @@ public sealed class ContractPricing
     /// Plan 783: what one field research experiment is worth in multiples of the science base: the surface contract's place (home 0.15, else the landing's factor) for a result landed or splashed, a flight in the
     /// air 0.4 (low) or 0.6 (high) of it (home: a quarter), space the science contract's place (home 0.5, else the reach) at 1 low and 1.2 high.
     /// </summary>
-    public double FieldResearchUnit(ContractBodyInfo body, ScienceSituation situation)
+    public double FieldResearchUnit(ContractBodyInfo body, ScienceSituation situation, double? siteDistanceMetres = null)
     {
+        // Plan 801 (owner): at home space pays more than the ground; anywhere else the surface pays more than the space around it.
         switch (situation)
         {
             case ScienceSituation.Landed:
             case ScienceSituation.Splashed:
-                return body.IsHome ? 0.15 : Land(body);
+                return body.IsHome
+                    ? _tuning.FieldResearchHomeSurface * FieldResearchTravelFactor(siteDistanceMetres)
+                    : System.Math.Max(Land(body), _tuning.FieldResearchSurfaceOverSpace * 1.2 * Reach(body)) * FieldResearchTravelFactor(siteDistanceMetres);
             case ScienceSituation.FlyingLow:
-                return 0.4 * (body.IsHome ? 0.25 : Land(body));
+                return body.IsHome ? _tuning.FieldResearchHomeFlyingLow : 0.4 * Land(body);
             case ScienceSituation.FlyingHigh:
-                return 0.6 * (body.IsHome ? 0.25 : Land(body));
+                return body.IsHome ? _tuning.FieldResearchHomeFlyingHigh : 0.6 * Land(body);
             case ScienceSituation.InSpaceLow:
-                return body.IsHome ? 0.5 : Reach(body);
+                return body.IsHome ? _tuning.FieldResearchHomeSpaceLow : Reach(body);
             default:
-                return 1.2 * (body.IsHome ? 0.5 : Reach(body));
+                return body.IsHome ? _tuning.FieldResearchHomeSpaceHigh : 1.2 * Reach(body);
         }
+    }
+
+    /// <summary>
+    /// Plan 801 (owner design choice, <c>[H]</c>): the travel factor of a surface line: 1 up to <see cref="ContractTuning.FieldResearchTravelNearMetres"/> from the launch site, rising linearly to
+    /// <see cref="ContractTuning.FieldResearchTravelMaxFactor"/> at the far distance; 1 when no distance is known (a body with no launch site).
+    /// </summary>
+    public double FieldResearchTravelFactor(double? metres)
+    {
+        if (metres is not { } d)
+            return 1.0;
+        var span = _tuning.FieldResearchTravelFarMetres - _tuning.FieldResearchTravelNearMetres;
+        var t = span > 0.0 ? System.Math.Clamp((d - _tuning.FieldResearchTravelNearMetres) / span, 0.0, 1.0) : 1.0;
+        return 1.0 + (_tuning.FieldResearchTravelMaxFactor - 1.0) * t;
     }
 
     /// <summary>Plan 789: the factor of one tour destination, the plan 782 place factors: a landing the landing's, an orbit the reach's, a fly-by 0.7 of it, a hop to space (home only) 0.6; home is 1.</summary>
@@ -203,8 +219,8 @@ public sealed class ContractPricing
     public double SentinelPay(int objects, double typeMultiplier) => _tuning.SentinelBase * objects * typeMultiplier;
 
     /// <summary>Plan 783: the total pay of a field research contract: the science base times the share, times each experiment's unit at the place.</summary>
-    public double FieldResearchPay(ContractBodyInfo body, ScienceSituation situation, int experiments) =>
-        _tuning.ScienceBase * _tuning.FieldResearchShare * FieldResearchUnit(body, situation) * experiments;
+    public double FieldResearchPay(ContractBodyInfo body, ScienceSituation situation, int experiments, double? siteDistanceMetres = null) =>
+        _tuning.ScienceBase * _tuning.FieldResearchShare * FieldResearchUnit(body, situation, siteDistanceMetres) * experiments;
 
     /// <summary>
     /// The funds a progress milestone pays (the step's total): base x goal factor x the place. Launch 0.15, reaching space 0.6, splashing down 0.5, a fly-by 0.7 of the reach, an orbit its reach, a landing 1.5 of

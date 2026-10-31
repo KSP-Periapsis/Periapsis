@@ -278,7 +278,34 @@ public sealed class ContractTuning
     public double FieldResearchValueShare { get; set; } = 0.8;
 
     /// <summary>Plan 783: field research pay per experiment = the science base times this times the place and situation factors.</summary>
-    public double FieldResearchShare { get; set; } = 0.6;
+    public double FieldResearchShare { get; set; } = 0.7;
+
+    /// <summary>Plan 801 (owner design choice, <c>[H]</c>): field research units at the home body, in multiples of base x share: landed or splashed near the space centre.</summary>
+    public double FieldResearchHomeSurface { get; set; } = 0.2;
+
+    /// <summary>Plan 801 (<c>[H]</c>): home body, flying low (below the air's upper layer, a quarter of the way up).</summary>
+    public double FieldResearchHomeFlyingLow { get; set; } = 0.3;
+
+    /// <summary>Plan 801 (<c>[H]</c>): home body, flying high.</summary>
+    public double FieldResearchHomeFlyingHigh { get; set; } = 0.5;
+
+    /// <summary>Plan 801 (<c>[H]</c>): home body, in space low. Above every home surface place: at home space is harder than the ground (owner).</summary>
+    public double FieldResearchHomeSpaceLow { get; set; } = 0.8;
+
+    /// <summary>Plan 801 (<c>[H]</c>): home body, in space high.</summary>
+    public double FieldResearchHomeSpaceHigh { get; set; } = 1.0;
+
+    /// <summary>Plan 801 (owner design choice, <c>[H]</c>): distance from the launch site at or under which a surface line has no travel bonus (metres).</summary>
+    public double FieldResearchTravelNearMetres { get; set; } = 15_000.0;
+
+    /// <summary>Plan 801 (<c>[H]</c>): distance at which the travel factor reaches its maximum (metres; about a third of the home body's half circumference).</summary>
+    public double FieldResearchTravelFarMetres { get; set; } = 1_200_000.0;
+
+    /// <summary>Plan 801 (<c>[H]</c>): the travel factor of a surface line at or beyond the far distance (1 at or under the near one, linear between). 3 x 0.2 = 0.6 stays under home space low (0.8).</summary>
+    public double FieldResearchTravelMaxFactor { get; set; } = 3.0;
+
+    /// <summary>Plan 801 (owner, <c>[H]</c>): away from home a surface line pays at least this times the space-high line of the same body (landing and returning is harder than orbiting).</summary>
+    public double FieldResearchSurfaceOverSpace { get; set; } = 1.1;
 
     /// <summary>Plan 790, the install's ARM type (<c>[H]</c> numbers): the size classes (0..8, A..I) a recovery asks for, by prestige. The install says "Class X" in its texts and names no class per difficulty.</summary>
     public Dictionary<ContractPrestige, (int Min, int Max)> ArmClasses { get; } = new() { [ContractPrestige.Trivial] = (0, 2), [ContractPrestige.Significant] = (2, 4), [ContractPrestige.Exceptional] = (3, 6) };
@@ -363,8 +390,11 @@ public sealed class ContractTuning
         new ContractTuningRow("expansionBaseShare", ExpansionBaseShare, "[H]", "Plan 783: expansion pay = place x (share x the new build's base + its per-seat and per-capability prices for what is added)."),
         new ContractTuningRow("fieldResearchMaxOffers", FieldResearchMaxOffers, "[H]", "Plan 783, our own design (owner wish, 2026-10-29): field research is offered at most twice at once, one per star level; 1, 2 or 3 stars ask for 1, 2 or 3 different experiments at one place."),
         new ContractTuningRow("fieldResearchMinScience", FieldResearchMinScience, "[H]", "Plan 783: a subject must still be worth this much science to be asked for."),
+        new ContractTuningRow("fieldResearchHomeSurface", FieldResearchHomeSurface, "[H]", "Plan 801, owner design choice: home-body units of a field research line: surface 0.2, flying low 0.3, flying high 0.5, space low 0.8, space high 1.0 (space above the ground at home)."),
+        new ContractTuningRow("fieldResearchTravelMaxFactor", FieldResearchTravelMaxFactor, "[H]", "Plan 801, owner design choice: a home surface line's pay grows linearly from 1 (within 15 km of the launch site) to this (1,200 km or more) with the great-circle distance to the nearest cell of its biome."),
+        new ContractTuningRow("fieldResearchSurfaceOverSpace", FieldResearchSurfaceOverSpace, "[H]", "Plan 801, owner: away from home a surface line pays at least this times the space-high line of that body."),
         new ContractTuningRow("fieldResearchValueShare", FieldResearchValueShare, "[H]", "Plan 783: the science a research line asks for, as a share of what the subject would still bank (the owner's draft, 0.8)."),
-        new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation (landed 1, flying low 0.4, high 0.6, space low 1, space high 1.2)."),
+        new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation; plan 801 raised it 0.6 to 0.7 (owner: paid a tad too little)."),
         new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 790: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (ejection is not built)."),
         new ContractTuningRow("armBase", ArmBase, "[H]", "Plan 790: asteroid recovery pay = base x (1 + per-class x class index) x place (an orbit the reach, a landing the landing's factor; home 1)."),
         new ContractTuningRow("armPerClass", ArmPerClass, "[H]", "Plan 790: the share of the base each class above A adds."),

@@ -92,7 +92,7 @@ public sealed record ContractPartOption(string PartName, string Title);
 /// Plan 783: one science subject a field research contract could ask for: the experiment (id and title), where (body, situation, biome key and the biome as the player reads it, null when the subject carries none),
 /// the subject id the ledger files a result under, and the science still to gain from it.
 /// </summary>
-public sealed record ResearchSubjectOption(string ExperimentId, string ExperimentTitle, string Body, ScienceSituation Situation, string? BiomeKey, string? BiomeName, string SubjectId, double Remaining);
+public sealed record ResearchSubjectOption(string ExperimentId, string ExperimentTitle, string Body, ScienceSituation Situation, string? BiomeKey, string? BiomeName, string SubjectId, double Remaining, double? SiteDistanceMetres = null);
 
 /// <summary>Everything the generator reads from the game (plan 421), built by the session when offers are made.</summary>
 public sealed record ContractWorldInfo(
