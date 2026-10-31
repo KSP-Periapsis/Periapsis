@@ -13,7 +13,9 @@ only what the orchestrator does; it doesn't repeat those.
 2. Check usage with `get_usage`. Note the weekly percent and the 5-hour window.
 3. Bring the main checkout up to date: `git -C <repo> fetch -q`, then `git -C <repo> merge --ff-only origin/main`, then
    `dotnet build <repo>/godot`. Plain `git pull` fails with "Cannot rebase onto multiple branches", so use the two commands.
-4. Read the open entries in `docs/plans/known-bugs.md` and the stubs in `docs/plans/backlog/`. They are the queue.
+4. Read the open entries in `docs/plans/known-bugs.md` and the stubs in `docs/plans/backlog/`. They are the queue, except
+   stubs marked as an idea, "later" or "not decided" in the stub or its README row: those wait for the owner's go
+   (2026-10-31: pod Collect All was implemented from the queue and reverted).
 
 ## 2. Budget rules (hard)
 
@@ -103,7 +105,9 @@ godot/.nuget-local/.nuget-local (most agents did on 2026-10-22 and 2026-10-26); 
 Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests wanted; at most one screenshot, only if visual>.
 Other agents are working on <areas>; stay off them. Remove each fixed known-bugs entry.
 
-Harness runs use --audio-driver Dummy, temp -saves/-content-settings/-game-settings and low quality (unless visual).
+Godot launches: Godot options first, then `--`, then the harness args (`-harness <scenario> -install <install> ...`); without
+the `--` Godot ignores -harness and opens a visible start menu (2026-10-31). Always --audio-driver Dummy --max-fps 30.
+Harness runs use temp -saves/-content-settings/-game-settings and low quality (unless visual).
 Set PERIAPSIS_KSP_INSTALL for install-backed tests.
 
 When done, merge to main yourself: squash from fresh origin/main, diff-stat guard, build sim net8.0 and netstandard2.1
