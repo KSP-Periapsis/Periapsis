@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
+
+The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" when about 1 minute
+is left, not at zero. Likely the label rounds to whole minutes or uses a "less than a minute" threshold. Show the
+remaining time to the second in the last minutes (e.g. "0:47") and "launch now" only within a small window around the
+computed time (a few seconds), and the window's lateness after it. Test by numbers at 90 s, 59 s, 5 s, 0 s and -5 s.
+
 ### "Pea" capsules: bottom node too high, inside the integrated decoupler - [reported, owner 2026-10-31]
 
 Both "pea" capsules (the small capsules with an integrated decoupler at the bottom; find them in the install by the
