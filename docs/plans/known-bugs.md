@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### "Warp here" keeps the starting rate when a higher one becomes allowed - [reported, owner 2026-10-31]
+
+A "warp here" (warp to a chosen time or point) picks its rate under the altitude limit at the start and keeps it. As the
+vessel climbs out of a body's low-altitude limit zone the allowed rate rises, but the warp stays slow. It must step the
+rate up (and down again near the target or another body's limit) as the limits allow along the way, as the original's
+warp-to does, and slow down to land exactly on the target time.
+
 ### Rails warp allowed while an engine is burning - [reported, owner 2026-10-31]
 
 The player can step up to rails (on-rails) time warp while an engine is thrusting. As the original: rails warp is refused
