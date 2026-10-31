@@ -51,8 +51,15 @@ public readonly record struct ContactElement(
     Periapsis.Sim.Curves.HermiteCurve? SteerCurve = null,
     double SteerSign = 1.0,
     double SpringRatio = 0.0,
-    double DamperRatio = 0.0)
+    double DamperRatio = 0.0,
+    bool AntiLock = true)
 {
+    /// <summary>[H] Plan 802 (owner design choice): the share of a braked wheel's grip the anti-lock lets the brake use along the track (slip near the friction peak).</summary>
+    public const double AntiLockGripShare = 0.95;
+
+    /// <summary>[H] Plan 802: the most of its grip the anti-lock reserves for holding sideways (the brake keeps at least sqrt(1 - share^2) of it, 0.8 at 0.6).</summary>
+    public const double AntiLockLateralShare = 0.6;
+
     /// <summary>[H] Tyre friction coefficient; no surface-dependent friction yet (plan 068 Future 6).</summary>
     public const double WheelFrictionCoefficient = 0.8;
 
@@ -190,7 +197,7 @@ public readonly record struct GroundContactState(
     Vec3 AngularVelocity);
 
 /// <summary>Driver commands. Throttle and steer are in [-1, 1].</summary>
-public readonly record struct DriveCommand(double Throttle, double Steer, bool Brake, ISet<string>? BrakeParts = null)
+public readonly record struct DriveCommand(double Throttle, double Steer, bool Brake, ISet<string>? BrakeParts = null, bool AntiLockOff = false)
 {
     /// <summary>No input.</summary>
     public static DriveCommand None => new(0, 0, false);
@@ -437,7 +444,7 @@ public static class GroundContactDynamics
 
                 var vTangent = vPoint - n * Vec3.Dot(vPoint, n);
                 var (friction, hasAnchor, anchorPoint) = Friction(
-                    e, previous, n, p, vTangent, normalForce, massShare, dt, driveThrottle, steer, command.BrakesWheel(e.PartId), state.Attitude);
+                    e, previous, n, p, vTangent, normalForce, massShare, dt, driveThrottle, steer, command.BrakesWheel(e.PartId), state.Attitude, !command.AntiLockOff);
 
                 var total = n * normalForce + friction;
                 force += total;
@@ -728,7 +735,7 @@ public static class GroundContactDynamics
 
     private static (Vec3 Force, bool HasAnchor, Vec3 Anchor) Friction(
         in ContactElement e, in ContactElementState previous, Vec3 n, Vec3 p, Vec3 vTangent,
-        double normalForce, double massShare, double dt, double throttle, double steer, bool brake, Quat attitude)
+        double normalForce, double massShare, double dt, double throttle, double steer, bool brake, Quat attitude, bool antiLock)
     {
         if (normalForce <= 0)
             return (Vec3.Zero, false, Vec3.Zero);
@@ -747,7 +754,7 @@ public static class GroundContactDynamics
             var f = -offset * kStick - vTangent * cStick;
             return e.Kind == WheelKind.Leg
                 ? Saturate(f, limit, p, anchor, kStick)
-                : SaturateBrake(e, n, p, f, offset, kStick, limit, attitude, steer);
+                : SaturateBrake(e, n, p, f, offset, kStick, limit, attitude, steer, antiLock);
         }
 
         // Rolling wheel: heading in the ground plane, steered about the hit normal.
@@ -806,13 +813,25 @@ public static class GroundContactDynamics
 
     private static (Vec3 Force, bool HasAnchor, Vec3 Anchor) SaturateBrake(
         in ContactElement e, Vec3 n, Vec3 p, Vec3 f, Vec3 offset, double kStick, double limit,
-        Quat attitude, double steer)
+        Quat attitude, double steer, bool antiLock)
     {
         // Braked wheel: longitudinal hold limited by the brake as well as by grip; lateral by grip.
         var (fwd, lat) = Heading(e, n, attitude, steer, 0.0);
         var fLong = Vec3.Dot(f, fwd);
         var fLat = Vec3.Dot(f, lat);
         var longCap = System.Math.Min(limit, e.BrakeForceLimitNewtons);
+        if (e.AntiLock && antiLock)
+        {
+            // Plan 802 (owner design choice): anti-lock. A locked wheel spends all its grip along the track and has none left to
+            // hold sideways, so the craft slides and swings round. The brake takes torque off instead: it stays short of the grip
+            // peak (AntiLockGripShare) and gives the sideways demand its share of the friction circle first. It only lowers
+            // the cap, so the brake setting stays the upper bound. Stateless and O(1) per braked wheel.
+            // The sideways claim is bounded (AntiLockLateralShare) so a craft sliding sideways cannot starve the brake of all its grip.
+            var latDemand = System.Math.Min(System.Math.Abs(fLat), ContactElement.AntiLockLateralShare * limit);
+            var circleLeft = System.Math.Sqrt(System.Math.Max(0.0, limit * limit - latDemand * latDemand));
+            longCap = System.Math.Min(longCap, System.Math.Min(ContactElement.AntiLockGripShare * limit, circleLeft));
+        }
+
         var oLong = Vec3.Dot(offset, fwd);
         var oLat = Vec3.Dot(offset, lat);
         if (System.Math.Abs(fLong) > longCap)

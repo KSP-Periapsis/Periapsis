@@ -17,6 +17,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public bool BrakeLatched { get; set; }
 
+    /// <summary>Plan 802 (owner design choice): anti-lock wheel brakes, on by default. Off only so a test or harness can measure locked wheels beside it.</summary>
+    public bool AntiLockBrakes { get; set; } = true;
+
     /// <summary>
     /// Plan 477: a new launch in this session starts with the default control state, not the one the previous vessel left: stability assist on, hold-current, RCS off,
     /// the brake latch released, the navball's automatic frame, no target. Throttle starts over with the new <c>FlightControls</c>; gear, lights and group switches live on the
