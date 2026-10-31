@@ -40,7 +40,8 @@ public sealed record EditorCandidate(string ParentEntryId, AttachmentNode Parent
 /// <param name="RootEntryId">The entry id of the held part in the draft.</param>
 /// <param name="LandedRoots">Every copy of the held part that landed (the primary first).</param>
 /// <param name="Warnings">Copies or descendants that could not be placed, one line each.</param>
-public sealed record EditorCommitResult(string RootEntryId, IReadOnlyList<string> LandedRoots, IReadOnlyList<string> Warnings);
+/// <param name="EntryMaps">Plan 751: for a held branch, one map per landed copy (the primary first) from the branch's entry id to the entry it became; null when nothing was held but a part.</param>
+public sealed record EditorCommitResult(string RootEntryId, IReadOnlyList<string> LandedRoots, IReadOnlyList<string> Warnings, IReadOnlyList<IReadOnlyDictionary<string, string>>? EntryMaps = null);
 
 /// <summary>
 /// The placement rules of the vessel editor, in the assembly frame (plan 274, docs/23 section 1), shared by the Unity and Godot heads: which node of the held part
@@ -590,7 +591,7 @@ public static class EditorPlacement
         if (subtree is not null)
             primaryMap = CommitSubtreeOnto(draft, lookup, subtree, newRootId, warnings);
 
-        var landed = CommitSymmetryCopies(draft, lookup, hand, candidate, newRootId, ghostPose, primaryMap, hangarUp, drawnPoseOf, warnings);
+        var landed = CommitSymmetryCopies(draft, lookup, hand, candidate, newRootId, ghostPose, primaryMap, hangarUp, drawnPoseOf, warnings, out var entryMaps);
 
         // Re-placing creates fresh entries: carry each picked-up part's launch settings over (fanned out to the copies just committed).
         if (primaryMap is not null && subtree is not null)
@@ -602,7 +603,7 @@ public static class EditorPlacement
             }
         }
 
-        return new EditorCommitResult(newRootId, landed, warnings);
+        return new EditorCommitResult(newRootId, landed, warnings, subtree is null ? null : entryMaps);
     }
 
     /// <summary>
@@ -735,15 +736,17 @@ public static class EditorPlacement
         Dictionary<string, string>? primaryMap,
         Vec3 hangarUp,
         Func<string, Pose?>? drawnPoseOf,
-        List<string> warnings)
+        List<string> warnings,
+        out IReadOnlyList<IReadOnlyDictionary<string, string>> entryMaps)
     {
         var landed = new List<string> { primaryId };
-        if (candidate is null || hand.WasRoot)
-            return landed;
         var subtree = hand.Subtree is { Count: > 0 } ? hand.Subtree : null;
         var copyMaps = new List<Dictionary<string, string>>();
         if (primaryMap is { Count: > 0 })
             copyMaps.Add(primaryMap);
+        entryMaps = copyMaps;
+        if (candidate is null || hand.WasRoot)
+            return landed;
 
         var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), MirrorNegatedAxis(hand.Part));
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)

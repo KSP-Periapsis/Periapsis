@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Craft;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -161,9 +162,202 @@ public sealed partial class CataloguePanel : Control
     {
         if (_grid is null)
             return;
-        if (ShownIn(_category).Count == 0 && string.IsNullOrWhiteSpace(_search))
+        if (_category != SubassembliesCategory && ShownIn(_category).Count == 0 && string.IsNullOrWhiteSpace(_search))
             _category = FirstCategoryWithParts();
         Rebuild();
+    }
+
+    // ---- plan 751: subassemblies ---------------------------------------------------------------------------------------------
+
+    /// <summary>The name of the category that lists the player's subassemblies (after the parts' categories in the icon bar).</summary>
+    public const string SubassembliesCategory = "Subassemblies";
+
+    /// <summary>The subassemblies of the game, read when the category is drawn (set by the editor; null lists none).</summary>
+    public Func<IReadOnlyList<SubassemblyInfo>>? SubassemblySource { get; set; }
+
+    /// <summary>The reason a subassembly cannot be attached now (a part that is not unlocked), as the line to show, or null (set by the editor). A file's own problem (a missing part) is always a reason.</summary>
+    public Func<SubassemblyInfo, string?>? SubassemblyBlocked { get; set; }
+
+    /// <summary>True when the cost belongs on a subassembly's tile (the game has funds).</summary>
+    public Func<bool>? ShowSubassemblyCost { get; set; }
+
+    /// <summary>Raised with the subassembly a click on its tile picked.</summary>
+    public event Action<SubassemblyInfo>? SubassemblyPicked;
+
+    /// <summary>Raised with a subassembly whose tile is greyed (a missing or locked part) and the line saying why, when the tile is clicked.</summary>
+    public event Action<SubassemblyInfo, string>? BlockedSubassemblyPressed;
+
+    /// <summary>Raised with the subassembly whose delete button was pressed (the editor asks before it deletes the file).</summary>
+    public event Action<SubassemblyInfo>? SubassemblyDeleteRequested;
+
+    private readonly Dictionary<string, Button> _subassemblyButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _subassemblyDeleteButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Stamp, Texture2D? Texture)> _subassemblyPictures = new(StringComparer.Ordinal);
+
+    /// <summary>True while the grid lists subassemblies (their category is chosen).</summary>
+    public bool InSubassemblies => _category == SubassembliesCategory;
+
+    /// <summary>The names of the subassemblies listed now, in order.</summary>
+    public IReadOnlyList<string> ListedSubassemblyNames => _subassemblyButtons.Keys.ToList();
+
+    /// <summary>The names of the greyed subassembly tiles.</summary>
+    public IReadOnlyCollection<string> BlockedSubassemblyNames => _subassembliesBlocked;
+
+    private readonly HashSet<string> _subassembliesBlocked = new(StringComparer.Ordinal);
+
+    /// <summary>The tile of a subassembly in the grid shown now (the harness presses it), or null.</summary>
+    public Button? SubassemblyButton(string name) => _subassemblyButtons.GetValueOrDefault(name);
+
+    /// <summary>The delete button of a subassembly tile, or null.</summary>
+    public Button? SubassemblyDeleteButton(string name) => _subassemblyDeleteButtons.GetValueOrDefault(name);
+
+    /// <summary>The picture a subassembly's tile shows now (null when it has none).</summary>
+    public Texture2D? SubassemblyPicture(string name) => _subassemblyButtons.TryGetValue(name, out var button) && button.FindChild("Picture", true, false) is TextureRect rect ? rect.Texture : null;
+
+    /// <summary>Picks a subassembly by name through its tile, as a click does. False when it is not in the grid shown now.</summary>
+    public bool PickSubassembly(string name)
+    {
+        if (SubassemblyButton(name) is not { } button)
+            return false;
+        button.EmitSignal(BaseButton.SignalName.Pressed);
+        return true;
+    }
+
+    /// <summary>Reads the subassemblies again and redraws the grid when it shows them (after a save or a delete, in either building).</summary>
+    public void RefreshSubassemblies()
+    {
+        if (_grid is not null && _category == SubassembliesCategory)
+            Rebuild();
+    }
+
+    private IReadOnlyList<SubassemblyInfo> ShownSubassemblies()
+    {
+        var all = SubassemblySource?.Invoke() ?? Array.Empty<SubassemblyInfo>();
+        if (string.IsNullOrWhiteSpace(_search))
+            return all;
+        var result = new List<SubassemblyInfo>();
+        foreach (var info in all)
+        {
+            if (info.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || info.Description.Contains(_search, StringComparison.OrdinalIgnoreCase))
+                result.Add(info);
+        }
+        return result;
+    }
+
+    private void BuildSubassemblyGrid()
+    {
+        _subassemblyButtons.Clear();
+        _subassemblyDeleteButtons.Clear();
+        _subassembliesBlocked.Clear();
+        var shown = ShownSubassemblies();
+        foreach (var info in shown)
+        {
+            var tile = BuildSubassemblyTile(info);
+            _subassemblyButtons[info.Name] = tile;
+            _grid!.AddChild(tile);
+        }
+        foreach (var (name, entry) in _iconButtons)
+        {
+            var active = name == _category;
+            UiKit.SetButtonLook(entry.Button, active ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+            entry.Icon.Modulate = active || entry.Icon.Texture is null ? UiTheme.NoModulate : new Color(1f, 1f, 1f, 0.7f);
+            entry.Button.Modulate = UiTheme.NoModulate;
+        }
+        if (_showLockedButton is not null)
+            _showLockedButton.Visible = false;
+        if (_count is not null)
+        {
+            var searching = !string.IsNullOrWhiteSpace(_search);
+            _count.Text = shown.Count == 0
+                ? (searching ? "No subassembly matches." : "No subassemblies yet. Right-click a part and choose Save as subassembly.")
+                : $"{shown.Count} subassembl{(shown.Count == 1 ? "y" : "ies")}" + (searching ? " matching" : "");
+        }
+    }
+
+    private Button BuildSubassemblyTile(SubassemblyInfo info)
+    {
+        var captionHeight = UiTheme.Px(UiTheme.FontCaption) * 2.6f;
+        var blocked = info.Problem ?? SubassemblyBlocked?.Invoke(info);
+        var label = UiKit.Text(info.Name, UiTheme.FontCaption);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.MaxLinesVisible = 2;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        label.CustomMinimumSize = new Vector2(0, captionHeight);
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var line = $"{info.PartCount} part{(info.PartCount == 1 ? "" : "s")}, {info.MassTonnes.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} t"
+            + (ShowSubassemblyCost?.Invoke() == true ? ", " + info.Cost.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "");
+        var detail = UiKit.Text(line, UiTheme.FontCaption, UiTheme.TextDim);
+        detail.HorizontalAlignment = HorizontalAlignment.Center;
+        detail.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        detail.Name = "Detail";
+        var picture = new TextureRect
+        {
+            Texture = SubassemblyPictureOf(info), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTilePreview), UiTheme.Px(UiTheme.EditorTilePreview)),
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore, Name = "Picture",
+            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps,
+        };
+        var stack = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        stack.AddThemeConstantOverride("separation", 0);
+        stack.AddChild(picture);
+        stack.AddChild(label);
+        stack.AddChild(detail);
+        stack.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, UiTheme.PxI(3));
+        var button = new Button
+        {
+            Name = "Sub_" + info.Name,
+            FocusMode = FocusModeEnum.None,
+            ClipContents = true,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTileWidth), UiTheme.Px(UiTheme.EditorTilePreview) + captionHeight * 1.8f + UiTheme.Px(8)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TooltipText = info.Name + (info.Description.Length > 0 ? "\n" + info.Description : "") + "\n" + line + (blocked is null ? "" : "\n" + blocked),
+        };
+        button.AddChild(stack);
+        var picked = info;
+        if (blocked is null)
+            button.Pressed += () => SubassemblyPicked?.Invoke(picked);
+        else
+        {
+            stack.Modulate = new Color(1f, 1f, 1f, 0.4f);
+            _subassembliesBlocked.Add(info.Name);
+            var reason = blocked;
+            button.Pressed += () => BlockedSubassemblyPressed?.Invoke(picked, reason);
+        }
+        // A small delete button in the corner; it asks the editor, which asks the player.
+        var delete = UiKit.ActionButton("x", "Delete this subassembly (asks first)");
+        delete.Name = "Delete";
+        delete.CustomMinimumSize = new Vector2(UiTheme.Px(22), UiTheme.Px(22));
+        delete.AnchorLeft = 1f;
+        delete.AnchorRight = 1f;
+        delete.OffsetLeft = -UiTheme.Px(26);
+        delete.OffsetRight = -UiTheme.Px(4);
+        delete.OffsetTop = UiTheme.Px(4);
+        delete.OffsetBottom = UiTheme.Px(26);
+        delete.Pressed += () => SubassemblyDeleteRequested?.Invoke(picked);
+        button.AddChild(delete);
+        _subassemblyDeleteButtons[info.Name] = delete;
+        return button;
+    }
+
+    private Texture2D? SubassemblyPictureOf(SubassemblyInfo info)
+    {
+        long stamp = 0;
+        try
+        {
+            if (System.IO.File.Exists(info.PicturePath))
+                stamp = System.IO.File.GetLastWriteTimeUtc(info.PicturePath).Ticks;
+        }
+        catch (System.IO.IOException)
+        {
+        }
+        if (stamp == 0)
+            return null;
+        if (_subassemblyPictures.TryGetValue(info.PicturePath, out var cached) && cached.Stamp == stamp)
+            return cached.Texture;
+        var texture = ThumbnailCapture.Load(info.PicturePath);
+        _subassemblyPictures[info.PicturePath] = (stamp, texture);
+        return texture;
     }
 
     private IReadOnlyList<PartDefinition> ShownPool()
@@ -257,6 +451,8 @@ public sealed partial class CataloguePanel : Control
         iconBar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var category in _categories)
             iconBar.AddChild(BuildIconButton(category));
+        // Plan 751: the player's subassemblies are one more category, after the parts' own (not in Categories, which lists the part categories).
+        iconBar.AddChild(BuildIconButton(SubassembliesCategory));
         var iconScroll = UiKit.Scroll(iconBar);
         _iconScroll = iconScroll;
         iconScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -371,6 +567,14 @@ public sealed partial class CataloguePanel : Control
         }
         _partButtons.Clear();
         _tilePictures.Clear();
+        if (_category == SubassembliesCategory)
+        {
+            BuildSubassemblyGrid();
+            return;
+        }
+        _subassemblyButtons.Clear();
+        _subassemblyDeleteButtons.Clear();
+        _subassembliesBlocked.Clear();
         var searching = !string.IsNullOrWhiteSpace(_search);
         foreach (var (name, entry) in _iconButtons)
         {

@@ -204,6 +204,41 @@ public sealed partial class EditorPlacementController : Node
         BeginHand(part, null, null, Quat.Identity, wasRoot: false);
     }
 
+    /// <summary>Plan 751: the subassembly in hand (its branch is the held <see cref="_subtree"/>), or null; its stages, flips, modules and group methods are carried on at the commit (<see cref="EditorSubassembly.ApplyCarried"/>).</summary>
+    private SubassemblyBranch? _subassembly;
+
+    /// <summary>Plan 751: true while a subassembly is in hand.</summary>
+    public bool HoldingSubassembly => _subassembly is not null;
+
+    /// <summary>
+    /// Plan 751: a subassembly tile was picked: its root part is in hand with the rest of its branch drawn as one ghost, and it attaches by the root part's nodes (stack or surface) like any part, with the
+    /// symmetry settings as they are. With nothing built yet it becomes the craft at once, as a first part does. A part in hand is discarded first. False when the root part is not in the catalogue.
+    /// </summary>
+    public bool PickSubassembly(SubassemblyBranch branch)
+    {
+        var draft = _draft();
+        draft.HangarTool = EditorHangarTool.Place;
+        Gizmo?.ClearSelection();
+        EndFairingBuild();
+        if (Placing)
+            Discard();
+        if (branch.Entries.Count == 0 || _models.Definition(branch.RootPartName) is not { } part)
+            return false;
+        var root = branch.Entries[0];
+        if (draft.RootEntryId is null)
+        {
+            var result = EditorPlacement.Commit(draft, _models.Definition, new EditorInHand(part, branch.Entries), null, new Pose(Vec3.Zero, root.AssemblyPose.Rotation), null, _scene.Frames.Up, PoseOf);
+            EditorSubassembly.ApplyCarried(draft, branch, result.EntryMaps);
+            foreach (var warning in result.Warnings)
+                GD.PushWarning("[Periapsis.Godot] editor subassembly: " + warning);
+            Changed();
+            return true;
+        }
+        _subassembly = branch;
+        BeginHand(part, branch.Entries, null, EditorPlacement.PickupBaseRotation(root), wasRoot: false);
+        return true;
+    }
+
     private void BeginHand(PartDefinition part, IReadOnlyList<EditorAssemblyDraftEntry>? subtree, EditorAssemblyDraftEntry[]? restore, Quat baseRotation, bool wasRoot, CraftGrip? grip = null)
     {
         _grip = grip;
@@ -274,6 +309,7 @@ public sealed partial class EditorPlacementController : Node
         _hiddenCraft.Clear();
         _hand = null;
         _fresh = false;
+        _subassembly = null;
         _grip = null;
         _pickupState = null;
         _subtree = null;
@@ -917,6 +953,8 @@ public sealed partial class EditorPlacementController : Node
         var result = EditorPlacement.Commit(
             draft, _models.Definition, new EditorInHand(hand, _subtree, _wasRoot), _wasRoot ? null : _candidate, _ghostPose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
+        if (_subassembly is { } carried)
+            EditorSubassembly.ApplyCarried(draft, carried, result.EntryMaps); // plan 751: stages merge, flips and modules ride along
         foreach (var warning in result.Warnings)
             GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
         // Plan 417: the building's part limit is a hard stop on a placement that makes the craft bigger.

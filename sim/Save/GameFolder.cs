@@ -521,6 +521,9 @@ public sealed class GameFolder
     /// <summary><c>&lt;game&gt;/Ships/SPH/</c></summary>
     public string ShipsSphPath(string slug) => Path.Combine(GameDirectoryPath(slug), "Ships", "SPH");
 
+    /// <summary><c>&lt;game&gt;/Subassemblies/</c> — the game's subassembly files, beside <c>Ships</c> as the original keeps them (plan 751, <see cref="Periapsis.Sim.Craft.SubassemblyLibrary"/>).</summary>
+    public string SubassembliesPath(string slug) => Path.Combine(GameDirectoryPath(slug), Periapsis.Sim.Craft.SubassemblyLibrary.FolderName);
+
     /// <summary><c>&lt;game&gt;/Editor/</c> — internal files (launch.craft, autosave).</summary>
     public string EditorPath(string slug) => Path.Combine(GameDirectoryPath(slug), "Editor");
 

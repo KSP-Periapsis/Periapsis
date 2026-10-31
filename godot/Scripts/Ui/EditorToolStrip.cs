@@ -29,6 +29,14 @@ public sealed partial class EditorToolStrip : Control
     /// <summary>Raised when Clear is pressed (plan 309): the editor asks before it empties the draft.</summary>
     public event Action? ClearRequested;
 
+    /// <summary>Plan 751: raised when the Subassembly button is pressed: the editor opens its save window for the selected part.</summary>
+    public event Action? SubassemblyRequested;
+
+    private Button? _subassembly;
+
+    /// <summary>The Subassembly button (plan 751).</summary>
+    public Button? SubassemblyButton => _subassembly;
+
     /// <summary>Raised when the CoM/CoT button is pressed (plan 309): the editor shows or hides the two markers.</summary>
     public event Action? MarkersToggled;
 
@@ -93,7 +101,14 @@ public sealed partial class EditorToolStrip : Control
         _clear.AddThemeColorOverride("font_color", new Color(1f, 0.6f, 0.55f));
         _clear.Pressed += () => ClearRequested?.Invoke();
         strip.AddChild(_clear);
-        _markers = StripButton(ToolIcons.CentreOfMass, "CoM", "CoM: show the centre of mass (yellow); only parts connected to the root count");
+        // Plan 751: saves the selected part and what hangs beneath it as a subassembly (the part window's row does the same for the part it belongs to).
+        _subassembly = UiKit.ActionButton("Subassembly", "Subassembly: save the selected part (Move or Rotate tool) and everything attached beneath it as a subassembly");
+        _subassembly.Name = "SaveSubassembly";
+        _subassembly.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        StripStyle(_subassembly);
+        _subassembly.Pressed += () => SubassemblyRequested?.Invoke();
+        strip.AddChild(_subassembly);
+        _markers =StripButton(ToolIcons.CentreOfMass, "CoM", "CoM: show the centre of mass (yellow); only parts connected to the root count");
         _markers.Name = "Markers";
         _markers.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_markers);

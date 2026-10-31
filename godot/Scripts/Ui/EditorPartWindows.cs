@@ -61,6 +61,9 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>Raised after a variant was selected in a window (plan 380): the editor draws the symmetry set again, since the objects, the texture and the nodes changed.</summary>
     public event Action<string>? VariantChanged;
 
+    /// <summary>Plan 751: the "Save as subassembly" row was pressed for the entry.</summary>
+    public event Action<string>? SubassemblyRequested;
+
     /// <summary>Plan 485: the "Build fairing" button was pressed for the entry.</summary>
     public event Action<string>? FairingBuildRequested;
 
@@ -141,7 +144,7 @@ public sealed partial class EditorPartWindows : Control
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;
-        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke(), Inventory?.Invoke()));
+        window.SetModel(ModelFor(draft, entryId, part));
         AddChild(window);
         _windows.Add(window);
         // Plan 363: a window the player has moved before opens where they left it.
@@ -151,6 +154,14 @@ public sealed partial class EditorPartWindows : Control
             window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
         window.Resized += () => window.MoveTo(window.GlobalPosition);
         return "opened";
+    }
+
+    /// <summary>The model of a part's window: the shared editor rows, and (plan 751) the "Save as subassembly" row every window ends with.</summary>
+    private PartWindowModel ModelFor(EditorAssemblyDraft draft, string entryId, PartDefinition part)
+    {
+        var model = PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke(), Inventory?.Invoke());
+        model.Actions.Add(PartWindowModel.SaveSubassemblyRow);
+        return model;
     }
 
     /// <summary>Plan 432: a window closed (the entry id): a range-of-motion preview that window was showing ends.</summary>
@@ -184,7 +195,7 @@ public sealed partial class EditorPartWindows : Control
                 Close(window);
                 continue;
             }
-            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId), Servos?.Invoke(), Inventory?.Invoke()));
+            window.SetModel(ModelFor(draft, window.PartId, part));
         }
     }
 
@@ -219,6 +230,12 @@ public sealed partial class EditorPartWindows : Control
         if (actionId == PartWindowModel.EditorActionKalOpen)
         {
             OpenKal(window.PartId);
+            return;
+        }
+        // Plan 751: "Save as subassembly" opens the editor's save window for the part and what hangs beneath it.
+        if (actionId == PartWindowModel.EditorActionSaveSubassembly)
+        {
+            SubassemblyRequested?.Invoke(window.PartId);
             return;
         }
         // Plan 485: "Build fairing" puts the editor into fairing build mode for the part (the build changes the draft).

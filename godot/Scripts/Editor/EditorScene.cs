@@ -114,20 +114,27 @@ public sealed partial class EditorScene : Node3D
     public const uint CraftLayer = 1u << 17; // a visual layer has 20 bits
 
     /// <summary>Plan 670: adds <see cref="CraftLayer"/> to every placed part's visuals (the editor camera still sees them by their editor layer), so a thumbnail can draw the craft alone.</summary>
-    public void MarkCraftLayer()
+    public void MarkCraftLayer(IReadOnlyCollection<int>? only = null)
     {
-        void Walk(Node node)
+        void Walk(Node node, bool on)
         {
             if (node is VisualInstance3D visual)
-                visual.Layers |= CraftLayer;
+                visual.Layers = on ? visual.Layers | CraftLayer : visual.Layers & ~CraftLayer;
             foreach (var child in node.GetChildren())
-                Walk(child);
+                Walk(child, on);
         }
-        Walk(_placed);
+        if (only is null)
+        {
+            Walk(_placed, true);
+            return;
+        }
+        // Plan 751: a subassembly's picture shows only its own parts: the layer goes on those and off every other part (an earlier full-craft picture left it on all).
+        for (var i = 0; i < _holders.Count; i++)
+            Walk(_holders[i], only.Contains(i));
     }
 
     /// <summary>Plan 670: the eight corners of the world box of every drawn mesh of the placed parts (what a thumbnail frames); empty when nothing is drawn.</summary>
-    public List<Vector3> CraftBoundsPoints()
+    public List<Vector3> CraftBoundsPoints(IReadOnlyCollection<int>? only = null)
     {
         var points = new List<Vector3>();
         void Walk(Node node)
@@ -144,7 +151,12 @@ public sealed partial class EditorScene : Node3D
             foreach (var child in node.GetChildren())
                 Walk(child);
         }
-        Walk(_placed);
+        if (only is null)
+            Walk(_placed);
+        else
+            for (var i = 0; i < _holders.Count; i++)
+                if (only.Contains(i))
+                    Walk(_holders[i]);
         return points;
     }
 

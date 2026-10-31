@@ -112,7 +112,8 @@ public static class EditorAssemblyDraftCraftWriter
         PartCatalogue catalogue,
         string shipName,
         string description = "",
-        string? type = null)
+        string? type = null,
+        string vesselType = "Ship")
     {
         if (draft is null)
             throw new ArgumentNullException(nameof(draft));
@@ -154,7 +155,7 @@ public static class EditorAssemblyDraftCraftWriter
             new("persistentId", ConfigWriter.FormatInt(headerSeed)),
             new("rot", QuaternionToString(EditorFacilityFrame.DraftToFile(draft.Facility, draft.Entries[0].AssemblyPose).Rotation)),
             new("missionFlag", draft.MissionFlag ?? ""),
-            new("vesselType", "Ship"),
+            new("vesselType", vesselType),
         };
 
         // Build part id lookup (entry id → part value string).

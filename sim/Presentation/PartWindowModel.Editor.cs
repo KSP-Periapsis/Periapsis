@@ -40,6 +40,12 @@ public sealed partial class PartWindowModel
     /// <summary>A fairing base's "Build fairing" button (plan 485): the head puts the editor into fairing build mode for the part; the draft is changed by the build itself, not by this action.</summary>
     public const string EditorActionFairingBuild = "editor.fairingBuild";
 
+    /// <summary>Plan 751: the "Save as subassembly" row: the head opens its save window for the part (the draft is not changed). Every placed part's window has it; <see cref="BuildEditor"/> does not add it (a part with no setting has no rows), the head's window host does, with <see cref="SaveSubassemblyRow"/>.</summary>
+    public const string EditorActionSaveSubassembly = "editor.subassembly.save";
+
+    /// <summary>Plan 751: the row the head adds to the end of every editor part window's actions.</summary>
+    public static PartWindowActionRow SaveSubassemblyRow => new(EditorActionSaveSubassembly, "Save as subassembly", true, null);
+
     /// <summary>A variant selector option's action id is this prefix and the variant's name (plan 380); the base is <see cref="PartVariantsEntry.BaseName"/>.</summary>
     public const string EditorActionVariantPrefix = "editor.variant:";
 
@@ -287,6 +293,9 @@ public sealed partial class PartWindowModel
         // plan 459: the head opens the KAL window (the program is edited there, through KalEdit and SetKalProgram).
         if (actionId == EditorActionKalOpen)
             return part.Robotics?.Controller is null ? "the part is not a KAL" : null;
+        // Plan 751: the head opens the subassembly save window; nothing in the draft changes.
+        if (actionId == EditorActionSaveSubassembly)
+            return null;
         // Plan 485: the head starts the fairing build mode (the shell is then shaped by clicks, not by this action).
         if (actionId == EditorActionFairingBuild)
             return Periapsis.Data.Craft.FairingBuild.IsFairingBase(part) ? null : "the part is not a fairing base";

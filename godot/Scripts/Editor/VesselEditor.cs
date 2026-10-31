@@ -554,6 +554,7 @@ public sealed partial class VesselEditor : Node
         };
         _cataloguePanel.BackgroundPressed += () => _placement.Discard();
         _ui.AddChild(_cataloguePanel);
+        WireSubassemblies(); // plan 751
 
         _symmetry = new SymmetryBar(() => _draft)
         {
@@ -584,6 +585,7 @@ public sealed partial class VesselEditor : Node
 
         _toolStrip = new EditorToolStrip(() => _draft);
         _toolStrip.ClearRequested += RequestClear;
+        _toolStrip.SubassemblyRequested += () => RequestSaveSubassembly(); // plan 751: saves the part the Move or Rotate tool selected
         _toolStrip.MarkersToggled += () => ShowCentreOfMass(!_showCentres);
         _toolStrip.ThrustToggled += () => ShowCentreOfThrust(!_showThrust);
         _toolStrip.LiftToggled += () => ShowCentreOfLift(!_showLift);
@@ -605,6 +607,7 @@ public sealed partial class VesselEditor : Node
             _partWindows.CloseAll();
             _placement.BeginFairingBuild(id);
         };
+        _partWindows.SubassemblyRequested += id => RequestSaveSubassembly(id); // plan 751: the "Save as subassembly" row
         _partWindows.PreviewRequested += ShowServoPreview;
         _partWindows.SweepRequested += StartSweep;
         _partWindows.WindowClosed += _ => EndPreview();
@@ -781,6 +784,7 @@ public sealed partial class VesselEditor : Node
         FrameDraft();
         // Plan 407: what was researched since the last visit (the research building is in the hub) shows up in the grid.
         _cataloguePanel.RefreshAvailability();
+        _cataloguePanel.RefreshSubassemblies(); // plan 751: one list for both buildings: what the other one saved shows here
         RefreshLockedCount();
         RefreshCost();
         UpdateStatus();
@@ -793,6 +797,7 @@ public sealed partial class VesselEditor : Node
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
         ClosePicker();
+        CloseSubassemblyDialog();
         _crewWindow.Close();
         if (_contracts is not null)
         {
@@ -878,19 +883,35 @@ public sealed partial class VesselEditor : Node
     {
         if (CraftThumbnails.PathFor(craftPath) is not { } png || _draft.Entries.Count == 0)
             return;
+        RequestPicture(png, null);
+    }
+
+    /// <summary>
+    /// The picture of the craft (or, with <paramref name="only"/>, of those draft entries alone: plan 751, a subassembly's picture shows its own parts and nothing else), framed as plan 649 and 670 frame it, written to <paramref name="png"/>.
+    /// </summary>
+    private void RequestPicture(string png, IReadOnlyCollection<int>? only)
+    {
+        var shown = new List<EditorAssemblyDraftEntry>();
+        for (var i = 0; i < _draft.Entries.Count; i++)
+        {
+            if (only is null || only.Contains(i))
+                shown.Add(_draft.Entries[i]);
+        }
+        if (shown.Count == 0)
+            return;
         var centre = Vector3.Zero;
-        foreach (var e in _draft.Entries)
+        foreach (var e in shown)
             centre += _scene.Frames.ToGodot(e.AssemblyPose.Position);
-        centre /= _draft.Entries.Count;
+        centre /= shown.Count;
         var radius = 1.0;
-        foreach (var e in _draft.Entries)
+        foreach (var e in shown)
             radius = Math.Max(radius, (_scene.Frames.ToGodot(e.AssemblyPose.Position) - centre).Length() + 0.9);
         var camera = _scene.Camera;
         var direction = camera.GlobalPosition - camera.Target;
         direction = direction.LengthSquared() < 1e-6 ? new Vector3(0.4, 0.25, 1).Normalized() : direction.Normalized();
         var fit = radius / Math.Sin(Math.Min((double)camera.Fov, 60.0) * Math.PI / 360.0) * 1.05;
         var position = centre + direction * Math.Min(fit, camera.DistanceLimits.Max);
-        var points = _scene.CraftBoundsPoints();
+        var points = _scene.CraftBoundsPoints(only);
         if (points.Count > 0)
         {
             // Plan 670: fit the drawn meshes' box corners as seen from that direction to the 16:9 frame (the limiting side fills Fill of the half-extent), not a bounding sphere.
@@ -919,7 +940,7 @@ public sealed partial class VesselEditor : Node
             centre = mid;
         }
         var pose = new Transform3D(Basis.Identity, position).LookingAt(centre, Vector3.Up);
-        _scene.MarkCraftLayer();
+        _scene.MarkCraftLayer(only);
         ThumbnailCapture.Request(this, png, pose, EditorScene.CraftLayer);
     }
 
@@ -1686,6 +1707,7 @@ public sealed partial class VesselEditor : Node
     {
         if (!Active)
             return;
+        TickSubassemblyPreview();
         if (_lastNote.Length > 0)
         {
             _noteAge += delta;
