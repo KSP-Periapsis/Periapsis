@@ -21,7 +21,8 @@ Entries are marked with how much confidence to place in them:
 
 A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
 moon (`Mun`): the ground on one side of a line is lit differently from the other (normals or a texture/tile edge not
-matching across a terrain patch or quad boundary). Seen from a landed craft. Reproduce at that spot with the sun high.
+matching across a terrain patch or quad boundary). Seen from a landed craft, low enough that the near-ground shader terrain draws it (owner), so look first at the
+terrain shader's near-ground path (its tiling/blend or normal across a patch edge). Reproduce at that spot with the sun high.
 
 ### Transmit All: no warning, and no cancel while sending - [reported, owner 2026-10-31]
 
