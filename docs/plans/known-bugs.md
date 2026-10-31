@@ -19,8 +19,8 @@ Entries are marked with how much confidence to place in them:
 
 ### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
 
-The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" when about 1 minute
-is left, not at zero. The countdown shows minutes and seconds all along (owner), so it is not rounding: the "launch
+The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" at 1m 08s left
+(owner's reading), not at zero. The countdown shows minutes and seconds all along (owner), so it is not rounding: the "launch
 now" threshold is about 60 s, or the computed launch time is a minute off (e.g. an ascent-time lead subtracted twice or
 not at all). Find which; "launch now" only within a few seconds of the right time, the lateness after it. Test by numbers at 90 s, 59 s, 5 s, 0 s and -5 s.
 
