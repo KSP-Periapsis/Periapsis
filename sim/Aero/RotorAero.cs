@@ -246,12 +246,25 @@ public static class RotorBladeAero
             var d = deflection;
             // plan 463: a steering blade follows the control command the way a wing's control surface does; as it turns, the sign of its response on each axis turns with it (a cyclic).
             if (steer)
-                d += SteerDeflection(set, pose, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, deflection);
+            {
+                // plan 784 [H]: precessionControl reads the signs at the pose a quarter turn ahead along the spin (the phase advance); the deflection still acts at this pose.
+                var (signPose, signLink) = control?.PrecessionControl == true && !stopped ? Advance(rotor, pose, link) : (pose, link);
+                d += SteerDeflection(set, signPose, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, signLink, control, deflection);
+            }
             var (f, t) = VesselAeroSampler.SampleLiftingSurface(pose, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, d, col, angularVelocityBody, link);
             force += f;
             torque += t;
         }
         return (force / k, torque / k);
+    }
+
+    /// <summary>plan 784 <c>[H]</c>: the blade's pose and link a quarter turn further along the rotor's spin (the sense of <see cref="RotorBladeSet.Omega"/>), turned rigidly about the axis through the pivot.</summary>
+    public static (Pose Posed, LinkMotion? Link) Advance(RotorBladeSet rotor, Pose pose, LinkMotion? link)
+    {
+        var turn = Quat.FromAxisAngle(rotor.Axis, System.Math.Sign(rotor.Omega) * 0.5 * System.Math.PI);
+        var posed = new Pose(rotor.Pivot + turn.Rotate(pose.Position - rotor.Pivot), (turn * pose.Rotation).Normalized);
+        var moved = link is { FlowPoint: { } fp } l ? l with { FlowPoint = rotor.Pivot + turn.Rotate(fp - rotor.Pivot) } : link;
+        return (posed, moved);
     }
 
     /// <summary>plan 682: the motion of the hinge or piston link the blade (and so its rotor) hangs on, null when it hangs on none that moves.</summary>

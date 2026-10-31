@@ -38,10 +38,6 @@ No data file names a clip for crew and EVA (jetpack, footsteps), docking, or the
 
 Bodies turn by the per-body flag at rotation+100 (7 of 17 once per orbit; the home body's stored solar day converted to sidereal), checked against the community wiki for 17 of 17 (`docs/15` section 11.2b). It is `[P]`, not `[C]`: one reading of the day of id 15 or 16 in the shipped game closes it (`observations/QUEUE.md` Q-15-11).
 
-### Rotor blades: `precessionControl` is read nowhere - [plan 470, `docs/39` section 5c]
-
-`precessionControl` (saved True on the stock helicopter's first rear rotor's blades) is read nowhere.
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
