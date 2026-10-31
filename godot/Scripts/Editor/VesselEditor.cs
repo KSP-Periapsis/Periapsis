@@ -1231,6 +1231,9 @@ public sealed partial class VesselEditor : Node
         }
     }
 
+    /// <summary>Plan 804: the name the game's last launch was recorded under (the revert record), for an autosave that carries only the placeholder name; null or "" when there is none.</summary>
+    public Func<string?>? LastLaunchName { get; set; }
+
     /// <summary>
     /// Entering the building again: the craft last left or launched is loaded from the autosave, as the Unity editor does on entry. Only an empty draft is replaced (a craft
     /// already on the floor is newer than the file). False when there is no autosave or it does not load.
@@ -1242,7 +1245,8 @@ public sealed partial class VesselEditor : Node
         var path = EditorCraftFiles.AutosavePath(directory, _facility);
         if (!File.Exists(path) || !LoadFile(path))
             return false;
-        _topBar.SetShipName(EditorCraftFiles.RestoredShipName(File.ReadAllText(path))); // the craft comes back under its name
+        var restored = EditorCraftFiles.RestoredShipName(File.ReadAllText(path), LastLaunchName?.Invoke());
+        _topBar.SetShipName(restored); // the craft comes back under its name
         _savedName = null;
         Note("Restored the craft you left (autosave).");
         return true;

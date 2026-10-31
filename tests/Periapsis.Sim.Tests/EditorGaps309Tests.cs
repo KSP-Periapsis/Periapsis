@@ -100,6 +100,28 @@ public class EditorGaps309Tests
     }
 
     [Fact]
+    public void Plan804_a_placeholder_autosave_takes_the_name_of_the_last_launch()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-autosave-fallback-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = EditorCraftFiles.WriteAutosave(ThreePart(), Catalogue(), dir, null);
+            var text = File.ReadAllText(path);
+            Assert.Equal("Duna Lander", EditorCraftFiles.RestoredShipName(text, " Duna Lander "));
+            Assert.Equal("", EditorCraftFiles.RestoredShipName(text, null));
+            Assert.Equal("", EditorCraftFiles.RestoredShipName(text, EditorCraftFiles.LaunchShipName));
+            Assert.Equal("", EditorCraftFiles.RestoredShipName(text, EditorCraftFiles.UntitledShipName));
+            var named = File.ReadAllText(EditorCraftFiles.WriteAutosave(ThreePart(), Catalogue(), dir, "Own Name"));
+            Assert.Equal("Own Name", EditorCraftFiles.RestoredShipName(named, "Other"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Autosave_keeps_the_craft_name_and_description_and_an_unnamed_craft_restores_with_no_name()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-autosave-name-" + Guid.NewGuid().ToString("N"));

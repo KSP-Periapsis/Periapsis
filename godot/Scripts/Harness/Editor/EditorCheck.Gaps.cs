@@ -23,6 +23,8 @@ public sealed partial class EditorCheck
     private EditorAssemblyDraft? _autosaveDraft;
     private string _autosavePath = "";
 
+    private string? _autosaveName;
+
     private string AutosaveFile => EditorCraftFiles.AutosavePath(new GameFolder(_flow.SavesRoot).EditorPath(Flight!.ActiveGameSlug!), EditorFacility.VAB);
 
     /// <summary>The thrust centre worked out here from the entries and the install's engine thrusts, not through the shared rule: the weighted mean of the engine parts' origins.</summary>
@@ -218,6 +220,8 @@ public sealed partial class EditorCheck
             _autosaveEditor = Editor;
             _autosaveDraft = Editor.Draft;
             _autosavePath = AutosaveFile;
+            _autosaveName = Editor.TypedShipName;
+            Check(!string.IsNullOrEmpty(_autosaveName), "the loaded craft must show a name before Return");
             _report["autosavePath"] = _autosavePath;
             if (File.Exists(_autosavePath))
                 File.Delete(_autosavePath);
@@ -251,6 +255,9 @@ public sealed partial class EditorCheck
             _report["autosaveRestoredStatus"] = Editor.TopBar.StatusText;
             Check(Editor.Draft.Entries.Count == 12 && difference is null, "entering the building must restore the autosaved craft: " + difference);
             Check(Editor.Scene.PlacedCount == 12, "the restored craft must be drawn");
+            _report["autosaveNameBeforeReturn"] = _autosaveName;
+            _report["autosaveNameRestored"] = Editor.TypedShipName;
+            Check(Editor.TypedShipName == _autosaveName, $"re-entry must restore the ship name '{_autosaveName}', the name field holds '{Editor.TypedShipName}'");
             // The launch file is what the next step spawns; the autosave must follow it.
             File.Delete(_autosavePath);
         });
@@ -267,5 +274,8 @@ public sealed partial class EditorCheck
         var same = File.ReadAllText(_autosavePath) == File.ReadAllText(launched);
         _report["autosaveOnLaunchEqualsLaunchFile"] = same;
         Check(same, "the Launch autosave must be the launch file");
+        var launchedName = EditorCraftFiles.ShipNameOf(File.ReadAllText(_autosavePath));
+        _report["autosaveNameOnLaunch"] = launchedName;
+        Check(!string.IsNullOrEmpty(_autosaveName) && launchedName == _autosaveName, $"the Launch autosave must carry the ship name '{_autosaveName}', it has '{launchedName}'");
     }
 }

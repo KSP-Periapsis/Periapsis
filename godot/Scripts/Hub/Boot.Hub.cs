@@ -462,6 +462,7 @@ public partial class Boot
                 ShadowQuality = () => Settings!.Graphics.ShadowQuality, // Settings is opened (??=) before the hub is built
                 CrewStars = member => _session is { } s ? s.ExperienceOf(member).Stars : "",
                 LiveRoster = () => _session?.Roster, // plan 640: tourists of an accepted tour are in the live roster before any save
+                LastLaunchName = () => _session?.Revert is { } r && (r.Facility == RevertRecord.SphFacility) == (facility == CraftFacility.Sph) ? RevertRule.EditorShipName(r) : null, // plan 804
             };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);

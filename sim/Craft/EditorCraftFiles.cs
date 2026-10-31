@@ -160,6 +160,18 @@ public static class EditorCraftFiles
         return IsUntitled(name) || string.Equals(name!.Trim(), LaunchShipName, StringComparison.Ordinal) ? "" : name!.Trim();
     }
 
+    /// <summary>
+    /// Plan 804: the name the editor shows for a restored autosave. The file's own name when it is a real one; otherwise <paramref name="fallbackName"/> (the name the last launch was recorded
+    /// under: an autosave written before plan 777 or 788 carries the "Launch Vehicle" placeholder and would restore blank), else "".
+    /// </summary>
+    public static string RestoredShipName(string text, string? fallbackName)
+    {
+        var own = RestoredShipName(text);
+        if (own.Length > 0)
+            return own;
+        return string.IsNullOrWhiteSpace(fallbackName) || IsUntitled(fallbackName) || string.Equals(fallbackName.Trim(), LaunchShipName, StringComparison.Ordinal) ? "" : fallbackName.Trim();
+    }
+
     /// <summary>The ship name in craft file text (plan 324: the craft a save kept for its revert), or null when it has none or does not parse.</summary>
     public static string? ShipNameOf(string text)
     {
