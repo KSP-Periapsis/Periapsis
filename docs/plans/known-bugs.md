@@ -22,17 +22,9 @@ Entries are marked with how much confidence to place in them:
 In the editor's crew panel a seat's list offers only the available crew. It should start with an empty option (leave the
 seat unfilled) before all the available crew, as in the original.
 
-### Harness window shown on the desktop during `-harness editor-fixes` - [verified, 2026-10-31]
+### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
 
-A `-harness editor-fixes` run (an agent's, launched correctly with `-harness`) showed a visible, focused window on the
-owner's desktop, although `-harness` implies `-background` (plans 311, 314, 516). Something in that scenario (a window
-size or mode change?) appears to undo the off-screen placement. Being checked by the editor mirror-checks agent.
-
-
-
-### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
-
-`editor-fixes` reports `basicFin-Mirror`, `structuralWing-Mirror`, `radialDecoupler-Mirror`, `roverWheel1-Mirror`, `GearSmall-Mirror`, `landingLeg1-Mirror` "Mirror is the opposite side, so the height flips (0.44 against 0.44)" (heights 0.44, 0.47, 0.45, 0.72, -0.44, -0.44 equal on both) and two `children` checks (sensor offset 0.09 against 0.09; both sensors on the same face). Cause: plan 633b (`229ef26e`, 2026-10-24 22:28) made Mirror 2x in the hangar the vertical-plane reflection (height kept) and did not update `EditorCheck.Fixes.cs` (`MeasureSymmetry`, `AddWingChildren`, written for plan 595's opposite-side rule). 5a8cc8af passed it. Owner rule: no change to mirroring, so the checks are left as they are; update them to the 633b rule when mirroring is next touched.
+`-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet.
 
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 

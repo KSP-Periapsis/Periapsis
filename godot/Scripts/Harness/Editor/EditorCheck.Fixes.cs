@@ -516,8 +516,8 @@ public sealed partial class EditorCheck
 
     /// <summary>
     /// Item 6: what the two symmetry methods do in the spaceplane hangar, on a fuselage lying along the build axis. Mirror (the bar's second button) reflects across the craft's
-    /// centre plane: the copy sits at the same height and along the tube, on the other side, and every axis of the part that points along the tube still does. Radial turns the copy
-    /// about the tube: opposite side and opposite height, forward kept as well.
+    /// centre plane: the copy sits at the same height and along the tube, on the other side, and every axis of the part that points along the tube still does. Radial 2x (plan 633b) gives
+    /// the same placement: both are the reflection across the vertical plane through the tube.
     /// </summary>
     private void AddSymmetryModes()
     {
@@ -594,9 +594,9 @@ public sealed partial class EditorCheck
         _fixes["sym-" + key] = new { primary = new[] { pa.Along, pa.Across, pa.Vertical }, copy = new[] { pb.Along, pb.Across, pb.Vertical }, forwardKept, uprightKept, axes };
         Check(Math.Abs(pa.Along - pb.Along) < 0.02, $"{key}: the copy must sit at the same place along the tube ({pa.Along:F2} against {pb.Along:F2})");
         Check(pa.Across * pb.Across < 0 && Math.Abs(pa.Across + pb.Across) < 0.02, $"{key}: the copy must sit on the other side of the tube ({pa.Across:F2} against {pb.Across:F2})");
-        // Plan 595 (plan 560's rule): Mirror is the opposite-side twin (the offset from the tube negated, height included); Radial 2x is the plane reflection (height kept, upright kept).
-        Check(mirror ? Math.Abs(pa.Vertical + pb.Vertical) < 0.02 : Math.Abs(pa.Vertical - pb.Vertical) < 0.02,
-            $"{key}: {(mirror ? "Mirror is the opposite side, so the height flips" : "Radial 2x reflects across the vertical plane, so the height is kept")} ({pa.Vertical:F2} against {pb.Vertical:F2})");
+        // Plan 633b: Mirror 2x in the hangar and Radial 2x are both the reflection across the vertical plane through the tube: the height is kept.
+        Check(Math.Abs(pa.Vertical - pb.Vertical) < 0.02,
+            $"{key}: {(mirror ? "Mirror" : "Radial 2x")} reflects across the vertical plane, so the height is kept ({pa.Vertical:F2} against {pb.Vertical:F2})");
         if (keepForward)
             Check(forwardKept, $"{key}: an axis of the part that points along the tube must still point the same way on the copy");
         // The vertical-axis sign is not checked: a plate or an axle flips its own up/down (or axle sign) when its twin is a reflection, which shows on nothing. A part that stands (a booster, a tank) keeping its vertical is
@@ -742,10 +742,10 @@ public sealed partial class EditorCheck
             var wingHeights = new[] { 2, 3 }.Select(i => Vec3.Dot(Entry(i).AssemblyPose.Position, up)).ToArray();
             _fixes["wingChildren"] = new { sensorHeights = height, wingHeights, sensorUp = sensors.Select(t => V(t.e.AssemblyPose.Rotation.Rotate(Vec3.UnitY))).ToArray() };
             // Both sensors on the same side of their wing: the same height above it (the wings are level: both at the same height).
-            // Plan 595 (plan 560's rule): Mirror puts the twin wing on the other side of the tube, so its height over the tube flips; the sensor keeps the same offset from its own wing, mirrored with it.
+            // Plan 633b: the twin wing is the vertical-plane reflection (height kept), so the sensor keeps the same offset above its own wing.
             var off0 = height[0] - wingHeights[0];
             var off1 = height[1] - wingHeights[1];
-            Check(Math.Abs(off0 + off1) < 0.02, $"children: the twin's sensor must sit as far from its wing as the first, on the flipped side, {off0:F2} against {off1:F2}");
+            Check(Math.Abs(off0 - off1) < 0.02, $"children: the twin's sensor must sit as far above its wing as the first, {off0:F2} against {off1:F2}");
             // And the sensors face the same way up (the part's own sense of up points to the sky on both).
             foreach (var t in sensors)
             {
@@ -756,7 +756,7 @@ public sealed partial class EditorCheck
             }
             var m0 = sensors[0].e.AssemblyPose.Rotation.Rotate(EditorPlacement.Direction(Editor.Models.Definition("sensorThermometer")!.GetAttachmentNodes().First(n => n.Key == "node_attach")));
             var m1 = sensors[1].e.AssemblyPose.Rotation.Rotate(EditorPlacement.Direction(Editor.Models.Definition("sensorThermometer")!.GetAttachmentNodes().First(n => n.Key == "node_attach")));
-            Check(Vec3.Dot(m0, up) * Vec3.Dot(m1, up) < 0, "children: both sensors must stand on the same face of their wing (the twin wing is turned over with its side, so the mounts point opposite ways up or down)");
+            Check(Vec3.Dot(m0, up) * Vec3.Dot(m1, up) > 0, "children: both sensors must stand on the same face of their wing (the twin is a reflection across the vertical plane, so the mounts point the same way up or down)");
             Shot("editor-fixes-wing-children.png");
         });
     }
