@@ -52,6 +52,23 @@ public static class FacilityLimitRules
     /// <summary>The craft file's own facility's building, by the editor that built it.</summary>
     public static string EditorBuildingOf(CraftFacility facility) => facility == CraftFacility.Sph ? FacilityBuildings.Sph : FacilityBuildings.Vab;
 
+    /// <summary>
+    /// Plan 806: why <paramref name="group"/> cannot be assigned to now, or null. The editor building's level 1 locks every group (the message says the building must be upgraded);
+    /// level 2 opens the basic groups and keeps the ten custom ones locked; level 3 opens all. No levels (sandbox, none given) never refuses.
+    /// </summary>
+    public static string? ActionGroupRefusal(FacilityLevels? levels, CraftFacility facility, Periapsis.Sim.Craft.ActionGroupFlags group)
+    {
+        if (levels is null)
+            return null;
+        var building = EditorBuildingOf(facility);
+        var limits = levels.LimitsOf(building);
+        string? what = limits.ActionGroups == false ? "Action groups are locked"
+            : group >= Periapsis.Sim.Craft.ActionGroupFlags.Custom01 && limits.CustomActionGroups == false ? "Custom action groups are locked"
+            : null;
+        return what is null ? null
+            : what + ": upgrade the " + HubFacilityRules.DisplayName(building) + " (it is at level " + levels.LevelOf(building).ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
+    }
+
     /// <summary>The building a launch site belongs to: the runway's, or the pad's for any other site.</summary>
     public static string SiteBuildingOf(SpawnSite site) => site.IsRunway() ? FacilityBuildings.Runway : FacilityBuildings.LaunchPad;
 

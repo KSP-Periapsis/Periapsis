@@ -74,6 +74,13 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Whether the ten custom groups can be used (the level that allows them, plan 423); false only when the level says no.</summary>
     public bool CustomActionGroupsAllowed(CraftFacility facility) => LimitsOf(FacilityLimitRules.EditorBuildingOf(facility)).CustomActionGroups != false;
 
+    /// <summary>
+    /// Plan 806: why <paramref name="group"/> cannot be assigned to now, or null. The editor building's level 1 locks every group (the message says the building must be upgraded);
+    /// level 2 opens the basic groups and keeps the ten custom ones locked; level 3 opens all. Sandbox and a session with no levels are never refused.
+    /// </summary>
+    public string? ActionGroupRefusal(CraftFacility facility, Periapsis.Sim.Craft.ActionGroupFlags group) =>
+        FacilityLimitRules.ActionGroupRefusal(Facilities, facility, group);
+
     /// <summary>The crew the astronaut complex's level holds, or null for no limit: the smaller of that and an explicit <see cref="CrewCapacity"/>.</summary>
     public int? EffectiveCrewCapacity
     {

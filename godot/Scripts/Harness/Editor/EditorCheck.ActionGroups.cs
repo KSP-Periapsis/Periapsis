@@ -61,6 +61,36 @@ public sealed partial class EditorCheck
             Shot("actiongroups-editor-mode.png");
         });
 
+        // 1b. Plan 806: a career game's building level gates the groups (real FacilityLevels and limits table; the gate is the one the editor installs, fed by them).
+        Do(() =>
+        {
+            var levels = new Periapsis.Sim.Career.FacilityLevels("Career", Periapsis.Sim.Career.CareerState.ForNewGame("Career", Periapsis.Sim.Career.DifficultyPresets.ForMode("Career")), 1,
+                Periapsis.Sim.Career.FacilityPrices.None, null, null, Periapsis.Sim.Career.FacilityLimitsTable.Default);
+            var original = Groups.GroupGate;
+            Groups.GroupGate = g => Periapsis.Sim.Career.FacilityLimitRules.ActionGroupRefusal(levels, CraftFacility.Vab, g);
+            var report = new Dictionary<string, object?>();
+            _ag["facilityGate"] = report;
+            foreach (var level in new[] { 1, 2, 3 })
+            {
+                levels.SetLevel(Periapsis.Sim.Career.FacilityBuildings.Vab, level);
+                var lockedBasic = Groups.IsLocked(ActionGroupFlags.Gear);
+                var lockedCustom = Groups.IsLocked(ActionGroupFlags.Custom01);
+                PressGroup(ActionGroupFlags.Gear);
+                Groups.Refresh(force: true);
+                var basicText = Groups.LockText;
+                PressGroup(ActionGroupFlags.Custom01);
+                Groups.Refresh(force: true);
+                var customText = Groups.LockText;
+                report["level" + level] = new { lockedBasic, lockedCustom, basicText, customText };
+                Check(lockedBasic == (level < 2) && lockedCustom == (level < 3), $"level {level}: basic locked={lockedBasic}, custom locked={lockedCustom}");
+                Check((basicText.Length > 0) == (level < 2) && (customText.Length > 0) == (level < 3), $"level {level}: the lock message shows exactly where the group is locked");
+                Check(level >= 3 || customText.Contains("upgrade the"), $"level {level}: the message says the building must be upgraded");
+            }
+            Groups.GroupGate = original;
+            Groups.Refresh(force: true);
+            Check(!Groups.IsLocked(ActionGroupFlags.Custom01) && Groups.LockText.Length == 0, "sandbox (no gate): everything is open and no message shows");
+        });
+
         // 2. A real click on the engine picks it; its actions go to Custom 01 and Abort through the buttons.
         Do(() =>
         {

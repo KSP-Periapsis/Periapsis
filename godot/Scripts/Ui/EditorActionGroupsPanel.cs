@@ -90,6 +90,14 @@ public sealed partial class EditorActionGroupsPanel : Control
     /// <summary>Raised with the reason when a click on a gated group is refused.</summary>
     public event Action<string>? GateRefused;
 
+    private Label? _lockBanner;
+
+    /// <summary>Plan 806: the lock message shown for the selected group (the building's level does not allow it), or empty.</summary>
+    public string LockText => _lockBanner?.Visible == true ? _lockBanner.Text : "";
+
+    /// <summary>Plan 806: true when assignments to <paramref name="group"/> are refused by the gate.</summary>
+    public bool IsLocked(ActionGroupFlags group) => GroupGate?.Invoke(group) is not null;
+
     /// <summary>Chooses the group the buttons act on.</summary>
     public void SelectGroup(ActionGroupFlags group)
     {
@@ -115,6 +123,11 @@ public sealed partial class EditorActionGroupsPanel : Control
         var actions = ActionsOfSelection;
         if (index < 0 || index >= actions.Count || _partIds.Count == 0)
             return;
+        if (GroupGate?.Invoke(SelectedGroup) is { } why)
+        {
+            GateRefused?.Invoke(why);
+            return;
+        }
         var (action, groups) = actions[index];
         if ((groups & SelectedGroup) != 0)
             EditorActionGroups.Remove(_draft(), _partIds[0], action, SelectedGroup);
@@ -130,6 +143,11 @@ public sealed partial class EditorActionGroupsPanel : Control
         var rows = EditorActionGroups.Contents(_draft(), _catalogue, SelectedGroup);
         if (index < 0 || index >= rows.Count)
             return;
+        if (GroupGate?.Invoke(SelectedGroup) is { } why)
+        {
+            GateRefused?.Invoke(why);
+            return;
+        }
         EditorActionGroups.Remove(_draft(), rows[index].EntryIds[0], rows[index].Action, SelectedGroup);
         Hovered?.Invoke(Array.Empty<string>());
         Changed?.Invoke();
@@ -146,8 +164,13 @@ public sealed partial class EditorActionGroupsPanel : Control
         leftColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         leftColumn.AddChild(UiKit.Text("Action groups", UiTheme.FontHeading));
         leftColumn.AddChild(UiKit.Text("Pick a group, then click a part on the craft", UiTheme.FontCaption, UiTheme.TextDim));
+        _lockBanner = UiKit.Text("", UiTheme.FontCaption, UiTheme.Loss);
+        _lockBanner.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _lockBanner.Name = "LockBanner";
+        _lockBanner.Visible = false;
+        leftColumn.AddChild(_lockBanner);
         leftColumn.AddChild(UiKit.HorizontalDivider());
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var grid =new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap));
         grid.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap));
         foreach (var group in ActionGroups.Listed)
@@ -158,12 +181,10 @@ public sealed partial class EditorActionGroupsPanel : Control
             var captured = group;
             button.Pressed += () =>
             {
-                if (GroupGate?.Invoke(captured) is { } why)
-                {
-                    GateRefused?.Invoke(why);
-                    return;
-                }
+                // Plan 806: a locked group can still be looked at; its panel shows the lock message and no assignment is taken.
                 SelectGroup(captured);
+                if (GroupGate?.Invoke(captured) is { } why)
+                    GateRefused?.Invoke(why);
             };
             _groupButtons[group] = button;
             grid.AddChild(button);
@@ -239,7 +260,8 @@ public sealed partial class EditorActionGroupsPanel : Control
         }
         var rows = EditorActionGroups.Contents(draft, _catalogue, SelectedGroup);
         var actions = ActionsOfSelection;
-        var signature = string.Join("|", ActionGroups.Listed.Select(g => g.ToString() + EditorActionGroups.Count(draft, _catalogue, g)))
+        var lockText = GroupGate?.Invoke(SelectedGroup);
+        var signature = lockText + "~" + string.Join("|",ActionGroups.Listed.Select(g => g.ToString() + EditorActionGroups.Count(draft, _catalogue, g)))
             + "#" + SelectedGroup + "#" + string.Join(",", _partIds)
             + "#" + string.Join(";", actions.Select(a => a.Action.Key + "=" + (int)a.Groups))
             + "#" + string.Join(";", rows.Select(r => r.PartName + r.Action.Key + string.Join(",", r.EntryIds)));
@@ -247,6 +269,11 @@ public sealed partial class EditorActionGroupsPanel : Control
             return;
         _signature = signature;
 
+        if (_lockBanner is not null)
+        {
+            _lockBanner.Text = lockText ?? "";
+            _lockBanner.Visible = lockText is not null;
+        }
         foreach (var (group, button) in _groupButtons)
         {
             var count = EditorActionGroups.Count(draft, _catalogue, group);

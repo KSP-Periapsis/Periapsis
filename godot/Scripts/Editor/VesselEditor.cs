@@ -655,9 +655,7 @@ public sealed partial class VesselEditor : Node
         // Plan 375: the Action Groups mode's panels (hidden until the top bar's button switches to them).
         _actionGroups = new EditorActionGroupsPanel(() => _draft, _catalogue, name => _models.Definition(name) is { } def ? DisplayName(def) : name) { Visible = false };
         _actionGroups.GroupGate = group =>
-            group >= ActionGroupFlags.Custom01 && FundsSession?.Invoke() is { } gateSession && !gateSession.CustomActionGroupsAllowed(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab)
-                ? "Custom action groups need the " + HubFacilityRules.DisplayName(EditorBuilding) + " at level 3 (it is at level " + (gateSession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ")."
-                : null;
+            FundsSession?.Invoke()?.ActionGroupRefusal(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab, group);
         _actionGroups.GateRefused += Note;
         _actionGroups.Hovered += ids => _scene.SetHighlight(IndicesOf(ids));
         _actionGroups.SelectionChanged += () => _scene.SetSelection(IndicesOf(_actionGroups.SelectedEntries));
@@ -738,12 +736,7 @@ public sealed partial class VesselEditor : Node
     {
         if (on == ActionGroupsMode)
             return;
-        // Plan 417: custom action groups come with the building's level.
-        if (on && FundsSession?.Invoke() is { } facilitySession && !facilitySession.ActionGroupsAllowed(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab))
-        {
-            Note("Assigning actions to groups needs an upgrade of the " + HubFacilityRules.DisplayName(EditorBuilding) + " (it is at level " + (facilitySession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ").");
-            return;
-        }
+        // Plan 806: the mode always opens; a group the building's level locks shows its lock message in the panel and takes no assignment (plan 417 refused the mode with a passing note).
         _placement.Cancel();
         _gizmo.ClearSelection();
         _partWindows.CloseAll();

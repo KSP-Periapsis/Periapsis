@@ -696,6 +696,25 @@ public class Facilities417Tests : IDisposable
     }
 
     [Fact]
+    public void Action_groups_lock_by_building_level_with_an_upgrade_message()
+    {
+        var (levels, _, _) = Career(10_000_000.0);
+        var session = TestCraftHelper.CreateSession();
+        session.GameMode = "Career";
+        session.Facilities = levels;
+        var basic = session.ActionGroupRefusal(CraftFacility.Vab, ActionGroupFlags.Gear);
+        Assert.NotNull(basic);
+        Assert.Contains("upgrade the", basic);
+        Assert.NotNull(session.ActionGroupRefusal(CraftFacility.Vab, ActionGroupFlags.Custom01));
+        levels.SetLevel(FacilityBuildings.Vab, 2);
+        Assert.Null(session.ActionGroupRefusal(CraftFacility.Vab, ActionGroupFlags.Gear));
+        Assert.Contains("upgrade the", session.ActionGroupRefusal(CraftFacility.Vab, ActionGroupFlags.Custom01));
+        levels.SetLevel(FacilityBuildings.Vab, 3);
+        Assert.Null(session.ActionGroupRefusal(CraftFacility.Vab, ActionGroupFlags.Custom10));
+        Assert.Null(FacilityLimitRules.ActionGroupRefusal(null, CraftFacility.Vab, ActionGroupFlags.Custom01));
+    }
+
+    [Fact]
     public void A_hire_is_refused_at_the_complex_capacity_and_an_explicit_capacity_still_counts()
     {
         var (levels, _, _) = Career(10_000_000.0);
