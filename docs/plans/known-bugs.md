@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Tracking station lets the player fly a rescue contract's craft - [reported, owner 2026-10-31]
+
+The "Fly" button works on a rescue (or part-recovery) contract's stranded craft in the tracking station. In the original
+such a craft is not the player's: it cannot be flown, switched to or recovered from the station until a vessel of the
+player's comes near (it becomes the player's on rendezvous/boarding). Refuse Fly/Recover with a short reason (toast,
+not a blocking popup — owner rule), keep Terminate as the original does; the same in flight's vessel switching
+(`[`/`]`) and the Vessels tool. Plans 644/796 touch rescue craft; read them.
+
 ### Quickload loses a contract completed after the quicksave - [reported, owner 2026-10-31]
 
 The owner completed a contract, crashed right after, and pressed F9 (quickload to the last quicksave, taken before the
