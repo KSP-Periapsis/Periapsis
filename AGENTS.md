@@ -299,6 +299,8 @@ framerate when it did not need to.
   - Open design choices default to the original game's behaviour. Values come from install data or owner observations (labelled);
     owner design choices that improve on the original are recorded as such.
 
+- **Owner's words** (2026-10-31): "ghost parts" are editor parts that are not connected to the craft and float loose in
+  the building (drawn partly transparent), not the placement preview.
 - Never push without being asked, even after a commit/merge lands.
 - After a squash merge, `git branch -d <feature-branch>` will always fail ("not fully merged") — that
   is expected, not an error. Confirm with the user before `-D`.
