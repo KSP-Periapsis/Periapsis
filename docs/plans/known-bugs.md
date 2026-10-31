@@ -88,6 +88,9 @@ check node scaling (`rescaleFactor`, `scale`) for these parts. Test by numbers: 
 point within 1 cm.
 Owner, later: staging the pea capsule must also release the cradle around it (its integrated decoupler/shroud part of
 the model jettisoned and drawn as separate debris, as the part's decouple/jettison modules say); today nothing comes off.
+Owner: the pea's heat shield ablator did not ablate on re-entry. Possibly because the cradle still covers the underside
+(the shield is occluded, so it takes no flux), or the ablator module is not read for this part. After the cradle fix,
+check by numbers that the ablator resource drops during a re-entry at the usual speed.
 
 ### Editor: removing the root part also removes the loose (ghost) parts - [reported, owner 2026-10-31]
 
