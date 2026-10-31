@@ -46,6 +46,32 @@ public sealed class WarpLimits602Tests
         Assert.Equal(expected, session.ClampWarpRate(requested));
     }
 
+    // Plan 786: the hub's sun button refused a craft at 73 km because the top step was not granted there.
+    [Theory]
+    [InlineData(3_000, false)]
+    [InlineData(13_000, true)]
+    [InlineData(73_000, true)]
+    public void Hub_can_warp_on_rails_when_any_rails_rate_is_granted(double altitude, bool expected)
+    {
+        var session = At(altitude);
+        Assert.Equal(expected, session.CanWarpOnRails());
+    }
+
+    [Fact]
+    public void Hub_morning_skip_steps_a_low_orbit_on_rails()
+    {
+        var session = At(73_000);
+        var top = Periapsis.Sim.Time.TimeWarp.Steps[^1];
+        Assert.True(session.ClampWarpRate(top) < top); // flown: the altitude limit caps it
+        session.Frozen = true; // the hub: nobody flies the craft
+        Assert.Equal(top, session.ClampWarpRate(top), 6);
+        Assert.True(session.CanWarpOnRails());
+        var ut = session.UniversalTime;
+        session.Frozen = false;
+        session.Step(600.0, Periapsis.Sim.Time.TimeWarp.PhysicsMaxRate + 1.0);
+        Assert.True(System.Math.Abs(session.UniversalTime - (ut + 600.0)) < 1e-3);
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Stock_limits_come_from_the_install_per_body()

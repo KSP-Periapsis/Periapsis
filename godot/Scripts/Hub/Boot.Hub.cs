@@ -1043,9 +1043,9 @@ public partial class Boot
     private void WarpHubToMorning()
     {
         _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
-        if (_session.ClampWarpRate(TimeWarp.Steps[^1]) < TimeWarp.Steps[^1])
+        if (!_session.CanWarpOnRails())
         {
-            _hub!.View.ShowNotice("The craft in flight cannot be warped here: it is not on the ground or in space.");
+            _hub!.View.ShowNotice("The craft in the air cannot be warped: it is not on the ground or in space.");
             return;
         }
         _hubWarp = 1.0;

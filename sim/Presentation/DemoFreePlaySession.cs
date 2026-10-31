@@ -5243,6 +5243,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 return 1.0;
         }
 
+        // Plan 786: in the hub and the tracking station nobody flies the craft, so a craft in space is on rails at any rate: the altitude limits
+        // belong to the flown vessel (the original warps from the space centre with a craft in a low orbit). Only a craft in the air is refused.
+        if (Frozen && (body.AtmosphereTopAltitude is not > 0 || altitude >= body.AtmosphereTopAltitude))
+            return requestedRate;
+
         if (SpaceBoundary.WarpAllowedAt(body, requestedRate, altitude))
             return requestedRate;
         if (body.WarpAltitudeLimits is not { Length: > 0 })

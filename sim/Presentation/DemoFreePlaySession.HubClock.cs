@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Time;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -17,6 +18,21 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>The local solar time at the stock pad now, "HH:MM" on a 24-hour clock.</summary>
     public string PadSolarTimeText => SiteDaylight.FormatSolarDayFraction(PadSolarDayFraction);
+
+    /// <summary>
+    /// Plan 786: whether the hub can run its clock on rails now. True when the session grants any on-rails rate (above the physics rates): a craft in orbit, even low,
+    /// where the altitude limit only lowers the top step, or on the ground. False only for a craft in the air or otherwise barred from rails warp.
+    /// The sun button's skip is one conic propagation per frame, so it does not depend on the top step being granted.
+    /// </summary>
+    public bool CanWarpOnRails()
+    {
+        foreach (var step in TimeWarp.Steps)
+        {
+            if (!TimeWarp.AllowsPhysics(step) && ClampWarpRate(step) > TimeWarp.PhysicsMaxRate)
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>The universal time of the next local morning at the stock pad (strictly after now).</summary>
     public double NextPadMorningUniversalTime() =>
