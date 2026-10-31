@@ -8,6 +8,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
+| [`node-orbit-step`](node-orbit-step.md) | Move a manoeuvre node to the next or previous orbit from its gizmo or window (owner, 2026-10-31) |
 | [`contract-rebalance`](contract-rebalance.md) | What plan 782's contract pricing left: science asking for R results, time and risk of hand-flown goals, capacity prices, tourism on the new factors, tuning by play |
 | [`contract-missing-types`](contract-missing-types.md) | What plan 783 left of expansion, mobile outposts, asteroid stations and field research: expansion request rows, a driven mobile outpost, measuring the science of a research line (owner, 2026-10-29) |
 | [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Comets, and what is left of asteroids after plan 688 (grab, drill, sample, contracts) |
