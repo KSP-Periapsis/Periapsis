@@ -18,3 +18,7 @@ when a check was written, not what it checks.
 
 **Done when:** the head builds with 0 warnings, every harness scenario runs as before (a smoke run of each scenario's
 default), and `godot/Scripts` outside `Harness/` holds no harness-only file.
+
+## Outcome (plan 780)
+
+Moved the scenario checks under `godot/Scripts/Harness/` by area (`Flight`, `Effects`, `Terrain`, `Science`, `Eva`, `Audio`, `Iva`, `Hub`, `Map`, `Boot`) with `git mv`, `.cs.uid` files with their scripts; `Harness.cs`, `HarnessDefaults.cs`, `HarnessJson.cs` at the folder root. Five plan-numbered partial files renamed to topic names (`MissionControlCheck.ContractLines`, `.PartTest`, `.Rescue`, `.ContractNumbers`, `MapCheck.TargetMarkers`). No scene or test references a script path. Scenario names and flags unchanged. Not done (see `backlog/harness-folder-rest.md`): `EditorCheck*`, the tracking-station checks, a few harness-only helpers, flag aliases.

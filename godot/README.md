@@ -199,7 +199,7 @@ Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, G landing
 There is no MCP bridge for Godot. Verify changes with the harness, which writes `harness-<scenario>.json`
 and `harness-<scenario>.png`:
 
-**Default craft (plan 452).** Run without `-craft`, a flight scenario that needs a craft takes a stock one from the install's `Ships` folder (`Scripts/HarnessDefaults.cs`, found at run time, and the run stops with "needs -craft" if it is missing). Without `-craft` it also takes the site shown; an explicit `-craft` or `-site` always wins. Scenarios not listed need no craft (boot-flow and editor scenarios build their own) or write one (`asymmetric-physics`, `science`).
+**Default craft (plan 452).** Run without `-craft`, a flight scenario that needs a craft takes a stock one from the install's `Ships` folder (`Scripts/Harness/HarnessDefaults.cs`, found at run time, and the run stops with "needs -craft" if it is missing). Without `-craft` it also takes the site shown; an explicit `-craft` or `-site` always wins. Scenarios not listed need no craft (boot-flow and editor scenarios build their own) or write one (`asymmetric-physics`, `science`).
 
 | Default craft | Site | Scenarios |
 |---|---|---|
@@ -399,7 +399,7 @@ clone's model -Y through `GodotFrames.ModelTranslationDelta`, so it points away 
 in the home body's spin-node frame so it stays over the ground; not `GPUParticles3D`, because the harness has to read a live count and the emission carry is the shared rule's)
 and `Scripts/RcsPuffNodes.cs` (one streak per firing thruster, through the vessel's own geometry, in a node that follows the vessel root). The ground clip casts a ray against
 the facility collision world (`Boot.CollisionGroundBelow`: the colliders the Unity head hits, so a visual-only mesh such as the grating over the flame trench is not ground) when the radar altitude is under 300 m, and
-where no facility lies below takes the terrain from the radar altitude and the plume's angle to the local up (`ExhaustRules.DistanceToGroundAlongAxis`). Harness: `plumes`, `smoke`, `rcs` (`Scripts/EffectsCheck.cs`).
+where no facility lies below takes the terrain from the radar altitude and the plume's angle to the local up (`ExhaustRules.DistanceToGroundAlongAxis`). Harness: `plumes`, `smoke`, `rcs` (`Scripts/Harness/Effects/EffectsCheck.cs`).
 
 **Plan 385:** the bell exit is the rim of the model (`ExhaustRules.TryMeasureBellExit`), the exhaust follows the nozzle's gimbal turn (`PlumeNodes.ExhaustDirection`), and `plumes` takes `PERIAPSIS_PLUME_CENSUS_ONLY=1` (census and galleries only, no ascent), `PERIAPSIS_PLUME_GALLERY=bells|gimbal` (side-on pictures of the stock rocket engines; the gimbal one with the camera along the turn axis), `PERIAPSIS_BELL_WIDEST=1` and `PERIAPSIS_PLUME_FIXED_AXIS=1` (the old bell and the old fixed exhaust, for before pictures); the census report has `engineRows`, `variantRows` (bell profile in ten slices of the depth) and `gimbalRows`. `manoeuvre` takes `PERIAPSIS_NODE_DRAG_ONLY=1` (end after the 90-frame node drag, `nodeDragSweep` in the report, run with `PERIAPSIS_HUD=off` so the pushed pointer is not swallowed by the panels) and `PERIAPSIS_NODE_DRAG_OLD=1` (the old rebuild cadence and node marker).
 
