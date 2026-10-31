@@ -17,6 +17,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor crew panel: no "empty" choice for a seat - [reported, owner 2026-10-31]
+
+In the editor's crew panel a seat's list offers only the available crew. It should start with an empty option (leave the
+seat unfilled) before all the available crew, as in the original.
+
+### Harness window shown on the desktop during `-harness editor-fixes` - [verified, 2026-10-31]
+
+A `-harness editor-fixes` run (an agent's, launched correctly with `-harness`) showed a visible, focused window on the
+owner's desktop, although `-harness` implies `-background` (plans 311, 314, 516). Something in that scenario (a window
+size or mode change?) appears to undo the off-screen placement. Being checked by the editor mirror-checks agent.
+
 
 
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]
