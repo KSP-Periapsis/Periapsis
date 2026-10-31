@@ -192,7 +192,11 @@ public sealed class BodyLookCheck
             foreach (var pair in paramText.Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts = pair.Split('=');
-                if (parts.Length == 2 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                var two = parts.Length == 2 ? parts[1].Split(':') : Array.Empty<string>();
+                if (two.Length == 2 && float.TryParse(two[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
+                    && float.TryParse(two[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y))
+                    paramMaterial.SetShaderParameter(parts[0], new Vector2(x, y)); // name=a:b sets a vec2 (relief_fade=4000:16000)
+                else if (parts.Length == 2 &&float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
                     paramMaterial.SetShaderParameter(parts[0], v);
             }
         }
@@ -228,7 +232,12 @@ public sealed class BodyLookCheck
         {
             // A camera high up sees the coarse chunks: the same measure over the ground it looks at (three times the height around the point).
             var radius = 3.0 * HeightAbove();
-            var far = terrain.NormalSteps(_ground, radius);
+            var cross = new List<(Vector3 Position, double Degrees)>();
+            var far = terrain.NormalSteps(_ground, radius, cross);
+            // Where the strongest cross-level edge steps are in the picture (viewport pixels): the seam looked at is one of them or it is not a normal step.
+            var onScreen = cross.Where(c => !_camera.IsPositionBehind(root.ToGlobal(c.Position))).Select(c => (Screen: _camera.UnprojectPosition(root.ToGlobal(c.Position)), c.Degrees))
+                .Where(c => c.Screen.X >= 0 && c.Screen.Y >= 0 && c.Screen.X < 1152 && c.Screen.Y < 648).OrderByDescending(c => c.Degrees).Take(14).ToList();
+            _log($"[Periapsis.Godot] bodylook: strongest cross-level edge steps on screen at {HeightAbove():F0} m: {string.Join(" ", onScreen.Select(c => $"({c.Screen.X:F0},{c.Screen.Y:F0}) {c.Degrees:F1}deg"))}");
             _farNormalSteps.Add(new { heightMetres = HeightAbove(), withinMetres = radius, steps = far });
             _log($"[Periapsis.Godot] bodylook: chunk-edge normal steps within {radius:F0} m: {far}");
         }

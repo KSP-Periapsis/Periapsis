@@ -117,30 +117,36 @@ public static class TerrainChunk
     /// </summary>
     public static double[] SampleEdgeRing(TerrainQuadtreeKey key, Func<double, double, double> elevationMetresSampler)
     {
-        var ring = new double[4 * VertsPerSide];
+        var ring = new double[RingLevels * 4 * VertsPerSide];
         GridOrigin(key, out double uStart, out double vStart, out double step);
-        for (int k = 0; k < VertsPerSide; k++)
+        for (int level = 0; level < RingLevels; level++)
         {
             for (int side = 0; side < 4; side++)
             {
-                RingCell(side, k, out int i, out int j);
-                var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
-                var (lat, lon) = LatLon(dir);
-                ring[side * VertsPerSide + k] = elevationMetresSampler(lat, lon);
+                for (int k = 0; k < VertsPerSide; k++)
+                {
+                    RingCell(side, k, level, out int i, out int j);
+                    var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
+                    var (lat, lon) = LatLon(dir);
+                    ring[(level * 4 + side) * VertsPerSide + k] = elevationMetresSampler(lat, lon);
+                }
             }
         }
         return ring;
     }
 
-    /// <summary>The grid cell (column i, row j; one outside the grid on the side's axis) of ring entry <paramref name="k"/> of an edge.</summary>
-    private static void RingCell(int side, int k, out int i, out int j)
+    /// <summary>How many steps outside each edge <see cref="SampleEdgeRing"/> samples: one for a central difference across the edge, two for the difference over twice the step a coarser neighbour uses.</summary>
+    public const int RingLevels = 2;
+
+    /// <summary>The grid cell (column i, row j; <paramref name="level"/> + 1 steps outside the grid on the side's axis) of ring entry <paramref name="k"/> of an edge.</summary>
+    private static void RingCell(int side, int k, int level, out int i, out int j)
     {
         switch (side)
         {
-            case 0: i = k; j = -1; break;
-            case 1: i = VertsPerSide; j = k; break;
-            case 2: i = k; j = VertsPerSide; break;
-            default: i = -1; j = k; break;
+            case 0: i = k; j = -1 - level; break;
+            case 1: i = VertsPerSide + level; j = k; break;
+            case 2: i = k; j = VertsPerSide + level; break;
+            default: i = -1 - level; j = k; break;
         }
     }
 
@@ -200,17 +206,18 @@ public static class TerrainChunk
         Vec3d[]? ringPositions = null;
         if (edgeRingElevationsMetres is { } ring)
         {
-            if (ring.Length != 4 * VertsPerSide)
-                throw new ArgumentException($"must hold {4 * VertsPerSide} elevations", nameof(edgeRingElevationsMetres));
+            if (ring.Length != RingLevels * 4 * VertsPerSide)
+                throw new ArgumentException($"must hold {RingLevels * 4 * VertsPerSide} elevations", nameof(edgeRingElevationsMetres));
             ringPositions = new Vec3d[ring.Length];
+            for (int level = 0; level < RingLevels; level++)
             for (int side = 0; side < 4; side++)
             {
                 for (int k = 0; k < VertsPerSide; k++)
                 {
-                    RingCell(side, k, out int i, out int j);
+                    RingCell(side, k, level, out int i, out int j);
                     var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
-                    double elevation = ring[side * VertsPerSide + k];
-                    ringPositions[side * VertsPerSide + k] = dir * (bodyRadiusMetres * (1.0 + elevation / bodyRadiusMetres * displacementScale)) - centreWorld;
+                    int at = (level * 4 + side) * VertsPerSide + k;
+                    ringPositions[at] = dir * (bodyRadiusMetres * (1.0 + ring[at] / bodyRadiusMetres * displacementScale)) - centreWorld;
                 }
             }
         }

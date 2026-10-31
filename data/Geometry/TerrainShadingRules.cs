@@ -334,27 +334,58 @@ public static class TerrainShadingRules
     /// the same surface slope an adjacent chunk gets, so chunks match at their seams to within the difference's order. Skirt vertices (after the
     /// grid) get the radial direction. <paramref name="centreWorld"/> orients the result outward.
     /// </summary>
-    public static Vec3d[] VertexNormals(Vec3d[] positionsLocal, Vec3d centreWorld, Vec3d[]? edgeNeighboursLocal = null)
+    public static Vec3d[] VertexNormals(Vec3d[] positionsLocal, Vec3d centreWorld, Vec3d[]? edgeNeighboursLocal = null, int coarserEdges = 0)
     {
         const int n = TerrainChunk.VertsPerSide;
         var normals = new Vec3d[positionsLocal.Length];
-        for (var r = 0; r < n; r++)
+        // The grid point (i, j), also one or two steps outside an edge (the ring, see TerrainChunk.SampleEdgeRing: level 1 first, then level 2, each south, east, north, west).
+        Vec3d Pos(int i, int j)
         {
+            if (j >= 0 && j < n && i >= 0 && i < n)
+                return positionsLocal[j * n + i];
+            if (j < 0) return edgeNeighboursLocal![(-j - 1) * 4 * n + 0 * n + i];
+            if (i >= n) return edgeNeighboursLocal![(i - n) * 4 * n + 1 * n + j];
+            if (j >= n) return edgeNeighboursLocal![(j - n) * 4 * n + 2 * n + i];
+            return edgeNeighboursLocal![(-i - 1) * 4 * n + 3 * n + j];
+        }
+        Vec3d NormalAt(int c, int r, int step)
+        {
+            var du = edgeNeighboursLocal is null
+                ? Sub(positionsLocal[r * n + Math.Min(n - 1, c + 1)], positionsLocal[r * n + Math.Max(0, c - 1)])
+                : Sub(Pos(c + step, r), Pos(c - step, r));
+            var dv = edgeNeighboursLocal is null
+                ? Sub(positionsLocal[Math.Min(n - 1, r + 1) * n + c], positionsLocal[Math.Max(0, r - 1) * n + c])
+                : Sub(Pos(c, r + step), Pos(c, r - step));
+            var normal = Normalise(Cross(du, dv));
+            var world = Add(centreWorld, positionsLocal[r * n + c]);
+            return Dot(normal, world) < 0.0 ? new Vec3d(-normal.X, -normal.Y, -normal.Z) : normal;
+        }
+        // Edge vertices (see TerrainChunk.SampleEdgeRing): with the ground one step outside the edges a central difference there is what the chunk across the edge gets too (a one-sided
+        // difference was a step of the whole slope change between the two chunks' first intervals). Across an edge whose neighbour is one level coarser (bit 0 south, 1 east, 2 north, 3 west of
+        // coarserEdges; the tree is 2:1 balanced) the neighbour's step is twice ours, and its vertices are our even ones: those take a difference over two steps, from the very same four points the
+        // neighbour's one-step difference reads, so the two agree; the odd ones between them take the mean of the two even ones beside them.
+        for (var r = 0; r < n; r++)
             for (var c = 0; c < n; c++)
+                normals[r * n + c] = NormalAt(c, r, 1);
+        if (coarserEdges != 0 && edgeNeighboursLocal is not null && edgeNeighboursLocal.Length >= 8 * n)
+        {
+            for (var edge = 0; edge < 4; edge++)
             {
-                // With the ground one step outside the edges (south, east, north, west; see TerrainChunk.SampleEdgeRing) an edge vertex gets the same central difference the chunk across
-                // the edge gets, so the two agree on the normal there; without it the edge uses a one-sided difference (a step of the whole slope change between the two chunks' first intervals).
-                var du = edgeNeighboursLocal is null
-                    ? Sub(positionsLocal[r * n + Math.Min(n - 1, c + 1)], positionsLocal[r * n + Math.Max(0, c - 1)])
-                    : Sub(c == n - 1 ? edgeNeighboursLocal[1 * n + r] : positionsLocal[r * n + c + 1], c == 0 ? edgeNeighboursLocal[3 * n + r] : positionsLocal[r * n + c - 1]);
-                var dv = edgeNeighboursLocal is null
-                    ? Sub(positionsLocal[Math.Min(n - 1, r + 1) * n + c], positionsLocal[Math.Max(0, r - 1) * n + c])
-                    : Sub(r == n - 1 ? edgeNeighboursLocal[2 * n + c] : positionsLocal[(r + 1) * n + c], r == 0 ? edgeNeighboursLocal[0 * n + c] : positionsLocal[(r - 1) * n + c]);
-                var normal = Normalise(Cross(du, dv));
-                var world = Add(centreWorld, positionsLocal[r * n + c]);
-                if (Dot(normal, world) < 0.0)
-                    normal = new Vec3d(-normal.X, -normal.Y, -normal.Z);
-                normals[r * n + c] = normal;
+                if ((coarserEdges & (1 << edge)) == 0)
+                    continue;
+                int Index(int k) => edge switch { 0 => k, 1 => k * n + n - 1, 2 => (n - 1) * n + k, _ => k * n };
+                for (var k = 0; k < n; k += 2)
+                {
+                    var c = edge == 1 ? n - 1 : edge == 3 ? 0 : k;
+                    var r = edge == 0 ? 0 : edge == 2 ? n - 1 : k;
+                    normals[Index(k)] = NormalAt(c, r, 2);
+                }
+                for (var k = 1; k < n; k += 2)
+                {
+                    var a = normals[Index(k - 1)];
+                    var b = normals[Index(k + 1)];
+                    normals[Index(k)] = Normalise(new Vec3d(a.X + b.X, a.Y + b.Y, a.Z + b.Z));
+                }
             }
         }
         for (var i = n * n; i < positionsLocal.Length; i++)

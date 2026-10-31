@@ -43,6 +43,10 @@ public sealed class TerrainNodes : IDisposable
         public Vector3[]? Faces;
         /// <summary>Plan 501: the chunk's baked-ground state, or null when it keeps the full shader (a deep level, or no baking on this body).</summary>
         public TerrainBakeSystem.Slot? Bake;
+        /// <summary>The data the mesh was built from, kept so its edge normals can be built again when a neighbour's level changes (see <see cref="RefreshEdgeNormals"/>).</summary>
+        public TerrainChunk.MeshData Data;
+        /// <summary>The edges (bit 0 south, 1 east, 2 north, 3 west) whose neighbour is one level coarser, as the mesh's normals were built for.</summary>
+        public int CoarserEdges;
     }
 
     private readonly TerrainBakeSystem? _bake;
@@ -211,7 +215,7 @@ public sealed class TerrainNodes : IDisposable
         _lastCamera = cameraBodyLocal;
         _lastForward = cameraForwardBodyLocal;
         _viewKnown = true;
-        if (sameView && _quietFrames >= SettledFrames && _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && ++_skippedUpdates < 60)
+        if (sameView && _quietFrames >= SettledFrames && _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && !_edgesDirty && ++_skippedUpdates < 60)
         {
             Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.update-skipped", 0);
             _bake?.Pump();
@@ -223,8 +227,9 @@ public sealed class TerrainNodes : IDisposable
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         _bake?.Pump();
+        RefreshEdgeNormals();
         var active = _scheduler.ActiveChunkCount;
-        _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle ? _quietFrames + 1 : 0;
+        _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle && !_edgesDirty ? _quietFrames + 1 : 0;
         _lastActive = active;
     }
 
@@ -339,13 +344,14 @@ public sealed class TerrainNodes : IDisposable
     /// Harness measure of the shading seam between chunks (known-bugs, the moon's seam): within <paramref name="withinMetres"/> of a body-local point, the angle between the
     /// normals two drawn chunks give the same edge position, against the angle between neighbouring interior vertices of one chunk.
     /// </summary>
-    public NormalStepStats NormalSteps(Vector3 pointLocal, double withinMetres)
+    public NormalStepStats NormalSteps(Vector3 pointLocal, double withinMetres, List<(Vector3 Position, double Degrees)>? crossLevel = null)
     {
         const int side = TerrainChunk.VertsPerSide;
         var byPosition = new Dictionary<(long, long, long), List<(Vector3 Normal, int Level)>>();
         double interiorSum = 0.0, interiorMax = 0.0;
         var interiorCount = 0;
         var levels = new SortedDictionary<int, int>();
+        var positionByKey = new Dictionary<(long, long, long), Vector3>();
         foreach (var (chunkKey, chunk) in _drawn)
         {
             var centre = chunk.Terrain.Position;
@@ -368,6 +374,8 @@ public sealed class TerrainNodes : IDisposable
                         if (!byPosition.TryGetValue(key, out var list))
                             byPosition[key] = list = new List<(Vector3, int)>();
                         list.Add((normals[index], chunkKey.Level));
+                        if (crossLevel is not null)
+                            positionByKey[key] = new Vector3((float)world.X, (float)world.Y, (float)world.Z);
                     }
                     else
                     {
@@ -381,13 +389,15 @@ public sealed class TerrainNodes : IDisposable
         }
         double edgeSum = 0.0, edgeMax = 0.0, crossSum = 0.0, crossMax = 0.0;
         int shared = 0, cross = 0;
-        foreach (var list in byPosition.Values)
+        foreach (var (positionKey, list) in byPosition)
         {
             if (list.Count < 2)
                 continue;
             var angle = Mathf.RadToDeg(list[0].Normal.AngleTo(list[1].Normal));
             if (list[0].Level != list[1].Level)
             {
+                if (crossLevel is not null)
+                    crossLevel.Add((positionByKey[positionKey], angle));
                 crossSum += angle;
                 crossMax = Math.Max(crossMax, angle);
                 cross++;
@@ -412,6 +422,7 @@ public sealed class TerrainNodes : IDisposable
         var chunk = new ChunkMeshes
         {
             Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId, _bake is not null && result.Key.Level <= TerrainBakeSystem.MaxBakedLevel, out var bakeAttributes), _terrainMaterial, result.Terrain.CentreWorld),
+            Data = result.Terrain,
         };
         if (_bake is not null && bakeAttributes is not null)
             chunk.Bake = _bake.CreateSlot(result.Key.Level, result.Terrain.MinElevationMetres, result.Terrain.MaxElevationMetres, chunk.Terrain, bakeAttributes);
@@ -436,9 +447,56 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_NO_WATER") != "1")
             _root.AddChild(chunk.Water);
         _drawn[key] = chunk;
+        _edgesDirty = true;
         if (chunk.Bake is { } slot)
             _bake?.OnShow(slot);
     }
+
+    private bool _edgesDirty;
+    private readonly Dictionary<TerrainQuadtreeKey, TerrainQuadtreeKey[]> _neighbours = new();
+
+    /// <summary>Chunk meshes whose normals may be built again per update: a rebuild is a few milliseconds, the rest wait for the next frame.</summary>
+    private const int EdgeRebuildsPerUpdate = 2;
+
+    /// <summary>
+    /// The drawn chunks whose neighbour across an edge is one level coarser take their edge normals over twice the step (see <see cref="TerrainShadingRules.VertexNormals"/>), so the two meshes
+    /// light the shared edge alike: before, a fine chunk beside a coarse one lit its edge differently (up to 8 degrees at 10 km on the major moon), a straight line across the ground.
+    /// Runs when the drawn set changed; a mesh whose wanted edges differ from the ones it was built for is rebuilt from its kept data.
+    /// </summary>
+    private void RefreshEdgeNormals()
+    {
+        if (!_edgesDirty)
+            return;
+        var rebuilt = 0;
+        var pending = false;
+        foreach (var (key, chunk) in _drawn)
+        {
+            if (chunk.Data.EdgeNeighboursLocal is null)
+                continue;
+            if (!_neighbours.TryGetValue(key, out var around))
+                _neighbours[key] = around = key.AllNeighbours();
+            // AllNeighbours: north (v+), south (v-), east (u+), west (u-); the mask: south, east, north, west.
+            var mask = 0;
+            if (IsCoarser(around[1])) mask |= 1;
+            if (IsCoarser(around[2])) mask |= 2;
+            if (IsCoarser(around[0])) mask |= 4;
+            if (IsCoarser(around[3])) mask |= 8;
+            if (mask == chunk.CoarserEdges)
+                continue;
+            if (rebuilt >= EdgeRebuildsPerUpdate)
+            {
+                pending = true;
+                continue;
+            }
+            chunk.Terrain.Mesh = BuildMesh(chunk.Data, withUv: true, _bodyId, false, out _, mask);
+            chunk.CoarserEdges = mask;
+            rebuilt++;
+        }
+        _edgesDirty = pending;
+    }
+
+    /// <summary>True when the same-level neighbour is not drawn but its parent is (the quadtree is 2:1 balanced: a coarser neighbour is one level up).</summary>
+    private bool IsCoarser(TerrainQuadtreeKey neighbour) => !_drawn.ContainsKey(neighbour) && !neighbour.IsRoot && _drawn.ContainsKey(neighbour.Parent);
 
     private void Hide(TerrainQuadtreeKey key, ChunkMeshes chunk)
     {
@@ -446,6 +504,7 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null)
             _root.RemoveChild(chunk.Water);
         _drawn.Remove(key);
+        _edgesDirty = true;
         if (chunk.Bake is { } slot)
             _bake?.OnHide(slot);
     }
@@ -463,7 +522,7 @@ public sealed class TerrainNodes : IDisposable
     /// One mesh from chunk data: positions are the chunk-local offsets mapped to Godot, normals are radial, UV is the
     /// equirectangular map coordinate and UV2 carries the elevation in metres in x (the same channel the Unity head uses).
     /// </summary>
-    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId, bool wantBake, out TerrainGroundBake.ChunkAttributes? bakeAttributes)
+    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId, bool wantBake, out TerrainGroundBake.ChunkAttributes? bakeAttributes, int coarserEdges = 0)
     {
         bakeAttributes = null;
         var count = data.PositionsLocal.Length;
@@ -486,7 +545,7 @@ public sealed class TerrainNodes : IDisposable
         {
             // Plan 316: smooth surface normals (relief lighting) instead of radial ones, the detail family weights per vertex and the
             // tiling position (body-local metres modulo the tile period) for the shader. Water chunks keep radial normals.
-            var surfaceNormals = TerrainShadingRules.VertexNormals(data.PositionsLocal, centre, data.EdgeNeighboursLocal);
+            var surfaceNormals = TerrainShadingRules.VertexNormals(data.PositionsLocal, centre, data.EdgeNeighboursLocal, coarserEdges);
             var uvs = new Vector2[count];
             var elevations = new Vector2[count];
             var weights = new float[count * 4];

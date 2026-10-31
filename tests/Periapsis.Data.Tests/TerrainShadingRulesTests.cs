@@ -197,6 +197,38 @@ public class TerrainShadingRulesTests
         return worst;
     }
 
+    /// <summary>The largest angle (radians) between a fine chunk's east edge normals and those of the coarse chunk (one level up) across it, at the vertices they share.</summary>
+    private static double CrossLevelEdgeNormalStep(int coarserEdges)
+    {
+        const int n = TerrainChunk.VertsPerSide;
+        const double radius = 200_000.0;
+        static double Ground(double lat, double lon) => 600.0 * Math.Sin(lat * 120.0 + 0.3) * Math.Cos(lon * 140.0 - 0.7);
+        var fine = new TerrainQuadtreeKey(0, 4, 5, 4);   // the lower half (rows) of the coarse chunk's west edge
+        var coarse = new TerrainQuadtreeKey(0, 3, 3, 2);
+        Vec3d[] Normals(TerrainQuadtreeKey key, int mask)
+        {
+            var mesh = TerrainChunk.Build(key, radius, TerrainChunk.SampleGrid(key, Ground), 1.0, 50.0, true, TerrainChunk.SampleEdgeRing(key, Ground));
+            return TerrainShadingRules.VertexNormals(mesh.PositionsLocal, mesh.CentreWorld, mesh.EdgeNeighboursLocal, mask);
+        }
+        var a = Normals(fine, coarserEdges);
+        var b = Normals(coarse, 0);
+        var worst = 0.0;
+        for (var r = 0; r < n; r += 2)
+        {
+            var na = a[r * n + n - 1];
+            var nb = b[(r / 2) * n];
+            worst = Math.Max(worst, Math.Acos(Math.Clamp(na.X * nb.X + na.Y * nb.Y + na.Z * nb.Z, -1.0, 1.0)));
+        }
+        return worst;
+    }
+
+    [Fact]
+    public void A_fine_chunk_beside_a_coarser_one_takes_its_edge_normals_over_twice_the_step_and_matches_it()
+    {
+        Assert.True(CrossLevelEdgeNormalStep(coarserEdges: 2) < 1e-6);
+        Assert.True(CrossLevelEdgeNormalStep(coarserEdges: 0) > 0.005);
+    }
+
     [Fact]
     public void Chunks_that_share_an_edge_agree_on_its_normals_with_the_ring_and_do_not_without_it()
     {
