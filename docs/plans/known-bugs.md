@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor harness scenarios stuck at the start menu (late 2026-10-31) - [reported, plan 809 surface-attach agent]
+
+`-harness editor-fixes` (full and `-mounts-only 1`) and the unchanged `editor-attach` stayed at "screen: start menu" and
+timed out, on main after plans 809/810/811. Earlier the same day `editor-fixes` passed (plan 804). First check the
+launch line (Godot options, then `--`, then harness args, `-install`); if it still sticks, bisect 809 (subassembly button),
+810 (game slug read at use in `Boot.Hub`) and 811. The new `-mounts-only` check (small-part surface mounts) has never run.
+
 ### "Warp here" keeps the starting rate when a higher one becomes allowed - [reported, owner 2026-10-31]
 
 A "warp here" (warp to a chosen time or point) picks its rate under the altitude limit at the start and keeps it. As the
