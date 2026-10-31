@@ -8974,6 +8974,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         if (_flight is null || World.Vessels.Count <= PrimaryVesselIndex)
             return;
+        // Plan 806: after a revert only the kept vessels stand, and index 0 may be one of them (a rock). The stale flight must never be written over it: the rock took the
+        // craft's state (a rock on the runway that every revert to launch brought back).
+        if (World.Vessels[PrimaryVesselIndex].Kind is VesselKind.SpaceObject or VesselKind.Flag or VesselKind.GroundFixture)
+            return;
 
         RailsVessel rails;
         if (_flight.Mode == FlightMode.Rails)

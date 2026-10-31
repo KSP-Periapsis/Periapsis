@@ -71,6 +71,20 @@ public static class SpaceObjectScenario
     public static bool SpawnsComet(int gameSeed, int spawned, int untrackedComets, int maxUntracked) =>
         SpaceObjectRules.Unit(gameSeed, 0xC0E7C0E7UL + (ulong)spawned) < CometRules.SpawnChance(untrackedComets, CometRules.MaxComets(maxUntracked));
 
+    /// <summary>
+    /// Plan 806: whether a freshly made object may enter the world: its orbit is finite and about the star, and it never comes nearer the star than a fiftieth of the home body's distance, so it can
+    /// not be put at the star's centre by a zero or NaN orbit, nor on the home body's own surface frame. A spawned object that fails is dropped (its number is still used).
+    /// </summary>
+    public static bool IsSafeToSpawn(AsteroidState rock, int starBodyId, double homeSemiMajorAxis)
+    {
+        var o = rock.Orbit;
+        if (o.BodyRefId != starBodyId || !double.IsFinite(o.SemiMajorAxis) || !double.IsFinite(o.Eccentricity) || !double.IsFinite(o.MeanAnomaly)
+            || !double.IsFinite(o.Inclination) || !double.IsFinite(o.ArgumentOfPeriapsis) || !double.IsFinite(o.LongitudeOfAscendingNode) || o.SemiMajorAxis == 0.0)
+            return false;
+        var periapsis = o.SemiMajorAxis * (1.0 - o.Eccentricity);
+        return double.IsFinite(periapsis) && System.Math.Abs(periapsis) >= 0.02 * homeSemiMajorAxis;
+    }
+
     private static string? Read(ConfigNode? scenario, string key)
     {
         var node = scenario?.Nodes.FirstOrDefault(n => string.Equals(n.Name, NodeName, StringComparison.Ordinal));

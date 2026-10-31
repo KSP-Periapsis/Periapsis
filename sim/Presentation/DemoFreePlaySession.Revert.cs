@@ -73,6 +73,7 @@ public sealed partial class DemoFreePlaySession
             RemoveVesselCore(World.Vessels.Count - 1);
         foreach (var vessel in keep)
             World.AddVessel(vessel);
+        _flight = null; // plan 806: the flown craft's state is gone with it; index 0 is a kept vessel now and must not be overwritten by it
         IsLanded = false; // the flown craft is gone; index 0 is not it any more (a launch reads this to see what stands on the pad)
     }
 

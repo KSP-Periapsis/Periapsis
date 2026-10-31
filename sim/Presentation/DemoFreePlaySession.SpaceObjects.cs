@@ -213,6 +213,8 @@ public sealed partial class DemoFreePlaySession
                         ? CometGenerator.Generate(seed, spawned, ut, starId, homeSma)
                         : AsteroidGenerator.Generate(seed, spawned, ut, starId, homeSma);
                     spawned++;
+                    if (!SpaceObjectScenario.IsSafeToSpawn(asteroid, starId, homeSma)) // plan 806: never a rock on a degenerate orbit
+                        continue;
                     World.AddVessel(AsteroidEntry(asteroid, ut));
                     untracked++;
                     if (comet)
