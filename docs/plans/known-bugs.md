@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Camera rotates during time warp on the launch pad - [reported, owner 2026-10-31]
+
+Warping while landed on the pad makes the flight camera rotate. The body turns under warp and the camera's frame
+probably follows inertial space instead of the landed vessel's surface frame (or the vessel's landed co-rotation,
+`CarryAttitude`, is applied to the craft but not the camera's reference). As the original: on the ground the camera
+holds its view relative to the craft and the surface while warping. Test by numbers: the camera's direction in the
+surface frame stays constant over a warp of several hours on the pad.
+
 ### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
 
 The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" at 1m 08s left
