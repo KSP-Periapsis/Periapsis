@@ -106,9 +106,10 @@ public sealed partial class ContractGenerator
     /// <summary>A new offer of <paramref name="type"/>, or null when nothing of that type is eligible now.</summary>
     public Contract? TryMake(ContractBook book, ContractWorldInfo world, string type, ContractRandom rng, double ut, double reputationFraction)
     {
-        if (_catalogue.Find(type) is not { } def || world.Home is null)
+        // Plan 783: field research is our own type; the install has no block for it, so it reads the science type's rewards and expiry.
+        if (_catalogue.Find(type == ContractTypes.FieldResearch ? ContractTypes.Science : type) is not { } def || world.Home is null)
             return null;
-        if (TypeLimitReached(book, def))
+        if (TypeLimitReached(book, def, type))
             return null;
         var allowed = Allowed(book, world);
         var contract = type switch
@@ -122,6 +123,7 @@ public sealed partial class ContractGenerator
             ContractTypes.Station => MakeBuild(book, world, def, allowed, rng, reputationFraction, station: true),
             ContractTypes.Base => MakeBuild(book, world, def, allowed, rng, reputationFraction, station: false),
             ContractTypes.Tour => MakeTour(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.FieldResearch => MakeFieldResearch(book, world, def, allowed, rng, reputationFraction),
             _ => null,
         };
         if (contract is null)
@@ -134,12 +136,15 @@ public sealed partial class ContractGenerator
         return contract;
     }
 
-    private bool TypeLimitReached(ContractBook book, ContractTypeDef def)
+    private bool TypeLimitReached(ContractBook book, ContractTypeDef def, string type)
     {
-        var offered = book.OfferedContracts.Count(c => c.TypeName == def.Name);
-        var active = book.ActiveContracts.Count(c => c.TypeName == def.Name);
+        var offered = book.OfferedContracts.Count(c => c.TypeName == type);
+        var active = book.ActiveContracts.Count(c => c.TypeName == type);
         if (offered >= _tuning.MaxOffersPerType)
             return true;
+        // Plan 783: the science type's own caps are its own; field research is held by its own count (MakeFieldResearch).
+        if (type == ContractTypes.FieldResearch)
+            return false;
         if (def.Scalars.ContainsKey("MaximumAvailable") && offered >= def.Number("MaximumAvailable"))
             return true;
         if (def.Scalars.ContainsKey("MaximumActive") && active >= def.Number("MaximumActive"))
@@ -771,7 +776,7 @@ public sealed partial class ContractGenerator
     {
         if (_catalogue.Agents.Count > 0)
         {
-            var weights = _catalogue.Agents.Select(a => 1.0 + (contract.TypeName is ContractTypes.Science or ContractTypes.Test && a.Has("Scientific") ? 2.0 : 0.0)).ToList();
+            var weights = _catalogue.Agents.Select(a => 1.0 + (contract.TypeName is ContractTypes.Science or ContractTypes.Test or ContractTypes.FieldResearch && a.Has("Scientific") ? 2.0 : 0.0)).ToList();
             var agent = _catalogue.Agents[rng.PickWeighted(weights)];
             contract.Agent = agent.Name;
             // Direction from the file's own header comments (commercial: bigger funds stakes, stern and easy-going: bigger and smaller reputation stakes); the size is a stand-in.

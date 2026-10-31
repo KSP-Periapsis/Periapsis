@@ -323,11 +323,15 @@ public sealed partial class ContractGenerator
 
     private Contract? MakeBuild(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep, bool station)
     {
+        // Plan 783: once the player has stations (outposts) around a body, the install's ContextualChance offers to expand one of them instead of building another.
+        if (MakeExpansion(book, world, def, allowed, rng, rep, station) is { } expansion)
+            return expansion;
         // A station needs an orbit of its body; an outpost a landing there (home needs none) and, like everything that costs this much, an orbit of the home body first (<c>[H]</c>).
         var orbitedHome = world.Home is { } homeBody && book.Has("Orbit:" + homeBody.Name);
         var bodies = world.Bodies
             // Plan 636: an outpost is never built on the home body (owner's rule, [H]: the install's Base block names no exclusion).
-            .Where(b => !b.IsSun && (station ? book.Has("Orbit:" + b.Name) : orbitedHome && !b.IsHome && book.Has("Land:" + b.Name)) && !Duplicate(book, def.Name, c => c.Body == b.Name))
+            // Plan 783: an expansion of an existing vessel does not hold the body's new-build slot.
+            .Where(b => !b.IsSun && (station ? book.Has("Orbit:" + b.Name) : orbitedHome && !b.IsHome && book.Has("Land:" + b.Name)) && !Duplicate(book, def.Name, c => c.Body == b.Name && !IsExpansion(c)))
             .ToList();
         if (bodies.Count == 0)
             return null;
@@ -375,6 +379,18 @@ public sealed partial class ContractGenerator
         contract.Parameters.Add(build);
 
         double sciMult = 1.0, repMult = 1.0;
+        // Plan 783: the install's variants of a new build: a mobile outpost (a rover: the build line adds motorized wheels) and an asteroid station (the build line adds a captured asteroid), each at the install's
+        // chance for the prestige and with its funds, science and reputation multipliers.
+        var variant = station ? ContractCapabilities.Asteroid : ContractCapabilities.Motorized;
+        var variantFunds = 1.0;
+        if (VariantOffered(def, world, prestige, station, rng))
+        {
+            build.Capabilities.Add(variant);
+            var block = station ? "AsteroidMultiplier" : "MobileMultiplier";
+            variantFunds = def.Block("Funds", block, 1.0);
+            sciMult *= def.Block("Science", block, 1.0);
+            repMult *= def.Block("Reputation", block, 1.0);
+        }
         var request = PickBuildRequest(def, world, prestige, rng);
         if (request is not null && rng.NextDouble() < _tuning.BuildRequestChance)
         {
@@ -443,7 +459,7 @@ public sealed partial class ContractGenerator
         var partRequests = contract.Parameters.Count(p => p.Kind == ParameterKind.HasPart);
         var crewRequests = contract.Parameters.Where(p => p.Kind == ParameterKind.HasCrewTrait).Sum(p => System.Math.Max(1, p.Count ?? 1));
         var buildPay = Pricing.BuildPay(body, station, crew, capabilityCount, requiredTonnes, partRequests, crewRequests);
-        contract.Rewards = Priced(def, prestige, buildPay, PlaceFactor(body, landing: !station), sciMult, repMult);
+        contract.Rewards = Priced(def, prestige, buildPay * variantFunds, PlaceFactor(body, landing: !station), sciMult, repMult);
         if (contract.Parameters.Count > 1 && request is { Kind: "PART_REQUEST" } && request.Row.Number("MinimumScience") > 0.0)
             contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, request.Row.Number("MinimumScience"));
         return contract;

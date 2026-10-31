@@ -1,0 +1,17 @@
+# Plan 783: the contract types the install has and we did not generate, and field research
+
+**Owner, 2026-10-29** (backlog `contract-missing-types`, queued). Install values `[C]`, everything else `[H]` (field research is our own design).
+
+**Problem.** `Contracts.cfg` defines station and outpost expansion offers, mobile outposts and asteroid-embedded stations; the generator offered only a new station or outpost. The owner also wanted contracts that steer science progression.
+
+**Change.**
+- `ContractWorldInfo.Fleet` (the engine's own vessel observations, `BuildContractObservations`) gives the generator the player's stations and outposts; `ResearchSubjectsAt` (session: experiments with an unlocked part, per biome where biome-bound, the ledger's `Preview` for what is still to gain) gives it the science subjects.
+- `ContractGenerator.Variants.cs`. **Expansion:** per body with assets, `ContextualChance` (75) x min(1, assets / `ContextualAssets` (2)) percent; asks the named vessel (by id, `ContractParameter.ExpandKey`) for 2 / 3 / 4 more seats by stars and a capability it lacks (0 / 1 / 2); pay `ContractPricing.ExpansionPay`; no outpost expansion on the home body. **Mobile outpost, asteroid station:** drawn at the install's per-prestige chance (`AllowMobile`, `AllowAsteroid`), the build line gets the capability `motorized` (a part with `ModuleWheelMotor`) or `asteroid` (a held rock in the vessel's part list), funds x the install's multiplier, science and reputation x theirs; drawn only when a motorized wheel (or a `ModuleGrappleNode`) is unlocked. **Field research** (`ContractTypes.FieldResearch`, reads the science type's rewards and expiry): 1 / 2 / 3 experiments by stars at one body, situation and biome, only subjects with at least 1 science left and not already in a live contract, at most two offers one per star level, situations from the progress tree (`ReachableScienceSituations`); pay 22,000 x 0.6 x the place and situation unit, per experiment.
+- Engine: an expansion's `BuildVessel` matches only its named vessel and keeps no exclusions; `OnScience(..., subjectId)` completes a `ResearchSubject` line when a result of that subject reaches the ledger (the biome is in the subject id).
+- `MissionControlModel`: lines for the expansion's vessel, the motorized and asteroid requirements and a research line (experiment, situation and biome, worth). No Godot change.
+- Texts are the install's (`7001019`, `280652`, `280660`, `7001079`, `278436`, `278444`, `7001086`, `7001018`); the asteroid line and the research lines are ours.
+- Renamed `ContractRebalance782Tests` to `ContractPricingTests` (`Pricing782` to `PricingFixtureNumbers`): files are named by topic.
+
+**Not done** (left in the backlog stub): the expansion's request rows (a part, a resource, crew) and a capability count taken at acceptance; a research line gating on the science measured rather than shown; a mobile outpost that has to be driven rather than carry a wheel; an asteroid station's own text; field research for situations the progress tree cannot say (splashed away from home).
+
+**Tests.** `ContractVariantTests` (the 75 % / 2 assets chance and half of it, the expansion's seats and capabilities and pay, the one-per-vessel rule, outpost texts and no home body, completion by the named vessel only, mobile and asteroid chances by prestige with the install's multipliers and the unlock gates, the build met through capabilities, the wheel module read, field research stars, pay, reach, collected subjects, the two-offer limit, completion by subject id).

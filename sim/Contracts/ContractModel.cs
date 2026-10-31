@@ -99,6 +99,9 @@ public enum ParameterKind
 
     /// <summary>Plan 609: bring a stranded part or craft (put in orbit, or on the ground, when the contract is accepted) home: recovered on the home body, with whatever it was joined to.</summary>
     RecoverPart,
+
+    /// <summary>Plan 783 (our own design, field research): bring back the result of one experiment at one body, situation and biome (the science subject), which the player has not collected yet.</summary>
+    ResearchSubject,
 }
 
 /// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
@@ -318,6 +321,25 @@ public sealed class ContractParameter
     [JsonProperty("trait", NullValueHandling = NullValueHandling.Ignore)]
     public string? Trait { get; set; }
 
+    /// <summary>
+    /// Plan 783: the existing station or outpost an expansion contract asks to enlarge, by the vessel's key (<see cref="VesselObservation.Key"/>); null for a new build. An expansion matches that vessel alone, never a
+    /// new one, and keeps no list of excluded vessels.
+    /// </summary>
+    [JsonProperty("expandKey", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ExpandKey { get; set; }
+
+    /// <summary>Plan 783: the name of the vessel to expand, for the screens.</summary>
+    [JsonProperty("expandName", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ExpandName { get; set; }
+
+    /// <summary>Plan 783: a <see cref="ParameterKind.ResearchSubject"/>'s science subject id (<c>experiment@BodySituationBiome</c>), the key a transmitted or recovered result is filed under.</summary>
+    [JsonProperty("subject", NullValueHandling = NullValueHandling.Ignore)]
+    public string? SubjectId { get; set; }
+
+    /// <summary>Plan 783: the biome of a research subject, as the player reads it; null when the subject carries none.</summary>
+    [JsonProperty("biome", NullValueHandling = NullValueHandling.Ignore)]
+    public string? BiomeName { get; set; }
+
     /// <summary>The people a <see cref="ParameterKind.ReturnPeople"/> brings home, or who have to be aboard for a <see cref="ParameterKind.ReachSituation"/> of a tour.</summary>
     [JsonProperty("people")]
     public List<string> People { get; set; } = new();
@@ -516,7 +538,13 @@ public static class ContractTypes
     public const string Explore = "Explore";
 
     /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
-    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour };
+    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch };
+
+    /// <summary>
+    /// Plan 783, our own design (not in the install): gather the science of experiments at a place the player has not collected from yet. Priced and limited like the science type, whose rewards and expiry
+    /// it reads (the install has no block of its own).
+    /// </summary>
+    public const string FieldResearch = "FieldResearch";
 }
 
 /// <summary>What a station or an outpost can be asked to be able to do (plan 426; the install's three phrases: has an antenna, has a docking port, can generate power).</summary>
@@ -529,6 +557,15 @@ public static class ContractCapabilities
     public const string Power = "power";
 
     public static readonly string[] All = { Antenna, DockingPort, Power };
+
+    /// <summary>
+    /// Plan 783: a part with a motorized wheel (the install's mobile outpost: "the outpost must be on motorized wheels"). Not in <see cref="All"/>: no contract asks for it among its random capabilities; a mobile
+    /// outpost adds it to its build line.
+    /// </summary>
+    public const string Motorized = "motorized";
+
+    /// <summary>Plan 783: the vessel carries a captured asteroid (the install's asteroid-embedded station). Not in <see cref="All"/>, as <see cref="Motorized"/>.</summary>
+    public const string Asteroid = "asteroid";
 }
 
 /// <summary>

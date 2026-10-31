@@ -301,6 +301,8 @@ public sealed partial class ContractEngine
             p.Excluded.Clear();
             switch (p.Kind)
             {
+                case ParameterKind.BuildVessel when p.ExpandKey is not null:
+                    break; // plan 783: an expansion asks for the vessel that was there, so no vessel is excluded
                 case ParameterKind.ReachOrbit:
                 case ParameterKind.HasPart:
                 case ParameterKind.BuildVessel:

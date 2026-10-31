@@ -319,7 +319,10 @@ public sealed class MissionControlModel
                 // and only the place line waits for the flight. A vessel that was there when the contract was accepted counts for none of them (a new vessel is asked for).
                 // Plan 771: the lines read the vessel as it is, also one that was flying at the accept (those ticked nothing, so the owner's craft in orbit showed no green); completion still asks for a new vessel, and a note says so.
                 var asked = live is not null && !done && _session.ContractsActive ? live : null;
-                if (asked is not null && p.Excluded.Contains(asked.Key))
+                // Plan 783: an expansion names the vessel to enlarge, and that vessel was there before.
+                if (p.ExpandKey is not null)
+                    lines.Add("Enlarge " + (p.ExpandName ?? "the vessel") + (asked is not null && !string.Equals(asked.Key, p.ExpandKey, StringComparison.Ordinal) ? " (the vessel flown is another one)" : ""));
+                else if (asked is not null && p.Excluded.Contains(asked.Key))
                     lines.Add("This vessel was flying when the contract was accepted; a new vessel completes it");
                 void Requirement(string text, Func<VesselObservation, bool> holds)
                 {
@@ -331,11 +334,19 @@ public sealed class MissionControlModel
                 foreach (var capability in p.Capabilities)
                 {
                     var wanted = capability;
-                    Requirement(Texts.Render(CapabilityKey(capability)), v => v.Can(wanted));
+                    // Plan 783: the mobile outpost's line is the install's own text; the asteroid station's is ours.
+                    Requirement(capability == ContractCapabilities.Asteroid ? "Include a captured asteroid" : Texts.Render(CapabilityKey(capability)), v => v.Can(wanted));
                 }
                 Requirement((p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body"), v => ContractEngine.BuildPlaceMet(p, v));
                 break;
             }
+            case ParameterKind.ResearchSubject:
+                // Plan 783: what to gather, where, and how much science it is worth (the contract's own subject, not the vessel's place).
+                lines.Add("Experiment: " + (p.ExperimentTitle ?? p.ExperimentId ?? "?"));
+                lines.Add("Situation: " + (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : ""));
+                if (p.Amount is double worth)
+                    lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
+                break;
             case ParameterKind.RecoverPart:
                 // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).
                 lines.Add(p.TestSituation == ContractSituation.Landed && p.Latitude is double strandedLat && p.Longitude is double strandedLon
@@ -387,6 +398,7 @@ public sealed class MissionControlModel
     {
         ContractCapabilities.Antenna => ContractTextKeys.CapabilityAntenna,
         ContractCapabilities.DockingPort => ContractTextKeys.CapabilityDock,
+        ContractCapabilities.Motorized => ContractTextKeys.MotorizedLine,
         _ => ContractTextKeys.CapabilityPower,
     };
 

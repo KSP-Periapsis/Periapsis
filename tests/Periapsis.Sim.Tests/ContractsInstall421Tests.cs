@@ -118,7 +118,8 @@ public class ContractsInstall421Tests
         }
         _out.WriteLine(rendered + " offers rendered; by type: " + string.Join(", ", seen.OrderBy(kv => kv.Key).Select(kv => kv.Key + " " + kv.Value)));
         // Plan 426 added the survey, station, base and tour to the five of plan 421.
-        Assert.True(seen.Keys.Count == ContractTypes.Generated.Length, "every generated type appears: " + string.Join(",", seen.Keys));
+        // Plan 783: field research needs a science ledger and the science parts to name subjects, which this world has not (ContractVariantTests covers it).
+        Assert.True(seen.Keys.Count == ContractTypes.Generated.Count(t => t != ContractTypes.FieldResearch), "every generated type appears: " + string.Join(",", seen.Keys));
         Assert.Empty(texts.Missing);
         Assert.NotNull(rewards);
     }
@@ -145,14 +146,13 @@ public class ContractsInstall421Tests
             var funds = 1.0 + (agent.Has("Commercial") ? 0.25 * (agent.WeightOf("Commercial") <= 0 ? 1.0 : agent.WeightOf("Commercial")) : 0.0);
             var rep = 1.0 + (agent.Has("Stern") ? 0.25 * (agent.WeightOf("Stern") <= 0 ? 1.0 : agent.WeightOf("Stern")) : 0.0)
                 - (agent.Has("EasyGoing") ? 0.25 * (agent.WeightOf("EasyGoing") <= 0 ? 1.0 : agent.WeightOf("EasyGoing")) : 0.0);
-            // Trivial at home: the data's 23000 advance, 58000 reward, 14 and 7 reputation, unscaled but by the agent.
+            // Trivial at home: since plan 782 the funds are the flag's own price (a quarter of the 40,000 base, 30 % of it at acceptance) scaled by the agent; the reputation is still the data's 14 and 7.
             Assert.Equal(ContractPrestige.Trivial, flag.Prestige);
-            Assert.Equal(System.Math.Round(def.Block("Funds", "BaseAdvance") * funds), flag.Rewards.AdvanceFunds, 9);
-            Assert.Equal(System.Math.Round(def.Block("Funds", "BaseReward") * funds), flag.Rewards.RewardFunds, 9);
+            Assert.Equal(System.Math.Round(3_000.0 * funds), flag.Rewards.AdvanceFunds, 9);
+            Assert.Equal(System.Math.Round(7_000.0 * funds), flag.Rewards.RewardFunds, 9);
             Assert.Equal(System.Math.Round(def.Block("Reputation", "BaseReward") * rep), flag.Rewards.RewardReputation, 9);
             Assert.Equal(System.Math.Round(def.Block("Reputation", "BaseFailure") * rep), flag.Rewards.FailureReputation, 9);
-            Assert.Equal(23000.0, def.Block("Funds", "BaseAdvance"), 9);
-            Assert.Equal(1.0, 1.0, 9);
+            Assert.Equal(23000.0, def.Block("Funds", "BaseAdvance"), 9); // the install's number, no longer the pay
             return;
         }
         Assert.Fail("no seed in twelve offered a flag");

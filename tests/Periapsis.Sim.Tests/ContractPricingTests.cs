@@ -5,8 +5,8 @@ using Xunit;
 
 namespace Periapsis.Sim.Tests;
 
-/// <summary>Numbers the plan 782 tests share: the landing factor of the fixtures' moon, which has no orbit data and so prices by its recovery slot of 2.</summary>
-internal static class Pricing782
+/// <summary>Numbers the contract pricing tests share: the landing factor of the fixtures' moon, which has no orbit data and so prices by its recovery slot of 2.</summary>
+internal static class PricingFixtureNumbers
 {
     /// <summary>Reach 1800 x ln 2 m/s, landing 400 m/s: factor exp((1800 ln 2 + 400) / 1800) = 2 x e^(2/9).</summary>
     public static double MoonLand => 2.0 * System.Math.Exp(400.0 / 1800.0);
@@ -16,7 +16,7 @@ internal static class Pricing782
 /// Plan 782 (our own design, owner principles of 2026-10-29): what a place costs in delta-v from the body data, the factors every type's pay is built from, and the survey's science rule (owner, 2026-10-30).
 /// Expected amounts are worked by hand from the tuning's labelled <c>[H]</c> numbers.
 /// </summary>
-public class ContractRebalance782Tests
+public class ContractPricingTests
 {
     private static ContractTuning Tuning() => new ContractFixture426().Tuning;
 
@@ -92,14 +92,14 @@ public class ContractRebalance782Tests
         Assert.Equal(40_000.0, pricing.TestPay(home, ContractSituation.Orbiting, ContractPrestige.Trivial), 6);
         Assert.Equal(60_000.0, pricing.TestPay(home, ContractSituation.Orbiting, ContractPrestige.Exceptional), 6);
         Assert.Equal(40_000.0 * 2.0 * 1.25, pricing.TestPay(moon, ContractSituation.Orbiting, ContractPrestige.Significant), 6);
-        Assert.Equal(40_000.0 * Pricing782.MoonLand, pricing.TestPay(moon, ContractSituation.Landed, ContractPrestige.Trivial), 6);
+        Assert.Equal(40_000.0 * PricingFixtureNumbers.MoonLand, pricing.TestPay(moon, ContractSituation.Landed, ContractPrestige.Trivial), 6);
         // Science: a hop at home pays half the base, the home pad 15 %, a moon's surface its landing's factor.
         Assert.Equal(11_000.0, pricing.SciencePay(home, ScienceScope.Space), 6);
         Assert.Equal(3_300.0, pricing.SciencePay(home, ScienceScope.Surface), 6);
-        Assert.Equal(22_000.0 * Pricing782.MoonLand, pricing.SciencePay(moon, ScienceScope.Surface), 6);
+        Assert.Equal(22_000.0 * PricingFixtureNumbers.MoonLand, pricing.SciencePay(moon, ScienceScope.Surface), 6);
         // Flag: the home flag a quarter of the base, a moon's flag its landing's factor (the landing itself is the milestone's).
         Assert.Equal(10_000.0, pricing.FlagPay(home), 6);
-        Assert.Equal(40_000.0 * Pricing782.MoonLand, pricing.FlagPay(moon), 6);
+        Assert.Equal(40_000.0 * PricingFixtureNumbers.MoonLand, pricing.FlagPay(moon), 6);
         // Satellites: no home multiplier, polar 1.3, a specific orbit 1.4, an extra part 10,000 times the reach.
         Assert.Equal(40_000.0, pricing.SatellitePay(home, "Equatorial", 0), 6);
         Assert.Equal(52_000.0, pricing.SatellitePay(home, "Polar", 0), 6);
@@ -108,7 +108,7 @@ public class ContractRebalance782Tests
         Assert.Equal(new[] { 7_500.0, 30_000.0, 50_000.0 }, new[] { pricing.MilestonePay("Launch", null), pricing.MilestonePay("Space", null), pricing.MilestonePay("Orbit", null) });
         Assert.Equal(70_000.0, pricing.MilestonePay("Flyby", moon), 6);
         Assert.Equal(100_000.0, pricing.MilestonePay("Orbit", moon), 6);
-        Assert.Equal(75_000.0 * Pricing782.MoonLand, pricing.MilestonePay("Land", moon), 6);
+        Assert.Equal(75_000.0 * PricingFixtureNumbers.MoonLand, pricing.MilestonePay("Land", moon), 6);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class ContractRebalance782Tests
         Assert.Equal(88_000.0 + 75_000.0, pricing.BuildPay(home, true, 2, 1, 25.0, 0, 0), 6);
         Assert.Equal(2.0 * (88_000.0 + 75_000.0 + 10_000.0 + 6_000.0), pricing.BuildPay(moon, true, 2, 1, 25.0, 1, 1), 6);
         // An outpost uses the landing's factor and its own numbers: 75,000 + 12,000 per seat + 10,000 per capability.
-        Assert.Equal(Pricing782.MoonLand * (75_000.0 + 24_000.0 + 10_000.0), pricing.BuildPay(moon, station: false, crew: 2, capabilities: 1, requiredTonnes: 0, partRequests: 0, crewRequests: 0), 6);
+        Assert.Equal(PricingFixtureNumbers.MoonLand * (75_000.0 + 24_000.0 + 10_000.0), pricing.BuildPay(moon, station: false, crew: 2, capabilities: 1, requiredTonnes: 0, partRequests: 0, crewRequests: 0), 6);
         // The fuel depot at a far place pays far more than an empty can at home.
         Assert.True(pricing.BuildPay(moon, true, 6, 3, 100.0, 0, 0) > 5.0 * pricing.BuildPay(home, true, 2, 1, 0, 0, 0));
     }

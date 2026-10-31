@@ -3,6 +3,7 @@
 using Periapsis.Data.Contracts;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Science;
 
 namespace Periapsis.Sim.Contracts;
 
@@ -83,6 +84,12 @@ public sealed record ContractTestPart(string PartName, string Title, TestSubject
 /// <summary>A part that a satellite contract can ask the satellite to carry (the part is unlocked in this game).</summary>
 public sealed record ContractPartOption(string PartName, string Title);
 
+/// <summary>
+/// Plan 783: one science subject a field research contract could ask for: the experiment (id and title), where (body, situation, biome key and the biome as the player reads it, null when the subject carries none),
+/// the subject id the ledger files a result under, and the science still to gain from it.
+/// </summary>
+public sealed record ResearchSubjectOption(string ExperimentId, string ExperimentTitle, string Body, ScienceSituation Situation, string? BiomeKey, string? BiomeName, string SubjectId, double Remaining);
+
 /// <summary>Everything the generator reads from the game (plan 421), built by the session when offers are made.</summary>
 public sealed record ContractWorldInfo(
     IReadOnlyList<ContractBodyInfo> Bodies,
@@ -98,8 +105,23 @@ public sealed record ContractWorldInfo(
     Func<bool>? HasUnlockedProbeCore = null,
     Func<string, bool>? HasUnlockedCapability = null,
     IReadOnlyList<ContractPartOption>? RescueCabins = null,
-    Func<string, string, WaypointBand, double, double, double?>? ScienceRemainingAt = null)
+    Func<string, string, WaypointBand, double, double, double?>? ScienceRemainingAt = null,
+    Func<IReadOnlyList<VesselObservation>>? Fleet = null,
+    Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null)
 {
+    /// <summary>
+    /// Plan 783: every vessel the player has right now, as the engine sees them (the same observations it is fed once a second). The expansion contracts look for the stations and outposts around a body in it;
+    /// empty when the game cannot say (a fixture), and no expansion is offered then.
+    /// </summary>
+    public IReadOnlyList<VesselObservation> FleetNow => Fleet?.Invoke() ?? System.Array.Empty<VesselObservation>();
+
+    /// <summary>
+    /// Plan 783: the science subjects the player could still gather at <paramref name="body"/> in the given situations: experiments the player has a part for, run in a situation they can run in, with the biome where
+    /// the experiment is biome-bound, each with the science the ledger would still bank for it. Empty when the game cannot say (a fixture, a game that earns no science); no field research is offered then.
+    /// </summary>
+    public IReadOnlyList<ResearchSubjectOption> ResearchSubjectsFor(string body, IReadOnlyCollection<ScienceSituation> situations) =>
+        ResearchSubjectsAt?.Invoke(body, situations) ?? System.Array.Empty<ResearchSubjectOption>();
+
     /// <summary>
     /// Plan 782 (owner, 2026-10-30): the science still to gain from experiment <c>id</c> at a body, in a survey waypoint's band, at a latitude and longitude (degrees): what the ledger would still bank for that
     /// subject. Null when the game cannot say (a fixture, an unknown experiment, a game that earns no science); a survey then places waypoints at random as before.

@@ -10,6 +10,6 @@
 - Science and reputation keep the install's base times the stars and the place factor (so far places pay more of both); only funds follow the new totals.
 - Survey waypoints (owner, 2026-10-30): the place and experiment are picked so the ledger still has science for that subject (body, situation from the band, biome from the position, `ContractWorldInfo.ScienceRemainingAt` from `ScienceLedger.Preview`), 30 attempts, random when nothing pays or the game cannot say.
 
-**Not done (still in the backlog).** Science asking for R results (the parameter has no count), the time and risk of hand-flown waypoints beyond the distance factor, lab and docking-port capacity prices, tourism on the new body factors, and the missing contract types (`contract-missing-types`).
+**Not done (still in the backlog).** Science asking for R results (the parameter has no count), the time and risk of hand-flown waypoints beyond the distance factor, lab and docking-port capacity prices, tourism on the new body factors, and the missing contract types (done in plan 783; the rest in `contract-missing-types`).
 
-**Tests.** `ContractRebalance782Tests` (difficulty numbers from stock-like bodies, factors and every type's total worked by hand, the survey science rule and its fallbacks); the pay assertions of `Contracts421/426/483`, `MissionControl422`, `ContractsSession421` follow the new totals.
+**Tests.** `ContractPricingTests` (was `ContractRebalance782Tests`; difficulty numbers from stock-like bodies, factors and every type's total worked by hand, the survey science rule and its fallbacks); the pay assertions of `Contracts421/426/483`, `MissionControl422`, `ContractsSession421` follow the new totals.

@@ -145,7 +145,7 @@ public class Contracts421Tests
         g.Engine.RefreshOffers(g.Ut, false);
         var moon = g.Engine.Offered.First(o => o.TypeName == ContractTypes.Flag && o.Body == "Moon");
         // Plan 782: the moon's flag pays 40,000 x its landing factor (recovery slot 2 stand-in: 2 x e^(400/1800)); the stars no longer scale the funds, they still scale the reputation.
-        var land = Pricing782.MoonLand;
+        var land = PricingFixtureNumbers.MoonLand;
         var pay = 40_000 * land;
         var advance = System.Math.Round(pay * 0.3);
         Assert.Equal(advance, moon.Rewards.AdvanceFunds, 9);
@@ -318,7 +318,7 @@ public class Contracts421Tests
         f.Engine.OnFlagPlanted(c.Body!, f.Ut + 2);
         Assert.Equal(ContractState.Completed, c.State);
         // Plan 782: the completion share of the flag's price (the advance came at acceptance), plus the home first-flag milestone (a flag at the moon was planted, and paid, before).
-        var pay = c.Body == "Home" ? 10_000.0 : 40_000 * Pricing782.MoonLand;
+        var pay = c.Body == "Home" ? 10_000.0 : 40_000 * PricingFixtureNumbers.MoonLand;
         var milestoneFunds = c.Body == "Home" ? System.Math.Round(10_000 * 0.2) : 0.0;
         Assert.Equal(funds + System.Math.Round(pay) - System.Math.Round(pay * 0.3) + milestoneFunds, f.State.Funds, 6);
         Assert.True(f.State.Reputation > rep);
@@ -892,7 +892,7 @@ public class Contracts421Tests
         Assert.Contains("Flyby:Moon", f.State.Contracts.Milestones);
         Assert.Contains("Land:Moon", f.State.Contracts.Milestones);
         // Plan 782: a fly-by is 0.7 of the moon's reach (factor 2 from the recovery-slot stand-in), a landing 1.5 of its landing factor, of the 50,000 base.
-        Assert.Equal(funds + System.Math.Round(50_000 * 0.7 * 2.0) + System.Math.Round(50_000 * 1.5 * Pricing782.MoonLand), f.State.Funds, 9);
+        Assert.Equal(funds + System.Math.Round(50_000 * 0.7 * 2.0) + System.Math.Round(50_000 * 1.5 * PricingFixtureNumbers.MoonLand), f.State.Funds, 9);
     }
 
     [Fact]

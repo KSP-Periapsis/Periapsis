@@ -165,6 +165,31 @@ public static class ContractTextKeys
     public const string BaseComplete = "#autoLOC_278446";
     public const string OutpostWord = "#autoLOC_7001078";
 
+    // Plan 783: the install's own texts for expanding a station or an outpost, and the mobile outpost's line.
+    /// <summary>"Expand station "&lt;&lt;1&gt;&gt;"" (the name).</summary>
+    public const string ExpandStationTitle = "#autoLOC_7001019";
+
+    /// <summary>"We need to build up our infrastructure around &lt;&lt;1&gt;&gt; ... by expanding the station "&lt;&lt;2&gt;&gt;"" (body, name).</summary>
+    public const string ExpandStationSynopsis = "#autoLOC_280652";
+
+    /// <summary>"You have finished constructing the necessary additions on the station "&lt;&lt;1&gt;&gt;"" (name).</summary>
+    public const string ExpandStationComplete = "#autoLOC_280660";
+
+    /// <summary>"Expand surface outpost "&lt;&lt;1&gt;&gt;" on &lt;&lt;2&gt;&gt;." (name, body).</summary>
+    public const string ExpandBaseTitle = "#autoLOC_7001079";
+
+    /// <summary>"We need to build up our infrastructure on &lt;&lt;1&gt;&gt; ... by expanding the outpost "&lt;&lt;2&gt;&gt;"" (body, name).</summary>
+    public const string ExpandBaseSynopsis = "#autoLOC_278436";
+
+    /// <summary>"You have finished constructing the necessary additions on the surface outpost "&lt;&lt;1&gt;&gt;"" (name).</summary>
+    public const string ExpandBaseComplete = "#autoLOC_278444";
+
+    /// <summary>"Ensure that the &lt;&lt;1&gt;&gt; &lt;&lt;2&gt;&gt;" (the vessel word, what it must be able to do): the expansion's parameter line.</summary>
+    public const string EnsureParameter = "#autoLOC_7001086";
+
+    /// <summary>"The outpost must be on motorized wheels."</summary>
+    public const string MotorizedLine = "#autoLOC_7001018";
+
     public const string ResourceParameter = "#autoLOC_284677";
     public const string CrewParameter = "#autoLOC_6001095";
 

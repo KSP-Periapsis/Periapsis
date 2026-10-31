@@ -17,6 +17,8 @@ public static class ContractModules
 
     private static readonly string[] PowerModules = { "ModuleGenerator", "ModuleDeployableSolarPanel" };
 
+    private static readonly string[] MotorModules = { "ModuleWheelMotor" };
+
     /// <summary>True when the part has a module called <paramref name="module"/>.</summary>
     public static bool Has(PartDefinition part, string module)
     {
@@ -50,5 +52,8 @@ public static class ContractModules
             yield return ContractCapabilities.DockingPort;
         if (HasAny(part, PowerModules))
             yield return ContractCapabilities.Power;
+        // Plan 783: a motorized wheel (four stock wheels carry ModuleWheelMotor), what makes an outpost mobile.
+        if (HasAny(part, MotorModules))
+            yield return ContractCapabilities.Motorized;
     }
 }

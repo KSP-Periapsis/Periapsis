@@ -236,6 +236,24 @@ public sealed class ContractTuning
     /// <summary>Tonnes per unit of a required resource (stock fuel and oxidizer: 5 kg a unit).</summary>
     public double ResourceTonnesPerUnit { get; set; } = 0.005;
 
+    /// <summary>Plan 783: the seats an expansion adds to a station or an outpost, by prestige (<c>[H]</c>: the install names the type, not the numbers).</summary>
+    public Dictionary<ContractPrestige, int> ExpandCrew { get; } = new() { [ContractPrestige.Trivial] = 2, [ContractPrestige.Significant] = 3, [ContractPrestige.Exceptional] = 4 };
+
+    /// <summary>Plan 783 (<c>[H]</c>): an expansion's pay is the new build's base times this, plus the new build's price per seat and per capability it adds, times the place's factor.</summary>
+    public double ExpansionBaseShare { get; set; } = 0.4;
+
+    /// <summary>Plan 783, field research (our own design, <c>[H]</c>): the most offers of the type at once, one per star level.</summary>
+    public int FieldResearchMaxOffers { get; set; } = 2;
+
+    /// <summary>Plan 783: the least science a subject must still give for field research to ask for it.</summary>
+    public double FieldResearchMinScience { get; set; } = 1.0;
+
+    /// <summary>Plan 783: the share of a subject's remaining science the contract asks to be gathered (a result transmitted at a loss still counts).</summary>
+    public double FieldResearchValueShare { get; set; } = 0.8;
+
+    /// <summary>Plan 783: field research pay per experiment = the science base times this times the place and situation factors.</summary>
+    public double FieldResearchShare { get; set; } = 0.6;
+
     public double PartRequestPrice { get; set; } = 10_000;
 
     public double CrewRequestPrice { get; set; } = 6_000;
@@ -297,6 +315,12 @@ public sealed class ContractTuning
         new ContractTuningRow("surveyBase", SurveyBase, "[H]", "Plan 782: survey pay = base + per-waypoint x sum of (place x distance factor 1 .. 2); stars set only the count of waypoints."),
         new ContractTuningRow("milestoneBase", MilestoneBase, "[H]", "Plan 782: milestone pay = base x goal (launch 0.15, space 0.6, splash 0.5, fly-by 0.7, orbit 1, landing 1.5) x place."),
         new ContractTuningRow("stationBase", StationBase, "[H]", "Plan 782: station pay = reach x (base + per crew + per capability + required tonnes x tonne price + part and crew requests); an outpost the same with its own numbers and the landing's factor."),
+        new ContractTuningRow("expandCrew", ExpandCrew[ContractPrestige.Exceptional], "[H]", "Plan 783: seats an expansion of a station or an outpost adds: 2, 3 or 4 by prestige. The chance of an expansion offer (ContextualChance, 75 %, full at 2 assets), of a mobile outpost and of an asteroid station are the install's own [C]."),
+        new ContractTuningRow("expansionBaseShare", ExpansionBaseShare, "[H]", "Plan 783: expansion pay = place x (share x the new build's base + its per-seat and per-capability prices for what is added)."),
+        new ContractTuningRow("fieldResearchMaxOffers", FieldResearchMaxOffers, "[H]", "Plan 783, our own design (owner wish, 2026-10-29): field research is offered at most twice at once, one per star level; 1, 2 or 3 stars ask for 1, 2 or 3 different experiments at one place."),
+        new ContractTuningRow("fieldResearchMinScience", FieldResearchMinScience, "[H]", "Plan 783: a subject must still be worth this much science to be asked for."),
+        new ContractTuningRow("fieldResearchValueShare", FieldResearchValueShare, "[H]", "Plan 783: the science a research line asks for, as a share of what the subject would still bank (the owner's draft, 0.8)."),
+        new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation (landed 1, flying low 0.4, high 0.6, space low 1, space high 1.2)."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Science;
+
 namespace Periapsis.Sim.Contracts;
 
 /// <summary>
@@ -144,6 +146,44 @@ public sealed class ContractPricing
         units += requiredTonnes * _tuning.ResourceTonnePrice + partRequests * _tuning.PartRequestPrice + crewRequests * _tuning.CrewRequestPrice;
         return units * place;
     }
+
+    /// <summary>
+    /// Plan 783: the pay of expanding a station (the place's reach) or an outpost (the place's landing): a share of the new build's base, plus its price per seat and per capability that the expansion adds, times the place.
+    /// </summary>
+    public double ExpansionPay(ContractBodyInfo body, bool station, int addedCrew, int addedCapabilities)
+    {
+        var place = station ? Reach(body) : Land(body);
+        var units = station
+            ? _tuning.StationBase * _tuning.ExpansionBaseShare + _tuning.StationPerCrew * addedCrew + _tuning.StationPerCapability * addedCapabilities
+            : _tuning.OutpostBase * _tuning.ExpansionBaseShare + _tuning.OutpostPerCrew * addedCrew + _tuning.OutpostPerCapability * addedCapabilities;
+        return units * place;
+    }
+
+    /// <summary>
+    /// Plan 783: what one field research experiment is worth in multiples of the science base: the surface contract's place (home 0.15, else the landing's factor) for a result landed or splashed, a flight in the
+    /// air 0.4 (low) or 0.6 (high) of it (home: a quarter), space the science contract's place (home 0.5, else the reach) at 1 low and 1.2 high.
+    /// </summary>
+    public double FieldResearchUnit(ContractBodyInfo body, ScienceSituation situation)
+    {
+        switch (situation)
+        {
+            case ScienceSituation.Landed:
+            case ScienceSituation.Splashed:
+                return body.IsHome ? 0.15 : Land(body);
+            case ScienceSituation.FlyingLow:
+                return 0.4 * (body.IsHome ? 0.25 : Land(body));
+            case ScienceSituation.FlyingHigh:
+                return 0.6 * (body.IsHome ? 0.25 : Land(body));
+            case ScienceSituation.InSpaceLow:
+                return body.IsHome ? 0.5 : Reach(body);
+            default:
+                return 1.2 * (body.IsHome ? 0.5 : Reach(body));
+        }
+    }
+
+    /// <summary>Plan 783: the total pay of a field research contract: the science base times the share, times each experiment's unit at the place.</summary>
+    public double FieldResearchPay(ContractBodyInfo body, ScienceSituation situation, int experiments) =>
+        _tuning.ScienceBase * _tuning.FieldResearchShare * FieldResearchUnit(body, situation) * experiments;
 
     /// <summary>
     /// The funds a progress milestone pays (the step's total): base x goal factor x the place. Launch 0.15, reaching space 0.6, splashing down 0.5, a fly-by 0.7 of the reach, an orbit its reach, a landing 1.5 of

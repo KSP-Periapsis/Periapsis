@@ -411,6 +411,9 @@ public sealed partial class DemoFreePlaySession
         foreach (var part in assembly)
         {
             capacity += CrewCapacityOf(part.PartName);
+            // Plan 783: a captured asteroid is a part of the vessel it hangs under (plan 697), which is what an asteroid station asks for.
+            if (Periapsis.Sim.SpaceObjects.HeldAsteroid.IsRock(part))
+                caps.Add(ContractCapabilities.Asteroid);
             if (PartDefinitionByName(part.PartName) is { } definition)
             {
                 foreach (var capability in ContractModules.CapabilitiesOf(definition))
@@ -474,7 +477,53 @@ public sealed partial class DemoFreePlaySession
             UnlockedProbeCore,
             UnlockedCapability,
             RescueCabins(),
-            SurveyScienceRemaining);
+            SurveyScienceRemaining,
+            BuildContractObservations,
+            ResearchSubjectsAt);
+    }
+
+    /// <summary>
+    /// Plan 783 (field research): the subjects of the experiments the player has a part for, at <paramref name="bodyName"/> in the given science situations: one per biome where the experiment is biome-bound there, with the
+    /// science the ledger would still bank for a first recovery (<see cref="SurveyScienceRemaining"/>'s figure). Empty without a ledger that earns science, an experiment catalogue or a part catalogue.
+    /// </summary>
+    private IReadOnlyList<ResearchSubjectOption> ResearchSubjectsAt(string bodyName, IReadOnlyCollection<ScienceSituation> situations)
+    {
+        if (RealScienceLedger is not { Enabled: true } ledger || ScienceExperiments is not { } experiments || TechParts is not { } parts || World.Bodies.FirstOrDefault(x => x.Name == bodyName) is not { Name: not null } body)
+            return Array.Empty<ResearchSubjectOption>();
+        var air = (body.AtmosphereTopAltitude ?? 0.0) > 0.0;
+        var unlocked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts.Parts)
+        {
+            if (part.HiddenFromCatalogue || !PartAvailability.IsAvailable(part))
+                continue;
+            foreach (var module in part.SourceNode.Nodes)
+            {
+                if (string.Equals(module.Name, "MODULE", StringComparison.Ordinal) && module.GetValues("name") is { Count: > 0 } names && names[0].Trim() == "ModuleScienceExperiment"
+                    && module.GetValues("experimentID") is { Count: > 0 } ids)
+                    unlocked.Add(ids[0].Trim());
+            }
+        }
+        var biomes = _biomes?.BiomesOf(body.Id) ?? Array.Empty<BiomeResult>();
+        var list = new List<ResearchSubjectOption>();
+        foreach (var def in experiments.All)
+        {
+            if (!unlocked.Contains(def.Id) || (def.RequiredExperimentLevel is double level && level > ScienceExperimentLevel))
+                continue;
+            foreach (var situation in situations)
+            {
+                if (ScienceSubjects.Availability(def, situation, air) != ExperimentAvailability.Available)
+                    continue;
+                var places = def.BiomeBoundIn(situation.ToMask()) && biomes.Count > 0 ? biomes.Select(b => (BiomeResult?)b).ToList() : new List<BiomeResult?> { null };
+                foreach (var biome in places)
+                {
+                    var subject = ScienceSubjects.Build(def, bodyName, situation, biome?.Key);
+                    var remaining = ledger.Preview(ScienceEventKind.Recovered, def.Id, bodyName, situation, subject.Id, def.BaseValue * def.DataScale, 1.0);
+                    if (remaining > 0.0)
+                        list.Add(new ResearchSubjectOption(def.Id, def.Title, bodyName, situation, subject.BiomeKey, biome?.DisplayName, subject.Id, remaining));
+                }
+            }
+        }
+        return list;
     }
 
     /// <summary>
@@ -704,7 +753,7 @@ public sealed partial class DemoFreePlaySession
             _ => null,
         };
         if (!string.IsNullOrEmpty(ev.BodyName))
-            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime);
+            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId);
     }
 
     private void ContractsFlagPlanted(string body)

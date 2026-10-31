@@ -43,6 +43,20 @@ public sealed class BiomeLookup
     /// <summary>True when the body has a biome map.</summary>
     public bool HasMap(int bodyId) => _catalogue.TryGetMap(bodyId, out _);
 
+    /// <summary>The biomes of body <paramref name="bodyId"/>'s map, in the map's order (plan 783: field research lists the places a subject can be collected at); empty for a body without a map.</summary>
+    public IReadOnlyList<BiomeResult> BiomesOf(int bodyId)
+    {
+        if (!_catalogue.TryGetMap(bodyId, out var map))
+            return System.Array.Empty<BiomeResult>();
+        var list = new List<BiomeResult>(map.Attributes.Count);
+        foreach (var attribute in map.Attributes)
+        {
+            var display = Localization?.Lookup(DefaultLanguage, attribute.DisplayKey);
+            list.Add(new BiomeResult(attribute.Name, attribute.Key, string.IsNullOrWhiteSpace(display) ? attribute.DisplayKey : display!));
+        }
+        return list;
+    }
+
     /// <summary>
     /// The biome at an elevation-convention latitude/longitude on body <paramref name="bodyId"/> (the convention the
     /// elevation sampler uses; the same texel as its map). Null for a body without a map.

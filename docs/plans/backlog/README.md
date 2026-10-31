@@ -9,7 +9,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | Stub | Feature |
 |---|---|
 | [`contract-rebalance`](contract-rebalance.md) | What plan 782's contract pricing left: science asking for R results, time and risk of hand-flown goals, capacity prices, tourism on the new factors, tuning by play |
-| [`contract-missing-types`](contract-missing-types.md) | Station/base expansion, mobile outposts, asteroid stations (in the install's settings, not generated), and field research for uncollected science (owner, 2026-10-29: queued) |
+| [`contract-missing-types`](contract-missing-types.md) | What plan 783 left of expansion, mobile outposts, asteroid stations and field research: expansion request rows, a driven mobile outpost, measuring the science of a research line (owner, 2026-10-29) |
 | [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Comets, and what is left of asteroids after plan 688 (grab, drill, sample, contracts) |
 | [`pod-collect-all`](pod-collect-all.md) | Idea for later (owner, 2026-10-27: not for implementation now): a crewed pod gathers the craft's science, unlocked by a building level. Not in the original (plan 673) |
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, what remains: the lab, an abundance scanner, the rest of core heat (plan 394 did the rest) |

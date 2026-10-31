@@ -82,7 +82,8 @@ public sealed partial class ContractEngine
         {
             VesselObservation? winner = null;
             string? detail = null;
-            foreach (var v in vessels.Where(v => !anchor.Excluded.Contains(v.Key)))
+            // Plan 783: an expansion is met by the one vessel it names (which was there before, so it has no exclusion list); a new build by any new vessel.
+            foreach (var v in vessels.Where(v => !anchor.Excluded.Contains(v.Key) && (anchor.ExpandKey is null || string.Equals(v.Key, anchor.ExpandKey, StringComparison.Ordinal))))
             {
                 string? note;
                 var anchored = anchor.Kind == ParameterKind.ReachOrbit ? OrbitMet(anchor, v, out note) : BuildMet(anchor, v, out note);
@@ -548,9 +549,18 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>Science from <paramref name="body"/> reached the ledger (transmitted or recovered), taken in <paramref name="scope"/>.</summary>
-    public void OnScience(string body, ScienceScope? scope, double ut)
+    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null)
     {
         ReachMilestone("Science:" + body, body, ut);
+        // Plan 783: field research asks for results of a subject (experiment, body, situation and biome), whatever the scope: the subject id carries all of it.
+        if (subjectId is { Length: > 0 })
+        {
+            foreach (var c in _book.ActiveContracts.ToList())
+            {
+                foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ResearchSubject && p.State == ParameterState.Incomplete && string.Equals(p.SubjectId, subjectId, StringComparison.Ordinal)).ToList())
+                    MarkComplete(c, p, null, ut);
+            }
+        }
         if (scope is null)
         {
             _save?.Invoke();
