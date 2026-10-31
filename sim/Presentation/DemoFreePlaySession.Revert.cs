@@ -39,7 +39,41 @@ public sealed partial class DemoFreePlaySession
         // Plan 421: so are the reputation and the contract progress.
         ContractsLaunchMark();
         _launchStranded = StrandedVesselsToKeep(); // plan 743
+        // Plan 792: every other vessel as the launch left it (a station, a craft in orbit, debris); a revert puts exactly these back.
+        _launchOthers = new List<WorldVessel>();
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (i != PrimaryVesselIndex)
+                _launchOthers.Add(World.Vessels[i]);
+        }
         return record;
+    }
+
+    /// <summary>Plan 792: the vessels that existed besides the launched craft when it was launched (null for a flight resumed from a save, which has no such snapshot).</summary>
+    private List<WorldVessel>? _launchOthers;
+
+    /// <summary>
+    /// Plan 792: a revert undoes the flight, not the world before it: the flown craft and what the flight made (debris) go, and every other vessel is put back as the
+    /// launch left it. Without a launch snapshot (a resumed flight) the vessels that are not the controlled one and not debris stay.
+    /// </summary>
+    private void PutBackLaunchOthers()
+    {
+        var keep = new List<WorldVessel>();
+        if (_launchOthers is { } snapshot)
+            keep.AddRange(snapshot);
+        else
+        {
+            for (var i = 0; i < World.Vessels.Count; i++)
+            {
+                if (i != PrimaryVesselIndex && !IsDebrisVessel(i))
+                    keep.Add(World.Vessels[i]);
+            }
+        }
+        while (World.Vessels.Count > 0)
+            RemoveVesselCore(World.Vessels.Count - 1);
+        foreach (var vessel in keep)
+            World.AddVessel(vessel);
+        IsLanded = false; // the flown craft is gone; index 0 is not it any more (a launch reads this to see what stands on the pad)
     }
 
     /// <summary>
@@ -48,6 +82,7 @@ public sealed partial class DemoFreePlaySession
     public void RestoreLaunchClock(RevertRecord record)
     {
         Guard.ThrowIfNull(record);
+        PutBackLaunchOthers();
         World.SetUniversalTime(RevertRule.UtAfterRevert(record));
         // Plan 406: the points and progress earned in the flight go with it.
         RealScienceLedger?.RestoreLaunch();
@@ -104,6 +139,11 @@ public sealed partial class DemoFreePlaySession
         Guard.ThrowIfNull(record);
         if (record.RosterBefore is null)
             return;
+        if (World.Vessels.Count == 0)
+        {
+            World.SetRoster(record.RosterBefore.Clone()); // plan 792: no craft stands yet (the revert has not respawned it); only the roster goes back
+            return;
+        }
         var parts = World.Vessels.Count > 0 ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
         UseRosterForLaunch(record.RosterBefore.Clone(), LaunchCrew.ManifestByPartId(record.CrewManifest, parts));
     }
@@ -114,13 +154,14 @@ public sealed partial class DemoFreePlaySession
         Guard.ThrowIfNull(record);
         // Plan 743: the people and craft the accepted rescues strand stay out there; the flight is over, they are not.
         var strandedToKeep = StrandedVesselsToKeep();
-        while (World.Vessels.Count > 0)
-            World.RemoveVessel(World.Vessels.Count - 1);
-        RestoreLaunchClock(record);
+        RestoreLaunchClock(record); // plan 792: puts back every vessel but the flown craft and its debris
         if (_launchStranded is null)
         {
             foreach (var stranded in strandedToKeep)
-                World.AddVessel(stranded);
+            {
+                if (!World.Vessels.Contains(stranded))
+                    World.AddVessel(stranded);
+            }
         }
         // Plan 415: leaving for the building gives the launch charge back.
         if (FundsActive)
@@ -130,5 +171,6 @@ public sealed partial class DemoFreePlaySession
             World.SetRoster(record.RosterBefore.Clone());
         World.SetRevert(null);
         _launchStranded = null;
+        _launchOthers = null;
     }
 }

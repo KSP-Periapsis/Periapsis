@@ -53,7 +53,7 @@ public class RescueStation644Tests
     }
 
     [Fact]
-    public void A_launch_keeps_the_person_of_a_rescue_accepted_before_it_and_drops_nobody_else()
+    public void A_launch_keeps_the_person_of_a_rescue_accepted_before_it_and_every_other_vessel()
     {
         var (s, rescue) = AcceptedRescue();
         var person = rescue.Parameters[0].PersonName!;
@@ -67,7 +67,8 @@ public class RescueStation644Tests
 
         Assert.True(s.TrySpawnCraftOnPad(craftPath, catalogue, densities));
 
-        Assert.Equal(2, s.World.Vessels.Count); // the new craft and the person; the old flight's debris is gone as before
+        // Plan 792: a launch adds a craft and removes nobody (before, only the rescue's person was put back and the rest of the world was cleared).
+        Assert.Contains(s.World.Vessels, v => v.Vessel.Name == "Somebody Else");
         var index = s.StrandedVesselIndex(rescue.Id);
         Assert.True(index > DemoFreePlaySession.PrimaryVesselIndex);
         Assert.Equal(person, s.World.Vessels[index].Vessel.Name);

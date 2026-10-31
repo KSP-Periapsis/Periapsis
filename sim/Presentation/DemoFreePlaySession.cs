@@ -3234,11 +3234,27 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (catalogue == null || catalogue.Parts.Count == 0)
             return false;
 
+        // Plan 792: a launch adds a craft; it never removes the others (a station, a craft left in orbit, debris, a landed vessel). Only what stands on the launch
+        // site itself goes, as it would overlap the new craft. Before this the whole list was cleared and only the rescue contracts' vessels put back.
+        var launchPoint = surfaceBodyFixedPosition ?? PadBodyFixedPosition;
+        var keep = new List<(WorldVessel Entry, Quat? Held)>();
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var other = World.Vessels[i];
+            if (other.LandedBodyFixed is Vec3 landedAt && other.Vessel.DominantBodyId == PadBodyId && (landedAt - launchPoint).Magnitude < LaunchSiteClearMetres)
+                continue;
+            // The controlled vessel's own state is the session's: when it rests on the launch point it is in the way too.
+            if (i == PrimaryVesselIndex && IsLanded && other.Vessel.DominantBodyId == PadBodyId && TryGetPrimaryRelativeState(out var primaryRel, out _)
+                && FindBody(World, PadBodyId) is { } padBody
+                && (BodyFixedFrame.FromInertial(primaryRel.Position, padBody.RotationAngleAt(UniversalTime)) - launchPoint).Magnitude < LaunchSiteClearMetres)
+                continue;
+            keep.Add((other, _heldAttitudeBodyFixed.TryGetValue(i, out var heldQ) ? heldQ : null));
+        }
+        var strandedToKeep = StrandedVesselsToKeep(); // plan 644
         _unpacked.Clear();
         _crashPieces.Clear(); // plan 729
         _separating.Clear();
         _heldAttitudeBodyFixed.Clear();
-        var strandedToKeep = StrandedVesselsToKeep(); // plan 644
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
 
@@ -3253,7 +3269,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 altitudeAboveSurface: 0,
                 absoluteCraftPath, catalogue, resourceDensities,
                 ref thruster, ref aft, ref source, _localization, _dragCubesByPartName, NoteMissingParts))
+        {
+            // Plan 792: a craft that cannot be built does not cost the vessels that were there.
+            while (World.Vessels.Count > 0)
+                World.RemoveVessel(World.Vessels.Count - 1);
+            foreach (var (entry, held) in keep)
+            {
+                if (held is { } heldAttitude)
+                    _heldAttitudeBodyFixed[World.Vessels.Count] = heldAttitude;
+                World.AddVessel(entry);
+            }
             return false;
+        }
 
         _thruster = thruster;
         AftClearance = aft;
@@ -3319,10 +3346,22 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         _heldThrottle = null;
 
         // Plan 644: the people and craft the accepted rescues strand stay out there after the primary (they come after it, so the primary keeps its index).
+        foreach (var (entry, held) in keep)
+        {
+            if (held is { } heldAttitude)
+                _heldAttitudeBodyFixed[World.Vessels.Count] = heldAttitude;
+            World.AddVessel(entry);
+        }
         foreach (var stranded in strandedToKeep)
-            World.AddVessel(stranded);
+        {
+            if (!World.Vessels.Contains(stranded))
+                World.AddVessel(stranded);
+        }
         return true;
     }
+
+    /// <summary>Plan 792: a vessel held on the ground this close to the launch point (metres) is in the new craft's way and does not stay.</summary>
+    private const double LaunchSiteClearMetres = 100.0;
 
     /// <summary>
     /// Shared craft load used by <see cref="Create"/> and <see cref="TrySpawnCraftOnPad"/>.
