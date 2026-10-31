@@ -454,7 +454,7 @@ public partial class Boot
                 () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
             {
                 TextureCatalog = _bodies?.SharedCatalog,
-                SubassembliesDirectory = () => slug is null ? null : folder.SubassembliesPath(slug), // plan 751
+                SubassembliesDirectory = () => ActiveGameSlug is { } activeSlug ? folder.SubassembliesPath(activeSlug) : null, // plan 751; read at use, the editor outlives a game switch (plan 809)
                 BodyConfigText = _boot?.StockBodiesConfigText,
                 Availability = () => _session?.PartAvailability,
                 FundsSession = () => _session,

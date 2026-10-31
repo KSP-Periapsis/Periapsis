@@ -165,6 +165,7 @@ public sealed partial class CataloguePanel : Control
         if (_category != SubassembliesCategory && ShownIn(_category).Count == 0 && string.IsNullOrWhiteSpace(_search))
             _category = FirstCategoryWithParts();
         Rebuild();
+        UpdateSubassembliesButton();
     }
 
     // ---- plan 751: subassemblies ---------------------------------------------------------------------------------------------
@@ -228,6 +229,21 @@ public sealed partial class CataloguePanel : Control
     {
         if (_grid is not null && _category == SubassembliesCategory)
             Rebuild();
+        UpdateSubassembliesButton();
+    }
+
+    /// <summary>True when the game has at least one subassembly (read from the folder at the last refresh): the category's button is drawn at full strength, dimmed when there are none.</summary>
+    public bool SubassembliesEnabled { get; private set; }
+
+    /// <summary>Reads the library and sets the category button's strength: the folder is read here, not when the editor was built, so a subassembly saved earlier (or in the other building) always counts.</summary>
+    private void UpdateSubassembliesButton()
+    {
+        SubassembliesEnabled = (SubassemblySource?.Invoke()?.Count ?? 0) > 0;
+        if (_iconButtons.TryGetValue(SubassembliesCategory, out var entry))
+        {
+            entry.Button.Disabled = false;
+            entry.Button.Modulate = SubassembliesEnabled || _category == SubassembliesCategory ? UiTheme.NoModulate : new Color(1f, 1f, 1f, 0.5f);
+        }
     }
 
     private IReadOnlyList<SubassemblyInfo> ShownSubassemblies()
@@ -510,6 +526,7 @@ public sealed partial class CataloguePanel : Control
         if (_searchField is not null)
             _searchField.Text = "";
         Rebuild();
+        UpdateSubassembliesButton();
     }
 
     /// <summary>Sets the search text (what typing in the field does).</summary>

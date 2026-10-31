@@ -63,7 +63,26 @@ public sealed partial class EditorCheck
 
     private void AddSubassemblyScript()
     {
+        // Plan 809: a file already in the game's Subassemblies folder before the editor opens enables the category and is listed (it is taken away again below).
+        const string Seeded = "Seeded before opening";
+        Do(() =>
+        {
+            Directory.CreateDirectory(SubassemblyFolder);
+            File.WriteAllText(SubassemblyLibrary.PathFor(SubassemblyFolder, Seeded), "ship = " + Seeded + "\nversion = 1.12.5\ntype = Debris\n");
+        });
         OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            Check(Editor.Catalogue.SubassembliesEnabled, "a file present before the editor opens must enable the Subassemblies category");
+            Check(Editor.Catalogue.CategoryButton(CataloguePanel.SubassembliesCategory) is { Disabled: false } button && button.Modulate.A > 0.99f, "the category button must be enabled and at full strength");
+            Editor.Catalogue.SelectCategory(CataloguePanel.SubassembliesCategory);
+            Check(Editor.Catalogue.ListedSubassemblyNames.SequenceEqual(new[] { Seeded }), "the seeded subassembly must be listed: " + string.Join(", ", Editor.Catalogue.ListedSubassemblyNames));
+            _report["seededListed"] = Editor.Catalogue.ListedSubassemblyNames.Count;
+            File.Delete(SubassemblyLibrary.PathFor(SubassemblyFolder, Seeded));
+            Editor.Catalogue.RefreshSubassemblies();
+            Check(!Editor.Catalogue.SubassembliesEnabled && Editor.Catalogue.ListedSubassemblyNames.Count == 0, "with the folder empty again the category must read as empty");
+            Editor.Catalogue.SelectCategory(Editor.Catalogue.Categories[0]);
+        });
         AddBuild();
         string Decoupler() => Editor.Draft.Entries.First(e => e.PartName == "radialDecoupler").EntryId;
         string Tank() => Editor.Draft.Entries[IndexOf("fuelTank")].EntryId;
