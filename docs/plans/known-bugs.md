@@ -41,6 +41,13 @@ The owner sees no debris in the tracking station (game with a craft in a 73 x 90
 dropped stages are kept as vessels in orbit (or destroyed/never saved), and whether the tracking station's list and map
 filter out debris (the original lists debris under its own type filter and draws its orbits).
 
+Traced 2026-10-31 (agent, `TrackingDebrisTests`): in the sim a stage dropped in a 73 x 90 km orbit is kept as a vessel of type Debris, is in
+`ToFlightSaveText` (2 vessels), survives hub entry (`DestroyDoomedUnloadedVessels` removes nothing) and is a row under the Debris filter
+(`VesselList` -> `TrackingStationModel.Rows`/`Filter`, situation Orbiting); one dropped at 30 km on a falling path is destroyed when unloaded,
+as the original. The map draws debris dots (`MapView.Station`). So no code path drops it in these cases, and the owner's `sandbox-63` save
+holds only the one vessel. Still open: which staging the owner did (a stage dropped in the air on the way up is destroyed by design). Ask
+for the repro: where was the stage dropped, and was the tracking station opened right after?
+
 ### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
 
 `-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet.
