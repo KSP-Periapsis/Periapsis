@@ -335,8 +335,8 @@ public sealed partial class EditorCheck
                 {
                     var wing = BoundsOf(2);
                     var thin = Thinnest(Extent(wing));
-                    if (TruthHit(2) is not { } truth || Math.Abs(Comp(truth.Normal, thin)) < 0.5)
-                        return true; // the cursor is off the wing's face (the triangle's empty corner)
+                    if (TruthHit(2) is not { } truth || Math.Abs(Comp(truth.Normal, thin)) < 0.98)
+                        return true; // the cursor is off the wing's flat face: the triangle's empty corner, or the drawn rounded rim (plan 804: at the rim the drawn normal is tilted 30 degrees while the collider's side face is the mount's, a 9 mm miss of the face)
                     hits++;
                     var c = Editor.Placement.Candidate;
                     if (c is not { Surface: true } || c.ParentEntryId != Entry(2).EntryId)

@@ -29,10 +29,6 @@ already skip the node's own part. `-harness editor-fixes -p754 nodes` now also a
 of the root seen from above and the far side (only their own bodies in the way), and both take the part, so the owner's case
 is not reproduced. Needs the owner's exact steps (which part, which node, which view, what was attached above it).
 
-### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
-
-`-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet. The 2026-10-31 sweep (`docs/plans/sweep-2026-10-31.md`) saw the same message and the same 0.481 on `origin/main` `1cd4c892` and on this morning's `74a80e12`, so no merge of 2026-10-31 caused it. The failed check is the 25-point cursor sweep over the wing's flat face (`wingFaceSweep`), after the point and parent checks passed; the run goes on and writes its pictures.
-
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
 Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
