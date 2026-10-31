@@ -17,11 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Editor crew panel: no "empty" choice for a seat - [reported, owner 2026-10-31]
-
-In the editor's crew panel a seat's list offers only the available crew. It should start with an empty option (leave the
-seat unfilled) before all the available crew, as in the original.
-
 ### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
 
 `-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet.

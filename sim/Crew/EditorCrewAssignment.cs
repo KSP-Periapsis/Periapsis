@@ -103,7 +103,7 @@ public sealed class EditorCrewAssignment
     }
 
     /// <summary>
-    /// Plan 640: everything one seat can be set to, in the order a list shows it: the default fill, each eligible person not seated elsewhere (tourists included, last), then empty. The seat's own current
+    /// Plan 640: everything one seat can be set to, in the order a list shows it: empty (the seat left unfilled, as in the original), the default fill, then each eligible person not seated elsewhere (tourists included, last). The seat's own current
     /// person is included.
     /// </summary>
     public IReadOnlyList<string> Options(int partIndex, int seatIndex)
@@ -112,10 +112,9 @@ public sealed class EditorCrewAssignment
             _choices.SelectMany(kv => kv.Value.Where((_, k) => !(kv.Key == partIndex && k == seatIndex))), StringComparer.Ordinal);
         var people = Eligible().Where(n => !taken.Contains(n)).ToList();
         bool Tourist(string n) => _roster.Find(n) is { Role: CrewRole.Tourist };
-        var list = new List<string> { Auto };
+        var list = new List<string> { Empty, Auto };
         list.AddRange(people.Where(n => !Tourist(n)));
         list.AddRange(people.Where(Tourist));
-        list.Add(Empty);
         return list;
     }
 

@@ -431,7 +431,7 @@ public sealed partial class EditorCheck
             var choices = Editor.CrewWindow.PickChoices;
             _report["pickChoices"] = choices.ToArray();
             Check(choices.Contains("Tilly Tourist"), "the seat list must offer the tourist: " + string.Join(", ", choices));
-            Check(choices[0] == EditorCrewAssignment.Auto && choices[^1] == EditorCrewAssignment.Empty && choices[^2] == "Tilly Tourist", "the list is the default, the professions, the tourists, empty: " + string.Join(", ", choices));
+            Check(choices[0] == EditorCrewAssignment.Empty && choices[1] == EditorCrewAssignment.Auto && choices[^1] == "Tilly Tourist", "the list is empty, the default, the professions, the tourists: " + string.Join(", ", choices));
             Check(Editor.CrewWindow.PickButton("Tilly Tourist")!.Text.Contains("Tourist (Tourist)", StringComparison.Ordinal), "the tourist's row names the trait: " + Editor.CrewWindow.PickButton("Tilly Tourist")!.Text);
         });
         Add(() => _stepSeconds > 0.3);

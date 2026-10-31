@@ -177,16 +177,28 @@ public class Contracts640Tests
     }
 
     [Fact]
-    public void A_seats_list_offers_the_default_the_professions_the_tourists_and_empty_in_that_order()
+    public void A_seats_list_offers_empty_first_then_the_default_the_professions_and_the_tourists()
     {
         var crew = new EditorCrewAssignment(RosterWithTourist()) { StarsOf = _ => "***" };
         var options = crew.Options(0, 0);
-        Assert.Equal(EditorCrewAssignment.Auto, options[0]);
-        Assert.Equal("Tilly Tourist", options[^2]);
-        Assert.Equal(EditorCrewAssignment.Empty, options[^1]);
+        Assert.Equal(EditorCrewAssignment.Empty, options[0]);
+        Assert.Equal(EditorCrewAssignment.Auto, options[1]);
+        Assert.Equal("Tilly Tourist", options[^1]);
         Assert.Equal(crew.Eligible().Count + 2, options.Count);
         Assert.Equal("Tilly Tourist (Tourist)", crew.Describe("Tilly Tourist")); // a tourist has no level
         Assert.EndsWith(" ***)", crew.Describe(crew.Eligible()[0]));
+    }
+
+    [Fact]
+    public void Choosing_empty_from_the_list_empties_the_seat_and_the_manifest_leaves_it_unfilled()
+    {
+        var crew = new EditorCrewAssignment(CrewRoster.Default());
+        var first = crew.Eligible()[0];
+        Assert.True(crew.Set(3, 0, 2, first));
+        Assert.True(crew.Set(3, 1, 2, EditorCrewAssignment.Auto));
+        Assert.True(crew.Set(3, 0, 2, EditorCrewAssignment.Empty));
+        Assert.Equal(EditorCrewAssignment.Empty, crew.SeatsOf(3, 2)[0]);
+        Assert.Empty(crew.Manifest()![3]);
     }
 
     [Fact]
