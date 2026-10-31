@@ -52,7 +52,8 @@ right (owner) and only the "launch now" label comes early: find the ~68 s thresh
 it a few seconds. **Correction, owner later the same day:** launching at the true T-0 (timed 68 s past "launch now"
 with a stopwatch) still put the craft 122 km ahead of the target, both in a 160 km circular orbit. So the computed
 launch time is also too early: the countdown should run longer. The calculator showed a phase angle of -29 deg (target
-behind the site); the owner ended about 9 deg ahead of the target, so for that craft about -20 deg was right (estimate). Check the ascent-time estimate and the phase-angle
+behind the site); the owner ended about 9 deg ahead of the target, so for that craft about -20 deg was right (estimate). Owner flew it at -20 deg: still 50 km (about 4 deg) ahead, so the
+right angle for that craft and ascent is about -16 deg, 13 deg less than the calculator's -29. Check the ascent-time estimate and the phase-angle
 lead (e.g. the target's motion during the ascent, the launch site's eastward speed or the body's rotation counted
 with the wrong sign or missing), and test with a stock ascent: the craft reaches the target's orbit within a few km of it. The countdown shows minutes and seconds all along (owner), so it is not rounding: the "launch
 now" threshold is about 60 s, or the computed launch time is a minute off (e.g. an ascent-time lead subtracted twice or
