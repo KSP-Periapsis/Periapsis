@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Launching onto an occupied pad removes the craft standing there - [verified, plan 794]
+
+Plan 794 keeps every vessel through a launch, except one within 100 m of the launch point, which is dropped because it
+would overlap the new craft. The original refuses the launch instead ("pad obstructed", with the choice to recover the
+craft standing there). Do the same: offer recover or cancel, never delete silently.
+
 ### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
 
 A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
