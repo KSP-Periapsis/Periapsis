@@ -35,8 +35,12 @@ public sealed record VesselObservation(
     IReadOnlyList<string>? Capabilities = null,
     Vec3? BodyFixed = null,
     string? Biome = null,
-    string? Pid = null)
+    string? Pid = null,
+    IReadOnlyList<int>? HeldRockClasses = null)
 {
+    /// <summary>Plan 786: true when the vessel holds a captured asteroid of size class <paramref name="sizeClass"/> (0..8).</summary>
+    public bool HoldsRock(int sizeClass) => HeldRockClasses is not null && HeldRockClasses.Contains(sizeClass);
+
     /// <summary>
     /// Plan 777: what a contract remembers a vessel by: its own id (<see cref="Pid"/>), never its name (two vessels can share a name, and the craft's default name is one every launch gets). A host that gives no id
     /// (a test) is told apart by name.

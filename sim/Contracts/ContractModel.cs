@@ -102,6 +102,12 @@ public enum ParameterKind
 
     /// <summary>Plan 783 (our own design, field research): bring back the result of one experiment at one body, situation and biome (the science subject), which the player has not collected yet.</summary>
     ResearchSubject,
+
+    /// <summary>Plan 786 (the install's ARM type): hold a captured asteroid of one size class at a body, in orbit of it or landed on it, that was not held when the contract was accepted.</summary>
+    DeliverAsteroid,
+
+    /// <summary>Plan 786 (the install's Sentinel type): have survey telescopes find a number of unknown objects (of one size class, or any).</summary>
+    MapAsteroids,
 }
 
 /// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
@@ -340,6 +346,14 @@ public sealed class ContractParameter
     [JsonProperty("biome", NullValueHandling = NullValueHandling.Ignore)]
     public string? BiomeName { get; set; }
 
+    /// <summary>Plan 786: the asteroid size class (0..8, A..I) a <see cref="ParameterKind.DeliverAsteroid"/> asks to hold, or a <see cref="ParameterKind.MapAsteroids"/> asks to find; null for any class (mapping only).</summary>
+    [JsonProperty("rockClass", NullValueHandling = NullValueHandling.Ignore)]
+    public int? RockClass { get; set; }
+
+    /// <summary>Plan 786: how many unknown objects the survey has found for a <see cref="ParameterKind.MapAsteroids"/> so far (its goal is <see cref="Count"/>).</summary>
+    [JsonProperty("mapped")]
+    public int Mapped { get; set; }
+
     /// <summary>The people a <see cref="ParameterKind.ReturnPeople"/> brings home, or who have to be aboard for a <see cref="ParameterKind.ReachSituation"/> of a tour.</summary>
     [JsonProperty("people")]
     public List<string> People { get; set; } = new();
@@ -538,7 +552,13 @@ public static class ContractTypes
     public const string Explore = "Explore";
 
     /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
-    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch };
+    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch, Arm, Sentinel };
+
+    /// <summary>Plan 786: the install's asteroid recovery type (<c>ARM</c>): capture an asteroid and bring it to a body.</summary>
+    public const string Arm = "ARM";
+
+    /// <summary>Plan 786: the install's survey type (<c>Sentinel</c>): find unknown objects with a survey telescope.</summary>
+    public const string Sentinel = "Sentinel";
 
     /// <summary>
     /// Plan 783, our own design (not in the install): gather the science of experiments at a place the player has not collected from yet. Priced and limited like the science type, whose rewards and expiry

@@ -27,6 +27,12 @@ public static class SpaceObjectRules
     /// <summary>Most untracked space objects around the home body [C] (<c>homeBodySpawnGroupMaxLimit</c>).</summary>
     public const int HomeMaxUntracked = 10;
 
+    /// <summary>Plan 786: how many more untracked space objects each active survey telescope allows [C] (<c>perSentinelSpawnGroupMaxLimit</c>, docs/41 section 2.1).</summary>
+    public const int PerSurveyTelescopeUntracked = 10;
+
+    /// <summary>Plan 786: how far from a rock's surface a person can take a sample of it, metres [H] (a person's reach; docs/41 section 10).</summary>
+    public const double SampleReachMetres = 3.0;
+
     // ---- orbits of spawned asteroids: docs/41 §3.4, 257 saved star-orbiting asteroids [P] ----
 
     /// <summary>Semi-major axis as a multiple of the home body's, lowest [P] (0.997 observed).</summary>

@@ -181,6 +181,13 @@ public sealed class ContractPricing
         }
     }
 
+    /// <summary>Plan 786: the total pay of an asteroid recovery: the base, more for each size class above A, times the place (home 1, else the landing's factor for a landing, the reach's for an orbit).</summary>
+    public double ArmPay(ContractBodyInfo body, int sizeClass, bool landing) =>
+        _tuning.ArmBase * (1.0 + _tuning.ArmPerClass * System.Math.Max(0, sizeClass)) * (body.IsHome ? 1.0 : landing ? Land(body) : Reach(body));
+
+    /// <summary>Plan 786: the total pay of a mapping contract: the objects times the per-object pay times the install's multiplier of the variant (0.25 any object, 0.3 one class).</summary>
+    public double SentinelPay(int objects, double typeMultiplier) => _tuning.SentinelBase * objects * typeMultiplier;
+
     /// <summary>Plan 783: the total pay of a field research contract: the science base times the share, times each experiment's unit at the place.</summary>
     public double FieldResearchPay(ContractBodyInfo body, ScienceSituation situation, int experiments) =>
         _tuning.ScienceBase * _tuning.FieldResearchShare * FieldResearchUnit(body, situation) * experiments;

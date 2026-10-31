@@ -347,6 +347,22 @@ public sealed class MissionControlModel
                 if (p.Amount is double worth)
                     lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
                 break;
+            case ParameterKind.DeliverAsteroid:
+            {
+                // Plan 786: the rock held, then the place; each lit from the vessel flown. A rock held at the accept does not count (a new one is asked for).
+                var askedFor = live is not null && !done && _session.ContractsActive ? live : null;
+                var rockText = "Holding a captured asteroid of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(p.RockClass ?? 0);
+                lines.Add(rockText);
+                conditions.Add(new MissionControlCondition(rockText, done || (askedFor is not null && askedFor.HoldsRock(p.RockClass ?? 0))));
+                var placeText = (p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body");
+                lines.Add(placeText);
+                conditions.Add(new MissionControlCondition(placeText, done || (askedFor is not null && ContractEngine.BuildPlaceMet(p, askedFor))));
+                break;
+            }
+            case ParameterKind.MapAsteroids:
+                // Plan 786: the survey's progress (the engine's note) is the line; the class asked is in the title.
+                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + (p.RockClass is int mapClass ? " of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass) : "") + " with a survey telescope in space");
+                break;
             case ParameterKind.RecoverPart:
                 // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).
                 lines.Add(p.TestSituation == ContractSituation.Landed && p.Latitude is double strandedLat && p.Longitude is double strandedLon

@@ -371,6 +371,16 @@ public sealed partial class DemoFreePlaySession
                 foreach (var tank in inventory.Tanks)
                     resources[tank.Definition.Name] = (resources.TryGetValue(tank.Definition.Name, out var held) ? held : 0.0) + tank.Amount;
             }
+            // Plan 786: the size classes of the captured asteroids the vessel holds (an ARM contract asks for one).
+            List<int>? heldRocks = null;
+            if (capabilities.Contains(ContractCapabilities.Asteroid) && entry.AssemblyParts is { } holding)
+            {
+                foreach (var part in holding)
+                {
+                    if (Periapsis.Sim.SpaceObjects.HeldAsteroid.IsRock(part) && Periapsis.Sim.SpaceObjects.HeldAsteroid.TryRead(part, out var rock))
+                        (heldRocks ??= new List<int>()).Add(rock.SizeClass);
+                }
+            }
             Vec3? bodyFixed = state is { } fixedState ? BodyFixedFrame.FromInertial(fixedState.Position, body.RotationAngleAt(World.UniversalTime)) : null;
             return new VesselObservation(
                 string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
@@ -393,7 +403,8 @@ public sealed partial class DemoFreePlaySession
                 capabilities,
                 bodyFixed,
                 Biome: state is { } biomeState && _biomes?.AtInertialPosition(body.Id, biomeState.Position, body.RotationAngleAt(World.UniversalTime)) is { } biomeHere && !string.IsNullOrEmpty(biomeHere.DisplayName) ? biomeHere.DisplayName : null,
-                Pid: entry.Pid);
+                Pid: entry.Pid,
+                HeldRockClasses: heldRocks);
         }
     }
 

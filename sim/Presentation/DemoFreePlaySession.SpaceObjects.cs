@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Periapsis.Data.Config;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.SpaceObjects;
 using Periapsis.Sim.Vessel;
 using Periapsis.Sim.World;
@@ -57,26 +58,63 @@ public sealed partial class DemoFreePlaySession
     /// Plan 772 (owner): whether objects nobody tracks can be detected now: the tracking station's level allows it (<see cref="FacilityLimitKeys.TrackedObjectClass"/>; a game without levels
     /// allows it), or a vessel with the infrared survey telescope is in space (orbiting, escaping or on a sub-orbital path, not landed).
     /// </summary>
-    public bool UnknownObjectsDetectable
+    public bool UnknownObjectsDetectable => LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0 || ActiveSurveyTelescopeCount() > 0;
+
+    /// <summary>
+    /// Plan 786: how many vessels carry a survey telescope in space (orbiting, escaping or on a sub-orbital path; a vessel on the ground does not survey). Each raises the untracked ceiling
+    /// (<see cref="SpaceObjectRules.PerSurveyTelescopeUntracked"/>) and counts for the mapping contracts.
+    /// </summary>
+    public int ActiveSurveyTelescopeCount()
     {
-        get
+        if (_partCatalogueByName is null)
+            return 0;
+        var n = 0;
+        for (var i = 0; i < World.Vessels.Count; i++)
         {
-            if (LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0)
-                return true;
-            if (_partCatalogueByName is null)
-                return false;
-            for (var i = 0; i < World.Vessels.Count; i++)
-            {
-                var entry = World.Vessels[i];
-                if (entry.Kind == VesselKind.SpaceObject || entry.Kind == VesselKind.GroundFixture || !CarriesSurveyTelescope(entry))
-                    continue;
-                var body = FindBody(World, entry.Vessel.DominantBodyId);
-                var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body), IsSplashedVessel(i));
-                if (situation is VesselSituation.Orbiting or VesselSituation.Escaping or VesselSituation.SubOrbital)
-                    return true;
-            }
-            return false;
+            var entry = World.Vessels[i];
+            if (entry.Kind == VesselKind.SpaceObject || entry.Kind == VesselKind.GroundFixture || !CarriesSurveyTelescope(entry))
+                continue;
+            var body = FindBody(World, entry.Vessel.DominantBodyId);
+            var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body), IsSplashedVessel(i));
+            if (situation is VesselSituation.Orbiting or VesselSituation.Escaping or VesselSituation.SubOrbital)
+                n++;
         }
+        return n;
+    }
+
+    // ---- plan 786: the survey finds unknown objects and says so ------------------------------------------------------------------------
+
+    private HashSet<string>? _foundObjects;
+
+    /// <summary>
+    /// Plan 786 (docs/41 section 10): a notification when an object nobody tracks becomes known to the player. The first look after a load or a start takes the objects already detectable as known (no message
+    /// for what was there); after it, each pass names the ones newly detectable, in one message for several. A survey telescope in space that finds them also counts them for a mapping contract.
+    /// </summary>
+    private void AnnounceFoundObjects()
+    {
+        var telescopes = ActiveSurveyTelescopeCount();
+        var detectable = telescopes > 0 || LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0;
+        var first = _foundObjects is null;
+        _foundObjects ??= new HashSet<string>(StringComparer.Ordinal);
+        if (!detectable)
+            return;
+        List<AsteroidState>? fresh = null;
+        foreach (var entry in World.Vessels)
+        {
+            if (entry.Kind != VesselKind.SpaceObject || entry.SpaceObject is not { IsTracked: false } rock || !_foundObjects.Add(rock.Name))
+                continue;
+            (fresh ??= new List<AsteroidState>()).Add(rock);
+        }
+        if (fresh is null || first)
+            return;
+        var by = telescopes > 0 ? "The survey telescope" : "The tracking station";
+        var title = fresh.Count == 1 ? "Unknown object detected" : fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " unknown objects detected";
+        var detail = fresh.Count == 1
+            ? by + " has found a class " + SpaceObjectRules.Letter(fresh[0].SizeClass) + " object. Track it from the tracking station to learn more."
+            : by + " has found " + fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " objects, up to class " + SpaceObjectRules.Letter(fresh.Max(r => r.SizeClass)) + ". Track them from the tracking station to learn more.";
+        PostMessage(MessageCategory.General,MessageSeverity.Good, title, detail, toast: true);
+        if (telescopes > 0 && ContractsActive)
+            Contracts!.OnAsteroidsMapped(fresh.Select(r => r.SizeClass).ToList(), World.UniversalTime);
     }
 
     private bool CarriesSurveyTelescope(WorldVessel entry)
@@ -135,6 +173,7 @@ public sealed partial class DemoFreePlaySession
         var ut = World.UniversalTime;
         var next = double.PositiveInfinity;
         var untracked = 0;
+        var surveyCeiling = SpaceObjectRules.HomeMaxUntracked;
         for (var i = World.Vessels.Count - 1; i > PrimaryVesselIndex; i--)
         {
             var entry = World.Vessels[i];
@@ -158,7 +197,8 @@ public sealed partial class DemoFreePlaySession
             var scenario = World.ResourceScenario!;
             var spawned = SpaceObjectScenario.ReadSpawnCount(scenario);
             var nextSpawn = SpaceObjectScenario.ReadNextSpawn(scenario);
-            var due = SpaceObjectScenario.SpawnsDue(ut, untracked, nextSpawn);
+            surveyCeiling = SpaceObjectRules.HomeMaxUntracked + ActiveSurveyTelescopeCount() * SpaceObjectRules.PerSurveyTelescopeUntracked;
+            var due = SpaceObjectScenario.SpawnsDue(ut, untracked, nextSpawn, ActiveSurveyTelescopeCount());
             if (due > 0 || double.IsNaN(nextSpawn))
             {
                 for (var k = 0; k < due; k++)
@@ -171,11 +211,13 @@ public sealed partial class DemoFreePlaySession
                 nextSpawn = ut + SpaceObjectScenario.NextInterval(seed, spawned);
                 SpaceObjectScenario.Write(scenario, nextSpawn, spawned);
             }
-            next = System.Math.Min(next, untracked < SpaceObjectRules.HomeMaxUntracked ? nextSpawn : double.PositiveInfinity);
+            next = System.Math.Min(next, untracked < surveyCeiling ? nextSpawn : double.PositiveInfinity);
         }
 
-        // Nothing can change before the nearest of the two; an hour of rest is only a safety net (a tracking change wakes the pass at once).
-        _spaceObjectWorkUt = double.IsInfinity(next) ? ut + 3600.0 : next;
+        AnnounceFoundObjects();
+
+        // Nothing can change before the nearest of the two; ten minutes of rest is only a safety net (a tracking change wakes the pass at once; a telescope reaching space is seen within it).
+        _spaceObjectWorkUt = System.Math.Min(double.IsInfinity(next) ? ut + 600.0 : next, ut + 600.0);
     }
 
     /// <summary>The star's body id and the home body's semi-major axis about it, from the body data; false when the home body has no orbit about a parent.</summary>

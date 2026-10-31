@@ -54,12 +54,14 @@ public static class SpaceObjectScenario
     /// How many objects a spawn pass makes [H]: enough to bring the untracked count up to <see cref="SpaceObjectRules.HomeMinUntracked"/> at once (a new game or a quiet stretch),
     /// and one more once the spawn time has come while the count is under <see cref="SpaceObjectRules.HomeMaxUntracked"/>. Never more than the maximum in all.
     /// </summary>
-    public static int SpawnsDue(double universalTime, int untracked, double nextSpawnUt)
+    public static int SpawnsDue(double universalTime, int untracked, double nextSpawnUt, int surveyTelescopes = 0)
     {
+        // Plan 786: each active survey telescope raises the ceiling (the install's perSentinelSpawnGroupMaxLimit).
+        var max = SpaceObjectRules.HomeMaxUntracked + System.Math.Max(0, surveyTelescopes) * SpaceObjectRules.PerSurveyTelescopeUntracked;
         var due = System.Math.Max(0, SpaceObjectRules.HomeMinUntracked - untracked);
-        if (due == 0 && (double.IsNaN(nextSpawnUt) || universalTime >= nextSpawnUt) && untracked < SpaceObjectRules.HomeMaxUntracked)
+        if (due == 0 && (double.IsNaN(nextSpawnUt) || universalTime >= nextSpawnUt) && untracked < max)
             due = 1;
-        return System.Math.Min(due, SpaceObjectRules.HomeMaxUntracked - untracked);
+        return System.Math.Min(due, max - untracked);
     }
 
     private static string? Read(ConfigNode? scenario, string key)

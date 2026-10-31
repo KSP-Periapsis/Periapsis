@@ -46,7 +46,9 @@ public sealed partial class ContractGenerator
         if (maxChance <= 0.0)
             return null;
         // [H]: an outpost on the home body is not built, so one there is not expanded either (plan 636's rule for new outposts).
-        var assets = world.FleetNow.Where(v => IsAssetOf(v, station) && world.Find(v.Body) is { IsSun: false } b && (station || !b.IsHome)).ToList();
+        var assets = world.FleetNow.Where(v => IsAssetOf(v, station) && world.Find(v.Body) is { IsSun: false } b && (station || !b.IsHome)
+            // Owner, 2026-10-31: only a station with a docking port (ModuleDockingNode) is asked to be enlarged; outposts are unaffected.
+            && (!station || v.Can(ContractCapabilities.DockingPort))).ToList();
         var free = assets.Where(v => !Duplicate(book, def.Name, c => c.Parameters.Any(p => string.Equals(p.ExpandKey, v.Key, StringComparison.Ordinal)))).ToList();
         if (free.Count == 0)
             return null;

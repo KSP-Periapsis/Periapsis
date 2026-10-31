@@ -39,7 +39,20 @@ public class ContractVariantTests
     }
 
     private static VesselObservation Station(string name, int seats, params string[] capabilities) =>
-        ContractFixture426.Obs(name, "Home", ContractSituation.Orbiting, 100_000, "Station", seats, capabilities);
+        ContractFixture426.Obs(name, "Home", ContractSituation.Orbiting, 100_000, "Station", seats, capabilities.Append(ContractCapabilities.DockingPort).Distinct().ToArray());
+
+    [Fact]
+    public void A_station_without_a_docking_port_is_never_asked_to_be_enlarged()
+    {
+        var generator = Generator();
+        var book = Book("Launch", "Space", "Orbit:Home");
+        var portless = ContractFixture426.Obs("Closed", "Home", ContractSituation.Orbiting, 100_000, "Station", 4);
+        var withPort = Station("Open", 4);
+        var made = Draw(generator, book, World(portless, withPort, Station("Open 2", 2)), ContractTypes.Station, 300).Where(Expands).ToList();
+        Assert.NotEmpty(made);
+        Assert.DoesNotContain(made, c => c.Parameters[0].ExpandKey == "Closed");
+        Assert.DoesNotContain(Draw(generator, book, World(portless, ContractFixture426.Obs("Closed 2", "Home", ContractSituation.Orbiting, 100_000, "Station", 2)), ContractTypes.Station, 200), Expands);
+    }
 
     private static VesselObservation Outpost(string name, int seats, params string[] capabilities) =>
         ContractFixture426.Obs(name, "Moon", ContractSituation.Landed, 0, "Base", seats, capabilities);
@@ -94,7 +107,8 @@ public class ContractVariantTests
             Assert.Equal(vessel + added, p.Count);
             // It already has an antenna: only a capability it lacks can be asked for, none on one star, one on two, two on three.
             Assert.DoesNotContain(ContractCapabilities.Antenna, p.Capabilities);
-            Assert.Equal((int)c.Prestige, p.Capabilities.Count);
+            // It has antenna and port: only power is left to ask for (none on one star, one otherwise).
+            Assert.Equal(System.Math.Min((int)c.Prestige, 1), p.Capabilities.Count);
             Assert.Equal(ContractTextKeys.ExpandStationTitle, c.TitleKey);
             Assert.Equal(new List<string> { p.ExpandKey! }, c.TitleArgs);
             Assert.Equal(generator.Pricing.ExpansionPay(ContractFixture426.Home, true, added, p.Capabilities.Count), c.Rewards.AdvanceFunds + c.Rewards.RewardFunds, 0);

@@ -124,6 +124,8 @@ public sealed partial class ContractGenerator
             ContractTypes.Base => MakeBuild(book, world, def, allowed, rng, reputationFraction, station: false),
             ContractTypes.Tour => MakeTour(book, world, def, allowed, rng, reputationFraction),
             ContractTypes.FieldResearch => MakeFieldResearch(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Arm => MakeArm(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Sentinel => MakeSentinel(book, world, def, allowed, rng, reputationFraction),
             _ => null,
         };
         if (contract is null)

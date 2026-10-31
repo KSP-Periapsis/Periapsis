@@ -141,6 +141,13 @@ public sealed partial class ContractEngine
                 case ParameterKind.TestPart:
                     changed |= EvaluateTest(c, p, ut, vessels);
                     break;
+                case ParameterKind.DeliverAsteroid:
+                    if (vessels.FirstOrDefault(v => !p.Excluded.Contains(v.Key) && DeliverMet(p, v)) is { } delivered)
+                    {
+                        MarkComplete(c, p, delivered.Name, ut);
+                        changed = true;
+                    }
+                    break;
             }
         }
         return changed;
@@ -164,6 +171,37 @@ public sealed partial class ContractEngine
             SituationGoal.Flying => !v.IsPerson && v.Situation == ContractSituation.Flying,
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Plan 786 (the install's ARM type): the vessel holds a captured asteroid of the parameter's size class and is at its body, in orbit of it or landed on it (<see cref="ContractParameter.Goal"/>). That the rock was
+    /// not held at the accept is the exclusion list's part; "undisturbed" itself is not a key anywhere in the data (docs/41 section 6.4).
+    /// </summary>
+    public static bool DeliverMet(ContractParameter p, VesselObservation v) =>
+        p.RockClass is int rockClass && v.HoldsRock(rockClass) && BuildPlaceMet(p, v);
+
+    /// <summary>
+    /// Plan 786 (the install's Sentinel type): a survey telescope in space found unknown objects of these size classes. Each active mapping contract counts the ones of its class (any class when it names none) and is
+    /// complete at its number (the parameter's line in Mission Control says how far it is).
+    /// </summary>
+    public void OnAsteroidsMapped(IReadOnlyList<int> sizeClasses, double ut)
+    {
+        var changed = false;
+        foreach (var c in _book.ActiveContracts.ToList())
+        {
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.MapAsteroids && p.State == ParameterState.Incomplete).ToList())
+            {
+                var found = p.RockClass is int want ? sizeClasses.Count(s => s == want) : sizeClasses.Count;
+                if (found == 0)
+                    continue;
+                p.Mapped += found;
+                changed = true;
+                if (p.Mapped >= (p.Count ?? 0))
+                    MarkComplete(c, p, null, ut);
+            }
+        }
+        if (changed)
+            _save?.Invoke();
     }
 
     /// <summary>Plan 636: <see cref="CompanionMet"/>, for a test.</summary>

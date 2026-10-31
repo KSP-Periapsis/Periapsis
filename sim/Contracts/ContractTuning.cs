@@ -254,6 +254,21 @@ public sealed class ContractTuning
     /// <summary>Plan 783: field research pay per experiment = the science base times this times the place and situation factors.</summary>
     public double FieldResearchShare { get; set; } = 0.6;
 
+    /// <summary>Plan 786, the install's ARM type (<c>[H]</c> numbers): the size classes (0..8, A..I) a recovery asks for, by prestige. The install says "Class X" in its texts and names no class per difficulty.</summary>
+    public Dictionary<ContractPrestige, (int Min, int Max)> ArmClasses { get; } = new() { [ContractPrestige.Trivial] = (0, 2), [ContractPrestige.Significant] = (2, 4), [ContractPrestige.Exceptional] = (3, 6) };
+
+    /// <summary>Plan 786: an asteroid recovery's pay is this base times (1 + <see cref="ArmPerClass"/> x the class index) times the place's factor (a landing the landing's, an orbit the reach's).</summary>
+    public double ArmBase { get; set; } = 80_000;
+
+    /// <summary>Plan 786: each size class above A adds this share of the base to an asteroid recovery's pay.</summary>
+    public double ArmPerClass { get; set; } = 0.25;
+
+    /// <summary>Plan 786: the pay of one mapped object (funds) before the install's <c>ScanTypeBaseMultiplier</c> or <c>ScanTypeClassMultiplier</c> (a base scan 0.25, a class scan 0.3).</summary>
+    public double SentinelBase { get; set; } = 12_000;
+
+    /// <summary>Plan 786: the chance (percent) that a mapping contract asks for one size class rather than any object (<c>[H]</c>; the install has the class variant, not its chance).</summary>
+    public double SentinelClassChance { get; set; } = 40;
+
     public double PartRequestPrice { get; set; } = 10_000;
 
     public double CrewRequestPrice { get; set; } = 6_000;
@@ -321,6 +336,11 @@ public sealed class ContractTuning
         new ContractTuningRow("fieldResearchMinScience", FieldResearchMinScience, "[H]", "Plan 783: a subject must still be worth this much science to be asked for."),
         new ContractTuningRow("fieldResearchValueShare", FieldResearchValueShare, "[H]", "Plan 783: the science a research line asks for, as a share of what the subject would still bank (the owner's draft, 0.8)."),
         new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation (landed 1, flying low 0.4, high 0.6, space low 1, space high 1.2)."),
+        new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 786: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (ejection is not built)."),
+        new ContractTuningRow("armBase", ArmBase, "[H]", "Plan 786: asteroid recovery pay = base x (1 + per-class x class index) x place (an orbit the reach, a landing the landing's factor; home 1)."),
+        new ContractTuningRow("armPerClass", ArmPerClass, "[H]", "Plan 786: the share of the base each class above A adds."),
+        new ContractTuningRow("sentinelBase", SentinelBase, "[H]", "Plan 786: a mapping contract pays this x the objects x the install's ScanTypeBaseMultiplier (0.25) or ScanTypeClassMultiplier (0.3) [C]; the objects are the install's MinAsteroids and MaxAsteroids of the prestige [C]."),
+        new ContractTuningRow("sentinelClassChance", SentinelClassChance, "[H]", "Plan 786: how often a mapping contract asks for one size class (the install has the variant, not its chance); the inclination and eccentricity variants are not built."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

@@ -445,4 +445,19 @@ Not data: the implementation's choices (`sim/SpaceObjects/HeldAsteroid.cs`, `Ast
 | A release gives the rock back as an asteroid vessel on the orbit it was let go on | `[H]` |
 | Drill: ore units a second = `Efficiency` x ore share; charge = `PowerConsumption` a second; the rock loses the ore's mass and the drill stops at `massThreshold` | rates `[H]` (section 7 item 7), stop `[P]` |
 
-The asteroid sample experiment is not modelled: no part carries it (`33`), so which action takes it is ours to design.
+---
+
+## 10. Sample, survey and contracts (plan 786, 2026-10-31)
+
+Not data: the implementation's choices. Install values `[C]`, the rest `[H]`.
+
+| Used | Source |
+|---|---|
+| `asteroidSample`: 60 base, 70 cap, any situation, result texts by body and situation | section 6.3 `[C]` |
+| No part carries it, so a person outside takes it with a button in the Crew window, within 3 m of a rock's surface (a free rock, or one a craft holds), into their own pack, filed as a result of the body and situation they are in; gated by the surface-sample facility level and the one-result-per-subject rule | `[H]` (`SpaceObjectRules.SampleReachMetres`) |
+| A vessel with the `SentinelModule` part in space raises the untracked ceiling by 10 | `perSentinelSpawnGroupMaxLimit`, section 2.1 `[C]` |
+| A message when an unknown object becomes detectable (one for several); what is detectable at the first look after a load is known without one | `[H]` |
+| `ARM`: classes A-C, C-E, D-G by stars; landing only at the home body (`HomeLandingChance` 20), else an orbit of a body reached; pay = base x (1 + 0.25 per class) x place; a rock already held at the accept does not count | chance and texts `[C]`, the rest `[H]`; ejection not built |
+| `Sentinel`: `MinAsteroids`/`MaxAsteroids` per tier, `ScanTypeBaseMultiplier` 0.25 or class variant 0.3 (40 % of offers, classes A-E); counted when a survey telescope in space finds an object; at most 1 active, 3 available | `[C]`, class chance `[H]`; inclination and eccentricity variants not built |
+| Station-asteroid contracts | plan 783 (a held rock in the vessel) |
+| A station is asked to be enlarged only when it has a docking port | owner, 2026-10-31 |

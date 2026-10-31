@@ -261,6 +261,76 @@ internal sealed class ContractFixture426
                     BaseFailure = 10
                 }
             }
+            ARM
+            {
+                MaximumExistent = 9999
+                HomeLandingChance = 50
+                AllowHomeLandings = True
+                Expiration
+                {
+                    MinimumExpireDays = 1
+                    MaximumExpireDays = 2
+                    DeadlineDays = 10
+                }
+                Funds
+                {
+                    BaseAdvance = 1000
+                    BaseReward = 3000
+                    BaseFailure = 0
+                }
+                Science
+                {
+                    BaseReward = 16
+                }
+                Reputation
+                {
+                    BaseReward = 26
+                    BaseFailure = 13
+                }
+            }
+            Sentinel
+            {
+                MaximumActive = 1
+                MaximumAvailable = 3
+                ScanTypeBaseMultiplier = 0.25
+                ScanTypeClassMultiplier = 0.3
+                Expiration
+                {
+                    MinimumExpireDays = 1
+                    MaximumExpireDays = 2
+                    DeadlineDays = 10
+                }
+                Funds
+                {
+                    BaseAdvance = 1000
+                    BaseReward = 3000
+                    BaseFailure = 0
+                }
+                Science
+                {
+                    BaseReward = 3
+                }
+                Reputation
+                {
+                    BaseReward = 6
+                    BaseFailure = 3
+                }
+                Trivial
+                {
+                    MinAsteroids = 5
+                    MaxAsteroids = 11
+                }
+                Significant
+                {
+                    MinAsteroids = 10
+                    MaxAsteroids = 16
+                }
+                Exceptional
+                {
+                    MinAsteroids = 15
+                    MaxAsteroids = 21
+                }
+            }
         }
         """;
 
