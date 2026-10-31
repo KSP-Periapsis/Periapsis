@@ -75,7 +75,7 @@ public sealed class ManoeuvreCheck
     private double _burnT0, _alignedFor, _cutT, _burnStartUt, _plannedBurnStartUt;
     private double _maxWarp = 1.0;
     private double _minRemaining = double.MaxValue;
-    private bool _holdPressed, _stagePressed, _throttleStarted, _cut, _countdownChecked;
+    private bool _holdPressed, _stagePressed, _throttleStarted, _cut, _orbitStepDone;
     private FlightKeyState _previous;
     private bool _done;
     private double? _timeToBurnAtStart;
@@ -329,7 +329,39 @@ public sealed class ManoeuvreCheck
                 Click(CentreOf(_map.Menu.DeleteButton));
                 _step = 28;
                 break;
-            case 29:
+            case 29 when !_orbitStepDone:
+            {
+                // Plan 791: the node window's orbit buttons move the selected node by the period at the node, by numbers.
+                var panel = _hud.Manoeuvre!;
+                var before = Plan.SelectedNode!.Value.UniversalTime;
+                var period = _session.ManoeuvreNodeOrbitPeriod() ?? double.NaN;
+                panel.OrbitLaterButton.EmitSignal(BaseButton.SignalName.Pressed);
+                var later = Plan.SelectedNode!.Value.UniversalTime;
+                panel.OrbitEarlierButton.EmitSignal(BaseButton.SignalName.Pressed);
+                var back = Plan.SelectedNode!.Value.UniversalTime;
+                var canGoEarlier = _session.ManoeuvreNodeOrbitStepUt(-1) is not null;
+                panel.OrbitEarlierButton.EmitSignal(BaseButton.SignalName.Pressed);
+                var refused = Plan.SelectedNode!.Value.UniversalTime;
+                _report["orbitStep"] = new Dictionary<string, object?>
+                {
+                    ["period"] = Math.Round(period, 3), ["utBefore"] = Math.Round(before, 3), ["utLater"] = Math.Round(later, 3), ["utBackAgain"] = Math.Round(back, 3),
+                    ["earlierEnabledAtThatTime"] = canGoEarlier, ["utAfterRefusedEarlier"] = Math.Round(refused, 3),
+                };
+                if (!double.IsFinite(period) || Math.Abs(later - (before + period)) > 1e-6) Fail($"one orbit later is {later:F3}, node time {before:F3} plus period {period:F3} is {before + period:F3}");
+                if (Math.Abs(back - before) > 1e-6) Fail($"one orbit earlier again is {back:F3}, not the {before:F3} it started at");
+                if (canGoEarlier != (before - period >= _session.UniversalTime)) Fail("the earlier step's enabled state does not follow 'not before now'");
+                if (!canGoEarlier && Math.Abs(refused - before) > 1e-6) Fail($"a refused earlier step moved the node to {refused:F3}");
+                _orbitStepDone = true;
+                _nextAt = t + 0.3;
+                break;
+            }
+            case 29 when t >= _nextAt - 1e-9:
+                if (_report["orbitStep"] is Dictionary<string, object?> stepReport)
+                {
+                    stepReport["laterButtonDisabledShown"] = _hud.Manoeuvre!.OrbitLaterButton.Disabled;
+                    stepReport["earlierButtonDisabledShown"] = _hud.Manoeuvre.OrbitEarlierButton.Disabled;
+                }
+                _saveShot(System.IO.Path.Combine(_outDir, "manoeuvre-orbit-step.png"));
                 Key(Godot.Key.M);
                 _burn = Burn.Start;
                 _burnT0 = t;
@@ -1167,12 +1199,7 @@ public sealed class ManoeuvreCheck
                     _throttleStarted = true;
                     _burnStartUt = _session.UniversalTime;
                     _burn = Burn.Throttle;
-                    Event($"throttle up; countdown {countdown:F2} s, bar '{string.Join(" | ", _hud.Burn!.LineTexts)}'", t);
-                }
-                else if (countdown > 0.0 && !_countdownChecked && _hud.Burn is { Visible: true } bar && bar.LineTexts.Count > 0)
-                {
-                    _countdownChecked = true;
-                    CheckCountdownText(hud, bar);
+                    Event($"throttle up; countdown {countdown:F2} s", t);
                 }
                 break;
             }
@@ -1270,56 +1297,6 @@ public sealed class ManoeuvreCheck
             _done = true;
             _finish();
         }
-    }
-
-    /// <summary>The bar's countdown line, parsed, against the node time less half the burn the HUD says (by hand).</summary>
-    private void CheckCountdownText(FlightHudSnapshot hud, BurnBar bar)
-    {
-        var section = new Dictionary<string, object?> { ["lines"] = new List<string>(bar.LineTexts) };
-        // Plan 416: the cues ("SHORT n m/s", "> STAGE") are above the countdown, so the countdown is the first line that starts with T-.
-        var countdownAt = -1;
-        for (var i = 0; i < bar.LineTexts.Count; i++)
-        {
-            if (bar.LineTexts[i].StartsWith("T-", StringComparison.Ordinal))
-            {
-                countdownAt = i;
-                break;
-            }
-        }
-        var first = bar.LineTexts[countdownAt >= 0 ? countdownAt : 0];
-        if (countdownAt >= 0 && hud.ManoeuvreNodeUt is { } nodeUt && hud.BurnDurationSeconds is { } duration)
-        {
-            var shown = ParseDuration(first.Substring(2));
-            var expected = nodeUt - duration * 0.5 - _session.UniversalTime;
-            section["shownSeconds"] = shown;
-            section["expectedSeconds"] = expected;
-            section["burnDurationSeconds"] = duration;
-            if (shown is { } s && Math.Abs(s - expected) > 0.15) Fail($"the burn bar says T-{s:F1} s, node time less half the burn is {expected:F1} s");
-            // The second line is "(<duration>)": the burn time.
-            if (bar.LineTexts.Count > countdownAt + 1)
-            {
-                var expectedText = "(" + HudText.FormatDuration(duration) + ")";
-                section["durationLine"] = bar.LineTexts[countdownAt + 1];
-                if (bar.LineTexts[countdownAt + 1] != expectedText) Fail($"the burn bar's duration line '{bar.LineTexts[countdownAt + 1]}' vs '{expectedText}'");
-            }
-        }
-        else
-        {
-            Fail($"the burn bar's first line is '{first}', not a countdown");
-        }
-        _report["burnBar"] = section;
-    }
-
-    private static double? ParseDuration(string text)
-    {
-        // "1:05.0" or "12.3s"
-        if (text.EndsWith('s') && double.TryParse(text.TrimEnd('s'), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
-            return seconds;
-        var parts = text.Split(':');
-        if (parts.Length == 2 && int.TryParse(parts[0], out var minutes)
-            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var rest))
-            return minutes * 60.0 + rest;
-        return null;
     }
 
     private int _warpStepWait;

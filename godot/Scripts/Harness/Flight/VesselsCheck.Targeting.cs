@@ -26,9 +26,8 @@ public sealed partial class VesselsCheck
     public const string TargetingScenario = "targeting";
 
     /// <summary>
-    /// Plan 416, item 3: <c>burnbands</c> (<c>-site orbit</c>, Kerbal X): a manoeuvre node a few seconds out with a burn over two stages. The strip under the burn lines has the stage that fires next leftmost and ends at
-    /// its right end, the arc's fill has it at the top (read from the drawn rectangles and the arc's own spans); then the burn is flown and the strip's left end moves in and the arc's top comes down while the
-    /// later stage's share keeps its place.
+    /// Plan 416, item 3: <c>burnbands</c> (<c>-site orbit</c>, Kerbal X): a manoeuvre node a few seconds out with a burn over two stages. The navball's burn arc (the one burn indicator since plan 791) has the stage that fires
+    /// next at the top (read from the arc's own spans); then the burn is flown and the arc's top comes down while the later stage's share keeps its place.
     /// </summary>
     public const string BurnBandsScenario = "burnbands";
 
@@ -83,14 +82,11 @@ public sealed partial class VesselsCheck
         yield return 10;
         var added = Session.TryAddManoeuvreNodeAtUt(Session.UniversalTime + 25.0, out var reason);
         Session.ManoeuvrePlan.SetSelectedDeltaV(500.0, 0.0, 0.0);
-        foreach (var wait in Until(() => Hud.Burn!.Model.Bands.Count >= 2, 15.0))
+        foreach (var wait in Until(() => Hud.BurnModel.Bands.Count >= 2, 15.0))
             yield return wait;
         yield return 10;
-        var burn = Hud.Burn!;
         var navball = Hud.Navball!;
-        var bands = burn.Model.Bands;
-        var stripWidth = UiTheme.Px(UiTheme.BurnBarTextWidth);
-        var strip = burn.StripSegments();
+        var bands = Hud.BurnModel.Bands;
         var arc = navball.BurnArcSegments();
         var snapshot = HudNow()!.Value;
         var firstFiring = snapshot.BurnStageShares is { Count: > 0 } shares ? shares[0].Stage : int.MinValue;
@@ -100,12 +96,10 @@ public sealed partial class VesselsCheck
             ["reason"] = reason,
             ["bandStages"] = bands.Select(b => b.Stage.ToString()).ToList(),
             ["bandFractions"] = bands.Select(b => Round(b.Fraction, 3).ToString()).ToList(),
-            ["stripLeftToRight"] = strip.Select(s => $"{s.Stage}:{Round(s.Rect.Position.X, 1)}..{Round(s.Rect.End.X, 1)}").ToList(),
             ["arcBottomToTop"] = arc.Select(s => $"{s.Stage}:{Round(s.From, 3)}..{Round(s.To, 3)}").ToList(),
             ["arcFill"] = navball.BurnArcFraction is { } f ? Round(f, 3) : null,
             ["firstToFire"] = firstFiring,
-        }, added && bands.Count >= 2 && strip.Count == bands.Count && arc.Count == bands.Count && bands[0].Stage == firstFiring
-            && strip[0].Stage == firstFiring && strip[0].Rect.Position.X < strip[1].Rect.Position.X && Math.Abs(strip[^1].Rect.End.X - stripWidth) < 0.5f
+        }, added && bands.Count >= 2 && arc.Count == bands.Count && bands[0].Stage == firstFiring
             && arc[^1].Stage == firstFiring && arc[0].Stage == bands[^1].Stage && arc[^1].To > arc[0].To);
         Shot("burnbands-before.png");
 
@@ -123,7 +117,6 @@ public sealed partial class VesselsCheck
         }, 120.0))
             yield return wait;
         var after = HudNow()!.Value;
-        var stripAfter = burn.StripSegments();
         var arcAfter = navball.BurnArcSegments();
         var firstNow = after.BurnStageShares is { Count: > 0 } s2 ? s2[0].Stage : int.MinValue;
         Step("burning", new Dictionary<string, object?>
@@ -131,12 +124,10 @@ public sealed partial class VesselsCheck
             ["burnActive"] = after.BurnActive,
             ["remaining"] = after.BurnRemainingDeltaV is { } r ? Round(r, 1) : null,
             ["original"] = after.BurnOriginalDeltaV is { } o ? Round(o, 1) : null,
-            ["stripLeftToRight"] = stripAfter.Select(s => $"{s.Stage}:{Round(s.Rect.Position.X, 1)}..{Round(s.Rect.End.X, 1)}").ToList(),
             ["arcBottomToTop"] = arcAfter.Select(s => $"{s.Stage}:{Round(s.From, 3)}..{Round(s.To, 3)}").ToList(),
             ["firstToFire"] = firstNow,
             ["seconds"] = Round(_now - startedAt, 1),
-        }, after.BurnActive && stripAfter.Count > 0 && arcAfter.Count > 0 && stripAfter[0].Stage == firstNow && arcAfter[^1].Stage == firstNow
-            && Math.Abs(stripAfter[^1].Rect.End.X - stripWidth) < 0.5f && stripAfter[0].Rect.Position.X > strip[0].Rect.Position.X + 1f);
+        }, after.BurnActive && arcAfter.Count > 0 && arcAfter[^1].Stage == firstNow);
         Shot("burnbands-burning.png");
         // Plan 435: the throttle cut mid-burn keeps the progress (remaining against the original, bar and arc at the same fill); thrust again carries on from it.
         _keys.ThrottleMax = false;
@@ -148,7 +139,6 @@ public sealed partial class VesselsCheck
         yield return 40;
         var held1 = HudNow()!.Value;
         var arcHeld1 = navball.BurnArcFraction;
-        var stripHeld = burn.StripSegments();
         Step("throttleCut", new Dictionary<string, object?>
         {
             ["burnActive"] = held1.BurnActive,
@@ -157,9 +147,8 @@ public sealed partial class VesselsCheck
             ["original"] = held1.BurnOriginalDeltaV is { } c ? Round(c, 1) : null,
             ["arcAtCut"] = arcHeld0 is { } f0 ? Round(f0, 3) : null,
             ["arcLater"] = arcHeld1 is { } f1 ? Round(f1, 3) : null,
-            ["stripSegments"] = stripHeld.Count,
         }, held1.BurnActive && held0.BurnRemainingDeltaV is { } r0 && held1.BurnRemainingDeltaV is { } r1 && Math.Abs(r0 - r1) < 0.5
-            && held1.BurnOriginalDeltaV == after.BurnOriginalDeltaV && arcHeld0 is { } g0 && arcHeld1 is { } g1 && Math.Abs(g0 - g1) < 0.01 && stripHeld.Count > 0);
+            && held1.BurnOriginalDeltaV == after.BurnOriginalDeltaV && arcHeld0 is { } g0 && arcHeld1 is { } g1 && Math.Abs(g0 - g1) < 0.01);
         Shot("burnbands-paused.png");
         foreach (var wait in Until(() =>
         {

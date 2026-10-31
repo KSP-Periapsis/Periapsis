@@ -128,8 +128,8 @@ public partial class Hud : CanvasLayer
     /// <summary>The manoeuvre panel (plan 270); null until the node is in the tree.</summary>
     public ManoeuvrePanel? Manoeuvre { get; private set; }
 
-    /// <summary>The burn bar (plan 270); null until the node is in the tree.</summary>
-    public BurnBar? Burn { get; private set; }
+    /// <summary>The burn model (plan 270): its bands and timer fraction drive the navball's burn arc, the only burn indicator in flight.</summary>
+    public BurnBarModel BurnModel { get; } = new();
 
     /// <summary>Plan 386: the suicide-burn readout (airless bodies with a predicted landing).</summary>
     public LandingReadout? Landing { get; private set; }
@@ -348,12 +348,10 @@ public partial class Hud : CanvasLayer
         ForceNote.Name = "ForceNote";
         ForceNote.Visible = false;
         root.AddChild(ForceNote);
-        // Plan 270: the manoeuvre panel the rail opens, and the burn bar left of the navball (it shows while a node is selected).
+        // Plan 270: the manoeuvre panel the rail opens.
         Manoeuvre = new ManoeuvrePanel(_session);
         root.AddChild(Manoeuvre);
-        Burn = new BurnBar();
-        root.AddChild(Burn);
-        // Plan 386: the suicide-burn readout where the burn lines sit (above them while a node is selected too).
+        // Plan 386: the suicide-burn readout right of the navball.
         Landing = new LandingReadout();
         root.AddChild(Landing);
         Landing.VisibilityChanged += () => CallDeferred(nameof(Place));
@@ -391,7 +389,6 @@ public partial class Hud : CanvasLayer
             ContractTracker.Resized += Place;
         Heat.Resized += Place;
         Manoeuvre.Resized += Place;
-        Burn.Resized += Place;
         CallDeferred(nameof(Place));
     }
 
@@ -493,7 +490,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Inbox is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Inbox is null || Heat is null || Messages is null || Manoeuvre is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -507,7 +504,7 @@ public partial class Hud : CanvasLayer
         _appliedNavballPrefs = (prefX, navScale);
         var footprint = Navball.FootprintSize;
         Navball.Position = new Vector2((float)NavballRules.Left(size.X, footprint.X, prefX, UiTheme.Px(UiTheme.NavballShiftLeft)), size.Y - footprint.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
-        foreach (var box in new Control?[] { Burn, TargetInfo, Landing })
+        foreach (var box in new Control?[] { TargetInfo, Landing })
             if (box is not null)
                 box.Scale = new Vector2(navScale, navScale);
         // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
@@ -631,26 +628,19 @@ public partial class Hud : CanvasLayer
             manoeuvreTop = Mathf.Max(manoeuvreTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         manoeuvreTop = Mathf.Max(manoeuvreTop, signalBottom);
         SetPlace(Manoeuvre, new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop));
-        // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
-        Burn.Position = new Vector2(
+        // Plan 321: the readout column sits right of the navball under the vertical-velocity readout, next to the burn-timer arc.
+        // Plan 416: the target readout takes the top of the column; the suicide-burn readout (plan 386) moves down under it.
+        var columnTop = new Vector2(
             Navball.Position.X + Navball.ScaledBallCentre.X + Navball.ScaledOuterRadius + UiTheme.Px(UiTheme.ReadoutOffset) * navScale,
             Navball.Position.Y + Navball.ScaledBallCentre.Y + Navball.ScaledOuterRadius * UiTheme.ReadoutHeightFraction + gap);
-        // Plan 386: the suicide-burn readout takes that place and the burn lines move down under it while both show.
-        // Plan 416: the target readout takes the top of the column; the others move down under it.
-        var columnTop = Burn.Position;
         if (TargetInfo is not null)
         {
             TargetInfo.Position = columnTop;
             if (TargetInfo.Visible)
                 columnTop += new Vector2(0f, TargetInfo.Size.Y * navScale + gap);
-            Burn.Position = columnTop;
         }
         if (Landing is not null)
-        {
             Landing.Position = columnTop;
-            if (Landing.Visible)
-                Burn.Position = columnTop + new Vector2(0f, Landing.Size.Y * navScale + gap);
-        }
     }
 
     /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
@@ -735,10 +725,10 @@ public partial class Hud : CanvasLayer
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.stack", ref lap);
         WarpBar?.Refresh(warp, refusedWarp);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.warpbar", ref lap);
-        Burn?.Refresh(snapshot);
+        BurnModel.Update(snapshot);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.burn", ref lap);
-        // Plan 321: the navball's burn-timer arc follows the same model as the burn lines.
-        Navball?.SetBurnArc(Burn?.Model.TimerArcFraction, Burn?.Model.Bands);
+        // Plan 321: the navball's burn-timer arc, the one burn indicator in flight.
+        Navball?.SetBurnArc(BurnModel.TimerArcFraction, BurnModel.Bands);
         // Plan 386: the suicide burn, as a readout and as a tick on the same arc.
         Landing?.Refresh(snapshot);
         TargetInfo?.Refresh(snapshot);

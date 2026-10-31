@@ -122,6 +122,18 @@ public static class ManoeuvreEditing
     /// <summary>A retimed node's time: never before the present.</summary>
     public static double ClampRetimeUt(double ut, double nowUt) => System.Math.Max(ut, nowUt);
 
+    /// <summary>
+    /// Plan 791: where a node goes when it is moved one orbit later (<paramref name="direction"/> above 0) or earlier (below 0): its time plus or minus the orbital
+    /// period at the node. Null (the step is disabled) when there is no period (an escape path, a bad period) or when the earlier time would be before <paramref name="nowUt"/>.
+    /// </summary>
+    public static double? OrbitStepUt(double nodeUt, double periodSeconds, int direction, double nowUt)
+    {
+        if (direction == 0 || !double.IsFinite(periodSeconds) || periodSeconds <= 0.0)
+            return null;
+        var ut = direction > 0 ? nodeUt + periodSeconds : nodeUt - periodSeconds;
+        return ut < nowUt ? null : ut;
+    }
+
     /// <summary>The node selected after a step of <paramref name="direction"/> (+1 next, -1 previous) from <paramref name="index"/>, wrapping; -1 for an empty plan.</summary>
     public static int StepSelection(int index, int count, int direction)
     {

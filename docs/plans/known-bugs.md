@@ -39,11 +39,6 @@ transmit value is below their recovery value, and warns when the antenna's charg
 not turn into a Cancel button while the transmission runs. Owner: it should warn, and show Cancel while transmitting
 (cancelling stops the queue; packets already sent stay sent).
 
-### Two burn indicators in flight - [reported, owner 2026-10-31]
-
-Flight shows two manoeuvre burn indicators (burn time / delta-v left). Owner decision: keep the one on the navball, remove
-the other one.
-
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 
 The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks

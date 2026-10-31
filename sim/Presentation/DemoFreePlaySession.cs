@@ -1830,6 +1830,43 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 791: the orbital period at the selected manoeuvre node (the orbit the node sits on, with the nodes before it burned), or null when nothing is selected
+    /// or that orbit has no period (an escape path).
+    /// </summary>
+    public double? ManoeuvreNodeOrbitPeriod()
+    {
+        var plan = ManoeuvrePlan;
+        if (plan.SelectedNode is null || World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
+        var states = plan.GetChainedStates(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState);
+        if (states is null || plan.SelectedIndex >= states.Count)
+            return null;
+        var origin = states[plan.SelectedIndex];
+        if (OrbitSituationClassifier.Classify(origin.Elements) != OrbitSituation.BoundEllipse)
+            return null;
+        var period = TwoBody.Period(FindBody(World, origin.DominantBodyId).Mu, origin.Elements.SemiMajorAxis);
+        return double.IsFinite(period) && period > 0.0 ? period : null;
+    }
+
+    /// <summary>Plan 791: the time the selected node would move to one orbit later (<paramref name="direction"/> above 0) or earlier, or null when that step is disabled.</summary>
+    public double? ManoeuvreNodeOrbitStepUt(int direction)
+    {
+        if (ManoeuvrePlan.SelectedNode is not { } node || World.Vessels.Count <= PrimaryVesselIndex || ManoeuvreNodeOrbitPeriod() is not { } period)
+            return null;
+        return ManoeuvreEditing.OrbitStepUt(node.UniversalTime, period, direction, World.Vessels[PrimaryVesselIndex].Vessel.UniversalTime);
+    }
+
+    /// <summary>Plan 791: moves the selected node one orbit later or earlier. False when the step is disabled (nothing selected, an escape path, or before now).</summary>
+    public bool StepManoeuvreNodeOrbit(int direction)
+    {
+        if (ManoeuvreNodeOrbitStepUt(direction) is not { } ut)
+            return false;
+        SetManoeuvreNodeTime(ut);
+        return true;
+    }
+
+    /// <summary>
     /// Adjust the selected manoeuvre node's Δv by <paramref name="deltaPrograde"/>, <paramref name="deltaNormal"/>, <paramref name="deltaRadial"/>.
     /// Accumulates with the current Δv. No-op when nothing is selected.
     /// </summary>

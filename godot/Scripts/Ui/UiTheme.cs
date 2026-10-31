@@ -379,7 +379,6 @@ public static class UiTheme
     public static Color DeltaVRadial { get; } = new(1.0f, 0.8f, 0.3f);
     /// <summary>The burn bar's bands: the active stage, what later stages supply, the shortfall.</summary>
     public static Color BurnActive => Accent;
-    public static Color BurnLater => Warning;
     public static Color BurnShort => Danger;
     /// <summary>Plan 385: the colour of one stage's band in the burn bar and the timer arc, by stage number (so a stage keeps its colour while the stages before it are dropped); the shortfall band is <see cref="BurnShort"/>.</summary>
     public static Color BurnStageColour(int stage) => stage < 0 ? BurnShort : BurnStagePalette[stage % BurnStagePalette.Length];
@@ -388,9 +387,6 @@ public static class UiTheme
         new(0.30f, 0.65f, 1.00f), new(0.35f, 0.85f, 0.45f), new(1.00f, 0.75f, 0.20f),
         new(0.80f, 0.50f, 1.00f), new(0.25f, 0.85f, 0.85f), new(1.00f, 0.55f, 0.35f),
     };
-    /// <summary>Plan 385: the burn bar's stacked strip: its height and the gap above it, in pixels.</summary>
-    public const float BurnStripHeight = 8f;
-    public const float BurnStripGap = 4f;
     /// <summary>Diameter of a node's dot and of the preview dot, in pixels.</summary>
     public const float MapNodeDotSize = 12f;
     public const float MapNodePreviewDotSize = 7f;
@@ -457,8 +453,7 @@ public static class UiTheme
     /// <summary>The width of a Δv axis's value readout, and the half-angle of the burn arrow's head in radians.</summary>
     public const float ManoeuvreValueWidth = 64f;
     public const float MapBurnArrowHeadAngle = 0.45f;
-    /// <summary>Plan 321: the burn readout's lines (cues, countdown, burn time) sit right of the navball under the vertical-velocity readout; this is their box.</summary>
-    public const float BurnBarHeight = 76f;
+    /// <summary>Width of the readout boxes right of the navball (target, landing).</summary>
     public const float BurnBarTextWidth = 124f;
 
     // ---- HUD layout (plan 321) ----

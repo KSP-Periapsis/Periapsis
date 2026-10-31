@@ -110,6 +110,20 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         _time = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _total = UiKit.Text("", UiTheme.FontBody, UiTheme.Good);
         _editor.AddChild(_time);
+        // Plan 791: move the node one orbit earlier or later (its time less or plus the period at the node).
+        var orbitRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        orbitRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        OrbitEarlierButton = UiKit.ActionButton("< Orbit", "Move this node one orbit earlier (not before now)");
+        OrbitEarlierButton.Name = "OrbitEarlier";
+        OrbitEarlierButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        OrbitEarlierButton.Pressed += () => StepOrbit(-1);
+        OrbitLaterButton = UiKit.ActionButton("Orbit >", "Move this node one orbit later");
+        OrbitLaterButton.Name = "OrbitLater";
+        OrbitLaterButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        OrbitLaterButton.Pressed += () => StepOrbit(+1);
+        orbitRow.AddChild(OrbitEarlierButton);
+        orbitRow.AddChild(OrbitLaterButton);
+        _editor.AddChild(orbitRow);
         _editor.AddChild(_total);
         var delete = UiKit.ActionButton("Delete node", "Remove the selected node from the plan");
         delete.Name = "Delete";
@@ -227,6 +241,17 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
     public Button PreviousButton { get; }
 
     public Button NextButton { get; }
+
+    /// <summary>Plan 791: the move-one-orbit-earlier and move-one-orbit-later buttons (the harness presses them).</summary>
+    public Button OrbitEarlierButton { get; }
+
+    public Button OrbitLaterButton { get; }
+
+    private void StepOrbit(int direction)
+    {
+        CancelDrag();
+        _session.StepManoeuvreNodeOrbit(direction);
+    }
 
     private void Step(int direction)
     {
@@ -372,6 +397,9 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             if (!_values[axis].HasFocus()) // a number being typed is not overwritten
                 _values[axis].Text = ManoeuvreEditing.ValueText(ManoeuvreEditing.Component(sel, axis));
         _time.Text = "node in " + HudText.FormatSpan(BurnInfo.TimeToNode(sel, ut));
+        var period = _session.ManoeuvreNodeOrbitPeriod() ?? 0.0; // one chain fold for both buttons
+        OrbitEarlierButton.Disabled = ManoeuvreEditing.OrbitStepUt(sel.UniversalTime, period, -1, ut) is null;
+        OrbitLaterButton.Disabled = ManoeuvreEditing.OrbitStepUt(sel.UniversalTime, period, +1, ut) is null;
         _total.Text = ManoeuvreEditing.TotalText(ManoeuvreEditing.DeltaVMagnitude(sel));
     }
 
