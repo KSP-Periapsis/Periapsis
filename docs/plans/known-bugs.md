@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Rails warp allowed while an engine is burning - [reported, owner 2026-10-31]
+
+The player can step up to rails (on-rails) time warp while an engine is thrusting. As the original: rails warp is refused
+while the vessel accelerates under thrust (only physics warp is allowed), with the usual on-screen message. Check
+`ClampWarpRate` and the hub/tracking-station frozen path of plan 786 (which must not open this up for the flown vessel).
+
 ### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
 
 The `GearSmall` (LY-10) drawn strut never moves with suspension compression; the `wheels` harness now skips the
