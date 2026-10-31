@@ -73,6 +73,13 @@ public sealed partial class EditorCheck
         OpenAndWait(CraftFacility.Vab);
         Do(() =>
         {
+            // Plan 810: the editor's per-game folders are those of the active game as it is now (read at use, not when the editor was built).
+            var games = new GameFolder(_flow.SavesRoot);
+            var slug = Flight!.ActiveGameSlug!;
+            var (ships, autosave, subassemblies) = Editor.GamePathsNow;
+            Check(ships == games.ShipsVabPath(slug), $"the editor's ships folder must be the active game's: {ships}");
+            Check(autosave == games.EditorPath(slug), $"the editor's autosave folder must be the active game's: {autosave}");
+            Check(subassemblies == games.SubassembliesPath(slug), $"the editor's subassemblies folder must be the active game's: {subassemblies}");
             Check(Editor.Catalogue.SubassembliesEnabled, "a file present before the editor opens must enable the Subassemblies category");
             Check(Editor.Catalogue.CategoryButton(CataloguePanel.SubassembliesCategory) is { Disabled: false } button && button.Modulate.A > 0.99f, "the category button must be enabled and at full strength");
             Editor.Catalogue.SelectCategory(CataloguePanel.SubassembliesCategory);
@@ -99,9 +106,20 @@ public sealed partial class EditorCheck
         });
 
         // ---- save one side of a symmetry set, and the picture of its branch alone ----------------------------------------------------
+        Do(() =>
+        {
+            // Plan 810: empty folder, a parts category open: the button is at half strength.
+            Check(!Editor.Catalogue.InSubassemblies && !Editor.Catalogue.SubassembliesEnabled, "before the first save the category must read as empty with a parts category open");
+            Check(Editor.Catalogue.CategoryButton(CataloguePanel.SubassembliesCategory) is { } empty && empty.Modulate.A < 0.6f, "the empty category's button must be at half strength");
+        });
         SaveSubassemblyThroughTheWindow("side booster", Decoupler, SideBooster, "Radial decoupler\nwith a small tank");
         Do(() =>
         {
+            // The save alone (no editor re-entry, another category still open) must bring the button to full strength.
+            Check(!Editor.Catalogue.InSubassemblies && Editor.Catalogue.SubassembliesEnabled, "a save must enable the category with another category open");
+            Check(Editor.Catalogue.CategoryButton(CataloguePanel.SubassembliesCategory) is { Disabled: false } full && full.Modulate.A > 0.99f, "after a save the button must be at full strength");
+            Check(Editor.Catalogue.SubassemblySource?.Invoke()?.Any(i => i.Name == SideBooster) == true, "the saved file must be in the list");
+            _report["buttonFullAfterSave"] = true;
             var path = SubassemblyLibrary.PathFor(SubassemblyFolder, SideBooster);
             Check(File.Exists(path), "the side booster file must be written in the game's Subassemblies folder");
             var doc = CraftDocument.Parse(ConfigParser.ParseFile(path).File!);

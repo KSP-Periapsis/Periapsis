@@ -628,6 +628,8 @@ public sealed partial class CataloguePanel : Control
         // A category with nothing unlocked in it is dimmed in the bar.
         foreach (var (name, entry) in _iconButtons)
             entry.Button.Modulate = gated && ShownIn(name).Count == 0 ? new Color(1f, 1f, 1f, 0.4f) : UiTheme.NoModulate;
+        // Plan 810: the loop above treats the Subassemblies category as a part category with no parts (dimmed in every game that gates parts); its strength is the library's.
+        UpdateSubassembliesButton();
         if (_count is not null)
         {
             var hidden = gated && !_showLocked ? PartSizeRules.Filter(searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category), _sizes).Count - shown.Count : 0;

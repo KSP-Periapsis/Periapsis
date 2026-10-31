@@ -36,6 +36,9 @@ public sealed partial class VesselEditor : Node
     private readonly LocalizationDictionary? _localization;
     private readonly Func<KeyBindings> _bindings;
     private readonly Func<string?> _shipsDirectory;
+
+    /// <summary>The game's ships, autosave and subassembly folders as the editor reads them now (plan 810: harness checks that they follow the active game).</summary>
+    public (string? Ships, string? Editor, string? Subassemblies) GamePathsNow => (_shipsDirectory(), _editorDirectory(), SubassembliesDirectory?.Invoke());
     private readonly Func<string?> _editorDirectory;
     private readonly Func<IReadOnlyList<CraftListEntry>> _craftList;
     private readonly Func<IReadOnlyDictionary<string, double>?> _densities;

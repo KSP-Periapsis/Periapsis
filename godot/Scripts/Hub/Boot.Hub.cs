@@ -442,19 +442,18 @@ public partial class Boot
             return _editor;
         if (!_editors.TryGetValue(facility, out var editor))
         {
-            var slug = ActiveGameSlug;
-            var folder = GameFolderOrOpen();
+            // Plan 810: the editor is kept across game switches, so every per-game path reads the active slug when it is used, never when the editor is built.
             var sceneFacility = facility == CraftFacility.Sph ? EditorFacility.SPH : EditorFacility.VAB;
             editor = new VesselEditor(
                 sceneFacility, catalogue, Path.Combine(_installRoot, "GameData"), _session!.Localization, () => _bindings,
-                () => slug is null ? null : facility == CraftFacility.Sph ? folder.ShipsSphPath(slug) : folder.ShipsVabPath(slug),
-                () => slug is null ? null : folder.EditorPath(slug),
+                () => ActiveGameSlug is { } s ? facility == CraftFacility.Sph ? GameFolderOrOpen().ShipsSphPath(s) : GameFolderOrOpen().ShipsVabPath(s) : null,
+                () => ActiveGameSlug is { } s ? GameFolderOrOpen().EditorPath(s) : null,
                 () => CraftFor(facility),
                 () => _boot?.ResourceDensities,
-                () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
+                () => ActiveGameSlug is { } s ? GameFolderOrOpen().ReadSavePointSfs(s, GameFolder.PersistentName) : null)
             {
                 TextureCatalog = _bodies?.SharedCatalog,
-                SubassembliesDirectory = () => ActiveGameSlug is { } activeSlug ? folder.SubassembliesPath(activeSlug) : null, // plan 751; read at use, the editor outlives a game switch (plan 809)
+                SubassembliesDirectory = () => ActiveGameSlug is { } s ? GameFolderOrOpen().SubassembliesPath(s) : null, // plan 751
                 BodyConfigText = _boot?.StockBodiesConfigText,
                 Availability = () => _session?.PartAvailability,
                 FundsSession = () => _session,
