@@ -252,7 +252,7 @@ public sealed partial class PartWindowModel
 
         if (WheelPartData.TryParseWheel(part, out var wheel) && WheelSteering.IsSteerable(wheel))
         {
-            m.Actions.Add(new PartWindowActionRow(EditorActionSteering, (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionSteering, draft.EffectiveSteeringEnabled(entryId) ? "Steering: Enabled" : "Steering: Disabled", true, null));
             m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal", true, null));
         }
 
@@ -341,7 +341,7 @@ public sealed partial class PartWindowModel
         }
         if (actionId == EditorActionSteering)
         {
-            draft.SetLaunchSettings(entryId, settings.WithSteering(!(settings.SteeringEnabled ?? true), settings.SteeringInvert));
+            draft.SetLaunchSettings(entryId, settings.WithSteering(!draft.EffectiveSteeringEnabled(entryId), settings.SteeringInvert));
             return null;
         }
         if (actionId == EditorActionSteerDirection)

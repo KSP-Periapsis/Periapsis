@@ -611,7 +611,7 @@ public static class EditorAssemblyDraftCraftWriter
                 {
                     new ConfigPair("name", WheelSteering.ModuleName),
                     new ConfigPair(WheelSteering.AutoAdjustKey, (settings?.AutoSteeringAdjust ?? steerWheel.AutoSteeringAdjust) ? "True" : "False"),
-                    new ConfigPair(WheelSteering.EnabledKey, (settings?.SteeringEnabled ?? true) ? "True" : "False"),
+                    new ConfigPair(WheelSteering.EnabledKey, (settings?.SteeringEnabled ?? draft.EffectiveSteeringEnabled(entry.EntryId, catalogue)) ? "True" : "False"),
                     new ConfigPair(WheelSteering.InvertKey, (settings?.SteeringInvert ?? false) ? "True" : "False"),
                 });
                 nodes.Add(module);

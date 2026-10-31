@@ -127,7 +127,7 @@ public sealed partial class DemoFreePlaySession
             return "not a steerable wheel";
         var entry = World.Vessels[vesselIndex];
         World.SetWheelSteering(vesselIndex,
-            WithFlag(entry.WheelSteerEnabled, partInstanceId, enabled, WheelSteeringDefaultEnabled(vesselIndex, partInstanceId)),
+            WithExplicitFlag(entry.WheelSteerEnabled, partInstanceId, enabled),
             WithFlag(entry.WheelSteerInvert, partInstanceId, inverted, false),
             entry.WheelSteerAutoAdjust);
         return null;
@@ -142,6 +142,16 @@ public sealed partial class DemoFreePlaySession
     public string? ToggleWheelSteerDirection(int vesselIndex, string partInstanceId) =>
         SetWheelSteering(vesselIndex, partInstanceId, WheelSteeringEnabled(vesselIndex, partInstanceId),
             !WheelSteeringInverted(vesselIndex, partInstanceId));
+
+    /// <summary>A map with one flag set as stated, kept even when it equals the position default (plan 808: the player's choice stays when the wheelbase changes).</summary>
+    private static IReadOnlyDictionary<string, bool> WithExplicitFlag(IReadOnlyDictionary<string, bool>? map, string id, bool value)
+    {
+        var dict = map is not null
+            ? new Dictionary<string, bool>(map, StringComparer.Ordinal)
+            : new Dictionary<string, bool>(StringComparer.Ordinal);
+        dict[id] = value;
+        return dict;
+    }
 
     /// <summary>A sparse map with one flag set: removed when it equals the default, so a default wheel is absent.</summary>
     private static IReadOnlyDictionary<string, bool>? WithFlag(IReadOnlyDictionary<string, bool>? map, string id, bool value, bool fallback)

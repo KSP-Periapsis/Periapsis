@@ -590,6 +590,9 @@ public partial class Boot : Node3D
                 yield break;
             }
         }
+        // Plan 808: the wheels scenario's default craft is the Aeris 4A plus a Radial 2x pair of LY-10 gear at the rear (the flipped twin's steer is measured too).
+        if (harnessScenario == Harness.WheelsScenario && Request?.CraftPath is null && ReadArg(args, "-craft") is null)
+            craft = PartStateCheck.WriteWheelsCraft(roots.InstallRoot, outDir);
         // Plan 281: the asymmetric-physics scenario flies a craft of its own (parts of the install on one side of a structural tank).
         if (AsymmetricPhysicsCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
             craft = AsymmetricPhysicsCheck.WriteCraft(outDir);

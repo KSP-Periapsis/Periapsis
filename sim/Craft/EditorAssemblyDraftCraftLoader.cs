@@ -88,7 +88,7 @@ public static class EditorAssemblyDraftCraftLoader
             return new LoadResult.Failure(problems);
         }
 
-        var draft = new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag };
+        var draft = new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag, WheelCatalogue = catalogue };
         var entryIdByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
         var entryIdByPartIndex = new Dictionary<int, string>();
         var unresolvedProblems = new List<string>();
@@ -912,11 +912,12 @@ public static class EditorAssemblyDraftCraftLoader
                     if (steerAuto is { } statedAuto && catalogue.TryGet(part.GetPartName(), out var steerDef) && steerDef is not null
                         && WheelPartData.TryParseWheel(steerDef, out var steerSpec) && steerSpec.AutoSteeringAdjust == statedAuto)
                         steerAuto = null;
-                    if (steerEnabled is false || steerInvert is true || steerAuto is not null)
+                    if (steerEnabled is not null || steerInvert is true || steerAuto is not null)
                     {
                         settings = settings with
                         {
-                            SteeringEnabled = steerEnabled is false ? false : settings.SteeringEnabled,
+                            // Plan 808: True and False are both explicit; no key leaves the position default.
+                            SteeringEnabled = steerEnabled ?? settings.SteeringEnabled,
                             SteeringInvert = steerInvert is true ? true : settings.SteeringInvert,
                             AutoSteeringAdjust = steerAuto ?? settings.AutoSteeringAdjust,
                         };

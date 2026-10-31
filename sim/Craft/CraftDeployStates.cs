@@ -334,7 +334,7 @@ public static class CraftDeployStates
     /// <summary>
     /// Read each wheel's saved steering fields (plan 228): <c>steeringEnabled</c>, <c>steeringInvert</c> and
     /// <c>autoSteeringAdjust</c> of its <c>ModuleWheelSteering</c> node, keyed by part instance id. Sparse: Enabled holds
-    /// only wheels saved <c>False</c> (default True), Invert only wheels saved <c>True</c> (default False), AutoAdjust
+    /// every wheel that states the key, True or False (a wheel without it takes the position default), Invert only wheels saved <c>True</c> (default False), AutoAdjust
     /// every wheel that states the key (its default is the part config's). Unreadable values are ignored.
     /// </summary>
     public static (IReadOnlyDictionary<string, bool> Enabled, IReadOnlyDictionary<string, bool> Invert, IReadOnlyDictionary<string, bool> AutoAdjust)
@@ -352,8 +352,9 @@ public static class CraftDeployStates
                 var names = node.GetValues("name");
                 if (names.Count == 0 || !string.Equals(names[0].Trim(), WheelSteering.ModuleName, StringComparison.Ordinal))
                     continue;
-                if (TryReadBool(node, WheelSteering.EnabledKey) is false)
-                    enabled[part.PartValue] = false;
+                // Plan 808: both values are kept as stated (a saved True is an explicit choice: a rear wheel the player enabled stays enabled); a missing key leaves the position default.
+                if (TryReadBool(node, WheelSteering.EnabledKey) is { } stated)
+                    enabled[part.PartValue] = stated;
                 if (TryReadBool(node, WheelSteering.InvertKey) is true)
                     invert[part.PartValue] = true;
                 if (TryReadBool(node, WheelSteering.AutoAdjustKey) is { } a)

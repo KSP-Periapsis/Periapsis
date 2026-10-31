@@ -258,7 +258,8 @@ public class WheelSteering228Tests
         Assert.Equal(enabled, settings.SteeringEnabled ?? true);
         Assert.Equal(invert, settings.SteeringInvert ?? false);
         var (en, inv, _) = CraftDeployStates.ReadWheelSteering(CraftDocument.Parse(text));
-        Assert.Equal(!enabled, en.Count == 1 && !en.Values.Single());
+        Assert.Equal(enabled, Assert.Single(en).Value); // plan 808: both True and False are kept as stated
+        Assert.Equal(enabled, settings.SteeringEnabled);
         Assert.Equal(invert, inv.Count == 1 && inv.Values.Single());
     }
 
@@ -276,9 +277,66 @@ public class WheelSteering228Tests
         Assert.Contains("autoSteeringAdjust = True", text);
         var entry = Assert.Single(loaded.Draft.Entries);
         var settings = entry.LaunchSettings ?? new PartLaunchSettings();
-        Assert.Null(settings.SteeringEnabled);
+        Assert.True(settings.SteeringEnabled); // plan 808: the default is written out as an explicit value (a lone wheel is ahead of the wheelbase midpoint)
         Assert.Null(settings.SteeringInvert);
         Assert.Null(settings.AutoSteeringAdjust);
+    }
+
+    /// <summary>Plan 808: the editor decides the rear default at placement, the window shows it, the file stores it, and a player's True or False on the rear wheel survives write and read.</summary>
+    [Fact]
+    public void The_editor_decides_the_rear_default_and_an_enabled_rear_wheel_round_trips()
+    {
+        var catalogue = PartCatalogue.FromText(PartsText + Environment.NewLine + MainGearPart);
+        var draft = new EditorAssemblyDraft { WheelCatalogue = catalogue };
+        var pod = draft.PlaceRoot("test.pod", massTonnes: 1.0);
+        var nose = Attach(draft, pod, "test.noseGear", new Pose(new Vec3(0, 2, 0), Quat.Identity));
+        var main = Attach(draft, pod, "test.mainGear", new Pose(new Vec3(0, -2, 0), Quat.Identity));
+        Assert.NotEqual(draft.EffectiveSteeringEnabled(nose), draft.EffectiveSteeringEnabled(main));
+        var rear = draft.EffectiveSteeringEnabled(nose) ? main : nose;
+        Assert.False(draft.EffectiveSteeringEnabled(rear));
+        Assert.Contains("Steering: Disabled", PartWindowModel.BuildEditor(draft, rear, DefOf(catalogue, draft, rear), "g").Actions.Select(a => a.Label));
+
+        // The written file carries the explicit default: the rear wheel False.
+        var written = ConfigWriter.WriteToString(EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "T").ToConfigFile());
+        Assert.Contains("steeringEnabled = False", written);
+
+        // The player enables it: the window says Enabled, and the file says True and reads back True.
+        Assert.Null(PartWindowModel.ApplyEditor(draft, rear, DefOf(catalogue, draft, rear), PartWindowModel.EditorActionSteering));
+        Assert.True(draft.EffectiveSteeringEnabled(rear));
+        var text = ConfigWriter.WriteToString(EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "T").ToConfigFile());
+        var loaded = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(text), catalogue));
+        var rearIndex = draft.Entries.ToList().FindIndex(x => x.EntryId == rear);
+        var reloadedRear = loaded.Draft.Entries[rearIndex];
+        Assert.True(loaded.Draft.EffectiveSteeringEnabled(reloadedRear.EntryId));
+        var (en, _, _) = CraftDeployStates.ReadWheelSteering(CraftDocument.Parse(text));
+        Assert.Contains(true, en.Values);
+    }
+
+    /// <summary>A craft file with no <c>steeringEnabled</c> key takes the position default.</summary>
+    [Fact]
+    public void A_craft_without_the_key_takes_the_position_default()
+    {
+        var catalogue = PartCatalogue.FromText(PartsText + Environment.NewLine + MainGearPart);
+        var text = "ship = T\nversion = periapsis-test\ntype = SPH\n"
+            + "\nPART\n{\npart = test.pod_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = test.noseGear_2\nlink = test.mainGear_3\n}\n"
+            + "\nPART\n{\npart = test.noseGear_2\npos = 0,2,0\nrot = 0,0,0,1\n}\n"
+            + "\nPART\n{\npart = test.mainGear_3\npos = 0,-2,0\nrot = 0,0,0,1\n}\n";
+        var loaded = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(text), catalogue));
+        var enabled = loaded.Draft.Entries.Where(e => e.PartName.Contains("Gear")).Select(e => loaded.Draft.EffectiveSteeringEnabled(e.EntryId)).ToList();
+        Assert.Equal(1, enabled.Count(x => x));
+        Assert.Equal(1, enabled.Count(x => !x));
+    }
+
+    private static string Attach(EditorAssemblyDraft draft, string parent, string part, Pose pose)
+    {
+        var node = new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+        return draft.AttachAt(parent, node, part, node, pose, 0.05);
+    }
+
+    private static PartDefinition DefOf(PartCatalogue catalogue, EditorAssemblyDraft draft, string entryId)
+    {
+        Assert.True(catalogue.TryGet(draft.Entries.Single(e => e.EntryId == entryId).PartName, out var def));
+        return def!;
     }
 
     [Fact]
@@ -370,8 +428,9 @@ public class WheelSteering228Tests
         Assert.Contains("PERIAPSIS_WHEEL_STEER_ENABLED", saved);
         Assert.Contains("PERIAPSIS_WHEEL_STEER_INVERT", saved);
         var v = SimWorld.FromFlightSave(saved, s.World.Bodies).Vessels[P];
-        Assert.False(Assert.Single(v.WheelSteerEnabled!).Value);
-        Assert.Equal(Main, v.WheelSteerEnabled!.Keys.Single());
+        Assert.Equal(2, v.WheelSteerEnabled!.Count); // plan 808: both stated values are kept
+        Assert.True(v.WheelSteerEnabled[Nose]);
+        Assert.False(v.WheelSteerEnabled[Main]);
         Assert.True(Assert.Single(v.WheelSteerInvert!).Value);
         Assert.Equal(Nose, v.WheelSteerInvert!.Keys.Single());
         Assert.False(Assert.Single(v.WheelSteerAutoAdjust!).Value);
@@ -435,9 +494,7 @@ public class WheelSteering228Tests
         Assert.True(s.WheelFootAlongNose(P, Nose) > s.WheelSteerReference(P));
         Assert.True(s.WheelFootAlongNose(P, Main) < s.WheelSteerReference(P));
         Assert.Equal(-1.0, s.ResolvedWheelSteerSign(P, Nose));
-        // A saved steeringEnabled = True is the file's default and cannot be told from "unset": a rear wheel is off until the player enables it in flight.
-        Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, Main));
-        Assert.Null(s.ToggleWheelSteeringEnabled(P, Main));
+        // Plan 808: a saved steeringEnabled = True is an explicit choice, so the rear wheel steers (opposite to the front).
         Assert.Equal(1.0, s.ResolvedWheelSteerSign(P, Main));
     }
 
@@ -471,7 +528,7 @@ public class WheelSteering228Tests
         Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, Main));
 
         Assert.Null(s.ExecuteAction(P, Main, DemoFreePlaySession.ActionToggleWheelSteerDirection));
-        Assert.Null(s.World.Vessels[P].WheelSteerEnabled);
+        Assert.False(Assert.Single(s.World.Vessels[P].WheelSteerEnabled!).Value); // plan 808: the player's choice is kept as stated
         Assert.Null(s.World.Vessels[P].WheelSteerInvert);
 
         Assert.NotNull(s.ExecuteAction(P, Leg, DemoFreePlaySession.ActionToggleWheelSteering));

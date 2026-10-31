@@ -355,6 +355,7 @@ public sealed partial class EditorAssemblyDraft
             _surfaceSnap = _surfaceSnap,
             _hangarTool = _hangarTool,
             MissionFlag = MissionFlag,
+            WheelCatalogue = WheelCatalogue,
         };
         foreach (var e in _entries)
         {
@@ -1447,6 +1448,41 @@ public sealed partial class EditorAssemblyDraft
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);
+    }
+
+    /// <summary>
+    /// Plan 808: the catalogue the editor reads a wheel's steering default with (set by the editor and the craft loader; null leaves every wheel enabled by default, as before plan 807).
+    /// </summary>
+    public PartCatalogue? WheelCatalogue { get; set; }
+
+    /// <summary>
+    /// Plan 808: whether the wheel <paramref name="entryId"/> steers: the stored choice, else the position default (plan 807, owner 2026-10-31): a wheel at or ahead of the wheelbase
+    /// midpoint (part origins of every non-leg wheel, along the control frame's nose) steers and one behind it stays straight. The part window shows this, the craft file stores it.
+    /// </summary>
+    public bool EffectiveSteeringEnabled(string entryId, PartCatalogue? catalogue = null)
+    {
+        var index = IndexOf(entryId);
+        if (index < 0)
+            return true;
+        if (_entries[index].LaunchSettings?.SteeringEnabled is { } stored)
+            return stored;
+        catalogue ??= WheelCatalogue;
+        if (catalogue is null)
+            return true;
+        var snapshot = Snapshot(catalogue.ByName);
+        var nose = ControlFrames.Compute(snapshot.Parts, catalogue.ByName).Rotate(Vec3.UnitZ);
+        var feet = new List<double>();
+        var own = double.NaN;
+        foreach (var part in snapshot.Parts)
+        {
+            if (!catalogue.TryGet(part.PartName, out var def) || !WheelPartData.TryParseWheel(def, out var spec) || spec.Kind == WheelKind.Leg)
+                continue;
+            var foot = WheelSteering.FootAlongNose(part.LocalPose.Position, snapshot.CentreOfMass, nose);
+            feet.Add(foot);
+            if (string.Equals(part.PartInstanceId, entryId, StringComparison.Ordinal))
+                own = foot;
+        }
+        return double.IsNaN(own) || WheelSteering.DefaultEnabled(own, WheelSteering.Reference(feet));
     }
 
     private int IndexOf(string entryId)

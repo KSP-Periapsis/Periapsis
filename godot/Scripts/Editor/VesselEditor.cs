@@ -117,7 +117,7 @@ public sealed partial class VesselEditor : Node
         System.Threading.Tasks.Task.Run(() => _ = _servos.Value);
         // The install's data folder sits beside GameData (the building interiors are read from it).
         _dataDirectory = Path.Combine(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory, "KSP_x64_Data");
-        _draft = new EditorAssemblyDraft(facility) { MissionFlag = FlagLibrary.Agency };
+        _draft = new EditorAssemblyDraft(facility) { MissionFlag = FlagLibrary.Agency, WheelCatalogue = catalogue };
         _models.FlagProvider = () => CraftFlag;
         ProcessMode = ProcessModeEnum.Disabled;
     }
