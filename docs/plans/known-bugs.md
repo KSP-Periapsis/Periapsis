@@ -24,6 +24,11 @@ probably follows inertial space instead of the landed vessel's surface frame (or
 `CarryAttitude`, is applied to the craft but not the camera's reference). As the original: on the ground the camera
 holds its view relative to the craft and the surface while warping. Test by numbers: the camera's direction in the
 surface frame stays constant over a warp of several hours on the pad.
+Likely the same frame cause (owner, same day): around 3,000 m up, a rocket flying straight up looks in the camera as if
+it drifts a few degrees westward. The camera (or the up direction it uses) seems to switch to, or already follow, an
+inertial frame while the ground still turns east under it. Check at which altitude the camera's frame changes from
+surface to inertial and match the original (surface-relative near the ground); test by numbers that a vertical
+climb keeps the craft's drawn up-axis on the camera's surface vertical within a fraction of a degree to 10 km.
 
 ### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
 
