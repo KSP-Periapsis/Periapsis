@@ -17,6 +17,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor reopens the last craft without its name - [reported, owner 2026-10-31]
+
+After loading a game and entering the editor, the last craft is shown again, but the ship name field is empty. The
+restored draft must keep its name (and description) as saved.
+
 ### Save and exit from the hub resumes in flight on some craft - [reported, owner 2026-10-31]
 
 After "Save and exit" from the hub (space centre), resuming the game puts the player in flight on a craft in orbit
