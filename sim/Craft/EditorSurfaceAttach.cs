@@ -43,8 +43,7 @@ public static class EditorSurfaceAttach
 
     /// <summary>
     /// Whether <paramref name="held"/> may mount on <paramref name="parent"/>'s surface, and the nodes the mount uses. The parent accepts surface mounts when its
-    /// attach rule position 3 is set; with its own <c>node_attach</c> the full compatibility rule runs, without one only the held part's surface gate (position 1) does
-    /// (a synthetic parent node would wrongly trip the placed side's position 1, which a pod fails).
+    /// attach rule position 3 is set, and the held part's surface gate (position 1) is set. The parent's own position 1 never counts (plan 809), with or without its own <c>node_attach</c>.
     /// </summary>
     public static bool EvaluateMount(
         PartDefinition held,
@@ -67,14 +66,9 @@ public static class EditorSurfaceAttach
         }
         if (EditorPlacement.TryGetSurfaceNode(parent.GetAttachmentNodes(), out var own))
         {
+            // Plan 809: the parent's own node_attach is the node it mounts itself by, not the one the held part mates: the receiving side is position 3 (checked above). Running
+            // Evaluate would read the parent's position 1 (may itself be surface-mounted) as if it were mated, and refused every part on a battery (Z-200: 1,0,1,1,0 with a node_attach).
             parentNode = own;
-            var verdict = AttachmentCompatibility.Evaluate(childNode, held.AttachRules, own, parent.AttachRules);
-            if (!verdict.IsLegal)
-            {
-                reason = EditorPlacement.IllegalReason(verdict, held, childNode, parent, own);
-                return false;
-            }
-            return true;
         }
         if (held.AttachRules is not { Length: >= 5 } rules || !rules[1])
         {

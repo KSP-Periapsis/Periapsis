@@ -104,6 +104,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _fixesMode = fixes,
             _gearMethod = FlowCheckInput.Arg(args, "-gear-method") == "1" ? 1 : 0,
             _gearOnly = FlowCheckInput.Arg(args, "-gear-only") is not null,
+            _mountsOnly = FlowCheckInput.Arg(args, "-mounts-only") is not null,
             // Topic-named flags (-geartwin, -elevon, -reflection, -shroud) are the names to use; the plan-numbered ones stay as aliases.
             _sym633 = FlowCheckInput.Arg(args, "-geartwin") ?? FlowCheckInput.Arg(args, "-sym633"),
             _elevon665 = FlowCheckInput.Arg(args, "-elevon") ?? FlowCheckInput.Arg(args, "-elevon665"),

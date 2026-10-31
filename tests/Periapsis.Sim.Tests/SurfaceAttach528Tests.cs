@@ -45,6 +45,33 @@ public class SurfaceAttach528Tests
 
     [Trait("Tier", "Install")]
     [InstallFact]
+    public void Every_surface_attachable_part_mounts_on_every_part_that_accepts_surface_attachments()
+    {
+        var cat = Catalogue();
+        Assert.NotNull(cat);
+        Assert.True(EditorSurfaceAttach.EvaluateMount(cat.ByName["SurfAntenna"], cat.ByName["batteryBankMini"], out _, out _, out var why), why);
+        var failures = new List<string>();
+        var pairs = 0;
+        foreach (var held in cat.ByName.Values)
+        {
+            if (held.AttachRules is not { Length: 5 } hr || !hr[1] || !EditorPlacement.TryGetSurfaceNode(held.GetAttachmentNodes(), out _))
+                continue;
+            foreach (var parent in cat.ByName.Values)
+            {
+                if (parent.AttachRules is not { Length: 5 } pr || !pr[3])
+                    continue;
+                pairs++;
+                if (!EditorSurfaceAttach.EvaluateMount(held, parent, out _, out _, out var reason))
+                    failures.Add($"{held.Name} on {parent.Name}: {reason}");
+            }
+        }
+        _out.WriteLine($"{pairs} pairs, {failures.Count} refused");
+        Assert.True(pairs > 10000);
+        Assert.Empty(failures);
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
     public void A_surface_mounted_part_shows_no_free_stack_node_on_the_node_it_used()
     {
         var cat = Catalogue();

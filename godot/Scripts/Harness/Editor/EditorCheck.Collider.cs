@@ -92,6 +92,60 @@ public sealed partial class EditorCheck
         }
     }
 
+    /// <summary>
+    /// Plan 809: the Communotron 16-S antenna (surface-mount rules 0,1,0,0,0) mounts on the Z-200 battery (1,0,1,1,0, which has its own node_attach) and on other small
+    /// parts whose position 3 is set: the Z-1k battery, two small tanks and a probe core. By numbers: the candidate is a surface mount on that part and its point lies on the drawn mesh.
+    /// </summary>
+    private void AddSmallTargetMountScript()
+    {
+        foreach (var target in new[] { "batteryBankMini", "batteryBank", "miniFuelTank", "fuelTankSmallFlat", "probeCoreOcto_v2" })
+        {
+            var targetName = target;
+            ResetHangar(targetName);
+            Do(() =>
+            {
+                Editor.Scene.Camera.ClearFreeView();
+                Editor.Draft.SurfaceSnap = false;
+                if (Editor.Models.Definition("SurfAntenna") is null)
+                {
+                    Fail("SurfAntenna is not in the catalogue");
+                    return;
+                }
+                PickFromCatalogue("SurfAntenna");
+                var axis = Entry(0).AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+                var box = BoundsOf(0);
+                var side = Vec3.Cross(axis, Vec3.UnitX).Normalized;
+                Aim((box.Min + box.Max) * 0.5, side + axis * 0.1);
+            });
+            Add(() =>
+            {
+                var axis = Entry(0).AssemblyPose.Rotation.Rotate(Vec3.UnitY).Normalized;
+                var side = Vec3.Cross(axis, Vec3.UnitX).Normalized;
+                var box = BoundsOf(0);
+                var target0 = (box.Min + box.Max) * 0.5;
+                var frames = Editor.Scene.Frames;
+                var origin = frames.ToGodot(target0 + (side + axis * 0.1).Normalized * AimDistance);
+                var direction = frames.DirectionToGodot(-(side + axis * 0.1).Normalized);
+                var hit = Editor.Placement.SurfaceHit;
+                var c = Editor.Placement.Candidate;
+                var drawn = _podRays.TryCast(Editor.Scene.MeshesOf(0), origin, direction, out var p, out _, out _);
+                var off = hit.Point - frames.ToAssembly(p);
+                var gap = Math.Sqrt(Vec3.Dot(off, off));
+                var onTarget = c is { Surface: true } && c.ParentEntryId == Entry(0).EntryId;
+                _fixes["smallTargetMount_" + targetName] = new { drawn, gap, surface = c is { Surface: true }, onTarget };
+                Check(drawn, $"the ray must meet the drawn {targetName}");
+                Check(onTarget, $"SurfAntenna must mount on the {targetName}'s surface");
+                Check(gap < 0.02, $"SurfAntenna on {targetName}: the mount point must lie on the drawn surface, it is {gap:F4} m off");
+                return true;
+            });
+            Do(() =>
+            {
+                Editor.Placement.Cancel();
+                Editor.Draft.SurfaceSnap = true;
+            });
+        }
+    }
+
     private void AddColliderMountScript()
     {
         ResetHangar("fuelTank");

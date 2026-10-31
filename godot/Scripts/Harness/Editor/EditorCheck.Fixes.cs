@@ -94,6 +94,8 @@ public sealed partial class EditorCheck
 
     /// <summary>Plan 585: <c>-gear-only 1</c> runs only the gear mirror check.</summary>
     private bool _gearOnly;
+    /// <summary><c>-mounts-only</c> (plan 809): only the small-target surface mount sweep.</summary>
+    private bool _mountsOnly;
 
     private string _shotSuffix = "";
 
@@ -257,6 +259,12 @@ public sealed partial class EditorCheck
             Do(Finish);
             return;
         }
+        if (_mountsOnly)
+        {
+            AddSmallTargetMountScript();
+            Do(Finish);
+            return;
+        }
         AddFuselageOnFuselage();
         AddWingFaceAndElevon();
         AddSideTankStack();
@@ -269,6 +277,7 @@ public sealed partial class EditorCheck
         AddCentreOfLift();
         AddColliderMountScript();
         AddPodMountScript();
+        AddSmallTargetMountScript();
         Do(Finish);
     }
 
