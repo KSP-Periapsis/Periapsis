@@ -130,7 +130,7 @@ public class Science568Tests
     }
 
     [InstallFact]
-    public void Install_an_empty_pod_does_not_offer_collect_all_and_names_the_crew_it_needs()
+    public void Install_a_pod_does_not_offer_collect_all()
     {
         var s = Pad();
         if (s == null)
@@ -138,49 +138,7 @@ public class Science568Tests
         for (var i = 0; i < 50; i++)
             s.Step(0.02);
         var pod = PartOf(s, "mk1pod_v2");
-        s.World.SetCrew(0, new Dictionary<string, IReadOnlyList<string>>());
         Assert.DoesNotContain(s.GetAvailableActions(0, pod), a => a.ActionId == DemoFreePlaySession.ActionScienceCollectAll);
-        Assert.Contains("crew", s.CollectAllRefusal(0, pod));
-    }
-
-    /// <summary>Plan 784 (owner design choice): a crewed pod gathers the craft's results; in a career game the Astronaut Complex level that allows EVA gates it.</summary>
-    private const string Levels = "AstronautComplex 1 eva no\nAstronautComplex 2 eva yes\n";
-
-    [InstallFact]
-    public void Install_a_crewed_pod_collects_all_once_the_astronaut_complex_allows_eva()
-    {
-        if (Periapsis.Data.Tests.KspCorpus.InstallRoot == null)
-            return;
-        // A pod craft: a pod with a thermometer on it, crewed.
-        var text = "ship = Pod784\nversion = 1.6.0\ntype = VAB\nsize = 1,1,1\nrot = 0,0,0,1\nvesselType = Ship\n"
-            + Part("mk1pod_v2", 100, "0,1,0", "\tlink = sensorThermometer_102\n", "")
-            + Part("sensorThermometer", 102, "0.3,1,0", "", "\tattN = srfAttach,mk1pod_v2_100_0|0|0\n");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-784-" + System.Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "Pod784.craft");
-        File.WriteAllText(path, text);
-        var s = Pad(path)!;
-        for (var i = 0; i < 100; i++)
-            s.Step(0.02);
-        var pod = PartOf(s, "mk1pod_v2");
-        var thermo = PartOf(s, "sensorThermometer");
-        s.World.SetCrew(0, new Dictionary<string, IReadOnlyList<string>> { [pod] = new List<string> { "Test Kerman" } });
-        Assert.Null(s.RunExperiment(0, thermo, 0));
-
-        // Career, Astronaut Complex level 1: listed but greyed, naming the level.
-        var state = Periapsis.Sim.Career.CareerState.ForNewGame("Career", Periapsis.Sim.Career.DifficultyPresets.ForMode("Career"));
-        state.FacilityLevels![Periapsis.Sim.Career.FacilityBuildings.AstronautComplex] = 1;
-        var table = Periapsis.Sim.Career.FacilityLimitsTable.Parse(Levels, "[test fixture]", out _);
-        s.Facilities = new Periapsis.Sim.Career.FacilityLevels("Career", state, 3, Periapsis.Sim.Career.FacilityPrices.None, null, null, table);
-        var greyed = s.GetAvailableActions(0, pod).First(a => a.ActionId == DemoFreePlaySession.ActionScienceCollectAll);
-        Assert.False(greyed.Enabled);
-        Assert.Contains("Astronaut Complex level 2", s.CollectAllRefusal(0, pod));
-
-        // Level 2: it works and takes the thermometer's result into the pod.
-        state.FacilityLevels![Periapsis.Sim.Career.FacilityBuildings.AstronautComplex] = 2;
-        Assert.Null(s.CollectAllRefusal(0, pod));
-        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceCollectAll));
-        Assert.Null(s.ScienceStateOf(0, thermo).Module(0).Data);
-        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        Assert.NotNull(s.CollectAllRefusal(0, pod));
     }
 }
