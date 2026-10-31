@@ -49,6 +49,8 @@ The owner streams bugs and ideas while testing. For each one:
   per fix. Keep the groups apart by files, so two agents never edit the same area.
   Name what the others are working on, so the agent stays off it.
 - Use `model: "sonnet"`, `run_in_background: true`, and the brief template in section 7.
+- **Big refactors (renames, moves across many files) run alone** (owner, 2026-10-31): start one only when no other agent
+  is running, and start nothing else until it has merged.
 - Defaults: the original game's behaviour, values from install data or owner observations, guesses labelled `[H]`.
 - **Visual checks:** one good image beats twenty poor ones (owner). Ask for a screenshot only when the result is visual,
   and then for one: a well-framed shot at normal quality showing the change, plus a "before" only when the difference
