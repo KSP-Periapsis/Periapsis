@@ -148,6 +148,44 @@ public sealed partial class EditorCheck
             Check(c is { Surface: false } && c.ParentEntryId == Entry(1).EntryId && c.ParentNode.Key == "node_stack_top", "a node in view must still take the part: the long tank's top node");
             return true;
         });
+        // A part never blocks its own nodes: the long tank seen from the far side and above, its bottom node on the far side of its own body, still takes the part.
+        Do(() =>
+        {
+            var frames = Editor.Scene.Frames;
+            var camera = Editor.Scene.Camera;
+            var centre = Entry(1).AssemblyPose.Position;
+            camera.SetFreeView(frames.ToGodot(centre + Az(0).Normalized * 9.0 + frames.Up * 6.0), frames.ToGodot(centre));
+            camera.Pose();
+            var node = NodeWorld(1, "node_stack_bottom");
+            _aimTarget = node;
+            FlowCheckInput.Motion(View, camera.UnprojectPosition(frames.ToGodot(node)));
+        });
+        Add(() =>
+        {
+            var c = Editor.Placement.Candidate;
+            _fixes["p754Nodes-ownBottomFromAbove"] = new { candidate = c is null ? "none" : $"{(c.Surface ? "surface" : "stack")} on {c.ParentEntryId}/{c.ParentNode.Key}", hover = Editor.Placement.HoverText, markersShown = Editor.Placement.NodeMarkerCounts754.Shown, freeNodes = Editor.Placement.NodeMarkerCounts754.Free };
+            Check(c is { Surface: false } && c.ParentEntryId == Entry(1).EntryId && c.ParentNode.Key == "node_stack_bottom", $"a part must not block its own bottom node seen from above: {Editor.Placement.HoverText}");
+            return true;
+        });
+        // The same for the root, seen from the side away from the long tank (only its own body is in the way of its bottom node).
+        Do(() =>
+        {
+            var frames = Editor.Scene.Frames;
+            var camera = Editor.Scene.Camera;
+            var centre = Entry(0).AssemblyPose.Position;
+            camera.SetFreeView(frames.ToGodot(centre - Az(0).Normalized * 9.0 + frames.Up * 6.0), frames.ToGodot(centre));
+            camera.Pose();
+            var node = NodeWorld(0, "node_stack_bottom");
+            _aimTarget = node;
+            FlowCheckInput.Motion(View, camera.UnprojectPosition(frames.ToGodot(node)));
+        });
+        Add(() =>
+        {
+            var c = Editor.Placement.Candidate;
+            _fixes["p754Nodes-ownRootBottomFromAbove"] = new { candidate = c is null ? "none" : $"{(c.Surface ? "surface" : "stack")} on {c.ParentEntryId}/{c.ParentNode.Key}", hover = Editor.Placement.HoverText };
+            Check(c is { Surface: false } && c.ParentEntryId == Entry(0).EntryId && c.ParentNode.Key == "node_stack_bottom", $"the root must not block its own bottom node seen from above: {Editor.Placement.HoverText}");
+            return true;
+        });
     }
 
     private void AimAtRootNode754(string nodeKey)

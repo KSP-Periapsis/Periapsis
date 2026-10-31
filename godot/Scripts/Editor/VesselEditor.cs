@@ -1220,7 +1220,7 @@ public sealed partial class VesselEditor : Node
             return null;
         try
         {
-            var path = EditorCraftFiles.WriteAutosave(_draft, _catalogue, directory);
+            var path = EditorCraftFiles.WriteAutosave(_draft, _catalogue, directory, TypedShipName);
             GD.Print($"[Periapsis.Godot] editor autosave {path}");
             return path;
         }
@@ -1242,7 +1242,7 @@ public sealed partial class VesselEditor : Node
         var path = EditorCraftFiles.AutosavePath(directory, _facility);
         if (!File.Exists(path) || !LoadFile(path))
             return false;
-        _topBar.SetShipName("");
+        _topBar.SetShipName(EditorCraftFiles.RestoredShipName(File.ReadAllText(path))); // the craft comes back under its name
         _savedName = null;
         Note("Restored the craft you left (autosave).");
         return true;

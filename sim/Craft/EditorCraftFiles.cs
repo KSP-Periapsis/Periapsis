@@ -118,12 +118,15 @@ public static class EditorCraftFiles
     public static string AutosavePath(string editorDirectory, EditorFacility facility) =>
         Path.Combine(editorDirectory, AutosaveFileName(facility));
 
-    /// <summary>Writes the draft as the building's autosave (the launch file's content: ship name <see cref="LaunchShipName"/>). Returns the path.</summary>
-    public static string WriteAutosave(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory)
+    /// <summary>
+    /// Writes the draft as the building's autosave. The file carries the craft's own name (<paramref name="shipName"/>) and description, so the craft comes back under them; a craft nobody named
+    /// keeps <see cref="LaunchShipName"/>. Returns the path.
+    /// </summary>
+    public static string WriteAutosave(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory, string? shipName = null, string description = "")
     {
         Directory.CreateDirectory(editorDirectory);
         var path = AutosavePath(editorDirectory, draft.Facility);
-        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, LaunchShipName);
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, IsUntitled(shipName) ? LaunchShipName : shipName!.Trim(), description);
         ConfigWriter.WriteFile(document.ToConfigFile(), path);
         return path;
     }
@@ -148,6 +151,13 @@ public static class EditorCraftFiles
             return null;
         }
         return Load(path, catalogue, out warnings, out error);
+    }
+
+    /// <summary>The name a restored craft file shows in the editor: the file's ship name when it is a real one, "" for a craft nobody named (the launch placeholder is not a name).</summary>
+    public static string RestoredShipName(string text)
+    {
+        var name = ShipNameOf(text);
+        return IsUntitled(name) || string.Equals(name!.Trim(), LaunchShipName, StringComparison.Ordinal) ? "" : name!.Trim();
     }
 
     /// <summary>The ship name in craft file text (plan 324: the craft a save kept for its revert), or null when it has none or does not parse.</summary>

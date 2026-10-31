@@ -100,6 +100,31 @@ public class EditorGaps309Tests
     }
 
     [Fact]
+    public void Autosave_keeps_the_craft_name_and_description_and_an_unnamed_craft_restores_with_no_name()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-autosave-name-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var catalogue = Catalogue();
+            var draft = ThreePart();
+            var path = EditorCraftFiles.WriteAutosave(draft, catalogue, dir, "  My Rocket ", "A test craft");
+            var text = File.ReadAllText(path);
+            Assert.Equal("My Rocket", EditorCraftFiles.RestoredShipName(text));
+            Assert.Contains("A test craft", text);
+
+            EditorCraftFiles.WriteAutosave(draft, catalogue, dir, null);
+            Assert.Equal("", EditorCraftFiles.RestoredShipName(File.ReadAllText(path)));
+            EditorCraftFiles.WriteAutosave(draft, catalogue, dir, EditorCraftFiles.UntitledShipName);
+            Assert.Equal("", EditorCraftFiles.RestoredShipName(File.ReadAllText(path)));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Autosave_writes_and_loads_back_an_equal_draft_and_launch_copies_to_it()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-309-" + Guid.NewGuid().ToString("N"));

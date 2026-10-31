@@ -29,10 +29,10 @@ its own nodes, so nothing can be placed on the underside nodes of that same part
 its own nodes, only other parts' nodes. Find the plan that added node blocking (search `docs/plans/` for node
 blocking/occlusion in the editor) and exclude the node's own part from the test.
 
-### Editor reopens the last craft without its name - [reported, owner 2026-10-31]
-
-After loading a game and entering the editor, the last craft is shown again, but the ship name field is empty. The
-restored draft must keep its name (and description) as saved.
+Investigated (plan 788): the rule is plan 754 (`EditorPlacementController.NodeVisible`, `SurfaceNearerThanNode`) and both
+already skip the node's own part. `-harness editor-fixes -p754 nodes` now also aims at the bottom node of the long tank and
+of the root seen from above and the far side (only their own bodies in the way), and both take the part, so the owner's case
+is not reproduced. Needs the owner's exact steps (which part, which node, which view, what was attached above it).
 
 ### Tracking station shows no debris - [reported, owner 2026-10-31]
 
