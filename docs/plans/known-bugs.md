@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: removing the root part also removes the loose (ghost) parts - [reported, owner 2026-10-31]
+
+In the editor, deleting the root part deletes every loose part as well: the detached, not-attached ("ghost") parts and
+branches lying in the building. They belong to no tree of the root and must stay where they are (as in the original,
+where only the root's own tree goes). Check the delete path for the root and the draft's list of loose entries.
+
 ### Tracking station lets the player fly a rescue contract's craft - [reported, owner 2026-10-31]
 
 The "Fly" button works on a rescue (or part-recovery) contract's stranded craft in the tracking station. In the original
