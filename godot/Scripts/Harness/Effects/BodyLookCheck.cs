@@ -79,6 +79,7 @@ public sealed class BodyLookCheck
     private readonly List<object> _abResults = new();
 
     private object? _alignment;
+    private TerrainNodes.NormalStepStats? _normalSteps;
 
     public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun, (double Lat, double Lon)? at = null, double sunElevationDegrees = 40.0)
     {
@@ -204,6 +205,14 @@ public sealed class BodyLookCheck
             return;
         }
 
+        if (_height == 0 && terrain is not null)
+        {
+            if (_bodies.TerrainMaterialFor(_bodyId) is { } material)
+                _log($"[Periapsis.Godot] bodylook: crater_edge {material.GetShaderParameter("crater_edge")}, look_a {material.GetShaderParameter("look_a")}, body_radius {material.GetShaderParameter("body_radius")}, lod_bias {material.GetShaderParameter("lod_bias")}");
+            // The shading seam between chunks: the normals two chunks give the same edge position within the window, against neighbouring vertices of one chunk.
+            _normalSteps = terrain.NormalSteps(_ground, 1000.0);
+            _log($"[Periapsis.Godot] bodylook: chunk-edge normal steps within 1000 m: {_normalSteps}");
+        }
         var name = $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png";
         var path = Path.Combine(_outDir, name);
         _saveShot(path);
@@ -215,6 +224,12 @@ public sealed class BodyLookCheck
             _abGpu[0].Clear();
             _abGpu[1].Clear();
             return;
+        }
+        // PERIAPSIS_LOOK_COMPARE=<picture>: how this picture differs from an earlier one of the same view (the moon's seam: the picture made with PERIAPSIS_CRATER_EDGE=0), and a picture of the differences times 16.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_COMPARE") is { Length: > 0 } other && File.Exists(other))
+        {
+            var diff = ImageCompare.Compare(other, path, Path.Combine(_outDir, name.Replace(".png", "-diff.png")));
+            _log($"[Periapsis.Godot] bodylook: {name} against {Path.GetFileName(other)}: {string.Join(", ", diff.Select(kv => $"{kv.Key} {kv.Value}"))}");
         }
         var image = Image.LoadFromFile(path);
         image.Convert(Image.Format.Rgba8);
@@ -277,7 +292,7 @@ public sealed class BodyLookCheck
         _phase = Phase.Done;
     }
 
-    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, globeAlignment = _alignment, globeGpuAb = _abResults } };
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, chunkEdgeNormalSteps = _normalSteps, globeAlignment = _alignment, globeGpuAb = _abResults } };
 
     private static bool IsSea(Color c) => c.B >= c.G && c.B > c.R * 1.3f;
 

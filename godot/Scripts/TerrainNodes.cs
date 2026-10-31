@@ -330,6 +330,80 @@ public sealed class TerrainNodes : IDisposable
         return dir * (_radiusMetres + height);
     }
 
+    /// <summary>Harness result of <see cref="NormalSteps"/>: vertices a chunk edge shares with a neighbour, the angle between the two chunks' normals there (mean, worst, degrees), and the same angle between adjacent interior vertices (the baseline).</summary>
+    public readonly record struct NormalStepStats(
+        int SharedVertices, double EdgeMeanDegrees, double EdgeMaxDegrees, double InteriorMeanDegrees, double InteriorMaxDegrees,
+        int CrossLevelVertices, double CrossLevelMeanDegrees, double CrossLevelMaxDegrees, string Levels);
+
+    /// <summary>
+    /// Harness measure of the shading seam between chunks (known-bugs, the moon's seam): within <paramref name="withinMetres"/> of a body-local point, the angle between the
+    /// normals two drawn chunks give the same edge position, against the angle between neighbouring interior vertices of one chunk.
+    /// </summary>
+    public NormalStepStats NormalSteps(Vector3 pointLocal, double withinMetres)
+    {
+        const int side = TerrainChunk.VertsPerSide;
+        var byPosition = new Dictionary<(long, long, long), List<(Vector3 Normal, int Level)>>();
+        double interiorSum = 0.0, interiorMax = 0.0;
+        var interiorCount = 0;
+        var levels = new SortedDictionary<int, int>();
+        foreach (var (chunkKey, chunk) in _drawn)
+        {
+            var centre = chunk.Terrain.Position;
+            if (Math.Abs(centre.X - pointLocal.X) < withinMetres + 2000.0 && Math.Abs(centre.Y - pointLocal.Y) < withinMetres + 2000.0 && Math.Abs(centre.Z - pointLocal.Z) < withinMetres + 2000.0)
+                levels[chunkKey.Level] = levels.GetValueOrDefault(chunkKey.Level) + 1;
+            var arrays = chunk.Terrain.Mesh.SurfaceGetArrays(0);
+            var positions = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+            for (var j = 0; j < side; j++)
+            {
+                for (var i = 0; i < side; i++)
+                {
+                    var index = j * side + i;
+                    var world = new Vector3d(centre.X + positions[index].X, centre.Y + positions[index].Y, centre.Z + positions[index].Z);
+                    if (Math.Abs(world.X - pointLocal.X) > withinMetres || Math.Abs(world.Y - pointLocal.Y) > withinMetres || Math.Abs(world.Z - pointLocal.Z) > withinMetres)
+                        continue;
+                    if (i == 0 || j == 0 || i == side - 1 || j == side - 1)
+                    {
+                        var key = ((long)Math.Round(world.X * 20.0), (long)Math.Round(world.Y * 20.0), (long)Math.Round(world.Z * 20.0));
+                        if (!byPosition.TryGetValue(key, out var list))
+                            byPosition[key] = list = new List<(Vector3, int)>();
+                        list.Add((normals[index], chunkKey.Level));
+                    }
+                    else
+                    {
+                        var angle = Mathf.RadToDeg(normals[index].AngleTo(normals[index + 1]));
+                        interiorSum += angle;
+                        interiorMax = Math.Max(interiorMax, angle);
+                        interiorCount++;
+                    }
+                }
+            }
+        }
+        double edgeSum = 0.0, edgeMax = 0.0, crossSum = 0.0, crossMax = 0.0;
+        int shared = 0, cross = 0;
+        foreach (var list in byPosition.Values)
+        {
+            if (list.Count < 2)
+                continue;
+            var angle = Mathf.RadToDeg(list[0].Normal.AngleTo(list[1].Normal));
+            if (list[0].Level != list[1].Level)
+            {
+                crossSum += angle;
+                crossMax = Math.Max(crossMax, angle);
+                cross++;
+                continue;
+            }
+            edgeSum += angle;
+            edgeMax = Math.Max(edgeMax, angle);
+            shared++;
+        }
+        return new NormalStepStats(
+            shared, shared == 0 ? 0.0 : edgeSum / shared, edgeMax, interiorCount == 0 ? 0.0 : interiorSum / interiorCount, interiorMax,
+            cross, cross == 0 ? 0.0 : crossSum / cross, crossMax, string.Join(" ", levels.Select(l => $"L{l.Key}x{l.Value}")));
+    }
+
+    private readonly record struct Vector3d(double X, double Y, double Z);
+
     // Mesh space (X, Y, Z) <-> Godot body-local (X, Y, -Z): the same self-inverse map both ways.
     private static Vec3d MeshSpace(Vector3 godotLocal) => new(godotLocal.X, godotLocal.Y, -godotLocal.Z);
 

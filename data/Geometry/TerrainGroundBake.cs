@@ -197,9 +197,10 @@ public static class TerrainGroundBake
     }
 
     // Fixed turns of the body-fixed position (the shader's ROT0..2, column-major as GLSL's mat3(vec3, vec3, vec3)).
-    private static readonly float[] Rot0 = { 0.64864f, 0.68211f, -0.33762f, -0.57400f, 0.72972f, 0.37152f, 0.49979f, -0.04719f, 0.86486f };
-    private static readonly float[] Rot1 = { 0.59684f, 0.28817f, 0.74882f, -0.77196f, -0.04821f, 0.63384f, 0.21876f, -0.95636f, 0.19368f };
-    private static readonly float[] Rot2 = { -0.11965f, 0.19459f, -0.97356f, -0.81233f, -0.58296f, -0.01668f, -0.57079f, 0.78886f, 0.22783f };
+    /// <summary>The shader's <c>ROT0</c> to <c>ROT2</c> (column-major 3 x 3): fixed turns of the body-fixed position so no lattice lines up with the surface.</summary>
+    public static readonly float[] Rot0 ={ 0.64864f, 0.68211f, -0.33762f, -0.57400f, 0.72972f, 0.37152f, 0.49979f, -0.04719f, 0.86486f };
+    public static readonly float[] Rot1 ={ 0.59684f, 0.28817f, 0.74882f, -0.77196f, -0.04821f, 0.63384f, 0.21876f, -0.95636f, 0.19368f };
+    public static readonly float[] Rot2 ={ -0.11965f, 0.19459f, -0.97356f, -0.81233f, -0.58296f, -0.01668f, -0.57079f, 0.78886f, 0.22783f };
 
     private static readonly float[] CoarseCells = { 6144.0f, 2560.0f, 1024.0f, 512.0f, 256.0f, 128.0f };
     private static readonly float[] CoarseAmps = { 0.6f, 0.8f, 1.0f, 0.7f, 0.49f, 0.343f };
@@ -521,7 +522,8 @@ public static class TerrainGroundBake
         oz = m[2] * x + m[5] * y + m[8] * z;
     }
 
-    private static float HashNp(int x, int y, int z, uint seed)
+    /// <summary>The shader's <c>hash_np</c>: a lattice cell's hash in [0, 1].</summary>
+    public static float HashNp(int x, int y, int z, uint seed)
     {
         unchecked
         {

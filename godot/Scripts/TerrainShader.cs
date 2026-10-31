@@ -134,7 +134,7 @@ public static class TerrainShader
         var macro = TerrainShadingRules.MacroCellMetres;
         var crater = TerrainShadingRules.CraterCellMetres;
         material.SetShaderParameter("body_radius", (float)Math.Max(radiusMetres, 1000.0));
-        material.SetShaderParameter("look_a", new Vector4((float)look.Macro, (float)look.Highland, (float)look.SlopeDarken, (float)look.Crater));
+        material.SetShaderParameter("look_a", new Vector4((float)look.Macro, (float)look.Highland, (float)look.SlopeDarken, System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") == "off" ? 0f : (float)look.Crater));
         material.SetShaderParameter("look_b", new Vector2((float)look.ElevationScaleMetres, (float)look.TintJitterMetres));
         material.SetShaderParameter("macro_cells_a", new Vector3((float)macro[0], (float)macro[1], (float)macro[2]));
         material.SetShaderParameter("macro_cells_b", new Vector4((float)macro[3], (float)macro[4], (float)macro[5], (float)macro[6]));
@@ -145,6 +145,8 @@ public static class TerrainShader
         material.SetShaderParameter("crater_fade", new Vector3((float)TerrainShadingRules.CraterFadeStartFootprint, (float)TerrainShadingRules.CraterFadeEndFootprint, (float)TerrainShadingRules.CraterStrengthScale));
         // Plan 381: craters by size (fresh and bright when small, sun-shaded walls when large, nothing under a few pixels) and the colour map's own craters softened (PERIAPSIS_CRATERS=old: as before).
         var oldCraters = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATERS") == "old";
+        // PERIAPSIS_CRATER_EDGE=0 draws the crater cut at the cell face (the before picture of the moon's seam).
+        material.SetShaderParameter("crater_edge", System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") == "0" ? 0.0f : 1.0f);
         material.SetShaderParameter("crater_new", new Vector4((float)TerrainShadingRules.CraterSmallRadiusMetres, (float)TerrainShadingRules.CraterLargeRadiusMetres, (float)TerrainShadingRules.FreshFloorBoost, (float)TerrainShadingRules.FreshHaloBoost));
         material.SetShaderParameter("crater_wall", new Vector3((float)TerrainShadingRules.WallShade, (float)TerrainShadingRules.CraterVisibleStartPixels, (float)TerrainShadingRules.CraterVisibleFullPixels));
         if (!oldCraters && TerrainShadingRules.UsesMapAsBase(bodyId))
@@ -279,6 +281,7 @@ uniform vec4 crater_occupancy = vec4(0.03, 0.07, 0.12, 0.18);
 uniform vec3 crater_fade = vec3(3.0, 30.0, 0.6);
 uniform vec4 crater_new = vec4(70.0, 260.0, 0.30, 0.15);
 uniform vec3 crater_wall = vec3(0.45, 4.0, 18.0);
+uniform float crater_edge = 1.0;
 uniform float crater_soft = 1.0;
 uniform float crater_bump = 0.0;
 uniform vec2 slope_cos = vec2(0.9976, 0.9135);
@@ -516,7 +519,11 @@ float crater_layer(vec3 p, vec3 up, vec3 sun, float footprint, float cell, uint 
     float outer = smoothstep(0.95, 1.15, d) * (1.0 - smoothstep(1.15, 1.9, d));
     float sun_strength = length(flat_sun) / max(length(sun), 0.0001);
     float wall = crater_wall.x * sun_strength * (-side * inner + 0.5 * side * outer);
-    return (fresh * small_share + wall * (1.0 - small_share)) * seen * mix(1.0, 0.5, age * (1.0 - small_share));
+    float value = (fresh * small_share + wall * (1.0 - small_share)) * seen * mix(1.0, 0.5, age * (1.0 - small_share));
+    // The rings reach up to 2.2 radii (a radius up to a quarter of the cell, the centre as near as 0.35 cells to a face), so a large crater was cut off straight at its cell's face: a seam on the ground.
+    // The effect now fades to nothing toward every face (TerrainCraterLattice.EdgeFadeCells, its CPU twin), so it meets the next cell's at zero. crater_edge 0 draws the old cut (harness).
+    vec3 to_face = min(f, 1.0 - f);
+    return crater_edge > 0.5 ? value * smoothstep(0.0, 0.08, min(to_face.x, min(to_face.y, to_face.z))) : value;
 }
 
 // The dressing of a body that is not the home one (plan 339): the palette from its own colour map (low frequency, looked up in new places by the macro noise), brightness
