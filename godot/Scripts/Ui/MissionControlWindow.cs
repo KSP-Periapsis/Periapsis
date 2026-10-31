@@ -179,7 +179,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _cancel.Pressed += () => Act(() => _model.Cancel(_selected));
         right.AddChild(_cancel);
         // Plan 484: a contract with survey waypoints can be looked at in the tracking station (they stand out there).
-        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit or waypoints");
+        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit, waypoints or area");
         _viewInStation.Name = "ViewInStation";
         _viewInStation.Visible = false;
         _viewInStation.Pressed += () =>

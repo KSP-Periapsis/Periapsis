@@ -85,5 +85,6 @@ public sealed partial class MissionControlCheck
         });
         WaitSeconds(0.5);
         BuildRescueStationSteps(); // plan 644
+        BuildAreaStationSteps(); // plan 793
     }
 }

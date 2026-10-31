@@ -187,7 +187,7 @@ public sealed partial class ContractsWindow : DraggablePanel
 
     private void AddViewInStationButton(int contractId)
     {
-        var button = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit or waypoints");
+        var button = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit, waypoints or area");
         button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         button.CustomMinimumSize = new Vector2(UiTheme.Px(200f), UiTheme.Px(UiTheme.ActionButtonHeight));
         button.Name = "ViewInStation_" + contractId.ToString(CultureInfo.InvariantCulture);

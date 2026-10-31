@@ -178,6 +178,7 @@ public sealed partial class MapView : Node3D
         _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         CreateAbundanceUi(); // plan 685 (listed first in the Overlays tool)
+        CreateContractAreaUi(); // plan 793
         CreateNetworkUi(); // plan 429: the link lines go under the markers
         _arrows = new ManoeuvreOverlay();
         _overlay.AddChild(_arrows);
@@ -726,6 +727,7 @@ public sealed partial class MapView : Node3D
         var viewportSize = GetViewport().GetVisibleRect().Size;
         UpdateBodies(world);
         UpdateAbundance(world, viewportSize); // plan 685
+        UpdateContractArea(world); // plan 793
         var t3 = Time.GetTicksUsec();
         _lineNodes.Update(_set, _camera, viewportSize.Y, MapScale);
         var t4 = Time.GetTicksUsec();

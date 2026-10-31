@@ -394,7 +394,21 @@ public sealed partial class TrackingStationController : Node
         if (sites.Count == 0)
         {
             if (orbit is null)
+            {
+                // Plan 793: a contract with a place (biome and situation) shows the body with its area overlay on.
+                if (_session.ContractAreaOf(contractId) is { } area && _session.World.Bodies.FirstOrDefault(b => b.Name == area.Body) is { Name: not null } areaBody)
+                {
+                    _selectedWaypoint = null;
+                    _selectedOrbit = null;
+                    HighlightContract(contractId);
+                    _map.ViewContractArea(contractId, areaBody.Id);
+                    _focusedBody = _map.FocusBodyId;
+                    _view.SetFocusedBody(_focusedBody);
+                    UpdateInfo();
+                    return true;
+                }
                 return ViewStranded(_session.StrandedVesselIndex(contractId));
+            }
             ShowOrbit(orbit);
             return true;
         }
