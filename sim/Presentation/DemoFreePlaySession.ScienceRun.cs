@@ -49,6 +49,12 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Starts or stops a lab's research.</summary>
     public const string ActionScienceLabToggle = "ScienceLabToggle";
 
+    /// <summary>Plan 788: the lab resets every experiment aboard that can be reset ("Clean Experiments").</summary>
+    public const string ActionScienceLabClean = "ScienceLabClean";
+
+    /// <summary>Plan 788: the lab sends the science it has stored through an antenna.</summary>
+    public const string ActionScienceLabTransmit = "ScienceLabTransmit";
+
     /// <summary>Plan 773: an antenna's "Transmit all".</summary>
     public const string ActionScienceTransmitAll = "ScienceTransmitAll";
 
@@ -938,6 +944,10 @@ public sealed partial class DemoFreePlaySession
             var why = on ? null : LabCannotRun(vesselIndex, partInstanceId, lab);
             actions.Add(new PartAction(ActionScienceLabToggle,
                 ScienceText(on ? converter.StopActionName : converter.StartActionName, on ? "Stop research" : "Start research"), why is null, why));
+            var cleanWhy = LabCleanRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceLabClean, "Clean experiments", cleanWhy is null, cleanWhy));
+            var sendWhy = LabTransmitRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceLabTransmit, "Transmit lab science", sendWhy is null, sendWhy));
         }
     }
 
@@ -971,6 +981,8 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceContainerCollect: return CollectContainerData(vesselIndex, partInstanceId);
             case ActionScienceCollectAll: return CollectAllIntoContainer(vesselIndex, partInstanceId);
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
+            case ActionScienceLabClean: return CleanExperiments(vesselIndex, partInstanceId);
+            case ActionScienceLabTransmit: return TransmitLabScience(vesselIndex, partInstanceId);
             case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);
         }
         return "unknown science action";

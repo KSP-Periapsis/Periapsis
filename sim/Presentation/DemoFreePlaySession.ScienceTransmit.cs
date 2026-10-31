@@ -186,6 +186,8 @@ public sealed partial class DemoFreePlaySession
     private ScienceData? JobData(int vesselIndex, ScienceTransmitJob job)
     {
         var state = ScienceStateOf(vesselIndex, job.SourcePartId);
+        if (job.SourceModule == LabSourceModule)
+            return LabScienceAsData(state);
         if (job.SourceModule == ScienceDialogRequest.ContainerModule)
         {
             var at = IndexOfSubject(state.Stored, job.SubjectId);
@@ -374,6 +376,11 @@ public sealed partial class DemoFreePlaySession
         // Plan 712: the share is of the data actually sent (the seconds sent over the whole), not of whole packets.
         var total = job.Packets * job.IntervalSeconds;
         var fraction = total > 0 ? System.Math.Clamp(job.Timer / total, 0.0, 1.0) : 0.0;
+        if (job.SourceModule == LabSourceModule)
+        {
+            CancelLabTransmission(vesselIndex, job, data, fraction);
+            return;
+        }
         if (fraction > 1e-9)
         {
             var sentPart = data with { Amount = data.Amount * fraction };
@@ -399,6 +406,11 @@ public sealed partial class DemoFreePlaySession
 
     private void CompleteTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
     {
+        if (job.SourceModule == LabSourceModule)
+        {
+            CompleteLabTransmission(vesselIndex, job, data);
+            return;
+        }
         var state = ScienceStateOf(vesselIndex, job.SourcePartId);
         if (job.SourceModule == ScienceDialogRequest.ContainerModule)
         {
@@ -558,6 +570,8 @@ public sealed partial class DemoFreePlaySession
         var crew = entry.Crew is { } c && c.TryGetValue(partId, out var names) ? names.Count : 0;
         if (crew < lab.CrewsRequired)
             return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+        if (_scienceJobs.Any(j => j.SourceModule == LabSourceModule && j.SourcePartId == partId))
+            return "sending its science";
         if (ScientistsIn(entry, partId) <= 0)
             return "needs a scientist with at least one star in the lab"; // plan 686 [P]: a level-0 scientist adds nothing
         if (!ScienceStateOf(vesselIndex, partId).Stored.Any(d => d.LabBoost < 1.0 - 1e-9))
@@ -663,7 +677,8 @@ public sealed partial class DemoFreePlaySession
         if (rate <= 0)
             return;
         // Charge first: a lab with less charge than it needs works the share it can pay for.
-        var need = converter.PowerRequirement * dt;
+        // Plan 788: the research draw (powerRequirement) plus the lab's own RESOURCE_PROCESS draw [H: the data states both, not when the second applies; taken as additive while researching].
+        var need = LabChargePerSecond(lab, converter) * dt;
         var available = entry.Inventory?.PoolElectricCharge ?? 0.0;
         var share = need <= 0 ? 1.0 : System.Math.Min(1.0, available / need);
         if (share <= 1e-6)
@@ -671,7 +686,6 @@ public sealed partial class DemoFreePlaySession
             SetScienceState(vi, partId, state.WithLab(labState with { Running = false }));
             return;
         }
-        TryDrawCharge(vi, need * share);
         var budget = rate * dt * share;
         var work = budget;
         var stored = state.Stored.ToList();
@@ -694,6 +708,9 @@ public sealed partial class DemoFreePlaySession
             science += gain;
             RaiseScience(ScienceEventKind.LabProcessed, VesselNameOf(vi), partId, stored[i], gain);
         }
+        // Plan 788: charge is paid for the time actually worked, so a long warp step that finishes the data early (or hits the cap) pays for the part of it only.
+        if (budget > 0)
+            TryDrawCharge(vi, need * share * ((budget - work) / budget));
         var stillPending = stored.Any(d => d.LabBoost < 1.0 - 1e-9);
         var running = stillPending && science < converter.ScienceCap - 1e-9;
         SetScienceState(vi, partId, state.WithStored(stored).WithLab(new LabState(running, science, labState.ProgressMits + (budget - work))));

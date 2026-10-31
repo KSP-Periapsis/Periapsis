@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Science;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>lab</c> script of the <c>science</c> scenario (plan 788), run with <c>-craft</c> naming a craft that carries a pod and the science lab (<c>Large_Crewed_Lab</c>) and an antenna:
+/// a scientist is seated in the lab and half a Mit of data is filed in it (the pod's charge pays about 84 EC of the 15 EC/s the lab draws), the lab's window offers Start research, Clean experiments and Transmit lab science, research runs until the data is
+/// worked through (the lab's stored science grows), and Transmit lab science sends it (the ledger banks it). Shots: the window before and after.
+/// </summary>
+public sealed partial class ScienceCheck
+{
+    /// <summary>Presses the lab's research button and answers why the lab is not running afterwards (null when it runs).</summary>
+    private string? PressAndSay(Godot.Button toggle, string lab)
+    {
+        Press(toggle);
+        return _session.ScienceStateOf(0, lab).Lab?.Running == true ? null : "not running; " + (_session.GetAvailableActions(0, lab).FirstOrDefault(a => a.ActionId == DemoFreePlaySession.ActionScienceLabToggle).DisabledReason ?? "no reason");
+    }
+
+    private void BuildLabScript()
+    {
+        string lab = "";
+        _script.Add(("seat a scientist and file data", () =>
+        {
+            lab = FirstPart(0, "Large_Crewed_Lab");
+            Check("the craft carries a lab", lab.Length > 0, "parts: " + string.Join(",", _session.World.Vessels[0].AssemblyParts!.Select(p => p.PartName)));
+            if (lab.Length == 0)
+                return 1;
+            _session.World.Roster.Add(new CrewMember("Labby", CrewRole.Scientist, CrewStatus.Available));
+            _session.World.SetCrew(0, new Dictionary<string, IReadOnlyList<string>> { [lab] = new[] { "Labby" } });
+            var datum = new ScienceData("lab-harness@KerbinInSpaceLow", "crewReport", "Crew report", 0.5, 0.0, 1.0, "", "Kerbin", ScienceSituation.InSpaceLow);
+            _session.World.SetScienceStates(0, new Dictionary<string, string> { [lab] = ScienceStateCodec.Format(PartScienceState.Empty.WithStored(new[] { datum })) });
+            return 3;
+        }));
+        _script.Add(("window", () =>
+        {
+            var window = OpenWindow(0, lab);
+            var ids = string.Join(",", window?.ButtonIds ?? Array.Empty<string>());
+            Check("the lab's window offers Start research", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { Disabled: false }, $"buttons [{ids}]");
+            Check("it offers Clean experiments and Transmit lab science", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabClean) is not null
+                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabTransmit) is { Disabled: true }, $"buttons [{ids}]");
+            Shot("lab-window");
+            var refusal = window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { } toggle ? PressAndSay(toggle, lab) : "no button";
+            Check("Start research starts the lab", refusal is null, refusal ?? "");
+            return 3;
+        }));
+        _script.Add(("researched", () => PollUntil("the lab worked through its data", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 0.0) > 2.4, 40.0,
+            () => $"stored {_session.ScienceStateOf(0, lab).Lab?.StoredScience:0.##}, running {_session.ScienceStateOf(0, lab).Lab?.Running}, boost {_session.ScienceStateOf(0, lab).Stored.FirstOrDefault()?.LabBoost:0.###}, "
+                + $"crew [{string.Join(",", _session.World.Vessels[0].Crew?.Select(kv => kv.Key + "=" + string.Join("+", kv.Value)) ?? Array.Empty<string>())}], EC {_session.World.Vessels[0].Inventory?.PoolElectricCharge:0.#}, ut {_session.World.UniversalTime:0.#}")));
+        _script.Add(("transmit", () =>
+        {
+            var window = OpenWindow(0, lab);
+            var send = window?.ButtonFor(DemoFreePlaySession.ActionScienceLabTransmit);
+            Check("Transmit lab science is offered once the research is done", send is { Disabled: false }, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Shot("lab-researched");
+            Press(send);
+            return 3;
+        }));
+        _script.Add(("sent", () => PollUntil("the lab science was sent", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 1.0) < 1e-6, 40.0, () => $"{_session.ScienceTransmissionsInProgress} jobs")));
+        _script.Add(("done", () =>
+        {
+            var banked = _session.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.LabRecovered).Sum(e => e.ValueEstimate);
+            Check("the ledger banked the lab's 2.5 science", Math.Abs(banked - 2.5) < 1e-6, $"{banked}");
+            Shot("lab-sent");
+            return 1;
+        }));
+    }
+}

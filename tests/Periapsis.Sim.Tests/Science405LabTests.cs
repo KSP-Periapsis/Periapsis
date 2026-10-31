@@ -41,6 +41,7 @@ public class Science405LabTests
                 containerModuleIndex = 0
                 dataStorage = 750
                 crewsRequired = 1
+                canResetConnectedModules = True
                 RESOURCE_PROCESS
                 {
                     name = ElectricCharge
@@ -60,6 +61,36 @@ public class Science405LabTests
         }
         PART
         {
+            name = demo.exp
+            title = Experiment
+            category = Science
+            mass = 0.1
+            MODULE
+            {
+                name = ModuleScienceExperiment
+                experimentID = probe
+                resettable = True
+                rerunnable = False
+            }
+        }
+        PART
+        {
+            name = demo.antenna
+            title = Antenna
+            category = Communication
+            mass = 0.1
+            MODULE
+            {
+                name = ModuleDataTransmitter
+                antennaType = DIRECT
+                packetInterval = 0.5
+                packetSize = 2
+                packetResourceCost = 10
+                antennaPower = 5000
+            }
+        }
+        PART
+        {
             name = demo.tank
             title = Tank
             category = FuelTank
@@ -67,8 +98,8 @@ public class Science405LabTests
             RESOURCE
             {
                 name = ElectricCharge
-                amount = 20000
-                maxAmount = 20000
+                amount = 100000
+                maxAmount = 100000
                 flowMode = ALL_VESSEL
             }
         }
@@ -92,7 +123,9 @@ public class Science405LabTests
         File.WriteAllText(craftPath,
             "ship = Lab Test\nversion = periapsis-test\ntype = VAB\n"
             + "\nPART\n{\npart = demo.lab_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = demo.tank_2\n}\n"
-            + "\nPART\n{\npart = demo.tank_2\npos = 0,1,0\nrot = 0,0,0,1\nlink = demo.lab_1\n}\n");
+            + "\nPART\n{\npart = demo.tank_2\npos = 0,1,0\nrot = 0,0,0,1\nlink = demo.lab_1\nlink = demo.exp_3\nlink = demo.antenna_4\n}\n"
+            + "\nPART\n{\npart = demo.exp_3\npos = 0,2,0\nrot = 0,0,0,1\nlink = demo.tank_2\n}\n"
+            + "\nPART\n{\npart = demo.antenna_4\npos = 0,3,0\nrot = 0,0,0,1\nlink = demo.tank_2\n}\n");
         var s = DemoFreePlaySession.Create(
             bodyId: 2,
             altitudeAboveSurface: 200_000,
@@ -145,9 +178,9 @@ public class Science405LabTests
         Assert.Equal(50.0, done.Lab.StoredScience, 6); // 10 Mits x scienceMultiplier 5
         var processed = Assert.Single(s.StubLedger.Events, e => e.Kind == ScienceEventKind.LabProcessed);
         Assert.Equal(50.0, processed.ValueEstimate, 6);
-        // Charge was paid for the working time: 112 s at 5 EC/s, give or take the chunk.
+        // Charge was paid for the working time: 112 s at 15 EC/s (powerRequirement 5 plus the lab's own RESOURCE_PROCESS 10, plan 788 [H]), give or take the chunk.
         var spent = ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge;
-        Assert.InRange(spent, 540.0, 580.0);
+        Assert.InRange(spent, 1640.0, 1720.0);
         Assert.Contains("0 to research", s.GetScienceInfoLines(P, lab).First(l => l.Key == "ScienceLab").Value);
 
         // A researched datum transmits at the full value; a vessel recovered brings the stored science home as well.
@@ -178,6 +211,71 @@ public class Science405LabTests
         var inv = empty.World.Vessels[P].Inventory!;
         empty.World.ReplaceInventory(P, inv.WithTanks(inv.Tanks.Select(t => t.Definition.Name == "ElectricCharge" ? t.TryDrain(1e9).Tank : t).ToList()));
         Assert.Equal("no electric charge", empty.ToggleLab(P, lab2));
+    }
+
+    private static string PartId(DemoFreePlaySession s, string name) =>
+        s.World.Vessels[P].AssemblyParts!.First(p => p.PartName == name).PartInstanceId;
+
+    private static void Crew(DemoFreePlaySession s, string lab) =>
+        s.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab] = new[] { "Tester" } });
+
+    [Fact]
+    public void A_lab_works_through_one_long_warp_step_and_pays_only_for_the_time_it_worked()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        Crew(s, lab);
+        Put(s, lab, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }));
+        Assert.Null(s.ToggleLab(P, lab));
+        var ecBefore = s.World.Vessels[P].Inventory!.PoolElectricCharge;
+        s.Step(0.5);
+        s.Step(1000.0, 1000.0); // 10 Mits need 112 s: the rest of the step is idle
+        var done = s.ScienceStateOf(P, lab);
+        Assert.Equal(1.0, done.Stored[0].LabBoost, 6);
+        Assert.Equal(50.0, done.Lab!.StoredScience, 6);
+        Assert.False(done.Lab.Running);
+        var spent = ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge;
+        Assert.InRange(spent, 1600.0, 1760.0); // 112 s x 15 EC/s, not 1000 s x 15
+    }
+
+    [Fact]
+    public void A_crewed_lab_cleans_the_experiments_aboard_and_an_empty_one_refuses()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var exp = PartId(s, "demo_exp");
+        Put(s, exp, PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, Datum("probe@BodyInSpaceLow", 10))));
+        s.World.SetCrew(P, null);
+        Assert.Equal("needs 1 crew in the lab", s.CleanExperiments(P, lab));
+        Crew(s, lab);
+        Assert.Null(s.CleanExperiments(P, lab));
+        var after = s.ScienceStateOf(P, exp).Module(0);
+        Assert.False(after.Deployed);
+        Assert.Null(after.Data);
+        Assert.Equal("no experiment to clean", s.CleanExperiments(P, lab));
+    }
+
+    [Fact]
+    public void A_lab_sends_its_stored_science_through_an_antenna_and_the_ledger_banks_it()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        Crew(s, lab);
+        Put(s, lab, PartScienceState.Empty.WithLab(new LabState(false, 0.5, 0.0)));
+        Assert.Equal("not enough science stored", s.LabTransmitRefusal(P, lab));
+        Put(s, lab, PartScienceState.Empty.WithLab(new LabState(true, 12.0, 0.0)));
+        Assert.Equal("stop the research first", s.LabTransmitRefusal(P, lab));
+        Put(s, lab, PartScienceState.Empty.WithLab(new LabState(false, 12.0, 0.0)));
+        var ecBefore = s.World.Vessels[P].Inventory!.PoolElectricCharge;
+        Assert.Null(s.TransmitLabScience(P, lab));
+        Assert.Equal("sending its science", s.ToggleLab(P, lab));
+        for (var i = 0; i < 20; i++)
+            s.Step(0.5);
+        Assert.Equal(0.0, s.ScienceStateOf(P, lab).Lab!.StoredScience, 9);
+        var banked = Assert.Single(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.LabRecovered);
+        Assert.Equal(12.0, banked.ValueEstimate, 6);
+        Assert.InRange(ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge, 55.0, 65.0); // 6 packets x 10 EC
+        Assert.Contains(s.GetAvailableActions(P, lab), a => a.ActionId == DemoFreePlaySession.ActionScienceLabTransmit);
     }
 
     [Fact]
