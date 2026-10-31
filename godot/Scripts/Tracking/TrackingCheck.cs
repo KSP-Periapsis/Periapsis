@@ -1137,12 +1137,19 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var w = image.GetWidth() / 4;
         var h = image.GetHeight() / 4;
         var sea = new bool[w * h];
+        // The map's own area, clear of the panels, as fractions of the picture: the harness window is 1152x648 where the panels take far more of the width than at 1920x1080
+        // (plan 779: fixed pixel bounds from a 1920x1080 window put the panels' dark blue fills in the count and the picture's edge inside the area).
+        var left = (int)(image.GetWidth() * 0.36);
+        var right = (int)(image.GetWidth() * 0.70);
+        var top = (int)(image.GetHeight() * 0.16);
+        var bottom = (int)(image.GetHeight() * 0.84);
+        var areaScale = Math.Pow(image.GetHeight() / 1080.0, 2.0);
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
             {
-                if (x * 4 < 400 || x * 4 > 1580 || y * 4 < 100 || y * 4 > 1030)
-                    continue; // the map's own area, clear of the panels
+                if (x * 4 < left || x * 4 > right || y * 4 < top || y * 4 > bottom)
+                    continue;
                 var c = image.GetPixel(x * 4, y * 4);
                 sea[y * w + x] = c.B - Math.Max(c.R * 1.5f, c.G) > 0.03f;
             }
@@ -1164,7 +1171,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
                 area++;
                 var x = i % w;
                 var y = i / w;
-                if (x * 4 <= 404 || x * 4 >= 1576 || y * 4 <= 104 || y * 4 >= 1026)
+                if (x * 4 <= left + 4 || x * 4 >= right - 4 || y * 4 <= top + 4 || y * 4 >= bottom - 4)
                     touchesEdge = true;
                 foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
                 {
@@ -1180,7 +1187,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
                     }
                 }
             }
-            if (area <= 100 && !touchesEdge)
+            if (area <= 100 * areaScale && !touchesEdge)
                 specks++;
         }
         return specks;
