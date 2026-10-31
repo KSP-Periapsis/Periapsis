@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Splashed down in every home biome: unchecked in our terrain - [reported, owner 2026-10-31]
+
+A "gather scientific data" contract asked for a result splashed down in the home body's deserts. The owner found a source
+saying every home biome can be splashed in the original (rivers and lakes), so the contract is valid there. Whether our
+terrain and biome lookup give water in every home biome is not checked: sample our terrain height against sea level per
+biome (e.g. a grid like `OBS-2026-10-14`) and list any biome with no water. If some have none, either make the water
+reachable as the original's or keep the generator from asking for splashed there.
+
 ### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
 
 A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
