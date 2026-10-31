@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
+
+The `GearSmall` (LY-10) drawn strut never moves with suspension compression; the `wheels` harness now skips the
+strut-slope check for a strut that does not move. Check which transform the original's wheel suspension module names for
+this part and whether we bind it.
+
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 
 The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks
