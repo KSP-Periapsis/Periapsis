@@ -16,7 +16,7 @@ namespace Periapsis.GodotHead.Iva;
 /// the part with the viewer's head hidden, the build and entry times, the frame cost with the view on, and that the part is as it was (the clone shown, no interior node left) after the last step out.
 /// Pictures: <c>iva-external.png</c> and <c>iva-s&lt;n&gt;-&lt;look&gt;.png</c>, <c>iva-after.png</c>.
 /// </summary>
-public sealed class IvaCheck
+public sealed partial class IvaCheck
 {
     public const string Scenario = "iva";
 
@@ -37,7 +37,7 @@ public sealed class IvaCheck
     public const string WindowsScenario = "iva-windows";
 
     public static bool IsScenario(string? scenario) =>
-        string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, SpacesScenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase);
+        string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, SpacesScenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase) || string.Equals(scenario, GaugesScenario, StringComparison.OrdinalIgnoreCase);
 
     private static readonly (string Name, double Yaw, double Pitch)[] Looks = { ("front", 0, 0), ("left", 75, 0), ("right", -75, 0), ("down", 0, -50), ("up", 0, 45) };
 
@@ -705,6 +705,8 @@ public sealed class IvaCheck
                 PlanSpaces();
             else if (string.Equals(_scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase))
                 PlanWindows();
+            else if (string.Equals(_scenario, GaugesScenario, StringComparison.OrdinalIgnoreCase))
+                PlanGauges();
             else
                 Plan();
         }
@@ -735,6 +737,8 @@ public sealed class IvaCheck
     {
         if (string.Equals(_scenario, WindowsScenario, StringComparison.OrdinalIgnoreCase))
             return new { rows = _windowRows, problems = _problems, failed = Failed };
+        if (string.Equals(_scenario, GaugesScenario, StringComparison.OrdinalIgnoreCase))
+            return new { rows = _gaugeRows, problems = _problems, failed = Failed };
         var after = _steps.LastOrDefault(s => (string?)s["step"] == "after");
         if (_spaces.Count > 0)
         {

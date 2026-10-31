@@ -407,11 +407,37 @@ public sealed partial class IvaView : Node
             UpdateHeads();
         }
         TickFigures(deltaSeconds);
+        TickGauges(deltaSeconds);
         if (_blend < 1.0)
             _blend = Math.Min(1.0, _blend + deltaSeconds / TransitionSeconds);
         UpdateHover();
         PlaceCamera();
         LastUpdateMicroseconds = Time.GetTicksUsec() - started;
+    }
+
+    /// <summary>How often the vessel's readings are taken for the gauges, per second (plan 787); the needles ease toward the last reading every frame.</summary>
+    public const double GaugeHertz = 20.0;
+
+    private FlightHudSnapshot? _gaugeReading;
+    private double _gaugeClock;
+    private InteriorGauges? _gaugesFor;
+
+    private void TickGauges(double deltaSeconds)
+    {
+        if (_interior is not { Gauges.Count: > 0 } room)
+            return;
+        var fresh = !ReferenceEquals(_gaugesFor, room.Gauges);
+        _gaugeClock += deltaSeconds;
+        if (fresh || _gaugeClock >= 1.0 / GaugeHertz)
+        {
+            _gaugeClock = 0;
+            _gaugeReading = _session.BuildFlightHudSnapshot();
+        }
+        if (_gaugeReading is { } reading)
+        {
+            room.Gauges.Update(reading, deltaSeconds, fresh);
+            _gaugesFor = room.Gauges;
+        }
     }
 
     private void TickFigures(double deltaSeconds)

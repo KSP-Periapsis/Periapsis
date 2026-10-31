@@ -14,8 +14,8 @@ namespace Periapsis.GodotHead.Iva;
 /// carries <see cref="InteriorFrame.InteriorToPart"/> so the room sits in its part's frame (a child of the part's holder, beside the part's model). The room is drawn into the one world: its
 /// windows look out at the real craft, ground and sky. Everything is in the model axes of the part models (<see cref="GodotFrames.ModelNodeTransform"/>), so a seat is a node found by its
 /// name in the built tree and a person seated there is a child of it.
-/// <para>Left out on purpose: the overlay models (the original's picture-in-picture frame), the surfaces that are depth masks (the original's way of carving the outside away, which would
-/// hide the very window view this draws) and any prop behaviour (an instrument is drawn at rest).</para>
+/// <para>Left out on purpose: the overlay models (the original's picture-in-picture frame), and the surfaces that are depth masks (the original's way of carving the outside away, which would
+/// hide the very window view this draws). The gauges move (<see cref="Gauges"/>, plan 787); a switch or a screen does not.</para>
 /// </summary>
 public sealed class InteriorNodes
 {
@@ -29,6 +29,9 @@ public sealed class InteriorNodes
     public IReadOnlyList<Node3D?> SeatNodes => _seatNodes;
 
     private readonly List<Node3D?> _seatNodes = new();
+
+    /// <summary>The moving gauges of the room's props (plan 787).</summary>
+    public InteriorGauges Gauges { get; } = new();
 
     /// <summary>Props placed, and props whose model could not be built.</summary>
     public int PropsBuilt { get; private set; }
@@ -106,6 +109,8 @@ public sealed class InteriorNodes
             holder.AddChild((Node3D)template.Duplicate());
             result.Root.AddChild(holder);
             result.PropsBuilt++;
+            if (catalogue.TryGetProp(placed.Name, out var propDefinition) && propDefinition.Modules.Count > 0)
+                result.Gauges.Bind(holder, propDefinition);
         }
 
         foreach (var seat in space.Seats)
