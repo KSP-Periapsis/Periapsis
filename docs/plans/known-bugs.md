@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Quickload loses a contract completed after the quicksave - [reported, owner 2026-10-31]
+
+The owner completed a contract, crashed right after, and pressed F9 (quickload to the last quicksave, taken before the
+completion). The contract is gone: not active again, apparently not paid either. As the original, a quickload restores
+the whole career state of the quicksave (contracts, funds, science, reputation, completed and active lists), so the
+contract must be active again exactly as at the quicksave. Check whether the contract system state lives outside the
+saved flight state or is not reloaded on quickload (the session's contract engine kept in memory across a load).
+Reproduce: quicksave with an active contract, complete it, quickload, assert it is active and funds equal the save's.
+
 ### Contract flight waypoints can lie inside the terrain - [reported, owner 2026-10-31]
 
 Contract altitudes are above sea level (checked, see `backlog/contract-condition-checks.md`). A survey or flight
