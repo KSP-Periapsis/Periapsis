@@ -6,3 +6,6 @@ craft, because the crew carry the data over, unlocked by a building level (e.g. 
 EVA; the greyed button would name the level needed). EVA take/store by hand stays available at every level.
 
 Not decided: whether to do it at all, and which building/level gates it.
+
+**Do not implement without the owner's go-ahead.** Plan 784 implemented it from the queue on 2026-10-31 and was reverted
+the same day (owner: "it was marked as an idea, to be stored for later").
