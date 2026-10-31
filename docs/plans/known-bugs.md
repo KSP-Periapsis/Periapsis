@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Navball markers have no hover text; which one points at the target is unclear - [reported, owner 2026-10-31]
+
+The owner was unsure whether the yellow dot on the navball points towards the target. In the original the target
+markers are magenta (target direction and anti-target, a circled dot), and the yellow-green ones are prograde/retrograde
+and the like. Check our marker colours and glyphs against the original's navball textures (`docs` for the navball
+plan), and give every navball marker (and the SAS mode buttons beside it) hover text naming it ("Target", "Prograde",
+"Radial out", ...). Harness check by numbers that each marker has its tooltip.
+
 ### Revert to the building resets the crew seat assignments - [reported, owner 2026-10-31]
 
 The owner set one seat to Empty (for a rescue), reverted to the building to add fins, and launched again: the crew
