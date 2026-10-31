@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Science;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Science;
 
@@ -20,14 +21,59 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The least stored science a lab will send <c>[H]</c> (the install's "not enough useful findings" text says a minimum exists, not its value).</summary>
     public const double LabTransmitMinScience = 1.0;
 
-    /// <summary>Charge per second a researching lab draws: the converter's <c>powerRequirement</c> plus the lab's <c>RESOURCE_PROCESS</c> <c>[H]</c>.</summary>
-    private static double LabChargePerSecond(ScienceLabModule lab, ScienceConverterModule converter) =>
-        converter.PowerRequirement + System.Math.Max(0.0, lab.ChargePerSecond);
+    /// <summary>Plan 791: a result filed into a lab becomes data: <c>value x (1 + surface) x (1 + context) x homeworld</c>, rounded up (<c>[P]</c>, wiki, see <see cref="ScienceLabRules"/>).</summary>
+    private ScienceData LabDataOf(int vesselIndex, ScienceData data)
+    {
+        var entry = World.Vessels[vesselIndex];
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        var landedOrSplashed = IsVesselLanded(vesselIndex) || IsSplashedVessel(vesselIndex);
+        var inContext = string.Equals(data.BodyName, body.Name, StringComparison.Ordinal);
+        var landedAtHome = landedOrSplashed && string.Equals(body.Name, HomeBodyName, StringComparison.Ordinal);
+        var def = ScienceExperiments?.Find(data.ExperimentId);
+        var value = def is null ? data.Amount : ScienceValueEstimate.Base(def, ScienceBodies, data.BodyName, data.Situation);
+        return data with { Amount = ScienceLabRules.DataFor(value, landedOrSplashed, inContext, landedAtHome), LabBoost = 0.0 };
+    }
 
+    /// <summary>The stored science a lab sends: whole points only (<c>[P]</c>, wiki), as one datum.</summary>
     private static ScienceData? LabScienceAsData(PartScienceState state) =>
-        state.Lab is { StoredScience: > 1e-9 } l
-            ? new ScienceData("lab-science", "lab", "Lab science", l.StoredScience, 1.0, 1.0, "", "", ScienceSituation.InSpaceLow)
+        state.Lab is { } l && ScienceLabRules.TransmittableScience(l.StoredScience) is var whole and >= LabTransmitMinScience - 1e-9
+            ? new ScienceData("lab-science", "lab", "Lab science", whole, 1.0, 1.0, "", "", ScienceSituation.InSpaceLow)
             : null;
+
+    // ---- level up crew -----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Null when lab <paramref name="partId"/> can level up the crew aboard now, else why not (<c>[P]</c>, wiki: a link home and a scientist aboard).</summary>
+    public string? LevelUpCrewRefusal(int vesselIndex, string partId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out _, out _))
+            return "no lab";
+        var entry = World.Vessels[vesselIndex];
+        if (entry.Crew is not { Count: > 0 } aboard || !aboard.Values.SelectMany(n => n).Any())
+            return "no crew aboard";
+        if (!aboard.Keys.Any(id => ScientistLevelsIn(entry, id).Count > 0))
+            return "needs a scientist aboard";
+        if (!IsConnectedHome(vesselIndex))
+            return "no connection home";
+        return null;
+    }
+
+    /// <summary>Level Up Crew (plan 791): the crew aboard get the experience they have earned this flight counted now, as on recovery. Null, or why not.</summary>
+    public string? LevelUpCrew(int vesselIndex, string partId)
+    {
+        if (LevelUpCrewRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        var people = World.Vessels[vesselIndex].Crew!.Values.SelectMany(n => n).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var person in people)
+        {
+            var levelBefore = Roster.Find(person) is { } m ? ExperienceOf(m, includeCurrentFlight: false).Level : 0;
+            World.Roster.Update(person, m => CrewFlightLog.Commit(m));
+            if (Roster.Find(person) is { } after && CrewExperienceEnabled && ExperienceOf(after, includeCurrentFlight: false).Level > levelBefore)
+                PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after, includeCurrentFlight: false).Level.ToString(CultureInfo.InvariantCulture),
+                    person + " is now " + LevelText(after) + ".");
+        }
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Crew levelled up", "The crew's experience is counted");
+        return null;
+    }
 
     // ---- clean experiments ------------------------------------------------------------------------------------------------------------
 
@@ -115,7 +161,9 @@ public sealed partial class DemoFreePlaySession
     private void CompleteLabTransmission(int vesselIndex, ScienceTransmitJob job, ScienceData data)
     {
         var state = ScienceStateOf(vesselIndex, job.SourcePartId);
-        SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = 0.0, Running = false }));
+        // Plan 791 [P] (wiki): whole points go; the fraction stays in the lab.
+        var left = System.Math.Max(0.0, (state.Lab?.StoredScience ?? 0.0) - data.Amount);
+        SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = left, Running = false }));
         RaiseLabScienceBanked(job.VesselName, job.SourcePartId, data.Amount);
         PostMessage(MessageCategory.Science, MessageSeverity.Good, "Transmitted lab science",
             data.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " science sent");
@@ -127,7 +175,7 @@ public sealed partial class DemoFreePlaySession
         {
             var sent = data.Amount * fraction;
             var state = ScienceStateOf(vesselIndex, job.SourcePartId);
-            SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = System.Math.Max(0.0, data.Amount - sent) }));
+            SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = System.Math.Max(0.0, (state.Lab?.StoredScience ?? 0.0) - sent) }));
             RaiseLabScienceBanked(job.VesselName, job.SourcePartId, sent);
         }
         PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: lab science",

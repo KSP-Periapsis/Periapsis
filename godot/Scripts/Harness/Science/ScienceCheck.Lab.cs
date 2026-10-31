@@ -11,8 +11,8 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The <c>lab</c> script of the <c>science</c> scenario (plan 788), run with <c>-craft</c> naming a craft that carries a pod and the science lab (<c>Large_Crewed_Lab</c>) and an antenna:
-/// a scientist is seated in the lab and half a Mit of data is filed in it (the pod's charge pays about 84 EC of the 15 EC/s the lab draws), the lab's window offers Start research, Clean experiments and Transmit lab science, research runs until the data is
-/// worked through (the lab's stored science grows), and Transmit lab science sends it (the ledger banks it). Shots: the window before and after.
+/// a scientist is seated in the lab and a sliver of data is filed in it beside 12.4 stored science, the lab's window offers Start research, Clean experiments, Transmit lab science and Level Up Crew, research runs until the data is
+/// used up (the lab's stored science grows; plan 791: 5 EC/s), and Transmit lab science sends the 12 whole points (the ledger banks them). Shots: the window before and after.
 /// </summary>
 public sealed partial class ScienceCheck
 {
@@ -34,8 +34,12 @@ public sealed partial class ScienceCheck
                 return 1;
             _session.World.Roster.Add(new CrewMember("Labby", CrewRole.Scientist, CrewStatus.Available));
             _session.World.SetCrew(0, new Dictionary<string, IReadOnlyList<string>> { [lab] = new[] { "Labby" } });
-            var datum = new ScienceData("lab-harness@KerbinInSpaceLow", "crewReport", "Crew report", 0.5, 0.0, 1.0, "", "Kerbin", ScienceSituation.InSpaceLow);
-            _session.World.SetScienceStates(0, new Dictionary<string, string> { [lab] = ScienceStateCodec.Format(PartScienceState.Empty.WithStored(new[] { datum })) });
+            // Plan 791: research uses a share of the data per day, so the harness files 0.005 data (used up at once) beside 12.4 science the lab already holds; whole points go out.
+            var datum = new ScienceData("lab-harness@KerbinInSpaceLow", "crewReport", "Crew report", 0.005, 0.0, 1.0, "", "Kerbin", ScienceSituation.InSpaceLow);
+            _session.World.SetScienceStates(0, new Dictionary<string, string>
+            {
+                [lab] = ScienceStateCodec.Format(PartScienceState.Empty.WithStored(new[] { datum }).WithLab(new LabState(false, 12.4, 0.0, new[] { datum.SubjectId }))),
+            });
             return 3;
         }));
         _script.Add(("window", () =>
@@ -43,16 +47,18 @@ public sealed partial class ScienceCheck
             var window = OpenWindow(0, lab);
             var ids = string.Join(",", window?.ButtonIds ?? Array.Empty<string>());
             Check("the lab's window offers Start research", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { Disabled: false }, $"buttons [{ids}]");
-            Check("it offers Clean experiments and Transmit lab science", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabClean) is not null
-                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabTransmit) is { Disabled: true }, $"buttons [{ids}]");
+            Check("it offers Clean experiments, Transmit lab science and Level Up Crew", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabClean) is not null
+                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabTransmit) is not null
+                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabLevelUp) is not null, $"buttons [{ids}]");
             Shot("lab-window");
             var refusal = window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { } toggle ? PressAndSay(toggle, lab) : "no button";
             Check("Start research starts the lab", refusal is null, refusal ?? "");
             return 3;
         }));
-        _script.Add(("researched", () => PollUntil("the lab worked through its data", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 0.0) > 2.4, 40.0,
+        _script.Add(("researched", () => PollUntil("the lab worked through its data", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 0.0) > 12.42, 40.0,
             () => $"stored {_session.ScienceStateOf(0, lab).Lab?.StoredScience:0.##}, running {_session.ScienceStateOf(0, lab).Lab?.Running}, boost {_session.ScienceStateOf(0, lab).Stored.FirstOrDefault()?.LabBoost:0.###}, "
                 + $"crew [{string.Join(",", _session.World.Vessels[0].Crew?.Select(kv => kv.Key + "=" + string.Join("+", kv.Value)) ?? Array.Empty<string>())}], EC {_session.World.Vessels[0].Inventory?.PoolElectricCharge:0.#}, ut {_session.World.UniversalTime:0.#}")));
+        _script.Add(("settle", () => 10)); // plan 791: research ends in the first moments now, so the window needs a few frames to follow
         _script.Add(("transmit", () =>
         {
             var window = OpenWindow(0, lab);
@@ -62,11 +68,11 @@ public sealed partial class ScienceCheck
             Press(send);
             return 3;
         }));
-        _script.Add(("sent", () => PollUntil("the lab science was sent", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 1.0) < 1e-6, 40.0, () => $"{_session.ScienceTransmissionsInProgress} jobs")));
+        _script.Add(("sent", () => PollUntil("the lab science was sent", () => (_session.ScienceStateOf(0, lab).Lab?.StoredScience ?? 1.0) < 1.0, 40.0, () => $"{_session.ScienceTransmissionsInProgress} jobs")));
         _script.Add(("done", () =>
         {
             var banked = _session.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.LabRecovered).Sum(e => e.ValueEstimate);
-            Check("the ledger banked the lab's 2.5 science", Math.Abs(banked - 2.5) < 1e-6, $"{banked}");
+            Check("the ledger banked the lab's 12 whole science points", Math.Abs(banked - 12.0) < 1e-6, $"{banked}");
             Shot("lab-sent");
             return 1;
         }));

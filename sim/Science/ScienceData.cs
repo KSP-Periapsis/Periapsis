@@ -37,7 +37,12 @@ public sealed record ScienceData(
 public sealed record ExperimentModuleState(int Module, bool Deployed, bool Inoperable, ScienceData? Data);
 
 /// <summary>The state of a lab part (plan 405): whether research runs, the science stored and the time spent on the current datum.</summary>
-public sealed record LabState(bool Running, double StoredScience, double ProgressMits);
+/// <param name="Researched">Plan 791: the subject ids filed into this lab for research (a lab takes a subject once; the filed result stays as a spent record when its data is used up).</param>
+public sealed record LabState(bool Running, double StoredScience, double ProgressMits, IReadOnlyList<string>? Researched = null)
+{
+    /// <summary>True when <paramref name="subjectId"/> was filed into this lab.</summary>
+    public bool Has(string subjectId) => Researched is not null && Researched.Contains(subjectId, StringComparer.Ordinal);
+}
 
 /// <summary>
 /// Everything science keeps for one part (plan 405): its experiment modules' states, the data its container holds and its lab's state.
@@ -118,7 +123,8 @@ public static class ScienceStateCodec
         foreach (var d in state.Stored)
             parts.Add("S|" + Data(d));
         if (state.Lab is { } lab)
-            parts.Add("L|" + (lab.Running ? "1" : "0") + "|" + Num(lab.StoredScience) + "|" + Num(lab.ProgressMits));
+            parts.Add("L|" + (lab.Running ? "1" : "0") + "|" + Num(lab.StoredScience) + "|" + Num(lab.ProgressMits)
+                + (lab.Researched is { Count: > 0 } r ? "|" + string.Join(",", r.Select(Esc)) : ""));
         return string.Join(";", parts);
     }
 
@@ -143,7 +149,8 @@ public static class ScienceStateCodec
                         stored.Add(d);
                     break;
                 case "L" when f.Length >= 4:
-                    lab = new LabState(f[1] == "1", Dbl(f[2]), Dbl(f[3]));
+                    lab = new LabState(f[1] == "1", Dbl(f[2]), Dbl(f[3]),
+                        f.Length >= 5 && f[4].Length > 0 ? f[4].Split(',').Select(Unesc).ToList() : null);
                     break;
             }
         }

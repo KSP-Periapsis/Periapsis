@@ -31,7 +31,7 @@ its container, works through it at `dataProcessingMultiplier x (scientistBonus x
 Files: `sim/Presentation/DemoFreePlaySession.ScienceLab.cs` (new: clean, transmit), `.ScienceTransmit.cs` (charge, job branches), `.ScienceRun.cs` (actions),
 `godot/Scripts/Harness/Science/ScienceCheck.Lab.cs` (`-science-script lab`, needs `-craft` with a pod and the lab).
 
-## Not done (stub: `docs/plans/backlog/science-lab-bonuses.md`)
+## Not done (done by plan 791, `docs/plans/791-science-lab-readings.md`: the 15 EC/s draw below was `[H]` and wrong, the wiki says 5 EC/s while loaded)
 
 `SurfaceBonus`, `ContextBonus` and `homeworldMultiplier` stay unread (the data does not say what they multiply); the one-subject-per-lab rule, the 750 Mits `dataStorage` limit in the
 lab's container and the transmitting-lab status line in the window; the rate and the draw wait for owner readings (`Q-33-lab`).

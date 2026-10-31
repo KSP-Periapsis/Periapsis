@@ -130,19 +130,61 @@ public readonly record struct ScienceTransmission(double Mits, int Packets, doub
     public bool IsPossible => Packets > 0;
 }
 
-/// <summary>The lab's rate rule (plan 405, <c>[P]</c>): how fast a crewed, powered lab works through the data it holds.</summary>
+/// <summary>
+/// The lab's rules (plan 405, rewritten by plan 791). Source for every number below: the community wiki page
+/// <c>https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2</c>, read by the owner 2026-10-31 (<c>[P]</c>, secondary source, owner-approved).
+/// </summary>
 public static class ScienceLabRules
 {
-    /// <summary>
-    /// Mits of data worked through per second: <c>dataProcessingMultiplier x (scientistBonus x total stars) / researchTime</c>, where the stars are the experience levels of
-    /// the scientists aboard summed (plan 686, <c>[P]</c>: the config comment "need at least one! So 0.25x - 2.5x" fits 2 seats x 5 stars x 0.25; a level-0 scientist
-    /// adds nothing, so a lab with only level-0 scientists works at 0). Zero for a non-positive research time.
-    /// </summary>
-    public static double MitsPerSecond(ScienceConverterModule converter, int scientistStars) =>
-        converter.ResearchTime <= 0
-            ? 0.0
-            : converter.DataProcessingMultiplier * (converter.ScientistBonus * System.Math.Max(0, scientistStars)) / converter.ResearchTime;
+    /// <summary>Charge per second a researching, loaded lab draws, whatever the crew (<c>[P]</c>, the wiki URL above). Research draws nothing while the vessel is unloaded; processing itself is free.</summary>
+    public const double ResearchChargePerSecond = 5.0;
 
-    /// <summary>Science stored for <paramref name="mits"/> processed: <c>scienceMultiplier</c> per Mit (the file's own comment: "how much science does data turn into").</summary>
-    public static double ScienceFor(ScienceConverterModule converter, double mits) => System.Math.Max(0.0, mits) * converter.ScienceMultiplier;
+    /// <summary>The surface bonus of data filed in a lab that is landed or splashed (<c>[P]</c>, the wiki URL above).</summary>
+    public const double SurfaceBonus = 0.1;
+
+    /// <summary>The context bonus of data filed in the sphere of influence it was taken in (<c>[P]</c>, the wiki URL above).</summary>
+    public const double ContextBonus = 0.25;
+
+    /// <summary>The factor on data filed in a lab landed or splashed at the home body (<c>[P]</c>, the wiki URL above).</summary>
+    public const double HomeworldMultiplier = 0.1;
+
+    /// <summary>Seconds in the day the wiki's per-day research rates count in <c>[H]</c> (the page says "day"; the game's own day, six hours, is taken).</summary>
+    public const double DaySeconds = 21600.0;
+
+    /// <summary>The science one data unit gives (<c>[P]</c>, the wiki URL above: 5 per data; the part's <c>scienceMultiplier</c> is the same 5).</summary>
+    public const double SciencePerData = 5.0;
+
+    /// <summary>
+    /// Data from one result: <c>value x (1 + surface) x (1 + context) x homeworld</c>, rounded up (<c>[P]</c>, the wiki URL above; 100 science at the Moon's surface gives 138, in its orbit 125).
+    /// <paramref name="value"/> is the result's full original value.
+    /// </summary>
+    public static double DataFor(double value, bool labLandedOrSplashed, bool inContextSoi, bool landedAtHome)
+    {
+        var data = System.Math.Max(0.0, value)
+            * (1.0 + (labLandedOrSplashed ? SurfaceBonus : 0.0))
+            * (1.0 + (inContextSoi ? ContextBonus : 0.0))
+            * (landedAtHome ? HomeworldMultiplier : 1.0);
+        return System.Math.Ceiling(data - 1e-9);
+    }
+
+    /// <summary>The share of the data left that one scientist of <paramref name="level"/> (0 to 5) works through in a day: 0.108 %, 0.135 %, ... 0.243 % (<c>[P]</c>, the wiki URL above).</summary>
+    public static double DailyFraction(int level) => (0.108 + 0.027 * System.Math.Clamp(level, 0, 5)) / 100.0;
+
+    /// <summary>
+    /// The data used up in <paramref name="seconds"/> by scientists of the given levels from <paramref name="dataLeft"/> (two scientists add their shares; <c>[P]</c>, the wiki URL above).
+    /// A share of what is left each moment, so the data decays: <c>left x (1 - exp(-rate x time))</c>.
+    /// </summary>
+    public static double DataUsed(double dataLeft, IEnumerable<int> scientistLevels, double seconds)
+    {
+        var rate = 0.0;
+        foreach (var level in scientistLevels)
+            rate += DailyFraction(level);
+        return rate <= 0 || dataLeft <= 0 || seconds <= 0 ? 0.0 : dataLeft * (1.0 - System.Math.Exp(-rate * seconds / DaySeconds));
+    }
+
+    /// <summary>Science stored for <paramref name="data"/> used up: <see cref="SciencePerData"/> per unit.</summary>
+    public static double ScienceFor(double data) => System.Math.Max(0.0, data) * SciencePerData;
+
+    /// <summary>The whole science points a lab can send of <paramref name="stored"/> (<c>[P]</c>, the wiki URL above: whole points only, at least 1).</summary>
+    public static double TransmittableScience(double stored) => System.Math.Floor(System.Math.Max(0.0, stored) + 1e-9);
 }

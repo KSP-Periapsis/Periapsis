@@ -127,14 +127,12 @@ public class Science405Tests
     }
 
     [Fact]
-    public void The_lab_works_faster_with_scientists_and_turns_data_into_science()
+    public void The_lab_works_faster_with_higher_level_scientists_and_turns_data_into_science()
     {
-        var converter = new ScienceConverterModule(0.5, 0.25, 7, 5, 500, 5, null, null, null);
-        Assert.Equal(0.0, ScienceLabRules.MitsPerSecond(converter, 0), 9); // plan 686: level-0 scientists only: no research
-        Assert.Equal(0.5 * 0.25 * 3 / 7.0, ScienceLabRules.MitsPerSecond(converter, 3), 9); // two scientists of 2 and 1 stars sum to 3
-        Assert.Equal(0.5 * 2.5 / 7.0, ScienceLabRules.MitsPerSecond(converter, 10), 9); // 2 seats x 5 stars: the file's "2.5x"
-        Assert.Equal(50.0, ScienceLabRules.ScienceFor(converter, 10), 9);
-        Assert.Equal(0.0, ScienceLabRules.MitsPerSecond(converter with { ResearchTime = 0 }, 1), 9);
+        // Plan 791 [P] wiki: each scientist adds the share of their level; 5 science per data (the full wiki numbers are in Science405LabTests).
+        Assert.True(ScienceLabRules.DataUsed(100, new[] { 5 }, 1000) > ScienceLabRules.DataUsed(100, new[] { 1 }, 1000));
+        Assert.Equal(ScienceLabRules.DataUsed(100, new[] { 2, 3 }, 1000), ScienceLabRules.DataUsed(100, new[] { 3, 2 }, 1000), 12);
+        Assert.Equal(50.0, ScienceLabRules.ScienceFor(10), 9);
     }
 
     [Fact]

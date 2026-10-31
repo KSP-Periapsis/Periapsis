@@ -143,18 +143,26 @@ public class Science405LabTests
         return s;
     }
 
-    private static ScienceData Datum(string subject, double mits) =>
-        new(subject, "probe", "Probe", mits, 0.0, 0.3, "", "Body", ScienceSituation.InSpaceLow);
+    private static ScienceData Datum(string subject, double mits, string body = "Body") =>
+        new(subject, "probe", "Probe", mits, 0.0, 0.3, "", body, ScienceSituation.InSpaceLow);
+
+    /// <summary>A lab holding results already filed for research (plan 791): the data is as filed, the lab remembers the subjects.</summary>
+    private static PartScienceState Filed(params ScienceData[] data) =>
+        PartScienceState.Empty.WithStored(data).WithLab(new LabState(false, 0.0, 0.0, data.Select(d => d.SubjectId).ToList()));
 
     private static void Put(DemoFreePlaySession s, string part, PartScienceState state) =>
         s.World.SetScienceStates(P, new System.Collections.Generic.Dictionary<string, string> { [part] = ScienceStateCodec.Format(state) });
+
+    /// <summary>Sets the states of two parts at once (<c>SetScienceStates</c> replaces the whole map).</summary>
+    private static void PutTwo(DemoFreePlaySession s, string partA, PartScienceState a, string partB, PartScienceState b) =>
+        s.World.SetScienceStates(P, new System.Collections.Generic.Dictionary<string, string> { [partA] = ScienceStateCodec.Format(a), [partB] = ScienceStateCodec.Format(b) });
 
     [Fact]
     public void A_crewed_powered_lab_works_through_its_data_at_the_rate_rule_and_stores_science()
     {
         var s = Session();
         var lab = s.World.Vessels[P].AssemblyParts!.First(p => p.PartName == "demo_lab").PartInstanceId;
-        Put(s, lab, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }));
+        Put(s, lab, Filed(Datum("probe@BodyInSpaceLow", 10)));
 
         // Nobody aboard: the lab will not start.
         s.World.SetCrew(P, null);
@@ -164,28 +172,44 @@ public class Science405LabTests
         Assert.Null(s.ToggleLab(P, lab));
         Assert.True(s.ScienceStateOf(P, lab).Lab!.Running);
 
-        // One 5-star scientist (sandbox): 0.5 x (0.25 x 5) / 7 = 0.0893 Mits per second, so 10 Mits take 112 s.
-        for (var i = 0; i < 50 * 2; i++)
-            s.Step(0.5);
+        // Plan 791 [P] wiki: one 5-star scientist (sandbox) uses 0.243 % of the data left per day; the lab draws a flat 5 EC/s while it works.
+        // Half a day in one warp step: 10 x (1 - exp(-0.00243 / 2)) data used, 5 science each.
+        s.Step(0.5);
+        s.Step(ScienceLabRules.DaySeconds / 2.0, 1000.0);
         var half = s.ScienceStateOf(P, lab);
-        Assert.True(half.Stored[0].LabBoost > 0.35 && half.Stored[0].LabBoost < 0.55, "after 50 s about 0.446 of the way: " + half.Stored[0].LabBoost);
-        Assert.DoesNotContain(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.LabProcessed);
-        for (var i = 0; i < 100 * 2; i++)
-            s.Step(0.5);
-        var done = s.ScienceStateOf(P, lab);
-        Assert.Equal(1.0, done.Stored[0].LabBoost, 6);
-        Assert.False(done.Lab!.Running); // nothing left to research
-        Assert.Equal(50.0, done.Lab.StoredScience, 6); // 10 Mits x scienceMultiplier 5
-        var processed = Assert.Single(s.StubLedger.Events, e => e.Kind == ScienceEventKind.LabProcessed);
-        Assert.Equal(50.0, processed.ValueEstimate, 6);
-        // Charge was paid for the working time: 112 s at 15 EC/s (powerRequirement 5 plus the lab's own RESOURCE_PROCESS 10, plan 788 [H]), give or take the chunk.
+        var used = 10.0 * (1.0 - System.Math.Exp(-0.00243 / 2.0));
+        Assert.Equal(5.0 * used, half.Lab!.StoredScience, 3);
+        Assert.Equal(1.0 - used / 10.0, 1.0 - half.Stored[0].LabBoost, 3);
+        Assert.True(half.Lab.Running); // data is left
         var spent = ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge;
-        Assert.InRange(spent, 1640.0, 1720.0);
-        Assert.Contains("0 to research", s.GetScienceInfoLines(P, lab).First(l => l.Key == "ScienceLab").Value);
+        Assert.InRange(spent, 5.0 * ScienceLabRules.DaySeconds / 2.0 * 0.98, 5.0 * ScienceLabRules.DaySeconds / 2.0 * 1.02); // 5 EC/s, not 15
+        Assert.Contains("1 to research", s.GetScienceInfoLines(P, lab).First(l => l.Key == "ScienceLab").Value);
+    }
 
-        // A researched datum transmits at the full value; a vessel recovered brings the stored science home as well.
-        var def = s.ScienceExperiments!.Find("probe")!;
-        Assert.Equal(10.0, ScienceValueEstimate.Transmitted(def, null, "Body", ScienceSituation.InSpaceLow, 0.3, done.Stored[0].LabBoost), 9);
+    [Fact]
+    public void The_lab_rules_match_the_wiki_examples()
+    {
+        // [P] https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2: 100 science at the Moon's surface gives 138 data, in its orbit 125.
+        Assert.Equal(138.0, ScienceLabRules.DataFor(100, labLandedOrSplashed: true, inContextSoi: true, landedAtHome: false));
+        Assert.Equal(125.0, ScienceLabRules.DataFor(100, labLandedOrSplashed: false, inContextSoi: true, landedAtHome: false));
+        Assert.Equal(110.0, ScienceLabRules.DataFor(100, true, false, false));
+        Assert.Equal(100.0, ScienceLabRules.DataFor(100, false, false, false));
+        Assert.Equal(14.0, ScienceLabRules.DataFor(100, true, true, true)); // landed at home: x 0.1 of 137.5
+        // Per scientist level 0 to 5 the daily share is 0.108 % ... 0.243 %: at 750 data 0.81 ... 1.82 data a day, 5 science each.
+        double[] share = { 0.108, 0.135, 0.162, 0.189, 0.216, 0.243 };
+        for (var level = 0; level <= 5; level++)
+        {
+            Assert.Equal(share[level] / 100.0, ScienceLabRules.DailyFraction(level), 9);
+            var perDay = ScienceLabRules.DataUsed(750, new[] { level }, ScienceLabRules.DaySeconds);
+            Assert.Equal(750 * share[level] / 100.0, perDay, 1); // the wiki's rate is the share of the data at the start of the day
+            Assert.Equal(5.0 * perDay, ScienceLabRules.ScienceFor(perDay), 9);
+        }
+        // Two scientists add their shares.
+        Assert.Equal(750 * (0.00108 + 0.00243), ScienceLabRules.DataUsed(750, new[] { 0, 5 }, 1.0) * ScienceLabRules.DaySeconds, 1);
+        Assert.Equal(0.0, ScienceLabRules.DataUsed(750, System.Array.Empty<int>(), 1000.0), 12);
+        Assert.Equal(12.0, ScienceLabRules.TransmittableScience(12.9), 9);
+        Assert.Equal(0.0, ScienceLabRules.TransmittableScience(0.9), 9);
+        Assert.Equal(5.0, ScienceLabRules.ResearchChargePerSecond, 9);
     }
 
     [Fact]
@@ -194,20 +218,21 @@ public class Science405LabTests
         var s = Session();
         var lab = s.World.Vessels[P].AssemblyParts!.First(p => p.PartName == "demo_lab").PartInstanceId;
         s.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab] = new[] { "Tester" } });
-        // 120 Mits would give 600 science; the cap is 500, so the lab fills to the cap and stops.
-        Put(s, lab, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 120) }));
+        // Plan 791 [P] wiki: research stops at 500 stored science until it is sent. 499.99 stored: the next data used fills it.
+        Put(s, lab, Filed(Datum("probe@BodyInSpaceLow", 10)).WithLab(new LabState(false, 499.99, 0.0, new[] { "probe@BodyInSpaceLow" })));
         Assert.Null(s.ToggleLab(P, lab));
-        for (var i = 0; i < 2 * 1800; i++)
-            s.Step(0.5);
+        s.Step(0.5);
+        s.Step(ScienceLabRules.DaySeconds, 1000.0);
         var state = s.ScienceStateOf(P, lab);
         Assert.Equal(500.0, state.Lab!.StoredScience, 6);
         Assert.False(state.Lab.Running);
+        Assert.Equal("the lab's science is full; send it first", s.ToggleLab(P, lab));
 
         // No charge: it refuses to start.
         var empty = Session();
         var lab2 = empty.World.Vessels[P].AssemblyParts!.First(p => p.PartName == "demo_lab").PartInstanceId;
         empty.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab2] = new[] { "Tester" } });
-        Put(empty, lab2, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }));
+        Put(empty, lab2, Filed(Datum("probe@BodyInSpaceLow", 10)));
         var inv = empty.World.Vessels[P].Inventory!;
         empty.World.ReplaceInventory(P, inv.WithTanks(inv.Tanks.Select(t => t.Definition.Name == "ElectricCharge" ? t.TryDrain(1e9).Tank : t).ToList()));
         Assert.Equal("no electric charge", empty.ToggleLab(P, lab2));
@@ -220,22 +245,30 @@ public class Science405LabTests
         s.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab] = new[] { "Tester" } });
 
     [Fact]
-    public void A_lab_works_through_one_long_warp_step_and_pays_only_for_the_time_it_worked()
+    public void A_lab_with_almost_no_data_left_finishes_it_and_pays_for_the_time_it_worked()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        Crew(s, lab);
+        // 0.005 data is below the used-up threshold: it goes at once, 5 science per data, and the lab stops.
+        Put(s, lab, Filed(Datum("probe@BodyInSpaceLow", 0.005)));
+        Assert.Null(s.ToggleLab(P, lab));
+        s.Step(0.5);
+        s.Step(1000.0, 1000.0);
+        var done = s.ScienceStateOf(P, lab);
+        Assert.Equal(1.0, done.Stored[0].LabBoost, 6);
+        Assert.Equal(0.025, done.Lab!.StoredScience, 6);
+        Assert.False(done.Lab.Running);
+    }
+
+    [Fact]
+    public void A_result_not_filed_for_research_is_not_researched()
     {
         var s = Session();
         var lab = PartId(s, "demo_lab");
         Crew(s, lab);
         Put(s, lab, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }));
-        Assert.Null(s.ToggleLab(P, lab));
-        var ecBefore = s.World.Vessels[P].Inventory!.PoolElectricCharge;
-        s.Step(0.5);
-        s.Step(1000.0, 1000.0); // 10 Mits need 112 s: the rest of the step is idle
-        var done = s.ScienceStateOf(P, lab);
-        Assert.Equal(1.0, done.Stored[0].LabBoost, 6);
-        Assert.Equal(50.0, done.Lab!.StoredScience, 6);
-        Assert.False(done.Lab.Running);
-        var spent = ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge;
-        Assert.InRange(spent, 1600.0, 1760.0); // 112 s x 15 EC/s, not 1000 s x 15
+        Assert.Equal("no data to research", s.ToggleLab(P, lab));
     }
 
     [Fact]
@@ -265,13 +298,13 @@ public class Science405LabTests
         Assert.Equal("not enough science stored", s.LabTransmitRefusal(P, lab));
         Put(s, lab, PartScienceState.Empty.WithLab(new LabState(true, 12.0, 0.0)));
         Assert.Equal("stop the research first", s.LabTransmitRefusal(P, lab));
-        Put(s, lab, PartScienceState.Empty.WithLab(new LabState(false, 12.0, 0.0)));
+        Put(s, lab, PartScienceState.Empty.WithLab(new LabState(false, 12.4, 0.0)));
         var ecBefore = s.World.Vessels[P].Inventory!.PoolElectricCharge;
         Assert.Null(s.TransmitLabScience(P, lab));
         Assert.Equal("sending its science", s.ToggleLab(P, lab));
         for (var i = 0; i < 20; i++)
             s.Step(0.5);
-        Assert.Equal(0.0, s.ScienceStateOf(P, lab).Lab!.StoredScience, 9);
+        Assert.Equal(0.4, s.ScienceStateOf(P, lab).Lab!.StoredScience, 9); // plan 791 [P] wiki: whole points only; the fraction stays
         var banked = Assert.Single(s.StubLedger!.Events, e => e.Kind == ScienceEventKind.LabRecovered);
         Assert.Equal(12.0, banked.ValueEstimate, 6);
         Assert.InRange(ecBefore - s.World.Vessels[P].Inventory!.PoolElectricCharge, 55.0, 65.0); // 6 packets x 10 EC
@@ -285,13 +318,57 @@ public class Science405LabTests
         var lab = s.World.Vessels[P].AssemblyParts!.First(p => p.PartName == "demo_lab").PartInstanceId;
         var tank = s.World.Vessels[P].AssemblyParts!.First(p => p.PartName == "demo_tank").PartInstanceId;
         // A result kept in another part's container goes to the lab through the dialog's Lab button, once the lab part is the target.
-        Put(s, tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }));
+        // Plan 791 [P] wiki: the data is value x (1 + context 0.25) rounded up (taken in the sphere the lab is in, in orbit: no surface bonus): 10 x 1.25 = 12.5 gives 13.
+        Put(s, tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@EarthInSpaceLow", 10, "Earth") }));
         var request = new ScienceDialogRequest(P, s.World.Vessels[P].Vessel.Name ?? "Vessel", tank, ScienceDialogRequest.ContainerModule, ScienceDialogMode.Review);
         var model = s.BuildScienceDialog(request);
         Assert.NotNull(model);
         Assert.Contains(model!.Entries[0].Buttons, b => b.Id == ScienceDialogButton.Lab && b.Enabled);
         Assert.Null(s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
         Assert.Empty(s.ScienceStateOf(P, tank).Stored);
-        Assert.Single(s.ScienceStateOf(P, lab).Stored);
+        var filed = Assert.Single(s.ScienceStateOf(P, lab).Stored);
+        Assert.Equal(13.0, filed.Amount, 9);
+        Assert.True(s.ScienceStateOf(P, lab).Lab!.Has("probe@EarthInSpaceLow"));
+
+        // A lab takes each subject once: the same result again is refused.
+        var labNow = s.ScienceStateOf(P, lab);
+        PutTwo(s, tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@EarthInSpaceLow", 10, "Earth") }), lab, labNow);
+        Assert.Equal("this lab already has that result", s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
+
+        // Data from another sphere gets no context bonus: 10 stays 10.
+        PutTwo(s, tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@BodyInSpaceLow", 10) }), lab, labNow);
+        Assert.Null(s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
+        Assert.Equal(10.0, s.ScienceStateOf(P, lab).Stored[1].Amount, 9);
+    }
+
+    [Fact]
+    public void A_lab_refuses_data_that_does_not_fit_whole_in_its_750()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var tank = PartId(s, "demo_tank");
+        PutTwo(s, lab, Filed(Datum("probe@BodyInSpaceLow", 740)), tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@EarthInSpaceLow", 10, "Earth") })); // 13 data
+        var request = new ScienceDialogRequest(P, s.World.Vessels[P].Vessel.Name ?? "Vessel", tank, ScienceDialogRequest.ContainerModule, ScienceDialogMode.Review);
+        Assert.Equal("not enough room", s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
+        Assert.Single(s.ScienceStateOf(P, tank).Stored);
+    }
+
+    [Fact]
+    public void Level_up_crew_needs_a_scientist_aboard_and_counts_the_flights_experience()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        s.World.SetCrew(P, null);
+        Assert.Equal("no crew aboard", s.LevelUpCrewRefusal(P, lab));
+        s.World.Roster.Add(new Periapsis.Sim.Crew.CrewMember("Flyer", Periapsis.Sim.Crew.CrewRole.Pilot, Periapsis.Sim.Crew.CrewStatus.Available));
+        s.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab] = new[] { "Flyer" } });
+        Assert.Equal("needs a scientist aboard", s.LevelUpCrewRefusal(P, lab));
+        s.World.SetCrew(P, new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>> { [lab] = new[] { "Flyer", "Tester" } });
+        s.World.Roster.Update("Flyer", m => Periapsis.Sim.Crew.CrewFlightLog.Record(m, Periapsis.Sim.Crew.FlightEvents.Orbit, "Earth"));
+        Assert.NotEmpty(Periapsis.Sim.Crew.CrewFlightLog.Current(s.Roster.Find("Flyer")!));
+        Assert.Null(s.LevelUpCrew(P, lab));
+        Assert.Empty(Periapsis.Sim.Crew.CrewFlightLog.Current(s.Roster.Find("Flyer")!));
+        Assert.NotEmpty(Periapsis.Sim.Crew.CrewFlightLog.Career(s.Roster.Find("Flyer")!));
+        Assert.Contains(s.GetAvailableActions(P, lab), a => a.ActionId == DemoFreePlaySession.ActionScienceLabLevelUp);
     }
 }

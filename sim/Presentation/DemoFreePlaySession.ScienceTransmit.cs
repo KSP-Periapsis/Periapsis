@@ -572,10 +572,13 @@ public sealed partial class DemoFreePlaySession
             return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
         if (_scienceJobs.Any(j => j.SourceModule == LabSourceModule && j.SourcePartId == partId))
             return "sending its science";
-        if (ScientistsIn(entry, partId) <= 0)
-            return "needs a scientist with at least one star in the lab"; // plan 686 [P]: a level-0 scientist adds nothing
-        if (!ScienceStateOf(vesselIndex, partId).Stored.Any(d => d.LabBoost < 1.0 - 1e-9))
+        if (ScientistLevelsIn(entry, partId).Count == 0)
+            return "needs a scientist in the lab"; // plan 791 [P] (wiki): only scientists research; every level counts, level 0 too
+        var held = ScienceStateOf(vesselIndex, partId);
+        if (!held.Stored.Any(d => IsPendingResearch(held, d)))
             return "no data to research";
+        if (held.Lab is { } l && TryFindPart(entry, partId, out var labPart) && TryLabOf(labPart.PartName, out _, out var cap) && cap is not null && l.StoredScience >= cap.ScienceCap - 1e-9)
+            return "the lab's science is full; send it first"; // plan 791 [P] (wiki): research stops at 500 stored science until it is sent
         if (entry.Inventory is null || entry.Inventory.PoolElectricCharge <= ElectricalSystem.Epsilon)
             return "no electric charge";
         return null;
@@ -603,7 +606,14 @@ public sealed partial class DemoFreePlaySession
         {
             if (!TryLabOf(p.PartName, out _, out _) || p.PartInstanceId == sourcePartId)
                 continue;
-            var why = ContainerCannotTake(vesselIndex, p.PartInstanceId, data, null, true);
+            // Plan 791 [P] (wiki): a lab takes each unique result once; data that does not fit whole is refused.
+            var held = ScienceStateOf(vesselIndex, p.PartInstanceId);
+            if (held.Lab?.Has(data.SubjectId) == true || held.Stored.Any(h => string.Equals(h.SubjectId, data.SubjectId, StringComparison.Ordinal)))
+            {
+                firstWhy ??= "this lab already has that result";
+                continue;
+            }
+            var why = ContainerCannotTake(vesselIndex, p.PartInstanceId, LabDataOf(vesselIndex, data), null, true);
             if (why is null)
                 return (p.PartInstanceId, null);
             firstWhy ??= why;
@@ -627,7 +637,10 @@ public sealed partial class DemoFreePlaySession
             TryFindPart(World.Vessels[vesselIndex], partId, out var part);
             SetScienceState(vesselIndex, partId, source.WithModule(AfterDataLeft(ExperimentModulesOf(part.PartName)[module], module)));
         }
-        AddToContainer(vesselIndex, target.LabPartId, data);
+        AddToContainer(vesselIndex, target.LabPartId, LabDataOf(vesselIndex, data));
+        var labState = ScienceStateOf(vesselIndex, target.LabPartId);
+        var current = labState.Lab ?? new LabState(false, 0.0, 0.0);
+        SetScienceState(vesselIndex, target.LabPartId, labState.WithLab(current with { Researched = (current.Researched ?? Array.Empty<string>()).Append(data.SubjectId).ToList() }));
         return null;
     }
 
@@ -636,7 +649,7 @@ public sealed partial class DemoFreePlaySession
         if (!TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out var lab, out var converter) || converter is null)
             return null;
         var state = ScienceStateOf(vesselIndex, partId);
-        var pending = state.Stored.Count(d => d.LabBoost < 1.0 - 1e-9);
+        var pending = state.Stored.Count(d => IsPendingResearch(state, d));
         var running = state.Lab?.Running ?? false;
         return "Lab: " + (running ? "researching" : "idle") + ", " + pending.ToString(CultureInfo.InvariantCulture) + " to research, "
             + (state.Lab?.StoredScience ?? 0.0).ToString("0.#", CultureInfo.InvariantCulture) + " / " + converter.ScienceCap.ToString("0", CultureInfo.InvariantCulture) + " science stored";
@@ -673,12 +686,16 @@ public sealed partial class DemoFreePlaySession
             SetScienceState(vi, partId, state.WithLab(labState with { Running = false }));
             return;
         }
-        var rate = ScienceLabRules.MitsPerSecond(converter, ScientistsIn(entry, partId));
-        if (rate <= 0)
+        var levels = ScientistLevelsIn(entry, partId);
+        if (levels.Count == 0)
+        {
+            SetScienceState(vi, partId, state.WithLab(labState with { Running = false }));
             return;
-        // Charge first: a lab with less charge than it needs works the share it can pay for.
-        // Plan 788: the research draw (powerRequirement) plus the lab's own RESOURCE_PROCESS draw [H: the data states both, not when the second applies; taken as additive while researching].
-        var need = LabChargePerSecond(lab, converter) * dt;
+        }
+        // Plan 791 [P] (wiki): research draws a flat 5 EC/s whatever the crew, and nothing while the vessel is unloaded (here: not the one being flown).
+        // A lab with less charge than it needs works the share it can pay for.
+        var loaded = vi == PrimaryVesselIndex;
+        var need = loaded ? ScienceLabRules.ResearchChargePerSecond * dt : 0.0;
         var available = entry.Inventory?.PoolElectricCharge ?? 0.0;
         var share = need <= 0 ? 1.0 : System.Math.Min(1.0, available / need);
         if (share <= 1e-6)
@@ -686,35 +703,47 @@ public sealed partial class DemoFreePlaySession
             SetScienceState(vi, partId, state.WithLab(labState with { Running = false }));
             return;
         }
-        var budget = rate * dt * share;
-        var work = budget;
         var stored = state.Stored.ToList();
+        var pending = 0.0;
+        foreach (var d in stored)
+            if (IsPendingResearch(state, d))
+                pending += d.Amount * (1.0 - d.LabBoost);
+        // The data used is a share of what is left (the data decays); the science it gives is 5 per data, to the 500 cap.
+        var wanted = ScienceLabRules.DataUsed(pending, levels, dt * share);
+        var room = (converter.ScienceCap - labState.StoredScience) / ScienceLabRules.SciencePerData;
+        var used = System.Math.Min(wanted, System.Math.Max(0.0, room));
+        var timeShare = wanted <= 1e-12 ? 1.0 : used / wanted; // a step that hits the cap pays for the part of it worked
+        var fraction = pending <= 1e-12 ? 0.0 : used / pending;
         var science = labState.StoredScience;
-        for (var i = 0; i < stored.Count && work > 1e-12; i++)
+        for (var i = 0; i < stored.Count; i++)
         {
             var d = stored[i];
-            if (d.LabBoost >= 1.0 - 1e-9)
+            if (!IsPendingResearch(state, d))
                 continue;
-            var remaining = d.Amount * (1.0 - d.LabBoost);
-            if (work + 1e-12 < remaining)
-            {
-                stored[i] = d with { LabBoost = d.LabBoost + work / System.Math.Max(d.Amount, 1e-9) };
-                work = 0;
-                break;
-            }
-            work -= remaining;
-            stored[i] = d with { LabBoost = 1.0 };
-            var gain = System.Math.Min(converter.ScienceCap - science, ScienceLabRules.ScienceFor(converter, d.Amount));
+            var remaining = d.Amount * (1.0 - d.LabBoost) * (1.0 - fraction);
+            var spentNow = d.Amount * (1.0 - d.LabBoost) - remaining;
+            var finished = remaining < LabFinishedDataLeft;
+            if (finished)
+                spentNow += remaining; // what is left of a nearly used-up result goes with it
+            var gain = System.Math.Min(converter.ScienceCap - science, ScienceLabRules.ScienceFor(spentNow));
             science += gain;
-            RaiseScience(ScienceEventKind.LabProcessed, VesselNameOf(vi), partId, stored[i], gain);
+            stored[i] = d with { LabBoost = finished ? 1.0 : 1.0 - remaining / System.Math.Max(d.Amount, 1e-9) };
+            if (finished)
+                RaiseScience(ScienceEventKind.LabProcessed, VesselNameOf(vi), partId, stored[i], gain);
         }
-        // Plan 788: charge is paid for the time actually worked, so a long warp step that finishes the data early (or hits the cap) pays for the part of it only.
-        if (budget > 0)
-            TryDrawCharge(vi, need * share * ((budget - work) / budget));
-        var stillPending = stored.Any(d => d.LabBoost < 1.0 - 1e-9);
+        if (need > 0)
+            TryDrawCharge(vi, need * share * timeShare);
+        var stillPending = stored.Any(d => IsPendingResearch(state, d) && d.LabBoost < 1.0 - 1e-9);
         var running = stillPending && science < converter.ScienceCap - 1e-9;
-        SetScienceState(vi, partId, state.WithStored(stored).WithLab(new LabState(running, science, labState.ProgressMits + (budget - work))));
+        SetScienceState(vi, partId, state.WithStored(stored).WithLab(labState with { Running = running, StoredScience = science, ProgressMits = labState.ProgressMits + used }));
     }
+
+    /// <summary>A result with less data than this left counts as used up (the data decays and never quite reaches zero).</summary>
+    private const double LabFinishedDataLeft = 0.01;
+
+    /// <summary>True when <paramref name="d"/> was filed into this lab for research and still has data left.</summary>
+    private static bool IsPendingResearch(PartScienceState labState, ScienceData d) =>
+        labState.Lab?.Has(d.SubjectId) == true && d.LabBoost < 1.0 - 1e-9;
 
     // ---- the tick ----------------------------------------------------------------------------------------------------------------------
 

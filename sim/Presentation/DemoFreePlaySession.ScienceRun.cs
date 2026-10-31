@@ -55,6 +55,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 788: the lab sends the science it has stored through an antenna.</summary>
     public const string ActionScienceLabTransmit = "ScienceLabTransmit";
 
+    /// <summary>Plan 791: the lab counts the crew's flight experience now, as on recovery ("Level Up Crew"; needs a link home and a scientist aboard).</summary>
+    public const string ActionScienceLabLevelUp = "ScienceLabLevelUp";
+
     /// <summary>Plan 773: an antenna's "Transmit all".</summary>
     public const string ActionScienceTransmitAll = "ScienceTransmitAll";
 
@@ -530,15 +533,16 @@ public sealed partial class DemoFreePlaySession
         m.Rerunnable ? new ExperimentModuleState(module, false, false, null)
             : new ExperimentModuleState(module, true, !m.Resettable, null);
 
-    private int ScientistsIn(WorldVessel entry, string partId)
+    /// <summary>The experience level (0 to 5) of each scientist in <paramref name="partId"/> (plan 791: each adds their own level's share; a level-0 scientist counts, <c>[P]</c> wiki).</summary>
+    private List<int> ScientistLevelsIn(WorldVessel entry, string partId)
     {
+        var levels = new List<int>();
         if (entry.Crew is not { } crew || !crew.TryGetValue(partId, out var names))
-            return 0;
-        var n = 0;
+            return levels;
         foreach (var name in names)
             if (World.Roster.Find(name) is { Role: Crew.CrewRole.Scientist } m)
-                n += ExperienceOf(m).Level; // plan 686: the total experience stars (a level-0 scientist adds none)
-        return n;
+                levels.Add(ExperienceOf(m).Level);
+        return levels;
     }
 
     /// <summary>The part id of the controlled person's own part (the person's container), or null when the primary is not a person.</summary>
@@ -606,7 +610,8 @@ public sealed partial class DemoFreePlaySession
             return DuplicateMessage(dup);
         if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
         {
-            var total = held.Sum(h => h.Amount) + data.Amount + (alsoMoving?.Sum(d => d.Amount) ?? 0.0);
+            // Plan 791 [P] (wiki): the lab holds at most 750 data; a result whose data used up is a spent record that takes no room.
+            var total = held.Sum(h => h.Amount * (1.0 - System.Math.Clamp(h.LabBoost, 0.0, 1.0))) + data.Amount + (alsoMoving?.Sum(d => d.Amount) ?? 0.0);
             if (total > lab.DataStorage + 1e-9)
                 return "not enough room";
         }
@@ -948,6 +953,8 @@ public sealed partial class DemoFreePlaySession
             actions.Add(new PartAction(ActionScienceLabClean, "Clean experiments", cleanWhy is null, cleanWhy));
             var sendWhy = LabTransmitRefusal(vesselIndex, partInstanceId);
             actions.Add(new PartAction(ActionScienceLabTransmit, "Transmit lab science", sendWhy is null, sendWhy));
+            var levelWhy = LevelUpCrewRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceLabLevelUp, "Level Up Crew", levelWhy is null, levelWhy));
         }
     }
 
@@ -983,6 +990,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
             case ActionScienceLabClean: return CleanExperiments(vesselIndex, partInstanceId);
             case ActionScienceLabTransmit: return TransmitLabScience(vesselIndex, partInstanceId);
+            case ActionScienceLabLevelUp: return LevelUpCrew(vesselIndex, partInstanceId);
             case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);
         }
         return "unknown science action";

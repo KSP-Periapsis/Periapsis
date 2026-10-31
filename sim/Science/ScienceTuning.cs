@@ -34,7 +34,8 @@ public static class ScienceTuning
         ("reset of a non-rerunnable experiment needs a person outside", "[H]", "docs/33 section 9: no key states it; owner observation of the goo"),
         ("an experiment is in reach of a person outside within interactionRange of the part's surface", "[H]", "docs/33 section 9: the key gives metres, not what they are measured from"),
         ("transmission is packet by packet, a packet needs its charge in the pool", "[P]", "docs/33 section 10: packet size, interval and charge are data; stalling for lack of charge is ours"),
-        ("lab: Mits per second and science per Mit (ScienceLabRules)", "[P]", "docs/33 section 11: the converter keys are data; how they combine is not; owner observation of the lab's rate needed"),
-        ("a scientist counts as one star", "[H]", "no crew experience levels in the sim"),
+        ("lab: data = value x (1 + surface 0.1) x (1 + context 0.25) x home 0.1, rounded up; 5 science per data; per-scientist-level daily share of the data left; 5 EC/s while loaded; 750 data, 500 science (ScienceLabRules)", "[P]", "https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2 (owner-approved secondary source, read 2026-10-31); plan 791"),
+        ("lab: a day is six hours", "[H]", "the wiki's per-day rates do not say which day"),
+        ("the lab sends whole science points only, at least one", "[P]", "https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2"),
     };
 }
