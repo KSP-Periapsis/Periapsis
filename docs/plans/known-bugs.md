@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### "Pea" capsules: bottom node too high, inside the integrated decoupler - [reported, owner 2026-10-31]
+
+Both "pea" capsules (the small capsules with an integrated decoupler at the bottom; find them in the install by the
+owner's name in their titles) attach their bottom node at the capsule body's bottom, not at the bottom of the integrated
+decoupler, so the part below sits inside the decoupler. Compare the config's `node_stack_bottom` (and any variant or
+`ModuleDecouple` / model offset that moves it) with where our editor places the node and the drawn model's bottom;
+check node scaling (`rescaleFactor`, `scale`) for these parts. Test by numbers: the node at the drawn mesh's lowest
+point within 1 cm.
+
 ### Editor: removing the root part also removes the loose (ghost) parts - [reported, owner 2026-10-31]
 
 In the editor, deleting the root part deletes every loose part as well: the detached, not-attached ("ghost") parts and
