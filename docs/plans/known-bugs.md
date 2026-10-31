@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
+
+A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
+moon (`Mun`): the ground on one side of a line is lit differently from the other (normals or a texture/tile edge not
+matching across a terrain patch or quad boundary). Seen from a landed craft. Reproduce at that spot with the sun high.
+
 ### Transmit All: no warning, and no cancel while sending - [reported, owner 2026-10-31]
 
 "Transmit All" sent without the warning the owner expected (the original asks before transmitting results whose
