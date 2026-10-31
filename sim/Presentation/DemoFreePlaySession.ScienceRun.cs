@@ -4,6 +4,7 @@ using System.Globalization;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Science;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
@@ -758,6 +759,27 @@ public sealed partial class DemoFreePlaySession
         return list;
     }
 
+    /// <summary>
+    /// Plan 784 (owner design choice, not in the original: its pods state no <c>showStatus</c>): a crewed pod gathers the craft's results because the crew
+    /// carry them over. Needs a person in this very part and an astronaut complex level that lets crew go outside (the level whose EVA limit is not false;
+    /// [H]: the stub's example, not read from install data). A game without building levels never refuses on the level.
+    /// </summary>
+    private string? PodCollectAllRefusal(int vesselIndex, string partId)
+    {
+        if (BuildPartCrew(World.Vessels[vesselIndex].Crew, partId).Count == 0)
+            return "no crew in this part to carry the data";
+        if (LimitsOf(FacilityBuildings.AstronautComplex).Eva != false)
+            return null;
+        var needed = 0;
+        if (Facilities is { } levels)
+            for (var level = 1; level <= FacilityBuildings.MaxLevel && needed == 0; level++)
+                if (levels.Table.For(FacilityBuildings.AstronautComplex, level).Eva != false)
+                    needed = level;
+        return needed > 0
+            ? "Needs " + HubFacilityRules.DisplayName(FacilityBuildings.AstronautComplex) + " level " + needed.ToString(CultureInfo.InvariantCulture)
+            : NeedsUpgrade(FacilityBuildings.AstronautComplex, "The crew cannot carry data over yet");
+    }
+
     /// <summary>Null when "Collect All" can gather something into the container of <paramref name="partId"/> now, else why not (plan 568).</summary>
     public string? CollectAllRefusal(int vesselIndex, string partId)
     {
@@ -765,8 +787,10 @@ public sealed partial class DemoFreePlaySession
             return "not controlled";
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
-        if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
+        if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
             return "no container";
+        if (!containers[0].ShowStatus && PodCollectAllRefusal(vesselIndex, partId) is { } podWhy)
+            return podWhy;
         if (CollectAllCandidates(vesselIndex, partId).Count > 0)
             return null;
         var kept = 0;
@@ -926,8 +950,10 @@ public sealed partial class DemoFreePlaySession
                 actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, "Take data"), collectWhy is null, collectWhy));
             }
         }
-        // Plan 569: only the experiment storage unit (the container that states showStatus) offers it; a pod does not. No crew is needed.
-        if (containers.Count > 0 && containers[0].ShowStatus && actor == ScienceActor.Inside)
+        // Plan 569: the experiment storage unit (the container that states showStatus) offers it, no crew needed. Plan 784 (owner choice): a crewed pod does too,
+        // listed when it holds crew (a greyed button names the building level that is missing).
+        if (containers.Count > 0 && actor == ScienceActor.Inside
+            && (containers[0].ShowStatus || BuildPartCrew(entry.Crew, partInstanceId).Count > 0))
         {
             var gatherWhy = CollectAllRefusal(vesselIndex, partInstanceId);
             actions.Add(new PartAction(ActionScienceCollectAll, "Collect All", gatherWhy is null, gatherWhy));
