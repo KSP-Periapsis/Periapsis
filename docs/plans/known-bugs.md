@@ -19,7 +19,10 @@ Entries are marked with how much confidence to place in them:
 
 ### Navball markers have no hover text; which one points at the target is unclear - [reported, owner 2026-10-31]
 
-The owner was unsure whether the yellow dot on the navball points towards the target. In the original the target
+The owner was unsure whether the yellow dot among the SAS direction buttons (left panel: green circle prograde, green
+X retrograde, blue triangles, magenta diamonds, UP, yellow dot, blue X, blue circle) is "towards target". Map each
+button to its mode and give each a hover text; check the colours against the original's (target modes magenta,
+manoeuvre blue). In the original the target
 markers are magenta (target direction and anti-target, a circled dot), and the yellow-green ones are prograde/retrograde
 and the like. Check our marker colours and glyphs against the original's navball textures (`docs` for the navball
 plan), and give every navball marker (and the SAS mode buttons beside it) hover text naming it ("Target", "Prograde",
