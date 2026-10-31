@@ -49,7 +49,8 @@ public static class SpawnSites
 /// <param name="Spawned">False when the craft could not be loaded.</param>
 /// <param name="Site">The site actually used; meaningful only when <paramref name="Spawned"/>.</param>
 /// <param name="RunwayFellBack">True when the runway was requested but the body gave no runway, so the pad was used.</param>
-public readonly record struct SiteSpawnResult(bool Spawned, SpawnSite Site, bool RunwayFellBack);
+/// <param name="Obstructed">Plan 796: the vessels standing on the site, when that is why nothing spawned (nothing was changed); null or empty otherwise.</param>
+public readonly record struct SiteSpawnResult(bool Spawned, SpawnSite Site, bool RunwayFellBack, IReadOnlyList<LaunchObstruction>? Obstructed = null);
 
 public sealed partial class DemoFreePlaySession
 {
@@ -105,6 +106,10 @@ public sealed partial class DemoFreePlaySession
         SpawnSite requested,
         (Vec3 Surface, Vec3? Nose)? place = null)
     {
+        // Plan 796: a vessel standing on the site refuses the launch (the head offers to recover it); nothing is changed.
+        if (LaunchObstructionsAt(ResolveLaunchPoint(requested, place)) is { Count: > 0 } blocked)
+            return new SiteSpawnResult(false, requested, false, blocked);
+
         // Plan 346: a surface-object site brings its own resolved place (the head has the install's records); without one it falls back to the pad.
         if (requested.IsSurfaceObjectSite())
         {
@@ -122,24 +127,7 @@ public sealed partial class DemoFreePlaySession
         Vec3? nose = null;
         var fellBack = false;
         if (requested == SpawnSite.Runway)
-        {
-            // Plan 417: the strip of the levels the buildings stand at, when the head gave their markers; else the measured level-3 strip.
-            if (RunwayMarkers is { } markers)
-            {
-                var (markerSpawn, markerNose) = RunwayStripRules.SpawnOf(RunwayStripRules.Resolve(PadBodyFixedPosition, markers), RunwaySpawnClearanceMetres);
-                surface = markerSpawn;
-                nose = markerNose;
-            }
-            else if (TryResolveRunwaySpawn(World.Bodies, PadBodyId, ElevationSampler, out var runwayPos, out var runwayNose))
-            {
-                surface = runwayPos;
-                nose = runwayNose;
-            }
-            else
-            {
-                fellBack = true;
-            }
-        }
+            fellBack = !TryResolveRunway(out surface, out nose);
 
         if (!TrySpawnCraftOnSurface(absoluteCraftPath, catalogue, resourceDensities, surface, nose))
             return new SiteSpawnResult(false, SpawnSite.Pad, fellBack);
@@ -148,4 +136,42 @@ public sealed partial class DemoFreePlaySession
         PrimaryLaunchSite = used.ToString();
         return new SiteSpawnResult(true, used, fellBack);
     }
+
+    /// <summary>The runway's spawn point and nose (the strip of the buildings' levels, else the measured one); false when the body gives none.</summary>
+    private bool TryResolveRunway(out Vec3? surface, out Vec3? nose)
+    {
+        surface = null;
+        nose = null;
+        // Plan 417: the strip of the levels the buildings stand at, when the head gave their markers; else the measured level-3 strip.
+        if (RunwayMarkers is { } markers)
+        {
+            var (markerSpawn, markerNose) = RunwayStripRules.SpawnOf(RunwayStripRules.Resolve(PadBodyFixedPosition, markers), RunwaySpawnClearanceMetres);
+            surface = markerSpawn;
+            nose = markerNose;
+            return true;
+        }
+        if (TryResolveRunwaySpawn(World.Bodies, PadBodyId, ElevationSampler, out var runwayPos, out var runwayNose))
+        {
+            surface = runwayPos;
+            nose = runwayNose;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Plan 796: the body-fixed point a launch from <paramref name="site"/> stands at (the pad when the site cannot be resolved, as the launch itself falls back).</summary>
+    private Vec3 ResolveLaunchPoint(SpawnSite site, (Vec3 Surface, Vec3? Nose)? place)
+    {
+        if (site.IsSurfaceObjectSite())
+            return place?.Surface ?? PadBodyFixedPosition;
+        return site == SpawnSite.Runway && TryResolveRunway(out var surface, out _) && surface is { } point ? point : PadBodyFixedPosition;
+    }
+
+    /// <summary>Plan 796: the vessels standing on <paramref name="site"/> now (empty when it is clear); a launch there is refused while any stands.</summary>
+    public IReadOnlyList<LaunchObstruction> LaunchObstructionsAtSite(SpawnSite site, (Vec3 Surface, Vec3? Nose)? place = null) =>
+        LaunchObstructionsAt(ResolveLaunchPoint(site, place));
+
+    /// <summary>Plan 796: recovers what stands on <paramref name="site"/> (the player agreed). Null when it is clear now, else why it could not be cleared.</summary>
+    public string? ClearLaunchSite(SpawnSite site, (Vec3 Surface, Vec3? Nose)? place = null) =>
+        ClearLaunchPoint(ResolveLaunchPoint(site, place));
 }

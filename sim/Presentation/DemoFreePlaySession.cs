@@ -3234,16 +3234,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (catalogue == null || catalogue.Parts.Count == 0)
             return false;
 
-        // Plan 792: a launch adds a craft; it never removes the others (a station, a craft left in orbit, debris, a landed vessel). Only what stands on the launch
-        // site itself goes, as it would overlap the new craft. Before this the whole list was cleared and only the rescue contracts' vessels put back.
+        // Plan 792: a launch adds a craft; it never removes the others (a station, a craft left in orbit, debris, a landed vessel). Plan 796: a vessel standing on the
+        // site is refused before this (TrySpawnCraftAtSite, the head offers to recover it); only the controlled craft resting on the point (a revert's flown craft) is replaced here.
         var launchPoint = surfaceBodyFixedPosition ?? PadBodyFixedPosition;
         var keep = new List<(WorldVessel Entry, Quat? Held)>();
         for (var i = 0; i < World.Vessels.Count; i++)
         {
             var other = World.Vessels[i];
-            if (other.LandedBodyFixed is Vec3 landedAt && other.Vessel.DominantBodyId == PadBodyId && (landedAt - launchPoint).Magnitude < LaunchSiteClearMetres)
+            // The clamps a previous launch released stand at the site and go with it (they are no craft: the station does not list them, nothing obstructs for them).
+            if (other.Kind == VesselKind.GroundFixture && other.LandedBodyFixed is Vec3 fixtureAt && other.Vessel.DominantBodyId == PadBodyId && (fixtureAt - launchPoint).Magnitude < LaunchSiteClearMetres)
                 continue;
-            // The controlled vessel's own state is the session's: when it rests on the launch point it is in the way too.
+            // The controlled vessel's own state is the session's: when it rests on the launch point it is the craft being replaced.
             if (i == PrimaryVesselIndex && IsLanded && other.Vessel.DominantBodyId == PadBodyId && TryGetPrimaryRelativeState(out var primaryRel, out _)
                 && FindBody(World, PadBodyId) is { } padBody
                 && (BodyFixedFrame.FromInertial(primaryRel.Position, padBody.RotationAngleAt(UniversalTime)) - launchPoint).Magnitude < LaunchSiteClearMetres)
@@ -3359,9 +3360,6 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
         return true;
     }
-
-    /// <summary>Plan 792: a vessel held on the ground this close to the launch point (metres) is in the new craft's way and does not stay.</summary>
-    private const double LaunchSiteClearMetres = 100.0;
 
     /// <summary>
     /// Shared craft load used by <see cref="Create"/> and <see cref="TrySpawnCraftOnPad"/>.

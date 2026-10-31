@@ -567,6 +567,12 @@ public partial class Boot
         }
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
+        if (!result.Spawned && result.Obstructed is { Count: > 0 } standing)
+        {
+            // Plan 796: a vessel stands on the site; nothing was changed. The player recovers it (and the launch goes on) or aborts.
+            AskClearLaunchSite(entry, site, place, standing, crewManifest, revertOf, savedAs);
+            return false;
+        }
         if (!result.Spawned)
         {
             _hub!.View.ShowNotice($"Could not launch {entry.Name}.");
@@ -613,6 +619,47 @@ public partial class Boot
         _flightBearingPending = true;
         GD.Print($"[Periapsis.Godot] hub launch: {entry.Name} ({(entry.Source == CraftSource.Game ? "game" : "install")}) at the {_siteName}, {_session.VesselCount} vessel(s)");
         return true;
+    }
+
+    private ConfirmDialog? _launchSiteConfirm;
+
+    /// <summary>Plan 796: the "launch site not clear" question that is open, or null.</summary>
+    public ConfirmDialog? LaunchSiteConfirm => _launchSiteConfirm;
+
+    private void AskClearLaunchSite(
+        CraftListEntry entry, SpawnSite site, (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place, IReadOnlyList<LaunchObstruction> standing,
+        IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs)
+    {
+        if (_launchSiteConfirm is not null || _modalLayer is null)
+            return;
+        var siteName = LaunchObstructionTexts.SiteName(site);
+        _launchSiteConfirm = new ConfirmDialog(
+            LaunchObstructionTexts.Title(siteName), LaunchObstructionTexts.Message(siteName, standing), LaunchObstructionTexts.ConfirmText(siteName, standing),
+            LaunchObstructionTexts.CancelText());
+        _launchSiteConfirm.Confirmed += () =>
+        {
+            CloseLaunchSiteConfirm();
+            if (_session!.ClearLaunchSite(site, place) is { } refusal)
+            {
+                GD.PushWarning("[Periapsis.Godot] launch site not cleared: " + refusal);
+                _hub?.View.ShowNotice(refusal);
+                return;
+            }
+            LaunchFromHub(entry, site, crewManifest, revertOf, savedAs);
+        };
+        _launchSiteConfirm.Cancelled += CloseLaunchSiteConfirm;
+        _modalLayer.AddChild(_launchSiteConfirm);
+        _hub?.SetInputEnabled(false);
+    }
+
+    private void CloseLaunchSiteConfirm()
+    {
+        if (_launchSiteConfirm is null)
+            return;
+        _modalLayer!.RemoveChild(_launchSiteConfirm);
+        _launchSiteConfirm.QueueFree();
+        _launchSiteConfirm = null;
+        _hub?.SetInputEnabled(_settingsWindow is null);
     }
 
     /// <summary>Plan 402: the hub's mode line as drawn (the harness reads it); empty with no hub.</summary>

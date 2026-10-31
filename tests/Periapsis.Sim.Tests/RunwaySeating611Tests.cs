@@ -68,6 +68,8 @@ public class RunwaySeating611Tests
     private (double StartRadius, double Fall, double FinalRadius) Respawn(DemoFreePlaySession s, string craft, string label)
     {
         var path = Path.Combine(Periapsis.Data.Tests.KspCorpus.InstallRoot!, "Ships", "SPH", craft + ".craft");
+        // Plan 796: a craft standing on the strip refuses the launch; the player's "recover it and proceed" comes first.
+        Assert.Null(s.ClearLaunchSite(Periapsis.Sim.Presentation.SpawnSite.Runway));
         var r = s.TrySpawnCraftAtSite(path, s.TechParts, s.ResourceDensitiesKgPerUnit, Periapsis.Sim.Presentation.SpawnSite.Runway);
         Assert.True(r.Spawned);
         s.TryPrimaryPhys(out var p0, out _);

@@ -73,6 +73,8 @@ public sealed class SiteSpawn260Tests : IDisposable
     public void Pad_spawn_reports_the_pad()
     {
         var live = Create();
+        Assert.False(live.TrySpawnCraftAtSite(_craft, _catalogue, _densities, SpawnSite.Pad).Spawned); // plan 796: the craft already on the pad refuses the launch
+        Assert.Null(live.ClearLaunchSite(SpawnSite.Pad));
 
         var result = live.TrySpawnCraftAtSite(_craft, _catalogue, _densities, SpawnSite.Pad);
 

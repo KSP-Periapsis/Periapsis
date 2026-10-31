@@ -17,11 +17,14 @@ public sealed partial class ConfirmDialog : Control
     private Button? _confirm;
     private Button? _cancel;
 
-    public ConfirmDialog(string title, string message, string confirmText)
+    private readonly string _cancelText;
+
+    public ConfirmDialog(string title, string message, string confirmText, string cancelText = "Cancel")
     {
         _title = title;
         _message = message;
         _confirmText = confirmText;
+        _cancelText = cancelText;
     }
 
     /// <summary>Raised when the player confirms.</summary>
@@ -62,7 +65,7 @@ public sealed partial class ConfirmDialog : Control
         _confirm = UiKit.ActionButton(_confirmText);
         _confirm.Name = "Confirm";
         _confirm.Pressed += () => Confirmed?.Invoke();
-        _cancel = UiKit.ActionButton("Cancel");
+        _cancel = UiKit.ActionButton(_cancelText);
         _cancel.Name = "Cancel";
         _cancel.Pressed += () => Cancelled?.Invoke();
         row.AddChild(_confirm);
