@@ -17,6 +17,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Two burn indicators in flight - [reported, owner 2026-10-31]
+
+Flight shows two manoeuvre burn indicators (burn time / delta-v left). Owner decision: keep the one on the navball, remove
+the other one.
+
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 
 The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks
