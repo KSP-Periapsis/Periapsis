@@ -131,6 +131,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The burn model (plan 270): its bands and timer fraction drive the navball's burn arc, the only burn indicator in flight.</summary>
     public BurnBarModel BurnModel { get; } = new();
 
+    /// <summary>The burn text (countdown, burn time, delta-v remaining) right of the navball; text only, no bar. Null until the node is in the tree.</summary>
+    public BurnReadout? Burn { get; private set; }
+
     /// <summary>Plan 386: the suicide-burn readout (airless bodies with a predicted landing).</summary>
     public LandingReadout? Landing { get; private set; }
 
@@ -351,6 +354,9 @@ public partial class Hud : CanvasLayer
         // Plan 270: the manoeuvre panel the rail opens.
         Manoeuvre = new ManoeuvrePanel(_session);
         root.AddChild(Manoeuvre);
+        // Plan 321 (restored, plan 811): the burn text right of the navball, no bar.
+        Burn = new BurnReadout(BurnModel);
+        root.AddChild(Burn);
         // Plan 386: the suicide-burn readout right of the navball.
         Landing = new LandingReadout();
         root.AddChild(Landing);
@@ -504,7 +510,7 @@ public partial class Hud : CanvasLayer
         _appliedNavballPrefs = (prefX, navScale);
         var footprint = Navball.FootprintSize;
         Navball.Position = new Vector2((float)NavballRules.Left(size.X, footprint.X, prefX, UiTheme.Px(UiTheme.NavballShiftLeft)), size.Y - footprint.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
-        foreach (var box in new Control?[] { TargetInfo, Landing })
+        foreach (var box in new Control?[] { Burn, TargetInfo, Landing })
             if (box is not null)
                 box.Scale = new Vector2(navScale, navScale);
         // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
@@ -640,7 +646,13 @@ public partial class Hud : CanvasLayer
                 columnTop += new Vector2(0f, TargetInfo.Size.Y * navScale + gap);
         }
         if (Landing is not null)
+        {
             Landing.Position = columnTop;
+            if (Landing.Visible)
+                columnTop += new Vector2(0f, Landing.Size.Y * navScale + gap);
+        }
+        if (Burn is not null)
+            Burn.Position = columnTop;
     }
 
     /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
@@ -726,6 +738,7 @@ public partial class Hud : CanvasLayer
         WarpBar?.Refresh(warp, refusedWarp);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.warpbar", ref lap);
         BurnModel.Update(snapshot);
+        Burn?.Refresh();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.burn", ref lap);
         // Plan 321: the navball's burn-timer arc, the one burn indicator in flight.
         Navball?.SetBurnArc(BurnModel.TimerArcFraction, BurnModel.Bands);

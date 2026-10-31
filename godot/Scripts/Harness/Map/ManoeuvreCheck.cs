@@ -75,7 +75,7 @@ public sealed class ManoeuvreCheck
     private double _burnT0, _alignedFor, _cutT, _burnStartUt, _plannedBurnStartUt;
     private double _maxWarp = 1.0;
     private double _minRemaining = double.MaxValue;
-    private bool _holdPressed, _stagePressed, _throttleStarted, _cut, _orbitStepDone;
+    private bool _holdPressed, _stagePressed, _throttleStarted, _cut, _orbitStepDone, _countdownChecked;
     private FlightKeyState _previous;
     private bool _done;
     private double? _timeToBurnAtStart;
@@ -1199,7 +1199,12 @@ public sealed class ManoeuvreCheck
                     _throttleStarted = true;
                     _burnStartUt = _session.UniversalTime;
                     _burn = Burn.Throttle;
-                    Event($"throttle up; countdown {countdown:F2} s", t);
+                    Event($"throttle up; countdown {countdown:F2} s, burn text '{string.Join(" | ", _hud.Burn!.LineTexts)}'", t);
+                }
+                else if (countdown > 0.0 && !_countdownChecked && _hud.Burn is { Visible: true } readout && readout.LineTexts.Count > 0)
+                {
+                    _countdownChecked = true;
+                    CheckCountdownText(hud, readout);
                 }
                 break;
             }
@@ -1297,6 +1302,59 @@ public sealed class ManoeuvreCheck
             _done = true;
             _finish();
         }
+    }
+
+    /// <summary>The readout's countdown line, parsed, against the node time less half the burn the HUD says (by hand); the burn time line; and no strip (the navball arc is the only bar).</summary>
+    private void CheckCountdownText(FlightHudSnapshot hud, BurnReadout readout)
+    {
+        var section = new Dictionary<string, object?> { ["lines"] = new List<string>(readout.LineTexts) };
+        // Plan 416: the cues ("SHORT n m/s", "> STAGE") are above the countdown, so the countdown is the first line that starts with T-.
+        var countdownAt = -1;
+        for (var i = 0; i < readout.LineTexts.Count; i++)
+        {
+            if (readout.LineTexts[i].StartsWith("T-", StringComparison.Ordinal))
+            {
+                countdownAt = i;
+                break;
+            }
+        }
+        var first = readout.LineTexts[countdownAt >= 0 ? countdownAt : 0];
+        if (countdownAt >= 0 && hud.ManoeuvreNodeUt is { } nodeUt && hud.BurnDurationSeconds is { } duration)
+        {
+            var shown = ParseDuration(first.Substring(2));
+            var expected = nodeUt - duration * 0.5 - _session.UniversalTime;
+            section["shownSeconds"] = shown;
+            section["expectedSeconds"] = expected;
+            section["burnDurationSeconds"] = duration;
+            if (shown is { } s && Math.Abs(s - expected) > 0.15) Fail($"the burn text says T-{s:F1} s, node time less half the burn is {expected:F1} s");
+            // The next line is "(<duration>)": the burn time.
+            if (readout.LineTexts.Count > countdownAt + 1)
+            {
+                var expectedText = "(" + HudText.FormatDuration(duration) + ")";
+                section["durationLine"] = readout.LineTexts[countdownAt + 1];
+                if (readout.LineTexts[countdownAt + 1] != expectedText) Fail($"the burn text's duration line '{readout.LineTexts[countdownAt + 1]}' vs '{expectedText}'");
+            }
+        }
+        else
+        {
+            Fail($"the burn text's first line is '{first}', not a countdown");
+        }
+        // The strip is gone: the readout has no child that draws one (its only child is the line box).
+        section["readoutChildren"] = readout.GetChildCount();
+        if (readout.GetChildCount() != 1) Fail($"the burn readout has {readout.GetChildCount()} children, expected only the line box");
+        _report["burnText"] = section;
+    }
+
+    private static double? ParseDuration(string text)
+    {
+        // "1:05.0" or "12.3s"
+        if (text.EndsWith('s') && double.TryParse(text.TrimEnd('s'), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+            return seconds;
+        var parts = text.Split(':');
+        if (parts.Length == 2 && int.TryParse(parts[0], out var minutes)
+            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var rest))
+            return minutes * 60.0 + rest;
+        return null;
     }
 
     private int _warpStepWait;

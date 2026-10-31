@@ -99,7 +99,10 @@ public sealed partial class VesselsCheck
             ["arcBottomToTop"] = arc.Select(s => $"{s.Stage}:{Round(s.From, 3)}..{Round(s.To, 3)}").ToList(),
             ["arcFill"] = navball.BurnArcFraction is { } f ? Round(f, 3) : null,
             ["firstToFire"] = firstFiring,
-        }, added && bands.Count >= 2 && arc.Count == bands.Count && bands[0].Stage == firstFiring
+            ["burnText"] = Hud.Burn!.LineTexts.ToList(),
+            ["burnReadoutChildren"] = Hud.Burn.GetChildCount(),
+        }, added && Hud.Burn.Visible && Hud.Burn.LineTexts.Any(l => l.StartsWith("T-", StringComparison.Ordinal)) && Hud.Burn.GetChildCount() == 1
+            && bands.Count >= 2 && arc.Count == bands.Count && bands[0].Stage == firstFiring
             && arc[^1].Stage == firstFiring && arc[0].Stage == bands[^1].Stage && arc[^1].To > arc[0].To);
         Shot("burnbands-before.png");
 
@@ -127,7 +130,8 @@ public sealed partial class VesselsCheck
             ["arcBottomToTop"] = arcAfter.Select(s => $"{s.Stage}:{Round(s.From, 3)}..{Round(s.To, 3)}").ToList(),
             ["firstToFire"] = firstNow,
             ["seconds"] = Round(_now - startedAt, 1),
-        }, after.BurnActive && arcAfter.Count > 0 && arcAfter[^1].Stage == firstNow);
+            ["burnText"] = Hud.Burn!.LineTexts.ToList(),
+        }, after.BurnActive && arcAfter.Count > 0 && arcAfter[^1].Stage == firstNow && Hud.Burn.Visible && Hud.Burn.LineTexts.Count > 0);
         Shot("burnbands-burning.png");
         // Plan 435: the throttle cut mid-burn keeps the progress (remaining against the original, bar and arc at the same fill); thrust again carries on from it.
         _keys.ThrottleMax = false;
