@@ -74,7 +74,8 @@ public sealed record ContractBodyInfo(
     double RewardFactor,
     (double LatitudeDegrees, double LongitudeDegrees)? Site = null,
     bool HasSurface = true,
-    string? ParentName = null);
+    string? ParentName = null,
+    BodyDifficulty? Difficulty = null);
 
 /// <summary>A part that a test contract can ask for.</summary>
 public sealed record ContractTestPart(string PartName, string Title, TestSubjectModule Module);
@@ -96,8 +97,16 @@ public sealed record ContractWorldInfo(
     IReadOnlyList<ContractPartOption>? StrandableParts = null,
     Func<bool>? HasUnlockedProbeCore = null,
     Func<string, bool>? HasUnlockedCapability = null,
-    IReadOnlyList<ContractPartOption>? RescueCabins = null)
+    IReadOnlyList<ContractPartOption>? RescueCabins = null,
+    Func<string, string, WaypointBand, double, double, double?>? ScienceRemainingAt = null)
 {
+    /// <summary>
+    /// Plan 782 (owner, 2026-10-30): the science still to gain from experiment <c>id</c> at a body, in a survey waypoint's band, at a latitude and longitude (degrees): what the ledger would still bank for that
+    /// subject. Null when the game cannot say (a fixture, an unknown experiment, a game that earns no science); a survey then places waypoints at random as before.
+    /// </summary>
+    public double? ScienceRemainingFor(string experimentId, string body, WaypointBand band, double latitude, double longitude) =>
+        ScienceRemainingAt?.Invoke(experimentId, body, band, latitude, longitude);
+
     /// <summary>
     /// Plan 742 (owner design decision, 2026-10-29, an improvement on the original): true when a stranded person can also be put aboard a crewed part. The game lists only parts with seats that are not cockpits and
     /// have a usable EVA hatch, so the person can always climb out. A person is never stranded inside a cockpit or capsule.

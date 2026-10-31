@@ -8,7 +8,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
-| [`contract-rebalance`](contract-rebalance.md) | Contract rewards priced by goal, per-body difficulty, time, risk and requirements; push outward (owner, 2026-10-29: queued) |
+| [`contract-rebalance`](contract-rebalance.md) | What plan 782's contract pricing left: science asking for R results, time and risk of hand-flown goals, capacity prices, tourism on the new factors, tuning by play |
 | [`contract-missing-types`](contract-missing-types.md) | Station/base expansion, mobile outposts, asteroid stations (in the install's settings, not generated), and field research for uncollected science (owner, 2026-10-29: queued) |
 | [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Comets, and what is left of asteroids after plan 688 (grab, drill, sample, contracts) |
 | [`pod-collect-all`](pod-collect-all.md) | Idea for later (owner, 2026-10-27: not for implementation now): a crewed pod gathers the craft's science, unlocked by a building level. Not in the original (plan 673) |

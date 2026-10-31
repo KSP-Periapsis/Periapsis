@@ -55,9 +55,10 @@ public class Contracts426Tests
             else
                 Assert.Equal(5000.0 * f.Tuning.SurveyLooseRadiusFactor[p.Band!.Value], p.RangeMetres);
         }
-        // 3000 advance; 5300 + 800 per waypoint; 3 science and 9 + 3 reputation per waypoint.
-        Assert.Equal(3000.0, c.Rewards.AdvanceFunds, 9);
-        Assert.Equal(5300.0 + 800.0 * n, c.Rewards.RewardFunds, 9);
+        // Plan 782: 20,000 + 25,000 per waypoint (all inside 30 km of the launch site: distance factor 1), 30 % at acceptance; 3 science and 9 + 3 reputation per waypoint as the data says.
+        var pay = 20_000.0 + 25_000.0 * n;
+        Assert.Equal(System.Math.Round(pay * 0.3), c.Rewards.AdvanceFunds, 9);
+        Assert.Equal(pay - System.Math.Round(pay * 0.3), c.Rewards.RewardFunds, 9);
         Assert.Equal(3.0 * n, c.Rewards.RewardScience, 9);
         Assert.Equal(9.0 + 3.0 * n, c.Rewards.RewardReputation, 9);
         Assert.Equal(9.0, c.Rewards.FailureReputation, 9);
@@ -73,8 +74,12 @@ public class Contracts426Tests
         Assert.InRange(c!.Parameters.Count, 1, 3);
         Assert.Equal(ContractTextKeys.SurveyTitleMany == c.TitleKey, c.Parameters.Count > 1);
         var n = c.Parameters.Count;
-        var scale = f.Tuning.PrestigeFunds[ContractPrestige.Exceptional];
-        Assert.Equal(System.Math.Round((5300.0 + 800.0 * n) * scale), c.Rewards.RewardFunds, 9);
+        // Plan 782: each waypoint adds 25,000 times its distance factor (1 within 30 km of the launch site, up to 2 at 300 km); the stars only set the count, they are no multiplier.
+        var home = f.BuildWorld().Home!;
+        var waypoints = c.Parameters.Select(p => (p.Band == WaypointBand.Ground, ContractGenerator.DistanceFromSite(home, p.Latitude!.Value, p.Longitude!.Value))).ToList();
+        var pay = f.Engine.Generator.Pricing.SurveyPay(home, waypoints);
+        Assert.True(pay >= 20_000.0 + 25_000.0 * n - 1e-6 && pay <= 20_000.0 + 50_000.0 * n + 1e-6);
+        Assert.Equal(System.Math.Round(pay) - System.Math.Round(pay * 0.3), c.Rewards.RewardFunds, 9);
     }
 
     [Fact]
@@ -196,9 +201,10 @@ public class Contracts426Tests
             Assert.Equal(f.Tuning.BuildCrew[prestige], build.Count);
             Assert.Equal(f.Tuning.BuildCapabilities[prestige], build.Capabilities.Count);
             Assert.Equal(ContractTextKeys.StationTitle, c.TitleKey);
-            var scale = f.Tuning.PrestigeFunds[prestige];
-            Assert.Equal(System.Math.Round(3200.0 * scale), c.Rewards.AdvanceFunds, 9);
-            Assert.Equal(System.Math.Round(8300.0 * scale), c.Rewards.RewardFunds, 9);
+            // Plan 782: a base, a share per crew seat and per capability (home orbit: place factor 1); the stars set the seats and capabilities, no multiplier.
+            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[prestige] + 8_000.0 * f.Tuning.BuildCapabilities[prestige];
+            Assert.Equal(System.Math.Round(pay * 0.3), c.Rewards.AdvanceFunds, 9);
+            Assert.Equal(pay - System.Math.Round(pay * 0.3), c.Rewards.RewardFunds, 9);
             Assert.Equal(System.Math.Round(18.0 * f.Tuning.PrestigeReputation[prestige]), c.Rewards.RewardReputation, 9);
         }
     }
@@ -284,8 +290,15 @@ public class Contracts426Tests
                     Assert.Fail("unexpected request kind " + request.Kind);
                     break;
             }
-            // Every row of the fixture multiplies funds by 1.5, science by 1.25 and reputation by 1.
-            Assert.Equal(System.Math.Round(8300.0 * f.Tuning.PrestigeFunds[made.Prestige] * 1.5), made.Rewards.RewardFunds, 9);
+            // Plan 782: the requirement is priced as what it costs to lift (a part 10,000, a pilot 6,000, stored fuel 3,000 a tonne at 5 kg a unit), not by the row's funds multiplier.
+            var extra = request.Kind switch
+            {
+                ParameterKind.HasPart => 10_000.0,
+                ParameterKind.HasCrewTrait => 6_000.0,
+                _ => (made.Parameters[1].Amount!.Value + made.Parameters[2].Amount!.Value) * 0.005 * 3_000.0,
+            };
+            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[made.Prestige] + 8_000.0 * f.Tuning.BuildCapabilities[made.Prestige] + extra;
+            Assert.Equal(System.Math.Round(pay) - System.Math.Round(pay * 0.3), made.Rewards.RewardFunds, 9);
             Assert.Equal(System.Math.Round(18.0 * f.Tuning.PrestigeReputation[made.Prestige]), made.Rewards.RewardReputation, 9);
         }
         Assert.Equal(3, kinds.Count);

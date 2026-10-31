@@ -438,6 +438,13 @@ public sealed partial class DemoFreePlaySession
         if (World.Bodies.Count == 0)
             return null;
         var bodies = new List<ContractBodyInfo>();
+        // Plan 782: each body's own difficulty (reach, land, return) from the body data, for the contract pricing.
+        var pricingBodies = World.Bodies
+            .Where(x => x.Name is { Length: > 0 })
+            .Select(x => new PricingBody(x.Name!, x.ParentId is { } pid ? World.Bodies.Where(y => y.Id == pid).Select(y => y.Name).FirstOrDefault() : null, x.Mu, x.EquatorialRadius ?? 0.0, x.AtmosphereTopAltitude ?? 0.0, x.Ephemeris?.Elements.SemiMajorAxis ?? 0.0))
+            .ToList();
+        var homeName = World.Bodies.Where(x => x.Id == PadBodyId).Select(x => x.Name).FirstOrDefault();
+        var difficulties = homeName is null ? null : ContractPricing.ComputeAll(pricingBodies, homeName);
         foreach (var b in World.Bodies)
         {
             if (b.Name is not { Length: > 0 } name)
@@ -449,7 +456,8 @@ public sealed partial class DemoFreePlaySession
                 home ? (StockPadLatitudeDegrees, StockPadLongitudeDegrees) : null,
                 // Plan 609: a body the surface model knows nothing of (a gas giant) has no ground to land or leave a part on. [H]: the install names no flag for it.
                 ElevationSampler is null || ElevationSampler.HasTerrain(b.Id),
-                b.ParentId is { } parentId ? World.Bodies.Where(x => x.Id == parentId).Select(x => x.Name).FirstOrDefault() : null));
+                b.ParentId is { } parentId ? World.Bodies.Where(x => x.Id == parentId).Select(x => x.Name).FirstOrDefault() : null,
+                difficulties is not null && difficulties.TryGetValue(name, out var difficulty) ? difficulty : null));
         }
         var parts = ContractTestPartsOf();
         return new ContractWorldInfo(
@@ -465,7 +473,31 @@ public sealed partial class DemoFreePlaySession
             StrandableParts(),
             UnlockedProbeCore,
             UnlockedCapability,
-            RescueCabins());
+            RescueCabins(),
+            SurveyScienceRemaining);
+    }
+
+    /// <summary>
+    /// Plan 782 (owner, 2026-10-30): the science the ledger would still bank for <paramref name="experimentId"/> at a survey waypoint of <paramref name="band"/> at a body, latitude and longitude. A ground waypoint is
+    /// landed science, one in the air low or high flying (a body without air: space low), one above the air space low (without air: space high) (<c>[H]</c>). Null when no figure applies.
+    /// </summary>
+    private double? SurveyScienceRemaining(string experimentId, string bodyName, WaypointBand band, double latitudeDegrees, double longitudeDegrees)
+    {
+        if (RealScienceLedger is not { Enabled: true } ledger || ScienceExperiments?.Find(experimentId) is not { } def)
+            return null;
+        var body = World.Bodies.FirstOrDefault(x => x.Name == bodyName);
+        if (body.Name is null)
+            return null;
+        var air = (body.AtmosphereTopAltitude ?? 0.0) > 0.0;
+        var situation = band switch
+        {
+            WaypointBand.Ground => Periapsis.Sim.Science.ScienceSituation.Landed,
+            WaypointBand.Low => air ? Periapsis.Sim.Science.ScienceSituation.FlyingLow : Periapsis.Sim.Science.ScienceSituation.InSpaceLow,
+            _ => air ? Periapsis.Sim.Science.ScienceSituation.InSpaceLow : Periapsis.Sim.Science.ScienceSituation.InSpaceHigh,
+        };
+        var biome = _biomes?.At(body.Id, latitudeDegrees * System.Math.PI / 180.0, longitudeDegrees * System.Math.PI / 180.0);
+        var subjectId = Periapsis.Sim.Science.ScienceSubjects.Build(def, bodyName, situation, biome?.Key).Id;
+        return ledger.Preview(Periapsis.Sim.Science.ScienceEventKind.Recovered, def.Id, bodyName, situation, subjectId, def.BaseValue * def.DataScale, 1.0);
     }
 
     /// <summary>Plan 636: true when a part the player has unlocked gives the capability (antenna, docking port, power).</summary>

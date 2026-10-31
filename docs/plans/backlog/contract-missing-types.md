@@ -20,6 +20,10 @@ And one type that is not in the original (our own design, owner wish; the commun
   their summed value; at most 2 offered, one per star level; transmit or recover both count (the biome must reach
   `OnScience`).
 
-**Pricing:** follow the rebalance rules in [`contract-rebalance`](contract-rebalance.md) (per-body difficulty, goal
-factors, pay for requirements such as stored fuel). **Done when:** each variant is generated with the install's chances,
+**Pricing:** use `ContractPricing` (plan 782: per-body difficulty, goal factors, pay for requirements such as stored
+fuel; the field-research draft's own formula in the 2026-10-29 review is superseded by `Pricing.Reach/Land` times a
+situation factor). None of these types was started in plan 782. Notes for whoever picks it up: expansion needs the
+generator to see the player's stations and outposts per body (`ContractWorldInfo` has no vessel list yet; the book
+records builds only as completed contracts); field research needs `OnScience` to carry the biome (the event's subject id
+has it) and the not-collected test against the ledger (`ScienceLedger.Preview`, as the survey's science rule does). **Done when:** each variant is generated with the install's chances,
 completes on the right condition, and has tests; field research proposes only uncollected subjects.

@@ -70,8 +70,12 @@ public sealed partial class ContractEngine
         _book.Milestones.Add(key);
         var info = World();
         var isHome = body is null || string.Equals(body, Home, StringComparison.Ordinal);
-        var factor = isHome ? _tuning.HomeMilestoneFraction : info?.Find(body!)?.RewardFactor ?? 1.0;
         var kind = key.Contains(':') ? key.Substring(0, key.IndexOf(':')) : key;
+        // Plan 782: the funds follow ContractPricing.MilestonePay (goal x the body's own difficulty); science and reputation keep the install's base times the share for home or the body's place factor.
+        var bodyInfo = body is null ? null : info?.Find(body);
+        var pricing = new ContractPricing(_tuning);
+        var factor = isHome ? _tuning.HomeMilestoneFraction : MilestonePlace(pricing, kind, bodyInfo);
+        var fundsPay = pricing.MilestonePay(kind, bodyInfo) * (isHome ? _tuning.HomeMilestoneFraction : 1.0);
         var args = body is null ? new List<string>() : new List<string> { body };
         var (titleKey, parameterKey, synopsisKey, completeKey, goal) = TextsOf(kind);
         var recordKeeper = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";
@@ -94,7 +98,7 @@ public sealed partial class ContractEngine
             FinishedUt = ut,
             Rewards = new ContractRewards
             {
-                RewardFunds = System.Math.Round(def.Block("Funds", "BaseReward") * factor),
+                RewardFunds = System.Math.Round(fundsPay),
                 RewardScience = System.Math.Round(def.Block("Science", "BaseReward") * factor, 1),
                 RewardReputation = System.Math.Round(def.Block("Reputation", "BaseReward") * factor),
             },
@@ -124,6 +128,10 @@ public sealed partial class ContractEngine
         Raise(ContractNoticeKind.Milestone, c, reward: reward);
         return true;
     }
+
+    /// <summary>Plan 782: the factor science and reputation of a milestone scale by: 1 with no body info, a landing's factor for a landing, flag, splash-down or science milestone, else the reach.</summary>
+    private static double MilestonePlace(ContractPricing pricing, string kind, ContractBodyInfo? body) =>
+        body is null ? 1.0 : kind is "Land" or "Flag" or "Splash" ? pricing.Land(body) : pricing.Reach(body);
 
     private static (string Title, string Parameter, string Synopsis, string Complete, SituationGoal Goal) TextsOf(string kind) => kind switch
     {
@@ -208,8 +216,11 @@ public sealed partial class ContractEngine
         var info = body is null ? world.Home : world.Find(body);
         var isHome = body is null || string.Equals(body, world.Home.Name, StringComparison.Ordinal);
         // The contract pays what the passive reward does not: the node's total is the base times the body's factor, the passive share of it is paid when the step is reached.
-        var factor = isHome ? 1.0 : info?.RewardFactor ?? 1.0;
+        var kindOfStep = kind;
+        var pricing = new ContractPricing(_tuning);
+        var factor = isHome ? 1.0 : info is null ? 1.0 : MilestonePlace(pricing, kindOfStep, info);
         var share = 1.0 - _tuning.HomeMilestoneFraction;
+        var fundsPay = pricing.MilestonePay(kind, body is null ? null : info) * share;
         var args = body is null ? new List<string>() : new List<string> { body };
         var agent = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";
         var c = new Contract
@@ -229,7 +240,7 @@ public sealed partial class ContractEngine
             OfferedUt = ut,
             Rewards = new ContractRewards
             {
-                RewardFunds = System.Math.Round(def.Block("Funds", "BaseReward") * factor * share),
+                RewardFunds = System.Math.Round(fundsPay),
                 RewardScience = System.Math.Round(def.Block("Science", "BaseReward") * factor * share, 1),
                 RewardReputation = System.Math.Round(def.Block("Reputation", "BaseReward") * factor * share),
             },

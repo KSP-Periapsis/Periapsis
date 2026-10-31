@@ -98,7 +98,7 @@ public class SurveyTypes483Tests
         var sawLoose = false;
         for (var seed = 1; seed < 60; seed++)
         {
-            var f = new ContractFixture426(seed, t => { t.SurveyPreciseMinDistanceMetres = 0.0; t.SurveyGroundRadiusMinMetres = 1500.0; }).WithProgress(progress);
+            var f = new ContractFixture426(seed, t => { t.SurveyPreciseMinDistanceMetres = 0.0; t.SurveyGroundRadiusMinMetres = 1500.0; t.SurveyPreciseStarBonus = 1; }).WithProgress(progress);
             var c = f.Offer(ContractTypes.Survey, x => x.Body == "Home");
             if (c is null)
                 continue;

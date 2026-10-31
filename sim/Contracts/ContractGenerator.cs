@@ -27,7 +27,30 @@ public sealed partial class ContractGenerator
     {
         _tuning = tuning;
         _catalogue = tuning.Catalogue;
+        Pricing = new ContractPricing(tuning);
     }
+
+    /// <summary>Plan 782: the place and goal factors every type's pay is built from.</summary>
+    public ContractPricing Pricing { get; }
+
+    /// <summary>
+    /// Plan 782: rewards of a contract whose total funds pay <paramref name="totalFunds"/> (our own design, <c>[H]</c>): the advance share is paid at acceptance and the rest on completion, a failure costs its share
+    /// of the total. Science and reputation keep the install's base times the prestige and <paramref name="placeFactor"/>.
+    /// </summary>
+    public ContractRewards Priced(ContractTypeDef def, ContractPrestige prestige, double totalFunds, double placeFactor, double sciMult, double repMult, double? advanceShare = null, double? failureShare = null)
+    {
+        var r = Rewards(def, prestige, placeFactor, 1.0, sciMult, repMult);
+        var advance = System.Math.Round(totalFunds * (advanceShare ?? _tuning.AdvanceShare));
+        r.AdvanceFunds = advance;
+        r.RewardFunds = System.Math.Round(totalFunds) - advance;
+        // A type the install charges nothing for on failure (rescue, recovery) still charges nothing; one it does charge pays its share of the total.
+        var installReward = def.Block("Funds", "BaseReward");
+        var installRatio = installReward > 0.0 ? def.Block("Funds", "BaseFailure") / installReward : 0.0;
+        r.FailureFunds = installRatio <= 0.0 ? 0.0 : System.Math.Round(totalFunds * (failureShare ?? installRatio));
+        return r;
+    }
+
+    private double PlaceFactor(ContractBodyInfo body, bool landing) => body.IsHome ? 1.0 : landing ? Pricing.Land(body) : Pricing.Reach(body);
 
     // ---- progress ---------------------------------------------------------------------------------------------------------------------
 
@@ -150,7 +173,7 @@ public sealed partial class ContractGenerator
             CompleteArgs = new List<string> { body.Name },
         };
         contract.Parameters.Add(new ContractParameter { Id = 1, Kind = ParameterKind.PlantFlag, Body = body.Name, TitleKey = ContractTextKeys.FlagParameter, TitleArgs = new List<string> { body.Name } });
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.FlagPay(body), PlaceFactor(body, landing: true), 1.0, 1.0);
         return contract;
     }
 
@@ -193,7 +216,7 @@ public sealed partial class ContractGenerator
             TitleKey = space ? ContractTextKeys.ScienceSpaceParameter : ContractTextKeys.ScienceSurfaceParameter,
             TitleArgs = new List<string> { body.Name },
         });
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.SciencePay(body, scope), PlaceFactor(body, landing: !space), 1.0, 1.0);
         return contract;
     }
 
@@ -255,7 +278,7 @@ public sealed partial class ContractGenerator
             TitleArgs = new List<string> { pick.Part.Title },
         };
         contract.Parameters.Add(parameter);
-        contract.Rewards = Rewards(def, prestige, pick.Body.RewardFactor, 1.0, 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.TestPay(pick.Body, pick.Situation, prestige), PlaceFactor(pick.Body, pick.Situation == ContractSituation.Landed), 1.0, 1.0, _tuning.TestAdvanceShare, _tuning.TestFailureShare);
         return contract;
     }
 
@@ -538,16 +561,15 @@ public sealed partial class ContractGenerator
             TitleArgs = new List<string> { body.Name, deviationWord },
         });
 
-        double fundsMult = 1.0, sciMult = 1.0, repMult = 1.0;
+        // Plan 782: the funds follow the pricing (no home multiplier, an orbit factor for the polar kind); science and reputation keep the install's home and polar multipliers.
+        double sciMult = 1.0, repMult = 1.0;
         if (body.IsHome)
         {
-            fundsMult *= def.Block("Funds", "HomeMultiplier", 1.0);
             sciMult *= def.Block("Science", "HomeMultiplier", 1.0);
             repMult *= def.Block("Reputation", "HomeMultiplier", 1.0);
         }
         if (kind == "Polar")
         {
-            fundsMult *= def.Block("Funds", "PolarMultiplier", 1.0);
             sciMult *= def.Block("Science", "PolarMultiplier", 1.0);
             repMult *= def.Block("Reputation", "PolarMultiplier", 1.0);
         }
@@ -568,15 +590,15 @@ public sealed partial class ContractGenerator
                 TitleKey = ContractTextKeys.SatellitePartParameter,
                 TitleArgs = new List<string> { request.First("PartDescription") ?? world.PartTitle(partName), request.First("VesselDescription") ?? "satellite" },
             });
-            fundsMult *= request.TierNumber(prestige.ToString(), "FundsMultiplier", 1.0);
             sciMult *= request.TierNumber(prestige.ToString(), "ScienceMultiplier", 1.0);
             repMult *= request.TierNumber(prestige.ToString(), "ReputationMultiplier", 1.0);
-            contract.Rewards = Rewards(def, prestige, body.RewardFactor, fundsMult, sciMult, repMult);
+            // Plan 782: the funds are the satellite's own price plus the extra part's, not the install's multiplier.
+            contract.Rewards = Priced(def, prestige, Pricing.SatellitePay(body, kind, 1), PlaceFactor(body, landing: false), sciMult, repMult);
             var minimumScience = request.Number("MinimumScience");
             contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, minimumScience);
             return contract;
         }
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, fundsMult, sciMult, repMult);
+        contract.Rewards = Priced(def, prestige, Pricing.SatellitePay(body, kind, 0), PlaceFactor(body, landing: false), sciMult, repMult);
         return contract;
     }
 
@@ -679,8 +701,10 @@ public sealed partial class ContractGenerator
                 TitleArgs = new List<string> { who },
             });
         }
-        var factor = compound ? 1.5 : 1.0;
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, factor, 1.0, factor);
+        // Plan 782 (owner play-test): a part recovery pays clearly above a rescue at the same place, a landed one the landing and the way home on top; the reputation follows by the same factor over a rescue's.
+        var pay = Pricing.RescuePay(body, person: compound, part: true, onSurface);
+        var rescue = Pricing.RescuePay(body, person: true, part: false, onSurface: false);
+        contract.Rewards = Priced(def, prestige, pay, PlaceFactor(body, landing: onSurface), 1.0, pay / System.Math.Max(1.0, rescue));
         return contract;
     }
 
@@ -716,7 +740,7 @@ public sealed partial class ContractGenerator
             TitleKey = ContractTextKeys.RescueParameter,
             TitleArgs = new List<string> { person },
         });
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.RescuePay(body, person: true, part: false, onSurface: false), PlaceFactor(body, landing: false), 1.0, 1.0);
         return contract;
     }
 

@@ -203,18 +203,39 @@ public sealed partial class ContractGenerator
             CompleteArgs = new List<string> { " " + dataName, resultName },
         };
         var used = new List<(double Lat, double Lon)>();
-        var multipliers = new List<double>();
+        var waypoints = new List<(bool Ground, double? DistanceMetres)>();
         var anyPrecise = false;
         for (var i = 0; i < count; i++)
         {
-            var option = rng.Pick(group);
-            var place = PlaceWaypoint(world, option.Body, prestige, rng);
-            if (place is not { } spot || used.Any(u => System.Math.Abs(u.Lat - spot.Latitude) < 0.01 && System.Math.Abs(u.Lon - spot.Longitude) < 0.01))
+            bool Taken((double Latitude, double Longitude) s) => used.Any(u => System.Math.Abs(u.Lat - s.Latitude) < 0.01 && System.Math.Abs(u.Lon - s.Longitude) < 0.01);
+            SurveyOption? option = null;
+            (double Latitude, double Longitude)? place = null;
+            // Plan 782 (owner, 2026-10-30): a waypoint's experiment must still have science to give there (body, situation, biome); random only when nothing pays.
+            if (world.ScienceRemainingAt is not null)
+            {
+                for (var attempt = 0; attempt < _tuning.SurveyScienceAttempts && option is null; attempt++)
+                {
+                    var tryOption = rng.Pick(group);
+                    if (PlaceWaypoint(world, tryOption.Body, prestige, rng) is not { } trySpot || Taken(trySpot) || tryOption.Param.First("Experiment") is not { } experiment)
+                        continue;
+                    if (world.ScienceRemainingFor(experiment, tryOption.Body.Name, tryOption.Band, trySpot.Latitude, trySpot.Longitude) is { } left && left >= _tuning.SurveyMinScience)
+                    {
+                        option = tryOption;
+                        place = trySpot;
+                    }
+                }
+            }
+            if (option is null)
+            {
+                option = rng.Pick(group);
+                place = PlaceWaypoint(world, option.Body, prestige, rng);
+            }
+            if (place is not { } spot || Taken(spot))
                 continue;
             used.Add((spot.Latitude, spot.Longitude));
             var siteDistance = DistanceFromSite(option.Body, spot.Latitude, spot.Longitude);
-            var (precise, multiplier) = ChooseSurveyType(siteDistance, rng);
-            multipliers.Add(multiplier);
+            var (precise, _) = ChooseSurveyType(siteDistance, rng);
+            waypoints.Add((option.Band == WaypointBand.Ground, siteDistance));
             anyPrecise |= precise;
             contract.Parameters.Add(new ContractParameter
             {
@@ -242,8 +263,17 @@ public sealed partial class ContractGenerator
             contract.SynopsisKey = ContractTextKeys.SurveySynopsisMany;
             contract.SynopsisArgs = new List<string> { dataName, anomalyName, body0.Name, resultName };
         }
-        // The reward is the normal one times the mean of the waypoints' factors; a precise waypoint raises the contract's stars (prestige) without raising the reward a second time.
-        contract.Rewards = SurveyRewards(def, definitionPick, prestige, body0.RewardFactor, contract.Parameters.Count, multipliers.Average());
+        // Plan 782 (our own design, owner principles of 2026-10-29): the funds are priced per waypoint (place x distance from the launch site), stars set only how many there are; science and reputation keep the
+        // install's per-waypoint rewards times the place and the mean distance factor.
+        var meanDistance = waypoints.Average(w => Pricing.SurveyDistanceFactor(w.DistanceMetres));
+        var rewards = SurveyRewards(def, definitionPick, prestige, PlaceFactor(body0, landing: waypoints.Any(w => w.Ground)), contract.Parameters.Count, meanDistance);
+        var surveyPay = Pricing.SurveyPay(body0, waypoints);
+        var installRewardFunds = rewards.RewardFunds;
+        rewards.AdvanceFunds = System.Math.Round(surveyPay * _tuning.AdvanceShare);
+        rewards.RewardFunds = System.Math.Round(surveyPay) - rewards.AdvanceFunds;
+        // The install's own failure-to-reward ratio of the survey applies to the new pay.
+        rewards.FailureFunds = installRewardFunds > 0.0 ? System.Math.Round(surveyPay * rewards.FailureFunds / installRewardFunds) : 0.0;
+        contract.Rewards = rewards;
         if (anyPrecise)
             contract.Prestige = (ContractPrestige)System.Math.Min((int)ContractPrestige.Exceptional, (int)prestige + _tuning.SurveyPreciseStarBonus);
         return contract;
@@ -344,7 +374,7 @@ public sealed partial class ContractGenerator
         };
         contract.Parameters.Add(build);
 
-        double fundsMult = 1.0, sciMult = 1.0, repMult = 1.0;
+        double sciMult = 1.0, repMult = 1.0;
         var request = PickBuildRequest(def, world, prestige, rng);
         if (request is not null && rng.NextDouble() < _tuning.BuildRequestChance)
         {
@@ -404,11 +434,16 @@ public sealed partial class ContractGenerator
                     });
                     break;
             }
-            fundsMult = row.TierNumber(tier, "FundsMultiplier", 1.0);
             sciMult = row.TierNumber(tier, "ScienceMultiplier", 1.0);
             repMult = row.TierNumber(tier, "ReputationMultiplier", 1.0);
         }
-        contract.Rewards = Rewards(def, prestige, body.RewardFactor, fundsMult, sciMult, repMult);
+        // Plan 782 (owner, 2026-10-29): price what is required, not just the place. A request's own funds multiplier no longer applies; its stored resources cost what lifting them costs (per tonne), a requested part
+        // or crew trait its own price, all times the place's factor. A fuel depot around a far moon pays far more than an empty can in home orbit.
+        var requiredTonnes = contract.Parameters.Where(p => p.Kind == ParameterKind.HasResource).Sum(p => (p.Amount ?? 0.0) * _tuning.ResourceTonnesPerUnit);
+        var partRequests = contract.Parameters.Count(p => p.Kind == ParameterKind.HasPart);
+        var crewRequests = contract.Parameters.Where(p => p.Kind == ParameterKind.HasCrewTrait).Sum(p => System.Math.Max(1, p.Count ?? 1));
+        var buildPay = Pricing.BuildPay(body, station, crew, capabilityCount, requiredTonnes, partRequests, crewRequests);
+        contract.Rewards = Priced(def, prestige, buildPay, PlaceFactor(body, landing: !station), sciMult, repMult);
         if (contract.Parameters.Count > 1 && request is { Kind: "PART_REQUEST" } && request.Row.Number("MinimumScience") > 0.0)
             contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, request.Row.Number("MinimumScience"));
         return contract;

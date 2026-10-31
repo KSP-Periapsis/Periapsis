@@ -87,8 +87,8 @@ public class MissionControl422Tests
         Assert.Equal("[ ]", p.Mark);
         Assert.Contains("Home", p.Text.Contains("(") ? string.Join(",", flag.Parameters[0].TitleArgs) : p.Text);
         Assert.Contains(d.Deadlines, l => l.Contains("after accepting"));
-        // A trivial home flag: advance 2000 funds; completion 5000 funds and 10 reputation; failure 5 reputation; declining costs nothing.
-        Assert.Equal(new[] { "+2,000", "+5,000", "-" }, d.Rewards.Take(3).Select(r => r.Funds).ToArray());
+        // A trivial home flag (plan 782: 10,000 in all, 30 % at acceptance): advance 3000 funds; completion 7000 funds and 10 reputation; failure 5 reputation; declining costs nothing.
+        Assert.Equal(new[] { "+3,000", "+7,000", "-" }, d.Rewards.Take(3).Select(r => r.Funds).ToArray());
         Assert.Equal("+10", d.Rewards[1].Reputation);
         Assert.Equal("-5", d.Rewards[2].Reputation);
         Assert.Equal("Declining costs nothing.", d.DeclineNote);
@@ -235,11 +235,11 @@ public class MissionControl422Tests
         Assert.Null(s.AcceptContract(flag.Id));
         var accepted = Contract(s).First();
         Assert.Contains("autoLOC_467303", accepted.Title);
-        Assert.Contains("+2,000 funds", accepted.Body);
+        Assert.Contains("+3,000 funds", accepted.Body);
         s.Contracts.OnFlagPlanted("Home", s.UniversalTime);
         var done = Contract(s).First(m => m.Title.Contains("autoLOC_267072"));
         Assert.Equal(MessageSeverity.Good, done.Severity);
-        Assert.Contains("+5,000 funds", done.Body);
+        Assert.Contains("+7,000 funds", done.Body);
         Assert.Contains("+10 reputation", done.Body);
 
         // A rescue lost, a cancel and a missed deadline.

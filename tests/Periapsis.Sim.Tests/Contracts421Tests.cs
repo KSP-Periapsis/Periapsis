@@ -135,20 +135,22 @@ public class Contracts421Tests
         f.Engine.RefreshOffers(f.Ut, false);
         var home = f.Engine.Offered.FirstOrDefault(o => o.TypeName == ContractTypes.Flag && o.Body == "Home");
         Assert.NotNull(home);
-        // Trivial x1, home factor 1: advance 2000, reward 5000, reputation 10 and 5.
-        Assert.Equal(2000.0, home!.Rewards.AdvanceFunds, 9);
-        Assert.Equal(5000.0, home.Rewards.RewardFunds, 9);
+        // Plan 782: a home flag is a quarter of the 40,000 base (10,000 in all: 30 % at acceptance); reputation 10 and 5 as the data says.
+        Assert.Equal(3000.0, home!.Rewards.AdvanceFunds, 9);
+        Assert.Equal(7000.0, home.Rewards.RewardFunds, 9);
         Assert.Equal(10.0, home.Rewards.RewardReputation, 9);
         Assert.Equal(5.0, home.Rewards.FailureReputation, 9);
 
         var g = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
         g.Engine.RefreshOffers(g.Ut, false);
         var moon = g.Engine.Offered.First(o => o.TypeName == ContractTypes.Flag && o.Body == "Moon");
-        // Significant x1.5 funds and body factor 2: 2000 x 1.5 x 2 = 6000 advance; 5000 x 3 = 15000 reward; reputation 10 x 1.5 x 2 = 30.
-        var scale = (moon.Prestige == ContractPrestige.Significant ? 1.5 : 2.0) * 2.0;
-        Assert.Equal(System.Math.Round(2000 * scale), moon.Rewards.AdvanceFunds, 9);
-        Assert.Equal(System.Math.Round(5000 * scale), moon.Rewards.RewardFunds, 9);
-        Assert.Equal(System.Math.Round(10 * scale), moon.Rewards.RewardReputation, 9);
+        // Plan 782: the moon's flag pays 40,000 x its landing factor (recovery slot 2 stand-in: 2 x e^(400/1800)); the stars no longer scale the funds, they still scale the reputation.
+        var land = Pricing782.MoonLand;
+        var pay = 40_000 * land;
+        var advance = System.Math.Round(pay * 0.3);
+        Assert.Equal(advance, moon.Rewards.AdvanceFunds, 9);
+        Assert.Equal(System.Math.Round(pay) - advance, moon.Rewards.RewardFunds, 9);
+        Assert.Equal(System.Math.Round(10 * (moon.Prestige == ContractPrestige.Significant ? 1.5 : 2.0) * land), moon.Rewards.RewardReputation, 9);
     }
 
     [Fact]
@@ -158,9 +160,10 @@ public class Contracts421Tests
         f.Engine.RefreshOffers(f.Ut, false);
         var sat = f.Engine.Offered.First(o => o.TypeName == ContractTypes.Satellite && o.Body == "Home");
         var request = sat.Parameters.Any(p => p.Kind == ParameterKind.HasPart);
-        // Trivial x1, home factor 1; funds x2 (home) and, with the thermometer request, x1.5; reputation x1.25.
-        var fundsScale = 2.0 * (request ? 1.5 : 1.0);
-        Assert.Equal(System.Math.Round(4100 * fundsScale * Scale(sat)), sat.Rewards.RewardFunds, 9);
+        // Plan 782: the funds are 40,000 (no home multiplier; 10,000 more with the part request), 70 % at completion; reputation keeps the home x1.25.
+        var orbitFactor = sat.TitleKey == ContractTextKeys.SatellitePolarTitle ? 1.3 : sat.TitleKey == ContractTextKeys.SatelliteSpecificTitle ? 1.4 : 1.0;
+        var total = 40_000.0 * orbitFactor + (request ? 10_000.0 : 0.0);
+        Assert.Equal(System.Math.Round(total) - System.Math.Round(total * 0.3), sat.Rewards.RewardFunds, 9);
         Assert.Equal(System.Math.Round(10 * 1.25 * Scale(sat, rep: true)), sat.Rewards.RewardReputation, 9);
         if (request)
             Assert.True(sat.Rewards.RewardScience >= 7.0 - 1e-9); // the request's minimum science
@@ -184,10 +187,10 @@ public class Contracts421Tests
         var before = f.State.Funds;
         Assert.Null(f.Engine.Accept(flag.Id, f.Ut));
         Assert.Equal(ContractState.Active, flag.State);
-        Assert.Equal(before + 2000.0, f.State.Funds, 9);
+        Assert.Equal(before + 3000.0, f.State.Funds, 9); // plan 782: 30 % of the home flag's 10,000
         Assert.Equal(f.Ut + 1000.0, flag.DeadlineUt!.Value, 9);
         Assert.Equal(42.0, f.Engine.WeightOf(ContractTypes.Flag), 9); // 30 + 12
-        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Accepted && n.Reward!.Funds == 2000.0);
+        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Accepted && n.Reward!.Funds == 3000.0);
     }
 
     [Fact]
@@ -314,10 +317,10 @@ public class Contracts421Tests
         var rep = f.State.Reputation;
         f.Engine.OnFlagPlanted(c.Body!, f.Ut + 2);
         Assert.Equal(ContractState.Completed, c.State);
-        // Reward 5000 and reputation 10 (x prestige/body for a non-home flag), plus the first-flag milestone.
-        var milestoneFunds = c.Body == "Home" ? 8000 * 0.2 : 8000 * 2.0;
-        var scale = c.Body == "Home" ? 1.0 : 1.5 * 2.0;
-        Assert.Equal(funds + System.Math.Round(5000 * scale) + System.Math.Round(milestoneFunds), f.State.Funds, 6);
+        // Plan 782: the completion share of the flag's price (the advance came at acceptance), plus the home first-flag milestone (a flag at the moon was planted, and paid, before).
+        var pay = c.Body == "Home" ? 10_000.0 : 40_000 * Pricing782.MoonLand;
+        var milestoneFunds = c.Body == "Home" ? System.Math.Round(10_000 * 0.2) : 0.0;
+        Assert.Equal(funds + System.Math.Round(pay) - System.Math.Round(pay * 0.3) + milestoneFunds, f.State.Funds, 6);
         Assert.True(f.State.Reputation > rep);
         Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Completed && n.Contract == c);
     }
@@ -853,8 +856,10 @@ public class Contracts421Tests
         f.Difficulty.FundsGainMultiplier = 2.0;
         f.Difficulty.FundsLossMultiplier = 0.5;
         var preview = f.Engine.PreviewOf(c);
-        Assert.Equal(System.Math.Round(4500.0 * Scale(c)) * 2.0, preview.Completion.Funds, 9);
-        Assert.Equal(-System.Math.Round(1800.0 * Scale(c)) * 0.5, preview.Failure.Funds, 9);
+        // Plan 782: the pay is the new pricing's; the multipliers still apply to whatever the contract pays and charges.
+        Assert.True(c.Rewards.FailureFunds > 0.0);
+        Assert.Equal(c.Rewards.RewardFunds * 2.0, preview.Completion.Funds, 9);
+        Assert.Equal(-c.Rewards.FailureFunds * 0.5, preview.Failure.Funds, 9);
     }
 
     // ---- milestones -------------------------------------------------------------------------------------------------------------------
@@ -867,9 +872,9 @@ public class Contracts421Tests
         var orbit = Obs("v", "Home", ContractSituation.Orbiting, ap: 100_000, pe: 100_000, inclination: 0);
         f.Engine.Observe(f.Ut, new[] { orbit });
         f.Engine.Observe(f.Ut + 1, new[] { orbit });
-        // Launch, Space and Orbit:Home, each at the home share 0.2 of 8000 funds, 8 science and 16 reputation.
+        // Launch, Space and Orbit:Home, each at the home share 0.2: plan 782 prices them 50,000 x goal (0.15, 0.6, 1.0); science 8 and reputation 16 as the data says.
         Assert.Equal(new[] { "Launch", "Space", "Orbit:Home" }, f.State.Contracts!.Milestones);
-        Assert.Equal(funds + 3 * 1600.0, f.State.Funds, 9);
+        Assert.Equal(funds + 1500.0 + 6000.0 + 10000.0, f.State.Funds, 9);
         Assert.Equal(3 * 1.6, f.SciencePoints, 6);
         Assert.Equal(3 * 3.0, f.State.Reputation, 9); // 16 x 0.2 = 3.2, rounded to 3 each
         Assert.Equal(3, f.Engine.Archive.Count(a => a.IsMilestone));
@@ -886,8 +891,8 @@ public class Contracts421Tests
         f.Engine.Observe(f.Ut + 1, new[] { Obs("lander", "Moon", ContractSituation.Landed) });
         Assert.Contains("Flyby:Moon", f.State.Contracts.Milestones);
         Assert.Contains("Land:Moon", f.State.Contracts.Milestones);
-        // Two milestones at the moon's factor of 2: 2 x 8000 x 2 funds.
-        Assert.Equal(funds + 2 * 16000.0, f.State.Funds, 9);
+        // Plan 782: a fly-by is 0.7 of the moon's reach (factor 2 from the recovery-slot stand-in), a landing 1.5 of its landing factor, of the 50,000 base.
+        Assert.Equal(funds + System.Math.Round(50_000 * 0.7 * 2.0) + System.Math.Round(50_000 * 1.5 * Pricing782.MoonLand), f.State.Funds, 9);
     }
 
     [Fact]

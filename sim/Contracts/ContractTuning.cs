@@ -150,7 +150,7 @@ public sealed class ContractTuning
     public double SurveyPreciseFullDistanceMetres { get; set; } = 300_000.0;
 
     /// <summary>How many prestige steps (stars) a contract with a precise waypoint is raised above its normal prestige, capped at the highest.</summary>
-    public int SurveyPreciseStarBonus { get; set; } = 1;
+    public int SurveyPreciseStarBonus { get; set; }
 
     /// <summary>The crew capacity a new station or outpost has to have, by prestige (<c>[H]</c>).</summary>
     public Dictionary<ContractPrestige, int> BuildCrew { get; } = new() { [ContractPrestige.Trivial] = 2, [ContractPrestige.Significant] = 4, [ContractPrestige.Exceptional] = 6 };
@@ -181,6 +181,73 @@ public sealed class ContractTuning
         SituationGoal.Landed => 2.5,
         _ => 1.0,
     };
+
+    // ---- plan 782: the rebalance (our own design, owner principles of 2026-10-29, all [H]) ----------------------------------------------
+
+    /// <summary>Delta-v that multiplies a contract's pay by e (see <see cref="ContractPricing"/>).</summary>
+    public double DvScale { get; set; } = 1800.0;
+
+    /// <summary>The largest place factor, so no place pays without bound.</summary>
+    public double FactorCap { get; set; } = 120.0;
+
+    /// <summary>The share of a contract's total pay paid when it is accepted (the rest on completion).</summary>
+    public double AdvanceShare { get; set; } = 0.3;
+
+    /// <summary>The share of a part test's pay paid at acceptance.</summary>
+    public double TestAdvanceShare { get; set; } = 0.4;
+
+    /// <summary>The share of a part test's pay charged on failure.</summary>
+    public double TestFailureShare { get; set; } = 0.25;
+
+    public double TestBase { get; set; } = 40_000;
+
+    public double ScienceBase { get; set; } = 22_000;
+
+    public double FlagBase { get; set; } = 40_000;
+
+    public double SatelliteBase { get; set; } = 40_000;
+
+    public double RescueBase { get; set; } = 40_000;
+
+    /// <summary>A part recovery pays this many times a person's rescue at the same place (a rendezvous, a grab, no crew gained).</summary>
+    public double PartRecoveryFactor { get; set; } = 1.6;
+
+    public double SurveyBase { get; set; } = 20_000;
+
+    public double SurveyPerWaypoint { get; set; } = 25_000;
+
+    public double MilestoneBase { get; set; } = 50_000;
+
+    public double StationBase { get; set; } = 60_000;
+
+    public double StationPerCrew { get; set; } = 10_000;
+
+    public double StationPerCapability { get; set; } = 8_000;
+
+    public double OutpostBase { get; set; } = 75_000;
+
+    public double OutpostPerCrew { get; set; } = 12_000;
+
+    public double OutpostPerCapability { get; set; } = 10_000;
+
+    /// <summary>What lifting a tonne of required resources to the place costs, times the place's factor.</summary>
+    public double ResourceTonnePrice { get; set; } = 3_000;
+
+    /// <summary>Tonnes per unit of a required resource (stock fuel and oxidizer: 5 kg a unit).</summary>
+    public double ResourceTonnesPerUnit { get; set; } = 0.005;
+
+    public double PartRequestPrice { get; set; } = 10_000;
+
+    public double CrewRequestPrice { get; set; } = 6_000;
+
+    /// <summary>A part test's stars only add a small share: 1, 1.25, 1.5 (the repeat rule is what the stars are for).</summary>
+    public double TestPrestigeFactor(ContractPrestige prestige) => prestige switch { ContractPrestige.Significant => 1.25, ContractPrestige.Exceptional => 1.5, _ => 1.0 };
+
+    /// <summary>How many attempts a survey makes at a waypoint that still leaves science to gain (owner, 2026-10-30) before it takes a random one.</summary>
+    public int SurveyScienceAttempts { get; set; } = 30;
+
+    /// <summary>The least science (points) a survey waypoint's experiment must still be able to bank for the waypoint to count as paying.</summary>
+    public double SurveyMinScience { get; set; } = 0.05;
 
     /// <summary>Seconds in a day: the home body's day, as the date display counts it.</summary>
     public double DaySeconds { get; set; } = TrackingStationModel.DaySeconds;
@@ -219,6 +286,17 @@ public sealed class ContractTuning
         new ContractTuningRow("tourDestinations", TourDestinations[ContractPrestige.Exceptional], "[H]", "Destinations on a tour: 1, 1 or 2 by prestige; the fare is plan 748's own design (owner-chosen), see tourFareBase."),
         new ContractTuningRow("tourFareBase", TourFareBase, "[H]", "Plan 748, our own design (an improvement on the original, whose fare is a flat DefaultFare per tourist and destination): fare per destination = body factor x (base + per-tourist x tourists) x trip factor (suborbital 0.6, flyby 0.7, orbit 1.0, landing 2.5), summed over destinations, with no prestige factor (owner 2026-10-29); reputation scales by the same body x trip factors. Owner design decision 2026-10-29."),
         new ContractTuningRow("tourFarePerTourist", TourFarePerTourist, "[H]", "Plan 748, our own design: what each tourist adds to the fare base."),
+        new ContractTuningRow("dvScale", DvScale, "[H]", "Plan 782, our own design: a place's pay factor is exp(delta-v beyond the home orbit / this), capped at factorCap; the delta-v is worked out from the body data (ContractPricing.ComputeAll)."),
+        new ContractTuningRow("factorCap", FactorCap, "[H]", "Plan 782: the largest place factor."),
+        new ContractTuningRow("advanceShare", AdvanceShare, "[H]", "Plan 782: share of a contract's total pay paid at acceptance (parts tests 40 %), failure 25 % of the pay."),
+        new ContractTuningRow("testBase", TestBase, "[H]", "Plan 782: part test pay = base x situation factor (pad 0.15 .. orbit 1) x place; stars 1, 1.25, 1.5."),
+        new ContractTuningRow("scienceBase", ScienceBase, "[H]", "Plan 782: science contract pay = base x place (home space half, home surface 0.15)."),
+        new ContractTuningRow("flagBase", FlagBase, "[H]", "Plan 782: flag pay = base x (home 0.25, else the landing's factor)."),
+        new ContractTuningRow("satelliteBase", SatelliteBase, "[H]", "Plan 782: satellite pay = base x orbit factor (equatorial 1, polar 1.3, specific 1.4) x reach; no home multiplier."),
+        new ContractTuningRow("rescueBase", RescueBase, "[H]", "Plan 782: a person in orbit = base x reach; a part 1.6 times that; a part on a surface the whole landing-and-return factor; a compound adds half a rescue."),
+        new ContractTuningRow("surveyBase", SurveyBase, "[H]", "Plan 782: survey pay = base + per-waypoint x sum of (place x distance factor 1 .. 2); stars set only the count of waypoints."),
+        new ContractTuningRow("milestoneBase", MilestoneBase, "[H]", "Plan 782: milestone pay = base x goal (launch 0.15, space 0.6, splash 0.5, fly-by 0.7, orbit 1, landing 1.5) x place."),
+        new ContractTuningRow("stationBase", StationBase, "[H]", "Plan 782: station pay = reach x (base + per crew + per capability + required tonnes x tonne price + part and crew requests); an outpost the same with its own numbers and the landing's factor."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

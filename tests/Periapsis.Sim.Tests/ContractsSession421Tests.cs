@@ -166,8 +166,8 @@ public class ContractsSession421Tests
         Assert.Contains("Orbit:Home", milestones);
         Assert.Contains("Launch", milestones);
         Assert.Contains("Space", milestones);
-        // Each at the home share: 0.2 of the fixture's 8000 funds; three milestones.
-        Assert.Equal(funds + 3 * 1600.0, state.Funds, 6);
+        // Each at the home share 0.2 of plan 782's price (50,000 x goal: launch 0.15, space 0.6, orbit 1.0); three milestones.
+        Assert.Equal(funds + 1500.0 + 6000.0 + 10000.0, state.Funds, 6);
         Assert.Equal(3, applied.Count);
         Assert.True(state.Reputation > 0.0);
         // Once only.
