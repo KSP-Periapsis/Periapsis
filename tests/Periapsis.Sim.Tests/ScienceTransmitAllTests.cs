@@ -122,6 +122,90 @@ public class ScienceTransmitAllTests
         Assert.Equal("probeS@KerbinLanded", left[0].SubjectId);
     }
 
+    private static ScienceData Real(string experiment, double mits, double scalar) =>
+        new(experiment + "@KerbinLanded", experiment, experiment, mits, 0.0, scalar, "", "Kerbin", ScienceSituation.Landed);
+
+    [InstallFact]
+    public void Install_transmit_all_warns_when_a_result_is_worth_less_sent_than_recovered()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        var pod = PartOf(s, "mk1pod_v2");
+        var box = PartOf(s, "ScienceBox");
+        Put(s, box, Real("temperatureScan", 1, 1.0));
+        var full = s.AssessTransmitAll(0, pod)!;
+        Assert.False(full.ValueWarning);
+        Assert.Null(full.Message);
+
+        Put(s, box, Real("temperatureScan", 1, 1.0), Real("mysteryGoo", 1, 0.3));
+        var mixed = s.AssessTransmitAll(0, pod)!;
+        Assert.Equal(2, mixed.SendableResults);
+        Assert.Equal(1, mixed.WorthLessSent);
+        Assert.True(mixed.ScienceIfSent < mixed.ScienceIfRecovered - 1e-6);
+        Assert.False(mixed.ChargeWarning);
+        Assert.Contains("1 result is worth less transmitted than recovered", mixed.Message);
+    }
+
+    [InstallFact]
+    public void Install_transmit_all_warns_when_the_charge_will_not_last()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        var pod = PartOf(s, "mk1pod_v2");
+        var box = PartOf(s, "ScienceBox");
+        Put(s, box, Datum("A", 4, 1.0));
+        Assert.False(s.AssessTransmitAll(0, pod)!.ChargeWarning);
+        Put(s, box, Datum("Huge", 20000, 1.0));
+        var big = s.AssessTransmitAll(0, pod)!;
+        Assert.True(big.ChargeWarning);
+        Assert.True(big.ChargeNeeded > big.ChargeAvailable);
+        Assert.Equal(Charge(s), big.ChargeAvailable, 6);
+        Assert.Contains("charge will not last", big.Message);
+    }
+
+    [InstallFact]
+    public void Install_cancel_stops_the_queue_keeps_what_was_sent_and_the_button_comes_back()
+    {
+        var s = PodWithBox();
+        if (s == null)
+            return;
+        var pod = PartOf(s, "mk1pod_v2");
+        var box = PartOf(s, "ScienceBox");
+        Put(s, box, Datum("Big", 200, 1.0), Datum("B", 4, 1.0), Datum("C", 4, 1.0));
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceTransmitAll));
+        Assert.True(s.IsTransmittingThrough(0, pod));
+        for (var i = 0; i < 150; i++)
+            s.Step(0.02);
+        Assert.Equal(3, s.ScienceTransmissionsInProgress);
+        var actions = s.GetAvailableActions(0, pod);
+        Assert.DoesNotContain(actions, a => a.ActionId == DemoFreePlaySession.ActionScienceTransmitAll);
+        var cancel = actions.Single(a => a.ActionId == DemoFreePlaySession.ActionScienceTransmitAllCancel);
+        Assert.Equal("Cancel", cancel.Label);
+
+        var sent = new List<string>();
+        s.ScienceEventRaised += e => { if (e.Kind == ScienceEventKind.Transmitted) sent.Add(e.SubjectId); };
+        var chargeBefore = Charge(s);
+        Assert.Null(s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceTransmitAllCancel));
+        Assert.Equal(0, s.ScienceTransmissionsInProgress);
+        Assert.False(s.IsTransmittingThrough(0, pod));
+        // The first result banked its sent share and keeps the rest; the two waiting results are untouched.
+        Assert.Single(sent);
+        var left = s.ScienceStateOf(0, box).Stored;
+        Assert.Equal(3, left.Count);
+        Assert.True(left[0].Amount < 200 && left[0].Amount > 0);
+        Assert.Equal(4, left[1].Amount, 9);
+        Assert.Equal(4, left[2].Amount, 9);
+        Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmission cancelled"));
+        // Nothing more is drawn once cancelled, and the Transmit all button is back.
+        for (var i = 0; i < 100; i++)
+            s.Step(0.02);
+        Assert.True(chargeBefore - Charge(s) < 0.05, "only the craft's own idle draw, no packets: " + (chargeBefore - Charge(s)));
+        Assert.Contains(s.GetAvailableActions(0, pod), a => a.ActionId == DemoFreePlaySession.ActionScienceTransmitAll && a.Enabled);
+        Assert.Equal("not transmitting", s.ExecuteAction(0, pod, DemoFreePlaySession.ActionScienceTransmitAllCancel));
+    }
+
     [InstallFact]
     public void Install_running_out_of_charge_cancels_the_current_result_and_keeps_the_rest()
     {

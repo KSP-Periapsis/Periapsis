@@ -27,13 +27,6 @@ shows no seam. Measured there: chunk edges of the same level differ by 0.15 degr
 (2.4 at worst), and a crater cut off at its lattice cell's face (fixed, under two display levels). Need from the owner: the screenshot's sun and
 the craft's exact spot (the harness camera sits on the reported point, a seam 400 m away would be missed).
 
-### Transmit All: no warning, and no cancel while sending - [reported, owner 2026-10-31]
-
-"Transmit All" sent without the warning the owner expected (the original asks before transmitting results whose
-transmit value is below their recovery value, and warns when the antenna's charge will not last), and the button does
-not turn into a Cancel button while the transmission runs. Owner: it should warn, and show Cancel while transmitting
-(cancelling stops the queue; packets already sent stay sent).
-
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 
 The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks

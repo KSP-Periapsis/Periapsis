@@ -238,6 +238,31 @@ public sealed partial class PartWindows : Control
         ResourceTransfer = null;
     }
 
+    /// <summary>The open "Transmit all" question (plan 793), or null; the harness reads and answers it.</summary>
+    public ConfirmDialog? TransmitConfirm { get; private set; }
+
+    private void AskTransmitAll(int vesselIndex, string partId, string question)
+    {
+        CloseTransmitConfirm();
+        var dialog = new ConfirmDialog("Warning!", question, "Transmit Anyway");
+        dialog.Confirmed += () =>
+        {
+            CloseTransmitConfirm();
+            if (_session.ExecuteAction(vesselIndex, partId, DemoFreePlaySession.ActionScienceTransmitAll) is { } error)
+                _log("[Periapsis.Godot] Part action " + DemoFreePlaySession.ActionScienceTransmitAll + ": " + error);
+            RefreshNow();
+        };
+        dialog.Cancelled += CloseTransmitConfirm;
+        AddChild(dialog);
+        TransmitConfirm = dialog;
+    }
+
+    private void CloseTransmitConfirm()
+    {
+        TransmitConfirm?.QueueFree();
+        TransmitConfirm = null;
+    }
+
     private void Run(PartWindow window, string actionId, double value)
     {
         if (actionId == DemoFreePlaySession.ActionKalOpenEditor)
@@ -259,6 +284,12 @@ public sealed partial class PartWindows : Control
                 OpenResourceTransfer(window.VesselIndex, window.PartId, beside);
             else
                 OpenCrewTransfer(window.VesselIndex, actionId.Substring(DemoFreePlaySession.ActionTransferCrewPrefix.Length), beside);
+            return;
+        }
+        // Plan 793: "Transmit all" asks first when a result is worth less sent than recovered or the charge will not last (the original's Warning dialog, Transmit Anyway / Cancel).
+        if (actionId == DemoFreePlaySession.ActionScienceTransmitAll && _session.AssessTransmitAll(window.VesselIndex, window.PartId)?.Message is { } question)
+        {
+            AskTransmitAll(window.VesselIndex, window.PartId, question);
             return;
         }
         var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);

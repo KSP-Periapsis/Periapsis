@@ -169,7 +169,7 @@ public sealed partial class DemoFreePlaySession
             data.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " science sent");
     }
 
-    private void CancelLabTransmission(int vesselIndex, ScienceTransmitJob job, ScienceData data, double fraction)
+    private void CancelLabTransmission(int vesselIndex, ScienceTransmitJob job, ScienceData data, double fraction, string reason)
     {
         if (fraction > 1e-9)
         {
@@ -179,6 +179,6 @@ public sealed partial class DemoFreePlaySession
             RaiseLabScienceBanked(job.VesselName, job.SourcePartId, sent);
         }
         PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: lab science",
-            "Out of electric charge; the rest of the science stays in the lab");
+            reason + "; the rest of the science stays in the lab");
     }
 }

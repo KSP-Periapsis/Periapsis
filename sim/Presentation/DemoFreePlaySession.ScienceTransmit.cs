@@ -367,18 +367,118 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    /// <summary>What "Transmit all" would cost and lose (plan 793): the head asks before sending when either warning is set.</summary>
+    public sealed record TransmitAllAssessment(int SendableResults, int WorthLessSent, double ScienceIfSent, double ScienceIfRecovered, double ChargeNeeded, double ChargeAvailable)
+    {
+        /// <summary>True when some result is worth less transmitted than recovered.</summary>
+        public bool ValueWarning => WorthLessSent > 0;
+
+        /// <summary>True when the antenna's charge will not last for everything (the pool holds less than the packets cost).</summary>
+        public bool ChargeWarning => ChargeNeeded > ChargeAvailable + 1e-9;
+
+        /// <summary>The question's text (plan 793; the original's "Warning!" dialog asks the same before sending data worth less), or null when nothing needs asking.</summary>
+        public string? Message
+        {
+            get
+            {
+                if (!ValueWarning && !ChargeWarning)
+                    return null;
+                var inv = CultureInfo.InvariantCulture;
+                var lines = new List<string>();
+                if (ValueWarning)
+                    lines.Add(WorthLessSent.ToString(inv) + (WorthLessSent == 1 ? " result is" : " results are") + " worth less transmitted than recovered ("
+                        + ScienceIfSent.ToString("0.#", inv) + " science sent, " + ScienceIfRecovered.ToString("0.#", inv) + " if brought home).");
+                if (ChargeWarning)
+                    lines.Add("The antenna's charge will not last: sending needs " + ChargeNeeded.ToString("0.#", inv) + " EC and the vessel has "
+                        + ChargeAvailable.ToString("0.#", inv) + " EC. Data not sent when it runs out is kept.");
+                return string.Join("\n\n", lines);
+            }
+        }
+    }
+
+    /// <summary>Plan 793: what "Transmit all" through the antenna would send, what that is worth against recovering it, and the charge it needs against the pool. Null when it cannot run.</summary>
+    public TransmitAllAssessment? AssessTransmitAll(int vesselIndex, string antennaPartId)
+    {
+        if (TransmitAllRefusal(vesselIndex, antennaPartId) is not null)
+            return null;
+        var entry = World.Vessels[vesselIndex];
+        if (BestAntenna(entry, out _, antennaPartId) is not { } antenna)
+            return null;
+        var count = 0;
+        var worse = 0;
+        double sent = 0, recovered = 0, charge = 0;
+        foreach (var r in ResultsAboard(vesselIndex))
+        {
+            if (IsSample(r.Data) || TransmitRefusal(vesselIndex, r.Data, antennaPartId) is not null)
+                continue;
+            count++;
+            charge += ScienceTransmission.Cost(r.Data.Amount, antenna.Module).ChargeUnits;
+            if (ScienceExperiments?.Find(r.Data.ExperimentId) is not { } def)
+                continue;
+            var tx = ScienceValueEstimate.Transmitted(def, ScienceBodies, r.Data.BodyName, r.Data.Situation, r.Data.TransmitScalar, r.Data.LabBoost);
+            var rec = ScienceValueEstimate.Recovered(def, ScienceBodies, r.Data.BodyName, r.Data.Situation);
+            sent += tx;
+            recovered += rec;
+            if (tx < rec - 1e-9)
+                worse++;
+        }
+        return new TransmitAllAssessment(count, worse, sent, recovered, charge, PoolCharge(vesselIndex));
+    }
+
+    /// <summary>True while a transmission goes out through the antenna (plan 793: the part window then offers Cancel in place of "Transmit all").</summary>
+    public bool IsTransmittingThrough(int vesselIndex, string antennaPartId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return false;
+        var name = VesselNameOf(vesselIndex);
+        foreach (var job in _scienceJobs)
+            if (job.VesselName == name && job.AntennaPartId == antennaPartId)
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 793: stops the queue through the antenna. The packets already sent stay sent (the one under way banks its sent share, as when the charge runs out); the results not started
+    /// stay where they are. Returns null, or why nothing was cancelled.
+    /// </summary>
+    public string? CancelTransmitAll(int vesselIndex, string antennaPartId)
+    {
+        if (!IsTransmittingThrough(vesselIndex, antennaPartId))
+            return "not transmitting";
+        var name = VesselNameOf(vesselIndex);
+        var waiting = 0;
+        for (var j = 0; j < _scienceJobs.Count;)
+        {
+            var job = _scienceJobs[j];
+            if (job.VesselName != name || job.AntennaPartId != antennaPartId)
+            {
+                j++;
+                continue;
+            }
+            _scienceJobs.RemoveAt(j);
+            if (job.Timer > 1e-9 && JobData(vesselIndex, job) is { } data && TryFindPart(World.Vessels[vesselIndex], job.SourcePartId, out var source))
+                CancelTransmission(vesselIndex, job, source.PartName, data, "Cancelled");
+            else
+                waiting++;
+        }
+        if (waiting > 0)
+            PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmission cancelled",
+                waiting.ToString(CultureInfo.InvariantCulture) + (waiting == 1 ? " result" : " results") + " not sent; the data is kept");
+        return null;
+    }
+
     /// <summary>
     /// Plan 703 (the original's behaviour, owner): the charge ran out mid-transmission. The packets already sent are banked as a partial transmission (their share of the data and of the value)
     /// and the rest of the data stays in its holder; nothing is sent when no packet got out. A message says so.
     /// </summary>
-    private void CancelTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
+    private void CancelTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data, string reason = "Out of electric charge")
     {
         // Plan 712: the share is of the data actually sent (the seconds sent over the whole), not of whole packets.
         var total = job.Packets * job.IntervalSeconds;
         var fraction = total > 0 ? System.Math.Clamp(job.Timer / total, 0.0, 1.0) : 0.0;
         if (job.SourceModule == LabSourceModule)
         {
-            CancelLabTransmission(vesselIndex, job, data, fraction);
+            CancelLabTransmission(vesselIndex, job, data, fraction, reason);
             return;
         }
         if (fraction > 1e-9)
@@ -400,7 +500,7 @@ public sealed partial class DemoFreePlaySession
             RaiseScience(ScienceEventKind.Transmitted, job.VesselName, job.SourcePartId, sentPart, value);
         }
         PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: " + data.Title,
-            "Out of electric charge after " + job.Sent.ToString(CultureInfo.InvariantCulture) + " of " + job.Packets.ToString(CultureInfo.InvariantCulture)
+            reason + " after " + job.Sent.ToString(CultureInfo.InvariantCulture) + " of " + job.Packets.ToString(CultureInfo.InvariantCulture)
             + " packets" + (job.Sent > 0 ? "; the rest of the data is kept" : "; the data is kept"));
     }
 

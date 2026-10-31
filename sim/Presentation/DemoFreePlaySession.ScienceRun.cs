@@ -61,6 +61,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 773: an antenna's "Transmit all".</summary>
     public const string ActionScienceTransmitAll = "ScienceTransmitAll";
 
+    /// <summary>Plan 793: shown in place of "Transmit all" while the queue runs; cancelling stops it, packets already sent stay sent.</summary>
+    public const string ActionScienceTransmitAllCancel = "ScienceTransmitAllCancel";
+
     /// <summary>Metres a person outside may be from an experiment whose config states no <c>interactionRange</c> [H].</summary>
     public const double DefaultScienceReachMetres = 1.5;
 
@@ -884,8 +887,15 @@ public sealed partial class DemoFreePlaySession
         // Plan 773: an antenna sends every result aboard (our own addition).
         if (TransmitterModulesOf(partName).Count > 0 && ActorFor(vesselIndex, partName) == ScienceActor.Inside)
         {
-            var allWhy = TransmitAllRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceTransmitAll, "Transmit all", allWhy is null, allWhy));
+            if (IsTransmittingThrough(vesselIndex, partInstanceId))
+            {
+                actions.Add(new PartAction(ActionScienceTransmitAllCancel, "Cancel", true, null)); // plan 793: stops the queue
+            }
+            else
+            {
+                var allWhy = TransmitAllRefusal(vesselIndex, partInstanceId);
+                actions.Add(new PartAction(ActionScienceTransmitAll, "Transmit all", allWhy is null, allWhy));
+            }
         }
         if (!HasScienceModules(partName))
             return;
@@ -992,6 +1002,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceLabTransmit: return TransmitLabScience(vesselIndex, partInstanceId);
             case ActionScienceLabLevelUp: return LevelUpCrew(vesselIndex, partInstanceId);
             case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);
+            case ActionScienceTransmitAllCancel: return CancelTransmitAll(vesselIndex, partInstanceId);
         }
         return "unknown science action";
     }
