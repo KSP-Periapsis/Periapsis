@@ -25,6 +25,9 @@ the whole career state of the quicksave (contracts, funds, science, reputation, 
 contract must be active again exactly as at the quicksave. Check whether the contract system state lives outside the
 saved flight state or is not reloaded on quickload (the session's contract engine kept in memory across a load).
 Reproduce: quicksave with an active contract, complete it, quickload, assert it is active and funds equal the save's.
+Owner, later: the Messages list still says the contract was completed after the quickload, so the completion (and
+likely its pay) survived the load while the contract vanished. The message log must also be restored to the quicksave
+(messages posted after it removed).
 
 ### Contract flight waypoints can lie inside the terrain - [reported, owner 2026-10-31]
 
