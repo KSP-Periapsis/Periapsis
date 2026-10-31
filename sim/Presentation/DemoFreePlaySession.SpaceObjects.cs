@@ -61,7 +61,7 @@ public sealed partial class DemoFreePlaySession
     public bool UnknownObjectsDetectable => LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0 || ActiveSurveyTelescopeCount() > 0;
 
     /// <summary>
-    /// Plan 786: how many vessels carry a survey telescope in space (orbiting, escaping or on a sub-orbital path; a vessel on the ground does not survey). Each raises the untracked ceiling
+    /// Plan 790: how many vessels carry a survey telescope in space (orbiting, escaping or on a sub-orbital path; a vessel on the ground does not survey). Each raises the untracked ceiling
     /// (<see cref="SpaceObjectRules.PerSurveyTelescopeUntracked"/>) and counts for the mapping contracts.
     /// </summary>
     public int ActiveSurveyTelescopeCount()
@@ -82,12 +82,12 @@ public sealed partial class DemoFreePlaySession
         return n;
     }
 
-    // ---- plan 786: the survey finds unknown objects and says so ------------------------------------------------------------------------
+    // ---- plan 790: the survey finds unknown objects and says so ------------------------------------------------------------------------
 
     private HashSet<string>? _foundObjects;
 
     /// <summary>
-    /// Plan 786 (docs/41 section 10): a notification when an object nobody tracks becomes known to the player. The first look after a load or a start takes the objects already detectable as known (no message
+    /// Plan 790 (docs/41 section 10): a notification when an object nobody tracks becomes known to the player. The first look after a load or a start takes the objects already detectable as known (no message
     /// for what was there); after it, each pass names the ones newly detectable, in one message for several. A survey telescope in space that finds them also counts them for a mapping contract.
     /// </summary>
     private void AnnounceFoundObjects()

@@ -312,7 +312,7 @@ public sealed partial class ContractEngine
                     p.Excluded.AddRange(current.Select(v => v.Key).Distinct(StringComparer.Ordinal));
                     break;
                 case ParameterKind.DeliverAsteroid:
-                    // Plan 786: a rock a vessel already holds when the contract is accepted was disturbed before it (the install asks for a new, undisturbed one).
+                    // Plan 790: a rock a vessel already holds when the contract is accepted was disturbed before it (the install asks for a new, undisturbed one).
                     p.Excluded.AddRange(current.Where(v => p.RockClass is int rockClass && v.HoldsRock(rockClass)).Select(v => v.Key).Distinct(StringComparer.Ordinal));
                     break;
                 case ParameterKind.TestPart:

@@ -56,7 +56,7 @@ public static class SpaceObjectScenario
     /// </summary>
     public static int SpawnsDue(double universalTime, int untracked, double nextSpawnUt, int surveyTelescopes = 0)
     {
-        // Plan 786: each active survey telescope raises the ceiling (the install's perSentinelSpawnGroupMaxLimit).
+        // Plan 790: each active survey telescope raises the ceiling (the install's perSentinelSpawnGroupMaxLimit).
         var max = SpaceObjectRules.HomeMaxUntracked + System.Math.Max(0, surveyTelescopes) * SpaceObjectRules.PerSurveyTelescopeUntracked;
         var due = System.Math.Max(0, SpaceObjectRules.HomeMinUntracked - untracked);
         if (due == 0 && (double.IsNaN(nextSpawnUt) || universalTime >= nextSpawnUt) && untracked < max)

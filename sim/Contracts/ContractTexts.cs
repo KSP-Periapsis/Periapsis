@@ -190,7 +190,7 @@ public static class ContractTextKeys
     /// <summary>"The outpost must be on motorized wheels."</summary>
     public const string MotorizedLine = "#autoLOC_7001018";
 
-    // ---- plan 786: asteroid recovery (ARM) and mapping (Sentinel) texts, all the install's ----
+    // ---- plan 790: asteroid recovery (ARM) and mapping (Sentinel) texts, all the install's ----
 
     public const string ArmLandTitle = "#autoLOC_278134";
     public const string ArmOrbitTitle = "#autoLOC_278136";

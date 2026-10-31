@@ -6,7 +6,7 @@ using Periapsis.Sim.SpaceObjects;
 namespace Periapsis.Sim.Contracts;
 
 /// <summary>
-/// Plan 786 (docs/41 section 10): the install's two asteroid contract types. <c>ARM</c> asks to capture a new asteroid of a size class and bring it to a body (an orbit of any body reached; a landing on the home
+/// Plan 790 (docs/41 section 10): the install's two asteroid contract types. <c>ARM</c> asks to capture a new asteroid of a size class and bring it to a body (an orbit of any body reached; a landing on the home
 /// body only, at the install's <c>HomeLandingChance</c>); <c>Sentinel</c> asks for a survey telescope to find a number of unknown objects. Both are offered only when the player has the part that does it unlocked (a
 /// grabbing unit, the survey telescope). The solar ejection of ARM and the inclination and eccentricity variants of Sentinel are not built.
 /// </summary>

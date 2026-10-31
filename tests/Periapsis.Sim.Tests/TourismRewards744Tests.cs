@@ -25,8 +25,9 @@ public class TourismRewards744Tests
         [(1.0, SituationGoal.Orbit, 1)] = 16_000, [(1.0, SituationGoal.Orbit, 2)] = 22_000, [(1.0, SituationGoal.Orbit, 3)] = 28_000,
         [(2.0, SituationGoal.Flyby, 1)] = 22_400, [(2.0, SituationGoal.Flyby, 2)] = 30_800, [(2.0, SituationGoal.Flyby, 3)] = 39_200,
         [(2.0, SituationGoal.Orbit, 1)] = 32_000, [(2.0, SituationGoal.Orbit, 2)] = 44_000, [(2.0, SituationGoal.Orbit, 3)] = 56_000,
-        [(2.0, SituationGoal.Landed, 1)] = 80_000, [(2.0, SituationGoal.Landed, 2)] = 110_000, [(2.0, SituationGoal.Landed, 3)] = 140_000,
-        [(2.5, SituationGoal.Landed, 1)] = 100_000, [(2.5, SituationGoal.Landed, 2)] = 137_500, [(2.5, SituationGoal.Landed, 3)] = 175_000,
+        // Plan 789: a landing's trip factor is 1 (the place factor carries it), so a landing at a place of factor 2 or 2.5 pays what an orbit there did.
+        [(2.0, SituationGoal.Landed, 1)] = 32_000, [(2.0, SituationGoal.Landed, 2)] = 44_000, [(2.0, SituationGoal.Landed, 3)] = 56_000,
+        [(2.5, SituationGoal.Landed, 1)] = 40_000, [(2.5, SituationGoal.Landed, 2)] = 55_000, [(2.5, SituationGoal.Landed, 3)] = 70_000,
     };
 
     public TourismRewards744Tests(ITestOutputHelper output) => _out = output;
@@ -94,20 +95,20 @@ public class TourismRewards744Tests
             if (made is null)
                 continue;
             var stop = made.Parameters.First(p => p.Kind == ParameterKind.ReachSituation);
-            var factor = infos.First(b => b.Name == stop.Body).RewardFactor;
+            // Plan 789: the place factor of plan 782 (this fixture has no orbit data, so the recovery-slot stand-in), with the trip factor inside.
+            var factor = engine.Generator.Pricing.TourStopFactor(infos.First(b => b.Name == stop.Body), stop.Goal!.Value);
             var tourists = made.Parameters.SelectMany(p => p.People).Distinct().Count();
             // The issuing agent's mentality then bends the stakes (plan 421, [H] size): funds up for a commercial one.
             var agent = catalogue.Agents.First(a => a.Name == made.Agent);
             var fundsScale = 1.0 + (agent.Has("Commercial") ? tuning.MentalityStrength * (agent.WeightOf("Commercial") <= 0.0 ? 1.0 : agent.WeightOf("Commercial")) : 0.0);
-            var trip = tuning.TourTripFactor(stop.Goal!.Value);
             // No prestige factor on the fare (owner, 2026-10-29): the table is what a tour pays at any star level.
-            var expected = System.Math.Round(factor * (10_000.0 + 6_000.0 * tourists) * trip * fundsScale);
-            if (fundsScale == 1.0 && Examples.TryGetValue((factor, stop.Goal!.Value, tourists), out var example))
+            var expected = System.Math.Round(factor * (10_000.0 + 6_000.0 * tourists) * fundsScale);
+            if (fundsScale == 1.0 && Examples.TryGetValue((System.Math.Round(factor, 6), stop.Goal!.Value, tourists), out var example))
             {
                 Assert.Equal(example, made.Rewards.RewardFunds, 3);
-                examplesSeen.Add((factor, stop.Goal!.Value, tourists));
+                examplesSeen.Add((System.Math.Round(factor, 6), stop.Goal!.Value, tourists));
             }
-            var expectedRep = System.Math.Round(20.0 * tuning.PrestigeReputation[made.Prestige] * factor * trip);
+            var expectedRep = System.Math.Round(20.0 * tuning.PrestigeReputation[made.Prestige] * factor);
             // The issuing agent bends reputation too (plan 421), so the ratio to the plain figure must be one constant per agent.
             var ratio = made.Rewards.RewardReputation / expectedRep;
             if (agentRatio.TryGetValue(made.Agent, out var seen))

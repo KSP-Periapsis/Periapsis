@@ -202,7 +202,8 @@ public class Contracts426Tests
             Assert.Equal(f.Tuning.BuildCapabilities[prestige], build.Capabilities.Count);
             Assert.Equal(ContractTextKeys.StationTitle, c.TitleKey);
             // Plan 782: a base, a share per crew seat and per capability (home orbit: place factor 1); the stars set the seats and capabilities, no multiplier.
-            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[prestige] + 8_000.0 * f.Tuning.BuildCapabilities[prestige];
+            // Plan 789: each capability counts by its weight (antenna 0.75, docking port 1, power 1.25).
+            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[prestige] + 8_000.0 * build.Capabilities.Sum(f.Tuning.CapabilityWeight);
             Assert.Equal(System.Math.Round(pay * 0.3), c.Rewards.AdvanceFunds, 9);
             Assert.Equal(pay - System.Math.Round(pay * 0.3), c.Rewards.RewardFunds, 9);
             Assert.Equal(System.Math.Round(18.0 * f.Tuning.PrestigeReputation[prestige]), c.Rewards.RewardReputation, 9);
@@ -297,7 +298,7 @@ public class Contracts426Tests
                 ParameterKind.HasCrewTrait => 6_000.0,
                 _ => (made.Parameters[1].Amount!.Value + made.Parameters[2].Amount!.Value) * 0.005 * 3_000.0,
             };
-            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[made.Prestige] + 8_000.0 * f.Tuning.BuildCapabilities[made.Prestige] + extra;
+            var pay = 60_000.0 + 10_000.0 * f.Tuning.BuildCrew[made.Prestige] + 8_000.0 * made.Parameters[0].Capabilities.Sum(f.Tuning.CapabilityWeight) + extra;
             Assert.Equal(System.Math.Round(pay) - System.Math.Round(pay * 0.3), made.Rewards.RewardFunds, 9);
             Assert.Equal(System.Math.Round(18.0 * f.Tuning.PrestigeReputation[made.Prestige]), made.Rewards.RewardReputation, 9);
         }

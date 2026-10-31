@@ -220,10 +220,12 @@ public sealed partial class ContractGenerator
             Kind = ParameterKind.ReturnScience,
             Body = body.Name,
             Scope = scope,
+            // Plan 789: the stars are the number of different experiments asked for.
+            Count = ContractPricing.ScienceResults(prestige),
             TitleKey = space ? ContractTextKeys.ScienceSpaceParameter : ContractTextKeys.ScienceSurfaceParameter,
             TitleArgs = new List<string> { body.Name },
         });
-        contract.Rewards = Priced(def, prestige, Pricing.SciencePay(body, scope), PlaceFactor(body, landing: !space), 1.0, 1.0);
+        contract.Rewards = Priced(def, prestige, Pricing.SciencePay(body, scope, ContractPricing.ScienceResults(prestige)), PlaceFactor(body, landing: !space), 1.0, 1.0);
         return contract;
     }
 

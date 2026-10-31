@@ -19,7 +19,7 @@ public class ContractVariantTests
     private const string BaseChances = "ContextualChance = 75\nContextualAssets = 2\nTrivialMobileChance = 0\nSignificantMobileChance = 100\nExceptionalMobileChance = 100\nAllowMobile = True\n";
 
     /// <summary>A generator over the fixture's catalogue with the install's variant chances added to its station and outpost blocks and a 20 % / 50 % multiplier pair, no agents (so the pay is not scaled by one).</summary>
-    private static ContractGenerator Generator(string stationChances = StationChances, string baseChances = BaseChances)
+    private static ContractGenerator Generator(string stationChances = StationChances, string baseChances = BaseChances, double requestChance = 0.0)
     {
         var text = Regex.Replace(ContractFixture426.CatalogueText, @"(?m)^\s*Station\s*\{", m => m.Value + "\n" + stationChances);
         text = Regex.Replace(text, @"(?m)^\s*Base\s*\{", m => m.Value + "\n" + baseChances);
@@ -28,7 +28,7 @@ public class ContractVariantTests
         // Field research reads the science type's rewards and expiry, which the fixture's catalogue has no block for.
         text = text.Replace("AverageAvailableContracts = 3", "AverageAvailableContracts = 3\nScience\n{\nExpiration\n{\nMinimumExpireDays = 1\nMaximumExpireDays = 2\nDeadlineDays = 10\n}\nFunds\n{\nBaseAdvance = 1000\nBaseReward = 3000\nBaseFailure = 0\n}\nScience\n{\nBaseReward = 5\n}\nReputation\n{\nBaseReward = 10\nBaseFailure = 5\n}\n}\n");
         var catalogue = ContractsCatalogue.FromText(text, "");
-        return new ContractGenerator(new ContractTuning(catalogue) { DaySeconds = 100.0, BuildRequestChance = 0.0 });
+        return new ContractGenerator(new ContractTuning(catalogue) { DaySeconds = 100.0, BuildRequestChance = requestChance });
     }
 
     private static ContractBook Book(params string[] milestones)
@@ -111,10 +111,43 @@ public class ContractVariantTests
             Assert.Equal(System.Math.Min((int)c.Prestige, 1), p.Capabilities.Count);
             Assert.Equal(ContractTextKeys.ExpandStationTitle, c.TitleKey);
             Assert.Equal(new List<string> { p.ExpandKey! }, c.TitleArgs);
-            Assert.Equal(generator.Pricing.ExpansionPay(ContractFixture426.Home, true, added, p.Capabilities.Count), c.Rewards.AdvanceFunds + c.Rewards.RewardFunds, 0);
+            Assert.Equal(generator.Pricing.ExpansionPay(ContractFixture426.Home, true, added, generator.Pricing.CapabilityUnits(p.Capabilities)), c.Rewards.AdvanceFunds + c.Rewards.RewardFunds, 0);
         });
         // The pay is a share of the new build's base plus its per-seat price: 0.4 x 60,000 + 2 x 10,000 for the two seats of one star.
         Assert.Equal(44_000.0, generator.Pricing.ExpansionPay(ContractFixture426.Home, true, 2, 0), 6);
+    }
+
+    [Fact]
+    public void An_expansion_can_carry_the_installs_request_rows_as_more_than_the_vessel_holds_and_is_met_by_that_vessel_alone()
+    {
+        var generator = Generator(requestChance: 1.0);
+        var book = Book("Launch", "Space", "Orbit:Home");
+        var alpha = ContractFixture426.Obs("Alpha", "Home", ContractSituation.Orbiting, 100_000, "Station", 4, new[] { ContractCapabilities.DockingPort }) with
+        {
+            Resources = new Dictionary<string, double> { ["LiquidFuel"] = 300.0, ["Oxidizer"] = 100.0 },
+            CrewTraits = new[] { "Pilot" },
+        };
+        var world = World(alpha);
+        var made = Draw(generator, book, world, ContractTypes.Station, 200).Where(Expands).ToList();
+        var kinds = new HashSet<ParameterKind>();
+        foreach (var c in made)
+        {
+            Assert.All(c.Parameters.Skip(1), p => kinds.Add(p.Kind));
+            foreach (var p in c.Parameters.Skip(1))
+            {
+                if (p.Kind == ParameterKind.HasResource)
+                    Assert.True(p.Amount > alpha.ResourceAmount(p.ResourceName!), "asks for more than the vessel holds: " + p.ResourceName);
+                if (p.Kind == ParameterKind.HasCrewTrait)
+                    Assert.True(p.Count > 1, "one pilot is aboard already, so the request is more than one");
+                // The request alone does not complete it; the named vessel with the seats and the rest does.
+                Assert.False(ContractEngine.CompanionMetFor(p, alpha));
+            }
+        }
+        Assert.Equal(3, kinds.Count);
+        // A request is priced as in a new build, so an expansion with one pays more than the same expansion without.
+        var withRequest = made.First(c => c.Parameters.Count > 1 && c.Parameters[1].Kind == ParameterKind.HasPart);
+        var plain = generator.Pricing.ExpansionPay(ContractFixture426.Home, true, new ContractTuning(new ContractFixture426().Catalogue).ExpandCrew[withRequest.Prestige], generator.Pricing.CapabilityUnits(withRequest.Parameters[0].Capabilities));
+        Assert.True(withRequest.Rewards.AdvanceFunds + withRequest.Rewards.RewardFunds > plain);
     }
 
     [Fact]

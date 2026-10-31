@@ -119,7 +119,7 @@ public class ContractsInstall421Tests
         _out.WriteLine(rendered + " offers rendered; by type: " + string.Join(", ", seen.OrderBy(kv => kv.Key).Select(kv => kv.Key + " " + kv.Value)));
         // Plan 426 added the survey, station, base and tour to the five of plan 421.
         // Plan 783: field research needs a science ledger and the science parts to name subjects, which this world has not (ContractVariantTests covers it).
-        // Plan 786: the asteroid types need a grabbing unit and a survey telescope unlocked (AsteroidScienceTests covers them).
+        // Plan 790: the asteroid types need a grabbing unit and a survey telescope unlocked (AsteroidScienceTests covers them).
         Assert.True(seen.Keys.Count == ContractTypes.Generated.Count(t => t is not (ContractTypes.FieldResearch or ContractTypes.Arm or ContractTypes.Sentinel)), "every generated type appears: " + string.Join(",", seen.Keys));
         Assert.Empty(texts.Missing);
         Assert.NotNull(rewards);

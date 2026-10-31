@@ -13,11 +13,11 @@ using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
 
-/// <summary>The rock a person outside can take a sample of (plan 786): its name, its size class and whether a craft holds it.</summary>
+/// <summary>The rock a person outside can take a sample of (plan 790): its name, its size class and whether a craft holds it.</summary>
 public sealed record AsteroidSampleSource(string Name, int SizeClass, bool Held);
 
 /// <summary>
-/// Plan 786 (docs/41 section 10): the install's <c>asteroidSample</c> experiment (60 base, 70 cap, any situation). No part carries it, so who takes it is our design [H]: the person outside, standing at
+/// Plan 790 (docs/41 section 10): the install's <c>asteroidSample</c> experiment (60 base, 70 cap, any situation). No part carries it, so who takes it is our design [H]: the person outside, standing at
 /// a rock they touch (a free asteroid, or one a craft holds), takes a sample into their own container. The result is a subject of the body and situation the rock is in, as any experiment's is, and joins the ledger
 /// as a collected result like the surface sample's.
 /// </summary>

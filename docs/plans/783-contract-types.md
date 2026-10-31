@@ -12,6 +12,6 @@
 - Texts are the install's (`7001019`, `280652`, `280660`, `7001079`, `278436`, `278444`, `7001086`, `7001018`); the asteroid line and the research lines are ours.
 - Renamed `ContractRebalance782Tests` to `ContractPricingTests` (`Pricing782` to `PricingFixtureNumbers`): files are named by topic.
 
-**Not done** (left in the backlog stub): the expansion's request rows (a part, a resource, crew) and a capability count taken at acceptance; a research line gating on the science measured rather than shown; a mobile outpost that has to be driven rather than carry a wheel; an asteroid station's own text; field research for situations the progress tree cannot say (splashed away from home).
+**Not done** (the expansion's request rows came with plan 789; the rest is in the backlog stub): a capability count taken at acceptance; a research line gating on the science measured rather than shown; a mobile outpost that has to be driven rather than carry a wheel; an asteroid station's own text; field research for situations the progress tree cannot say (splashed away from home).
 
 **Tests.** `ContractVariantTests` (the 75 % / 2 assets chance and half of it, the expansion's seats and capabilities and pay, the one-per-vessel rule, outpost texts and no home body, completion by the named vessel only, mobile and asteroid chances by prestige with the install's multipliers and the unlock gates, the build met through capabilities, the wheel module read, field research stars, pay, reach, collected subjects, the two-offer limit, completion by subject id).

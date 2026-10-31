@@ -174,14 +174,14 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>
-    /// Plan 786 (the install's ARM type): the vessel holds a captured asteroid of the parameter's size class and is at its body, in orbit of it or landed on it (<see cref="ContractParameter.Goal"/>). That the rock was
+    /// Plan 790 (the install's ARM type): the vessel holds a captured asteroid of the parameter's size class and is at its body, in orbit of it or landed on it (<see cref="ContractParameter.Goal"/>). That the rock was
     /// not held at the accept is the exclusion list's part; "undisturbed" itself is not a key anywhere in the data (docs/41 section 6.4).
     /// </summary>
     public static bool DeliverMet(ContractParameter p, VesselObservation v) =>
         p.RockClass is int rockClass && v.HoldsRock(rockClass) && BuildPlaceMet(p, v);
 
     /// <summary>
-    /// Plan 786 (the install's Sentinel type): a survey telescope in space found unknown objects of these size classes. Each active mapping contract counts the ones of its class (any class when it names none) and is
+    /// Plan 790 (the install's Sentinel type): a survey telescope in space found unknown objects of these size classes. Each active mapping contract counts the ones of its class (any class when it names none) and is
     /// complete at its number (the parameter's line in Mission Control says how far it is).
     /// </summary>
     public void OnAsteroidsMapped(IReadOnlyList<int> sizeClasses, double ut)
@@ -587,7 +587,7 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>Science from <paramref name="body"/> reached the ledger (transmitted or recovered), taken in <paramref name="scope"/>.</summary>
-    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null)
+    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null, string? experimentId = null)
     {
         ReachMilestone("Science:" + body, body, ut);
         // Plan 783: field research asks for results of a subject (experiment, body, situation and biome), whatever the scope: the subject id carries all of it.
@@ -607,7 +607,18 @@ public sealed partial class ContractEngine
         foreach (var c in _book.ActiveContracts.ToList())
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ReturnScience && p.State == ParameterState.Incomplete && p.Body == body && p.Scope == scope).ToList())
+            {
+                // Plan 789: a contract of R results (its Count) needs R different experiments there; one without a count (an older save) takes any result. A result that names no experiment counts as one of its own.
+                if (p.Count is > 1)
+                {
+                    var key = experimentId is { Length: > 0 } ? experimentId : "?" + p.Results.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    if (!p.Results.Contains(key, StringComparer.Ordinal))
+                        p.Results.Add(key);
+                    if (p.Results.Count < p.Count)
+                        continue;
+                }
                 MarkComplete(c, p, null, ut);
+            }
         }
         _save?.Invoke();
     }

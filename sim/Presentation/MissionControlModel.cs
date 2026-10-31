@@ -347,9 +347,13 @@ public sealed class MissionControlModel
                 if (p.Amount is double worth)
                     lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
                 break;
+            case ParameterKind.ReturnScience when p.Count is > 1:
+                // Plan 789: the stars are how many different experiments; the line counts the ones seen.
+                lines.Add("Different experiments: " + System.Math.Min(done ? p.Count!.Value : p.Results.Count, p.Count!.Value).ToString(Inv) + " of " + p.Count.Value.ToString(Inv));
+                break;
             case ParameterKind.DeliverAsteroid:
             {
-                // Plan 786: the rock held, then the place; each lit from the vessel flown. A rock held at the accept does not count (a new one is asked for).
+                // Plan 790: the rock held, then the place; each lit from the vessel flown. A rock held at the accept does not count (a new one is asked for).
                 var askedFor = live is not null && !done && _session.ContractsActive ? live : null;
                 var rockText = "Holding a captured asteroid of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(p.RockClass ?? 0);
                 lines.Add(rockText);
@@ -360,7 +364,7 @@ public sealed class MissionControlModel
                 break;
             }
             case ParameterKind.MapAsteroids:
-                // Plan 786: the survey's progress (the engine's note) is the line; the class asked is in the title.
+                // Plan 790: the survey's progress (the engine's note) is the line; the class asked is in the title.
                 lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + (p.RockClass is int mapClass ? " of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass) : "") + " with a survey telescope in space");
                 break;
             case ParameterKind.RecoverPart:

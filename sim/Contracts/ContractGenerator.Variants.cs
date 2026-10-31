@@ -98,7 +98,20 @@ public sealed partial class ContractGenerator
             TitleKey = ContractTextKeys.EnsureParameter,
             TitleArgs = new List<string> { vesselWord, "can seat " + Id(seats) + " kerbals" },
         });
-        contract.Rewards = Priced(def, prestige, Pricing.ExpansionPay(body, station, added, capabilities.Count), PlaceFactor(body, landing: !station), 1.0, 1.0);
+        // Plan 789: the install's request rows (a part, a resource, a crew trait) are asked of an expansion too, as "this much more than the vessel holds"; the companion parameters are checked on the named vessel alone
+        // (the evaluation takes the anchor's vessel first), and what they ask is priced as in a new build.
+        double sciMult = 1.0, repMult = 1.0;
+        var request = PickBuildRequest(def, world, prestige, rng, vessel);
+        if (request is not null && rng.NextDouble() < _tuning.BuildRequestChance)
+        {
+            AddRequestParameters(contract, request, world, vesselWord, prestige.ToString(), vessel);
+            sciMult = request.Row.TierNumber(prestige.ToString(), "ScienceMultiplier", 1.0);
+            repMult = request.Row.TierNumber(prestige.ToString(), "ReputationMultiplier", 1.0);
+        }
+        var requiredTonnes = contract.Parameters.Where(p => p.Kind == ParameterKind.HasResource).Sum(p => System.Math.Max(0.0, (p.Amount ?? 0.0) - vessel.ResourceAmount(p.ResourceName ?? "")) * _tuning.ResourceTonnesPerUnit);
+        var partRequests = contract.Parameters.Count(p => p.Kind == ParameterKind.HasPart);
+        var crewRequests = contract.Parameters.Where(p => p.Kind == ParameterKind.HasCrewTrait).Sum(p => System.Math.Max(1, (p.Count ?? 1) - vessel.TraitsAboard.Count(t => string.Equals(t, p.Trait, StringComparison.OrdinalIgnoreCase))));
+        contract.Rewards = Priced(def, prestige, Pricing.ExpansionPay(body, station, added, Pricing.CapabilityUnits(capabilities), requiredTonnes, partRequests, crewRequests), PlaceFactor(body, landing: !station), sciMult, repMult);
         return contract;
     }
 

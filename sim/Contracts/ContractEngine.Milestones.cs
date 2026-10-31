@@ -74,8 +74,10 @@ public sealed partial class ContractEngine
         // Plan 782: the funds follow ContractPricing.MilestonePay (goal x the body's own difficulty); science and reputation keep the install's base times the share for home or the body's place factor.
         var bodyInfo = body is null ? null : info?.Find(body);
         var pricing = new ContractPricing(_tuning);
-        var factor = isHome ? _tuning.HomeMilestoneFraction : MilestonePlace(pricing, kind, bodyInfo);
-        var fundsPay = pricing.MilestonePay(kind, bodyInfo) * (isHome ? _tuning.HomeMilestoneFraction : 1.0);
+        // Plan 789: the passive share is paid once and the explore offer pays the rest, at home and at another body alike (the other body's was paid in full, then again by the offer).
+        var passive = _tuning.MilestoneFraction(isHome);
+        var factor = (isHome ? 1.0 : MilestonePlace(pricing, kind, bodyInfo)) * passive;
+        var fundsPay = pricing.MilestonePay(kind, bodyInfo) * passive;
         var args = body is null ? new List<string>() : new List<string> { body };
         var (titleKey, parameterKey, synopsisKey, completeKey, goal) = TextsOf(kind);
         var recordKeeper = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";
@@ -219,7 +221,7 @@ public sealed partial class ContractEngine
         var kindOfStep = kind;
         var pricing = new ContractPricing(_tuning);
         var factor = isHome ? 1.0 : info is null ? 1.0 : MilestonePlace(pricing, kindOfStep, info);
-        var share = 1.0 - _tuning.HomeMilestoneFraction;
+        var share = 1.0 - _tuning.MilestoneFraction(isHome);
         var fundsPay = pricing.MilestonePay(kind, body is null ? null : info) * share;
         var args = body is null ? new List<string>() : new List<string> { body };
         var agent = _tuning.Catalogue.Agents.FirstOrDefault(a => a.Has("Record"))?.Name ?? _tuning.Catalogue.Agents.FirstOrDefault()?.Name ?? "";

@@ -358,7 +358,9 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(Fits(tracker), "the tracker must fit on screen");
             Shot("mc-tracker.png");
             var contract = Session.Contracts!.Book.Find(_firstId)!;
-            Session.Contracts.OnScience(contract.Body!, contract.Parameters[0].Scope, Session.UniversalTime);
+            // A science contract asks for as many different experiments as it has stars (plan 789): one result per experiment.
+            for (var result = 0; result < System.Math.Max(1, contract.Parameters[0].Count ?? 1); result++)
+                Session.Contracts.OnScience(contract.Body!, contract.Parameters[0].Scope, Session.UniversalTime, null, "harnessExperiment" + result.ToString(System.Globalization.CultureInfo.InvariantCulture));
         });
         DoThenWait(() => { }, 5);
         Do(() =>

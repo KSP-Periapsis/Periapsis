@@ -72,7 +72,7 @@ For each of the 66 subjects there is at least one prestige, body (home or a body
 
 ## 5. Progression milestones `[H]`
 
-The data names the three base rewards and nothing else. First-time milestones used: launch (any vessel in flight at home), leaving the atmosphere (sub-orbital or higher at home), orbit of a body, entering the sphere of influence of another body, landing on another body (the pad is not a landing), splashing down, planting a flag, and science from a body. Reward: the base times a share: `PassiveBaseRatio` (0.2) for the home body `[H]`, the body's reward factor elsewhere. Texts: the dictionary's progression titles, parameter lines, briefings and completion texts (section 7).
+The data names the three base rewards and nothing else. First-time milestones used: launch (any vessel in flight at home), leaving the atmosphere (sub-orbital or higher at home), orbit of a body, entering the sphere of influence of another body, landing on another body (the pad is not a landing), splashing down, planting a flag, and science from a body. Reward: the base times a share: `PassiveBaseRatio` (0.2) for the home body `[H]`, `PassiveBodyRatio` (0.3) of the body's place factor elsewhere `[H]` (plan 789; the explore offer for the step pays the rest, so a step is paid once in all; it was paid in full and again by the offer). Texts: the dictionary's progression titles, parameter lines, briefings and completion texts (section 7).
 
 ## 6. What the data does not hold, and the stand-ins
 
@@ -81,7 +81,7 @@ The data names the three base rewards and nothing else. First-time milestones us
 | Reputation floor | -1000: one strategy requires exactly that | `[P]` |
 | Reputation ceiling | 1000, symmetric (the highest strategy requirement is 950) | `[H]` |
 | Crew death penalty | the Recovery type's reputation failure value (15) per person lost | `[H]` |
-| Per-body reward scaling | the body's science `Recovery` multiplier (`docs/33`); **since plan 782** only the stand-in for a body with no orbit data. Funds now follow `ContractPricing`: each body's reach, land and return delta-v from its own data, a factor `exp(dv / 1800)` capped at 120, times a goal factor and a per-type base (plan `782-contract-rebalance.md`; tourism still uses the slot) | `[H]` |
+| Per-body reward scaling | the body's science `Recovery` multiplier (`docs/33`); **since plan 782** only the stand-in for a body with no orbit data. Funds now follow `ContractPricing`: each body's reach, land and return delta-v from its own data, a factor `exp(dv / 1800)` capped at 120, times a goal factor and a per-type base (plan `782-contract-rebalance.md`; tourism too since plan 789, `789-contract-leftovers.md`) | `[H]` |
 | Prestige scaling | the comet detection's rows (1, 1.5 or 2 up to 3 for funds) | `[H]` |
 | Prestige gating | significant after an orbit of the home body, exceptional once another body is reached; weights 3, 2, 1 shifted by reputation. **Owner decision, 2026-10-24: 2- and 3-star contracts both stay unlocked at the first home orbit "for now"** (plan 588 built it so; plan 640 records it) | `[H]` |
 | Explore chain (plan 640) | first launch needs the vessel itself to leave the ground (a person on foot does not count). Order: the home body's moons, then the other bodies in the world's order. Stars: home 1, the home body's moons 2, every other body 3 (the install has no per-body tier; only the reward factor) | `[H]` |

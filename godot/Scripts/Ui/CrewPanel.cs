@@ -312,7 +312,7 @@ public sealed partial class CrewPanel : DraggablePanel
                     AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
                     AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.SurfaceSampleExperimentId));
-                // Plan 786: a sample of a rock the person stands at (the install's asteroidSample); the tooltip says "walk up to an asteroid first" until one is within reach.
+                // Plan 790: a sample of a rock the person stands at (the install's asteroidSample); the tooltip says "walk up to an asteroid first" until one is within reach.
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
                     AddEvaButton("AsteroidSample", "Take asteroid sample", "Take a sample of the asteroid you stand at", () => _session.AsteroidSampleRefusal(), () => _session.TakeAsteroidSample(), science: () => _session.AsteroidSampleScienceRemaining());
                 // Inventory step 7: the EVA science run needs a kit in the person's inventory; without one the button is there but disabled, with the reason as its tooltip.

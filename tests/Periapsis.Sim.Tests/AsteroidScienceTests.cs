@@ -22,7 +22,7 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>
-/// Plan 786 (docs/41 section 10): the asteroid sample taken on foot, the survey telescope's finds and their notification, and the install's two asteroid contract types (ARM, Sentinel). The install's numbers
+/// Plan 790 (docs/41 section 10): the asteroid sample taken on foot, the survey telescope's finds and their notification, and the install's two asteroid contract types (ARM, Sentinel). The install's numbers
 /// (chances, tiers, multipliers) are put into the fixture's catalogue as Contracts.cfg states them; the rest is worked by hand.
 /// </summary>
 public class AsteroidScienceTests

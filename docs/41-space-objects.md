@@ -447,7 +447,7 @@ Not data: the implementation's choices (`sim/SpaceObjects/HeldAsteroid.cs`, `Ast
 
 ---
 
-## 10. Sample, survey and contracts (plan 786, 2026-10-31)
+## 10. Sample, survey and contracts (plan 790, 2026-10-31)
 
 Not data: the implementation's choices. Install values `[C]`, the rest `[H]`.
 

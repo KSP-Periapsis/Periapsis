@@ -27,6 +27,7 @@ public sealed class ContractTuning
         WeightWithdrawSeenDelta = catalogue.Setting("WeightWithdrawSeenDelta", -1.0);
         SubjectsToRepeat = (int)System.Math.Round(catalogue.Find(ContractTypes.Test)?.Number("SubjectsToRepeat", 6.0) ?? 6.0);
         HomeMilestoneFraction = catalogue.Find(ContractTypes.Progression)?.Number("PassiveBaseRatio", 0.2) ?? 0.2;
+        BodyMilestoneFraction = catalogue.Find(ContractTypes.Progression)?.Number("PassiveBodyRatio", 0.3) ?? 0.3;
         // The only prestige tables in the file are the comet and rover types'; the comet detection's three rows (funds 1, 2, 3; science 1, 1.5, 2; reputation 1, 1.5, 2) stand in for every type.
         if (catalogue.Find("CometDetection") is { } comet)
         {
@@ -86,6 +87,15 @@ public sealed class ContractTuning
 
     /// <summary>Share of a milestone's base reward paid for a milestone at the home body (the data's <c>PassiveBaseRatio</c>, <c>[H]</c> reading of the name).</summary>
     public double HomeMilestoneFraction { get; set; }
+
+    /// <summary>
+    /// Plan 789: share of a milestone's base reward paid when the step is reached at another body (the data's <c>PassiveBodyRatio</c>, <c>[H]</c> reading of the name, like <see cref="HomeMilestoneFraction"/>).
+    /// The explore offer for the step pays the rest, so a step is paid once in all (it was paid in full and then again by the offer).
+    /// </summary>
+    public double BodyMilestoneFraction { get; set; } = 0.3;
+
+    /// <summary>The share of a step paid when it is reached (the offer pays the rest): the home body's or another body's.</summary>
+    public double MilestoneFraction(bool isHome) => isHome ? HomeMilestoneFraction : BodyMilestoneFraction;
 
     /// <summary>The funds multiplier by prestige (<c>[H]</c> stand-in, see the constructor).</summary>
     public Dictionary<ContractPrestige, double> PrestigeFunds { get; } = new() { [ContractPrestige.Trivial] = 1.0, [ContractPrestige.Significant] = 1.5, [ContractPrestige.Exceptional] = 2.0 };
@@ -173,12 +183,14 @@ public sealed class ContractTuning
     /// <summary>Plan 748, our own design (<c>[H]</c> owner-chosen): the part of a tour's fare each tourist adds.</summary>
     public double TourFarePerTourist { get; set; } = 6_000;
 
-    /// <summary>Plan 748, our own design (<c>[H]</c> owner-chosen): the fare and reputation factor of a trip by what it asks: suborbital hop 0.6, flyby 0.7, orbit 1.0, landing 2.5 (a landing implies the safe return every tour requires).</summary>
+    /// <summary>
+    /// Plan 748, our own design (<c>[H]</c> owner-chosen): the fare and reputation factor of a trip by what it asks: suborbital hop 0.6, flyby 0.7, orbit 1.0. Plan 789: a landing is 1.0 too, because
+    /// the place factor (<see cref="ContractPricing.TourStopFactor"/>) already carries the landing's delta-v and risk (it was 2.5 on the recovery slot).
+    /// </summary>
     public double TourTripFactor(SituationGoal goal) => goal switch
     {
         SituationGoal.Space => 0.6,
         SituationGoal.Flyby => 0.7,
-        SituationGoal.Landed => 2.5,
         _ => 1.0,
     };
 
@@ -202,6 +214,9 @@ public sealed class ContractTuning
     public double TestBase { get; set; } = 40_000;
 
     public double ScienceBase { get; set; } = 22_000;
+
+    /// <summary>Plan 789, <c>[H]</c>: what each different experiment a science contract asks for beyond the first adds to its base (the owner review's 14,000 + 8,000 x R is the base 22,000 at one result).</summary>
+    public double SciencePerResult { get; set; } = 8_000;
 
     public double FlagBase { get; set; } = 40_000;
 
@@ -230,6 +245,17 @@ public sealed class ContractTuning
 
     public double OutpostPerCapability { get; set; } = 10_000;
 
+    /// <summary>
+    /// Plan 789, <c>[H]</c>: what one capability costs as a share of the per-capability price, by what it takes to build: an antenna is one part (0.75), a docking port needs a station built around it (1.0), power
+    /// generation needs panels and batteries for the whole crew (1.25). The three weigh 3.0 together, as the flat price did.
+    /// </summary>
+    public double CapabilityWeight(string capability) => capability switch
+    {
+        ContractCapabilities.Antenna => 0.75,
+        ContractCapabilities.Power => 1.25,
+        _ => 1.0,
+    };
+
     /// <summary>What lifting a tonne of required resources to the place costs, times the place's factor.</summary>
     public double ResourceTonnePrice { get; set; } = 3_000;
 
@@ -254,19 +280,19 @@ public sealed class ContractTuning
     /// <summary>Plan 783: field research pay per experiment = the science base times this times the place and situation factors.</summary>
     public double FieldResearchShare { get; set; } = 0.6;
 
-    /// <summary>Plan 786, the install's ARM type (<c>[H]</c> numbers): the size classes (0..8, A..I) a recovery asks for, by prestige. The install says "Class X" in its texts and names no class per difficulty.</summary>
+    /// <summary>Plan 790, the install's ARM type (<c>[H]</c> numbers): the size classes (0..8, A..I) a recovery asks for, by prestige. The install says "Class X" in its texts and names no class per difficulty.</summary>
     public Dictionary<ContractPrestige, (int Min, int Max)> ArmClasses { get; } = new() { [ContractPrestige.Trivial] = (0, 2), [ContractPrestige.Significant] = (2, 4), [ContractPrestige.Exceptional] = (3, 6) };
 
-    /// <summary>Plan 786: an asteroid recovery's pay is this base times (1 + <see cref="ArmPerClass"/> x the class index) times the place's factor (a landing the landing's, an orbit the reach's).</summary>
+    /// <summary>Plan 790: an asteroid recovery's pay is this base times (1 + <see cref="ArmPerClass"/> x the class index) times the place's factor (a landing the landing's, an orbit the reach's).</summary>
     public double ArmBase { get; set; } = 80_000;
 
-    /// <summary>Plan 786: each size class above A adds this share of the base to an asteroid recovery's pay.</summary>
+    /// <summary>Plan 790: each size class above A adds this share of the base to an asteroid recovery's pay.</summary>
     public double ArmPerClass { get; set; } = 0.25;
 
-    /// <summary>Plan 786: the pay of one mapped object (funds) before the install's <c>ScanTypeBaseMultiplier</c> or <c>ScanTypeClassMultiplier</c> (a base scan 0.25, a class scan 0.3).</summary>
+    /// <summary>Plan 790: the pay of one mapped object (funds) before the install's <c>ScanTypeBaseMultiplier</c> or <c>ScanTypeClassMultiplier</c> (a base scan 0.25, a class scan 0.3).</summary>
     public double SentinelBase { get; set; } = 12_000;
 
-    /// <summary>Plan 786: the chance (percent) that a mapping contract asks for one size class rather than any object (<c>[H]</c>; the install has the class variant, not its chance).</summary>
+    /// <summary>Plan 790: the chance (percent) that a mapping contract asks for one size class rather than any object (<c>[H]</c>; the install has the class variant, not its chance).</summary>
     public double SentinelClassChance { get; set; } = 40;
 
     public double PartRequestPrice { get; set; } = 10_000;
@@ -294,6 +320,7 @@ public sealed class ContractTuning
         new ContractTuningRow("weightDefault", WeightDefault, "[C]", "WeightDefault; min, max, accept, decline and withdraw deltas are read from the same file."),
         new ContractTuningRow("subjectsToRepeat", SubjectsToRepeat, "[C]", "SubjectsToRepeat of the Test type, read as: another test must be done this many times before a completed one is offered again."),
         new ContractTuningRow("homeMilestoneFraction", HomeMilestoneFraction, "[H]", "PassiveBaseRatio of the Progression block read as the share paid for a milestone at the home body. The name is the only evidence."),
+        new ContractTuningRow("bodyMilestoneFraction", BodyMilestoneFraction, "[H]", "Plan 789: PassiveBodyRatio of the Progression block read as the share paid when a step is reached at another body; the explore offer pays the rest (a step was paid in full and again by the offer). The name is the only evidence."),
         new ContractTuningRow("prestigeFundsSignificant", PrestigeFunds[ContractPrestige.Significant], "[H]", "The comet detection type's Significant funds multiplier stands in for every type; owner observation of rewards by prestige."),
         new ContractTuningRow("prestigeFundsExceptional", PrestigeFunds[ContractPrestige.Exceptional], "[H]", "As above."),
         new ContractTuningRow("cancelPenaltyFraction", CancelPenaltyFraction, "[H]", "Cancelling costs the failure penalties in full. Owner observation: the cancel penalty shown."),
@@ -317,18 +344,20 @@ public sealed class ContractTuning
         new ContractTuningRow("buildRequestChance", BuildRequestChance, "[H]", "How often a station or outpost contract carries one part, resource or crew request row (the rows and their weights are read)."),
         new ContractTuningRow("tourTourists", TourTourists[ContractPrestige.Exceptional], "[H]", "Tourists on a tour: 1, 2 or 3 by prestige."),
         new ContractTuningRow("tourDestinations", TourDestinations[ContractPrestige.Exceptional], "[H]", "Destinations on a tour: 1, 1 or 2 by prestige; the fare is plan 748's own design (owner-chosen), see tourFareBase."),
-        new ContractTuningRow("tourFareBase", TourFareBase, "[H]", "Plan 748, our own design (an improvement on the original, whose fare is a flat DefaultFare per tourist and destination): fare per destination = body factor x (base + per-tourist x tourists) x trip factor (suborbital 0.6, flyby 0.7, orbit 1.0, landing 2.5), summed over destinations, with no prestige factor (owner 2026-10-29); reputation scales by the same body x trip factors. Owner design decision 2026-10-29."),
+        new ContractTuningRow("tourFareBase", TourFareBase, "[H]", "Plan 748, our own design (an improvement on the original, whose fare is a flat DefaultFare per tourist and destination): fare per destination = place factor x (base + per-tourist x tourists), summed over destinations, with no prestige factor (owner 2026-10-29); the place factor is plan 782's (orbit the reach, flyby 0.7 of it, a hop to space 0.6, a landing the landing's factor, plan 789); reputation scales by the same place factors. Owner design decision 2026-10-29."),
         new ContractTuningRow("tourFarePerTourist", TourFarePerTourist, "[H]", "Plan 748, our own design: what each tourist adds to the fare base."),
         new ContractTuningRow("dvScale", DvScale, "[H]", "Plan 782, our own design: a place's pay factor is exp(delta-v beyond the home orbit / this), capped at factorCap; the delta-v is worked out from the body data (ContractPricing.ComputeAll)."),
         new ContractTuningRow("factorCap", FactorCap, "[H]", "Plan 782: the largest place factor."),
         new ContractTuningRow("advanceShare", AdvanceShare, "[H]", "Plan 782: share of a contract's total pay paid at acceptance (parts tests 40 %), failure 25 % of the pay."),
         new ContractTuningRow("testBase", TestBase, "[H]", "Plan 782: part test pay = base x situation factor (pad 0.15 .. orbit 1) x place; stars 1, 1.25, 1.5."),
-        new ContractTuningRow("scienceBase", ScienceBase, "[H]", "Plan 782: science contract pay = base x place (home space half, home surface 0.15)."),
+        new ContractTuningRow("scienceBase", ScienceBase, "[H]", "Plan 782: science contract pay = base x place (home space half, home surface 0.15); plan 789: for R different experiments the base is 14,000 + 8,000 x R (22,000 at one)."),
+        new ContractTuningRow("sciencePerResult", SciencePerResult, "[H]", "Plan 789: each different experiment beyond the first a science contract asks for (1, 2 or 3 by stars) adds this to its base."),
         new ContractTuningRow("flagBase", FlagBase, "[H]", "Plan 782: flag pay = base x (home 0.25, else the landing's factor)."),
         new ContractTuningRow("satelliteBase", SatelliteBase, "[H]", "Plan 782: satellite pay = base x orbit factor (equatorial 1, polar 1.3, specific 1.4) x reach; no home multiplier."),
         new ContractTuningRow("rescueBase", RescueBase, "[H]", "Plan 782: a person in orbit = base x reach; a part 1.6 times that; a part on a surface the whole landing-and-return factor; a compound adds half a rescue."),
         new ContractTuningRow("surveyBase", SurveyBase, "[H]", "Plan 782: survey pay = base + per-waypoint x sum of (place x distance factor 1 .. 2); stars set only the count of waypoints."),
         new ContractTuningRow("milestoneBase", MilestoneBase, "[H]", "Plan 782: milestone pay = base x goal (launch 0.15, space 0.6, splash 0.5, fly-by 0.7, orbit 1, landing 1.5) x place."),
+        new ContractTuningRow("capabilityWeightPower", CapabilityWeight(ContractCapabilities.Power), "[H]", "Plan 789: a capability counts by what it takes to build in the per-capability price: antenna 0.75, docking port 1.0, power 1.25 (the three weigh 3.0 together, as the flat price did). Counts of ports or watts are not asked, so not priced."),
         new ContractTuningRow("stationBase", StationBase, "[H]", "Plan 782: station pay = reach x (base + per crew + per capability + required tonnes x tonne price + part and crew requests); an outpost the same with its own numbers and the landing's factor."),
         new ContractTuningRow("expandCrew", ExpandCrew[ContractPrestige.Exceptional], "[H]", "Plan 783: seats an expansion of a station or an outpost adds: 2, 3 or 4 by prestige. The chance of an expansion offer (ContextualChance, 75 %, full at 2 assets), of a mobile outpost and of an asteroid station are the install's own [C]."),
         new ContractTuningRow("expansionBaseShare", ExpansionBaseShare, "[H]", "Plan 783: expansion pay = place x (share x the new build's base + its per-seat and per-capability prices for what is added)."),
@@ -336,11 +365,11 @@ public sealed class ContractTuning
         new ContractTuningRow("fieldResearchMinScience", FieldResearchMinScience, "[H]", "Plan 783: a subject must still be worth this much science to be asked for."),
         new ContractTuningRow("fieldResearchValueShare", FieldResearchValueShare, "[H]", "Plan 783: the science a research line asks for, as a share of what the subject would still bank (the owner's draft, 0.8)."),
         new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation (landed 1, flying low 0.4, high 0.6, space low 1, space high 1.2)."),
-        new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 786: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (ejection is not built)."),
-        new ContractTuningRow("armBase", ArmBase, "[H]", "Plan 786: asteroid recovery pay = base x (1 + per-class x class index) x place (an orbit the reach, a landing the landing's factor; home 1)."),
-        new ContractTuningRow("armPerClass", ArmPerClass, "[H]", "Plan 786: the share of the base each class above A adds."),
-        new ContractTuningRow("sentinelBase", SentinelBase, "[H]", "Plan 786: a mapping contract pays this x the objects x the install's ScanTypeBaseMultiplier (0.25) or ScanTypeClassMultiplier (0.3) [C]; the objects are the install's MinAsteroids and MaxAsteroids of the prestige [C]."),
-        new ContractTuningRow("sentinelClassChance", SentinelClassChance, "[H]", "Plan 786: how often a mapping contract asks for one size class (the install has the variant, not its chance); the inclination and eccentricity variants are not built."),
+        new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 790: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (ejection is not built)."),
+        new ContractTuningRow("armBase", ArmBase, "[H]", "Plan 790: asteroid recovery pay = base x (1 + per-class x class index) x place (an orbit the reach, a landing the landing's factor; home 1)."),
+        new ContractTuningRow("armPerClass", ArmPerClass, "[H]", "Plan 790: the share of the base each class above A adds."),
+        new ContractTuningRow("sentinelBase", SentinelBase, "[H]", "Plan 790: a mapping contract pays this x the objects x the install's ScanTypeBaseMultiplier (0.25) or ScanTypeClassMultiplier (0.3) [C]; the objects are the install's MinAsteroids and MaxAsteroids of the prestige [C]."),
+        new ContractTuningRow("sentinelClassChance", SentinelClassChance, "[H]", "Plan 790: how often a mapping contract asks for one size class (the install has the variant, not its chance); the inclination and eccentricity variants are not built."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

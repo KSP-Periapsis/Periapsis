@@ -371,7 +371,7 @@ public sealed partial class DemoFreePlaySession
                 foreach (var tank in inventory.Tanks)
                     resources[tank.Definition.Name] = (resources.TryGetValue(tank.Definition.Name, out var held) ? held : 0.0) + tank.Amount;
             }
-            // Plan 786: the size classes of the captured asteroids the vessel holds (an ARM contract asks for one).
+            // Plan 790: the size classes of the captured asteroids the vessel holds (an ARM contract asks for one).
             List<int>? heldRocks = null;
             if (capabilities.Contains(ContractCapabilities.Asteroid) && entry.AssemblyParts is { } holding)
             {
@@ -764,7 +764,7 @@ public sealed partial class DemoFreePlaySession
             _ => null,
         };
         if (!string.IsNullOrEmpty(ev.BodyName))
-            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId);
+            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId, ev.ExperimentId);
     }
 
     private void ContractsFlagPlanted(string body)

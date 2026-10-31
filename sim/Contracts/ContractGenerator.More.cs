@@ -351,6 +351,7 @@ public sealed partial class ContractGenerator
             capabilities.Add(pick);
         }
         capabilities.Sort(StringComparer.Ordinal);
+        var capabilityUnits = Pricing.CapabilityUnits(capabilities);
         var vesselWord = "@" + (station ? ContractTextKeys.StationWord : ContractTextKeys.OutpostWord);
         var contract = new Contract
         {
@@ -394,82 +395,95 @@ public sealed partial class ContractGenerator
         var request = PickBuildRequest(def, world, prestige, rng);
         if (request is not null && rng.NextDouble() < _tuning.BuildRequestChance)
         {
-            var tier = prestige.ToString();
-            var row = request.Row;
-            switch (request.Kind)
-            {
-                case "PART_REQUEST":
-                    contract.Parameters.Add(new ContractParameter
-                    {
-                        Id = 2,
-                        Kind = ParameterKind.HasPart,
-                        PartName = request.PartName,
-                        TitleKey = ContractTextKeys.SatellitePartParameter,
-                        TitleArgs = new List<string> { row.First("PartDescription") ?? world.PartTitle(request.PartName ?? ""), vesselWord },
-                    });
-                    break;
-                case "RESOURCE_REQUEST":
-                    var amount = row.TierNumber(tier, "Amount", 1000.0);
-                    // Plan 752 (our own design, an improvement on the original): a liquid fuel request is split between liquid fuel and oxidizer in the stock tank ratio, so the total stays the install amount and ordinary tanks meet it.
-                    var fuelRequest = row.First("Name") == "LiquidFuel";
-                    var fuelAmount = fuelRequest ? System.Math.Round(amount * StockFuelShare) : amount;
-                    contract.Parameters.Add(new ContractParameter
-                    {
-                        Id = 2,
-                        Kind = ParameterKind.HasResource,
-                        ResourceName = row.First("Name"),
-                        Amount = fuelAmount,
-                        TitleKey = ContractTextKeys.ResourceParameter,
-                        TitleArgs = new List<string> { fuelAmount.ToString("N0", CultureInfo.InvariantCulture), row.First("Title") ?? row.First("Name") ?? "", vesselWord },
-                    });
-                    if (fuelRequest)
-                    {
-                        var oxidizer = System.Math.Round(amount * (1.0 - StockFuelShare));
-                        contract.Parameters.Add(new ContractParameter
-                        {
-                            Id = 3,
-                            Kind = ParameterKind.HasResource,
-                            ResourceName = "Oxidizer",
-                            Amount = oxidizer,
-                            TitleKey = ContractTextKeys.ResourceParameter,
-                            TitleArgs = new List<string> { oxidizer.ToString("N0", CultureInfo.InvariantCulture), "Oxidizer", vesselWord },
-                        });
-                    }
-                    break;
-                default:
-                    var trait = row.First("Trait") ?? "Pilot";
-                    var number = (int)System.Math.Max(1.0, row.Number("Crew", 1.0));
-                    contract.Parameters.Add(new ContractParameter
-                    {
-                        Id = 2,
-                        Kind = ParameterKind.HasCrewTrait,
-                        Trait = trait,
-                        Count = number,
-                        TitleKey = ContractTextKeys.CrewParameter,
-                        TitleArgs = new List<string> { trait, vesselWord },
-                    });
-                    break;
-            }
-            sciMult = row.TierNumber(tier, "ScienceMultiplier", 1.0);
-            repMult = row.TierNumber(tier, "ReputationMultiplier", 1.0);
+            AddRequestParameters(contract, request, world, vesselWord, prestige.ToString(), null);
+            sciMult = request.Row.TierNumber(prestige.ToString(), "ScienceMultiplier", 1.0);
+            repMult = request.Row.TierNumber(prestige.ToString(), "ReputationMultiplier", 1.0);
         }
         // Plan 782 (owner, 2026-10-29): price what is required, not just the place. A request's own funds multiplier no longer applies; its stored resources cost what lifting them costs (per tonne), a requested part
         // or crew trait its own price, all times the place's factor. A fuel depot around a far moon pays far more than an empty can in home orbit.
         var requiredTonnes = contract.Parameters.Where(p => p.Kind == ParameterKind.HasResource).Sum(p => (p.Amount ?? 0.0) * _tuning.ResourceTonnesPerUnit);
         var partRequests = contract.Parameters.Count(p => p.Kind == ParameterKind.HasPart);
         var crewRequests = contract.Parameters.Where(p => p.Kind == ParameterKind.HasCrewTrait).Sum(p => System.Math.Max(1, p.Count ?? 1));
-        var buildPay = Pricing.BuildPay(body, station, crew, capabilityCount, requiredTonnes, partRequests, crewRequests);
+        var buildPay = Pricing.BuildPay(body, station, crew, capabilityUnits, requiredTonnes, partRequests, crewRequests);
         contract.Rewards = Priced(def, prestige, buildPay * variantFunds, PlaceFactor(body, landing: !station), sciMult, repMult);
         if (contract.Parameters.Count > 1 && request is { Kind: "PART_REQUEST" } && request.Row.Number("MinimumScience") > 0.0)
             contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, request.Row.Number("MinimumScience"));
         return contract;
     }
 
+    /// <summary>
+    /// Adds the companion parameter(s) of a request row (a part, a resource, a crew trait) to a build or an expansion. <paramref name="existing"/> is the vessel an expansion enlarges (plan 789): what it already
+    /// holds of a resource or of a trait is added to the amount asked, so the request is "this much more" and not met on the day it is offered; null for a new build.
+    /// </summary>
+    private static void AddRequestParameters(Contract contract, BuildRequest request, ContractWorldInfo world, string vesselWord, string tier, VesselObservation? existing)
+    {
+        var row = request.Row;
+        switch (request.Kind)
+        {
+            case "PART_REQUEST":
+                contract.Parameters.Add(new ContractParameter
+                {
+                    Id = 2,
+                    Kind = ParameterKind.HasPart,
+                    PartName = request.PartName,
+                    TitleKey = ContractTextKeys.SatellitePartParameter,
+                    TitleArgs = new List<string> { row.First("PartDescription") ?? world.PartTitle(request.PartName ?? ""), vesselWord },
+                });
+                break;
+            case "RESOURCE_REQUEST":
+                var amount = row.TierNumber(tier, "Amount", 1000.0);
+                // Plan 752 (our own design, an improvement on the original): a liquid fuel request is split between liquid fuel and oxidizer in the stock tank ratio, so the total stays the install amount and ordinary tanks meet it.
+                var fuelRequest = row.First("Name") == "LiquidFuel";
+                var fuelAmount = fuelRequest ? System.Math.Round(amount * StockFuelShare) : amount;
+                fuelAmount += existing is null ? 0.0 : System.Math.Round(existing.ResourceAmount(row.First("Name") ?? ""));
+                contract.Parameters.Add(new ContractParameter
+                {
+                    Id = 2,
+                    Kind = ParameterKind.HasResource,
+                    ResourceName = row.First("Name"),
+                    Amount = fuelAmount,
+                    TitleKey = ContractTextKeys.ResourceParameter,
+                    TitleArgs = new List<string> { fuelAmount.ToString("N0", CultureInfo.InvariantCulture), row.First("Title") ?? row.First("Name") ?? "", vesselWord },
+                });
+                if (fuelRequest)
+                {
+                    var oxidizer = System.Math.Round(amount * (1.0 - StockFuelShare)) + (existing is null ? 0.0 : System.Math.Round(existing.ResourceAmount("Oxidizer")));
+                    contract.Parameters.Add(new ContractParameter
+                    {
+                        Id = 3,
+                        Kind = ParameterKind.HasResource,
+                        ResourceName = "Oxidizer",
+                        Amount = oxidizer,
+                        TitleKey = ContractTextKeys.ResourceParameter,
+                        TitleArgs = new List<string> { oxidizer.ToString("N0", CultureInfo.InvariantCulture), "Oxidizer", vesselWord },
+                    });
+                }
+                break;
+            default:
+                var trait = row.First("Trait") ?? "Pilot";
+                var number = (int)System.Math.Max(1.0, row.Number("Crew", 1.0))
+                    + (existing is null ? 0 : existing.TraitsAboard.Count(t => string.Equals(t, trait, StringComparison.OrdinalIgnoreCase)));
+                contract.Parameters.Add(new ContractParameter
+                {
+                    Id = 2,
+                    Kind = ParameterKind.HasCrewTrait,
+                    Trait = trait,
+                    Count = number,
+                    TitleKey = ContractTextKeys.CrewParameter,
+                    TitleArgs = new List<string> { trait, vesselWord },
+                });
+                break;
+        }
+    }
+
     /// <summary>Liquid fuel share of a stock tank's propellant (0.9 of 0.9 + 1.1 units per unit of capacity; measured from the install's tank configs, plan 752).</summary>
     private const double StockFuelShare = 0.9 / 2.0;
 
-    /// <summary>One of the type's request rows the player's parts and crew allow, chosen by the row's weight for the prestige (<c>null</c> when there is none).</summary>
-    private BuildRequest? PickBuildRequest(ContractTypeDef def, ContractWorldInfo world, ContractPrestige prestige, ContractRandom rng)
+    /// <summary>
+    /// One of the type's request rows the player's parts and crew allow, chosen by the row's weight for the prestige (<c>null</c> when there is none). For an expansion (<paramref name="existing"/>, plan 789) a
+    /// part the vessel already carries is not asked for again.
+    /// </summary>
+    private BuildRequest? PickBuildRequest(ContractTypeDef def, ContractWorldInfo world, ContractPrestige prestige, ContractRandom rng, VesselObservation? existing = null)
     {
         var eligible = new List<BuildRequest>();
         foreach (var row in def.Requests)
@@ -477,7 +491,7 @@ public sealed partial class ContractGenerator
             switch (row.Kind)
             {
                 case "PART_REQUEST":
-                    if (row.All("Part").FirstOrDefault(world.PartUnlocked) is { } part)
+                    if (row.All("Part").FirstOrDefault(name => world.PartUnlocked(name) && (existing is null || !existing.Parts.Any(r => ContractPartNames.Same(r.Name, name)))) is { } part)
                         eligible.Add(new BuildRequest(row, row.Kind, part));
                     break;
                 case "RESOURCE_REQUEST":
@@ -600,11 +614,12 @@ public sealed partial class ContractGenerator
         }
         var bodyFactor = chosen.Max(c => c.Body.RewardFactor);
         var fundsFactor = _tuning.PrestigeFunds[prestige] * bodyFactor;
-        // Plan 748, our own design (an improvement on the original, [H] owner-chosen): the fare of each destination is body factor x (base + per tourist x tourists) x trip factor, summed;
-        // reputation scales by the same body x trip factors (a one-tourist home orbit stays at the install's base). The fare takes no prestige factor: more stars
+        // Plan 748, our own design (an improvement on the original, [H] owner-chosen): the fare of each destination is place factor x (base + per tourist x tourists), summed;
+        // reputation scales by the same place factors (a one-tourist home orbit stays at the install's base). The fare takes no prestige factor: more stars
         // already mean more tourists and harder trips (owner, 2026-10-29).
-        var fare = chosen.Sum(c => c.Body.RewardFactor * (_tuning.TourFareBase + _tuning.TourFarePerTourist * names.Count) * _tuning.TourTripFactor(c.Goal));
-        var tripSum = chosen.Sum(c => c.Body.RewardFactor * _tuning.TourTripFactor(c.Goal));
+        // Plan 789: the place factor is plan 782's (landing, reach, fly-by, hop), not the recovery slot.
+        var fare = chosen.Sum(c => Pricing.TourStopFactor(c.Body, c.Goal) * (_tuning.TourFareBase + _tuning.TourFarePerTourist * names.Count));
+        var tripSum = chosen.Sum(c => Pricing.TourStopFactor(c.Body, c.Goal));
         var reputationFactor = _tuning.PrestigeReputation[prestige] * tripSum;
         contract.Rewards = new ContractRewards
         {

@@ -112,6 +112,30 @@ public class ContractPricingTests
     }
 
     [Fact]
+    public void Science_for_more_experiments_a_tour_by_the_place_factors_and_capabilities_by_what_they_take_to_build()
+    {
+        var pricing = new ContractPricing(Tuning());
+        var home = Info("Home", true, null);
+        var moon = Info("Moon", false, null, 2.0);
+        // Science: 14,000 + 8,000 x R at the place (one result is the base, 22,000, as before).
+        Assert.Equal(22_000.0, pricing.SciencePay(moon, ScienceScope.Space) / pricing.Reach(moon), 6);
+        Assert.Equal(14_000.0 + 8_000.0 * 3.0, pricing.SciencePay(moon, ScienceScope.Space, 3) / pricing.Reach(moon), 6);
+        Assert.Equal(new[] { 1, 2, 3 }, new[] { ContractPrestige.Trivial, ContractPrestige.Significant, ContractPrestige.Exceptional }.Select(ContractPricing.ScienceResults).ToArray());
+        // A tour: a landing is the landing's factor (no 2.5 trip factor on top), an orbit the reach, a fly-by 0.7 of it, a hop to space 0.6.
+        Assert.Equal(PricingFixtureNumbers.MoonLand, pricing.TourStopFactor(moon, SituationGoal.Landed), 9);
+        Assert.Equal(2.0, pricing.TourStopFactor(moon, SituationGoal.Orbit), 9);
+        Assert.Equal(1.4, pricing.TourStopFactor(moon, SituationGoal.Flyby), 9);
+        Assert.Equal(0.6, pricing.TourStopFactor(home, SituationGoal.Space), 9);
+        Assert.Equal(1.0, pricing.TourStopFactor(home, SituationGoal.Orbit), 9);
+        // Capabilities: antenna 0.75, docking port 1, power 1.25 of the per-capability price; all three weigh 3, as the flat price did.
+        Assert.Equal(3.0, pricing.CapabilityUnits(ContractCapabilities.All), 9);
+        Assert.Equal(0.75, pricing.CapabilityUnits(new[] { ContractCapabilities.Antenna }), 9);
+        Assert.Equal(60_000.0 + 20_000.0 + 8_000.0 * 1.25, pricing.BuildPay(home, station: true, crew: 2, capabilities: pricing.CapabilityUnits(new[] { ContractCapabilities.Power }), requiredTonnes: 0, partRequests: 0, crewRequests: 0), 6);
+        // An expansion's request rows are priced as a new build's: a part 10,000 and a pilot 6,000 more at home.
+        Assert.Equal(44_000.0 + 16_000.0, pricing.ExpansionPay(home, true, 2, 0, 0.0, 1, 1), 6);
+    }
+
+    [Fact]
     public void A_part_recovery_pays_clearly_above_a_rescue_at_the_same_place_and_a_landed_one_more()
     {
         var pricing = new ContractPricing(Tuning());

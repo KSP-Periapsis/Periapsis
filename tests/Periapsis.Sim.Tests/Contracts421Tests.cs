@@ -340,6 +340,58 @@ public class Contracts421Tests
         Assert.True(f.SciencePoints > points); // the contract's 3 (times prestige and body) and the milestone's
     }
 
+    [Fact]
+    public void A_science_contract_asks_for_as_many_different_experiments_as_it_has_stars_and_pays_for_each()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var science = f.Engine.Offered.Where(o => o.TypeName == ContractTypes.Science).ToList();
+        Assert.NotEmpty(science);
+        foreach (var o in science)
+        {
+            var p = o.Parameters[0];
+            var results = ContractPricing.ScienceResults(o.Prestige);
+            Assert.Equal(results, p.Count);
+            var body = o.Body == "Home" ? ContractFixture.Home : ContractFixture.Moon;
+            var pay = f.Engine.Generator.Pricing.SciencePay(body, p.Scope!.Value, results);
+            Assert.Equal(System.Math.Round(pay), o.Rewards.AdvanceFunds + o.Rewards.RewardFunds, 0);
+        }
+        // Three stars: the same experiment twice does not count, a third different one completes it; a result with no experiment named counts as one of its own.
+        var (g, c) = Accepted(ContractTypes.Science);
+        var asked = c.Parameters[0];
+        asked.Count = 3;
+        g.Engine.OnScience(asked.Body!, asked.Scope, g.Ut + 1, null, "temperatureScan");
+        g.Engine.OnScience(asked.Body!, asked.Scope, g.Ut + 2, null, "temperatureScan");
+        Assert.Equal(ContractState.Active, c.State);
+        Assert.Single(asked.Results);
+        g.Engine.OnScience(asked.Body!, asked.Scope, g.Ut + 3, null, "barometerScan");
+        Assert.Equal(ContractState.Active, c.State);
+        g.Engine.OnScience(asked.Body!, asked.Scope, g.Ut + 4, null, "gravityScan");
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void A_milestone_at_another_body_is_paid_once_in_all_the_rest_comes_with_the_explore_offer()
+    {
+        var f = new ContractFixture().WithProgress("Launch", "Space", "Orbit:Home");
+        f.Engine.OfferProgressChain = true;
+        var pricing = f.Engine.Generator.Pricing;
+        var moon = ContractFixture.Moon;
+        // The passive part at the moon is PassiveBodyRatio (0.3; the fixture's catalogue names none, so the default) of the step, the offer for the step pays the other 0.7: 1.0 in all, as at home 0.2 + 0.8.
+        Assert.Equal(0.3, f.Engine.Tuning.MilestoneFraction(false), 9);
+        Assert.Equal(0.2, f.Engine.Tuning.MilestoneFraction(true), 9);
+        f.Engine.EnsureProgressOffers(f.Ut);
+        var offer = f.Engine.Offered.First(o => o.TypeName == ContractTypes.Explore);
+        Assert.Equal("Flyby:Moon", offer.Milestone);
+        var total = pricing.MilestonePay("Flyby", moon);
+        var funds = f.State.Funds;
+        f.Engine.ReachMilestone("Flyby:Moon", "Moon", f.Ut + 1);
+        var passive = f.State.Funds - funds;
+        Assert.Equal(System.Math.Round(total * 0.3), passive, 6);
+        Assert.Equal(System.Math.Round(total * 0.7), offer.Rewards.RewardFunds, 0);
+        Assert.Equal(total, passive + offer.Rewards.RewardFunds, 0);
+    }
+
     private static ContractParameter TestParameter(Contract c) => c.Parameters.Single(p => p.Kind == ParameterKind.TestPart);
 
     /// <summary>Makes the accepted test a flying one at 1000 to 5000 m (the fixture engine's limits), whatever situation the generator drew.</summary>
@@ -892,7 +944,8 @@ public class Contracts421Tests
         Assert.Contains("Flyby:Moon", f.State.Contracts.Milestones);
         Assert.Contains("Land:Moon", f.State.Contracts.Milestones);
         // Plan 782: a fly-by is 0.7 of the moon's reach (factor 2 from the recovery-slot stand-in), a landing 1.5 of its landing factor, of the 50,000 base.
-        Assert.Equal(funds + System.Math.Round(50_000 * 0.7 * 2.0) + System.Math.Round(50_000 * 1.5 * PricingFixtureNumbers.MoonLand), f.State.Funds, 9);
+        // Plan 789: the step is paid in two parts (the explore offer pays the rest), so the passive part at another body is PassiveBodyRatio (0.3) of it.
+        Assert.Equal(funds + System.Math.Round(50_000 * 0.7 * 2.0 * 0.3) + System.Math.Round(50_000 * 1.5 * PricingFixtureNumbers.MoonLand * 0.3), f.State.Funds, 9);
     }
 
     [Fact]

@@ -103,10 +103,10 @@ public enum ParameterKind
     /// <summary>Plan 783 (our own design, field research): bring back the result of one experiment at one body, situation and biome (the science subject), which the player has not collected yet.</summary>
     ResearchSubject,
 
-    /// <summary>Plan 786 (the install's ARM type): hold a captured asteroid of one size class at a body, in orbit of it or landed on it, that was not held when the contract was accepted.</summary>
+    /// <summary>Plan 790 (the install's ARM type): hold a captured asteroid of one size class at a body, in orbit of it or landed on it, that was not held when the contract was accepted.</summary>
     DeliverAsteroid,
 
-    /// <summary>Plan 786 (the install's Sentinel type): have survey telescopes find a number of unknown objects (of one size class, or any).</summary>
+    /// <summary>Plan 790 (the install's Sentinel type): have survey telescopes find a number of unknown objects (of one size class, or any).</summary>
     MapAsteroids,
 }
 
@@ -346,11 +346,15 @@ public sealed class ContractParameter
     [JsonProperty("biome", NullValueHandling = NullValueHandling.Ignore)]
     public string? BiomeName { get; set; }
 
-    /// <summary>Plan 786: the asteroid size class (0..8, A..I) a <see cref="ParameterKind.DeliverAsteroid"/> asks to hold, or a <see cref="ParameterKind.MapAsteroids"/> asks to find; null for any class (mapping only).</summary>
+    /// <summary>Plan 790: the asteroid size class (0..8, A..I) a <see cref="ParameterKind.DeliverAsteroid"/> asks to hold, or a <see cref="ParameterKind.MapAsteroids"/> asks to find; null for any class (mapping only).</summary>
     [JsonProperty("rockClass", NullValueHandling = NullValueHandling.Ignore)]
     public int? RockClass { get; set; }
 
-    /// <summary>Plan 786: how many unknown objects the survey has found for a <see cref="ParameterKind.MapAsteroids"/> so far (its goal is <see cref="Count"/>).</summary>
+    /// <summary>Plan 789: the different experiments a <see cref="ParameterKind.ReturnScience"/> of <see cref="Count"/> results has seen at its place so far (a contract without a count takes any one result).</summary>
+    [JsonProperty("results")]
+    public List<string> Results { get; set; } = new();
+
+    /// <summary>Plan 790: how many unknown objects the survey has found for a <see cref="ParameterKind.MapAsteroids"/> so far (its goal is <see cref="Count"/>).</summary>
     [JsonProperty("mapped")]
     public int Mapped { get; set; }
 
@@ -554,10 +558,10 @@ public static class ContractTypes
     /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
     public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch, Arm, Sentinel };
 
-    /// <summary>Plan 786: the install's asteroid recovery type (<c>ARM</c>): capture an asteroid and bring it to a body.</summary>
+    /// <summary>Plan 790: the install's asteroid recovery type (<c>ARM</c>): capture an asteroid and bring it to a body.</summary>
     public const string Arm = "ARM";
 
-    /// <summary>Plan 786: the install's survey type (<c>Sentinel</c>): find unknown objects with a survey telescope.</summary>
+    /// <summary>Plan 790: the install's survey type (<c>Sentinel</c>): find unknown objects with a survey telescope.</summary>
     public const string Sentinel = "Sentinel";
 
     /// <summary>

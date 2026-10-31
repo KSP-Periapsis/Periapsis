@@ -81,15 +81,23 @@ public sealed class ContractPricing
     }
 
     /// <summary>The total pay of a science contract: one result at a body, in space (the place's reach) or on the surface (its landing); home space is a hop, half the base.</summary>
-    public double SciencePay(ContractBodyInfo body, ScienceScope scope)
+    public double SciencePay(ContractBodyInfo body, ScienceScope scope, int results = 1)
     {
+        // Plan 789: a contract asking for R different experiments pays (base - per result) + per result x R, so one result is the base as before.
+        var units = _tuning.ScienceBase + _tuning.SciencePerResult * (System.Math.Max(1, results) - 1);
         if (body.IsHome)
-            return _tuning.ScienceBase * (scope == ScienceScope.Space ? 0.5 : 0.15);
-        return _tuning.ScienceBase * (scope == ScienceScope.Space ? Reach(body) : Land(body));
+            return units * (scope == ScienceScope.Space ? 0.5 : 0.15);
+        return units * (scope == ScienceScope.Space ? Reach(body) : Land(body));
     }
+
+    /// <summary>Plan 789: how many different experiments a science contract asks for: its stars (1, 2 or 3).</summary>
+    public static int ScienceResults(ContractPrestige prestige) => prestige switch { ContractPrestige.Significant => 2, ContractPrestige.Exceptional => 3, _ => 1 };
 
     /// <summary>The total pay of a flag: the landing itself is paid by its milestone, so the home flag is a quarter of the base and any other body its landing's factor.</summary>
     public double FlagPay(ContractBodyInfo body) => _tuning.FlagBase * (body.IsHome ? 0.25 : Land(body));
+
+    /// <summary>Plan 789: what a list of capabilities counts as in the per-capability price: the sum of their weights (antenna 0.75, docking port 1, power 1.25).</summary>
+    public double CapabilityUnits(IEnumerable<string> capabilities) => capabilities.Sum(_tuning.CapabilityWeight);
 
     /// <summary>The factor of a satellite's orbit: equatorial 1, polar 1.3 (more delta-v), a specific orbit 1.4.</summary>
     public static double SatelliteOrbitFactor(string kind) => kind switch { "Polar" => 1.3, "Specific" => 1.4, _ => 1.0 };
@@ -137,7 +145,7 @@ public sealed class ContractPricing
     /// The total pay of a station (the place's reach) or an outpost (the place's landing): a base, a share per crew seat and per capability, and the requirements priced as what they cost to lift:
     /// <paramref name="requiredTonnes"/> of resources, parts asked for. A fuel depot at a far body pays far more than an empty can in home orbit.
     /// </summary>
-    public double BuildPay(ContractBodyInfo body, bool station, int crew, int capabilities, double requiredTonnes, int partRequests, int crewRequests)
+    public double BuildPay(ContractBodyInfo body, bool station, int crew, double capabilities, double requiredTonnes, int partRequests, int crewRequests)
     {
         var place = station ? Reach(body) : Land(body);
         var units = station
@@ -150,12 +158,14 @@ public sealed class ContractPricing
     /// <summary>
     /// Plan 783: the pay of expanding a station (the place's reach) or an outpost (the place's landing): a share of the new build's base, plus its price per seat and per capability that the expansion adds, times the place.
     /// </summary>
-    public double ExpansionPay(ContractBodyInfo body, bool station, int addedCrew, int addedCapabilities)
+    public double ExpansionPay(ContractBodyInfo body, bool station, int addedCrew, double addedCapabilities, double requiredTonnes = 0.0, int partRequests = 0, int crewRequests = 0)
     {
         var place = station ? Reach(body) : Land(body);
         var units = station
             ? _tuning.StationBase * _tuning.ExpansionBaseShare + _tuning.StationPerCrew * addedCrew + _tuning.StationPerCapability * addedCapabilities
             : _tuning.OutpostBase * _tuning.ExpansionBaseShare + _tuning.OutpostPerCrew * addedCrew + _tuning.OutpostPerCapability * addedCapabilities;
+        // Plan 789: the request rows an expansion carries are priced as a new build's.
+        units += requiredTonnes * _tuning.ResourceTonnePrice + partRequests * _tuning.PartRequestPrice + crewRequests * _tuning.CrewRequestPrice;
         return units * place;
     }
 
@@ -181,11 +191,15 @@ public sealed class ContractPricing
         }
     }
 
-    /// <summary>Plan 786: the total pay of an asteroid recovery: the base, more for each size class above A, times the place (home 1, else the landing's factor for a landing, the reach's for an orbit).</summary>
+    /// <summary>Plan 789: the factor of one tour destination, the plan 782 place factors: a landing the landing's, an orbit the reach's, a fly-by 0.7 of it, a hop to space (home only) 0.6; home is 1.</summary>
+    public double TourStopFactor(ContractBodyInfo body, SituationGoal goal) =>
+        _tuning.TourTripFactor(goal) * (goal == SituationGoal.Landed ? Land(body) : Reach(body));
+
+    /// <summary>Plan 790: the total pay of an asteroid recovery: the base, more for each size class above A, times the place (home 1, else the landing's factor for a landing, the reach's for an orbit).</summary>
     public double ArmPay(ContractBodyInfo body, int sizeClass, bool landing) =>
         _tuning.ArmBase * (1.0 + _tuning.ArmPerClass * System.Math.Max(0, sizeClass)) * (body.IsHome ? 1.0 : landing ? Land(body) : Reach(body));
 
-    /// <summary>Plan 786: the total pay of a mapping contract: the objects times the per-object pay times the install's multiplier of the variant (0.25 any object, 0.3 one class).</summary>
+    /// <summary>Plan 790: the total pay of a mapping contract: the objects times the per-object pay times the install's multiplier of the variant (0.25 any object, 0.3 one class).</summary>
     public double SentinelPay(int objects, double typeMultiplier) => _tuning.SentinelBase * objects * typeMultiplier;
 
     /// <summary>Plan 783: the total pay of a field research contract: the science base times the share, times each experiment's unit at the place.</summary>

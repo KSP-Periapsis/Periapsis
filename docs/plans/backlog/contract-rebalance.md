@@ -1,9 +1,7 @@
-# Backlog: contract reward rebalance, what plan 782 left
+# Backlog: contract reward rebalance, what plans 782 and 789 left
 
-Plan 782 did the pricing (per-body difficulty from the body data, goal and place factors, requirements priced, part recovery above rescue, the survey science rule). What remains, all `[H]`, our own design:
+Plan 782 did the pricing (per-body difficulty from the body data, goal and place factors, requirements priced, part recovery above rescue, the survey science rule); plan 789 did science for R results, tourism on the place factors, the non-home milestone paid once and capability weights. What remains, all `[H]`, our own design:
 
-- **Science asks for R results.** The review proposed stars 1 / 2 / 3 = that many different experiments at the body, paid `place x (14,000 + 8,000 x R)`; today one result completes the contract (`OnScience` marks the parameter on any result) and it pays as R = 1. Needs a count on the science parameter and a distinct-experiment test.
-- **Time and risk of hand-flown goals.** The survey pays a distance factor (1 to 2); a far waypoint by plane or a precise rocket landing could pay more for the hours and the miss risk (owner principle).
-- **Capacity prices.** Stations and bases price seats, capabilities and required tonnes; lab, docking-port count and power capacity as separate terms are not (the contract asks for the three capabilities, not a count).
-- **Tourism** still scales by the install's recovery slot; move it to the same place factors (`ContractPricing`) and drop the trip factor where the landing factor already carries the risk.
-- **Check by play.** The constants (`DvScale` 1800, cap 120, bases 40,000) are first values; judge the pay against what a craft costs once a career has run, and tune in `ContractTuning` (every row is labelled).
+- **Time and risk of hand-flown goals.** The survey pays a distance factor (1 to 2); a far waypoint by plane or a precise rocket landing could pay more for the hours and the miss risk (owner principle, but no rule for how much; needs one).
+- **Capacity as a count.** Stations and bases price seats, capabilities (weighted) and required tonnes; a docking-port count and power capacity are not asked (the contract asks for the capability), so not priced; asking for them is a new requirement (owner). A lab is not a contract capability yet (the science lab is separate work).
+- **Check by play.** The constants (`DvScale` 1800, cap 120, bases 40,000, science 14,000 + 8,000 per result, capability weights) are first values; judge the pay against what a craft costs once a career has run, and tune in `ContractTuning` (every row is labelled).
