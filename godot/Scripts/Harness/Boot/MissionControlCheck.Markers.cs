@@ -309,6 +309,7 @@ public sealed partial class MissionControlCheck
             Flight.MapViewNode?.SetShown(false);
         });
         DoThenWait(() => { }, 3);
+        BuildAreaFlightSteps(); // plan 805
         BuildWaypointTargetSteps();
     }
 }

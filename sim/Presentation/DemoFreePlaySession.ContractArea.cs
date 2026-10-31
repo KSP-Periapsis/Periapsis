@@ -13,6 +13,20 @@ public sealed partial class DemoFreePlaySession
     public ContractArea? ContractAreaOf(int contractId) =>
         ContractsActive && Contracts!.Book.Find(contractId) is { IsAlive: true } contract ? ContractArea.Of(contract) : null;
 
+    /// <summary>Plan 805: the accepted contracts that ask for a place, in book order (id and title), for the flight map's choice of which area to show.</summary>
+    public List<(int Id, string Title)> ActiveContractsWithArea()
+    {
+        var list = new List<(int Id, string Title)>();
+        if (!ContractsActive)
+            return list;
+        foreach (var contract in Contracts!.Active)
+        {
+            if (contract.IsAlive && ContractArea.Of(contract) is not null)
+                list.Add((contract.Id, MissionControl.TitleOf(contract)));
+        }
+        return list;
+    }
+
     /// <summary>
     /// The raster of a place, made once on a worker thread and kept for the session (a place is the same until the game ends). The task completes with null when the body has no biome map or no biome of that name;
     /// callers poll <see cref="Task.IsCompleted"/> each frame and never wait.

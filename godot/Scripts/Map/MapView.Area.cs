@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
@@ -49,13 +50,23 @@ public sealed partial class MapView
     /// <summary>True while the highlighted contract's raster is still being made.</summary>
     public bool ContractAreaBuilding => _areaBuilding;
 
+    private string ContractTitleOf(int contractId)
+    {
+        foreach (var choice in FlightAreaChoices)
+        {
+            if (choice.Id == contractId)
+                return choice.Title;
+        }
+        return "";
+    }
+
     /// <summary>The row's detail line: the place and how many cells it covers.</summary>
     public string ContractAreaDetail()
     {
         if (_areaPlace is not { } place)
             return "";
         if (_area is { } node)
-            return place.Describe() + ": " + (node.Map.CellCount == 0 ? "no such ground on the body" : node.Map.CellCount.ToString("N0", CultureInfo.InvariantCulture) + " cells");
+            return (StationMode ? "" : ContractTitleOf(HighlightedContractId) + ", ") + place.Describe() + ": " + (node.Map.CellCount == 0 ? "no such ground on the body" : node.Map.CellCount.ToString("N0", CultureInfo.InvariantCulture) + " cells");
         return place.Describe() + (_areaBuilding ? ": working it out" : ": not on the map");
     }
 
@@ -67,6 +78,47 @@ public sealed partial class MapView
         FocusBody(bodyId);
     }
 
+    private List<(int Id, string Title)> _flightAreaChoices = new();
+    private ulong _flightAreaChoicesMsec = ulong.MaxValue;
+
+    /// <summary>Plan 805: the accepted contracts with a place that the flight map can show (read at most twice a second).</summary>
+    public IReadOnlyList<(int Id, string Title)> FlightAreaChoices
+    {
+        get
+        {
+            var now = Time.GetTicksMsec();
+            if (_flightAreaChoicesMsec == ulong.MaxValue || now - _flightAreaChoicesMsec > 500)
+            {
+                _flightAreaChoices = _session.ActiveContractsWithArea();
+                _flightAreaChoicesMsec = now;
+            }
+            return _flightAreaChoices;
+        }
+    }
+
+    /// <summary>
+    /// Plan 805: a press of the row in a flight's map steps through the accepted contracts that ask for a place (none, the first, the second, ...), because nothing else highlights a contract there; in the
+    /// station the row stays a plain switch for the contract viewed.
+    /// </summary>
+    public void CycleFlightContractArea()
+    {
+        var choices = _flightAreaChoices = _session.ActiveContractsWithArea();
+        _flightAreaChoicesMsec = Time.GetTicksMsec();
+        var index = -1;
+        for (var i = 0; i < choices.Count; i++)
+        {
+            if (choices[i].Id == HighlightedContractId)
+                index = i;
+        }
+        if (index + 1 < choices.Count)
+        {
+            HighlightContract(choices[index + 1].Id);
+            _areaOn = true;
+        }
+        else
+            HighlightContract(0);
+    }
+
     private void CreateContractAreaUi()
     {
         Overlays.Register(new OverlayEntry
@@ -74,10 +126,18 @@ public sealed partial class MapView
             Id = ContractAreaOverlayId,
             Group = "Contracts",
             Label = "Contract area",
-            Available = () => _areaPlace is not null,
-            IsOn = () => _areaOn,
-            Toggle = () => _areaOn = !_areaOn,
-            Detail = ContractAreaDetail,
+            Available = () => StationMode ? _areaPlace is not null : FlightAreaChoices.Count > 0,
+            IsOn = () => _areaOn && (StationMode || HighlightedContractId != 0),
+            Toggle = () =>
+            {
+                if (StationMode)
+                    _areaOn = !_areaOn;
+                else
+                    CycleFlightContractArea();
+            },
+            Detail = () => !StationMode && HighlightedContractId == 0
+                ? "press to pick a contract (" + FlightAreaChoices.Count + ")"
+                : ContractAreaDetail(),
         });
     }
 

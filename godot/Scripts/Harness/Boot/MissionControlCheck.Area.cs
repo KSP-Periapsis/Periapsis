@@ -151,6 +151,52 @@ public sealed partial class MissionControlCheck
         Check(northCells == 1, $"the 100 m disc at 40 degrees north must show as exactly its own texel (read {northCells} texels north of 30 degrees)");
     }
 
+    /// <summary>Plan 805: in a flight, the map's Overlays row picks which accepted contract's area to show (first press picks, second clears); numbers under <c>flightArea*</c>.</summary>
+    private void BuildAreaFlightSteps()
+    {
+        var id = 0;
+        Do(() =>
+        {
+            var home = HomeBody();
+            var deserts = Session.Biomes!.BiomesOf(home.Id).First(b => b.Name == "Deserts");
+            id = Offer(NewAreaContract(home.Name ?? "", deserts.DisplayName));
+            Check(Session.AcceptContract(id) is null, "the area contract must be accepted");
+            Flight.FlightHud!.ContractTracker!.Visible = false;
+            Flight.MapViewNode!.SetShown(true);
+        });
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var map = Flight.MapViewNode!;
+            var entry = map.Overlays.Entries.First(e => e.Id == MapView.ContractAreaOverlayId);
+            var before = new { available = entry.Available(), on = entry.IsOn(), shown = map.ContractAreaShown is not null, choices = map.FlightAreaChoices.Count, detail = entry.Detail(), highlighted = map.HighlightedContractId };
+            _report["flightAreaBefore"] = before;
+            Check(before.available && before.choices >= 1 && !before.on && !before.shown, "the flight map must list the area row, with nothing shown before a pick");
+            for (var i = 0; i <= before.choices && map.HighlightedContractId != id; i++)
+                entry.Toggle(); // each press steps to the next accepted contract with a place (a survey of an earlier step may be one)
+        });
+        WaitUntil(() => Flight.MapViewNode!.ContractAreaShown is not null && Flight.MapViewNode.ContractAreaMesh is { Visible: true }, 90, "the flight map with the picked contract's area drawn");
+        Do(() =>
+        {
+            var map = Flight.MapViewNode!;
+            var entry = map.Overlays.Entries.First(e => e.Id == MapView.ContractAreaOverlayId);
+            _report["flightAreaPicked"] = new { highlighted = map.HighlightedContractId, cells = map.ContractAreaShown!.CellCount, meshVisible = map.ContractAreaMesh?.Visible, on = entry.IsOn(), detail = entry.Detail() };
+            Check(map.HighlightedContractId == id && map.ContractAreaShown.CellCount > 0 && entry.IsOn(), "the picked contract's area must be drawn in the flight map");
+            for (var i = 0; i <= map.FlightAreaChoices.Count && map.HighlightedContractId != 0; i++)
+                entry.Toggle(); // steps past the later contracts and back to none
+        });
+        WaitUntil(() => Flight.MapViewNode!.ContractAreaShown is null, 30, "the flight map's area cleared");
+        Do(() =>
+        {
+            var map = Flight.MapViewNode!;
+            _report["flightAreaCleared"] = new { highlighted = map.HighlightedContractId, shown = map.ContractAreaShown is not null };
+            Check(map.HighlightedContractId == 0, "a second press must clear the flight map's area");
+            map.SetShown(false);
+            Check(Session.CancelContract(id) is null, "the area contract must be given up again");
+        });
+        WaitSeconds(0.3);
+    }
+
     private void BuildAreaStationSteps()
     {
         Vec3? centre = null;
