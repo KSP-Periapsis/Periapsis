@@ -383,6 +383,39 @@ public class WheelSteering228Tests
         Assert.Null(cleared.WheelSteerAutoAdjust);
     }
 
+    /// <summary>Owner, 2026-10-31: with no saved steering fields a rear gear stays straight; the player's toggle still turns it on.</summary>
+    [Fact]
+    public void An_unset_rear_wheel_does_not_steer_by_default_and_the_toggle_enables_it()
+    {
+        var s = Session(CraftText());
+        Assert.NotEqual(0.0, s.ResolvedWheelSteerSign(P, Nose));
+        var nose = s.WheelFootAlongNose(P, Nose);
+        var main = s.WheelFootAlongNose(P, Main);
+        Assert.True(System.Math.Abs(nose - main) > 1.0, "the fixture's two gears are on different axles");
+        var rear = nose > main ? Main : Nose;
+        var front = rear == Main ? Nose : Main;
+        Assert.True(s.WheelSteeringEnabled(P, front));
+        Assert.False(s.WheelSteeringEnabled(P, rear));
+        Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, rear));
+        Assert.Null(s.ToggleWheelSteeringEnabled(P, rear));
+        Assert.True(s.WheelSteeringEnabled(P, rear));
+        Assert.NotEqual(0.0, s.ResolvedWheelSteerSign(P, rear));
+    }
+
+    /// <summary>Plan 807: a Radial twin flipped along its own Y draws its strut down the part's +Y, so its hinge turn must be given the other way round; the primary and a twin flipped along another axis are not.</summary>
+    [Theory]
+    [InlineData(-1, 1.0)]
+    [InlineData(0, 1.0)]
+    [InlineData(2, 1.0)]
+    [InlineData(1, -1.0)]
+    public void The_drawn_steer_angle_follows_which_way_the_hinge_points(int mirrorAxis, double expected)
+    {
+        var part = new CraftAssemblyPart("w", "test.noseGear", new Pose(Vec3.Zero, Quat.Identity), 1.0, MirrorAxis: mirrorAxis);
+        var axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
+        var e = ContactElement.FromSpec("w", Spec("test.noseGear"), Vec3.Zero, axis, Vec3.UnitZ, 1000.0);
+        Assert.Equal(expected, DemoFreePlaySession.HingeSignOf(new[] { part }, 0, e));
+    }
+
     /// <summary>A stock Aeris 4A in miniature: the nose gear enabled, the main gear saved disabled, no autoSteeringAdjust key.</summary>
     [Fact]
     public void A_stock_Aeris_style_craft_steers_only_its_nose_wheel()
@@ -402,6 +435,9 @@ public class WheelSteering228Tests
         Assert.True(s.WheelFootAlongNose(P, Nose) > s.WheelSteerReference(P));
         Assert.True(s.WheelFootAlongNose(P, Main) < s.WheelSteerReference(P));
         Assert.Equal(-1.0, s.ResolvedWheelSteerSign(P, Nose));
+        // A saved steeringEnabled = True is the file's default and cannot be told from "unset": a rear wheel is off until the player enables it in flight.
+        Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, Main));
+        Assert.Null(s.ToggleWheelSteeringEnabled(P, Main));
         Assert.Equal(1.0, s.ResolvedWheelSteerSign(P, Main));
     }
 
@@ -416,11 +452,15 @@ public class WheelSteering228Tests
         Assert.Equal("ToggleWheelSteerDirection", DemoFreePlaySession.ActionToggleWheelSteerDirection);
 
         // The pod sits at the origin, the nose gear ahead of it and the main gear behind: the fixture's part config states
-        // no autoSteeringAdjust, so it defaults on and the main gear flips.
+        // no autoSteeringAdjust, so it defaults on and the main gear flips; the rear main gear is off by default (owner, 2026-10-31).
         Assert.Equal(1.0, s.ResolvedWheelSteerSign(P, Nose));
-        Assert.Equal(-1.0, s.ResolvedWheelSteerSign(P, Main));
-        Assert.Equal("Steering: Enabled", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteering).Label);
+        Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, Main));
+        Assert.Equal("Steering: Disabled", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteering).Label);
         Assert.Equal("Direction: Normal", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteerDirection).Label);
+
+        Assert.Null(s.ExecuteAction(P, Main, DemoFreePlaySession.ActionToggleWheelSteering));
+        Assert.Equal("Steering: Enabled", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteering).Label);
+        Assert.Equal(-1.0, s.ResolvedWheelSteerSign(P, Main));
 
         Assert.Null(s.ExecuteAction(P, Main, DemoFreePlaySession.ActionToggleWheelSteerDirection));
         Assert.Equal("Direction: Inverted", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteerDirection).Label);
@@ -430,7 +470,6 @@ public class WheelSteering228Tests
         Assert.Equal("Steering: Disabled", Action(s, Main, DemoFreePlaySession.ActionToggleWheelSteering).Label);
         Assert.Equal(0.0, s.ResolvedWheelSteerSign(P, Main));
 
-        Assert.Null(s.ExecuteAction(P, Main, DemoFreePlaySession.ActionToggleWheelSteering));
         Assert.Null(s.ExecuteAction(P, Main, DemoFreePlaySession.ActionToggleWheelSteerDirection));
         Assert.Null(s.World.Vessels[P].WheelSteerEnabled);
         Assert.Null(s.World.Vessels[P].WheelSteerInvert);

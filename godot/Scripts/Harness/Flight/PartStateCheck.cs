@@ -50,6 +50,8 @@ public sealed class PartStateCheck
     // Wheels: the physical sense of the turn, read from the drawn nodes in the Godot world (plan 278). Clockwise seen from above is a right turn.
     private double _noseClockwiseUnwrapped, _noseHeadingPrevious = double.NaN, _noseHeadingFirst = double.NaN;
     private double _steerNodeClockwiseMaxDeg;
+    private readonly Dictionary<int, (int Samples, double MaxErrorDeg, double MinAboutUp, int MirrorAxis)> _steerPerWheel = new();
+    private const double SteerWorldToleranceDegrees = 2.0;
     private readonly Dictionary<int, Basis> _spinLocalPrevious = new();
     private double _spinAboutLeftSumRad;
     private int _spinSenseFrames;
@@ -287,6 +289,19 @@ public sealed class PartStateCheck
                 var q = world.GetRotationQuaternion().Normalized();
                 var counterclockwise = q.GetAngle() * Math.Sign(q.GetAxis().Dot(up));
                 _steerNodeClockwiseMaxDeg = Math.Max(_steerNodeClockwiseMaxDeg, -counterclockwise * 180.0 / Math.PI);
+                // Plan 807: per wheel, the drawn hinge turn about the world up must be the snapshot's steering angle (clockwise positive: a right turn), so a Radial twin
+                // (flipped holder) turns exactly as its primary does, not the other way round and not about a tilted axis.
+                // The scenario holds a right turn, so the wheel's resolved sign says which way it must turn in the world: its magnitude is the snapshot's, its sense the sim's physical one.
+                var steerDeg = Math.Abs(parts[i].WheelSteeringAngleRadians) * 180.0 / Math.PI
+                    * (parts[i].PartInstanceId is { } steerId ? Math.Sign(_session.ResolvedWheelSteerSign(DemoFreePlaySession.PrimaryVesselIndex, steerId)) : 0);
+                if (Math.Abs(steerDeg) > 1.0 && q.GetAngle() > 1e-4)
+                {
+                    var clockwiseDeg = -counterclockwise * 180.0 / Math.PI;
+                    var aboutUp = Math.Abs(q.GetAxis().Dot(up));
+                    var row = _steerPerWheel.GetValueOrDefault(i);
+                    var error = Math.Abs(clockwiseDeg - steerDeg);
+                    _steerPerWheel[i] = (row.Samples + 1, Math.Max(row.MaxErrorDeg, error), Math.Min(row.MinAboutUp == 0 ? 1.0 : row.MinAboutUp, aboutUp), parts[i].MirrorAxis);
+                }
             }
             if (poses.Spin is { } spin && spin.Node.GetParentOrNull<Node3D>() is { } spinParent)
             {
@@ -504,7 +519,8 @@ public sealed class PartStateCheck
                 var turnSenseOk = noseClockwiseDeg > 5.0 && _steerNodeClockwiseMaxDeg > 1.0 && _spinSenseFrames > 0 && _spinAboutLeftSumRad > 0;
                 // Plan 645: a strut whose spring compressed more than a millimetre over the run must have been drawn moving into the hull with it (slope above zero).
                 var strutOk = _strutSums.Values.All(s => s.Sq < 1e-8 || s.Cross / s.Sq > 0.0);
-                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk || !strutOk;
+                var steerWorldOk = _steerPerWheel.Values.All(r => r.MaxErrorDeg < SteerWorldToleranceDegrees && r.MinAboutUp > 0.9);
+                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk || !strutOk || !steerWorldOk;
                 return new
                 {
                     samples = _wheelSamples,
@@ -525,6 +541,8 @@ public sealed class PartStateCheck
                         spinFrames = _spinSenseFrames,
                         within = turnSenseOk,
                     },
+                    steerWorldWithin = steerWorldOk,
+                    steerWorld = _steerPerWheel.Select(kv => new { partIndex = kv.Key, mirrorAxis = kv.Value.MirrorAxis, samples = kv.Value.Samples, maxErrorDegrees = Math.Round(kv.Value.MaxErrorDeg, 3), minAxisAboutUp = Math.Round(kv.Value.MinAboutUp, 3) }).ToList(),
                     gearGap = _gearGap,
                     strutWithin = strutOk,
                     strutSlope =_strutSums.Select(kv => new { partIndex = kv.Key, slope = Math.Round(kv.Value.Sq > 1e-12 ? kv.Value.Cross / kv.Value.Sq : -999.0, 3), compressionStepSq = kv.Value.Sq, strutStepSq = kv.Value.Dy2 }).ToList(),

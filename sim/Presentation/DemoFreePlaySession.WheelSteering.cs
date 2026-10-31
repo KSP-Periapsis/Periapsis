@@ -31,10 +31,13 @@ public sealed partial class DemoFreePlaySession
         && _wheelsByPartName.TryGetValue(name, out var spec)
         && WheelSteering.IsSteerable(spec);
 
-    /// <summary>A wheel's <c>steeringEnabled</c> (True when unset).</summary>
+    /// <summary>A wheel's <c>steeringEnabled</c>; when unset, True for a wheel ahead of the wheelbase midpoint and False behind it (<see cref="WheelSteering.DefaultEnabled"/>).</summary>
     public bool WheelSteeringEnabled(int vesselIndex, string partInstanceId) =>
         vesselIndex < 0 || vesselIndex >= World.Vessels.Count
-        || WheelSteering.Flag(World.Vessels[vesselIndex].WheelSteerEnabled, partInstanceId, true);
+        || WheelSteering.Flag(World.Vessels[vesselIndex].WheelSteerEnabled, partInstanceId, WheelSteeringDefaultEnabled(vesselIndex, partInstanceId));
+
+    private bool WheelSteeringDefaultEnabled(int vesselIndex, string partInstanceId) =>
+        WheelSteering.DefaultEnabled(WheelFootAlongNose(vesselIndex, partInstanceId), WheelSteerReference(vesselIndex));
 
     /// <summary>A wheel's <c>steeringInvert</c> (False when unset).</summary>
     public bool WheelSteeringInverted(int vesselIndex, string partInstanceId) =>
@@ -124,7 +127,7 @@ public sealed partial class DemoFreePlaySession
             return "not a steerable wheel";
         var entry = World.Vessels[vesselIndex];
         World.SetWheelSteering(vesselIndex,
-            WithFlag(entry.WheelSteerEnabled, partInstanceId, enabled, true),
+            WithFlag(entry.WheelSteerEnabled, partInstanceId, enabled, WheelSteeringDefaultEnabled(vesselIndex, partInstanceId)),
             WithFlag(entry.WheelSteerInvert, partInstanceId, inverted, false),
             entry.WheelSteerAutoAdjust);
         return null;

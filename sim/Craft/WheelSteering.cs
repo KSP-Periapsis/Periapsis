@@ -38,6 +38,12 @@ public static class WheelSteering
         return autoSteeringAdjust && footAlongNose < referenceAlongNose ? -sign : sign;
     }
 
+    /// <summary>
+    /// Whether a wheel that has no explicit <c>steeringEnabled</c> steers: only a wheel at or ahead of the wheelbase midpoint (owner, 2026-10-31: a rear gear stays
+    /// straight by default). The player's toggle stores an explicit value that wins.
+    /// </summary>
+    public static bool DefaultEnabled(double footAlongNose, double referenceAlongNose) => footAlongNose >= referenceAlongNose;
+
     /// <summary>Read a flag from a sparse part-id to bool map; <paramref name="fallback"/> when absent.</summary>
     public static bool Flag(System.Collections.Generic.IReadOnlyDictionary<string, bool>? map, string partInstanceId, bool fallback) =>
         map is not null && map.TryGetValue(partInstanceId, out var v) ? v : fallback;

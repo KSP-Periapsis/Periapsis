@@ -7936,7 +7936,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             elements[i] = elements[i] with
             {
                 SteerSign = WheelSteering.Resolve(
-                    WheelSteering.Flag(steerVessel.WheelSteerEnabled, wheelId, true),
+                    WheelSteering.Flag(steerVessel.WheelSteerEnabled, wheelId, WheelSteering.DefaultEnabled(Vec3.Dot(elements[i].AnchorVesselFrame, noseBody), steerReference)),
                     WheelSteering.Flag(steerVessel.WheelSteerInvert, wheelId, false),
                     Vec3.Dot(elements[i].AnchorVesselFrame, noseBody),
                     WheelSteering.Flag(steerVessel.WheelSteerAutoAdjust, wheelId, wheelSpec.AutoSteeringAdjust), steerReference),
@@ -8677,6 +8677,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return Vec3.Dot(axle, lateral) > 0 ? 1.0 : -1.0;
     }
 
+    /// <summary>
+    /// Plan 807: +1 or -1 so the drawn steering turn (about the part's own +Y, as the unflipped pose gives it) is a right turn for a positive command. The reference
+    /// wheel has that axis pointing up, against the suspension axis. A Radial twin that is flipped along its own Y draws its strut down the part's +Y, so the
+    /// unflipped hinge points the other way and the same angle turned the twin the wrong way round (owner, 2026-10-31).
+    /// </summary>
+    public static double HingeSignOf(IReadOnlyList<CraftAssemblyPart>? wheelParts, int index, ContactElement e)
+    {
+        if (wheelParts is not { } parts || index >= parts.Count)
+            return 1.0;
+        var hinge = CraftAssembly.AssemblyToBodyPosition(parts[index].LocalPose.Rotation.Rotate(Vec3.UnitY));
+        return Vec3.Dot(hinge, e.AxisVesselFrame) > 0 ? -1.0 : 1.0;
+    }
+
     /// <summary>Plan 341: no wheel is on the ground; each keeps turning and slows down.</summary>
     private void CoastWheelSpin(double dt)
     {
@@ -8709,7 +8722,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 rate = Physics.WheelSpin.Advance(rate, groundRate, states[i].InContact, dt);
                 spin += rate * dt;
             }
-            _wheelStates[i] = new WheelState(states[i].CompressionMetres, spin, command.Steer * e.SteerSign * e.SteerLimitRadians(state.Velocity.Magnitude), rate);
+            _wheelStates[i] = new WheelState(states[i].CompressionMetres, spin, command.Steer * e.SteerSign * HingeSignOf(_wheelParts, i, e) * e.SteerLimitRadians(state.Velocity.Magnitude), rate);
         }
     }
 
