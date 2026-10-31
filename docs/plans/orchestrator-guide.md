@@ -52,6 +52,9 @@ The owner streams bugs and ideas while testing. For each one:
 - **Big refactors (renames, moves across many files) run alone** (owner, 2026-10-31): start one only when no other agent
   is running, and start nothing else until it has merged.
 - Defaults: the original game's behaviour, values from install data or owner observations, guesses labelled `[H]`.
+- **Fewer photo checks** (owner, 2026-10-31: "please less photo-tests"): by default ask for no screenshot at all; check by
+  numbers. Ask for one only when the change is purely visual and the owner has to judge the look. Don't add extra
+  bodies or views to a check the owner didn't ask for.
 - **Visual checks:** one good image beats twenty poor ones (owner). Ask for a screenshot only when the result is visual,
   and then for one: a well-framed shot at normal quality showing the change, plus a "before" only when the difference
   needs comparing. Agents check everything else by numbers in the harness JSON, and open an image only when the
