@@ -23,7 +23,8 @@ A "gather scientific data" contract at the home body asked for a result splashed
 water. The generator must only pair a situation with a biome where it can happen: splashed only in biomes that hold
 water (shores, water, ice caps where the sea reaches), landed not in open water; check the same for field research
 (plan 783) and survey waypoints. Derive "has water" from the body's own data (ocean flag plus the biome map or terrain
-height below sea level), not a hand list.
+height below sea level), not a hand list. Owner: a desert may hold a river, so a biome counts as wet when any of its area
+lies below sea level on an ocean body; only biomes with no water at all lose the splashed situation.
 
 ### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
 
