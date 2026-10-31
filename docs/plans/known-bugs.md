@@ -86,6 +86,8 @@ decoupler, so the part below sits inside the decoupler. Compare the config's `no
 `ModuleDecouple` / model offset that moves it) with where our editor places the node and the drawn model's bottom;
 check node scaling (`rescaleFactor`, `scale`) for these parts. Test by numbers: the node at the drawn mesh's lowest
 point within 1 cm.
+Owner, later: staging the pea capsule must also release the cradle around it (its integrated decoupler/shroud part of
+the model jettisoned and drawn as separate debris, as the part's decouple/jettison modules say); today nothing comes off.
 
 ### Editor: removing the root part also removes the loose (ghost) parts - [reported, owner 2026-10-31]
 
