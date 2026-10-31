@@ -486,7 +486,7 @@ public sealed class TerrainNodes : IDisposable
         {
             // Plan 316: smooth surface normals (relief lighting) instead of radial ones, the detail family weights per vertex and the
             // tiling position (body-local metres modulo the tile period) for the shader. Water chunks keep radial normals.
-            var surfaceNormals = TerrainShadingRules.VertexNormals(data.PositionsLocal, centre);
+            var surfaceNormals = TerrainShadingRules.VertexNormals(data.PositionsLocal, centre, data.EdgeNeighboursLocal);
             var uvs = new Vector2[count];
             var elevations = new Vector2[count];
             var weights = new float[count * 4];

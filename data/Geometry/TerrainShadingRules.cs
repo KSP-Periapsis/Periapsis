@@ -334,7 +334,7 @@ public static class TerrainShadingRules
     /// the same surface slope an adjacent chunk gets, so chunks match at their seams to within the difference's order. Skirt vertices (after the
     /// grid) get the radial direction. <paramref name="centreWorld"/> orients the result outward.
     /// </summary>
-    public static Vec3d[] VertexNormals(Vec3d[] positionsLocal, Vec3d centreWorld)
+    public static Vec3d[] VertexNormals(Vec3d[] positionsLocal, Vec3d centreWorld, Vec3d[]? edgeNeighboursLocal = null)
     {
         const int n = TerrainChunk.VertsPerSide;
         var normals = new Vec3d[positionsLocal.Length];
@@ -342,12 +342,14 @@ public static class TerrainShadingRules
         {
             for (var c = 0; c < n; c++)
             {
-                var c0 = Math.Max(0, c - 1);
-                var c1 = Math.Min(n - 1, c + 1);
-                var r0 = Math.Max(0, r - 1);
-                var r1 = Math.Min(n - 1, r + 1);
-                var du = Sub(positionsLocal[r * n + c1], positionsLocal[r * n + c0]);
-                var dv = Sub(positionsLocal[r1 * n + c], positionsLocal[r0 * n + c]);
+                // With the ground one step outside the edges (south, east, north, west; see TerrainChunk.SampleEdgeRing) an edge vertex gets the same central difference the chunk across
+                // the edge gets, so the two agree on the normal there; without it the edge uses a one-sided difference (a step of the whole slope change between the two chunks' first intervals).
+                var du = edgeNeighboursLocal is null
+                    ? Sub(positionsLocal[r * n + Math.Min(n - 1, c + 1)], positionsLocal[r * n + Math.Max(0, c - 1)])
+                    : Sub(c == n - 1 ? edgeNeighboursLocal[1 * n + r] : positionsLocal[r * n + c + 1], c == 0 ? edgeNeighboursLocal[3 * n + r] : positionsLocal[r * n + c - 1]);
+                var dv = edgeNeighboursLocal is null
+                    ? Sub(positionsLocal[Math.Min(n - 1, r + 1) * n + c], positionsLocal[Math.Max(0, r - 1) * n + c])
+                    : Sub(r == n - 1 ? edgeNeighboursLocal[2 * n + c] : positionsLocal[(r + 1) * n + c], r == 0 ? edgeNeighboursLocal[0 * n + c] : positionsLocal[(r - 1) * n + c]);
                 var normal = Normalise(Cross(du, dv));
                 var world = Add(centreWorld, positionsLocal[r * n + c]);
                 if (Dot(normal, world) < 0.0)

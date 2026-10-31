@@ -170,6 +170,41 @@ public class TerrainShadingRulesTests
         Assert.InRange(normals[n * n].Y, 0.99, 1.0);
     }
 
+    /// <summary>The largest angle (radians) between the normals two side-by-side chunks of one face give the vertices of their shared edge.</summary>
+    private static double SharedEdgeNormalStep(bool withRing)
+    {
+        const int n = TerrainChunk.VertsPerSide;
+        const double radius = 200_000.0;
+        // A rough ground: a few hundred metres of relief with a wavelength of about six vertex spacings at this level.
+        static double Ground(double lat, double lon) => 600.0 * Math.Sin(lat * 120.0 + 0.3) * Math.Cos(lon * 140.0 - 0.7);
+        var west = new TerrainQuadtreeKey(0, 3, 2, 2);
+        var east = new TerrainQuadtreeKey(0, 3, 3, 2);
+        Vec3d[] Normals(TerrainQuadtreeKey key, out TerrainChunk.MeshData mesh)
+        {
+            mesh = TerrainChunk.Build(key, radius, TerrainChunk.SampleGrid(key, Ground), 1.0, 50.0, true,
+                withRing ? TerrainChunk.SampleEdgeRing(key, Ground) : null);
+            return TerrainShadingRules.VertexNormals(mesh.PositionsLocal, mesh.CentreWorld, mesh.EdgeNeighboursLocal);
+        }
+        var a = Normals(west, out _);
+        var b = Normals(east, out _);
+        var worst = 0.0;
+        for (var r = 0; r < n; r++)
+        {
+            var na = a[r * n + n - 1];
+            var nb = b[r * n];
+            worst = Math.Max(worst, Math.Acos(Math.Clamp(na.X * nb.X + na.Y * nb.Y + na.Z * nb.Z, -1.0, 1.0)));
+        }
+        return worst;
+    }
+
+    [Fact]
+    public void Chunks_that_share_an_edge_agree_on_its_normals_with_the_ring_and_do_not_without_it()
+    {
+        // Moon seam: an edge vertex used a one-sided difference toward its own chunk, so the two chunks lit the same edge differently (a line across the ground).
+        Assert.True(SharedEdgeNormalStep(withRing: true) < 1e-6);
+        Assert.True(SharedEdgeNormalStep(withRing: false) > 0.01);
+    }
+
     [Fact]
     public void ProceduralGround_Plan326_FadesOutAndHomeBodyUsesFamilyColours()
     {

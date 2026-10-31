@@ -80,6 +80,7 @@ public sealed class BodyLookCheck
 
     private object? _alignment;
     private TerrainNodes.NormalStepStats? _normalSteps;
+    private readonly List<object> _farNormalSteps = new();
 
     public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun, (double Lat, double Lon)? at = null, double sunElevationDegrees = 40.0)
     {
@@ -185,6 +186,16 @@ public sealed class BodyLookCheck
             _log($"[Periapsis.Godot] bodylook: body {_bodyId} point lat {lat * 180 / Math.PI:F2} lon {lon * 180 / Math.PI:F2} elevation {elevation:F0} m");
         }
         Place(root);
+        // PERIAPSIS_LOOK_PARAM=name=value,name=value: float shader parameters set on the terrain material (a switch to find what draws a line: debug_albedo=1 shows the colour without lighting, relief_on=0 the mesh normal alone).
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_PARAM") is { Length: > 0 } paramText && _bodies.TerrainMaterialFor(_bodyId) is { } paramMaterial)
+        {
+            foreach (var pair in paramText.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = pair.Split('=');
+                if (parts.Length == 2 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                    paramMaterial.SetShaderParameter(parts[0], v);
+            }
+        }
         _setSun(_at is null || RealSun ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
         var terrain = _bodies.TerrainFor(_bodyId);
         var globe = FarGlobe();
@@ -212,6 +223,14 @@ public sealed class BodyLookCheck
             // The shading seam between chunks: the normals two chunks give the same edge position within the window, against neighbouring vertices of one chunk.
             _normalSteps = terrain.NormalSteps(_ground, 1000.0);
             _log($"[Periapsis.Godot] bodylook: chunk-edge normal steps within 1000 m: {_normalSteps}");
+        }
+        if (terrain is not null && HeightAbove() > 2000.0)
+        {
+            // A camera high up sees the coarse chunks: the same measure over the ground it looks at (three times the height around the point).
+            var radius = 3.0 * HeightAbove();
+            var far = terrain.NormalSteps(_ground, radius);
+            _farNormalSteps.Add(new { heightMetres = HeightAbove(), withinMetres = radius, steps = far });
+            _log($"[Periapsis.Godot] bodylook: chunk-edge normal steps within {radius:F0} m: {far}");
         }
         var name = $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png";
         var path = Path.Combine(_outDir, name);
@@ -292,7 +311,7 @@ public sealed class BodyLookCheck
         _phase = Phase.Done;
     }
 
-    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, chunkEdgeNormalSteps = _normalSteps, globeAlignment = _alignment, globeGpuAb = _abResults } };
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, chunkEdgeNormalSteps = _normalSteps, farChunkEdgeNormalSteps = _farNormalSteps, globeAlignment = _alignment, globeGpuAb = _abResults } };
 
     private static bool IsSea(Color c) => c.B >= c.G && c.B > c.R * 1.3f;
 

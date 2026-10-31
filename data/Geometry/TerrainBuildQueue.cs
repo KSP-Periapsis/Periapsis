@@ -203,7 +203,9 @@ public sealed class TerrainBuildQueue : IDisposable
             _cache?.Store(key, grid);
         }
 
-        var terrain = TerrainChunk.Build(key, _bodyRadius, grid, _displacementScale, _skirtDepth(key));
+        // The ground one step outside the edges (136 samples): an edge vertex's normal is then a central difference that the chunk across the edge also gets.
+        var terrain = TerrainChunk.Build(key, _bodyRadius, grid, _displacementScale, _skirtDepth(key),
+            edgeRingElevationsMetres: TerrainChunk.SampleEdgeRing(key, _sampler));
         TerrainChunk.MeshData? water = _buildWater && terrain.MinElevationMetres < 0.0
             ? TerrainChunk.GenerateWater(key, _bodyRadius)
             : null;

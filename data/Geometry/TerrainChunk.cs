@@ -32,12 +32,18 @@ public static class TerrainChunk
         public double[] ElevationsMetres { get; }
         public double MinElevationMetres { get; }
         public double MaxElevationMetres { get; }
+        /// <summary>
+        /// The ground one grid step outside each edge (south, east, north, west, <see cref="VertsPerSide"/> each, see <see cref="SampleEdgeRing"/>), in the same local frame as
+        /// <see cref="PositionsLocal"/>, or null when it was not sampled. It lets an edge vertex's normal be a central difference, so two chunks that share an edge agree on it.
+        /// </summary>
+        public Vec3d[]? EdgeNeighboursLocal { get; }
 
         public MeshData(
             Vec3d[] positionsLocal, Vec3d centreWorld,
             (double U, double V)[] uvs, int[] triangles, double[] elevationsMetres,
-            double minElevationMetres, double maxElevationMetres)
+            double minElevationMetres, double maxElevationMetres, Vec3d[]? edgeNeighboursLocal = null)
         {
+            EdgeNeighboursLocal = edgeNeighboursLocal;
             PositionsLocal = positionsLocal;
             CentreWorld = centreWorld;
             Uvs = uvs;
@@ -105,15 +111,49 @@ public static class TerrainChunk
         return grid;
     }
 
+    /// <summary>
+    /// Elevation in metres one grid step outside each edge, <see cref="VertsPerSide"/> values per side in the order south (row -1), east (column <see cref="QuadsPerSide"/> + 1),
+    /// north (row <see cref="QuadsPerSide"/> + 1), west (column -1), each by the index along the edge. Not stored by <see cref="TerrainChunkCache"/> (136 samples, against 1,089 for the grid).
+    /// </summary>
+    public static double[] SampleEdgeRing(TerrainQuadtreeKey key, Func<double, double, double> elevationMetresSampler)
+    {
+        var ring = new double[4 * VertsPerSide];
+        GridOrigin(key, out double uStart, out double vStart, out double step);
+        for (int k = 0; k < VertsPerSide; k++)
+        {
+            for (int side = 0; side < 4; side++)
+            {
+                RingCell(side, k, out int i, out int j);
+                var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
+                var (lat, lon) = LatLon(dir);
+                ring[side * VertsPerSide + k] = elevationMetresSampler(lat, lon);
+            }
+        }
+        return ring;
+    }
+
+    /// <summary>The grid cell (column i, row j; one outside the grid on the side's axis) of ring entry <paramref name="k"/> of an edge.</summary>
+    private static void RingCell(int side, int k, out int i, out int j)
+    {
+        switch (side)
+        {
+            case 0: i = k; j = -1; break;
+            case 1: i = VertsPerSide; j = k; break;
+            case 2: i = k; j = VertsPerSide; break;
+            default: i = -1; j = k; break;
+        }
+    }
+
     /// <summary>Build a chunk mesh from elevations produced by <see cref="SampleGrid"/> (or loaded
-    /// from <see cref="TerrainChunkCache"/>).</summary>
+    /// from <see cref="TerrainChunkCache"/>). <paramref name="edgeRingElevationsMetres"/> (<see cref="SampleEdgeRing"/>) is optional: with it the mesh carries <see cref="MeshData.EdgeNeighboursLocal"/>.</summary>
     public static MeshData Build(
         TerrainQuadtreeKey key,
         double bodyRadiusMetres,
         double[] gridElevationsMetres,
         double displacementScale = 1.0,
         double skirtDepthMetres = 100.0,
-        bool includeSkirt = true)
+        bool includeSkirt = true,
+        double[]? edgeRingElevationsMetres = null)
     {
         if (bodyRadiusMetres <= 0)
             throw new ArgumentOutOfRangeException(nameof(bodyRadiusMetres), "must be positive");
@@ -157,8 +197,26 @@ public static class TerrainChunk
 
         UnwrapU(uvs, centreDir);
 
+        Vec3d[]? ringPositions = null;
+        if (edgeRingElevationsMetres is { } ring)
+        {
+            if (ring.Length != 4 * VertsPerSide)
+                throw new ArgumentException($"must hold {4 * VertsPerSide} elevations", nameof(edgeRingElevationsMetres));
+            ringPositions = new Vec3d[ring.Length];
+            for (int side = 0; side < 4; side++)
+            {
+                for (int k = 0; k < VertsPerSide; k++)
+                {
+                    RingCell(side, k, out int i, out int j);
+                    var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step, vStart + j * step);
+                    double elevation = ring[side * VertsPerSide + k];
+                    ringPositions[side * VertsPerSide + k] = dir * (bodyRadiusMetres * (1.0 + elevation / bodyRadiusMetres * displacementScale)) - centreWorld;
+                }
+            }
+        }
+
         if (!includeSkirt)
-            return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, false), elevations, minElev, maxElev);
+            return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, false), elevations, minElev, maxElev, ringPositions);
 
         // Skirt vertices: one row per edge (south, east, north, west), dropped radially inward.
         for (int k = 0; k < VertsPerSide; k++)
@@ -169,7 +227,7 @@ public static class TerrainChunk
             AddSkirtVertex(positions, uvs, elevations, SkirtIndex(3, k), k * VertsPerSide, centreWorld, skirtDepthMetres);
         }
 
-        return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, true), elevations, minElev, maxElev);
+        return new MeshData(positions, centreWorld, uvs, SharedTriangles(key.Face, true), elevations, minElev, maxElev, ringPositions);
     }
 
     // Per face: [0] grid only (water), [1] grid plus skirt (terrain). Filled on first use; a race

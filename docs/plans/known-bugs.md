@@ -17,16 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
-
-A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
-moon (`Mun`): the ground on one side of a line is lit differently from the other (normals or a texture/tile edge not
-matching across a terrain patch or quad boundary). Seen from a landed craft, low enough that the near-ground shader terrain draws it (owner).
-Not reproduced (plan 793): `-harness bodylook -look-body 6 -look-lat -0.447 -look-lon -105.660` at 3 to 400 m, sun 15 to 85 degrees, four headings,
-shows no seam. Measured there: chunk edges of the same level differ by 0.15 degrees in normal (no step), edges between levels by 0.43 degrees
-(2.4 at worst), and a crater cut off at its lattice cell's face (fixed, under two display levels). Need from the owner: the screenshot's sun and
-the craft's exact spot (the harness camera sits on the reported point, a seam 400 m away would be missed).
-
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 
 The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks
