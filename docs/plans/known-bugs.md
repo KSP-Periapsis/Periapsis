@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
+
+The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks
+its own nodes, so nothing can be placed on the underside nodes of that same part. Owner decision: a part never blocks
+its own nodes, only other parts' nodes. Find the plan that added node blocking (search `docs/plans/` for node
+blocking/occlusion in the editor) and exclude the node's own part from the test.
+
 ### Editor reopens the last craft without its name - [reported, owner 2026-10-31]
 
 After loading a game and entering the editor, the last craft is shown again, but the ship name field is empty. The
