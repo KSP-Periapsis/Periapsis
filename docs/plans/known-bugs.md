@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Tracking station shows no debris - [reported, owner 2026-10-31]
+
+The owner sees no debris in the tracking station (game with a craft in a 73 x 90 km orbit, after staging). Check whether
+dropped stages are kept as vessels in orbit (or destroyed/never saved), and whether the tracking station's list and map
+filter out debris (the original lists debris under its own type filter and draws its orbits).
+
 ### Editor harness: `editor-fixes` fails "the mount normal must be the face's, the worst dot is 0,481" - [verified, 2026-10-31]
 
 `-harness editor-fixes` (`EditorCheck.Fixes.cs` line ~360, the wing-lift attach step) reports a worst mount-normal dot of 0.481 against the 0.98 bar. It is the only failure left in the scenario; not looked into yet.
