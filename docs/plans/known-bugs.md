@@ -26,9 +26,9 @@ notes the crew choice is not saved into the craft file; keep it in the editor/se
 consider writing it to the craft file as the original's manifest does). Test: set a seat Empty, revert to building,
 launch: the manifest has the seat empty.
 Owner, later: in the two-seat "Mk2 pea" capsule, one seat Empty and one seat "Default fill" launched with **zero** crew.
-"Default fill" must put a crew member in that seat (the default pick for it), whatever the other seat holds; and a craft
-with no crew and no probe core gets the original's launch warning that it cannot be controlled (a toast, not a
-blocking popup, per the owner's rule — check what the original does and offer to launch anyway).
+"Default fill" must put a crew member in that seat (the default pick for it), whatever the other seat holds. Owner
+decision: a craft with no crew and no probe core (nothing can control it) must NOT launch: the launch is refused, with
+the reason in a toast (not a blocking popup).
 
 ### Camera rotates during time warp on the launch pad - [reported, owner 2026-10-31]
 
