@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Revert to the building resets the crew seat assignments - [reported, owner 2026-10-31]
+
+The owner set one seat to Empty (for a rescue), reverted to the building to add fins, and launched again: the crew
+panel had reset to the default fill, so two crew flew instead of one. The editor's crew assignment (plan 785's Empty
+seat included) must survive a revert to the building and a re-entry of the editor, and the launch must use it. Plan 785
+notes the crew choice is not saved into the craft file; keep it in the editor/session state across the revert (and
+consider writing it to the craft file as the original's manifest does). Test: set a seat Empty, revert to building,
+launch: the manifest has the seat empty.
+
 ### Camera rotates during time warp on the launch pad - [reported, owner 2026-10-31]
 
 Warping while landed on the pad makes the flight camera rotate. The body turns under warp and the camera's frame
