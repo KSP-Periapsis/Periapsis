@@ -2,7 +2,14 @@
 # Blocks in-place patching of files by stream editors or scripts, and recursive force-deletes.
 # Exit code 2 refuses the command and shows the message to the agent.
 $raw = [Console]::In.ReadToEnd()
-try { $payload = $raw | ConvertFrom-Json } catch { exit 0 }
+$denyHint = "Blocked by .claude/hooks/guard-shell.ps1:"
+# Fail closed: a payload this guard cannot read is refused, never waved through.
+$payload = $null
+try { if (-not [string]::IsNullOrWhiteSpace($raw)) { $payload = $raw | ConvertFrom-Json } } catch { $payload = $null }
+if ($null -eq $payload) {
+    [Console]::Error.WriteLine("$denyHint could not parse the hook payload, so the command is refused (fail closed). Retry the command; if it keeps failing, tell the owner the guard is broken.")
+    exit 2
+}
 $cmd = [string]$payload.tool_input.command
 if ([string]::IsNullOrWhiteSpace($cmd)) { exit 0 }
 
@@ -15,11 +22,12 @@ if ($cmd -match $ownTmpDelete) { exit 0 }
 # Python is allowed only to run a committed instrument: one python command, first in the line, naming a
 # script under docs/analysis-tools/ or tools/ (owner, 2026-10-29: "if you see a use case for python, allow it,
 # else deny all usages"). No inline code (-c, heredoc, stdin), no ad-hoc scripts, no chaining.
-$pythonCall = '(^|[;&|(]\s*)(\S*[\\/])?(python3?|py)(\.exe)?(\s|$)'
-if ($cmd -match $pythonCall) {
-    $instrument = '^\s*(\S*[\\/])?(python3?|py)(\.exe)?(\s+-I)?\s+["'']?(\S*[\\/])?(docs[\\/]analysis-tools|tools)[\\/][A-Za-z0-9_.-]+\.py["'']?(\s+[^;&|<>`$]*)?$'
-    if ($cmd -notmatch $instrument -or $cmd -match '<<') {
-        [Console]::Error.WriteLine("Blocked by .claude/hooks/guard-shell.ps1: Python may only run a committed script under docs/analysis-tools/ or tools/, alone in the command (no -c, heredoc, pipes or chaining). Edit files with the editor tool; read harness results from the scenario's JSON.")
+$interp = '(?i)(?<![\w.-])(python[0-9.]*|py|perl)(\.exe)?(?![\w-])'
+if ($cmd -match $interp) {
+    # Perl is never allowed. Python only as the whole command: one committed script, no extra lines.
+    $instrument = '^\s*(\S*[\\/])?(python[0-9.]*|py)(\.exe)?(\s+-I)?\s+["'']?(\S*[\\/])?(docs[\\/]analysis-tools|tools)[\\/][A-Za-z0-9_.-]+\.py["'']?([ \t]+[^;&|<>`$\r\n]*)?$'
+    if ($cmd -notmatch $instrument -or $cmd -match '<<' -or $cmd -match '(?i)\bperl\b') {
+        [Console]::Error.WriteLine("$denyHint Perl and Python are refused, except Python running a committed script under docs/analysis-tools/ or tools/, alone in the command (no -c, -, heredoc, stdin, pipes or chaining). Edit files with the editor tool; read harness results from the scenario's JSON.")
         exit 2
     }
 }

@@ -262,7 +262,7 @@ framerate when it did not need to.
   - Work only in your own git worktree under the session scratchpad (`git -C <repo> worktree add <absolute path>`); never edit, build
     or `cd` into the main checkout. Copy `godot/.nuget-local` into the worktree. The hook `.claude/hooks/guard-main-checkout.ps1`
     refuses Edit/Write/NotebookEdit on any path inside the main checkout (the owner can set `PERIAPSIS_ALLOW_MAIN_EDITS=1` to
-    lift it for a session); `.claude/hooks/guard-shell.ps1` refuses in-place patch commands and recursive deletes.
+    lift it for a session); `.claude/hooks/guard-shell.ps1` refuses in-place patch commands, recursive deletes and any perl (it fails closed on an unreadable payload; tests: `.claude/hooks/guard-shell.tests.ps1`, plan 778).
   - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
     files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
     Build `sim/` for every target (net8.0 only) and `godot/` before pushing.
