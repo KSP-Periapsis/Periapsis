@@ -8,7 +8,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
-| [`harness-folder-rest`](harness-folder-rest.md) | What plan 780 left of the harness move: `EditorCheck*`, the tracking-station checks, plan-numbered `EditorCheck` files and their flag aliases |
 | [`contract-rebalance`](contract-rebalance.md) | Contract rewards priced by goal, per-body difficulty, time, risk and requirements; push outward (owner, 2026-10-29: queued) |
 | [`contract-missing-types`](contract-missing-types.md) | Station/base expansion, mobile outposts, asteroid stations (in the install's settings, not generated), and field research for uncollected science (owner, 2026-10-29: queued) |
 | [`asteroid-comet-vessels`](asteroid-comet-vessels.md) | Comets, and what is left of asteroids after plan 688 (grab, drill, sample, contracts) |

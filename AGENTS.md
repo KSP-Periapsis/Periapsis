@@ -273,7 +273,7 @@ framerate when it did not need to.
   - **Name files by what they hold, never by plan number** (owner, 2026-10-30). A new harness check, test or partial-class
     part goes into the existing file of its topic (`EditorCheck.Symmetry.cs`, `EditorCheck.Attach.cs`, a test class per
     feature), not a new `...NNN.cs` file; make a new file only for a new topic, named by the topic. The plan number belongs in
-    the plan doc and the commit, not in a file name. (Older plan-numbered files are being folded in: backlog `harness-folder`.)
+    the plan doc and the commit, not in a file name. Harness files live under `godot/Scripts/Harness/<area>/`; the old plan-numbered `EditorCheck` flags (`-sym633`, `-sym638`, `-elevon665`, `-shroud775`) still work as aliases of `-geartwin`, `-reflection`, `-elevon`, `-shroud` (plan 781).
   - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
     no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python except running a
     committed script under `docs/analysis-tools/` or `tools/` alone in the command (owner, 2026-10-29: no `-c`, heredoc, stdin,
