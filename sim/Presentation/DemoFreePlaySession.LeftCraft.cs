@@ -398,6 +398,9 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[index];
         if (entry.Kind != VesselKind.Craft || !_craftSwitches.ContainsKey(index) || _rolling.Contains(index) || !HasWheelsForContact(entry))
             return false;
+        // Plan 803: a craft held where it floats has no ground for its wheels: waking it onto the contact solve dropped the sea-level plane under it and shoved it up out of the water.
+        if (IsSplashedVessel(index))
+            return false;
         var ut = UniversalTime;
         var (position, attitude) = HeldPieceAt(index, body, ut);
         if ((position - primaryPosition).Magnitude >= LeftCraftFullPhysicsMetres)
