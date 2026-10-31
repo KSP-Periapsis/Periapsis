@@ -29,7 +29,8 @@ colours to the original's and give each button a hover text (the names exist alr
 close (during the rendezvous). As the original, it points the craft's nose at the target vessel at any distance and
 drops back to stability assist only when the target is cleared. Check the target direction it steers to (relative
 position, not velocity; frame) and any distance cut-off. Test by numbers: a craft 200 m and 20 km from a target holds
-within 1 degree of the target direction. In the original the target
+within 1 degree of the target direction. Prograde/retrograde switching to target-relative in the navball's Target speed
+mode is correct (owner agrees); the hover text should name the frame, e.g. "Prograde (target)". In the original the target
 markers are magenta (target direction and anti-target, a circled dot), and the yellow-green ones are prograde/retrograde
 and the like. Check our marker colours and glyphs against the original's navball textures (`docs` for the navball
 plan), and give every navball marker (and the SAS mode buttons beside it) hover text naming it ("Target", "Prograde",
