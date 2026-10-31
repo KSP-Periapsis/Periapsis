@@ -270,10 +270,22 @@ public partial class Boot
         if (_hubActive || _session is null || _hub is null)
             return;
         CloseSettings();
-        if (_quick is not null && !_quick.Autosave("space centre"))
-            GD.Print("[Periapsis.Godot] space centre: nothing saved (the flight belongs to no game)");
+        // Plan 788: this save is the hub's (a resume enters the hub), though the hub is entered just after it.
+        _savingFromHub = true;
+        try
+        {
+            if (_quick is not null && !_quick.Autosave("space centre"))
+                GD.Print("[Periapsis.Godot] space centre: nothing saved (the flight belongs to no game)");
+        }
+        finally
+        {
+            _savingFromHub = false;
+        }
         EnterHub();
     }
+
+    /// <summary>Plan 788: true while the save that leaves the flight for the hub is written.</summary>
+    private bool _savingFromHub;
 
     /// <summary>Pad click with a vessel in the world: leaves the hub and goes on with the flight.</summary>
     private void ResumeFlightFromHub()

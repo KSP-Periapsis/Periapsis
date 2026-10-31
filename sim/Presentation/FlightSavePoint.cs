@@ -5,7 +5,14 @@ using Periapsis.Sim.Save;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>What <see cref="FlightSavePoint.Read"/> found: the flight-state text and the camera pose beside it, if any.</summary>
-public sealed record FlightSavePointContent(string SfsText, FlightCameraPose? Camera);
+/// <param name="SfsText">The flight-state text.</param>
+/// <param name="Camera">The camera pose beside it, if any.</param>
+/// <param name="WorldMode">The scene the game was saved in (<see cref="FlightSavePoint.SpaceCentreMode"/> or <see cref="FlightSavePoint.FlightMode"/>); null when the sidecar is missing or unreadable.</param>
+public sealed record FlightSavePointContent(string SfsText, FlightCameraPose? Camera, string? WorldMode = null)
+{
+    /// <summary>True when the game was saved in the space centre: the resume enters the hub, whatever vessels the save holds (plan 788).</summary>
+    public bool SavedInSpaceCentre => string.Equals(WorldMode, FlightSavePoint.SpaceCentreMode, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Which files a save point holds and how they are composed (plan 272, moved out of the Unity <c>GameSaveService.SaveToSlot</c>): the
@@ -14,6 +21,12 @@ public sealed record FlightSavePointContent(string SfsText, FlightCameraPose? Ca
 /// </summary>
 public static class FlightSavePoint
 {
+    /// <summary>The sidecar's world mode for a game saved in the space centre (plan 788).</summary>
+    public const string SpaceCentreMode = "SpaceCenter";
+
+    /// <summary>The sidecar's world mode for a game saved in flight.</summary>
+    public const string FlightMode = "Flight";
+
     /// <summary>
     /// Prepares the session's world for a save and writes the save point into the game. Returns null on success, or a human-readable reason.
     /// </summary>
@@ -51,6 +64,6 @@ public static class FlightSavePoint
         var text = folder.ReadSavePointSfs(gameSlug, savePointName);
         if (string.IsNullOrEmpty(text))
             return null;
-        return new FlightSavePointContent(text!, FlightCameraPose.TryParse(folder.ReadSavePointCamera(gameSlug, savePointName)));
+        return new FlightSavePointContent(text!, FlightCameraPose.TryParse(folder.ReadSavePointCamera(gameSlug, savePointName)), folder.ReadSavePointWorldMode(gameSlug, savePointName));
     }
 }

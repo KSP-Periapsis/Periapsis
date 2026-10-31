@@ -34,12 +34,6 @@ blocking/occlusion in the editor) and exclude the node's own part from the test.
 After loading a game and entering the editor, the last craft is shown again, but the ship name field is empty. The
 restored draft must keep its name (and description) as saved.
 
-### Save and exit from the hub resumes in flight on some craft - [reported, owner 2026-10-31]
-
-After "Save and exit" from the hub (space centre), resuming the game puts the player in flight on a craft in orbit
-instead of back in the hub. A game saved from the hub resumes in the hub (the original's scene is saved with the game);
-only a game saved in flight resumes on that flown vessel.
-
 ### Tracking station shows no debris - [reported, owner 2026-10-31]
 
 The owner sees no debris in the tracking station (game with a craft in a 73 x 90 km orbit, after staging). Check whether

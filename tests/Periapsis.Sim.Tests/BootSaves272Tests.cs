@@ -117,6 +117,41 @@ public class BootSaves272Tests : IDisposable
     }
 
     [Fact]
+    public void Save_point_written_in_the_space_centre_with_a_craft_in_orbit_resumes_in_the_hub_and_one_from_flight_in_flight()
+    {
+        // Plan 788: the craft is in orbit in both saves; only the scene the game was saved in differs.
+        var session = TestCraftHelper.CreateSession(spawnOnPad: false);
+        Assert.Single(session.World.Vessels);
+        var folder = new GameFolder(_root);
+        var slug = folder.CreateGame("Hub resume");
+
+        Assert.Null(FlightSavePoint.Write(folder, slug, "from-hub", session, FlightSavePoint.SpaceCentreMode, null));
+        Assert.Null(FlightSavePoint.Write(folder, slug, "from-flight", session, FlightSavePoint.FlightMode, null));
+
+        var hub = FlightSavePoint.Read(folder, slug, "from-hub")!;
+        Assert.Equal("SpaceCenter", hub.WorldMode);
+        Assert.True(hub.SavedInSpaceCentre);
+        var flight = FlightSavePoint.Read(folder, slug, "from-flight")!;
+        Assert.Equal("Flight", flight.WorldMode);
+        Assert.False(flight.SavedInSpaceCentre);
+
+        // The save still holds the craft (the hub keeps its vessels behind it); the resume has an active vessel to return to.
+        var fresh = TestCraftHelper.CreateSession(spawnOnPad: false);
+        Assert.Equal(1, FlightResume.Apply(fresh, hub.SfsText).VesselCount);
+    }
+
+    [Fact]
+    public void Save_point_with_no_sidecar_mode_does_not_count_as_saved_in_the_space_centre()
+    {
+        var folder = new GameFolder(_root);
+        var slug = folder.CreateGame("No mode");
+        folder.WriteSavePoint(slug, "plain", "x", new GameSave(1.0, 0, "Flight"));
+        File.Delete(Path.Combine(folder.GameDirectoryPath(slug), "plain.meta.json"));
+        Assert.Null(folder.ReadSavePointWorldMode(slug, "plain"));
+        Assert.False(new FlightSavePointContent("x", null, null).SavedInSpaceCentre);
+    }
+
+    [Fact]
     public void Writing_without_a_slug_or_session_reports_a_reason_instead_of_throwing()
     {
         var folder = new GameFolder(_root);

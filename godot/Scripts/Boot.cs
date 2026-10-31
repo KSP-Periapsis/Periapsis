@@ -704,7 +704,8 @@ public partial class Boot : Node3D
                         GD.PushWarning($"[Periapsis.Godot] resume: vessel skipped, unknown body reference: {skipped}");
                     GD.Print($"[Periapsis.Godot] resume: {resumed.VesselCount} vessel(s) at UT {resumed.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} from {Request!.GameSlug}/{resumePoint}");
                     Restored = QuickSaveExpectation.Capture(_session);
-                    if (resumed.HoldsNoVessel)
+                    // Plan 788: a game saved in the space centre resumes there, with whatever vessels it holds kept behind the hub.
+                    if (resumed.HoldsNoVessel || resumeContent.SavedInSpaceCentre)
                         startInHub = true;
                 }
                 catch (Exception ex)
@@ -946,6 +947,8 @@ public partial class Boot : Node3D
         {
             // Plan 402: F5 and F9 follow the game's difficulty.
             Difficulty = () => _session!.Difficulty,
+            // Plan 788: a game saved in the space centre resumes there.
+            ModeName = () => _hubActive || _savingFromHub ? FlightSavePoint.SpaceCentreMode : FlightSavePoint.FlightMode,
             // Plan 649: the picture of the view (no interface) that the load screens show beside the save point.
             Thumbnail = (slug, point) => ThumbnailCapture.Request(this, savesFolder.SavePointThumbnailPath(slug, point)),
         };

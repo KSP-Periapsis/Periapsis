@@ -420,6 +420,22 @@ public sealed class GameFolder
         return File.ReadAllText(path);
     }
 
+    /// <summary>Plan 788: the world mode a save point was written in (its sidecar's <c>mode</c>); null when the sidecar is missing or unreadable.</summary>
+    public string? ReadSavePointWorldMode(string slug, string name)
+    {
+        var path = Path.Combine(GameDirectoryPath(slug), name + ".meta.json");
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            return JsonConvert.DeserializeObject<GameSave>(File.ReadAllText(path), JsonSettings)?.WorldMode;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Read the camera config of a save point. Returns null if missing.</summary>
     public string? ReadSavePointCamera(string slug, string name)
     {
