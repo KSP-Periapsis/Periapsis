@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Science contracts ask for impossible situation and biome pairs - [reported, owner 2026-10-31]
+
+A "gather scientific data" contract at the home body asked for a result splashed down in the deserts, which has no
+water. The generator must only pair a situation with a biome where it can happen: splashed only in biomes that hold
+water (shores, water, ice caps where the sea reaches), landed not in open water; check the same for field research
+(plan 783) and survey waypoints. Derive "has water" from the body's own data (ocean flag plus the biome map or terrain
+height below sea level), not a hand list.
+
 ### Terrain seam on the home body's major moon - [reported, owner 2026-10-31, screenshot]
 
 A visible straight seam in the ground's shading at about latitude -0.447, longitude -105.660 on the home body's major
