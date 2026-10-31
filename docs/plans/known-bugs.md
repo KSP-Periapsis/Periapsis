@@ -22,6 +22,8 @@ Entries are marked with how much confidence to place in them:
 The player can step up to rails (on-rails) time warp while an engine is thrusting. As the original: rails warp is refused
 while the vessel accelerates under thrust (only physics warp is allowed), with the usual on-screen message. Check
 `ClampWarpRate` and the hub/tracking-station frozen path of plan 786 (which must not open this up for the flown vessel).
+Owner design choice: every refused warp (rails or physics) says why in a toast (`PostMessage(..., toast: true)`), never a
+popup or dialog that blocks input.
 
 ### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
 
