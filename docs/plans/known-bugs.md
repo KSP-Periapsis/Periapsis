@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Transmit All: no warning, and no cancel while sending - [reported, owner 2026-10-31]
+
+"Transmit All" sent without the warning the owner expected (the original asks before transmitting results whose
+transmit value is below their recovery value, and warns when the antenna's charge will not last), and the button does
+not turn into a Cancel button while the transmission runs. Owner: it should warn, and show Cancel while transmitting
+(cancelling stops the queue; packets already sent stay sent).
+
 ### Two burn indicators in flight - [reported, owner 2026-10-31]
 
 Flight shows two manoeuvre burn indicators (burn time / delta-v left). Owner decision: keep the one on the navball, remove
