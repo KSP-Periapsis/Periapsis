@@ -113,9 +113,11 @@ public static class SpaceObjectRules
     /// The mass of a rock in tonnes [H]: <see cref="DensityTonnesPerCubicMetre"/> times the volume of the class's bounding sphere times a fill share the seed decides
     /// (<paramref name="fill01"/> 0..1 maps to <see cref="FillMin"/>..<see cref="FillMax"/>). Two rocks of one class then differ as the saved ones do (class C: 10.5 t and 30.9 t).
     /// </summary>
-    public static double MassTonnes(int size, double fill01)
+    public static double MassTonnes(int size, double fill01) => MassTonnesOfRadius(Radius(size), fill01);
+
+    /// <summary>Plan 799: the same rule for a body of a given radius (a comet's nucleus: its density is the asteroid's, docs/41 section 1) [H].</summary>
+    public static double MassTonnesOfRadius(double r, double fill01)
     {
-        var r = Radius(size);
         var fill = FillMin + (FillMax - FillMin) * System.Math.Max(0.0, System.Math.Min(1.0, fill01));
         return DensityTonnesPerCubicMetre * (4.0 / 3.0) * System.Math.PI * r * r * r * fill;
     }

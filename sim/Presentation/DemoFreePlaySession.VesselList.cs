@@ -75,7 +75,7 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels[index].Kind == VesselKind.GroundFixture)
             return "a released clamp cannot be controlled";
         if (World.Vessels[index].Kind == VesselKind.SpaceObject)
-            return "an asteroid cannot be controlled";
+            return (World.Vessels[index].SpaceObject?.IsComet == true ? "a comet" : "an asteroid") + " cannot be controlled";
         if (IsUncontrollableVessel(index))
             return "debris cannot be controlled";
         return null;

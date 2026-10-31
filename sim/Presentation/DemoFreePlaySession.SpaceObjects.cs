@@ -17,7 +17,8 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="RadiusMetres">The class's radius [H].</param>
 /// <param name="MassTonnes">The rock's mass.</param>
 /// <param name="SecondsLeft">Seconds until an untracked object runs out; null when tracked or never.</param>
-public sealed record SpaceObjectRow(bool Tracked, int SizeClass, double RadiusMetres, double MassTonnes, double? SecondsLeft);
+/// <param name="CometType">Plan 799: the orbit type's name when the object is a comet (<c>short</c>..<c>interstellar</c>), else null.</param>
+public sealed record SpaceObjectRow(bool Tracked, int SizeClass, double RadiusMetres, double MassTonnes, double? SecondsLeft, string? CometType = null);
 
 /// <summary>
 /// Plan 688 (docs/41): asteroids in the session. They are world vessels of kind <see cref="VesselKind.SpaceObject"/> on fixed rails elements; this part spawns them within the
@@ -110,7 +111,7 @@ public sealed partial class DemoFreePlaySession
         var by = telescopes > 0 ? "The survey telescope" : "The tracking station";
         var title = fresh.Count == 1 ? "Unknown object detected" : fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " unknown objects detected";
         var detail = fresh.Count == 1
-            ? by + " has found a class " + SpaceObjectRules.Letter(fresh[0].SizeClass) + " object. Track it from the tracking station to learn more."
+            ? by + " has found a class " + SpaceObjectRules.Letter(fresh[0].SizeClass) + (fresh[0].IsComet ? " comet" : " object") + ". Track it from the tracking station to learn more."
             : by + " has found " + fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " objects, up to class " + SpaceObjectRules.Letter(fresh.Max(r => r.SizeClass)) + ". Track them from the tracking station to learn more.";
         PostMessage(MessageCategory.General,MessageSeverity.Good, title, detail, toast: true);
         if (telescopes > 0 && ContractsActive)
@@ -161,7 +162,7 @@ public sealed partial class DemoFreePlaySession
             return null;
         var left = a.ExpiresAt;
         return new SpaceObjectRow(a.IsTracked, a.SizeClass, a.RadiusMetres, a.MassTonnes,
-            double.IsInfinity(left) ? null : System.Math.Max(0.0, left - World.UniversalTime));
+            double.IsInfinity(left) ? null : System.Math.Max(0.0, left - World.UniversalTime), a.Comet?.Type);
     }
 
     /// <summary>
@@ -173,6 +174,7 @@ public sealed partial class DemoFreePlaySession
         var ut = World.UniversalTime;
         var next = double.PositiveInfinity;
         var untracked = 0;
+        var untrackedComets = 0;
         var surveyCeiling = SpaceObjectRules.HomeMaxUntracked;
         for (var i = World.Vessels.Count - 1; i > PrimaryVesselIndex; i--)
         {
@@ -187,6 +189,8 @@ public sealed partial class DemoFreePlaySession
             if (!a.IsTracked)
             {
                 untracked++;
+                if (a.IsComet)
+                    untrackedComets++;
                 next = System.Math.Min(next, a.ExpiresAt);
             }
         }
@@ -203,9 +207,16 @@ public sealed partial class DemoFreePlaySession
             {
                 for (var k = 0; k < due; k++)
                 {
-                    var asteroid = AsteroidGenerator.Generate(seed, spawned++, ut, starId, homeSma);
+                    // Plan 799: a spawn is a comet with the install's chance, which falls as the allowance of comets fills (docs/41 section 2.2).
+                    var comet = SpaceObjectScenario.SpawnsComet(seed, spawned, untrackedComets, surveyCeiling);
+                    var asteroid = comet
+                        ? CometGenerator.Generate(seed, spawned, ut, starId, homeSma)
+                        : AsteroidGenerator.Generate(seed, spawned, ut, starId, homeSma);
+                    spawned++;
                     World.AddVessel(AsteroidEntry(asteroid, ut));
                     untracked++;
+                    if (comet)
+                        untrackedComets++;
                     next = System.Math.Min(next, asteroid.ExpiresAt);
                 }
                 nextSpawn = ut + SpaceObjectScenario.NextInterval(seed, spawned);

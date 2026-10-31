@@ -221,6 +221,7 @@ public partial class Boot
         _others?.ReleaseAll();
         _flags?.HideAll();
         _asteroids?.HideAll(); // plan 688
+        _comets?.HideAll(); // plan 799
         if (_session.VesselCount == 0)
             _vessel?.Clear();
         _rcsPuffs?.Clear();

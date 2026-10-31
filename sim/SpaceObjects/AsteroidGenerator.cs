@@ -16,7 +16,7 @@ namespace Periapsis.Sim.SpaceObjects;
 public static class AsteroidGenerator
 {
     /// <summary>A splitmix64 stream: one number per call, the same on every runtime.</summary>
-    private struct Stream
+    internal struct Stream
     {
         private ulong _state;
 
@@ -108,7 +108,7 @@ public static class AsteroidGenerator
     private static double Square(double x) => x * x;
 
     /// <summary><c>Ast. XXX-nnn</c>: three capitals, a dash, three digits (269 of 269 saved names) [C].</summary>
-    private static string NameFrom(ref Stream s)
+    internal static string NameFrom(ref Stream s)
     {
         var chars = new char[3];
         for (var i = 0; i < 3; i++)
@@ -117,7 +117,7 @@ public static class AsteroidGenerator
         return "Ast. " + new string(chars) + "-" + digits.ToString("000", CultureInfo.InvariantCulture);
     }
 
-    private static string HexId(ref Stream s)
+    internal static string HexId(ref Stream s)
     {
         var a = s.NextBits();
         var b = s.NextBits();
@@ -125,7 +125,7 @@ public static class AsteroidGenerator
     }
 
     /// <param name="held">Plan 697: a rock that was held (and is let go): its part carries the module state and its mass, and its discovery state and clock are the ones it had.</param>
-    internal static ConfigNode BuildNode(string name, string pid, uint persistentId, uint partUid, OrbitalElements orbit, int size, double lifetime, double ut, HeldRock? held = null)
+    internal static ConfigNode BuildNode(string name, string pid, uint persistentId, uint partUid, OrbitalElements orbit, int size, double lifetime, double ut, HeldRock? held = null, CometInfo? comet = null)
     {
         var inv = CultureInfo.InvariantCulture;
         var vessel = new ConfigNode("VESSEL");
@@ -147,7 +147,7 @@ public static class AsteroidGenerator
         vessel.Add(Periapsis.Sim.Config.OrbitConfigMap.ToNode(orbit));
 
         var part = new ConfigNode("PART");
-        Pair(part, "name", SpaceObjectRules.PartName);
+        Pair(part, "name", comet is null ? SpaceObjectRules.PartName : CometRules.PartName);
         Pair(part, "uid", partUid.ToString(inv));
         Pair(part, "mid", partUid.ToString(inv));
         Pair(part, "persistentId", ((uint)unchecked(partUid * 2654435761u)).ToString(inv));
@@ -167,6 +167,8 @@ public static class AsteroidGenerator
         Pair(discovery, "refTime", ConfigWriter.FormatFloat(held?.RefTime ?? SpaceObjectRules.RefTimeSeconds));
         Pair(discovery, "size", size.ToString(inv));
         vessel.Add(discovery);
+        if (comet is { } info)
+            vessel.Add(info.ToNode());
         return vessel;
     }
 }

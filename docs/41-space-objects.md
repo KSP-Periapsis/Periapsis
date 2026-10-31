@@ -461,3 +461,46 @@ Not data: the implementation's choices. Install values `[C]`, the rest `[H]`.
 | `Sentinel`: `MinAsteroids`/`MaxAsteroids` per tier, `ScanTypeBaseMultiplier` 0.25 or class variant 0.3 (40 % of offers, classes A-E); counted when a survey telescope in space finds an object; at most 1 active, 3 available | `[C]`, class chance `[H]`; inclination and eccentricity variants not built |
 | Station-asteroid contracts | plan 783 (a held rock in the vessel) |
 | A station is asked to be enlarged only when it has a docking port | owner, 2026-10-31 |
+
+---
+
+## 11. Comets (plan 799, 2026-10-31)
+
+Nothing about a comet is saved in the install (section 3: 0 of 269 space-object vessels), so the saved form is ours. Numbers of `CometDefs.cfg` are `[C]` (a test reads the file and compares), readings of a key's comment `[P]`, our choices `[H]`. The numbers live in `sim/SpaceObjects/CometRules.cs`.
+
+**Saved form `[H]`.** A comet is the asteroid's `VESSEL` node (type `SpaceObject`, `sit ORBITING`, one `PART` named `PotatoComet`, a `DISCOVERY` node whose `size` is the class index 4 to 8 for E to I) plus one child:
+
+```
+COMET
+{
+    type = intermediate      // a COMET_ORBIT_TYPE name; the suffix of its experiment cometSample_<type>
+    class = G                // E to I
+    seed = 1234567           // 31-bit; the coma, tails and start distance are drawn from it, not saved
+    radius = 90              // the nucleus, metres
+}
+```
+
+A vessel without the child, or with an unknown type or class, is an asteroid. The vessel is named `Comet XXX-nnn` (the asteroid's `Ast.` form, three capitals and three digits). The node is kept whole, so keys this build does not read round-trip.
+
+| What | Rule | Source |
+|---|---|---|
+| Orbit type | drawn by `chanceWeight`: short 50, intermediate 40, long 9, interstellar 1 | `[C]` |
+| Orbit | periapsis `peMin..peMax` and apoapsis `apMin..apMax` as multiples of the home body's semi-major axis (interstellar: periapsis and eccentricity 1.01 to 1.4, a hyperbola); inclination from range 1 with chance `inclination1Chance`, else range 2; a negative inclination is its mirror with the node turned 180 degrees | ranges `[C]`, ratios `[P]`, the mirror `[H]` |
+| Class | uniform inside the type's class range (short E-F, intermediate F-H, long G-H, interstellar G-I) | range `[C]`, uniform `[H]` |
+| Radius | class G 90 m | `[C]` (the one saved comet request, section 2.5) |
+| Radius | E 25, F 53, H 122, I 132 m (the asteroid classes scaled to G = 90) | `[H]` |
+| Mass | the asteroid rule: density 0.03 t/m3 of the nucleus sphere times a fill share the seed gives | `[H]` |
+| Where it first appears | 1.5 to 2.5 home distances from the star (`minSpawnDistance`, `maxSpawnDistance`), on the way in; just inside the apoapsis when the orbit does not reach that far (short: 0.83 to 1.25) | distances `[C]`, the rest `[H]` |
+| How many, how often | a spawn is a comet with chance `spawnChance(comets / allowed)` (0 to 0.1: 0.1; 0.5: 0.065; 1: 0; linear between the keys), the allowance `maxCometsPerUntrackedObjects(ceiling of untracked objects)` floored (1 at the install's 10; a survey telescope's 10 more does not raise it to 2 before 40) | curves `[C]`, linear and floor `[P]`; the untracked comets count against the allowance `[H]` |
+| Lifetime, tracking, expiry | as an asteroid's (section 8) | `[H]` |
+| Tracking station | type word `comet` once tracked ("unknown object" before), row line `Class G comet, Sun orbit`, info lines `Orbit type`, radius, mass, orbit; Fly, Recover and Terminate refused with "a comet" | `[H]` |
+| Grab and drill | refused ("a comet cannot be grabbed yet") | `[H]`, left in the stub |
+| Sample | the person at a comet (within reach of its surface) takes `cometSample_<type>`: 90, 135, 270, 900 base for short, intermediate, long, interstellar, as `asteroidSample` is taken (section 10) | experiments `[C]` (suffix is the type name `[P]`), who takes it `[H]` |
+
+**Effect `[C]` sizes, `[H]` look.** The effect of a comet starts at a distance from the star drawn per comet between `minVFXStartDistance` 1.9 and `maxVFXStartDistance` 2.25 home distances, and at the start distance its size is 0. Closer in its size is `vfxSizeFromDistance` (the file's Unity key curve, cubic Hermite) of the distance over the start distance (1 up to 0.085, 0.948 at 0.1, 0.182 at 0.3, 0.085 at 0.5). The coma radius is the nucleus radius times a ratio between `minComaSizeRatio` 300,000 and `maxComaSizeRatio` 1,200,000 pushed through the comment's S-curve, times that size; the tail is 45 to 105 coma radii long (same S-curve); the dust tail is as wide as the coma at the head, the ion tail 0.3 of that (`maxTailWidthRatio`, `maxIonTailWidthRatio`). Both tails point away from the star. The file defines one length for both, so the two tails share it `[H]`. A class G comet at 0.3 home distances (size 0.516) has a coma 28,000 to 111,000 km across and tails 630,000 to 5,850,000 km long, as its seed decides.
+
+**Fades.** The file's comments give two formulas, taken as written `[C]`: by gravity, `strength = (speed - end) / (start - end)` with `end = |g| * 100 - 20` and `start = end + 300` (g at the comet, speed over the surface of the body it is at: a comet at rest on a moon shows nothing; in open space about the star it is 1), and by air, `1 - p / 0.05 kPa` pushed through the 7-key curve. Which body's air and whose speed the original means is not stated: here the gravity fade is the comet's own and the air fade is the viewer's (a person on the ground under an atmosphere sees no coma) `[H]`. The head also fades the coma and tails away as the camera comes inside the coma (under 0.02 of its radius gone, over 0.4 whole), so a craft beside the nucleus sees rock `[H]`.
+
+**Drawn.** `AsteroidNodes` draws the nucleus within 100 km as it does a rock. `CometNodes` draws, for each comet whose effect is on, one additive billboard for the coma and two additive quads for the tails, three unlit nodes with a small shader each, nothing else, and a comet whose effect is off costs one distance and one fade a frame. The whole effect is scaled about the camera down to 300,000 km when farther (the picture is the same; the numbers stay inside a float). The colours are the file's (a cream dust tail, blue ion tail), the alpha ours.
+
+**Not done (left in `docs/plans/backlog/asteroid-comet-vessels.md`):** geysers and near dust (`geyser*`, `nearDust*` keys), break-up into fragments (`fragment*`), the `vesselRange*Override` load ranges (a comet is on rails always), `ionTailColors` weights (one colour is used), grabbing and drilling a comet, comet contracts (`CometDetection`, `CometSample`), a comet captured into a body's sphere of influence (its tail would point away from the star only while it is on its star orbit).

@@ -33,8 +33,9 @@ public readonly record struct AsteroidModuleState(
 public sealed class AsteroidState
 {
     private AsteroidState(ConfigNode node, string name, string pid, OrbitalElements orbit, string partName, double partMass,
-        int discoveryState, double lastObserved, double lifetime, double refTime, int sizeClass, AsteroidModuleState? module)
+        int discoveryState, double lastObserved, double lifetime, double refTime, int sizeClass, AsteroidModuleState? module, CometInfo? comet = null)
     {
+        Comet = comet;
         Node = node;
         Name = name;
         Pid = pid;
@@ -85,6 +86,12 @@ public sealed class AsteroidState
     /// <summary>The loaded module state, or null for an object never loaded (260 of 269 saved).</summary>
     public AsteroidModuleState? Module { get; }
 
+    /// <summary>Plan 799: what makes this object a comet (its <c>COMET</c> node), or null for an asteroid.</summary>
+    public CometInfo? Comet { get; }
+
+    /// <summary>Plan 799: true for a comet.</summary>
+    public bool IsComet => Comet is not null;
+
     /// <summary>True when somebody tracks it [H].</summary>
     public bool IsTracked => SpaceObjectRules.IsTracked(DiscoveryState);
 
@@ -101,13 +108,14 @@ public sealed class AsteroidState
     public int ShapeSeed => Module?.Seed ?? StableSeed(Pid);
 
     /// <summary>The rock's mass in tonnes: the saved <c>currentMass</c> once it has been loaded, else the rule of <see cref="SpaceObjectRules.MassTonnes"/> [H] (the stub part's 150 t is a placeholder, docs/41 §1).</summary>
-    public double MassTonnes => Module?.CurrentMassTonnes ?? SpaceObjectRules.MassTonnes(SizeClass, SpaceObjectRules.Fill01(ShapeSeed));
+    public double MassTonnes => Module?.CurrentMassTonnes
+        ?? (Comet is { } comet ? SpaceObjectRules.MassTonnesOfRadius(comet.RadiusMetres, SpaceObjectRules.Fill01(ShapeSeed)) : SpaceObjectRules.MassTonnes(SizeClass, SpaceObjectRules.Fill01(ShapeSeed)));
 
     /// <summary>The ore share of the rock (0..1): the saved <c>displayAbundance</c> once loaded, else one the shape seed gives (<see cref="SpaceObjectRules.OreFraction"/>).</summary>
     public double OreFraction => Module?.DisplayAbundance ?? SpaceObjectRules.OreFraction(ShapeSeed);
 
     /// <summary>The rock's radius in metres: its class's [H].</summary>
-    public double RadiusMetres => SpaceObjectRules.Radius(SizeClass);
+    public double RadiusMetres => Comet?.RadiusMetres ?? SpaceObjectRules.Radius(SizeClass);
 
     /// <summary>Reads one <c>VESSEL</c> node; false when it is not a space object with an orbit and a <c>DISCOVERY</c> node.</summary>
     public static bool TryFromNode(ConfigNode vessel, out AsteroidState? state)
@@ -138,7 +146,8 @@ public sealed class AsteroidState
         var refTime = TryDouble(First(discovery, "refTime"), out var reference) ? reference : double.PositiveInfinity;
         TryDouble(First(part, "mass"), out var partMass);
         state = new AsteroidState(vessel, First(vessel, "name") ?? "", First(vessel, "pid") ?? "", orbit, First(part, "name") ?? "", partMass,
-            discoveryState, lastObserved, lifetime, refTime, size, ReadModules(part));
+            discoveryState, lastObserved, lifetime, refTime, size, ReadModules(part),
+            CometInfo.TryFromNode(vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, CometRules.NodeName, StringComparison.Ordinal)), out var comet) ? comet : null);
         return true;
     }
 
@@ -150,7 +159,7 @@ public sealed class AsteroidState
         SetPair(discovery, "state", state.ToString(CultureInfo.InvariantCulture));
         SetPair(discovery, "lastObservedTime", ConfigWriter.FormatFloat(lastObservedTime));
         SetPair(copy, "lct", ConfigWriter.FormatFloat(lastObservedTime));
-        return new AsteroidState(copy, Name, Pid, Orbit, PartName, PartMassTonnes, state, lastObservedTime, Lifetime, RefTime, SizeClass, Module);
+        return new AsteroidState(copy, Name, Pid, Orbit, PartName, PartMassTonnes, state, lastObservedTime, Lifetime, RefTime, SizeClass, Module, Comet);
     }
 
     /// <summary>The same object under another vessel name (a copy of the node with its <c>name</c> changed).</summary>
@@ -158,7 +167,7 @@ public sealed class AsteroidState
     {
         var copy = CloneNode(Node);
         SetPair(copy, "name", name);
-        return new AsteroidState(copy, name, Pid, Orbit, PartName, PartMassTonnes, DiscoveryState, LastObservedTime, Lifetime, RefTime, SizeClass, Module);
+        return new AsteroidState(copy, name, Pid, Orbit, PartName, PartMassTonnes, DiscoveryState, LastObservedTime, Lifetime, RefTime, SizeClass, Module, Comet);
     }
 
     /// <summary>A stable 31-bit seed from text (FNV-1a), the same on every runtime.</summary>

@@ -82,6 +82,8 @@ public static class TrackingStationModel
             return "clamp";
         if (row.SpaceObject is { Tracked: false })
             return UnknownObjectType; // plan 688: docs/41 §5 [P], hidden until tracked
+        if (row.SpaceObject is { CometType: not null })
+            return "comet"; // plan 799
         if (cls != TrackingClass.Craft && cls != TrackingClass.Debris)
             return ClassText(cls);
         return (row.TypeName ?? (cls == TrackingClass.Debris ? VesselTypes.Debris : VesselTypes.Ship)).ToLowerInvariant();
@@ -190,7 +192,7 @@ public static class TrackingStationModel
 
     /// <summary>The second line of a row: "Home, landed" (the body's name, then the situation in the Vessels tool's words).</summary>
     public static string SubtitleText(VesselListEntry row) => row.SpaceObject is { } rock
-        ? "Class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass) + ", " + row.BodyName + " orbit" // plan 688
+        ? "Class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass) + (rock.Tracked && rock.CometType is not null ? " comet" : "") + ", " + row.BodyName + " orbit" // plan 688, 797
         : row.BodyName + ", " + VesselsToolModel.SituationText(row.Situation);
 
     /// <summary>
@@ -295,6 +297,8 @@ public static class TrackingStationModel
                 lines.Add(("Time left", HudText.FormatSpan(left)));
             return lines;
         }
+        if (rock.CometType is { } cometType)
+            lines.Add(("Orbit type", cometType)); // plan 799: the COMET_ORBIT_TYPE name
         lines.Add(("Radius", "about " + rock.RadiusMetres.ToString("0.#", Inv) + " m"));
         lines.Add(("Mass", rock.MassTonnes.ToString("N1", Inv) + " t"));
         if (info.HasOrbit)

@@ -379,7 +379,8 @@ public class Asteroids688Tests
                     continue;
                 seen.Add(a.Pid);
                 Assert.False(a.IsExpired(s.World.UniversalTime));
-                Assert.InRange(a.Orbit.SemiMajorAxis / homeSma, SpaceObjectRules.SmaRatioMin, SpaceObjectRules.SmaRatioMax);
+                if (!a.IsComet) // plan 799: a comet's orbit is its type's, not the asteroids' belt
+                    Assert.InRange(a.Orbit.SemiMajorAxis / homeSma, SpaceObjectRules.SmaRatioMin, SpaceObjectRules.SmaRatioMax);
                 Assert.Equal(home.ParentId, a.Orbit.BodyRefId);
                 Assert.Equal(VesselKind.SpaceObject, s.World.Vessels[i].Kind);
             }

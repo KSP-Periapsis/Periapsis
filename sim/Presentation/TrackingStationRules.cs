@@ -30,7 +30,7 @@ public static class TrackingStationRules
         if (row.Kind == VesselKind.Flag)
             return "a flag cannot be recovered";
         if (row.Kind == VesselKind.SpaceObject)
-            return "an asteroid cannot be recovered";
+            return (row.SpaceObject?.CometType is null ? "an asteroid" : "a comet") + " cannot be recovered";
         if (TrackingStationModel.ClassOf(row) == TrackingClass.Debris)
             return "debris cannot be recovered";
         if (row.Situation is not (VesselSituation.Landed or VesselSituation.Splashed))
@@ -81,7 +81,7 @@ public static class TrackingStationRules
     /// <summary>Terminate: a craft, debris, a person or a flag; not a released clamp.</summary>
     public static string? Terminate(VesselListEntry row) =>
         row.Kind == VesselKind.GroundFixture ? "a released clamp cannot be terminated"
-        : row.Kind == VesselKind.SpaceObject ? "an asteroid cannot be terminated; stop tracking it instead" // plan 688 [H]
+        : row.Kind == VesselKind.SpaceObject ? (row.SpaceObject?.CometType is null ? "an asteroid" : "a comet") + " cannot be terminated; stop tracking it instead" // plan 688 [H]
         : null;
 
     /// <summary>Plan 688: Track / Stop Tracking: offered for an asteroid only; the button's text says which.</summary>

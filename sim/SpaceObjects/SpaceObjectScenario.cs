@@ -64,6 +64,13 @@ public static class SpaceObjectScenario
         return System.Math.Min(due, max - untracked);
     }
 
+    /// <summary>
+    /// Plan 799: whether spawn number <paramref name="spawned"/> is a comet: a draw of the game's seed against <see cref="CometRules.SpawnChance"/> for the comets there are
+    /// (<paramref name="untrackedComets"/>) of the allowance <see cref="CometRules.MaxComets"/> gives for the ceiling of untracked objects now (<paramref name="maxUntracked"/>) [C].
+    /// </summary>
+    public static bool SpawnsComet(int gameSeed, int spawned, int untrackedComets, int maxUntracked) =>
+        SpaceObjectRules.Unit(gameSeed, 0xC0E7C0E7UL + (ulong)spawned) < CometRules.SpawnChance(untrackedComets, CometRules.MaxComets(maxUntracked));
+
     private static string? Read(ConfigNode? scenario, string key)
     {
         var node = scenario?.Nodes.FirstOrDefault(n => string.Equals(n.Name, NodeName, StringComparison.Ordinal));

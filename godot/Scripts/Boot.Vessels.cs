@@ -38,6 +38,9 @@ public partial class Boot
     /// <summary>The asteroids drawn (plan 688; the harness counts them).</summary>
     public AsteroidNodes? Asteroids => _asteroids;
 
+    /// <summary>Plan 799: the comets' coma and tails (the harness reads them).</summary>
+    public CometNodes? Comets => _comets;
+
     /// <summary>The force-vector overlay (the harness reads its arrows).</summary>
     public ForceOverlayNodes? ForceOverlay => _forces;
 

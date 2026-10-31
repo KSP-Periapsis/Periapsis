@@ -68,6 +68,7 @@ public partial class Boot : Node3D
     private VesselNodes? _vessel;
     private FlagNodes? _flags;
     private AsteroidNodes? _asteroids; // plan 688
+    private CometNodes? _comets; // plan 799
     private EvaChuteNodes? _evaChute;
     private OtherVesselNodes? _others;
     private ForceOverlayNodes? _forces;
@@ -779,6 +780,7 @@ public partial class Boot : Node3D
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
         _asteroids = new AsteroidNodes(this, () => _bodies?.SharedCatalog, Log); // plan 688
+        _comets = new CometNodes(this); // plan 799
         _vessel.HeldRockBuilder = _asteroids.BuildHeld; // plan 697: a held asteroid is a part with no model file
         _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
@@ -1444,6 +1446,8 @@ public partial class Boot : Node3D
         _flags?.Update(frame);
         if (_asteroids is not null && _session is not null)
             _asteroids.Update(frame, _session.World); // plan 688
+        if (_comets is not null && _session is not null)
+            _comets.Update(frame, _session.World, _session); // plan 799: coma and tails of the comets in the world
         // Plan 362: the primary vessel's layout first, so a craft a person has just left is handed to the other-vessel entry that now draws it instead of being built again.
         if (frame.Vessels.Count > 0)
             _vessel?.Prepare(frame.Vessels[0]);

@@ -505,6 +505,14 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(() => Shot("tracking-asteroids-tracked"));
         DoThenWait(() => Press(T.View.TrackButton), 4);
         Do(CheckUntrackedAgain);
+
+        // Plan 799: a comet is one more row under Asteroids; unknown until tracked, then a comet with its orbit type. It is left tracked, so the untracked count of the checks below stays 3.
+        Do(AddFixtureComet);
+        DoThenWait(() => Press(T.View.RowButtons[_cometKey!]), 4);
+        Do(CheckUnknownCometPanel);
+        DoThenWait(() => Press(T.View.TrackButton), 4);
+        Do(CheckTrackedCometPanel);
+        Do(() => Shot("tracking-comet-tracked"));
         DoThenWait(() => Press(FilterButton(TrackingFilter.All)), 3);
 
         // Plan 755: the home body is the focus, the station is left and opened again with the asteroids in the world: it opens on the home body.
@@ -1770,6 +1778,40 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private void CheckUntrackedAgain()
     {
         Check(T.View.InfoTitleShown == "Unknown Object" && T.View.TrackButton.Text == "Track" && S.UntrackedSpaceObjectCount() == 3, "Stop tracking must give the rock back as an unknown object");
+    }
+
+    // ---- plan 799: a comet --------------------------------------------------------------------------------------------------------
+
+    private string? _cometKey;
+
+    private void AddFixtureComet()
+    {
+        var home = S.World.Bodies.First(b => b.Id == S.PadBodyId);
+        var sma = home.Ephemeris!.Value.Elements.SemiMajorAxis;
+        var star = home.ParentId!.Value;
+        var comet = Periapsis.Sim.SpaceObjects.CometGenerator.Generate(797, 0, S.UniversalTime, star, sma);
+        var index = S.AddSpaceObject(comet);
+        T.Refresh(force: true);
+        _cometKey = TrackingStationModel.Keys(S.VesselList())[index];
+        var counts = TrackingStationModel.Counts(TrackingStationModel.Rows(S.VesselList()));
+        _report["cometAdded"] = new Dictionary<string, object?> { ["name"] = comet.Name, ["type"] = comet.Comet!.Value.Type, ["class"] = comet.Comet.Value.ClassLetter.ToString(), ["asteroidFilterCount"] = counts[(int)TrackingFilter.Asteroids] };
+        Check(counts[(int)TrackingFilter.Asteroids] == 4 && T.View.RowButtons.ContainsKey(_cometKey), "the comet must be a fourth row under Asteroids");
+    }
+
+    private void CheckUnknownCometPanel()
+    {
+        Check(T.View.InfoTitleShown == "Unknown Object", "an untracked comet's panel must be titled Unknown Object, is " + T.View.InfoTitleShown);
+        Check(!T.View.InfoLinesShown.Any(l => l.Caption == "Orbit type"), "an untracked comet must not say its type");
+        Check(T.View.FlyButton.TooltipText == "a comet cannot be controlled", "Fly must be refused for a comet: " + T.View.FlyButton.TooltipText);
+    }
+
+    private void CheckTrackedCometPanel()
+    {
+        var lines = T.View.InfoLinesShown;
+        Check(T.View.InfoTitleShown is { } title && title.StartsWith("Comet ", StringComparison.Ordinal), "a tracked comet's panel must carry its name, is " + T.View.InfoTitleShown);
+        Check(lines.Any(l => l.Caption == "Type" && l.Value == "comet") && lines.Any(l => l.Caption == "Orbit type") && lines.Any(l => l.Caption == "Period"), "a tracked comet's panel must say comet, give its orbit type and its orbit");
+        Check(S.UntrackedSpaceObjectCount() == 3, "the comet must be tracked now, the three rocks untracked");
+        _report["trackedCometPanel"] = lines.Select(l => l.Caption + "=" + l.Value).ToArray();
     }
 
     private int _rebuildsAtStart;

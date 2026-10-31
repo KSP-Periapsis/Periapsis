@@ -14,7 +14,9 @@ using Periapsis.Sim.World;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>The rock a person outside can take a sample of (plan 790): its name, its size class and whether a craft holds it.</summary>
-public sealed record AsteroidSampleSource(string Name, int SizeClass, bool Held);
+/// <param name="ExperimentId">Plan 799: <c>asteroidSample</c> for a rock, <c>cometSample_</c> and the comet's orbit type for a comet (docs/41 section 6.3).</param>
+/// <param name="CometType">The comet's orbit type name, or null for an asteroid.</param>
+public sealed record AsteroidSampleSource(string Name, int SizeClass, bool Held, string ExperimentId = DemoFreePlaySession.AsteroidSampleExperimentId, string? CometType = null);
 
 /// <summary>
 /// Plan 790 (docs/41 section 10): the install's <c>asteroidSample</c> experiment (60 base, 70 cap, any situation). No part carries it, so who takes it is our design [H]: the person outside, standing at
@@ -44,7 +46,9 @@ public sealed partial class DemoFreePlaySession
                 var gap = (state.Position - phys.Position).Magnitude - rock.RadiusMetres - EvaMotion.RadiusMetres;
                 if (gap <= SpaceObjectRules.SampleReachMetres && gap < bestGap)
                 {
-                    best = new AsteroidSampleSource(rock.Name, rock.SizeClass, false);
+                    best = rock.Comet is { } comet
+                        ? new AsteroidSampleSource(rock.Name, rock.SizeClass, false, CometRules.SampleExperimentId(comet.Type), comet.Type)
+                        : new AsteroidSampleSource(rock.Name, rock.SizeClass, false);
                     bestGap = gap;
                 }
             }
@@ -64,9 +68,9 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The subject the sample would be filed under here, or null when no situation or experiment applies.</summary>
-    private ScienceSubject? AsteroidSampleSubject(out Periapsis.Data.Science.ExperimentDefinition? def)
+    private ScienceSubject? AsteroidSampleSubject(string experimentId, out Periapsis.Data.Science.ExperimentDefinition? def)
     {
-        def = ScienceExperiments?.Find(AsteroidSampleExperimentId);
+        def = ScienceExperiments?.Find(experimentId);
         if (def is null || CurrentScienceSituation() is not { } situation || !TryGetPrimaryRelativeState(out _, out var body))
             return null;
         return ScienceSubjects.Build(def, body.Name ?? "", situation, ScienceBiome()?.Key);
@@ -79,9 +83,9 @@ public sealed partial class DemoFreePlaySession
             return "not outside";
         if (SurfaceSampleFacilityRefusal() is { } facility)
             return facility;
-        if (AsteroidSampleSourceNear() is null)
+        if (AsteroidSampleSourceNear() is not { } source)
             return "walk up to an asteroid first";
-        if (AsteroidSampleSubject(out var def) is not { } subject || def is null)
+        if (AsteroidSampleSubject(source.ExperimentId, out var def) is not { } subject || def is null)
             return "unknown experiment";
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
             return "needs a better facility";
@@ -105,7 +109,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The science the sample would still bank here (the ledger's preview), or null when none applies (as <see cref="ExperimentScienceRemaining"/>).</summary>
     public double? AsteroidSampleScienceRemaining()
     {
-        if (RealScienceLedger is not { Enabled: true } ledger || AsteroidSampleSubject(out var def) is not { } subject || def is null || CurrentScienceSituation() is not { } situation)
+        if (RealScienceLedger is not { Enabled: true } ledger || AsteroidSampleSourceNear() is not { } source
+            || AsteroidSampleSubject(source.ExperimentId, out var def) is not { } subject || def is null || CurrentScienceSituation() is not { } situation)
             return null;
         if (HeldSubject(PrimaryVesselIndex, subject.Id) is not null)
             return 0.0;
@@ -118,13 +123,13 @@ public sealed partial class DemoFreePlaySession
         if (AsteroidSampleRefusal() is { } refusal)
             return refusal;
         var source = AsteroidSampleSourceNear()!;
-        var subject = AsteroidSampleSubject(out var def)!.Value;
+        var subject = AsteroidSampleSubject(source.ExperimentId, out var def)!.Value;
         var data = SampleData(def!, subject);
         var worth = AsteroidSampleScienceRemaining();
         var selfPart = OwnPersonPartId(out var selfVessel)!;
         AddToContainer(selfVessel, selfPart, data);
         RaiseScience(ScienceEventKind.Collected, VesselNameOf(selfVessel), selfPart, data, 0.0);
-        var note = source.Name + ", class " + SpaceObjectRules.Letter(source.SizeClass) + ", " + subject.BodyName + " " + subject.Situation.Words();
+        var note = source.Name + ", class " + SpaceObjectRules.Letter(source.SizeClass) + (source.CometType is null ? "" : " " + source.CometType + " comet") + ", " + subject.BodyName + " " + subject.Situation.Words();
         if (worth is { } w)
             note += ", " + System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture) + " science";
         PostMessage(MessageCategory.Science, MessageSeverity.Good, def!.Title + " taken", note + ". It is in your pack: keep it, transmit it or bring it home.", toast: true);
