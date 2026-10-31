@@ -17,14 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Engine shroud shows on the Reliant but not the Swivel - [reported, owner 2026-10-30]
-
-With a decoupler attached to the engine's bottom node, the Reliant (`liquidEngine2`) draws its shroud (engine fairing)
-around the decoupler, but the Swivel (`liquidEngine2-2`? check the part name) draws none. In the original both engines
-show their shroud when something is attached below. Compare the two parts' configs (`ModuleJettison` jettisonName,
-bottomNodeName, shroud/fairing transforms, variant) and why ours shows one and not the other; also check that the
-shroud's size follows the attached part as in the original. Sweep every engine with a `ModuleJettison` for the same.
-
 
 
 ### Editor harness: `editor-fixes` mirror height checks are stale since plan 633b - [verified, plan 702 sweep; not today's merges]

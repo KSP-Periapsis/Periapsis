@@ -56,6 +56,100 @@ public static class PartVisibility
         Apply(clone, definition, variantName, bottomOccupied, b9Choices);
     }
 
+    /// <summary>How far, metres, a shroud may run past the bottom node before it is cut back (rounding of the model's own numbers).</summary>
+    private const double ShroudOverhangToleranceMetres = 0.05;
+
+    private const string ShroudOriginalMeta = "periapsis_shroud_original_transform";
+    private const string ShroudExtentMeta = "periapsis_shroud_extent";
+
+    /// <summary>
+    /// Plan 775: a shroud ends at the part's bottom node, where the part under it is attached. The shroud meshes of the stock engines are authored with their own
+    /// scale, and the Reliant's reached 12 cm past its bell and its node, so it was drawn over the top of whatever stood under it (the Swivel's ends on the node to a thousandth of a
+    /// millimetre). A shroud that hangs lower than the node is scaled in height about its top until its lowest point is on the node; one that ends at or above it is left as authored.
+    /// The scale starts from the transform the model came with (kept on the node), so applying it again does not shrink it twice.
+    /// </summary>
+    private static void EndShroudAtBottomNode(Node3D clone, Node3D shroud, string shroudName, PartDefinition definition, string? variantName)
+    {
+        if (!shroud.HasMeta(ShroudOriginalMeta))
+            shroud.SetMeta(ShroudOriginalMeta, shroud.Transform);
+        var original = shroud.GetMeta(ShroudOriginalMeta).AsTransform3D();
+        shroud.Transform = original;
+        if (BottomNodeY(definition, variantName, shroudName) is not { } nodeY)
+            return;
+        // The shroud's extent along the stack axis in the part's own frame (the holder's: the clone's transform carries the model's axes into it, and the part's nodes are given in it),
+        // from the vertices of every mesh under it. The mesh bounds are not used: they are wider than what is drawn.
+        var toHolder = Transform3D.Identity;
+        for (var up = shroud.GetParent() as Node3D; up is not null; up = up.GetParent() as Node3D)
+        {
+            toHolder = up.Transform * toHolder;
+            if (up == clone)
+                break;
+        }
+        var axis = GodotFrames.Direction(new Periapsis.Sim.Math.Vec3(0, 1, 0)); // the stack axis: node_stack_* positions are along the part's Y
+        double low, high;
+        if (shroud.HasMeta(ShroudExtentMeta))
+        {
+            var kept = shroud.GetMeta(ShroudExtentMeta).AsVector2(); // the extent of the model as it came is the same every time
+            low = kept.X;
+            high = kept.Y;
+        }
+        else
+        {
+            low = double.PositiveInfinity;
+            high = double.NegativeInfinity;
+            ExtentAlong(shroud, toHolder * shroud.Transform, axis, ref low, ref high);
+            shroud.SetMeta(ShroudExtentMeta, new Vector2((float)low, (float)high));
+        }
+        if (double.IsInfinity(low) || low >= nodeY - ShroudOverhangToleranceMetres || high <= nodeY)
+            return;
+        var factor = (float)((high - nodeY) / (high - low));
+        var k = factor - 1f;
+        var scale = new Basis(new Vector3(1 + k * axis.X * axis.X, k * axis.X * axis.Y, k * axis.X * axis.Z),
+            new Vector3(k * axis.Y * axis.X, 1 + k * axis.Y * axis.Y, k * axis.Y * axis.Z),
+            new Vector3(k * axis.Z * axis.X, k * axis.Z * axis.Y, 1 + k * axis.Z * axis.Z));
+        var about = new Transform3D(scale, axis * (float)high * (1f - factor));
+        shroud.Transform = toHolder.AffineInverse() * about * toHolder * original;
+    }
+
+    private static void ExtentAlong(Node3D node, Transform3D toHolder, Vector3 axis, ref double low, ref double high)
+    {
+        if (node is MeshInstance3D { Mesh: { } mesh })
+        {
+            for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+            {
+                foreach (var vertex in mesh.SurfaceGetArrays(surface)[(int)Mesh.ArrayType.Vertex].AsVector3Array())
+                {
+                    var h = (toHolder * vertex).Dot(axis);
+                    low = Math.Min(low, h);
+                    high = Math.Max(high, h);
+                }
+            }
+        }
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D deeper)
+                ExtentAlong(deeper, toHolder * deeper.Transform, axis, ref low, ref high);
+        }
+    }
+
+    /// <summary>The Y of the part's stack node the shroud's <c>ModuleJettison</c> names as its bottom node (<c>bottom</c> is <c>node_stack_bottom</c>), or null for a jettison that names another side.</summary>
+    private static double? BottomNodeY(PartDefinition definition, string? variantName, string shroudName)
+    {
+        if (!EnginePartData.TryParseJettison(definition, out var jettisons))
+            return null;
+        foreach (var jettison in jettisons)
+        {
+            if (Array.IndexOf(jettison.JettisonNames, shroudName) < 0 || !string.Equals(jettison.BottomNodeName, "bottom", StringComparison.Ordinal))
+                continue;
+            foreach (var node in definition.WithVariant(variantName).GetAttachmentNodes())
+            {
+                if (node.Key == "node_stack_bottom")
+                    return node.PosY;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Applies the shroud rule and then the variant to a freshly built part model. Names the model does not contain are skipped.</summary>
     /// <param name="clone">The part model's clone node.</param>
     /// <param name="variantName">The part's selected variant, or null for a part with none.</param>
@@ -72,7 +166,11 @@ public static class PartVisibility
         foreach (var name in shrouds)
         {
             if (GodotClipTree.Find(clone, name) is { } shroud)
+            {
                 shroud.Visible = bottomOccupied;
+                if (bottomOccupied)
+                    EndShroudAtBottomNode(clone, shroud, name, definition, variantName);
+            }
         }
         // Plan 673: the objects a B9 part switcher shows or hides in the bound subtype (a name the model does not contain is skipped).
         if (definition.WithB9Choices(b9Choices).B9State is { } b9)

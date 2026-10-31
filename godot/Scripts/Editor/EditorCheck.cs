@@ -107,6 +107,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _sym633 = FlowCheckInput.Arg(args, "-sym633"),
             _elevon665 = FlowCheckInput.Arg(args, "-elevon665"),
             _sym638 = FlowCheckInput.Arg(args, "-sym638"),
+            _shroud775 = FlowCheckInput.Arg(args, "-shroud775"),
+            _shroud775Shots = FlowCheckInput.Arg(args, "-shroud775-shots") ?? "",
             _p754 = FlowCheckInput.Arg(args, "-p754"),
             _p764 = FlowCheckInput.Arg(args, "-p764"),
             _shotSuffix = FlowCheckInput.Arg(args, "-gear-suffix") ?? "",

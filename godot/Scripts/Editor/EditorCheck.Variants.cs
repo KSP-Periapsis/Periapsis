@@ -126,6 +126,12 @@ public sealed partial class EditorCheck
 
     private void AddVariantsScript()
     {
+        if (_shroud775 is not null)
+        {
+            AddShroud775();
+            Do(Finish);
+            return;
+        }
         OpenAndWait(CraftFacility.Vab);
         Do(() => _report["variants"] = _variantsReport);
 
