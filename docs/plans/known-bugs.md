@@ -17,14 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Engine plates draw no shroud: only the first MODEL block of a part is loaded - [found, plan 930]
+### Parts with several MODEL blocks: hull, bounds and surface-attach read the first block only - [found, plan 990]
 
-`EnginePlate_1p5/2/3/4/5.cfg` carry the plate as the first `MODEL` and the shrouds (`Shroud2x0` to `Shroud2x4`) as later `MODEL` blocks
-that the part variants switch on. The head builds a part from the first `MODEL` only (`PartModelPathResolver.ModelReference`), so the
-plate's model holds `EnginePlate`, `collider` and the `N*` mount objects and no `Shroud2x*` object: `-harness editor-variants -shroud switch`
-(`shroudSwitch` rows) finds none of the five names, with the Shroud switch On or Off. The switch itself works (draft setting, craft
-`shroudHideOverride`, flight snapshot, `PartVisibility`) and takes effect on any part whose shroud is in its model. Fix: compose the later
-`MODEL` blocks into the part's template (editor and flight), at their `position`/`scale`/`rotation`, then the existing variant rule shows one.
+The head now draws every `MODEL` block of a part (`PartModelBlocks.Extras`, `ModelBuilder.AddExtraBlocks`; 21 install parts have later
+blocks), but `PartMeshBounds`, `PartHullPoints`, `ComputedDragCube` and the editor's collider/surface-mount reads still use the first
+block's mesh. An engine plate's shroud (and a fairing base's truss) is drawn yet takes no part in the part's box, hull points or
+collision. Also left as before: a part whose resolver picked a later block for its variant (the nose cones, plan 444) draws that
+block only, and the first block's own `position`/`rotation` is read for a single-block part only.
 
 ### KV capsules: the released cradle is presentation only - [found, plan 890]
 

@@ -37,7 +37,7 @@ public sealed class ModelBuilder
     /// <param name="rootObject">The object tree to build instead of <c>model.RootObject</c> (the part's tree after <see cref="WheelColliderPose.Neutralise"/>).</param>
     /// <param name="buildInactive">Build the objects the file marks inactive too, hidden (plan 265: a part variant can show one).</param>
     /// <param name="textureMap">The part's <c>MODEL</c> texture replacements (<see cref="PartTextureMap.Read"/>, plan 353), or null.</param>
-    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false, IReadOnlyDictionary<string, string>? textureMap = null, Vector3? blockScale = null, Vector3? blockPosition = null)
+    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false, IReadOnlyDictionary<string, string>? textureMap = null, Vector3? blockScale = null, Vector3? blockPosition = null, Quaternion? blockRotation = null)
     {
         _textureMap = textureMap;
         var materials = new Dictionary<int, StandardMaterial3D>();
@@ -51,6 +51,8 @@ public sealed class ModelBuilder
         var rotation = model.RootRotation is { Length: >= 4 } rr
             ? new Quaternion(rr[0], rr[1], rr[2], rr[3])
             : Quaternion.Identity;
+        if (blockRotation is { } br)
+            rotation = br * rotation; // plan 990: a later MODEL block's own rotation line
         clone.Transform = GodotFrames.ModelNodeTransform(blockPosition ?? Vector3.Zero, rotation, scale); // plan 840: the MODEL block's position line
 
         var skins = new List<SkinNodes.Pending>();
@@ -68,6 +70,51 @@ public sealed class ModelBuilder
         // Plan 335: the skinned meshes are drawn by their bones (SkinNodes), once the whole tree exists.
         SkinNodes.Attach(clone, skins);
         return clone;
+    }
+
+    /// <summary>
+    /// Plan 990: builds every <c>MODEL</c> block of the part after the first (<see cref="PartModelBlocks.Extras"/>) and puts each under <paramref name="built"/>, at the place the block's own
+    /// transform gives it in the part (the first block's transform is taken out, so a root scale or rotation is not applied twice). Their objects are found by name like the first block's
+    /// (the engine plates' shrouds). Returns how many blocks were added; a block that fails to read is skipped and reported through <paramref name="onError"/>.
+    /// </summary>
+    public int AddExtraBlocks(Node3D built, PartDefinition definition, string gameDataPath, bool buildInactive, IReadOnlyDictionary<string, string>? textureMap, Action<string>? onError = null)
+    {
+        var added = 0;
+        foreach (var block in PartModelBlocks.Extras(definition, gameDataPath))
+        {
+            try
+            {
+                var extract = MuMeshExtractor.ExtractFile(block.Path);
+                var root = extract.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, definition) : null;
+                var euler = block.RotationDegrees;
+                var rotation = Quaternion.Identity;
+                if (euler.X != 0 || euler.Y != 0 || euler.Z != 0)
+                    rotation = UnityEuler(euler.X, euler.Y, euler.Z);
+                var scale = new Vector3((float)block.Scale.X, (float)block.Scale.Y, (float)block.Scale.Z);
+                var extra = Build(extract, System.IO.Path.GetDirectoryName(block.Path)!, definition.ModelScale, root, buildInactive, textureMap,
+                    scale == Vector3.One ? null : scale,
+                    block.Position == (0, 0, 0) ? null : new Vector3((float)block.Position.X, (float)block.Position.Y, (float)block.Position.Z),
+                    rotation == Quaternion.Identity ? null : rotation);
+                extra.Name = "clone_" + System.IO.Path.GetFileNameWithoutExtension(block.Path);
+                extra.Transform = built.Transform.AffineInverse() * extra.Transform; // world = built * local: the block lands where its own transform puts it
+                built.AddChild(extra);
+                added++;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke($"model block '{block.Reference}' failed to read ({ex.GetType().Name}: {ex.Message})");
+            }
+        }
+        return added;
+    }
+
+    /// <summary>Unity's Euler order: the object turns about Z, then X, then Y (angles in degrees), the quaternion being Y * X * Z.</summary>
+    private static Quaternion UnityEuler(double xDeg, double yDeg, double zDeg)
+    {
+        var qx = new Quaternion(Vector3.Right, (float)(xDeg * Math.PI / 180.0));
+        var qy = new Quaternion(Vector3.Up, (float)(yDeg * Math.PI / 180.0));
+        var qz = new Quaternion(Vector3.Back, (float)(zDeg * Math.PI / 180.0));
+        return qy * qx * qz;
     }
 
     private void AddNode(Node3D parent, ObjectNode node, ModelExtract model, string dir,

@@ -83,7 +83,7 @@ public sealed partial class EditorCheck
         Do(() => _report["shroudSwitch"] = states);
         Do(() => { Stack("fuelTank", plate, ShroudDecoupler); Aim775(_vEngine); });
         Add(() => _stepSeconds > 0.7);
-        void Record(string label)
+        void Record(string label, int expectDrawn)
         {
             var holder = Editor.Scene.HolderAt(IndexOfEntry(_vEngine))!;
             var def = Editor.PartCatalogue.ByName[plate];
@@ -93,18 +93,74 @@ public sealed partial class EditorCheck
                 var node = GodotClipTree.Find(holder, n);
                 return new { name = n, found = node is not null, visible = node?.Visible, drawnMeshes = node is null ? 0 : EditorPartModels.Meshes(node).Count(m => m.IsVisibleInTree()) };
             }).ToArray();
-            states.Add(new { label, part = Editor.Draft.Entries.First(e => e.EntryId == _vEngine).PartName, settingHidden = hidden, shrouds, objects = AllObjects775(holder) });
+            var drawn = shrouds.Count(s => s.found && s.drawnMeshes > 0);
+            Check(shrouds.All(s => s.found), $"{label}: every Shroud2x* object of the plate is in its model");
+            Check(drawn == expectDrawn, $"{label}: {expectDrawn} shroud(s) drawn expected, {drawn} drawn");
+            states.Add(new { label, drawnShrouds = drawn, part =Editor.Draft.Entries.First(e => e.EntryId == _vEngine).PartName, settingHidden = hidden, shrouds, objects = AllObjects775(holder) });
         }
         void Toggle() => Check(Editor.PartWindows.Open(_vEngine, new Vector2(100, 380)) == "opened", "the plate's part window opens");
-        Do(() => { Record("default"); Toggle(); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
+        Do(() => { Record("default", 1); Shot("plate-shroud-on.png"); Toggle(); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
         Add(() => _stepSeconds > 0.7);
-        Do(() => { Record("switch Off"); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
+        Do(() => { Record("switch Off", 0); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
         Add(() => _stepSeconds > 0.7);
-        Do(() => Record("switch On again"));
+        Do(() => Record("switch On again", 1));
+    }
+
+    /// <summary>
+    /// Plan 990 (<c>-harness editor-variants -shroud blocks</c>): every install part with a later <c>MODEL</c> block (<see cref="PartModelBlocks.Extras"/>) is instanced; each block's objects
+    /// (its root and every object below it, by the names the file gives them) must be in the part's model.
+    /// </summary>
+    private void AddBlocksSweep()
+    {
+        OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            var gameData = System.IO.Path.Combine(_installPath, "GameData");
+            var rows = new List<object>();
+            var parts = 0;
+            var blocks = 0;
+            var missing = 0;
+            foreach (var def in Editor.PartCatalogue.ByName.Values.OrderBy(d => d.JoinKey, StringComparer.Ordinal))
+            {
+                var extras = PartModelBlocks.Extras(def, gameData);
+                if (extras.Count == 0)
+                    continue;
+                parts++;
+                var holder = Editor.Models.Instance(def.JoinKey, true);
+                foreach (var block in extras)
+                {
+                    blocks++;
+                    var extract = Periapsis.Data.Model.MuMeshExtractor.ExtractFile(block.Path);
+                    var names = new List<string>();
+                    void Walk(Periapsis.Data.Model.ObjectNode n)
+                    {
+                        if (!string.IsNullOrEmpty(n.Name))
+                            names.Add(n.Name);
+                        foreach (var c in n.Children)
+                            Walk(c);
+                    }
+                    if (extract.RootObject is { } tree)
+                        Walk(tree);
+                    var absent = names.Where(n => GodotClipTree.Find(holder, n) is null).ToList();
+                    missing += absent.Count;
+                    if (absent.Count > 0)
+                        Fail($"{def.JoinKey}: block '{block.Reference}' objects missing from the model: {string.Join(", ", absent)}");
+                    rows.Add(new { part = def.JoinKey, block = block.Reference, objects = names.Count, missing = absent.Count });
+                }
+                holder.QueueFree();
+            }
+            _report["blocksSweep"] = new { partsWithExtraBlocks = parts, extraBlocks = blocks, objectsMissing = missing, rows };
+            Check(parts > 0, "the install has parts with several MODEL blocks");
+        });
     }
 
     private void AddShroud775()
     {
+        if (string.Equals(_shroud775, "blocks", StringComparison.Ordinal))
+        {
+            AddBlocksSweep();
+            return;
+        }
         if (string.Equals(_shroud775, "switch", StringComparison.Ordinal))
         {
             AddShroudSwitch();

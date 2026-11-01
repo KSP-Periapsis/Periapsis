@@ -279,6 +279,8 @@ public sealed class EditorPartModels
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def));
+                    // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
+                    _builder.AddExtraBlocks(built, def, _gameData, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameData), error => LogOnce(partName, $"editor part '{partName}': {error}"));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
                     PartLightNodes.PrepareTemplate(built, def, model);
                     return built;
