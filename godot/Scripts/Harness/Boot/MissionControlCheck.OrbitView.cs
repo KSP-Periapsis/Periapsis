@@ -68,6 +68,8 @@ public sealed partial class MissionControlCheck
             Check(Math.Abs(orbit.Elements.InclinationDegrees - 120.0) < 1e-6, "the target orbit must have the contract's inclination");
             Check(missions.Any(m => m.Contains("orbit", StringComparison.OrdinalIgnoreCase)), "the Missions list must hold the target orbit");
             Check(Flight.Tracking.SelectedOrbit is { } sel && sel.Contract == _orbitViewId, "View in tracking station must select the orbit");
+            // Plan 1170: the camera focus is the orbit's body, not the active craft (a refresh must not pull it back).
+            Check(map.FocusBodyId == orbit.BodyId && map.FocusVesselIndex == -1, $"View in tracking station must focus the orbit's body (body {map.FocusBodyId}, vessel {map.FocusVesselIndex}, want body {orbit.BodyId})");
             Shot("mc-station-orbit.png");
         });
         // The Missions list focuses an orbit too: pressing its row selects it again.
@@ -76,10 +78,13 @@ public sealed partial class MissionControlCheck
             var row = Flight.Tracking!.View.MissionButtons.First(b => b.Name.ToString().StartsWith("MissionOrbit_", StringComparison.Ordinal));
             Press(row);
         });
-        WaitSeconds(0.3);
+        WaitSeconds(1.5);
         Do(() =>
         {
             Check(Flight.Tracking!.SelectedOrbit is { } again && again.Contract == _orbitViewId, "a Missions row must focus its orbit");
+            var focusMap = Flight.StationMap!;
+            var wantBody = focusMap.ContractTargets.Orbits.First(o => o.ContractId == _orbitViewId).BodyId;
+            Check(focusMap.FocusBodyId == wantBody && focusMap.FocusVesselIndex == -1, $"a Missions row must focus the orbit's body (body {focusMap.FocusBodyId}, vessel {focusMap.FocusVesselIndex}, want body {wantBody})");
             Flight.LeaveTrackingStation();
             Check(Session.CancelContract(_orbitViewId) is null, "the satellite contract must be given up again");
         });

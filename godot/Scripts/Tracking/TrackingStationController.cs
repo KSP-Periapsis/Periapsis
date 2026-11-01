@@ -400,6 +400,8 @@ public sealed partial class TrackingStationController : Node
                 {
                     _selectedWaypoint = null;
                     _selectedOrbit = null;
+                    _selectedKey = null; // plan 1170: see ShowOrbit
+                    _view.SetSelected(null);
                     HighlightContract(contractId);
                     _map.ViewContractArea(contractId, areaBody.Id);
                     _focusedBody = _map.FocusBodyId;
@@ -430,6 +432,9 @@ public sealed partial class TrackingStationController : Node
     {
         _selectedWaypoint = null;
         _selectedOrbit = (orbit.ContractId, orbit.ParameterId);
+        // Plan 1170: no vessel stays selected, or Refresh would pull the focus back to it (the active craft on open, the clicked row's vessel after a list click).
+        _selectedKey = null;
+        _view.SetSelected(null);
         HighlightContract(orbit.ContractId);
         _map.AimAtOrbit(orbit);
         _focusedBody = _map.FocusBodyId;
