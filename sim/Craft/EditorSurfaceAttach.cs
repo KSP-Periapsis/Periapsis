@@ -38,6 +38,44 @@ public static class EditorSurfaceAttach
     /// <summary>How far above the snapped point the re-probe starts, in metres.</summary>
     public const double ReprobeLiftMetres = 5.0;
 
+    /// <summary>Plan 1280: the first hit of a ray (origin <paramref name="o"/>, direction <paramref name="d"/>, a part's own frame) on the box of centre <paramref name="c"/> and full size <paramref name="s"/>: distance and the face's outward normal. A ray that starts inside misses.</summary>
+    public static bool RayBox(Vec3 o, Vec3 d, Vec3 c, Vec3 s, out double t, out Vec3 normal)
+    {
+        t = 0;
+        normal = default;
+        double tNear = double.NegativeInfinity, tFar = double.PositiveInfinity;
+        var axisHit = -1;
+        var sign = 1.0;
+        for (var a = 0; a < 3; a++)
+        {
+            var oa = a == 0 ? o.X : a == 1 ? o.Y : o.Z;
+            var da = a == 0 ? d.X : a == 1 ? d.Y : d.Z;
+            var ca = a == 0 ? c.X : a == 1 ? c.Y : c.Z;
+            var ha = (a == 0 ? s.X : a == 1 ? s.Y : s.Z) / 2.0;
+            if (System.Math.Abs(da) < 1e-12)
+            {
+                if (oa < ca - ha || oa > ca + ha)
+                    return false;
+                continue;
+            }
+            var t1 = (ca - ha - oa) / da;
+            var t2 = (ca + ha - oa) / da;
+            var enter = System.Math.Min(t1, t2);
+            if (enter > tNear)
+            {
+                tNear = enter;
+                axisHit = a;
+                sign = da > 0 ? -1.0 : 1.0;
+            }
+            tFar = System.Math.Min(tFar, System.Math.Max(t1, t2));
+        }
+        if (tNear > tFar || tNear <= 0 || axisHit < 0)
+            return false;
+        t = tNear;
+        normal = axisHit == 0 ? new Vec3(sign, 0, 0) : axisHit == 1 ? new Vec3(0, sign, 0) : new Vec3(0, 0, sign);
+        return true;
+    }
+
     /// <summary>The farthest a re-probe may move the snapped point, in metres (plan 557). [H] our choice: a slope's change under a snap is millimetres.</summary>
     public const double ReprobeMaxShiftMetres = 0.1;
 

@@ -678,10 +678,34 @@ public sealed partial class EditorPlacementController : Node
         // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
         Func<int, bool> take = includeParked ? (_ => true) : IsConnectedIndex;
         var meshes = (skipLines ? OtherPartMeshes(take) : _scene.PlacedMeshes(take));
-        if (!_rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
-            return null;
-        var index = _scene.PartIndexOf(mesh);
-        return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
+        var drawn = _rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) && mesh is not null;
+        var index = drawn ? _scene.PartIndexOf(mesh!) : -1;
+        // Plan 1280: a radial decoupler's drawn mesh is open where the player aims (the hydraulic manifold's plate), so the ray went through it to the tank behind and the
+        // tank became a child of the core with no decoupler between. A decoupler's collision mesh is solid: when the ray meets one in front of the drawn hit, that part is the one aimed at.
+        var best = drawn ? (hit - origin).Length() : double.PositiveInfinity;
+        var entries = _draft().Entries;
+        var rayO = frames.ToAssembly(origin);
+        var rayD = frames.DirectionToAssembly(direction).Normalized;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (!take(i) || i == index || _scene.HolderAt(i) is not { } holder
+                || _models.Definition(entries[i].PartName) is not { } def || !Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(def)
+                || EditorPartModels.MeshBoundsLocal(holder) is not { } box)
+                continue;
+            var pose = entries[i].AssemblyPose;
+            var inv = pose.Inverse;
+            var o = inv.TransformPoint(rayO);
+            var d = inv.Rotation.Rotate(rayD);
+            if (!EditorSurfaceAttach.RayBox(o, d, box.Centre, box.Size, out var t, out var localNormal) || t >= best)
+                continue;
+            best = t;
+            index = i;
+            var worldPoint = rayO + rayD * t;
+            hit = frames.ToGodot(worldPoint);
+            normal = frames.DirectionToGodot(pose.Rotation.Rotate(localNormal));
+            drawn = true;
+        }
+        return !drawn || index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
     }
 
     /// <summary>
