@@ -155,9 +155,36 @@ public sealed partial class DemoFreePlaySession
         {
             var thrust = ThrustAtRadiusNewtons(body.Id, state.Position.Magnitude);
             if (thrust > 0)
-                burn = LandingPrediction.SuicideBurn(body, elements, ut, spotNow, thrust, inventory.TotalMassKg);
+            {
+                // Plan 980: the burn runs through the stage sequence (the delta-v readout's rows: mass at ignition, flow and exhaust velocity of each stage, the separated mass already off the next one);
+                // the first stage keeps the thrust here and now. Without rows it is the present stage at the present mass.
+                var segments = BurnSegmentsFromAnalysis(_flightAnalysisCache, thrust, inventory.TotalMassKg);
+                burn = segments.Count > 0
+                    ? LandingPrediction.SuicideBurn(body, elements, ut, spotNow, segments)
+                    : LandingPrediction.SuicideBurn(body, elements, ut, spotNow, thrust, inventory.TotalMassKg);
+            }
         }
         return new LandingAidsState(current, nodes, burn, ut);
+    }
+
+    /// <summary>
+    /// Plan 980: the stages still to fly as burn segments, from the flight analysis rows in firing order (a row with delta-v, flow and exhaust velocity): its mass at ignition, its thrust (flow times exhaust
+    /// velocity) and how long it burns. The first segment uses <paramref name="thrustNow"/> and <paramref name="massNow"/> (what is true at this radius and this instant). Empty without usable rows.
+    /// </summary>
+    public static List<LandingPrediction.BurnSegment> BurnSegmentsFromAnalysis(Periapsis.Sim.Craft.FlightStageAnalysis.FlightAnalysisResult analysis, double thrustNow, double massNow)
+    {
+        var segments = new List<LandingPrediction.BurnSegment>();
+        if (analysis.Rows is null)
+            return segments;
+        foreach (var row in analysis.Rows)
+        {
+            if (row.DeltaVMetresPerSecond <= 0 || row.MassFlowKgPerSec <= 0 || row.ExhaustVelocityMetresPerSecond <= 0 || row.MassAtIgnitionKg <= 0 || row.BurnTimeSeconds <= 0)
+                continue;
+            var thrust = segments.Count == 0 ? thrustNow : row.MassFlowKgPerSec * row.ExhaustVelocityMetresPerSecond;
+            var mass = segments.Count == 0 ? massNow : row.MassAtIgnitionKg;
+            segments.Add(new LandingPrediction.BurnSegment(row.BurnTimeSeconds, mass, thrust, row.MassFlowKgPerSec));
+        }
+        return segments;
     }
 
     /// <summary>The spot when its body has no atmosphere (a body with air shows no landing aids), else null.</summary>

@@ -195,17 +195,56 @@ public static class LandingPrediction
     /// </summary>
     public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, double thrustNewtons, double massKg)
     {
-        if (thrustNewtons <= 0 || massKg <= 0 || body.Mu <= 0 || spot.UniversalTime <= nowUt)
+        if (thrustNewtons <= 0 || massKg <= 0)
             return null;
-        var acceleration = thrustNewtons / massKg;
+        // One stage that burns for ever at its present mass (a burn only gets lighter, so the figure is on the safe side).
+        return SuicideBurn(body, elements, nowUt, spot, new[] { new BurnSegment(double.PositiveInfinity, massKg, thrustNewtons, 0.0) });
+    }
+
+    /// <summary>One stage of the burn to fly (plan 980): how long it burns, the craft's mass when it lights, its thrust and mass flow. The next segment's mass already has the separated stage taken off.</summary>
+    public readonly record struct BurnSegment(double Seconds, double MassKg, double ThrustNewtons, double MassFlowKgPerSecond);
+
+    /// <summary>
+    /// Plan 980: <see cref="SuicideBurn(BodyRecord, OrbitalElements, double, LandingSpot, double, double)"/> flown through the stage sequence: each segment's thrust against its mass as it burns
+    /// (the mass falling by the flow), then the next stage's, so a craft whose present stage cannot stop it alone starts the burn early enough for the whole sequence to. After the last segment
+    /// there is no thrust. Insufficient only when no stage can out-push the gravity at the spot. Null for no segments.
+    /// </summary>
+    public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, IReadOnlyList<BurnSegment> segments)
+    {
+        if (segments.Count == 0 || body.Mu <= 0 || spot.UniversalTime <= nowUt)
+            return null;
+        var first = segments[0];
+        if (first.ThrustNewtons <= 0 || first.MassKg <= 0)
+            return null;
+        var acceleration = first.ThrustNewtons / first.MassKg;
+        var best = 0.0;
+        foreach (var segment in segments)
+            if (segment.MassKg > 0)
+                best = System.Math.Max(best, segment.ThrustNewtons / segment.MassKg);
 
         // The gravity at the landing spot against the thrust: a craft that cannot out-push it cannot stop.
         var surfaceGravity = body.Mu / (spot.ContactRadius * spot.ContactRadius);
-        if (acceleration <= surfaceGravity)
-            return new SuicideBurnTiming(0.0, Late: true, Insufficient: true, spot.ImpactSpeed, acceleration - surfaceGravity);
+        if (best <= surfaceGravity)
+            return new SuicideBurnTiming(0.0, Late: true, Insufficient: true, spot.ImpactSpeed, best - surfaceGravity);
+
+        double AccelerationAt(double burnSeconds)
+        {
+            var start = 0.0;
+            foreach (var segment in segments)
+            {
+                var end = start + segment.Seconds;
+                if (burnSeconds < end)
+                {
+                    var mass = System.Math.Max(1e-3, segment.MassKg - segment.MassFlowKgPerSecond * (burnSeconds - start));
+                    return segment.ThrustNewtons / mass;
+                }
+                start = end;
+            }
+            return 0.0;
+        }
 
         // Margin left over the ground by a burn started at each time (decreasing as the start gets later).
-        double Margin(double startUt) => BurnEndHeight(body, elements, startUt, spot, acceleration) - spot.ContactRadius;
+        double Margin(double startUt) => BurnEndHeight(body, elements, startUt, spot, AccelerationAt) - spot.ContactRadius;
         var needed = StopMarginMetres;
         if (Margin(nowUt) < needed)
             return new SuicideBurnTiming(0.0, Late: true, Insufficient: false, spot.ImpactSpeed, acceleration);
@@ -225,7 +264,7 @@ public static class LandingPrediction
     }
 
     /// <summary>The radius the craft is at when a burn started at <paramref name="startUt"/> has stopped it over the ground (or the lowest it reached, when it met the ground first).</summary>
-    private static double BurnEndHeight(BodyRecord body, OrbitalElements elements, double startUt, LandingSpot spot, double acceleration)
+    private static double BurnEndHeight(BodyRecord body, OrbitalElements elements, double startUt, LandingSpot spot, Func<double, double> accelerationAt)
     {
         StateVector start;
         try
@@ -251,7 +290,7 @@ public static class LandingPrediction
             if (speed < 1.0)
                 return r;
             var gravity = position * (-body.Mu / (r * r * r));
-            var brake = relative * (-acceleration / speed);
+            var brake = relative * (-accelerationAt(i * dt) / speed);
             // Semi-implicit Euler: the velocity first, the position with the new velocity.
             velocity += (gravity + brake) * dt;
             position += velocity * dt;

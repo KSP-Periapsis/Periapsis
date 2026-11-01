@@ -224,6 +224,98 @@ public sealed class LandingPrediction386Tests
         Assert.True(strong.SecondsUntilStart > weak.SecondsUntilStart + 1.0, $"{strong.SecondsUntilStart:F1} against {weak.SecondsUntilStart:F1}");
     }
 
+    // ---- plan 980: a burn that takes more than one stage ----
+
+    // A lander whose first stage (14.4 m/s squared, 10 s) cannot stop it alone: the second stage (an upper stage with less thrust, 12.5 m/s squared at its ignition mass) finishes the job.
+    private static readonly LandingPrediction.BurnSegment[] TwoStages =
+    {
+        new(10.0, 9000.0, 130_000.0, 40.0),
+        new(300.0, 5600.0, 70_000.0, 15.0),
+    };
+
+    private static double AccelerationAt(IReadOnlyList<LandingPrediction.BurnSegment> segments, double t)
+    {
+        var start = 0.0;
+        foreach (var s in segments)
+        {
+            if (t < start + s.Seconds)
+                return s.ThrustNewtons / (s.MassKg - s.MassFlowKgPerSecond * (t - start));
+            start += s.Seconds;
+        }
+        return 0.0;
+    }
+
+    private static double LowestHeightOfBurn(Vec3 pos, Vec3 vel, IReadOnlyList<LandingPrediction.BurnSegment> segments, double groundRadius, out double endSpeed)
+    {
+        const double dt = 0.01;
+        var lowest = double.MaxValue;
+        var t = 0.0;
+        endSpeed = vel.Magnitude;
+        for (var i = 0; i < 100_000; i++, t += dt)
+        {
+            var r = pos.Magnitude;
+            var speed = vel.Magnitude;
+            if (speed < 0.5 || r < groundRadius)
+                break;
+            vel += (pos * (-Mu / (r * r * r)) + vel * (-AccelerationAt(segments, t) / speed)) * dt;
+            pos += vel * dt;
+            lowest = System.Math.Min(lowest, pos.Magnitude - groundRadius);
+            endSpeed = vel.Magnitude;
+        }
+        return lowest;
+    }
+
+    [Fact]
+    public void A_burn_through_two_stages_starts_earlier_than_the_first_stage_alone_would_say_and_stops_at_the_ground()
+    {
+        var (body, vessel, spot) = FallFixture();
+        var single = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, TwoStages[0].ThrustNewtons, TwoStages[0].MassKg)!.Value;
+        var staged = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, TwoStages)!.Value;
+        _out.WriteLine($"first stage alone: start in {single.SecondsUntilStart:F2} s; through two stages: {staged.SecondsUntilStart:F2} s; landing at {spot.UniversalTime:F1} s, {spot.ImpactSpeed:F0} m/s");
+        Assert.False(staged.Insufficient);
+        Assert.False(staged.Late);
+        Assert.True(staged.SecondsUntilStart < single.SecondsUntilStart - 1.0, "the staged burn must start earlier");
+
+        // Flown by hand through both stages from the predicted start: it stops near the ground, not through it and not far above.
+        var start = TwoBody.StateFromElements(Mu, vessel.Elements, staged.SecondsUntilStart);
+        var lowest = LowestHeightOfBurn(start.Position, start.Velocity, TwoStages, spot.ContactRadius, out var endSpeed);
+        _out.WriteLine($"staged burn flown by hand: lowest {lowest:F2} m over the spot, speed at the end {endSpeed:F2} m/s");
+        Assert.True(lowest > -1.0, $"the craft must not reach the ground; lowest {lowest:F2} m");
+        Assert.True(lowest < 25.0, $"the craft should stop near the ground; lowest {lowest:F2} m");
+
+        // The first stage's own start would have met the ground in the staged flight (the bug: the burn started too late).
+        var lateStart = TwoBody.StateFromElements(Mu, vessel.Elements, single.SecondsUntilStart);
+        var lateLowest = LowestHeightOfBurn(lateStart.Position, lateStart.Velocity, TwoStages, spot.ContactRadius, out _);
+        Assert.True(lateLowest < 0.5, $"starting where the first stage alone says reaches the ground in the staged flight ({lateLowest:F1} m)");
+    }
+
+    [Fact]
+    public void One_segment_without_flow_is_the_old_estimate()
+    {
+        var (body, vessel, spot) = FallFixture();
+        var old = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 60_000.0, 5000.0)!.Value;
+        var one = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, new[] { new LandingPrediction.BurnSegment(double.PositiveInfinity, 5000.0, 60_000.0, 0.0) })!.Value;
+        Assert.Equal(old.SecondsUntilStart, one.SecondsUntilStart, 6);
+        Assert.Null(LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, Array.Empty<LandingPrediction.BurnSegment>()));
+    }
+
+    [Fact]
+    public void The_delta_v_rows_become_segments_with_the_first_at_the_present_thrust_and_mass()
+    {
+        var rows = new[]
+        {
+            new Periapsis.Sim.Craft.FlightStageAnalysis.FlightStageRow(2, 1200.0, 10.0, 9000.0, 40.0, 3250.0),
+            new Periapsis.Sim.Craft.FlightStageAnalysis.FlightStageRow(1, 0.0, 0.0, 5600.0, 15.0, 4667.0), // no delta-v: left out
+            new Periapsis.Sim.Craft.FlightStageAnalysis.FlightStageRow(0, 3000.0, 300.0, 5600.0, 15.0, 4667.0),
+        };
+        var segments = Periapsis.Sim.Presentation.DemoFreePlaySession.BurnSegmentsFromAnalysis(new Periapsis.Sim.Craft.FlightStageAnalysis.FlightAnalysisResult(rows, 4200.0), 120_000.0, 8800.0);
+        Assert.Equal(2, segments.Count);
+        Assert.Equal(new LandingPrediction.BurnSegment(10.0, 8800.0, 120_000.0, 40.0), segments[0]);
+        Assert.Equal(5600.0, segments[1].MassKg, 6);
+        Assert.Equal(15.0 * 4667.0, segments[1].ThrustNewtons, 6);
+        Assert.Empty(Periapsis.Sim.Presentation.DemoFreePlaySession.BurnSegmentsFromAnalysis(default, 1.0, 1.0));
+    }
+
     // ---- terrain (needs the install) ----
 
     [Trait("Tier", "Install")]
