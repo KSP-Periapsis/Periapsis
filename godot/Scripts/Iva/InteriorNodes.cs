@@ -19,6 +19,15 @@ namespace Periapsis.GodotHead.Iva;
 /// </summary>
 public sealed class InteriorNodes
 {
+    /// <summary>Plan 1130 <c>[H]</c>: the cabin lamps' colour, a warm white.</summary>
+    public static readonly Color CabinLampWarmWhite = new(1.0f, 0.94f, 0.84f);
+
+    /// <summary>Plan 1130 <c>[H]</c>: how much of the model lamp's own colour is kept, 0 (all warm white) to 1 (the model's).</summary>
+    public const float CabinLampOwnColourShare = 0.0f;
+
+    /// <summary>Plan 1130 <c>[H]</c>: a factor on the model lamps' energy.</summary>
+    public const float CabinLampEnergyScale = 1.0f;
+
     /// <summary>The root node, named for the space; carries the room-to-part turn.</summary>
     public Node3D Root { get; }
 
@@ -122,6 +131,11 @@ public sealed class InteriorNodes
             {
                 l.Visible = true;
                 l.ShadowEnabled = false;
+                // Plan 1130: the models' lamps are tinted (the Mk1-3's cast the whole cabin cyan); the cabin is lit warm white, the lamp's own colour only a little.
+                // PERIAPSIS_IVA_LAMP_SHARE=1 (harness) keeps the models' own colour, the picture before this plan.
+                var share = float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_IVA_LAMP_SHARE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) ? s : CabinLampOwnColourShare;
+                l.LightColor = CabinLampWarmWhite.Lerp(l.LightColor, share);
+                l.LightEnergy *= CabinLampEnergyScale;
                 result.LightCount++;
             }
         }

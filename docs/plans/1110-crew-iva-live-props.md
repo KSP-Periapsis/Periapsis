@@ -11,12 +11,12 @@ The first-person room is alive and complete. Each slice is merged on its own, in
 | # | Slice | State |
 |---|-------|-------|
 | 1 | The last live props the install names: axis indicators (`InternalAxisIndicatorPitch/Yaw/Roll`), the speed panel (`InternalSpeed`) and the mouse-pressed buttons (`InternalButtonLight`) | done |
-| 2 | The room's own lighting: the original lights the room from its own lamps, not the sun through the windows alone | open |
+| 2 | The room's own lighting (branch `1130-crew-cabin-lighting`, owner yes 2026-11-01): the models' lamps tinted the Mk1-3 cabin cyan; they are now warm white. Constants `InteriorNodes.CabinLampWarmWhite`, `CabinLampOwnColourShare` (0), `CabinLampEnergyScale` (1), all `[H]`; `PERIAPSIS_IVA_LAMP_SHARE=1` (harness) restores the models' colour. Check in `iva-gauges`: mean colour of the picture (without the version strip), before R 0.508 G 0.728 B 0.750, after R 0.767 G 0.737 B 0.680; fails when G or B exceeds R by 0.06. | done |
 | 3 | The overlay frame (`OverlayMasks`) and normal and light maps of the room's materials | open |
 | 4 | Other rooms: a neighbouring part's room seen through a window; the room of a craft that is not the controlled one | open |
 | 5 | The `slimSuitIVAMale/Female` rigs (the roster has no suit choice) and the five unbound clips | open |
 
-Slices 2 to 5 stay in the stub `crew-iva-portraits` until picked up.
+Slices 3 to 5 stay in the stub `crew-iva-portraits` until picked up.
 
 ## Slice 1 - Solution
 

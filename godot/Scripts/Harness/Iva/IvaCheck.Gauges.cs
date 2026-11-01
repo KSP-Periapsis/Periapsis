@@ -21,6 +21,9 @@ public sealed partial class IvaCheck
 
     private readonly List<Dictionary<string, object?>> _gaugeRows = new();
 
+    /// <summary>How far the picture's mean green or blue may stand above its mean red (0 to 1) before the cabin counts as tinted cyan.</summary>
+    private const double CabinCyanMargin = 0.06;
+
     private void PlanGauges()
     {
         _planned = true;
@@ -52,6 +55,36 @@ public sealed partial class IvaCheck
             _view.SetLook(0, -25);
         }));
         _queue.Enqueue((20, () => Shot("iva-gauges-rest")));
+        // Plan 1130: the mean colour of the picture (without the version strip) must not lean cyan: green or blue above red by more than a small margin.
+        _queue.Enqueue((5, () =>
+        {
+            var path = System.IO.Path.Combine(_outDir, "iva-gauges-rest.png");
+            var image = Image.LoadFromFile(path);
+            if (image is null)
+            {
+                Problem("the rest picture could not be read back");
+                return;
+            }
+            double r = 0, g = 0, b = 0;
+            var count = 0;
+            for (var y = 0; y < image.GetHeight() - 40; y += 2)
+            {
+                for (var x = 0; x < image.GetWidth(); x += 2)
+                {
+                    var c = image.GetPixel(x, y);
+                    r += c.R;
+                    g += c.G;
+                    b += c.B;
+                    count++;
+                }
+            }
+            r /= count;
+            g /= count;
+            b /= count;
+            _gaugeRows.Add(new Dictionary<string, object?> { ["step"] = "cabinColour", ["meanR"] = Math.Round(r, 4), ["meanG"] = Math.Round(g, 4), ["meanB"] = Math.Round(b, 4), ["maxMargin"] = CabinCyanMargin });
+            if (g > r + CabinCyanMargin || b > r + CabinCyanMargin)
+                Problem($"the cabin leans cyan: mean R {r:0.000} G {g:0.000} B {b:0.000}");
+        }));
         // Plan 1110: a mouse press on each kind of button the room has, aimed at the button's centre on the screen.
         _queue.Enqueue((2, () =>
         {
