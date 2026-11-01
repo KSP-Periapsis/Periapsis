@@ -351,14 +351,15 @@ public sealed class BodyNodes
                 }
             }
             EclipseShare[body.Id] = bestShare >= 2.0 ? 1.0 : Periapsis.Sim.Resources.SunExposure.Fraction(c, sun, star.RadiusMetres, _occluders.FindAll(o => o.BodyId != body.Id));
-            if (entry.Globe is not { } globe)
-                continue;
+            // The globe and the terrain (when it is drawn) take the same numbers (plan 1141).
+            var materials = new ShaderMaterial?[] { entry.Globe, entry.TerrainMaterial };
             var on = best >= 0 && bestShare < 0.9999;
             if (!on)
             {
                 if (entry.EclipseOn)
                 {
-                    globe.SetShaderParameter("eclipse_on", 0f);
+                    foreach (var m in materials)
+                        m?.SetShaderParameter("eclipse_on", 0f);
                     entry.EclipseOn = false;
                 }
                 continue;
@@ -367,12 +368,17 @@ public sealed class BodyNodes
             var o = _occluders[best];
             var occRel = new Vector3((float)(o.Centre.X - c.X), (float)(o.Centre.Y - c.Y), (float)(o.Centre.Z - c.Z));
             var sunRel = new Vector3((float)(sun.X - c.X), (float)(sun.Y - c.Y), (float)(sun.Z - c.Z));
-            globe.SetShaderParameter("eclipse_on", 1f);
-            globe.SetShaderParameter("body_radius", (float)body.RadiusMetres);
-            globe.SetShaderParameter("occ_rel", occRel);
-            globe.SetShaderParameter("occ_radius", (float)o.Radius);
-            globe.SetShaderParameter("sun_rel", sunRel);
-            globe.SetShaderParameter("sun_radius", (float)star.RadiusMetres);
+            foreach (var m in materials)
+            {
+                if (m is null)
+                    continue;
+                m.SetShaderParameter("eclipse_on", 1f);
+                m.SetShaderParameter("body_radius", (float)body.RadiusMetres);
+                m.SetShaderParameter("occ_rel", occRel);
+                m.SetShaderParameter("occ_radius", (float)o.Radius);
+                m.SetShaderParameter("sun_rel", sunRel);
+                m.SetShaderParameter("sun_radius", (float)star.RadiusMetres);
+            }
         }
     }
 

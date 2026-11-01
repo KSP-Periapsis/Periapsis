@@ -187,6 +187,35 @@ float relief_shadow(vec3 sun, vec3 up, vec3 east, vec3 north, vec4 ha, vec4 hb, 
 }
 ";
 
+    /// <summary>
+    /// Plan 1140, 1141: the eclipse of a body by another, for the globe and the terrain shaders alike. Another body (occ_rel from this body's centre, radius occ_radius) blocks part of the star
+    /// (sun_rel, sun_radius), all in metres; <c>eclipse_share(p)</c> is the share of the star's disc a point p (relative to the centre) sees: two discs on the sky, one minus their overlap over the star's.
+    /// </summary>
+    public const string EclipseChunk = @"
+uniform float eclipse_on = 0.0;
+uniform vec3 occ_rel = vec3(0.0);
+uniform float occ_radius = 1.0;
+uniform vec3 sun_rel = vec3(0.0, 0.0, 1.0e9);
+uniform float sun_radius = 1.0;
+
+float eclipse_share(vec3 p) {
+    vec3 ts = sun_rel - p;
+    float ds = length(ts);
+    vec3 oc = occ_rel - p;
+    float dist = length(oc);
+    if (dist <= occ_radius) { return 0.0; }
+    float rs = asin(min(1.0, sun_radius / ds));
+    float rb = asin(min(1.0, occ_radius / dist));
+    float d = acos(clamp(dot(oc, ts) / (dist * ds), -1.0, 1.0));
+    if (d >= rs + rb) { return 1.0; }
+    if (d <= abs(rb - rs)) { return rb >= rs ? 0.0 : 1.0 - rb * rb / (rs * rs); }
+    float a = rs * rs * acos(clamp((d * d + rs * rs - rb * rb) / (2.0 * d * rs), -1.0, 1.0));
+    float b = rb * rb * acos(clamp((d * d + rb * rb - rs * rs) / (2.0 * d * rb), -1.0, 1.0));
+    float k = 0.5 * sqrt(max(0.0, (-d + rs + rb) * (d + rs - rb) * (d - rs + rb) * (d + rs + rb)));
+    return clamp(1.0 - (a + b - k) / (3.14159265 * rs * rs), 0.0, 1.0);
+}
+";
+
     private const string Code = @"
 shader_type spatial;
 
@@ -205,33 +234,9 @@ uniform float ao_strength = 0.6;
 uniform float home_look = 0.0;
 uniform float crater_soft = 1.0;
 uniform float crater_bump = 0.0;
-// Plan 1140: another body (occ_rel from this globe's centre, radius occ_radius) blocks part of the star (sun_rel, sun_radius), all in scene metres.
-uniform float eclipse_on = 0.0;
 uniform float body_radius = 1.0;
-uniform vec3 occ_rel = vec3(0.0);
-uniform float occ_radius = 1.0;
-uniform vec3 sun_rel = vec3(0.0, 0.0, 1.0e9);
-uniform float sun_radius = 1.0;
 varying float v_eclipse;
-
-// The share of the star's disc seen from p (relative to the globe's centre) past the occluding disc: two discs on the sky, 1 minus their overlap over the star's.
-float eclipse_share(vec3 p) {
-    vec3 ts = sun_rel - p;
-    float ds = length(ts);
-    vec3 oc = occ_rel - p;
-    float dist = length(oc);
-    if (dist <= occ_radius) { return 0.0; }
-    float rs = asin(min(1.0, sun_radius / ds));
-    float rb = asin(min(1.0, occ_radius / dist));
-    float d = acos(clamp(dot(oc, ts) / (dist * ds), -1.0, 1.0));
-    if (d >= rs + rb) { return 1.0; }
-    if (d <= abs(rb - rs)) { return rb >= rs ? 0.0 : 1.0 - rb * rb / (rs * rs); }
-    float a = rs * rs * acos(clamp((d * d + rs * rs - rb * rb) / (2.0 * d * rs), -1.0, 1.0));
-    float b = rb * rb * acos(clamp((d * d + rb * rb - rs * rs) / (2.0 * d * rb), -1.0, 1.0));
-    float k = 0.5 * sqrt(max(0.0, (-d + rs + rb) * (d + rs - rb) * (d - rs + rb) * (d + rs + rb)));
-    return clamp(1.0 - (a + b - k) / (3.14159265 * rs * rs), 0.0, 1.0);
-}
-
+" + EclipseChunk + @"
 " + Chunk + @"
 " + HazeShader.GlobeChunk + @"
 " + DeOutlineChunk + @"

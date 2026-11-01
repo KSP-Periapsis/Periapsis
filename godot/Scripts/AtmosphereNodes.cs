@@ -236,6 +236,9 @@ public sealed class AtmosphereNodes
     /// <summary>Plan 486: the star's disc in the sky as the camera sees it: half the angle it spans (2·atan(R/d) is its diameter), 0 when none is drawn (map view, no star, camera inside it).</summary>
     public double SunDiscAngularRadius { get; private set; }
 
+    /// <summary>Plan 1141 harness: the drawn brightness of the star's disc (0 = not drawn, about 0.9 = full) from the last <see cref="Update"/>, as the sky shader receives it after the background's exposure.</summary>
+    public static double LastSunDiscBrightness { get; private set; }
+
     /// <summary>
     /// Plan 486: the sun as a disc in the starfield shader, at the angular size the body data gives (asin of radius over distance), in the direction of the star's centre. The star's own sphere is
     /// clipped by the camera's far plane from any planet (13.6 million km away against 1 million km), so the flight view had no sun at all; a disc in the sky has no distance. The map draws the
@@ -247,6 +250,7 @@ public sealed class AtmosphereNodes
         if (_environment.Sky?.SkyMaterial is not ShaderMaterial material)
             return;
         SunDiscAngularRadius = 0.0;
+        LastSunDiscBrightness = 0.0;
         foreach (var body in frame.Bodies)
         {
             if (body.Id != StarBodyId || body.RadiusMetres <= 0)
@@ -261,6 +265,7 @@ public sealed class AtmosphereNodes
                 material.SetShaderParameter("sun_dir", toStar / distance);
                 material.SetShaderParameter("sun_radius", (float)SunDiscAngularRadius);
                 material.SetShaderParameter("sun_tint", new Vector3((float)(StarBase.X * Sunlight.X * gain), (float)(StarBase.Y * Sunlight.Y * gain), (float)(StarBase.Z * Sunlight.Z * gain)));
+                LastSunDiscBrightness = (StarBase.X + StarBase.Y + StarBase.Z) / 3.0 * (Sunlight.X + Sunlight.Y + Sunlight.Z) / 3.0 * gain * _environment.BackgroundEnergyMultiplier;
             }
             break;
         }

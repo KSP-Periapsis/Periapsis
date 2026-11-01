@@ -598,6 +598,7 @@ public sealed class Harness
             jitWarmup = new { methods = JitWarmup.Methods, generics = JitWarmup.GenericMethods, listedTypes = JitWarmup.ListedTypes, ms = Math.Round(JitWarmup.Milliseconds, 0) },
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
             jitMethods = JitTrace.Snapshot(),
+            sunDisc = camera is not null ? SunDiscReading(frame, camera) : null,
             asymmetric,
             terrain,
             site,
@@ -626,6 +627,31 @@ public sealed class Harness
         frame.Vessels.Count > 0 && frame.Vessels[0].Parts is { } parts ? parts.Count : 0;
 
     /// <summary>Rounds for the report; non-finite values become null (JSON has no NaN).</summary>
+    /// <summary>Plan 1141: where the camera sees the star (screen position, whether it is in front of the camera and inside the window), its angular radius and the disc's drawn brightness (0 = not drawn).</summary>
+    private static object? SunDiscReading(RenderFrameSnapshot frame, Camera3D camera)
+    {
+        foreach (var body in frame.Bodies)
+        {
+            if (body.Id != 1 || body.RadiusMetres <= 0)
+                continue;
+            var toStar = GodotFrames.Position(body) - camera.GlobalPosition;
+            var distance = toStar.Length();
+            var behind = camera.IsPositionBehind(camera.GlobalPosition + toStar);
+            var at = camera.UnprojectPosition(camera.GlobalPosition + toStar);
+            var size = camera.GetViewport().GetVisibleRect().Size;
+            return new
+            {
+                distanceMetres = Round(distance, 0),
+                angularRadiusRadians = Round(Math.Asin(Math.Min(1.0, body.RadiusMetres / distance)), 5),
+                behindCamera = behind,
+                screen = new[] { Round(at.X, 1), Round(at.Y, 1) },
+                onScreen = !behind && at.X >= 0 && at.Y >= 0 && at.X <= size.X && at.Y <= size.Y,
+                drawnBrightness = Round(AtmosphereNodes.LastSunDiscBrightness, 4),
+            };
+        }
+        return new { missing = "the snapshot has no star body" };
+    }
+
     private static double? Round(double value, int digits = 4) =>
         double.IsFinite(value) ? Math.Round(value, digits, MidpointRounding.AwayFromZero) : null;
 }

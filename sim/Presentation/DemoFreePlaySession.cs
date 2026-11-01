@@ -10035,18 +10035,48 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Step panel tracking (assume on target during warp).
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
-        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true, IsLandedForHarvest(PrimaryVesselIndex, entry));
-        inv = converters.Inventory;
-
-        var result = ElectricalSystem.StepPool(
-            _ecSnapshot, inv, sunDir, tracking, deltaTime,
-            World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
-            drawSuspended: IsClampHeld,
-            lightDrawRate: LightDrawRate(entry),
-            hibernationSavingRate: HibernationSavingRate(entry),
-            converterGenerationRate: converters.EcRate,
-            converterDrawRate: converters.EcDrawRate,
-            servoDrawRate: _servoDrawRate);
+        // Plan 1141: a rails step of minutes (time warp) is worked in sub-steps of at most MaxEcCatchUpSubStepSeconds, each at the craft's and the bodies' places in the middle of it:
+        // one sample of the sun at the end of the step made the whole step lit or dark (a craft that crossed the planet's shadow kept, or lost, a whole step's charge).
+        var chunks = System.Math.Max(1, (int)System.Math.Ceiling(deltaTime / MaxEcCatchUpSubStepSeconds));
+        var subDt = deltaTime / chunks;
+        var endUt = World.UniversalTime;
+        double totalGeneration = 0, totalDraw = 0;
+        EcStepResult result = default;
+        for (var k = 0; k < chunks; k++)
+        {
+            var stepSunDir = sunDir;
+            var stepPosition = vesselPosition;
+            double? shareOverride = null;
+            double? scaleOverride = null;
+            if (chunks > 1)
+            {
+                var midUt = endUt - deltaTime + (k + 0.5) * subDt;
+                var positionsAt = BodyPropagator.ComputePositions(World.Bodies, midUt);
+                stepPosition = (positionsAt.TryGetValue(bodyId, out var bpAt) ? bpAt : Vec3.Zero) + TwoBody.StateFromElements(body.Mu, vessel.Elements, midUt).Position;
+                stepSunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, stepPosition, _attitude is { } att2 ? att2.Orientation : Quat.Identity, sunBodyId);
+                shareOverride = SunExposure.At(positionsAt, World.Bodies, stepPosition, sunBodyId);
+                scaleOverride = ElectricalSystem.SunDistanceScaleAt(positionsAt, World.Bodies, stepPosition, sunBodyId);
+            }
+            var converters = StepConverters(entry, inv, subDt, recordReadout: k == chunks - 1, IsLandedForHarvest(PrimaryVesselIndex, entry));
+            inv = converters.Inventory;
+            result = ElectricalSystem.StepPool(
+                _ecSnapshot, inv, stepSunDir, tracking, subDt,
+                World, stepPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
+                shadowFactorOverride: shareOverride,
+                distanceScaleOverride: scaleOverride,
+                drawSuspended: IsClampHeld,
+                lightDrawRate: LightDrawRate(entry),
+                hibernationSavingRate: HibernationSavingRate(entry),
+                converterGenerationRate: converters.EcRate,
+                converterDrawRate: converters.EcDrawRate,
+                servoDrawRate: _servoDrawRate);
+            inv = result.Inventory;
+            totalGeneration += result.TotalGeneration;
+            totalDraw += result.TotalDraw;
+            sunDir = stepSunDir;
+        }
+        if (chunks > 1)
+            result = result with { TotalGeneration = totalGeneration, TotalDraw = totalDraw };
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;

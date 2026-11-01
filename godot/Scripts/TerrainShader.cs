@@ -264,7 +264,7 @@ uniform vec3 beach_col = vec3(0.42, 0.36, 0.24);
 uniform vec3 beach_var = vec3(3.0, 1.0, 0.25);
 uniform vec2 beach_var_cos = vec2(0.9063, 0.9945);
 " + HazeShader.Chunk + GlobeShader.DeOutlineChunk + @"
-" + GlobeShader.Chunk + @"
+" + GlobeShader.Chunk + GlobeShader.EclipseChunk + @"
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
 uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
 uniform vec3 fam_col2 = vec3(0.35, 0.3, 0.2);
@@ -780,6 +780,18 @@ void fragment() {
         AO = mix(1.0, lit, relief_f);
         AO_LIGHT_AFFECT = 1.0;
     }
+    // Plan 1141: another body between this one and the star (a moon in the planet's shadow): the ground's direct light takes the share of the star's disc that is left, as the globe's shader does.
+    float e_floor = 0.0;
+    if (eclipse_on > 0.5) {
+        float e_lon = UV.x * 6.2831853;
+        float e_lat = (UV.y - 0.5) * 3.14159265;
+        vec3 e_up = vec3(cos(e_lat) * sin(e_lon), sin(e_lat), -cos(e_lat) * cos(e_lon));
+        float e_share = eclipse_share(mat3(MODEL_MATRIX) * e_up * body_radius);
+        AO = min(AO, e_share);
+        AO_LIGHT_AFFECT = 1.0;
+        // The ambient light the AO also takes away is given back as a small share of the ground's colour, so a shadowed moon is dim, not black (the globe keeps its ambient).
+        e_floor = 0.12 * (1.0 - e_share);
+    }
     // Plan 345: grass, soil and sand are matte (roughness 1, almost no specular: no sheen at a low sun); rock a little less rough, snow keeps some sheen.
     float rock_sheen = clamp(fam.y, 0.0, 1.0);
     float snow_sheen = clamp(fam.w, 0.0, 1.0);
@@ -793,7 +805,7 @@ void fragment() {
         // Plan 351: distance haze, after lighting (the surface's colour thinned, the sky's colour toward the horizon added).
         float haze = haze_opacity(VERTEX, VIEW_MATRIX);
         ALBEDO = colour * (1.0 - haze);
-        EMISSION = haze_colour(VERTEX, VIEW_MATRIX) * haze;
+        EMISSION = haze_colour(VERTEX, VIEW_MATRIX) * haze + colour * (1.0 - haze) * e_floor;
         SPECULAR *= 1.0 - haze;
     }
 }
