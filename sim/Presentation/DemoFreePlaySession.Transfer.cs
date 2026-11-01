@@ -164,6 +164,8 @@ public sealed partial class DemoFreePlaySession
             return rule;
         if (have <= 1e-9)
             return "Nothing to transfer.";
+        if (string.Equals(resource, ResourceTransfer.Combined, StringComparison.Ordinal))
+            return ResourceTransfer.CombinedLimit(inv, fromPartId, toPartId) <= 1e-9 ? "The destination is full or lacks one of them." : null;
         return capacity - held <= 1e-9 ? "The destination is full." : null;
     }
 
@@ -178,7 +180,7 @@ public sealed partial class DemoFreePlaySession
             if (string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
                 continue;
             var (amount, capacity) = ResourceTransfer.Held(inv, resource, part.PartInstanceId);
-            if (capacity <= 0)
+            if (capacity <= 0 || (string.Equals(resource, ResourceTransfer.Combined, StringComparison.Ordinal) && !ResourceTransfer.MovableResources(inv, part.PartInstanceId).Contains(resource)))
                 continue;
             list.Add(new ResourceTransferPartner(part.PartInstanceId, TitleOfPart(vesselIndex, part.PartInstanceId), amount, capacity,
                 ResourceTransferRulesRefusal(vesselIndex, partId, part.PartInstanceId)));
@@ -197,10 +199,17 @@ public sealed partial class DemoFreePlaySession
     {
         if (ResourceTransferRefusal(vesselIndex, resource, fromPartId, toPartId) is { } refusal)
             return refusal;
-        _resourceTransfers.RemoveAll(t => string.Equals(t.Resource, resource, StringComparison.Ordinal));
+        _resourceTransfers.RemoveAll(t => string.Equals(t.Resource, resource, StringComparison.Ordinal) || ConflictsWithCombined(t.Resource, resource));
         _resourceTransfers.Add(new ActiveResourceTransfer(resource, fromPartId, toPartId, System.Math.Clamp(rateFraction, ResourceTransfer.MinRateFraction, 1.0)));
         _resourceTransferVessel = vesselIndex;
         return null;
+    }
+
+    /// <summary>True when one of the two names is the combined choice and the other is one of its propellants (they would move the same tanks twice).</summary>
+    private static bool ConflictsWithCombined(string a, string b)
+    {
+        static bool Part(string n) => n == ResourceTransfer.LiquidFuel || n == ResourceTransfer.Oxidizer;
+        return (a == ResourceTransfer.Combined && Part(b)) || (b == ResourceTransfer.Combined && Part(a));
     }
 
     /// <summary>Stops the running transfer of a resource (or every one when null). True when something stopped.</summary>

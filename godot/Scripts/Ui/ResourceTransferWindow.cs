@@ -162,7 +162,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
             foreach (var child in _choiceHost.GetChildren())
                 child.QueueFree();
             if (_resources.Count > 1)
-                _choiceHost.AddChild(UiKit.Segmented(_resources, _resources.IndexOf(_resource), index => Choose(_resources[index])));
+                _choiceHost.AddChild(UiKit.Segmented(_resources.ConvertAll(r => r == ResourceTransfer.Combined ? "LF + Ox" : r),_resources.IndexOf(_resource), index => Choose(_resources[index])));
         }
         RefreshPartners();
         RefreshActive();

@@ -143,9 +143,52 @@ public static class ResourceTransfer
         && string.Equals(tank.OwnerPartInstanceId, partId, StringComparison.Ordinal)
         && string.Equals(tank.Definition.Name, resource, StringComparison.Ordinal);
 
-    /// <summary>What a part holds of a resource that can be moved: the amount and the capacity over its movable tanks.</summary>
+    /// <summary>The two propellants of <see cref="Combined"/>.</summary>
+    public const string LiquidFuel = "LiquidFuel";
+
+    /// <inheritdoc cref="LiquidFuel"/>
+    public const string Oxidizer = "Oxidizer";
+
+    /// <summary>The window's combined choice (plan 1360): liquid fuel and oxidizer move together in the tanks' mixing ratio.</summary>
+    public const string Combined = "LiquidFuel+Oxidizer";
+
+    /// <summary>
+    /// The share of liquid fuel and of oxidizer (summing to 1) a combined transfer from <paramref name="fromPart"/> moves: the proportion of the source's tank capacities, which is the
+    /// config's fill proportion (0.9 : 1.1 for the stock tanks). Null when the source has no movable capacity of both.
+    /// </summary>
+    public static (double Fuel, double Oxidizer)? CombinedShares(ResourceInventory inventory, string fromPart)
+    {
+        var fuel = Held(inventory, LiquidFuel, fromPart).Capacity;
+        var ox = Held(inventory, Oxidizer, fromPart).Capacity;
+        if (fuel <= Epsilon || ox <= Epsilon)
+            return null;
+        return (fuel / (fuel + ox), ox / (fuel + ox));
+    }
+
+    /// <summary>The most total units (fuel plus oxidizer) a combined transfer can move now: the scarcest of what the source holds and the room the destination has, each in its share.</summary>
+    public static double CombinedLimit(ResourceInventory inventory, string fromPart, string toPart)
+    {
+        if (CombinedShares(inventory, fromPart) is not { } share || string.Equals(fromPart, toPart, StringComparison.Ordinal))
+            return 0.0;
+        var limit = double.MaxValue;
+        foreach (var (name, fraction) in new[] { (LiquidFuel, share.Fuel), (Oxidizer, share.Oxidizer) })
+        {
+            var (have, _) = Held(inventory, name, fromPart);
+            var (held, capacity) = Held(inventory, name, toPart);
+            limit = System.Math.Min(limit, System.Math.Min(have, capacity - held) / fraction);
+        }
+        return System.Math.Max(0.0, limit);
+    }
+
+    /// <summary>What a part holds of a resource that can be moved: the amount and the capacity over its movable tanks (the sum of both propellants for <see cref="Combined"/>).</summary>
     public static (double Amount, double Capacity) Held(ResourceInventory inventory, string resource, string partId)
     {
+        if (string.Equals(resource, Combined, StringComparison.Ordinal))
+        {
+            var (fa, fc) = Held(inventory, LiquidFuel, partId);
+            var (oa, oc) = Held(inventory, Oxidizer, partId);
+            return (fa + oa, fc + oc);
+        }
         double amount = 0, capacity = 0;
         foreach (var tank in inventory.Tanks)
         {
@@ -167,6 +210,8 @@ public static class ResourceTransfer
                 && string.Equals(tank.OwnerPartInstanceId, partId, StringComparison.Ordinal) && !names.Contains(tank.Definition.Name))
                 names.Add(tank.Definition.Name);
         }
+        if (names.Contains(LiquidFuel) && names.Contains(Oxidizer))
+            names.Add(Combined);
         return names;
     }
 
@@ -179,6 +224,17 @@ public static class ResourceTransfer
         Guard.ThrowIfNull(inventory);
         if (units <= 0 || string.Equals(fromPart, toPart, StringComparison.Ordinal))
             return (inventory, 0.0);
+        if (string.Equals(resource, Combined, StringComparison.Ordinal))
+        {
+            if (CombinedShares(inventory, fromPart) is not { } share)
+                return (inventory, 0.0);
+            var total = System.Math.Min(units, CombinedLimit(inventory, fromPart, toPart));
+            if (total <= Epsilon)
+                return (inventory, 0.0);
+            var (afterFuel, movedFuel) = Move(inventory, LiquidFuel, fromPart, toPart, total * share.Fuel);
+            var (afterBoth, movedOx) = Move(afterFuel, Oxidizer, fromPart, toPart, total * share.Oxidizer);
+            return (afterBoth, movedFuel + movedOx);
+        }
         var (have, _) = Held(inventory, resource, fromPart);
         var (held, capacity) = Held(inventory, resource, toPart);
         var moved = System.Math.Min(units, System.Math.Min(have, capacity - held));
@@ -216,6 +272,8 @@ public static class ResourceTransfer
     {
         var rate = System.Math.Clamp(transfer.RateFraction, MinRateFraction, 1.0) * RateUnitsPerSecond;
         var (after, moved) = Move(inventory, transfer.Resource, transfer.FromPartId, transfer.ToPartId, rate * System.Math.Max(0.0, deltaSeconds));
+        if (string.Equals(transfer.Resource, Combined, StringComparison.Ordinal))
+            return (after, moved, CombinedLimit(after, transfer.FromPartId, transfer.ToPartId) <= Epsilon);
         var (have, _) = Held(after, transfer.Resource, transfer.FromPartId);
         var (held, capacity) = Held(after, transfer.Resource, transfer.ToPartId);
         return (after, moved, have <= Epsilon || capacity - held <= Epsilon);

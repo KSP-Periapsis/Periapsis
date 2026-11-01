@@ -424,4 +424,87 @@ public class ResourceTransfer758Tests
         Assert.False(s.HatchBlocked(0, cabin, new[] { new Periapsis.Sim.Physics.PartBox(cabin, covering) })); // its own box does not count
         Assert.Equal(part.PartInstanceId, cabin);
     }
+
+    // ---- Combined liquid fuel + oxidizer (plan 1360) -----------------------------------------------------------------------------
+
+    private static readonly ResourceDefinition Ox = ResourceDefinition.Create("Oxidizer", 5.0);
+    private const string Both = ResourceTransfer.Combined;
+
+    // Capacities 360 : 440 are the stock tank's config proportion (0.9 : 1.1 by units).
+    private static ResourceTank Lf(string owner, double amount, double max = 360) => Tank(owner, amount, max);
+
+    private static ResourceTank Oxi(string owner, double amount, double max = 440) => Tank(owner, amount, max, Ox);
+
+    private static void AssertRatio(ResourceInventory inv, string part, double lf, double ox)
+    {
+        Assert.Equal(lf, Units(inv, part), 6);
+        Assert.Equal(ox, Units(inv, part, "Oxidizer"), 6);
+    }
+
+    [Fact]
+    public void A_combined_move_keeps_the_config_ratio_of_the_tanks()
+    {
+        var inv = Inventory(Lf("a", 360), Oxi("a", 440), Lf("b", 0), Oxi("b", 0));
+        var share = ResourceTransfer.CombinedShares(inv, "a")!.Value;
+        Assert.Equal(0.9 / 2.0, share.Fuel, 9);
+        Assert.Equal(1.1 / 2.0, share.Oxidizer, 9);
+        var (after, moved) = ResourceTransfer.Move(inv, Both, "a", "b", 100);
+        Assert.Equal(100, moved, 9);
+        AssertRatio(after, "b", 45, 55); // 0.9 : 1.1 of 100 units
+        AssertRatio(after, "a", 315, 385);
+        Assert.Contains(Both, ResourceTransfer.MovableResources(inv, "a"));
+        Assert.Equal(inv.TotalMassKg, after.TotalMassKg, 9);
+    }
+
+    [Fact]
+    public void A_combined_transfer_stops_both_together_when_the_source_runs_out_of_one()
+    {
+        // The source has plenty of fuel but only 22 oxidizer: the whole move is limited to 22 / 0.55 = 40 units.
+        var inv = Inventory(Lf("a", 300), Oxi("a", 22), Lf("b", 0), Oxi("b", 0));
+        var transfer = new ActiveResourceTransfer(Both, "a", "b");
+        var done = false;
+        for (var i = 0; i < 100 && !done; i++)
+            (inv, _, done) = ResourceTransfer.Step(inv, transfer, 1.0);
+        Assert.True(done);
+        AssertRatio(inv, "b", 18, 22);
+        AssertRatio(inv, "a", 282, 0);
+    }
+
+    [Fact]
+    public void A_combined_transfer_stops_both_together_when_the_target_fills_on_one()
+    {
+        // The target has 10 units of oxidizer room (limit 10 / 0.55 = 18.18 units) and a lot of fuel room.
+        var inv = Inventory(Lf("a", 360), Oxi("a", 440), Lf("b", 0, 360), Oxi("b", 430, 440));
+        var transfer = new ActiveResourceTransfer(Both, "a", "b");
+        var done = false;
+        var steps = 0;
+        while (!done && steps++ < 100)
+            (inv, _, done) = ResourceTransfer.Step(inv, transfer, 1.0);
+        Assert.True(done);
+        Assert.Equal(440, Units(inv, "b", "Oxidizer"), 6); // not over capacity
+        Assert.Equal(10.0 * 0.9 / 1.1, Units(inv, "b"), 6); // fuel moved in the same ratio, no more
+        Assert.Equal(360 - 10.0 * 0.9 / 1.1, Units(inv, "a"), 6);
+    }
+
+    [Fact]
+    public void A_combined_move_does_not_overshoot_in_one_big_step()
+    {
+        var inv = Inventory(Lf("a", 50), Oxi("a", 440), Lf("b", 0), Oxi("b", 0));
+        var (after, moved) = ResourceTransfer.Move(inv, Both, "a", "b", 10000);
+        Assert.Equal(50 / 0.45, moved, 5); // 50 fuel / 0.45 share
+        AssertRatio(after, "b", 50, 61.111111111);
+        Assert.Equal(0, Units(after, "a"), 6);
+    }
+
+    [Fact]
+    public void A_combined_move_needs_a_movable_tank_of_both_a_locked_tank_does_not_move()
+    {
+        var locked = Inventory(Lf("a", 100), Tank("a", 100, 440, Ox, ResourceFlowMode.NoFlow),Lf("b", 0), Oxi("b", 0));
+        Assert.DoesNotContain(Both, ResourceTransfer.MovableResources(locked, "a"));
+        Assert.Equal(0.0, ResourceTransfer.Move(locked, Both, "a", "b", 10).Moved);
+        // A locked destination tank holds no room.
+        var lockedTarget = Inventory(Lf("a", 360), Oxi("a", 440), Lf("b", 0), Tank("b", 0, 440, Ox, ResourceFlowMode.NoFlow));
+        Assert.Equal(0.0, ResourceTransfer.Move(lockedTarget, Both, "a", "b", 10).Moved);
+        Assert.Equal(360, Units(lockedTarget, "a"), 9);
+    }
 }
