@@ -149,7 +149,7 @@ public sealed partial class DemoFreePlaySession
                 entry.Kind == VesselKind.SpaceObject ? null : BiomeOfVessel(i)?.DisplayName,
                 VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName),
                 SpaceObjectRowOf(i),
-                !controlled && IsUnownedStranded(i)));
+                IsUnownedStranded(i)));
         }
 
         rows.Sort((a, b) =>

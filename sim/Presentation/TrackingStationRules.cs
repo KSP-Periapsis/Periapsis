@@ -14,6 +14,8 @@ public static class TrackingStationRules
     /// <summary>Fly: the existing switch rule, except that the controlled vessel is allowed (it just resumes the flight).</summary>
     public static string? Fly(VesselListEntry row)
     {
+        if (row.Stranded)
+            return DemoFreePlaySession.StrandedRefusal; // plan 814: also when it only fills the world's first slot with no vessel of the player's
         if (row.IsControlled)
             return row.Kind is VesselKind.Flag or VesselKind.GroundFixture ? row.SwitchRefusal : null;
         return row.SwitchRefusal;

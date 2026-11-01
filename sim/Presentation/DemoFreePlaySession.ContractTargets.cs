@@ -236,7 +236,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public bool IsUnownedStranded(int index)
     {
-        if (!ContractsActive || index == PrimaryVesselIndex || index < 0 || index >= World.Vessels.Count)
+        if (!ContractsActive || index < 0 || index >= World.Vessels.Count)
             return false;
         var stranded = new HashSet<int>();
         foreach (var contract in Contracts!.Active)
@@ -246,6 +246,16 @@ public sealed partial class DemoFreePlaySession
         }
         if (!stranded.Contains(index))
             return false;
+        if (index == PrimaryVesselIndex)
+        {
+            // The vessel in hand is the player's, unless it is only the stranded one the world's slot 0 holds in the space centre or tracking station: with no vessel of the player's anywhere, nothing is controlled.
+            for (var j = 0; j < World.Vessels.Count; j++)
+            {
+                if (j != index && !stranded.Contains(j) && World.Vessels[j].Kind is VesselKind.Craft or VesselKind.Eva && !IsUncontrollableVessel(j))
+                    return false;
+            }
+            return true;
+        }
         var bodyId = World.Vessels[index].Vessel.DominantBodyId;
         var body = FindBody(World, bodyId);
         if (PositionOf(index, body) is not { } here)
