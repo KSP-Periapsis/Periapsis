@@ -195,6 +195,25 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public string? SwitchControlTo(int index)
     {
+        // Plan 1160: leaving the launched craft for another craft loses the revert (as in the original). A person leaving or boarding a craft (EVA) keeps it.
+        var leavingCraftForCraft = index >= 0 && index < World.Vessels.Count && index != PrimaryVesselIndex
+            && PrimaryKind == VesselKind.Craft && World.Vessels[index].Kind == VesselKind.Craft;
+        var result = SwitchControlCore(index);
+        if (result is null && leavingCraftForCraft)
+            ForgetRevert();
+        return result;
+    }
+
+    /// <summary>Plan 1160: the revert options are gone (the player left the launched flight); the pause menu then offers none.</summary>
+    public void ForgetRevert()
+    {
+        World.SetRevert(null);
+        _launchOthers = null;
+        _launchStranded = null;
+    }
+
+    private string? SwitchControlCore(int index)
+    {
         if (SwitchRefusal(index) is { } refusal)
             return refusal;
         if (!TryPrimaryPhys(out var phys, out var body))

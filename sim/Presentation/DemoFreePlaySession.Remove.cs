@@ -79,7 +79,7 @@ public sealed partial class DemoFreePlaySession
             if (replacement >= 0)
             {
                 // The incoming vessel is made the controlled one the ordinary way; the one that was controlled is then at index 1.
-                if (SwitchControlTo(replacement) is { } failed)
+                if (SwitchControlCore(replacement) is { } failed)
                     return failed;
                 index = PrimaryVesselIndex + 1;
             }

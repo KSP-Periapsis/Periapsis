@@ -271,6 +271,7 @@ public partial class Boot
         if (_hubActive || _session is null || _hub is null)
             return;
         CloseSettings();
+        _session.ForgetRevert(); // plan 1160: leaving for the space centre loses the revert options, and the save below must not keep them
         // Plan 788: this save is the hub's (a resume enters the hub), though the hub is entered just after it.
         _savingFromHub = true;
         try
