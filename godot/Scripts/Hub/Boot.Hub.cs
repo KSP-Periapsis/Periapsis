@@ -794,10 +794,25 @@ public partial class Boot
         _pauseMenu = new PauseMenu(new PauseMenuActions(
             ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
             () => SaveBeforeLeaving(true, "save"), OpenDebugFromPause, _hubActive,
-            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine(), OpenSaveAs, ReportBugFromPause));
+            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine(), OpenSaveAs, ReportBugFromPause,
+            // Plan 850: Load lists the active game's save points; a game-less run (command line) has none.
+            ActiveGameSlug is null || EnterRequested is null ? null : LoadFromPause, ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, () => _quick?.HasUnsavedProgress ?? false));
         _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary>
+    /// Plan 850: the pause menu's Load: asks the boot flow to enter the save point <paramref name="point"/> of the active game, in the scene it was saved in. The career state is put back as
+    /// that point had it (<see cref="BootRequest.RewindCareer"/>), the autosaves included.
+    /// </summary>
+    private void LoadFromPause(string point)
+    {
+        if (ActiveGameSlug is not { } slug)
+            return;
+        GD.Print($"[Periapsis.Godot] pause menu: loading {slug}/{point}");
+        ClosePauseMenu();
+        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, point == GameFolder.QuicksaveName ? HudText.QuickloadedMessage : "Loaded", null, RewindCareer: true));
     }
 
     private Image? _pauseShot;

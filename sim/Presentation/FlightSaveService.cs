@@ -114,6 +114,8 @@ public static class FlightSaveService
                 return new FlightSaveResult(FlightSaveOutcome.Skipped, null, null, null);
             slug = folder.FindOrCreateSandbox();
         }
+        // Plan 850: the previous autosave moves down one place first (the last three are kept).
+        folder.RotateAutosaves(slug);
         var error = FlightSavePoint.Write(folder, slug, GameFolder.PersistentName, session, modeName, camera);
         return error is null
             ? new FlightSaveResult(FlightSaveOutcome.Saved, slug, null, null)

@@ -72,6 +72,15 @@ public sealed class QuickSave
 
     private string Mode => ModeName?.Invoke() ?? FlightSavePoint.FlightMode;
 
+    /// <summary>Plan 850: the UT of the last save this flight wrote (any kind), null until one is written.</summary>
+    public double? LastSavedUt { get; set; }
+
+    /// <summary>Plan 850: UT seconds past the last save below which nothing counts as lost.</summary>
+    public const double UnsavedEpsilonSeconds = 1.0;
+
+    /// <summary>Plan 850: whether leaving for another save would lose progress: nothing saved yet, or the clock is past the last save.</summary>
+    public bool HasUnsavedProgress => _session() is { } s && (LastSavedUt is not { } saved || s.UniversalTime - saved > UnsavedEpsilonSeconds);
+
     /// <summary>The autosave cadence (plan 310: the shared <see cref="AutosavePolicy"/>, 300 s of real play time unless a harness run shortens it).</summary>
     public AutosavePolicy AutosavePolicy { get; } = new();
 
@@ -98,6 +107,7 @@ public sealed class QuickSave
         if (!result.Saved)
             return false;
         _log($"[Periapsis.Godot] Autosaved ({reason}) to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
+        LastSavedUt = session.UniversalTime;
         // Plan 649: not when the scene is about to be torn down (the picture is read two frames later).
         if (reason is not ("quit" or "main menu"))
             RequestThumbnail(GameFolder.PersistentName);
@@ -134,6 +144,7 @@ public sealed class QuickSave
             return false;
         }
         _log($"[Periapsis.Godot] Quicksaved to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
+        LastSavedUt = session.UniversalTime;
         RequestThumbnail(GameFolder.QuicksaveName);
         Saved?.Invoke();
         return true;
@@ -157,6 +168,7 @@ public sealed class QuickSave
         else if (result.Saved)
         {
             _log($"[Periapsis.Godot] Saved '{SavePointNames.Sanitize(typed)}' to game '{ActiveGame}'");
+            LastSavedUt = _session()?.UniversalTime;
             RequestThumbnail(SavePointNames.Sanitize(typed));
         }
         return result;

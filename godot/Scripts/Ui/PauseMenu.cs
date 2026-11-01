@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
@@ -24,10 +25,14 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="ModeLine">Plan 402: the game's mode and difficulty, shown under the title (read-only); null shows none.</param>
 /// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
 /// <param name="ReportBug">Plan 641: saves a screenshot and the log and opens the issue page (the owner does the work); null hides the entry.</param>
+/// <param name="Load">Plan 850: enters the chosen save point of the game (the owner tears the scene down and loads, rewinding the career); null hides the Load entry.</param>
+/// <param name="LoadFolder">Plan 850: the saves folder the Load page lists from.</param>
+/// <param name="LoadSlug">Plan 850: the game whose save points the Load page lists.</param>
+/// <param name="HasUnsavedProgress">Plan 850: whether a load would lose progress (the page asks first when it would); null never asks.</param>
 public sealed record PauseMenuActions(
     Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
     Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null, Action? SaveAs = null,
-    Action? ReportBug = null);
+    Action? ReportBug = null, Action<string>? Load = null, GameFolder? LoadFolder = null, string? LoadSlug = null, Func<bool>? HasUnsavedProgress = null);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -147,6 +152,9 @@ public sealed partial class PauseMenu : Control
             if (_actions.SaveAs is { } saveAs)
                 SaveAsButton = Entry(_entries, "SaveAs", "Save as…", "Save under a name you type (listed with the game's other save points)", saveAs);
         }
+        // Plan 850: Load lists the game's save points (the start menu's list) and enters the chosen one.
+        if (_actions is { Load: not null, LoadFolder: not null, LoadSlug: { Length: > 0 } })
+            LoadButton = Entry(_entries, "Load", "Load", "Go back to an autosave, the quicksave or a named save of this game", ShowLoadPage);
         if (_actions.Debug is { } debug)
             Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
         // Plan 402: each revert is also a difficulty option (allow revert to launch, allow revert to editor); a refused one is not offered.
@@ -181,13 +189,93 @@ public sealed partial class PauseMenu : Control
         _promptDiscard = Entry(_prompt, "LeaveWithoutSaving", "", "Leave and keep the save as it is", () => Answer(false));
         CancelButton = Entry(_prompt, "CancelPrompt", "Cancel", "Back to the pause menu", ShowEntries);
         column.AddChild(_prompt);
+
+        // Plan 850: the Load page takes the entries' place: the save points, then Back.
+        _loadPage = new VBoxContainer { Visible = false };
+        _loadPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _loadPage.AddChild(UiKit.Text("Load a save point", UiTheme.FontBody));
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PauseMenuWidth), UiTheme.Px(UiTheme.MenuButtonHeight * 5f)) };
+        _loadList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _loadList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        scroll.AddChild(_loadList);
+        _loadPage.AddChild(scroll);
+        Entry(_loadPage, "LoadBack", "Back", "Back to the pause menu", ShowEntries);
+        column.AddChild(_loadPage);
         centre.AddChild(UiKit.Panel(column, active: true));
+    }
+
+    private VBoxContainer _loadPage = null!;
+    private VBoxContainer _loadList = null!;
+    private readonly List<string> _loadPoints = new();
+    private readonly List<string> _loadPictures = new();
+    private IReadOnlyDictionary<string, Button> _loadButtons = new Dictionary<string, Button>();
+
+    /// <summary>Plan 850: the Load entry, or null when the menu has none (no game, or a run with nothing to load).</summary>
+    public Button? LoadButton { get; private set; }
+
+    /// <summary>Plan 850: true while the Load page is shown.</summary>
+    public bool LoadPageShown => _loadPage.Visible;
+
+    /// <summary>Plan 850: the save points the Load page lists, newest first (names).</summary>
+    public IReadOnlyList<string> LoadListedPoints => _loadPoints;
+
+    /// <summary>Plan 850: the Load page's row of a save point, or null.</summary>
+    public Button? LoadRow(string point) => _loadButtons.TryGetValue(point, out var button) ? button : null;
+
+    /// <summary>Plan 850: the question the load prompt asks while it is shown (Load / Cancel), or null.</summary>
+    public string? LoadPromptText => _prompt.Visible && !_promptSave.Visible ? _promptText.Text : null;
+
+    /// <summary>Plan 850: opens the Load page: lists the game's save points afresh.</summary>
+    public void ShowLoadPage()
+    {
+        if (_actions.LoadFolder is not { } folder || _actions.LoadSlug is not { } slug)
+            return;
+        foreach (var child in _loadList.GetChildren())
+        {
+            _loadList.RemoveChild(child);
+            child.QueueFree();
+        }
+        _loadPoints.Clear();
+        _loadPictures.Clear();
+        _loadButtons = SavePointList.Fill(_loadList, folder, slug, ChooseLoad, _loadPoints, _loadPictures);
+        // Plan 402: only the quicksave follows the difficulty's quickload permission (as F9 does).
+        if (_actions.Difficulty is { AllowQuickload: false } && _loadButtons.TryGetValue(GameFolder.QuicksaveName, out var quick))
+        {
+            quick.Disabled = true;
+            quick.TooltipText = "Quickload is not allowed in this game";
+        }
+        if (_loadPoints.Count == 0)
+            _loadList.AddChild(UiKit.Text("No save point yet.", UiTheme.FontBody, UiTheme.TextDim));
+        _entries.Visible = false;
+        _prompt.Visible = false;
+        _loadPage.Visible = true;
+    }
+
+    /// <summary>Plan 850: a save point was chosen on the Load page: loads it, after a Load / Cancel question when progress would be lost.</summary>
+    public void ChooseLoad(string point)
+    {
+        if (_actions.Load is not { } load)
+            return;
+        if (_actions.HasUnsavedProgress?.Invoke() == true)
+        {
+            _promptText.Text = $"Load '{SavePointList.Label(point)}'? Progress since your last save is lost.";
+            _promptSave.Visible = false;
+            _promptDiscard.Text = "Load";
+            _promptAction = _ => load(point);
+            _loadPage.Visible = false;
+            _entries.Visible = false;
+            _prompt.Visible = true;
+            return;
+        }
+        load(point);
     }
 
     /// <summary>Shows the entries (and hides the save prompt).</summary>
     public void ShowEntries()
     {
         _prompt.Visible = false;
+        _promptSave.Visible = true;
+        _loadPage.Visible = false;
         _entries.Visible = true;
         _promptAction = null;
     }

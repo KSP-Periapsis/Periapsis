@@ -35,11 +35,63 @@ public sealed class GameFolder
     /// <summary>Save point name for F5/F9 quicksave.</summary>
     public const string QuicksaveName = "quicksave";
 
+    /// <summary>Plan 850: the second newest autosave (the previous <see cref="PersistentName"/>).</summary>
+    public const string Autosave2Name = "autosave-1";
+
+    /// <summary>Plan 850: the third newest autosave, the oldest kept.</summary>
+    public const string Autosave3Name = "autosave-2";
+
+    /// <summary>Plan 850: the autosaves, newest first (<see cref="PersistentName"/> is the newest).</summary>
+    public static readonly IReadOnlyList<string> AutosaveNames = new[] { PersistentName, Autosave2Name, Autosave3Name };
+
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         PersistentName,
         QuicksaveName,
+        Autosave2Name,
+        Autosave3Name,
     };
+
+    /// <summary>Plan 850: an autosave written within this many seconds of the previous one replaces it without shifting the older ones (a Save then an autosave must not push a good point out).</summary>
+    public const double AutosaveRotateMinSeconds = 1.0;
+
+    private static readonly string[] PointExtensions = { ".sfs", ".meta.json", ".camera.cfg", CareerSnapshotExtension, MessagesSnapshotExtension, ThumbnailExtension };
+
+    /// <summary>
+    /// Plan 850: keeps the last three autosaves. Moves <c>autosave-1</c> to <c>autosave-2</c> (the oldest is dropped) and <c>persistent</c> to <c>autosave-1</c>, every companion file of a
+    /// point together; the caller then writes the new <c>persistent</c>. Nothing moves when there is no persistent save yet or it was written under
+    /// <see cref="AutosaveRotateMinSeconds"/> ago. True when the points were shifted.
+    /// </summary>
+    public bool RotateAutosaves(string slug)
+    {
+        var gameDir = GameDirectoryPath(slug);
+        var current = Path.Combine(gameDir, PersistentName + ".sfs");
+        if (!File.Exists(current))
+            return false;
+        if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(current)).TotalSeconds < AutosaveRotateMinSeconds)
+            return false;
+        MovePoint(gameDir, Autosave2Name, Autosave3Name, keepSource: false);
+        // A copy, not a move: a failed write of the new persistent save must leave the old one in place.
+        MovePoint(gameDir, PersistentName, Autosave2Name, keepSource: true);
+        return true;
+    }
+
+    private static void MovePoint(string gameDir, string from, string to, bool keepSource)
+    {
+        foreach (var extension in PointExtensions)
+        {
+            var source = Path.Combine(gameDir, from + extension);
+            var target = Path.Combine(gameDir, to + extension);
+            if (File.Exists(target))
+                File.Delete(target);
+            if (!File.Exists(source))
+                continue;
+            if (keepSource)
+                File.Copy(source, target);
+            else
+                File.Move(source, target);
+        }
+    }
 
     private readonly string _savesRoot;
 

@@ -53,7 +53,6 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 649: the save points listed with a picture (the harness reads it).</summary>
     public IReadOnlyList<string> ListedSavePointPictures => _listedPictures;
 
-    private const float SaveThumbnailWidth = 128f;
     private Button _continue = null!;
     private Button _flagButton = null!;
     private ScrollContainer _difficultyScroll = null!;
@@ -245,26 +244,8 @@ public sealed partial class StartMenu : Control
             start.Pressed += () => StartUnsavedRequested?.Invoke(slug);
             _pointList.AddChild(start);
         }
-        foreach (var point in points)
-        {
-            _listedPoints.Add(point.Name);
-            var captured = point.Name;
-            var button = UiKit.ActionButton(Describe(point));
-            button.Alignment = HorizontalAlignment.Left;
-            button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
-            // Plan 649: the picture the save wrote beside it (no interface in it), when there is one.
-            if (ThumbnailCapture.Load(_folder.SavePointThumbnailPath(slug, point.Name)) is { } picture)
-            {
-                button.Icon = picture;
-                button.ExpandIcon = true;
-                button.IconAlignment = HorizontalAlignment.Left;
-                button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(SaveThumbnailWidth));
-                button.CustomMinimumSize = new Vector2(0, UiTheme.Px(SaveThumbnailWidth * 9f / 16f + 8f));
-                _listedPictures.Add(point.Name);
-            }
-            button.Pressed += () => ResumeRequested?.Invoke(slug, captured);
-            _pointList.AddChild(button);
-        }
+        // Plan 850: the rows are the shared SavePointList's (the pause menu's Load page uses it too).
+        SavePointList.Fill(_pointList, _folder, slug, point => ResumeRequested?.Invoke(slug, point), _listedPoints, _listedPictures);
     }
 
     /// <summary>Enters a save point (what clicking it in the list does).</summary>
@@ -823,7 +804,4 @@ public sealed partial class StartMenu : Control
 
     private static string ModeTag(string? mode) => "   [" + GameModeRules.DisplayName(mode) + "]";
 
-    private static string Describe(SavePointEntry point) =>
-        // Plan 707: two lines (name and vessel count, then the time), so the time is never cut off beside the picture.
-        string.Format(CultureInfo.InvariantCulture, "{0}   {2} vessel(s)\n{1}", point.Name, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(point.Meta.UniversalTime), point.Meta.VesselCount);
 }

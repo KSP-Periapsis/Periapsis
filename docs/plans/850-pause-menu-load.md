@@ -1,6 +1,6 @@
 # 850 - Pause menu: Load
 
-**Status:** plan, owner's questions answered 2026-11-01 (see "Owner decisions"); awaiting an explicit go-ahead to implement. **Owner request:** 2026-10-31 (was the backlog stub `pause-menu-load`, now removed). Task doc: `850-pause-menu-load-task.md`.
+**Status:** implemented 2026-11-01 (see "Outcome"). **Owner request:** 2026-10-31 (was the backlog stub `pause-menu-load`, now removed). Task doc: `850-pause-menu-load-task.md`.
 
 ## Goal
 
@@ -49,3 +49,11 @@ Check additions: after four autosaves (UT spaced apart) the game has exactly 3 a
 ## Open questions
 
 None left.
+
+## Outcome
+
+Done. `GameFolder.RotateAutosaves` (called by `FlightSaveService.Autosave`; a copy of `persistent`, so a failed write keeps it), `SavePointList` (shared rows), `PauseMenu` Load page and `PauseMenuActions.Load`, `QuickSave.LastSavedUt`/`HasUnsavedProgress`, `BootRequest.RewindCareer` (set by the menu's Load and F9).
+
+- Tests: `AutosaveRotationTests` (4 autosaves leave 3, newest first; companion files move; a second autosave within 1 s does not shift; reserved names), quick tier 1,097 (Data) and 5,032 (Sim) passed.
+- `pause` scenario (`-harness pause`, now with the Load stage; passed): Load page rows equal the disk, 7 of 7, 3 autosaves of 4 written; quickload off disables only the quicksave row (1 disabled, 5 other rows enabled). Each kind loaded from the menu over a poisoned `career.json` (funds 999,999): autosave-2 flight UT 11681.6 (point 11680.3) funds 1001 of 1001; quicksave flight funds 2000 of 2000; named save flight funds 3000 of 3000; persistent space centre funds 1003 of 1003; autosave-1 flight funds 1002 of 1002. The question appeared from a flight (3 of 3) and not from the frozen space centre (2 of 2); Cancel left the flight and `career.json` byte for byte; Continue from the start menu kept the poisoned funds (999,999) and listed the same points as the pause menu.
+- The scenario was already failing before this plan at the Aeris 4A launch (the space centre keeps the Kerbal X, so a second launch made two vessels): the stage now ends the kept vessel first.

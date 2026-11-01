@@ -30,7 +30,7 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
     public const string Scenario = "pause";
 
     private const string GameName = "Pause harness game";
-    private const double Timeout = 900.0;
+    private const double Timeout = 1500.0;
 
     private readonly List<Func<bool>> _steps = new();
     private readonly Dictionary<string, object?> _report = new();
@@ -340,6 +340,8 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         // F. The Aeris 4A from the hangar: the site and the second building's label.
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SpaceCentreButton), 6);
         WaitUntil(() => Flight is { HubActive: true }, 30, "the hub");
+        // The space centre keeps the Kerbal X (plan 273), so a second launch would make two vessels: this scenario flies one at a time, so the kept one is ended first.
+        Do(() => Check(Flight.Session!.VesselCount == 0 || Flight.Session.RemoveVessel(0, VesselRemoval.Terminate) is null, "the kept Kerbal X must be removable before the hangar launch"));
         DoThenWait(() => OpenEditorAndLoad(CraftFacility.Sph, InstallCraft("SPH", "Aeris 4A")), 2);
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the hangar interior");
         DoThenWait(() => Flight.ActiveEditor!.Launch(), 2);
@@ -406,6 +408,218 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
             _report["namedSaveLoadedUt"] = Flight.Session!.UniversalTime;
             Check(Flight.Session!.VesselCount >= 0 && Math.Abs(Flight.Session.UniversalTime - _namedUt) < 60.0, $"the named save must load at about UT {_namedUt:F1}, got {Flight.Session.UniversalTime:F1}");
             Shot("pause-named-loaded.png");
+        });
+
+        BuildLoadStage();
+    }
+
+    // ---- K (plan 850): the pause menu's Load page ----------------------------------------------------------------------------------
+
+    private const double PoisonFunds = 999_999.0;
+    private double _arrivalUt;
+    private Boot? _flightBeforeCancel;
+    private byte[] _careerBeforeCancel = Array.Empty<byte>();
+    private string[] _pauseListed = Array.Empty<string>();
+    private string CareerPath => Path.Combine(_folder.GameDirectoryPath(_slug), "career.json");
+
+    private void SetFunds(double funds)
+    {
+        var career = _folder.ReadCareer(_slug);
+        career.Funds = funds;
+        Check(_folder.WriteCareer(_slug, career), "the harness must be able to write career.json");
+    }
+
+    private bool HubReady() =>
+        _flow.Flight is { } f && !ReferenceEquals(f, _oldFlight) && f is { HubActive: true, TerrainSettled: true, Site.Done: true } && _stepSeconds > 2.0;
+
+    /// <summary>
+    /// Four autosaves (the oldest is dropped), a quicksave and a named save, each written with its own funds in career.json, the last autosave in the space centre. Then the Load page: its rows against
+    /// the disk, each kind loaded (the scene it was saved in, the clock, the funds put back over a poisoned career.json), the Load / Cancel question, and a Continue that keeps the career.
+    /// </summary>
+    private void BuildLoadStage()
+    {
+        // The quickload permission: only the quicksave row follows it.
+        Do(() => Flight.Session!.Difficulty.AllowQuickload = false);
+        DoThenWait(PressEscape, 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadButton), 3);
+        Do(() =>
+        {
+            var menu = Flight.OpenPauseMenuWindow;
+            var quick = menu?.LoadRow(GameFolder.QuicksaveName);
+            var others = menu?.LoadListedPoints.Where(p => p != GameFolder.QuicksaveName).Select(p => menu.LoadRow(p)).ToList() ?? new List<Button?>();
+            _report["loadQuickRowDisabledWhenOff"] = quick?.Disabled;
+            _report["loadOtherRowsEnabledWhenOff"] = others.Count(b => b is { Disabled: false });
+            Check(menu is { LoadPageShown: true } && quick is not null, "the Load entry must open the page with a quicksave row");
+            Check(quick?.Disabled == true, "with quickload off the quicksave row must be disabled");
+            Check(others.Count > 0 && others.All(b => b is { Disabled: false }), "with quickload off every other row stays enabled");
+            Flight.Session!.Difficulty.AllowQuickload = true;
+        });
+        DoThenWait(PressEscape, 3);
+
+        // Four autosaves (1000 is pushed out), then a quicksave and a named save.
+        for (var n = 0; n < 3; n++)
+        {
+            var funds = 1000.0 + n;
+            Do(() =>
+            {
+                SetFunds(funds);
+                Check(Flight.Quick!.Autosave("pause load check"), "the autosave must write");
+            });
+            WaitSeconds(1.3);
+        }
+        Do(() =>
+        {
+            SetFunds(2000);
+            Check(Flight.Quick!.Save(), "the quicksave must write");
+            SetFunds(3000);
+            Check(Flight.Quick.NamedSave(LoadNamedTyped).Saved, "the named save must write");
+            SetFunds(1003);
+        });
+        WaitSeconds(1.3);
+        Do(() => _oldFlight = Flight);
+        DoThenWait(PressEscape, 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SpaceCentreButton), 6);
+        WaitUntil(() => Flight is { HubActive: true }, 60, "the space centre for the load check");
+        WaitSeconds(1.0);
+        Do(() => _arrivalUt = Flight.Session!.UniversalTime);
+
+        // The page lists what is on disk.
+        DoThenWait(PressEscape, 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadButton), 3);
+        Do(CheckLoadListing);
+
+        // Each kind, loaded from the pause menu over a poisoned career file.
+        LoadCase(GameFolder.Autosave3Name, 1001, hub: false, fromHub: true);
+        LoadCase(GameFolder.QuicksaveName, 2000, hub: false, fromHub: false);
+        LoadCase(LoadNamedClean, 3000, hub: false, fromHub: false);
+        LoadCase(GameFolder.PersistentName, 1003, hub: true, fromHub: false);
+        LoadCase(GameFolder.Autosave2Name, 1002, hub: false, fromHub: true);
+
+        // Cancel on the question changes nothing.
+        WaitSeconds(2.5);
+        Do(() =>
+        {
+            _flightBeforeCancel = Flight;
+            _careerBeforeCancel = File.ReadAllBytes(CareerPath);
+            _report["cancelUtBefore"] = Flight.Session!.UniversalTime;
+        });
+        DoThenWait(PressEscape, 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadButton), 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadRow(GameFolder.QuicksaveName)), 3);
+        Do(() =>
+        {
+            var menu = Flight.OpenPauseMenuWindow;
+            _report["cancelPrompt"] = menu?.LoadPromptText;
+            Check(menu?.LoadPromptText is not null && menu.LoadPromptText.Contains("Quicksave", StringComparison.Ordinal) && menu.LoadPromptText.Contains("lost", StringComparison.Ordinal), "a load with progress to lose must ask first");
+            Check(menu is { SaveButton.Visible: false }, "the load question offers Load and Cancel only, no Save");
+        });
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.CancelButton), 4);
+        Do(() =>
+        {
+            var same = File.ReadAllBytes(CareerPath).AsSpan().SequenceEqual(_careerBeforeCancel);
+            _report["cancelCareerUnchanged"] = same;
+            Check(ReferenceEquals(Flight, _flightBeforeCancel) && Flight.Paused && !Flight.HubActive, "Cancel must leave the same flight, paused");
+            Check(same, "Cancel must leave career.json byte for byte");
+            Check(Flight.OpenPauseMenuWindow is { LoadPageShown: false, PromptShown: false }, "Cancel goes back to the pause menu entries");
+        });
+
+        // Continue keeps the current career files (no rewind); the start menu lists the same points.
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.MainMenuButton), 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.DiscardButton), 3);
+        WaitUntil(() => _flow.Flight is null && _flow.Screen is StartMenu, 30, "the start menu for the Continue check");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            SetFunds(PoisonFunds);
+            _menu!.SelectGame(_slug);
+            var disk = _folder.ListSavePoints(_slug).Select(p => p.Name).ToArray();
+            _report["startMenuListed"] = _menu.ListedSavePoints.ToArray();
+            Check(_menu.ListedSavePoints.SequenceEqual(disk), "the start menu must list the same points as the disk, newest first");
+            Check(_menu.ListedSavePoints.SequenceEqual(_pauseListed), $"the start menu's list must equal the pause menu's ({_menu.ListedSavePoints.Count} of {_pauseListed.Length})");
+            _oldFlight = null;
+            _menu.Load(_slug, GameFolder.PersistentName);
+        });
+        WaitUntil(() => _flow.Flight is { HubActive: true, TerrainSettled: true, Site.Done: true }, 120, "the Continue load");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var funds = _folder.ReadCareer(_slug).Funds;
+            _report["continueFunds"] = funds;
+            Check(Math.Abs(funds - PoisonFunds) < 1e-6, $"Continue must keep the current career files (funds {PoisonFunds}), got {funds}");
+        });
+    }
+
+    private const string LoadNamedTyped = "Load check";
+    private const string LoadNamedClean = "Load check";
+
+    private void CheckLoadListing()
+    {
+        var menu = Flight.OpenPauseMenuWindow;
+        var disk = _folder.ListSavePoints(_slug);
+        var names = disk.Select(p => p.Name).ToArray();
+        _pauseListed = menu?.LoadListedPoints.ToArray() ?? Array.Empty<string>();
+        _report["loadPageRows"] = _pauseListed;
+        _report["loadPageRowsOfDisk"] = $"{_pauseListed.Length} of {names.Length}";
+        var autosaves = names.Count(n => GameFolder.AutosaveNames.Contains(n));
+        _report["autosavesOnDisk"] = autosaves;
+        Check(menu is { LoadPageShown: true }, "the Load entry must open the Load page");
+        Check(_pauseListed.SequenceEqual(names), $"the Load page must list every save point of the game, newest first ({_pauseListed.Length} of {names.Length})");
+        Check(autosaves == 3, $"four autosaves must leave exactly three, found {autosaves}");
+        var expectScene = new Dictionary<string, string>
+        {
+            [GameFolder.PersistentName] = "Autosave|Space Centre", [GameFolder.Autosave2Name] = "Autosave 2|Flight", [GameFolder.Autosave3Name] = "Autosave 3|Flight",
+            [GameFolder.QuicksaveName] = "Quicksave|Flight", [LoadNamedClean] = LoadNamedClean + "|Flight",
+        };
+        var texts = new Dictionary<string, string?>();
+        foreach (var (point, expect) in expectScene)
+        {
+            var text = menu?.LoadRow(point)?.Text;
+            texts[point] = text;
+            var parts = expect.Split('|');
+            Check(text is not null && text.StartsWith(parts[0], StringComparison.Ordinal) && text.Contains(parts[1], StringComparison.Ordinal), $"the row of '{point}' must read '{parts[0]}' and its scene '{parts[1]}', reads '{text}'");
+        }
+        _report["loadRowTexts"] = texts;
+        PressEscape();
+    }
+
+    /// <summary>Loads <paramref name="point"/> from the pause menu with career.json poisoned; the point's scene, clock and funds are read from the new flight.</summary>
+    private void LoadCase(string point, double expectedFunds, bool hub, bool fromHub)
+    {
+        WaitSeconds(0.5);
+        Do(() =>
+        {
+            _oldFlight = Flight;
+            SetFunds(PoisonFunds);
+        });
+        DoThenWait(PressEscape, 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadButton), 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.LoadRow(point)), 3);
+        Do(() =>
+        {
+            var menu = Flight.OpenPauseMenuWindow;
+            var asked = menu?.LoadPromptText is not null;
+            _report[$"load_{point}_asked"] = asked;
+            // From a flight that ran on, progress would be lost and the question shows; from the frozen space centre nothing is lost.
+            Check(asked == !fromHub, $"loading '{point}' from the {(fromHub ? "space centre" : "flight")} must {(fromHub ? "not " : "")}ask first");
+            if (asked)
+                Press(menu!.DiscardButton);
+        });
+        if (hub)
+            WaitUntil(HubReady, 120, $"the space centre loaded from '{point}'");
+        else
+            WaitUntil(NewFlightReady, 120, $"the flight loaded from '{point}'");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var session = Flight.Session!;
+            var meta = _folder.ListSavePoints(_slug).First(p => p.Name == point).Meta;
+            var funds = _folder.ReadCareer(_slug).Funds;
+            _arrivalUt = session.UniversalTime;
+            _report[$"load_{point}"] = new Dictionary<string, object?> { ["hub"] = Flight.HubActive, ["ut"] = session.UniversalTime, ["pointUt"] = meta.UniversalTime, ["funds"] = funds, ["expectedFunds"] = expectedFunds };
+            Check(Flight.HubActive == hub, $"'{point}' must load into the {(hub ? "space centre" : "flight")}");
+            Check(session.UniversalTime >= meta.UniversalTime - 0.5 && session.UniversalTime < meta.UniversalTime + 30.0, $"'{point}' must load at its UT {meta.UniversalTime:F1}, got {session.UniversalTime:F1}");
+            Check(Math.Abs(funds - expectedFunds) < 1e-6, $"loading '{point}' must put its career back (funds {expectedFunds}), got {funds}");
+            Check(Math.Abs(funds - PoisonFunds) > 1.0, "the poisoned career file must have been replaced");
         });
     }
 

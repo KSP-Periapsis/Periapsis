@@ -58,6 +58,9 @@ public partial class Boot : Node3D
     public QuickSaveExpectation? Restored { get; private set; }
 
     private QuickSave? _quick;
+
+    /// <summary>The flight's quicksave, autosave and named-save writer (plan 850: the harness writes save points through it).</summary>
+    public QuickSave? Quick => _quick;
     private QuickSaveCheck? _quickCheck;
     private string _installRoot = "";
     private string _savesRoot = "";
@@ -689,7 +692,8 @@ public partial class Boot : Node3D
             // Plan 402: the game's difficulty options (respawn timer, heating, the revert and quicksave permissions).
             _session.Difficulty = GameFolderOrOpen().ReadDifficulty(ActiveGameSlug);
             // Plan 814: loading a quicksave or a named save puts the career state and the messages back as they were when it was written (the persistent save point is the running game, not a rewind).
-            if (resumeContent is not null && ActiveGameSlug is not null && resumePoint is not null && resumePoint != GameFolder.PersistentName)
+            // Plan 850: a load from the pause menu or F9 rewinds for the newest autosave too; Continue keeps the current career files.
+            if (resumeContent is not null && ActiveGameSlug is not null && resumePoint is not null && (resumePoint != GameFolder.PersistentName || Request?.RewindCareer == true))
                 GameFolderOrOpen().RestoreSavePointCareer(ActiveGameSlug, resumePoint);
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
@@ -960,6 +964,9 @@ public partial class Boot : Node3D
             // Plan 649: the picture of the view (no interface) that the load screens show beside the save point.
             Thumbnail = (slug, point) => ThumbnailCapture.Request(this, savesFolder.SavePointThumbnailPath(slug, point)),
         };
+        // Plan 850: a flight entered from a save point has that point as its last save (loading it again, untouched, loses nothing).
+        if (resumeContent is not null)
+            _quick.LastSavedUt = _session!.UniversalTime;
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         yield return new LoadStep(0.80, "Building the space centre", 0.88);
         // As after the yield above: _session, _hud and _camera were assigned before it and are not reset.
@@ -1357,7 +1364,7 @@ public partial class Boot : Node3D
 
     /// <summary>The quickload: asks the boot flow to rebuild the flight from a save point of the active game (carrying the harness's expectation across).</summary>
     private void RequestEnter(string slug, string point) =>
-        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, HudText.QuickloadedMessage, _quickCheck?.Expectation));
+        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, HudText.QuickloadedMessage, _quickCheck?.Expectation, RewindCareer: true));
 
     /// <summary>
     /// One frame of the quicksave scenario (plan 272): the check reads the quicksave keys, then the session steps at the fixed rate the other scenarios

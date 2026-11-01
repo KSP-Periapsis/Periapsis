@@ -14,6 +14,7 @@ namespace Periapsis.GodotHead;
 /// <param name="StartMessage">A line to show on the HUD when the flight comes up (the quickload's "Quickloaded"), or null.</param>
 /// <param name="Expectation">Set by the quicksave harness across the F9 reload: what the restored session must match.</param>
 /// <param name="SpaceCentre">Plan 273: enter the space-centre hub with no vessel (a new game) instead of launching <paramref name="CraftPath"/>.</param>
+/// <param name="RewindCareer">Plan 850: a load from the pause menu or F9 puts the career state back as the save point had it, the autosave's included; the start menu's Continue and list leave it false and keep the game's current career files.</param>
 public sealed record BootRequest(
     string InstallRoot,
     string SavesRoot,
@@ -22,4 +23,5 @@ public sealed record BootRequest(
     string? CraftPath,
     string? StartMessage = null,
     QuickSaveExpectation? Expectation = null,
-    bool SpaceCentre = false);
+    bool SpaceCentre = false,
+    bool RewindCareer = false);
