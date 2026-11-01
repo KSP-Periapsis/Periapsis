@@ -343,11 +343,11 @@ public partial class Hud : CanvasLayer
         root.AddChild(Signal);
         Messages = new FlightMessages();
         root.AddChild(Messages);
-        BoardPrompt = UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text);
+        BoardPrompt = UiKit.WorldOutlined(UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text));
         BoardPrompt.Name = "BoardPrompt";
         BoardPrompt.Visible = false;
         root.AddChild(BoardPrompt);
-        ForceNote = UiKit.Text("Force vectors: arrow lengths are log-scaled, not proportional to the magnitude", UiTheme.FontCaption, UiTheme.TextDim);
+        ForceNote = UiKit.WorldOutlined(UiKit.Text("Force vectors: arrow lengths are log-scaled, not proportional to the magnitude", UiTheme.FontCaption, UiTheme.TextDim));
         ForceNote.Name = "ForceNote";
         ForceNote.Visible = false;
         root.AddChild(ForceNote);

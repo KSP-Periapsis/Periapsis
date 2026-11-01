@@ -60,7 +60,7 @@ public sealed partial class BurnReadout : Control
         var lines = _model.Lines;
         while (_labels.Count < lines.Count)
         {
-            var label = UiKit.Text("", UiTheme.FontChip, UiTheme.Text);
+            var label = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontChip, UiTheme.Text));
             label.HorizontalAlignment = HorizontalAlignment.Left;
             _lines.AddChild(label);
             _labels.Add(label);
