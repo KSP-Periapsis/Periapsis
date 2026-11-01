@@ -1,6 +1,6 @@
 # 870 - Transfer to target: task
 
-Plan: `870-transfer-to-target.md`. Branch `870-transfer-to-target`. Do not start before the owner approves the plan. Read AGENTS.md "Agent working rules" first; work in a worktree.
+Plan: `870-transfer-to-target.md`. Branch `870-transfer-to-target`. Do not start before the owner explicitly says to implement. Owner decisions 2026-11-01 are in the plan: vessel target = departure node only (no intercept search); a vessel around another body is refused; the row is labelled just "Target" (a body target is that body; body rows unchanged); no plane change. Read AGENTS.md "Agent working rules" first; work in a worktree.
 
 ## Steps
 

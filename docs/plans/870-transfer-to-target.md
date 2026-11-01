@@ -21,7 +21,7 @@ The Transfer tool (tool rail) gets a **Target** choice that plans the transfer t
    - A target whose orbit is hyperbolic/escaping or landed: refused with a short reason.
 2. **Body target through the same entry.** `TryPlanToBody` is left as it is; `TryPlanToTarget` in the session dispatches: body target -> `TryPlanHohmannTo(TargetBodyId)` unchanged, vessel target -> `TryPlanToOrbit`. One result type is read by the panel either way.
 3. **Session API.** `DemoFreePlaySession.TransferTargetStatus()` returns `(kind, name, refusal)`: none ("No target set"), the craft's own body ("Already in this body's orbit"), a body the planner cannot reach, a vessel in another body's orbit, a landed or destroyed target, or OK. `TryPlanToTarget(out reason, out wait, out deltaV)` plans it. `SuggestedTransferTarget` is kept for the body rows.
-4. **Panel.** `TransferPanel` gets a first row **Target: <name>** above the body list (toggle button, same group as the body rows, name from `TargetName`, disabled with the refusal as tooltip and as the greyed caption). Selecting it makes it the planned choice; Plan transfer calls `TryPlanToTarget`. With a body target the row and the body's own row are the same choice (the body row stays so the list is complete; selecting one selects the other). The result text uses `TransferToolModel.Result` with the target's name; for a vessel the closest-approach line says "Closest approach to <name>: X m" (the planned departure walked to the target's position at arrival, the rendezvous miss), and the plane warning is the same `PlaneWarning` on the relative inclination of the two orbits. `TransferToolModel` gets the vessel wording; rules and wording stay out of the Godot file.
+4. **Panel.** `TransferPanel` gets a first row **Target** (the label is just "Target"; the targeted name is in its tooltip and the result) above the body list (toggle button, same group as the body rows, name from `TargetName`, disabled with the refusal as tooltip and as the greyed caption). Selecting it makes it the planned choice; Plan transfer calls `TryPlanToTarget`. With a body target the row and the body's own row are the same choice (the body row stays so the list is complete; selecting one selects the other). The result text uses `TransferToolModel.Result` with the target's name; for a vessel the closest-approach line says "Closest approach to <name>: X m" (the planned departure walked to the target's position at arrival, the rendezvous miss), and the plane warning is the same `PlaneWarning` on the relative inclination of the two orbits. `TransferToolModel` gets the vessel wording; rules and wording stay out of the Godot file.
 5. **Rendezvous accuracy.** A Hohmann departure puts the craft on the target's orbit at the target's phase only when the target orbit is circular and coplanar; the result states the predicted miss distance rather than promising an intercept. Eccentric targets use `TryAim`'s real-state aim (as the moon branch).
 
 ## Out of scope
@@ -36,9 +36,11 @@ Plan changes to match planes or a second burn node (the plan adds the departure 
 
 Quick tier plus these and `TransferCheck`; build `godot/` and `sim/`, 0 new warnings.
 
-## Open questions
+## Decisions (owner, 2026-11-01; no open questions left)
 
-1. A vessel target gets the departure burn only and a reported miss distance, not an intercept solve (the original's manoeuvre tool behaves like this). OK, or should the planner also search the burn time for a closer pass?
-2. A vessel in **another body's** orbit (e.g. a station at the moon while the craft is at the home body) is refused here; the owner's rule can be to plan to the vessel's body instead. OK, or should it plan the escape to that body and ignore the vessel?
-3. With a body target the Target row duplicates the body's own row. Hide the body rows while a target is set, or keep both (plan keeps both)?
-4. The planned nodes carry no planned plane change for an inclined target (warning only, as bodies). OK?
+1. A vessel target gets a node like any body: the departure burn, no intercept search (the reported miss distance stays as information).
+2. Current rules: a vessel around another body is refused with the reason.
+3. The row is labelled just **Target** for whatever is targeted; if that is a body, the row is that body. The body rows stay as they are (design point 4's "Target: <name>" label and its duplicate-row note are superseded: the row reads "Target", the name shows as the tooltip/result text).
+4. No plane change (warning only), as with bodies.
+
+**Status: decisions folded in; still awaiting an explicit go-ahead to implement.**
