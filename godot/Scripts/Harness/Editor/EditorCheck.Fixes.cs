@@ -266,6 +266,7 @@ public sealed partial class EditorCheck
             AddLooseCopySingleScript();
             AddNodeNeighbour921();
             AddNodePlate921();
+            AddMirrorPlateNodes1001();
             Do(Finish);
             return;
         }
@@ -286,6 +287,7 @@ public sealed partial class EditorCheck
         AddLooseCopySingleScript();
         AddNodeNeighbour921();
         AddNodePlate921();
+        AddMirrorPlateNodes1001();
         Do(Finish);
     }
 

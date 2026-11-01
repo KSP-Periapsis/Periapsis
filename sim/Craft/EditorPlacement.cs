@@ -749,6 +749,8 @@ public static class EditorPlacement
             return landed;
 
         var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), MirrorNegatedAxis(hand.Part));
+        if (copies.Count == 0 && !candidate.Surface)
+            copies = EditorSymmetryCopies.CollectStackNodes(draft, lookup, hand.Part, candidate, primaryPose, drawnPoseOf); // plan 1001: the other free nodes of a multi-node part
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)
             warnings.Add($"no symmetry copies for count {draft.RadialCount} method {draft.ToolMethod} on {candidate.ParentEntryId}");
 
@@ -757,6 +759,11 @@ public static class EditorPlacement
             var destParentId = copies[i].DestParentId;
             var destNode = candidate.ParentNode;
             var destChild = candidate.ChildNode;
+            if (copies[i].ParentNode is { } nodeParent && copies[i].ChildNode is { } nodeChild)
+            {
+                destNode = nodeParent;
+                destChild = nodeChild;
+            }
 
             // A surface mount's copies mate the way the primary did, on the destination's own surface node when it has one.
             if (draft.RadialCount > 1 && candidate.Surface
@@ -787,7 +794,9 @@ public static class EditorPlacement
                 continue;
             }
 
-            var (pose, flipAxis) = EditorSymmetryCopies.CommitPoseWithFlip(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
+            var (pose, flipAxis) = copies[i].ParentNode is not null
+                ? (copies[i].Pose, -1)
+                : EditorSymmetryCopies.CommitPoseWithFlip(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
             // A fuel line or strut is drawn from a mount to the part it reaches, in the holder's own axes: it is never drawn flipped.
             var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes, EditorCompoundLink.IsCompound(hand.Part) ? -1 : flipAxis);
             landed.Add(id);

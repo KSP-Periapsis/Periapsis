@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Craft;
 
-/// <summary>One extra image of an in-hand part: its pose in the assembly frame and the entry it attaches to.</summary>
-public readonly record struct EditorSymmetryCopy(Pose Pose, string DestParentId, int FlipAxis = -1); // plan 638: FlipAxis is the part's own axis the copy's geometry is drawn negated along (a Radial twin is a true reflection); -1: not flipped
+/// <summary>One extra image of an in-hand part: its pose in the assembly frame and the entry it attaches to. A node-based copy (plan 1001) also names the parent node and the held part's node it mates on.</summary>
+public readonly record struct EditorSymmetryCopy(Pose Pose, string DestParentId, int FlipAxis = -1, AttachmentNode? ParentNode = null, AttachmentNode? ChildNode = null); // plan 638: FlipAxis is the part's own axis the copy's geometry is drawn negated along (a Radial twin is a true reflection); -1: not flipped
 
 /// <summary>
 /// The extra copies a symmetric placement makes (plan 274), in the assembly frame. Plan 017b's rules: with a count above one, a part mounted on a parent that
@@ -76,6 +77,77 @@ public static class EditorSymmetryCopies
             if (twoImages && (images[i].Pose.Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
                 continue;
             copies.Add(new EditorSymmetryCopy(images[i].Pose, candidateParentId!, images[i].FlipAxis));
+        }
+        return copies;
+    }
+
+    /// <summary>
+    /// Plan 1001 (the original's behaviour): a stack mount on a part with several matching nodes (an engine plate's bottoms) puts the copies on the other free nodes. For the k-th of
+    /// <see cref="EditorAssemblyDraft.RadialCount"/> images the primary is turned 360 k / count degrees about the axis through the centre of the mating nodes along their direction, and the
+    /// copy goes on the free mating node nearest the turned node. A turned node that has no free node near it (within a quarter of the node ring's radius) gives no copy. Empty when the parent
+    /// is grouped (the sibling rule handles it), has fewer than two mating nodes, or the count is 1.
+    /// </summary>
+    public static IReadOnlyList<EditorSymmetryCopy> CollectStackNodes(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        PartDefinition held,
+        EditorCandidate candidate,
+        Pose primary,
+        Func<string, Pose?>? renderedPoseOf = null)
+    {
+        var copies = new List<EditorSymmetryCopy>();
+        if (candidate.Surface || draft.RadialCount <= 1 || draft.GetGroupMembers(candidate.ParentEntryId).Count >= 2
+            || !draft.TryGetEntry(candidate.ParentEntryId, out var parentEntry) || lookup(parentEntry.PartName) is not { } parentBase)
+            return copies;
+        var parent = EditorPlacement.BoundTo(parentBase, parentEntry);
+        var parentPose = renderedPoseOf?.Invoke(parentEntry.EntryId) ?? parentEntry.AssemblyPose;
+        var direction = EditorPlacement.Direction(candidate.ParentNode).Normalized;
+        // The mating nodes: stack nodes of the parent that point the same way as the chosen one and take the same held node.
+        var family = new List<AttachmentNode>();
+        foreach (var node in parent.GetAttachmentNodes())
+        {
+            if (AttachmentNode.IsSurfaceKey(node.Key) || Vec3.Dot(EditorPlacement.Direction(node).Normalized, direction) < 0.99)
+                continue;
+            if (EditorPlacement.TryGetMatingNode(held.GetAttachmentNodes(), node, out var mate, primary.Rotation, parentPose.Rotation) && string.Equals(mate.Key, candidate.ChildNode.Key, StringComparison.Ordinal))
+                family.Add(node);
+        }
+        if (family.Count < 2)
+            return copies;
+        var centre = Vec3.Zero;
+        foreach (var node in family)
+            centre += EditorPlacement.Position(node);
+        centre /= family.Count;
+        var radius = 0.0;
+        foreach (var node in family)
+            radius = System.Math.Max(radius, (EditorPlacement.Position(node) - centre).Magnitude);
+        if (radius < 1e-6)
+            return copies;
+        var used = new HashSet<string>(StringComparer.Ordinal) { candidate.ParentNode.Key };
+        for (var k = 1; k < draft.RadialCount; k++)
+        {
+            var angle = 2.0 * System.Math.PI * k / draft.RadialCount;
+            var turn = Quat.FromAxisAngle(direction, angle); // in the parent's own frame
+            var target = centre + turn.Rotate(EditorPlacement.Position(candidate.ParentNode) - centre);
+            AttachmentNode? best = null;
+            var bestDistance = radius * 0.25;
+            foreach (var node in family)
+            {
+                if (used.Contains(node.Key) || draft.IsNodeOccupied(parentEntry.EntryId, node.Key) || EditorPlacement.IsStackNodeUsedBySurfaceMount(parentEntry, parent, node))
+                    continue;
+                var distance = (EditorPlacement.Position(node) - target).Magnitude;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = node;
+                }
+            }
+            if (best is not { } chosen)
+                continue;
+            used.Add(chosen.Key);
+            // The held part turned the same way about the parent's axis (in the assembly frame), then seated on the node.
+            var worldTurn = parentPose.Rotation * turn * parentPose.Rotation.Inverse;
+            var rotation = (worldTurn * primary.Rotation).Normalized;
+            copies.Add(new EditorSymmetryCopy(EditorPlacement.StackGhostPose(parentPose, chosen, candidate.ChildNode, rotation), parentEntry.EntryId, -1, chosen, candidate.ChildNode));
         }
         return copies;
     }

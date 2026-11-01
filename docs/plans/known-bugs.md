@@ -32,13 +32,6 @@ The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves 
 after a reload (the release is remembered only by the drawn model, `PartVisibility`). A real release needs a per-part
 "object released" state in the vessel save and the mass moved to a debris piece.
 
-### Editor: mirror/radial copies do not fill the other free nodes of a multi-node part - [owner 2026-11-01, plan 921 left it]
-
-With mirror symmetry, an engine placed on one bottom node of an engine plate should fill the plate's matching free bottom
-nodes with the copies, as the original does (`EditorSymmetryCopies.Collect` places copies by pose, not by free node). Not
-done in plan 921 (it only stopped a stack-joined neighbour's mesh from hiding the other nodes). Needs a harness count
-(copies on the plate's nodes) on `adapterLargeSmallQuad` with `liquidEngine`.
-
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
 Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).

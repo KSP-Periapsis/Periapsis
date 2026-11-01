@@ -257,6 +257,50 @@ public sealed partial class EditorCheck
         });
     }
 
+    /// <summary>
+    /// Plan 1001: with Mirror 2x and 4x an engine placed on one bottom node of the quad coupler plate puts its copies on the plate's other free bottom nodes: 2x gives two engines on two distinct
+    /// bottom nodes (the diagonal one), 4x four engines on the four, none closer than half a metre to another. A tank under a plain tank (no matching nodes beside it) gets no copy.
+    /// </summary>
+    public void AddMirrorPlateNodes1001()
+    {
+        foreach (var count in new[] { 2, 4 })
+        {
+            var n = count;
+            ResetHangar("adapterLargeSmallQuad");
+            Do(() =>
+            {
+                Editor.Draft.ToolMethod = EditorSymmetryMethod.Mirror;
+                Editor.Draft.RadialCount = n;
+            });
+            Place($"mirror {n}x engine on the plate", "liquidEngine", () => NodeWorld(0, "node_stack_bottom01") - NodeLocal(Editor.PartCatalogue, "liquidEngine", "node_stack_top"), () => Front);
+            Do(() =>
+            {
+                var engines = Editor.Draft.Entries.Where(e => e.PartName == "liquidEngine").ToList();
+                var keys = engines.Select(e => e.ParentNodeKey).Where(k => k is not null && k.StartsWith("node_stack_bottom", StringComparison.Ordinal)).Distinct().Count();
+                var onPlate = engines.Count(e => e.ParentEntryId == Entry(0).EntryId);
+                var nearest = double.MaxValue;
+                for (var a = 0; a < engines.Count; a++)
+                    for (var b = a + 1; b < engines.Count; b++)
+                        nearest = Math.Min(nearest, (engines[a].AssemblyPose.Position - engines[b].AssemblyPose.Position).Magnitude);
+                _fixes["mirrorPlate1001-" + n] = new { engines = engines.Count, onPlate, distinctBottomNodes = keys, nearestPairMetres = nearest };
+                Check(engines.Count == n && onPlate == n && keys == n, $"mirror {n}x on the plate: {engines.Count} engines, {onPlate} on the plate, {keys} distinct bottom nodes");
+                Check(nearest > 0.5, $"mirror {n}x on the plate: the engines must not overlap, nearest pair {nearest:F2} m");
+            });
+        }
+        ResetHangar("fuelTank");
+        Do(() =>
+        {
+            Editor.Draft.ToolMethod = EditorSymmetryMethod.Mirror;
+            Editor.Draft.RadialCount = 2;
+        });
+        Place("mirror 2x tank under a tank", "fuelTankSmall", () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTankSmall", "node_stack_top"), () => Front);
+        Do(() =>
+        {
+            _fixes["mirrorPlate1001-plain"] = new { parts = Editor.Draft.Entries.Count };
+            Check(Editor.Draft.Entries.Count == 2, $"a stack mount on a single-node parent must give no copy, the draft holds {Editor.Draft.Entries.Count} parts");
+        });
+    }
+
     private void AimAtRootNode754(string nodeKey)
     {
         var frames = Editor.Scene.Frames;
