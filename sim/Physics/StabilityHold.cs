@@ -146,6 +146,26 @@ public static class StabilityHold
         return PointNoseAt(forward, vesselOrientation);
     }
 
+    /// <summary>The most a target hold leads the line of sight (degrees), so a target a few metres away does not swing the aim wildly.</summary>
+    public const double MaxTargetLeadDegrees = 30.0;
+
+    /// <summary>
+    /// The unit direction to a target <paramref name="leadSeconds"/> ahead along its relative motion: the position <paramref name="relativePosition"/>
+    /// plus the tangential part of <paramref name="relativeVelocity"/> times the lead, turned by at most <see cref="MaxTargetLeadDegrees"/>.
+    /// Only the sideways motion is used; closing speed moves no line of sight.
+    /// </summary>
+    public static Vec3 LeadTargetDirection(Vec3 relativePosition, Vec3 relativeVelocity, double leadSeconds)
+    {
+        var direction = relativePosition.Normalized;
+        var tangential = relativeVelocity - direction * Vec3.Dot(relativeVelocity, direction);
+        var lead = tangential * leadSeconds;
+        var distance = relativePosition.Magnitude;
+        var maxLead = distance * System.Math.Tan(MaxTargetLeadDegrees * System.Math.PI / 180.0);
+        if (lead.Magnitude > maxLead)
+            lead = lead.Normalized * maxLead;
+        return (relativePosition + lead).Normalized;
+    }
+
     /// <summary>Surface speed (m/s) under which a surface retrograde hold is fully the local vertical (plan 386).</summary>
     public const double LandingUpFullSpeed = 1.0;
 

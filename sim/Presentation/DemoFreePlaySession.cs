@@ -3958,7 +3958,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod, targetRelativeVelocity: holdTargetVelocity);
             var controlTarget = StabilityHold.TryResolve(
                 _holdMode, frame, orbitalBasisDefined, progradeDefined, controlOrientation,
-                TryTargetWorldDirection(),
+                TryTargetHoldDirection(),
                 manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState),
                 surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod, holdTargetVelocity),
                 landingBlend: effectiveView == FlightViewMode.Surface || effectiveView == FlightViewMode.Rover);
@@ -4932,6 +4932,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (delta.SqrMagnitude < 1e-18)
             return null;
         return delta.Normalized;
+    }
+
+    /// <summary>
+    /// The direction a hold on the target aims at: the line of sight led ahead by the hold loop's own time constant
+    /// (<see cref="StabilityHold.LeadTargetDirection"/>). The attitude loop commands angle / time constant, so a craft that
+    /// follows a line of sight turning at w settles w times that constant behind it: 3 degrees off at 6.6 m with the target
+    /// drifting 0.4 m/s sideways, which the owner saw as "not pointing at the target" close in.
+    /// </summary>
+    private Vec3? TryTargetHoldDirection()
+    {
+        if (!TryGetTargetRelativeMotion(out var delta, out var velocity) || delta.SqrMagnitude < 1e-18)
+            return null;
+        return StabilityHold.LeadTargetDirection(delta, velocity, FlightControls.AttitudeHoldTimeConstantSeconds);
     }
 
     private bool TryTargetRelativeKinematics(

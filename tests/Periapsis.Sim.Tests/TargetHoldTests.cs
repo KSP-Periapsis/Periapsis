@@ -40,6 +40,66 @@ public sealed class TargetHoldTests
         }
         """;
 
+    // A pod with reaction wheels over a tank: unlike TestCraftHelper's toy craft this one has torque, so the nose really turns.
+    private const string WheelPartsText = """
+        PART
+        {
+            name = test.wheelpod
+            title = Test Wheel Pod
+            category = Pods
+            mass = 0.5
+            MODULE
+            {
+                name = ModuleCommand
+            }
+            MODULE
+            {
+                name = ModuleReactionWheel
+                PitchTorque = 5
+                YawTorque = 5
+                RollTorque = 5
+            }
+        }
+
+        PART
+        {
+            name = test.tank
+            title = Test Tank
+            category = FuelTank
+            mass = 0.5
+            RESOURCE
+            {
+                name = LiquidFuel
+                amount = 100
+                maxAmount = 100
+                flowMode = ALL_VESSEL
+                stage = 0
+            }
+        }
+        """;
+
+    private const string WheelCraftText = """
+        ship = Wheel Probe
+        version = periapsis-test
+        type = VAB
+
+        PART
+        {
+            part = test.wheelpod_1
+            pos = 0,0,0
+            rot = 0,0,0,1
+            link = test.tank_2
+        }
+
+        PART
+        {
+            part = test.tank_2
+            pos = 0,-2,0
+            rot = 0,0,0,1
+            link = test.wheelpod_1
+        }
+        """;
+
     private readonly ITestOutputHelper _out;
 
     public TargetHoldTests(ITestOutputHelper output) => _out = output;
@@ -61,7 +121,45 @@ public sealed class TargetHoldTests
     private static double AngleDeg(Vec3 a, Vec3 b) =>
         System.Math.Acos(System.Math.Clamp(Vec3.Dot(a.Normalized, b.Normalized), -1.0, 1.0)) * 180.0 / System.Math.PI;
 
+    /// <summary>Owner 2026-11-01: hold target failed with the target craft about 30 m away, a loaded (physics) vessel.</summary>
+    [InstallFact]
+    public void Hold_target_points_the_nose_at_a_loaded_target_30_m_away()
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-holdtarget-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        var craftPath = System.IO.Path.Combine(dir, "dock.craft");
+        System.IO.File.WriteAllText(craftPath, WheelCraftText);
+        var catalogue = Periapsis.Data.Parts.PartCatalogue.FromText(WheelPartsText);
+        var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(
+            Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var session = Periapsis.Sim.Presentation.DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: BodiesText, spawnOnPad: false,
+            externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities, physicsConfig: InstallPhysics());
+        Assert.True(session.TrySpawnOrbitalDockingPair(craftPath, catalogue, densities, separationMetres: 30));
+        session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
+        session.StabilityHoldMode = StabilityHoldMode.Target;
+        _out.WriteLine($"attitude dynamics available {session.AttitudeDynamicsAvailableForTests}");
+
+        for (var i = 0; i < 600; i++)
+        {
+            session.Step(0.05, warpRate: 1.0);
+            if (i % 100 == 0 || i == 599)
+            {
+                Assert.True(session.TryGetTargetRelativeMotion(out var d, out var dv));
+                _out.WriteLine($"omega {session.AngularVelocity.Magnitude * 180 / System.Math.PI:F2} deg/s, holdErr {session.HoldAttitudeErrorDegrees:F2}, relV {dv.Magnitude:F2}, tangential {(dv - d.Normalized * Vec3.Dot(dv, d.Normalized)).Magnitude:F2}, los rate {(dv - d.Normalized * Vec3.Dot(dv, d.Normalized)).Magnitude / d.Magnitude * 180 / System.Math.PI:F2} deg/s");
+                _out.WriteLine($"t={i * 0.05:F1}s mode {session.StabilityHoldMode} resolved {session.DirectionalHoldResolved} inPhysics {session.IsNearbyVesselInPhysics(1)} dist {d.Magnitude:F1} actual nose {AngleDeg(session.ControlAttitude.Rotate(Vec3.UnitZ), d):F2} deg off");
+            }
+        }
+
+        Assert.True(session.TryGetTargetRelativeMotion(out var delta, out _));
+        Assert.Equal(StabilityHoldMode.Target, session.StabilityHoldMode);
+        Assert.True(session.DirectionalHoldResolved);
+        Assert.True(AngleDeg(session.ControlAttitude.Rotate(Vec3.UnitZ), delta) < 1.0, "actual nose off the loaded target");
+    }
+
     [InstallTheory]
+    [InlineData(30.0)]
     [InlineData(200.0)]
     [InlineData(20000.0)]
     public void Hold_target_points_the_nose_at_the_target_at_any_distance(double distance)
@@ -86,6 +184,7 @@ public sealed class TargetHoldTests
         // The test craft has no torque to speak of, so measure what the hold steers to: the nose of the held attitude.
         var nose = (session.HoldAttitude!.Value * session.ControlFrame).Rotate(Vec3.UnitZ);
         var error = AngleDeg(nose, delta);
+        _out.WriteLine($"in physics {session.IsNearbyVesselInPhysics(session.World.Vessels.Count - 1)}, actual nose {AngleDeg(session.ControlAttitude.Rotate(Vec3.UnitZ), delta):F3} deg off");
         _out.WriteLine($"distance {distance} m: held nose {error:F3} deg off the target, hold resolved {session.DirectionalHoldResolved}");
         Assert.True(session.DirectionalHoldResolved);
         Assert.True(error < 1.0, $"nose {error:F2} deg off the target at {distance} m");
