@@ -79,34 +79,6 @@ Owner: the pea's heat shield ablator did not ablate on re-entry. Possibly becaus
 (the shield is occluded, so it takes no flux), or the ablator module is not read for this part. After the cradle fix,
 check by numbers that the ablator resource drops during a re-entry at the usual speed.
 
-### Tracking station lets the player fly a rescue contract's craft - [reported, owner 2026-10-31]
-
-The "Fly" button works on a rescue (or part-recovery) contract's stranded craft in the tracking station. In the original
-such a craft is not the player's: it cannot be flown, switched to or recovered from the station until a vessel of the
-player's comes near (it becomes the player's on rendezvous/boarding). Refuse Fly/Recover with a short reason (toast,
-not a blocking popup — owner rule), keep Terminate as the original does; the same in flight's vessel switching
-(`[`/`]`) and the Vessels tool. Plans 644/796 touch rescue craft; read them.
-
-### Quickload loses a contract completed after the quicksave - [reported, owner 2026-10-31]
-
-The owner completed a contract, crashed right after, and pressed F9 (quickload to the last quicksave, taken before the
-completion). The contract is gone: not active again, apparently not paid either. As the original, a quickload restores
-the whole career state of the quicksave (contracts, funds, science, reputation, completed and active lists), so the
-contract must be active again exactly as at the quicksave. Check whether the contract system state lives outside the
-saved flight state or is not reloaded on quickload (the session's contract engine kept in memory across a load).
-Reproduce: quicksave with an active contract, complete it, quickload, assert it is active and funds equal the save's.
-Owner, later: the Messages list still says the contract was completed after the quickload, so the completion (and
-likely its pay) survived the load while the contract vanished. The message log must also be restored to the quicksave
-(messages posted after it removed).
-
-### Contract flight waypoints can lie inside the terrain - [reported, owner 2026-10-31]
-
-Contract altitudes are above sea level (checked, see `backlog/contract-condition-checks.md`). A survey or flight
-waypoint whose altitude window is drawn at random can end up below the ground over high terrain (e.g. "below 1,500 m"
-over 2,000 m mountains), so it cannot be met. The generator must check the terrain height at the waypoint: the window's
-top must be above the terrain plus a safe margin (and the bottom raised to at least the terrain plus margin), or the
-waypoint is re-drawn. Test by numbers over the home body's mountains.
-
 ### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
 
 The `GearSmall` (LY-10) drawn strut never moves with suspension compression; the `wheels` harness now skips the

@@ -103,6 +103,9 @@ public class ContractsSession609Tests
         var index = IndexOf(s, offer.SpawnedPartVessel!);
         Assert.True(index > 0);
         Assert.Equal(ContractSituation.Landed, s.BuildContractObservations().Single(o => o.Name == offer.SpawnedPartVessel).Situation);
+        // Plan 814: it is not the player's until a vessel of the player's comes near, so the station refuses its recovery first.
+        Assert.NotNull(s.RemoveVessel(index, VesselRemoval.Recover));
+        s.StrandedOwnedWithinMetres = 1e12; // the flown craft is within reach
         Assert.Null(s.RemoveVessel(index, VesselRemoval.Recover));
         Assert.Equal(ContractState.Completed, offer.State);
     }

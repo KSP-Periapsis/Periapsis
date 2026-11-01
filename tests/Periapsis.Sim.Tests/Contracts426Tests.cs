@@ -66,6 +66,41 @@ public class Contracts426Tests
     }
 
     [Fact]
+    public void ClearOfTerrain_raises_a_threshold_that_lies_inside_the_ground_and_keeps_one_that_clears_it_plan_814()
+    {
+        var generator = Fixture().Engine.Generator;
+        var margin = Fixture().Tuning.SurveyTerrainMarginMetres;
+        Assert.Equal(2_000.0 + margin, generator.ClearOfTerrain(1_500.0, 2_000.0), 1e-9); // "below 1,500 m" over 2,000 m mountains
+        Assert.Equal(5_000.0, generator.ClearOfTerrain(5_000.0, 2_000.0), 1e-9);
+        Assert.Equal(margin, generator.ClearOfTerrain(500.0, -300.0), 1e-9); // below the datum counts as the datum
+        Assert.Equal(2_700.0, generator.ClearOfTerrain(100.0, 1_650.0), 1e-9); // rounded up to 100 m
+    }
+
+    [Fact]
+    public void A_flying_or_high_waypoint_over_mountains_has_its_threshold_above_the_ground_there_plan_814()
+    {
+        var f = Fixture(7, null, "Launch", "Space", "Orbit:Home", "Land:Moon", "Orbit:Moon");
+        var margin = f.Tuning.SurveyTerrainMarginMetres;
+        // The moon's ground is a rugged 12,000 m everywhere, above any threshold the data alone would draw there (10,000 m).
+        double? Terrain(string body, double lat, double lon) => body == "Moon" ? 12_000.0 + 500.0 * System.Math.Sin(lat) : 800.0;
+        var world = f.BuildWorld() with { TerrainHeightAt = Terrain };
+        var checkedAirborne = 0;
+        for (var salt = 0; salt < 300; salt++)
+        {
+            var made = f.Engine.Generator.TryMake(f.State.Contracts!, world, ContractTypes.Survey, new ContractRandom(f.Seed, 1, salt), f.Ut, 0.5);
+            if (made is null)
+                continue;
+            foreach (var p in made.Parameters.Where(x => x.Kind == ParameterKind.SurveyPoint && x.Band != WaypointBand.Ground))
+            {
+                var ground = Terrain(p.Body!, p.Latitude!.Value, p.Longitude!.Value)!.Value;
+                Assert.True(p.BandThreshold!.Value >= ground + margin - 1e-6, $"{p.Body} {p.Band}: threshold {p.BandThreshold} must clear the ground {ground} by {margin}");
+                checkedAirborne++;
+            }
+        }
+        Assert.True(checkedAirborne > 5, "denominator: airborne waypoints checked " + checkedAirborne);
+    }
+
+    [Fact]
     public void A_harder_survey_has_more_waypoints_and_the_waypoint_rewards_add_up()
     {
         var f = Fixture(7, t => t.SurveyPreciseChance = 0.0, "Launch", "Space", "Orbit:Home", "Flyby:Moon", "Orbit:Moon");

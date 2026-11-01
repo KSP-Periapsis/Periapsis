@@ -111,8 +111,15 @@ public sealed record ContractWorldInfo(
     IReadOnlyList<ContractPartOption>? RescueCabins = null,
     Func<string, string, WaypointBand, double, double, double?>? ScienceRemainingAt = null,
     Func<IReadOnlyList<VesselObservation>>? Fleet = null,
-    Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null)
+    Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null,
+    Func<string, double, double, double?>? TerrainHeightAt = null)
 {
+    /// <summary>
+    /// Plan 814: the height of the ground above sea level (the datum) at a body's latitude and longitude (degrees), metres; null when the game cannot say (a fixture), and a waypoint's altitude window is then
+    /// not checked against the terrain.
+    /// </summary>
+    public double? TerrainHeight(string body, double latitude, double longitude) => TerrainHeightAt?.Invoke(body, latitude, longitude);
+
     /// <summary>
     /// Plan 783: every vessel the player has right now, as the engine sees them (the same observations it is fed once a second). The expansion contracts look for the stations and outposts around a body in it;
     /// empty when the game cannot say (a fixture), and no expansion is offered then.

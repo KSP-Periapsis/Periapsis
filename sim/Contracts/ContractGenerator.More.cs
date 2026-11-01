@@ -63,6 +63,16 @@ public sealed partial class ContractGenerator
         return System.Math.Round(baseline * (1.0 + deviancy * (rng.NextDouble() * 2.0 - 1.0)));
     }
 
+    /// <summary>
+    /// Plan 814: <paramref name="threshold"/> (an altitude above sea level) raised, when it lies less than <see cref="ContractTuning.SurveyTerrainMarginMetres"/> above the ground of height
+    /// <paramref name="terrainMetres"/>, to that height rounded up to 100 m: a "below 1,500 m" waypoint over 2,000 m mountains could never be met. Unchanged when it clears the ground.
+    /// </summary>
+    public double ClearOfTerrain(double threshold, double terrainMetres)
+    {
+        var floor = System.Math.Max(0.0, terrainMetres) + _tuning.SurveyTerrainMarginMetres;
+        return threshold >= floor ? threshold : System.Math.Ceiling(floor / 100.0) * 100.0;
+    }
+
     /// <summary>The trigger range of a waypoint in <paramref name="band"/>: the data's minimum on the ground and maximum high up, a stand-in between (<c>[H]</c>).</summary>
     public double TriggerRange(ContractTypeDef def, WaypointBand band) => band switch
     {
@@ -237,6 +247,10 @@ public sealed partial class ContractGenerator
             var (precise, _) = ChooseSurveyType(siteDistance, rng);
             waypoints.Add((option.Band == WaypointBand.Ground, siteDistance));
             anyPrecise |= precise;
+            var bandThreshold = BandThreshold(def, option.Body, rng);
+            // Plan 814: the altitude window of a flying or high waypoint lies above the ground there.
+            if (option.Band != WaypointBand.Ground && world.TerrainHeight(option.Body.Name, spot.Latitude, spot.Longitude) is { } terrain)
+                bandThreshold = ClearOfTerrain(bandThreshold, terrain);
             contract.Parameters.Add(new ContractParameter
             {
                 Id = contract.Parameters.Count + 1,
@@ -246,7 +260,7 @@ public sealed partial class ContractGenerator
                 Longitude = spot.Longitude,
                 RangeMetres = SurveyRadius(def, option.Band, precise, siteDistance),
                 Band = option.Band,
-                BandThreshold = BandThreshold(def, option.Body, rng),
+                BandThreshold = bandThreshold,
                 ExperimentId = option.Param.First("Experiment"),
                 NeedsEva = IsTrue(option.Param.First("EVARequired")),
                 NeedsCrew = IsTrue(option.Param.First("CrewRequired")),

@@ -490,7 +490,26 @@ public sealed partial class DemoFreePlaySession
             RescueCabins(),
             SurveyScienceRemaining,
             BuildContractObservations,
-            ResearchSubjectsAt);
+            ResearchSubjectsAt,
+            TerrainHeightPoint);
+    }
+
+    /// <summary>Plan 814: the height of the ground above the datum at a point of <paramref name="bodyName"/> (latitude and longitude in degrees, body-fixed), metres; null without terrain data for it.</summary>
+    private double? TerrainHeightPoint(string bodyName, double latitudeDegrees, double longitudeDegrees)
+    {
+        if (ElevationSampler is not { } sampler)
+            return null;
+        foreach (var body in World.Bodies)
+        {
+            if (!string.Equals(body.Name, bodyName, StringComparison.Ordinal))
+                continue;
+            if (body.EquatorialRadius is not double radius || radius <= 0.0 || !sampler.HasTerrain(body.Id))
+                return null;
+            var direction = BodyFixedFrame.ToCartesian(latitudeDegrees * System.Math.PI / 180.0, longitudeDegrees * System.Math.PI / 180.0, 1.0);
+            var (elevationLatitude, elevationLongitude, _) = BodyFixedFrame.ToElevationSpherical(direction);
+            return SurfaceQuery.GroundRadius(body, sampler, elevationLatitude, elevationLongitude) - radius;
+        }
+        return null;
     }
 
     /// <summary>

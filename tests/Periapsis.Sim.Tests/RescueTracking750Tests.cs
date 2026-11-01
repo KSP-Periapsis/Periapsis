@@ -39,13 +39,24 @@ public class RescueTracking750Tests
     }
 
     [Fact]
-    public void An_outside_person_can_be_switched_to_from_the_list()
+    public void An_outside_person_cannot_be_flown_or_recovered_until_a_vessel_of_the_player_comes_near_plan_814()
     {
         var (s, rescue) = AcceptedRescue();
         var index = s.StrandedVesselIndex(rescue.Id);
         var row = s.VesselList().Single(r => r.Index == index);
-        Assert.True(row.CanSwitch, row.SwitchRefusal);
-        Assert.Null(TrackingStationRules.Fly(row));
+        Assert.True(row.Stranded);
+        Assert.False(row.CanSwitch);
+        Assert.Equal(DemoFreePlaySession.StrandedRefusal, TrackingStationRules.Fly(row));
+        Assert.Equal(DemoFreePlaySession.StrandedRefusal, s.SwitchRefusal(index));
+        Assert.Equal(DemoFreePlaySession.StrandedRefusal, TrackingStationRules.Recover(row, s.PadBodyId));
+        Assert.Null(TrackingStationRules.Terminate(row)); // Terminate stays, as the original
+
+        // One of the player's vessels comes near: the person is the player's now.
+        s.StrandedOwnedWithinMetres = 1e12;
+        var near = s.VesselList().Single(r => r.Index == index);
+        Assert.False(near.Stranded);
+        Assert.True(near.CanSwitch, near.SwitchRefusal);
+        Assert.Null(TrackingStationRules.Fly(near));
     }
 
     [Fact]
@@ -86,6 +97,5 @@ public class RescueTracking750Tests
         Assert.Equal(VesselKind.Craft, row.Kind);
         Assert.Equal(TrackingClass.Craft, TrackingStationModel.ClassOf(row));
         Assert.Contains(row, TrackingStationModel.Filter(rows, TrackingFilter.Craft));
-        Assert.True(row.CanSwitch, row.SwitchRefusal);
     }
 }

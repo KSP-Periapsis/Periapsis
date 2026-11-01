@@ -57,10 +57,14 @@ public sealed record VesselListEntry(
     bool CanTarget,
     string? Biome = null,
     string? TypeName = null,
-    SpaceObjectRow? SpaceObject = null);
+    SpaceObjectRow? SpaceObject = null,
+    bool Stranded = false);
 
 public sealed partial class DemoFreePlaySession
 {
+    /// <summary>Plan 814: the line for a rescue contract's stranded vessel that is not the player's yet (Fly, Recover, switching).</summary>
+    public const string StrandedRefusal = "stranded: not yours until one of your vessels comes near";
+
     /// <summary>
     /// Why control cannot move to vessel <paramref name="index"/>, or null when it can (plan 123: the one set of
     /// rules <see cref="SwitchControlTo"/> and the vessel list share). Any vessel, wherever it is, on any body; not
@@ -78,6 +82,8 @@ public sealed partial class DemoFreePlaySession
             return (World.Vessels[index].SpaceObject?.IsComet == true ? "a comet" : "an asteroid") + " cannot be controlled";
         if (IsUncontrollableVessel(index))
             return "debris cannot be controlled";
+        if (IsUnownedStranded(index))
+            return StrandedRefusal;
         return null;
     }
 
@@ -142,7 +148,8 @@ public sealed partial class DemoFreePlaySession
                 !controlled && entry.Kind != VesselKind.GroundFixture,
                 entry.Kind == VesselKind.SpaceObject ? null : BiomeOfVessel(i)?.DisplayName,
                 VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName),
-                SpaceObjectRowOf(i)));
+                SpaceObjectRowOf(i),
+                !controlled && IsUnownedStranded(i)));
         }
 
         rows.Sort((a, b) =>

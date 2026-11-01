@@ -130,6 +130,9 @@ public sealed class ContractTuning
     /// <summary>The trigger range of a waypoint in the air below its threshold, metres (<c>[H]</c>: between the data's ground and high ranges).</summary>
     public double SurveyLowRangeMetres { get; set; } = 5_000.0;
 
+    /// <summary>Plan 814: how far above the ground at a waypoint its altitude threshold must lie, metres (owner: a waypoint "below 1,500 m" over 2,000 m mountains cannot be met) [H].</summary>
+    public double SurveyTerrainMarginMetres { get; set; } = 1_000.0;
+
     /// <summary>
     /// Survey types (plan 483, owner design choice; the data has one trigger range per band, which is the precise type's). A loose waypoint's radius is the data's range times its band's factor here, and it pays the normal reward.
     /// </summary>
@@ -356,6 +359,7 @@ public sealed class ContractTuning
         new ContractTuningRow("surveyWaypoints", SurveyWaypoints[ContractPrestige.Exceptional], "[H]", "A survey has 1, 2 or 3 waypoints by prestige. The data has no count; the reward per waypoint and the trigger ranges are read. Owner observation."),
         new ContractTuningRow("surveyHomeNearbyMetres", SurveyHomeNearbyMetres, "[H]", "Easy home surveys put waypoints this near the space centre (the data only says they stay near while progress is low)."),
         new ContractTuningRow("surveyLowRangeMetres", SurveyLowRangeMetres, "[H]", "Trigger range of a waypoint in the air or below a body's threshold; the data's ground and high ranges (500 and 15,000 m) are read."),
+        new ContractTuningRow("surveyTerrainMarginMetres", SurveyTerrainMarginMetres, "[H]", "How far above the ground at a waypoint its altitude threshold lies at least (plan 814)."),
         new ContractTuningRow("surveyLooseRadiusGround", SurveyLooseRadiusFactor[WaypointBand.Ground], "[H]", "Plan 483, superseded for the ground band by plan 589 (unused there); low and high bands: a loose waypoint's radius is the data's range times their own factor."),
         new ContractTuningRow("surveyGroundRadiusPerMetre", SurveyGroundRadiusPerMetre, "[H]", "Plan 589, owner design choice: a loose ground waypoint's radius is clamp(this x distance from the space centre, min, max)."),
         new ContractTuningRow("surveyGroundRadiusMinMetres", SurveyGroundRadiusMinMetres, "[H]", "Plan 589: smallest loose ground radius (near the space centre)."),

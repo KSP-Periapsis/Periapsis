@@ -33,6 +33,8 @@ public static class TrackingStationRules
             return (row.SpaceObject?.CometType is null ? "an asteroid" : "a comet") + " cannot be recovered";
         if (TrackingStationModel.ClassOf(row) == TrackingClass.Debris)
             return "debris cannot be recovered";
+        if (row.Stranded)
+            return DemoFreePlaySession.StrandedRefusal; // plan 814
         if (row.Situation is not (VesselSituation.Landed or VesselSituation.Splashed))
             return "only a vessel landed or splashed down can be recovered";
         if (row.BodyId != homeBodyId)

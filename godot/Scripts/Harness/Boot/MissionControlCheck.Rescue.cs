@@ -125,7 +125,8 @@ public sealed partial class MissionControlCheck
             Check(person is not null && listed, "the stranded person must be a row of the station's vessel list");
             Check(counts[(int)TrackingFilter.Crew] >= 1, "the Crew filter must count the stranded person");
             Check(selected && tracking.SelectedIndex == index && map.FocusVesselIndex == index, "the stranded person must be selectable and focused from the list");
-            Check(!tracking.View.FlyButton.Disabled, "Fly must be offered for the stranded person");
+            // Plan 814: a stranded person is not the player's until one of the player's vessels comes near, so Fly is refused with the reason.
+            Check(tracking.View.FlyButton.Disabled && tracking.View.FlyButton.TooltipText == DemoFreePlaySession.StrandedRefusal, "Fly must be refused for the stranded person: " + tracking.View.FlyButton.TooltipText);
             _flow.SaveShot(Path.Combine(_outDir, "rescue-tracking-station.png"));
             Flight.LeaveTrackingStation();
             Check(Session.CancelContract(_rescueId) is null, "the rescue must be given up again");

@@ -227,6 +227,39 @@ public sealed partial class DemoFreePlaySession
         return -1;
     }
 
+    /// <summary>Plan 814: how close, in metres, one of the player's vessels must be for a stranded vessel to become the player's (rendezvous or boarding range) [H].</summary>
+    public double StrandedOwnedWithinMetres { get; set; } = 2500.0;
+
+    /// <summary>
+    /// Plan 814: true when vessel <paramref name="index"/> is the person or craft of an accepted rescue (or part-recovery) contract and is not the player's yet: it is not the controlled vessel and none of
+    /// the player's own vessels (anything else that is not stranded, debris, a flag or a rock) is within <see cref="StrandedOwnedWithinMetres"/> on the same body. Such a vessel cannot be flown, switched to or recovered.
+    /// </summary>
+    public bool IsUnownedStranded(int index)
+    {
+        if (!ContractsActive || index == PrimaryVesselIndex || index < 0 || index >= World.Vessels.Count)
+            return false;
+        var stranded = new HashSet<int>();
+        foreach (var contract in Contracts!.Active)
+        {
+            if (StrandedVesselIndex(contract.Id) is var found and >= 0)
+                stranded.Add(found);
+        }
+        if (!stranded.Contains(index))
+            return false;
+        var bodyId = World.Vessels[index].Vessel.DominantBodyId;
+        var body = FindBody(World, bodyId);
+        if (PositionOf(index, body) is not { } here)
+            return true;
+        for (var j = 0; j < World.Vessels.Count; j++)
+        {
+            if (j == index || stranded.Contains(j) || World.Vessels[j].Kind is not (VesselKind.Craft or VesselKind.Eva) || World.Vessels[j].Vessel.DominantBodyId != bodyId || IsUncontrollableVessel(j))
+                continue;
+            if (PositionOf(j, body) is { } other && (other.Position - here.Position).Magnitude <= StrandedOwnedWithinMetres)
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// Plan 644: the vessels the accepted rescue contracts strand (the person outside, the stranded craft). A launch from the hub clears the world for the new craft; these are put back after it, because the
     /// contract was accepted in Mission Control before the launch and its person has to be out there when the flight starts.

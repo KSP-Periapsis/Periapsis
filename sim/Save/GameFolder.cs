@@ -387,6 +387,10 @@ public sealed class GameFolder
         if (cameraCfg != null)
             WriteAtomic(Path.Combine(gameDir, name + ".camera.cfg"), cameraCfg);
 
+        // Plan 814: the career state and the message log are per game, not per save point; a copy of each goes beside the save point so a load puts them back as they were.
+        CopyIfExists(Path.Combine(gameDir, Periapsis.Sim.Career.CareerStore.FileName), Path.Combine(gameDir, name + CareerSnapshotExtension));
+        CopyIfExists(Path.Combine(gameDir, MessagesFileName), Path.Combine(gameDir, name + MessagesSnapshotExtension));
+
         // Plan 649: the picture of the previous save under this name shows another moment; the head writes the new one after this call.
         var oldThumb = SavePointThumbnailPath(slug, name);
         if (File.Exists(oldThumb)) File.Delete(oldThumb);
@@ -399,6 +403,41 @@ public sealed class GameFolder
             game.Info.LastPlayed = DateTime.UtcNow.ToString("O");
             WriteGameInfo(slug, game.Info);
         }
+    }
+
+    /// <summary>Plan 814: the extension of a save point's copy of <c>career.json</c> (funds, science, reputation, contracts, strategies, building levels).</summary>
+    public const string CareerSnapshotExtension = ".career.snap";
+
+    /// <summary>Plan 814: the extension of a save point's copy of <c>messages.cfg</c>.</summary>
+    public const string MessagesSnapshotExtension = ".messages.snap";
+
+    private static void CopyIfExists(string from, string to)
+    {
+        if (File.Exists(from))
+            File.Copy(from, to, overwrite: true);
+        else if (File.Exists(to))
+            File.Delete(to);
+    }
+
+    /// <summary>
+    /// Plan 814: puts the game's <c>career.json</c> and <c>messages.cfg</c> back as they were when the save point <paramref name="name"/> was written (a quickload restores the whole
+    /// career state, as the original does). A save point written before this has no copy and leaves both files as they are. True when a career copy was restored.
+    /// </summary>
+    public bool RestoreSavePointCareer(string slug, string name)
+    {
+        ValidateSavePointName(name);
+        var gameDir = GameDirectoryPath(slug);
+        var restored = false;
+        var career = Path.Combine(gameDir, name + CareerSnapshotExtension);
+        if (File.Exists(career))
+        {
+            File.Copy(career, Path.Combine(gameDir, Periapsis.Sim.Career.CareerStore.FileName), overwrite: true);
+            restored = true;
+        }
+        var messages = Path.Combine(gameDir, name + MessagesSnapshotExtension);
+        if (File.Exists(messages))
+            File.Copy(messages, Path.Combine(gameDir, MessagesFileName), overwrite: true);
+        return restored;
     }
 
     /// <summary>The file extension of a save point's thumbnail picture (plan 649).</summary>
@@ -508,6 +547,10 @@ public sealed class GameFolder
         if (File.Exists(sfs)) File.Delete(sfs);
         if (File.Exists(meta)) File.Delete(meta);
         if (File.Exists(cam)) File.Delete(cam);
+        var careerSnap = Path.Combine(gameDir, name + CareerSnapshotExtension);
+        if (File.Exists(careerSnap)) File.Delete(careerSnap);
+        var messagesSnap = Path.Combine(gameDir, name + MessagesSnapshotExtension);
+        if (File.Exists(messagesSnap)) File.Delete(messagesSnap);
         var thumb = Path.Combine(gameDir, name + ThumbnailExtension);
         if (File.Exists(thumb)) File.Delete(thumb);
     }

@@ -688,6 +688,9 @@ public partial class Boot : Node3D
             _session.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
             // Plan 402: the game's difficulty options (respawn timer, heating, the revert and quicksave permissions).
             _session.Difficulty = GameFolderOrOpen().ReadDifficulty(ActiveGameSlug);
+            // Plan 814: loading a quicksave or a named save puts the career state and the messages back as they were when it was written (the persistent save point is the running game, not a rewind).
+            if (resumeContent is not null && ActiveGameSlug is not null && resumePoint is not null && resumePoint != GameFolder.PersistentName)
+                GameFolderOrOpen().RestoreSavePointCareer(ActiveGameSlug, resumePoint);
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
