@@ -5409,7 +5409,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var altitude = state.Position.Magnitude - radius;
 
         // Plan 631: a descent toward the top of an atmosphere stops at the line: the rate is cut so one step (AtmosphereWarpLookaheadSeconds of wall time) cannot carry the craft below it.
-        if (body.AtmosphereTopAltitude is > 0 and var atmosphereTop && altitude >= atmosphereTop)
+        // Plan 1200: only an orbit whose own periapsis dips into the atmosphere is on its way down; a 103 x 98 km orbit has a small negative radial speed for half of every
+        // revolution and the lookahead (which scales with the requested rate, the top of the ladder for a warp to a node) refused its warp to a node.
+        if (body.AtmosphereTopAltitude is > 0 and var atmosphereTop && altitude >= atmosphereTop
+            && PeriapsisRadiusOf(state, body.Mu) - radius < atmosphereTop)
         {
             var radialSpeed = Vec3.Dot(state.Position, state.Velocity) / System.Math.Max(1.0, state.Position.Magnitude);
             if (radialSpeed < 0.0 && (altitude - atmosphereTop) < -radialSpeed * requestedRate * AtmosphereWarpLookaheadSeconds)
@@ -5446,6 +5449,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 granted = step;
         }
         return granted;
+    }
+
+    /// <summary>Plan 1200: the periapsis radius (m from the body's centre) of the two-body orbit through <paramref name="state"/> (body-relative); the present radius when mu is unknown.</summary>
+    private static double PeriapsisRadiusOf(StateVector state, double mu)
+    {
+        var r = state.Position.Magnitude;
+        if (mu <= 0.0 || r <= 0.0)
+            return r;
+        var h = Vec3.Cross(state.Position, state.Velocity);
+        var eVec = Vec3.Cross(state.Velocity, h) / mu - state.Position / r;
+        return h.SqrMagnitude / (mu * (1.0 + eVec.Magnitude));
     }
 
     /// <summary>Plan 631: wall-clock seconds of one warp step the atmosphere-top lookahead allows for (a long frame).</summary>
