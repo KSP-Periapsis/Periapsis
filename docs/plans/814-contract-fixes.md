@@ -11,7 +11,7 @@
 ## Change
 
 1. `GameFolder.WriteSavePoint` copies both files beside the save point (`<name>.career.snap`, `<name>.messages.snap`); `RestoreSavePointCareer` puts them back, and `Boot` calls it before the stores read them when a quicksave or named save is loaded (not the persistent save point). Older save points have no copy and leave the files alone. `DeleteSavePoint` removes the copies.
-2. `DemoFreePlaySession.IsUnownedStranded`: the stranded vessel of an active rescue is refused (`SwitchRefusal`, so Fly, `[`/`]` and the Vessels tool; `TrackingStationRules.Recover` through `VesselListEntry.Stranded`) unless it is the controlled vessel or a vessel of the player's (craft or person, not stranded, not debris) is within `StrandedOwnedWithinMetres` (2,500 m [H]) on the same body. Terminate is unchanged.
+2. `DemoFreePlaySession.IsUnownedStranded`: the stranded vessel of an active rescue is refused (`SwitchRefusal`, so Fly, `[`/`]` and the Vessels tool; `TrackingStationRules.Recover` through `VesselListEntry.Stranded`) unless it is the controlled vessel or a vessel of the player's (craft or person, not stranded, not debris) is within `StrandedOwnedWithinMetres` (300 m, owner 2026-11-01; was 2,500 m [H]) on the same body. Terminate is unchanged.
 3. `ContractWorldInfo.TerrainHeightAt` (the session samples the elevation model); `ContractGenerator.ClearOfTerrain` raises a Low or High waypoint's threshold to the ground height plus `SurveyTerrainMarginMetres` (1,000 m [H]), rounded up to 100 m.
 
 ## Outcome

@@ -227,8 +227,8 @@ public sealed partial class DemoFreePlaySession
         return -1;
     }
 
-    /// <summary>Plan 814: how close, in metres, one of the player's vessels must be for a stranded vessel to become the player's (rendezvous or boarding range) [H].</summary>
-    public double StrandedOwnedWithinMetres { get; set; } = 2500.0;
+    /// <summary>Plan 814: how close, in metres, one of the player's vessels must be for a stranded vessel to become the player's (rendezvous or boarding range): 300 m, the owner's recollection of the original (2026-11-01).</summary>
+    public double StrandedOwnedWithinMetres { get; set; } = 300.0;
 
     /// <summary>
     /// Plan 814: true when vessel <paramref name="index"/> is the person or craft of an accepted rescue (or part-recovery) contract and is not the player's yet: it is not the controlled vessel and none of
