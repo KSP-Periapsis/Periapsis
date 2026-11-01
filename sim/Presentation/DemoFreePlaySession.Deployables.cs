@@ -85,7 +85,7 @@ public sealed partial class DemoFreePlaySession
     /// Plan 332: extended panels, antennas and radiators are broken by the air (<see cref="DeployableBreakage.BrokenByAir"/>). Called every step under physics; rails
     /// and a landed craft in still air break nothing.
     /// </summary>
-    private void BreakExtendedDeployablesInAir()
+    private void BreakExtendedDeployablesInAir(double deltaTime)
     {
         if (IsCrashed || Frozen || _atmospheresByBodyId is not { Count: > 0 } || World.Vessels.Count <= PrimaryVesselIndex
             || _flight is not { Mode: FlightMode.Physics, ActivePhysics: { } phys }
@@ -95,7 +95,9 @@ public sealed partial class DemoFreePlaySession
         var air = JetThrust.AirAt(phys.Position, phys.Velocity, atmosphere, body.RotationPeriod);
         if (air.Density <= 0 || air.Airspeed <= 0)
             return;
-        BreakExtendedDeployables(0.5 * air.Density * air.Airspeed * air.Airspeed / 1000.0);
+        var kPa = 0.5 * air.Density * air.Airspeed * air.Airspeed / 1000.0;
+        BreakExtendedDeployables(kPa);
+        StepCometBreakup(kPa, deltaTime);
     }
 
     /// <summary>

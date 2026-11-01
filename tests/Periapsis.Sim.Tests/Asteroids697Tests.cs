@@ -452,6 +452,39 @@ public class Asteroids697Tests
     }
 
     [Fact]
+    public void A_held_comet_that_breaks_up_leaves_the_craft_as_smaller_pieces_on_their_own_orbits()
+    {
+        var s = CreateSession("1");
+        var craftKg = s.PrimaryInventory!.TotalMassKg;
+        var comet = CometGenerator.GenerateAt(1091, 1, s.UniversalTime, OrbitalElements.FromSaveDegrees(7_000_000, 0.01, 0, 0, 0, 0, 0, BodyId), "long", 7);
+        AddRock(s, 7, closing: 0.3, given: comet);
+        Run(s, 60);
+        var partId = Assert.Single(HeldAsteroid.Rocks(s.World.Vessels[P].AssemblyParts)).PartInstanceId;
+
+        Assert.Null(s.BreakUpHeldComet(partId));
+
+        Assert.Equal(1, s.CometBreakupCount);
+        Assert.Empty(HeldAsteroid.Rocks(s.World.Vessels[P].AssemblyParts));
+        Assert.Equal(craftKg, s.PrimaryInventory!.TotalMassKg, 3);
+        var pieces = s.World.Vessels.Skip(1).Select(v => v.SpaceObject!).ToList();
+        Assert.InRange(pieces.Count, CometBreakup.MinFragments, CometBreakup.MaxFragments);
+        foreach (var piece in pieces)
+        {
+            Assert.InRange(piece.SizeClass, 7 - CometBreakup.StepMax, 7 - CometBreakup.StepMin);
+            Assert.Equal(piece.SizeClass >= 4, piece.IsComet);
+            Assert.True(piece.Orbit.SemiMajorAxis > 0.0);
+        }
+    }
+
+    [Fact]
+    public void Break_up_numbers_are_the_installs_and_the_safe_time_is_inside_its_range()
+    {
+        for (var seed = 0; seed < 50; seed++)
+            Assert.InRange(CometBreakup.SafeTimeSeconds(seed * 7919), CometBreakup.SafeTimeMin, CometBreakup.SafeTimeMax);
+        Assert.Equal(10.0, CometBreakup.PressureKPa, 9);
+    }
+
+    [Fact]
     public void A_rock_met_faster_than_the_capture_speed_bounces_the_craft_off()
     {
         var s = CreateSession("1");

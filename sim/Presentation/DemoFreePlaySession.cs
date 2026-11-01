@@ -3729,7 +3729,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 332: extended panels, antennas and radiators are torn off by the air.
         if (TimeWarp.AllowsPhysics(warpRate))
-            BreakExtendedDeployablesInAir();
+            BreakExtendedDeployablesInAir(deltaTime);
 
         if (IsCrashed)
         {

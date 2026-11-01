@@ -6,6 +6,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
@@ -376,5 +377,81 @@ public sealed partial class DemoFreePlaySession
         PartListLineage.DerivedByMass(fresh, old);
         CommitFreshPrimaryParts(old, fresh);
         return true;
+    }
+
+    // ── Break-up of a held comet in air (plan 1091) ─────────────────────────────────────
+
+    private readonly Dictionary<string, double> _cometPressureSeconds = new(StringComparer.Ordinal);
+
+    /// <summary>How many held comets have broken up this session (harness).</summary>
+    public int CometBreakupCount { get; private set; }
+
+    /// <summary>
+    /// Every step in air: a held comet that has been under at least <see cref="CometBreakup.PressureKPa"/> for its safe time breaks up (<see cref="BreakUpHeldComet"/>).
+    /// A step under less pressure restarts the count.
+    /// </summary>
+    private void StepCometBreakup(double dynamicPressureKPa, double deltaTime)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
+        List<string>? due = null;
+        foreach (var part in HeldAsteroid.Rocks(World.Vessels[PrimaryVesselIndex].AssemblyParts))
+        {
+            if (!HeldAsteroid.TryRead(part, out var rock) || !rock.IsComet)
+                continue;
+            if (dynamicPressureKPa < CometBreakup.PressureKPa)
+            {
+                _cometPressureSeconds.Remove(part.PartInstanceId);
+                continue;
+            }
+            _cometPressureSeconds.TryGetValue(part.PartInstanceId, out var t);
+            t += deltaTime;
+            _cometPressureSeconds[part.PartInstanceId] = t;
+            if (t >= CometBreakup.SafeTimeSeconds(rock.Seed))
+                (due ??= new List<string>()).Add(part.PartInstanceId);
+        }
+        if (due is null)
+            return;
+        foreach (var id in due)
+            BreakUpHeldComet(id);
+    }
+
+    /// <summary>
+    /// Plan 1091: lets go of the comet held as part <paramref name="rockPartId"/> and breaks it into pieces on orbits about the craft's body. Null on success, or why not. Public for the harness and tests.
+    /// </summary>
+    public string? BreakUpHeldComet(string rockPartId)
+    {
+        _cometPressureSeconds.Remove(rockPartId);
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts)
+            return "no craft";
+        CraftAssemblyPart? found = null;
+        foreach (var p in parts)
+            if (p.PartInstanceId == rockPartId)
+                found = p;
+        if (found is not { } rockPart || !HeldAsteroid.TryRead(rockPart, out var rock) || !rock.IsComet || rockPart.ParentInstanceId is not { } clawId)
+            return "not a held comet";
+        var firstNew = World.Vessels.Count;
+        var error = ExecuteAction(PrimaryVesselIndex, clawId, ActionGrappleRelease);
+        if (error is not null)
+            return error;
+        var index = -1;
+        for (var i = PrimaryVesselIndex + 1; i < World.Vessels.Count; i++)
+            if (World.Vessels[i].SpaceObject is { IsComet: true } c && c.Pid == rock.Pid)
+                index = i;
+        if (index < 0)
+            return "the comet did not leave the craft";
+        var entry = World.Vessels[index];
+        var parent = (AsteroidState)entry.SpaceObject!;
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        var state = TwoBody.StateFromElements(body.Mu, parent.Orbit, entry.Vessel.UniversalTime);
+        var pieces = CometBreakup.Fragments(parent, state.Position, state.Velocity, body.Mu, body.Id, entry.Vessel.UniversalTime, parent.ShapeSeed);
+        World.ReplaceEntry(index, AsteroidEntry(pieces[0], entry.Vessel.UniversalTime));
+        for (var i = 1; i < pieces.Count; i++)
+            World.AddVessel(AsteroidEntry(pieces[i], entry.Vessel.UniversalTime));
+        CometBreakupCount++;
+        LastGrappleEvent = "the comet broke up";
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, "The comet broke up", "The airflow broke the comet into " + pieces.Count + " pieces.");
+        WakeSpaceObjects();
+        return null;
     }
 }
