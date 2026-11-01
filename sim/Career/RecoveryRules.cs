@@ -40,7 +40,21 @@ public static class RecoveryRules
 }
 
 /// <summary>One recovered science result and what the ledger paid for it (plan 406's own amount).</summary>
-public sealed record RecoveredScienceLine(string Title, double Points);
+public sealed record RecoveredScienceLine(string Title, double Points, string Where = "")
+{
+    /// <summary>The title with the situation and biome after it ("Crew Report — Flying low over Shores"), as the window shows it.</summary>
+    public string Caption => Where.Length > 0 ? Title + " — " + Where : Title;
+
+    /// <summary>Plan 1040: the situation in words with the biome (or the body when it has none): "Flying low over Shores", "Landed at Shores", "In space low over Kerbin".</summary>
+    public static string WhereWords(Periapsis.Sim.Science.ScienceSituation situation, string biomeKey, string bodyName)
+    {
+        var place = biomeKey.Length > 0 ? Periapsis.Sim.Presentation.ScienceArchiveModel.BiomeWords(biomeKey) : bodyName;
+        var words = Periapsis.Sim.Science.ScienceSituationNames.Words(situation);
+        var first = char.ToUpperInvariant(words[0]) + words.Substring(1);
+        var joiner = situation is Periapsis.Sim.Science.ScienceSituation.Landed or Periapsis.Sim.Science.ScienceSituation.Splashed ? (biomeKey.Length > 0 ? " at " : " on ") : " over ";
+        return first + joiner + place;
+    }
+}
 
 /// <summary>One person's recovery: the experience the flight added and the level before and after.</summary>
 public sealed record RecoveredCrewLine(string Name, string Role, double PointsGained, double PointsTotal, int LevelBefore, int LevelAfter)
@@ -79,7 +93,7 @@ public sealed record RecoverySummary(
         if (ScienceShown)
         {
             foreach (var s in Science)
-                lines.Add("Science: " + s.Title + " +" + s.Points.ToString("0.##", inv));
+                lines.Add("Science: " + s.Caption + " +" + s.Points.ToString("0.##", inv));
             lines.Add("Science recovered: " + ScienceTotal.ToString("0.##", inv));
         }
         foreach (var c in Crew)

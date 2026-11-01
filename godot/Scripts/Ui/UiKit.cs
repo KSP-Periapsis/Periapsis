@@ -639,7 +639,7 @@ public static class UiKit
     public static ColorRect HorizontalDivider() => new()
     {
         Color = UiTheme.Divider,
-        CustomMinimumSize = new Vector2(0, Mathf.Max(1, UiTheme.PxI(UiTheme.OutlineWidth * 0.7f))),
+        CustomMinimumSize = new Vector2(0, Mathf.Max(2, UiTheme.PxI(UiTheme.OutlineWidth * 0.7f))),
         MouseFilter = Control.MouseFilterEnum.Ignore,
     };
 

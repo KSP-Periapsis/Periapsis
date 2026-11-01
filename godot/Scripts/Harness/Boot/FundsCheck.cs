@@ -271,6 +271,13 @@ public sealed partial class FundsCheck : Node, IBootFlowCheck
             Check(window is not null && window.RowTexts.SequenceEqual(lines), "the window must show the summary's lines");
             Check(lines.Any(l => l.StartsWith("Funds from recovered resources", StringComparison.Ordinal)) && lines.Any(l => l.StartsWith("Distance from the space centre", StringComparison.Ordinal)), "the summary must list the resources refund and the distance share");
             Check(summary.Crew.Count >= 1, "the summary must list the crew");
+            var sections = (summary.Funds is not null ? 1 : 0) + (summary.ScienceShown ? 1 : 0) + (summary.Crew.Count > 0 ? 1 : 0);
+            var dividers = window?.SectionDividers ?? Array.Empty<Godot.ColorRect>();
+            _report["sectionDividers"] = dividers.Select(d => $"{d.Size.X:0}x{d.Size.Y:0} visible={d.IsVisibleInTree()}").ToArray();
+            _report["scienceCaptions"] = summary.Science.Select(s => s.Caption).ToArray();
+            Check(dividers.Count == sections - 1, $"a divider must sit between the {sections} sections (read {dividers.Count})");
+            Check(dividers.All(d => d.IsVisibleInTree() && d.Size.X > 100 && d.Size.Y >= 2), "every section divider must be visible with a width and a height");
+            Check(summary.Science.All(s => s.Where.Length > 0), "every recovered science result must name its situation and biome");
             var expected = _fundsAfterLaunch + summary.Funds!.Total;
             Check(Math.Abs(Flight.Session.Funds!.Balance - expected) < 1e-6, $"the balance must be the balance after the launch plus the payout (expected {Money(expected)}, read {Money(Flight.Session.Funds.Balance)})");
             _report["fundsAfterRecovery"] = Flight.Session.Funds.Balance;

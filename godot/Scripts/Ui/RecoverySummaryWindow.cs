@@ -71,15 +71,17 @@ public sealed partial class RecoverySummaryWindow : Control
         }
         if (_summary.ScienceShown)
         {
+            AddSectionDivider(body);
             body.AddChild(UiKit.Section("Science"));
             if (_summary.Science.Count == 0)
                 body.AddChild(Line("No results came home.", UiTheme.FontBody, UiTheme.TextDim, null));
             foreach (var s in _summary.Science)
-                body.AddChild(Row(s.Title, CareerFormat.Delta(CareerCurrency.Science, s.Points), "Science: " + s.Title + " +" + s.Points.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(s.Points))));
+                body.AddChild(Row(s.Caption, CareerFormat.Delta(CareerCurrency.Science, s.Points), "Science: " + s.Caption + " +" + s.Points.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(s.Points))));
             body.AddChild(Row("Science recovered", CareerFormat.Delta(CareerCurrency.Science, _summary.ScienceTotal), "Science recovered: " + _summary.ScienceTotal.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(_summary.ScienceTotal))));
         }
         if (_summary.Crew.Count > 0)
         {
+            AddSectionDivider(body);
             body.AddChild(UiKit.Section("Crew"));
             foreach (var c in _summary.Crew)
             {
@@ -117,6 +119,23 @@ public sealed partial class RecoverySummaryWindow : Control
         summaryPanel.AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         summaryPanel.AddChild(column);
         centre.AddChild(summaryPanel);
+    }
+
+    /// <summary>The section dividers drawn, in order (the harness checks they exist between the sections).</summary>
+    public IReadOnlyList<ColorRect> SectionDividers => _dividers;
+
+    private readonly List<ColorRect> _dividers = new();
+
+    /// <summary>Plan 1040: a kit divider between two section groups (not before the first).</summary>
+    private void AddSectionDivider(Control body)
+    {
+        if (body.GetChildCount() == 0)
+            return;
+        var divider = UiKit.HorizontalDivider();
+        divider.Name = "SectionDivider" + _dividers.Count;
+        divider.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _dividers.Add(divider);
+        body.AddChild(divider);
     }
 
     /// <summary>Plan 427: the title bar of the other windows: the heading at the left and the Close button at the right (it ends the summary like Continue).</summary>

@@ -592,7 +592,8 @@ public sealed partial class DemoFreePlaySession
                     var points = gains.Count > before && gains.Peek().SubjectId == ev.SubjectId ? gains.Dequeue().Points : 0.0;
                     gains.Clear();
                     var title = ev.Kind == ScienceEventKind.LabRecovered ? "Lab science" : ScienceExperiments?.Find(ev.ExperimentId)?.Title ?? ev.ExperimentId;
-                    lines.Add(new RecoveredScienceLine(title, points));
+                    var where = ev.Kind == ScienceEventKind.LabRecovered ? "" : RecoveredScienceLine.WhereWords(ev.Situation, Periapsis.Sim.Science.ScienceLedger.BiomeOf(ev.SubjectId, ev.BodyName, ev.Situation), ev.BodyName);
+                    lines.Add(new RecoveredScienceLine(title, points, where));
                 }
             }
         }
