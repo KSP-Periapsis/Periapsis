@@ -21,7 +21,7 @@ namespace Periapsis.Sim.Vessel;
 public struct BurnExecution
 {
     /// <summary>Threshold below which a node is considered flown and removed (m/s).</summary>
-    public const double RemovalThresholdMetresPerSecond = 1.0;
+    public const double RemovalThresholdMetresPerSecond = 0.1;
 
     /// <summary>The inertial Δv direction at burn start (unit vector). Fixed for the duration.</summary>
     public Vec3 BurnDirection { get; private set; }

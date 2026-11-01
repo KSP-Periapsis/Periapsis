@@ -39,8 +39,8 @@ public sealed class ManoeuvreCheck
     public const double GhostTolerance = 0.001;
     public const double AlignPixels = 2.0;
     public const double AlignSeconds = 1.0;
-    /// <summary>The session removes a node once less than 1 m/s of it is left to fly (<c>BurnExecution.RemovalThresholdMetresPerSecond</c>); the throttle is cut when the node is gone, or at this much left if it is not.</summary>
-    public const double CutRemaining = 0.5;
+    /// <summary>The session removes a node once less than 0.1 m/s of it is left to fly (<c>BurnExecution.RemovalThresholdMetresPerSecond</c>); the throttle is cut when the node is gone, or at this much left if it is not.</summary>
+    public const double CutRemaining = 0.05;
     public const double SlowRemaining = 60.0;
     public const double SlowThrottle = 0.15;
     public const double FinalTolerance = 0.01;

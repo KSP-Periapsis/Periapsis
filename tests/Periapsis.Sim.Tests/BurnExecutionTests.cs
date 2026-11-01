@@ -118,12 +118,12 @@ public class BurnExecutionTests
     }
 
     /// <summary>
-    /// Removal threshold constant is 1 m/s.
+    /// Removal threshold constant is 0.1 m/s (plan 1340: tiny burns kept their node until 1 m/s was left).
     /// </summary>
     [Fact]
-    public void Removal_threshold_is_one_ms()
+    public void Removal_threshold_is_a_tenth_of_a_ms()
     {
-        Assert.Equal(1.0, BurnExecution.RemovalThresholdMetresPerSecond);
+        Assert.Equal(0.1,BurnExecution.RemovalThresholdMetresPerSecond);
     }
 
     private static void AssertEqual(Vec3 expected, Vec3 actual, double tolerance)
