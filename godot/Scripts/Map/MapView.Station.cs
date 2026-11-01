@@ -243,8 +243,13 @@ public sealed partial class MapView
             if (!_session.SpaceObjectKnown(i))
                 continue; // plan 772: an unknown object the station's level does not detect is not marked
             var selected = i == FocusVesselIndex;
+            if (entry.Kind == VesselKind.Flag && !selected)
+                continue; // flags are not marked in the map
+            var stationName = entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i);
+            var near = selected || VesselNameShown(world, i);
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
-                entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i), dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);
+                near ? stationName : "", dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);
+            _markers.SetTooltip(StationKey(i), near ? "" : stationName);
         }
 
         // A name only for a body the view is about, as in the flight's map.

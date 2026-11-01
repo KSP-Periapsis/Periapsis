@@ -265,6 +265,10 @@ public sealed partial class MapView
 
     // ---- drawn -----------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>A vessel's name shows only when it is in the sphere of influence of the body the view is about (the focused vessel's body, else the focused body); else the marker has a tooltip only.</summary>
+    internal bool VesselNameShown(Periapsis.Sim.World.World world, int index) =>
+        index == FocusVesselIndex || world.Vessels[index].Vessel.DominantBodyId == LodBodyId(world);
+
     /// <summary>Other vessels' dots and the closest-approach markers; called between the markers' begin and end of the flight map.</summary>
     private void PlaceTargetMarkers(Periapsis.Sim.World.World world)
     {
@@ -282,8 +286,12 @@ public sealed partial class MapView
                 continue;
             var debris = VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris;
             var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? "Vessel " + i : entry.Vessel.Name!;
-            _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, name,
+            if (entry.Kind == VesselKind.Flag && !isTarget)
+                continue; // flags are not marked in the map
+            var near = isTarget || VesselNameShown(world, i);
+            _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, near ? name : "",
                 dot: true, pill: false, dotPixels: isTarget ? UiTheme.MapDotSize * 1.4f : null);
+            _markers.SetTooltip(OtherVesselKey(i), near ? "" : name);
         }
 
         // Plan 435: the planned path's closest approach when there is a node, none for a body target the path meets, and a body's distance is to its surface.

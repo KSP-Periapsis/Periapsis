@@ -108,6 +108,16 @@ public sealed partial class MapMarkers : Control
         }
     }
 
+    /// <summary>A hover text on a marker's dot (the name of a vessel whose label is hidden); the dot passes mouse events on.</summary>
+    public void SetTooltip(string key, string text)
+    {
+        if (_items.TryGetValue(key, out var item) && item.Dot is { } dot && dot.TooltipText != text)
+        {
+            dot.TooltipText = text;
+            dot.MouseFilter = text.Length > 0 ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
+        }
+    }
+
     /// <summary>Plan 636: a triangle pointing along a screen direction (a contract orbit's direction of travel), drawn by <see cref="Chevron"/>.</summary>
     private sealed partial class Chevron : Control
     {

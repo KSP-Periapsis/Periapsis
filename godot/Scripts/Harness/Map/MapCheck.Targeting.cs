@@ -100,7 +100,38 @@ public sealed partial class MapCheck
                     _finish();
                     return;
                 }
-                ClickAt(dot);
+                // The vessel's name shows while the view is about its body (the focused vessel's body).
+                if (string.IsNullOrEmpty(_map.Markers.Texts.GetValueOrDefault(MapView.OtherVesselKey(1))))
+                    Fail("a vessel around the focused body has no name label");
+                // Focus the moon: the same vessel is in another sphere of influence, so its label goes (the dot stays).
+                _map.FocusBody(_tgMoonId);
+                _map.Camera.OrbitMetres = 4.0e7;
+                _step = 118;
+                _nextAt = t + 0.8;
+                break;
+            }
+            case 118:
+            {
+                if (!_map.Markers.Screen.ContainsKey(MapView.OtherVesselKey(1)))
+                    Fail("with the moon focused the other vessel's dot is not drawn");
+                else if (!string.IsNullOrEmpty(_map.Markers.Texts.GetValueOrDefault(MapView.OtherVesselKey(1))))
+                    Fail("with the moon focused a vessel around the home body still shows its name");
+                _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                _map.Camera.OrbitMetres = 1.5e5;
+                _step = 119;
+                _nextAt = t + 0.8;
+                break;
+            }
+            case 119:
+            {
+                if (!_map.Markers.Screen.TryGetValue(MapView.OtherVesselKey(1), out var dot2))
+                {
+                    Fail("the other vessel has no dot in the flight map");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                ClickAt(dot2);
                 _tgWaitUntil = t + 6.0;
                 _step = 107;
                 _nextAt = t + 0.1;
