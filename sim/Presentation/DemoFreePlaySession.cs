@@ -3743,6 +3743,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
             // Nothing burns on rails, so the engines are at their target when physics resumes (plan 092).
             ResetEngineSpool(_controls.Throttle);
+            // Plan 1060: a craft the person left, woken onto its wheels beside them, is not on rails: its record is the orbit through the ground, and the rails step below
+            // destroyed it as debris under the surface (the craft vanished at warp). It is held on the ground as when the person walks far; it wakes again when they are near.
+            if (_rolling.Count > 0)
+            {
+                foreach (var rolling in new List<int>(_rolling))
+                {
+                    if (rolling < World.Vessels.Count)
+                        HoldRollingCraft(rolling, FindBody(World, World.Vessels[rolling].Vessel.DominantBodyId));
+                }
+            }
             // Plan 1020: a person on a ladder rides with the host through the warp (a rails orbit of their own would carry them off the craft; warp on a ladder is allowed).
             if (PrimaryKind == Periapsis.Sim.World.VesselKind.Eva && EvaHeld && StepEvaHeld(deltaTime, onRails: true))
             {

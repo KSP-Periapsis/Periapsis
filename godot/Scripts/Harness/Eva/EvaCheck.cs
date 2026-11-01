@@ -488,6 +488,9 @@ public sealed partial class EvaCheck
             case "swA" or "swA2" or "swB" or "swB2" or "swC":
                 SwitchAlignStage();
                 break;
+            case "w_start" or "w_run":
+                WarpStages();
+                break;
             case "land":
                 if (_session.EvaOnGround)
                 {
@@ -851,6 +854,11 @@ public sealed partial class EvaCheck
 
     private void ContinueAfterWent()
     {
+        if (WarpScript)
+        {
+            Go("w_start");
+            return;
+        }
         if (_orbit)
         {
             Go("jetSettle");
