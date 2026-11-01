@@ -58,6 +58,59 @@ public sealed partial class MissionControlCheck
         WaitSeconds(0.4);
     }
 
+    /// <summary>Plan 900: a survey contract with a waypoint under the craft on the pad and one 30 degrees away: each condition is a row of its own in the flight tracker and ticks live (by numbers; one shot of the window).</summary>
+    private void BuildSurveyConditionSteps()
+    {
+        var id = 0;
+        Do(() =>
+        {
+            var vessel = Session.ContractObservationOfPrimary();
+            Check(vessel is { BodyFixed: not null }, "the flown vessel must report where it is for the survey check");
+            var (lat, lon, _) = Periapsis.Sim.Frames.BodyFixedFrame.ToSpherical(vessel!.BodyFixed!.Value);
+            var book = Session.Contracts!.Book;
+            var contract = new Contract
+            {
+                Id = book.NextId++, TypeName = ContractTypes.Survey, Body = vessel.Body, State = ContractState.Offered, Prestige = ContractPrestige.Trivial,
+                TitleKey = ContractTextKeys.TestParameter, TitleArgs = new List<string> { "Survey conditions" }, SynopsisKey = ContractTextKeys.TestParameter, SynopsisArgs = new List<string> { "x" },
+                OfferedUt = Session.UniversalTime, DeadlineSeconds = 3600.0 * 24 * 30,
+            };
+            ContractParameter Waypoint(int pid, double latitudeDegrees, double longitudeDegrees, double range) => new()
+            {
+                Id = pid, Kind = ParameterKind.SurveyPoint, Body = vessel.Body, Latitude = latitudeDegrees, Longitude = longitudeDegrees, RangeMetres = range, Band = WaypointBand.Ground, BandThreshold = 12000.0,
+                ExperimentId = "temperatureScan", ExperimentTitle = "Thermometer", TitleKey = ContractTextKeys.TestParameter, TitleArgs = new List<string> { "Survey point " + pid },
+            };
+            contract.Parameters.Add(Waypoint(1, lat * 180.0 / Math.PI, lon * 180.0 / Math.PI, 20000.0));
+            contract.Parameters.Add(Waypoint(2, lat * 180.0 / Math.PI + 30.0, lon * 180.0 / Math.PI, 1000.0));
+            book.AssignNumber(contract);
+            book.Contracts.Add(contract);
+            id = contract.Id;
+            Check(Session.AcceptContract(id) is null, "the survey contract must be accepted");
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            tracker.Visible = true;
+            tracker.Refresh();
+        });
+        WaitSeconds(0.8);
+        Do(() =>
+        {
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            tracker.Refresh();
+            _report["surveyLines"] = tracker.Lines.ToArray();
+            _report["surveyGreen"] = tracker.GreenLines.ToArray();
+            var within20 = tracker.GreenLines.Count(l => l.Contains("Within 20,000 m of the site", StringComparison.Ordinal));
+            var within1 = tracker.GreenLines.Count(l => l.Contains("Within 1,000 m of the site", StringComparison.Ordinal));
+            var rows = tracker.Lines.Count(l => l.Contains("Run the experiment: Thermometer", StringComparison.Ordinal));
+            Check(rows == 2, $"each waypoint must show its experiment row (read {rows})");
+            Check(within20 == 1, $"the waypoint under the craft must tick its range row (read {within20} green)");
+            Check(within1 == 0, "the waypoint 30 degrees away must not tick its range row");
+            Check(tracker.GreenLines.Count(l => l.Contains("On the ground", StringComparison.Ordinal)) == 2, "the craft on the pad must tick the ground band of both waypoints");
+            Check(!tracker.GreenLines.Any(l => l.Contains("Run the experiment", StringComparison.Ordinal)), "no experiment row may tick before the experiment is run");
+            Shot("survey-conditions.png");
+            tracker.Visible = false;
+            Check(Session.CancelContract(id) is null, "the accepted survey must be cancelled again");
+        });
+        WaitSeconds(0.4);
+    }
+
     private void BuildAcceptedStationSteps()
     {
         var id = 0;

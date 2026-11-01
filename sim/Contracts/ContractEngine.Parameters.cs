@@ -154,11 +154,13 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>True when the vessel meets the situation goal of a reach-situation parameter.</summary>
-    public static bool GoalMet(ContractParameter p, VesselObservation v)
+    public static bool GoalMet(ContractParameter p, VesselObservation v) =>
+        (p.People.Count == 0 || p.People.All(name => v.Crew.Contains(name))) && GoalPlaceMet(p, v);
+
+    /// <summary>Plan 900: the place half of <see cref="GoalMet"/> (the body and the situation), without the people aboard, so the contract screens can tick the two as separate conditions.</summary>
+    public static bool GoalPlaceMet(ContractParameter p, VesselObservation v)
     {
         if (p.Body is not null && !string.Equals(p.Body, v.Body, StringComparison.Ordinal))
-            return false;
-        if (p.People.Count > 0 && !p.People.All(name => v.Crew.Contains(name)))
             return false;
         return p.Goal switch
         {

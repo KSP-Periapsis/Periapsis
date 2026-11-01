@@ -289,12 +289,12 @@ public sealed class MissionControlModel
                 var match = live is null || done || !_session.ContractsActive ? null : Engine.OrbitMatchOf(p, live);
                 if (p.ApoapsisAltitude is double ap)
                 {
-                    lines.Add(Texts.Render(ContractTextKeys.ApoapsisLine, new[] { "", Metres(ap), "" }).Trim());
+                    lines.Add(Texts.Render(ContractTextKeys.ApoapsisLine, new[] { "", Metres(ap), "" }).Trim() + AboveSeaLevel);
                     conditions.Add(new MissionControlCondition(lines[^1], done || match is { ApoapsisOk: true }));
                 }
                 if (p.PeriapsisAltitude is double pe)
                 {
-                    lines.Add(Texts.Render(ContractTextKeys.PeriapsisLine, new[] { "", Metres(pe), "" }).Trim());
+                    lines.Add(Texts.Render(ContractTextKeys.PeriapsisLine, new[] { "", Metres(pe), "" }).Trim() + AboveSeaLevel);
                     conditions.Add(new MissionControlCondition(lines[^1], done || match is { PeriapsisOk: true }));
                 }
                 if (p.InclinationDegrees is double inc)
@@ -307,12 +307,21 @@ public sealed class MissionControlModel
             case ParameterKind.SurveyPoint:
                 if (p.SiteName is { } site)
                     lines.Add(Texts.Text(site) + " (" + (p.Latitude ?? 0.0).ToString("0.000", Inv) + ", " + (p.Longitude ?? 0.0).ToString("0.000", Inv) + ")");
-                lines.Add("Within " + Metres(p.RangeMetres ?? 0.0) + " m, " + BandWords(p));
+            {
+                // Plan 900: every condition of the survey is a row of its own, ticked live from the vessel flown (the experiment itself is the parameter's own mark: it ticks when it has been run in place).
+                var asked = live is not null && !done && _session.ContractsActive ? live : null;
+                var distance = asked is null ? null : ContractEngine.WaypointDistance(p, asked);
+                var sameBody = asked is not null && string.Equals(p.Body, asked.Body, StringComparison.Ordinal);
+                conditions.Add(new MissionControlCondition("At " + (p.Body ?? "its body"), done || sameBody));
+                conditions.Add(new MissionControlCondition("Within " + Metres(p.RangeMetres ?? 0.0) + " m of the site", done || (sameBody && distance is double d0 && d0 <= (p.RangeMetres ?? 0.0))));
+                conditions.Add(new MissionControlCondition(BandWords(p), done || (asked is not null && ContractEngine.InBand(p, asked))));
                 if (p.NeedsEva)
-                    lines.Add("Run it on EVA");
+                    conditions.Add(new MissionControlCondition("Run it on EVA (a person outside)", done || (asked is not null && asked.IsPerson)));
                 else if (p.NeedsCrew)
-                    lines.Add("Needs crew aboard");
+                    conditions.Add(new MissionControlCondition("Crew aboard", done || (asked is not null && asked.Crew.Count > 0)));
+                conditions.Add(new MissionControlCondition("Run the experiment: " + Texts.Text(p.ExperimentTitle ?? p.ExperimentId ?? "?"), done));
                 break;
+            }
             case ParameterKind.BuildVessel:
             {
                 // Plan 756: every requirement is a line of its own with its own mark, read live against the vessel the player flies: the craft's own lines (type, seats, port, power, antenna) hold on the pad,
@@ -342,15 +351,27 @@ public sealed class MissionControlModel
             }
             case ParameterKind.ResearchSubject:
                 // Plan 783: what to gather, where, and how much science it is worth (the contract's own subject, not the vessel's place).
+                // Plan 900: the experiment and the place are the two conditions; both are met by the result that is gathered, so they tick with the parameter.
                 lines.Add("Experiment: " + (p.ExperimentTitle ?? p.ExperimentId ?? "?"));
+                conditions.Add(new MissionControlCondition(lines[^1], done));
                 lines.Add("Situation: " + (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : ""));
+                conditions.Add(new MissionControlCondition(lines[^1], done));
                 if (p.Amount is double worth)
                     lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
                 break;
             case ParameterKind.ReturnScience when p.Count is > 1:
                 // Plan 789: the stars are how many different experiments; the line counts the ones seen.
                 lines.Add("Different experiments: " + System.Math.Min(done ? p.Count!.Value : p.Results.Count, p.Count!.Value).ToString(Inv) + " of " + p.Count.Value.ToString(Inv));
+                conditions.Add(new MissionControlCondition(lines[^1], done)); // plan 900
                 break;
+            case ParameterKind.RescuePerson:
+            {
+                // Plan 900: the person has to be aboard the vessel flown (live), and then to be brought home alive (the parameter's own mark).
+                var rescuer = live is not null && !done && _session.ContractsActive ? live : null;
+                conditions.Add(new MissionControlCondition((p.PersonName ?? "The person") + " aboard", done || (rescuer is not null && p.PersonName is { } who && rescuer.Crew.Contains(who))));
+                conditions.Add(new MissionControlCondition("Brought home alive (recovered)", done));
+                break;
+            }
             case ParameterKind.DeliverAsteroid:
             {
                 // Plan 790: the rock held, then the place; each lit from the vessel flown. A rock held at the accept does not count (a new one is asked for).
@@ -375,8 +396,22 @@ public sealed class MissionControlModel
                 break;
             case ParameterKind.ReachSituation when p.People.Count > 0:
             case ParameterKind.ReturnPeople:
+            {
+                // Plan 900: the people aboard and the place (a visit) or the way home (a return) are conditions of their own.
+                var flown = live is not null && !done && _session.ContractsActive ? live : null;
                 lines.Add("Aboard: " + string.Join(", ", p.People));
+                conditions.Add(new MissionControlCondition(lines[^1], done || (flown is not null && p.People.All(name => flown.Crew.Contains(name)))));
+                if (p.Kind == ParameterKind.ReachSituation)
+                {
+                    var place = GoalPlaceWords(p);
+                    conditions.Add(new MissionControlCondition(place, done || (flown is not null && ContractEngine.GoalPlaceMet(p, flown))));
+                }
+                else
+                {
+                    conditions.Add(new MissionControlCondition("Brought home alive (recovered)", done));
+                }
                 break;
+            }
             case ParameterKind.TestPart:
                 // Plan 486: the situation is a row of its own beside the altitude and speed limits, and each lights up while it holds.
                 var liveTest = live is null || done ? (TestLive?)null : ContractEngine.LiveTest(p, live);
@@ -400,6 +435,14 @@ public sealed class MissionControlModel
                     lines.Add("Air density above " + dn.ToString("0.##", Inv));
                     conditions.Add(new MissionControlCondition(lines[^1], done || liveTest is { Density: true }));
                 }
+                // Plan 900: the part has to be aboard the vessel flown, and then activated (by staging, or by hand) inside the limits: the activation is the parameter's own mark and ticks with it.
+                if (p.PartName is { } testedPart)
+                {
+                    var title = _session.ContractsActive ? Engine.World()?.PartTitle(testedPart) ?? testedPart : testedPart;
+                    var held = live is not null && !done && live.Parts.Any(r => ContractPartNames.Same(r.Name, testedPart));
+                    conditions.Add(new MissionControlCondition("Part aboard: " + title, done || held));
+                    conditions.Add(new MissionControlCondition(p.UseStaging ? "Activate it by staging" : "Activate it", done));
+                }
                 break;
         }
         if (p.Kind == ParameterKind.ReachSituation && live is not null && !done && ContractEngine.GoalMet(p, live))
@@ -414,6 +457,20 @@ public sealed class MissionControlModel
         return new MissionControlParameter(p.State, companion && liveMet ? "[x]" : Mark(p.State),Texts.Render(p.TitleKey, p.TitleArgs), lines, Conditions: conditions, LiveMet: liveMet);
     }
 
+    private static string GoalPlaceWords(ContractParameter p)
+    {
+        var body = p.Body ?? "its body";
+        return p.Goal switch
+        {
+            SituationGoal.Landed => "Landed at " + body,
+            SituationGoal.Splashed => "Splashed down at " + body,
+            SituationGoal.Orbit => "In orbit of " + body,
+            SituationGoal.Space => "In space above " + body,
+            SituationGoal.Flying => "Flying in the air of " + body,
+            _ => "Inside the sphere of influence of " + body,
+        };
+    }
+
     private static string CapabilityKey(string capability) => capability switch
     {
         ContractCapabilities.Antenna => ContractTextKeys.CapabilityAntenna,
@@ -424,10 +481,13 @@ public sealed class MissionControlModel
 
     private static string BandWords(ContractParameter p) => p.Band switch
     {
-        WaypointBand.Ground => "on the ground",
-        WaypointBand.Low => "below " + Metres(p.BandThreshold ?? 0.0) + " m",
-        _ => "above " + Metres(p.BandThreshold ?? 0.0) + " m",
+        WaypointBand.Ground => "On the ground",
+        WaypointBand.Low => "Off the ground, below " + Metres(p.BandThreshold ?? 0.0) + " m" + AboveSeaLevel,
+        _ => "Above " + Metres(p.BandThreshold ?? 0.0) + " m" + AboveSeaLevel,
     };
+
+    /// <summary>Plan 900: every contract altitude is measured from sea level (the body's datum), never as radar height; a row that states one says so.</summary>
+    public const string AboveSeaLevel = " above sea level";
 
     private string? Range(IReadOnlyList<ParamConstraint> constraints, string family)
     {
@@ -438,9 +498,10 @@ public sealed class MissionControlModel
         var high = relevant.Where(c => c.Test == "LT").Select(c => c.Number!.Value).DefaultIfEmpty(double.NaN).Min();
         var unit = family == "ALTITUDE" ? "m" : "m/s";
         var name = family == "ALTITUDE" ? "Altitude" : "Speed";
+        var reference = family == "ALTITUDE" ? AboveSeaLevel : ""; // plan 900
         if (!double.IsNaN(low) && !double.IsNaN(high))
-            return Texts.Render(family == "ALTITUDE" ? ContractTextKeys.AltitudeRange : ContractTextKeys.SpeedRange, new[] { Metres(low), Metres(high) }).Trim();
-        return !double.IsNaN(low) ? name + " above " + Metres(low) + " " + unit : name + " below " + Metres(high) + " " + unit;
+            return Texts.Render(family == "ALTITUDE" ? ContractTextKeys.AltitudeRange : ContractTextKeys.SpeedRange, new[] { Metres(low), Metres(high) }).Trim() + reference;
+        return !double.IsNaN(low) ? name + " above " + Metres(low) + " " + unit + reference : name + " below " + Metres(high) + " " + unit + reference;
     }
 
     // ---- detail -------------------------------------------------------------------------------------------------------------------------
@@ -482,10 +543,11 @@ public sealed class MissionControlModel
 
         var acceptRefusal = c.State == ContractState.Offered ? Engine.AcceptRefusal(c) : null;
         var outcome = c.State == ContractState.Completed ? Texts.Render(c.CompleteKey, c.CompleteArgs) : null;
+        var liveVessel = c.State == ContractState.Active ? _session.ContractObservationOfPrimary() : null; // plan 900: an accepted contract's conditions tick live in Mission Control too
         return new MissionControlDetail(
             c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.Prestige.ToString(), c.State,
             Texts.Render(c.SynopsisKey, c.SynopsisArgs), outcome,
-            c.Parameters.Select(p => ParameterOf(c, p)).ToList(), deadlines, rows,
+            c.Parameters.Select(p => ParameterOf(c, p, liveVessel)).ToList(), deadlines, rows,
             c.State == ContractState.Offered && acceptRefusal is null, acceptRefusal,
             c.State == ContractState.Offered, PenaltyNote("Declining", preview.Decline),
             c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel), LogoOf(c),

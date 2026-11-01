@@ -390,6 +390,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         BuildFlightPanelSteps(); // plan 486
         BuildStationLineSteps(); // plan 756
         BuildAcceptedStationSteps(); // plan 771
+        BuildSurveyConditionSteps(); // plan 900
         BuildFlightMarkerSteps();
         BuildRescueMapSteps(); // plan 644
     }

@@ -49,7 +49,8 @@ public class ContractsPanel486Tests
         var p = SplashedTest();
         var plain = model.ParameterOf(p);
         Assert.Equal("Situation: splashed down at Home", plain.ConditionRows[0].Text);
-        Assert.Equal(3, plain.ConditionRows.Count); // situation, altitude, speed
+        Assert.Equal(5, plain.ConditionRows.Count); // situation, altitude, speed, part aboard, activation (plan 900)
+        Assert.EndsWith("above sea level", plain.ConditionRows[1].Text);
         Assert.All(plain.ConditionRows, c => Assert.False(c.Met)); // no vessel given: nothing is lit
 
         var shown = model.ParameterOf(p, Vessel(ContractSituation.Splashed, altitude: 10, speed: 90));
@@ -100,6 +101,79 @@ public class ContractsPanel486Tests
         Assert.False(model.ParameterOf(splash, Vessel(ContractSituation.Flying)).LiveMet);
         Assert.False(model.ParameterOf(splash, Vessel(ContractSituation.Splashed, body: "Moon")).LiveMet);
         Assert.False(model.ParameterOf(splash).LiveMet);
+    }
+
+    // ---- plan 900: every condition of a line is its own row ----
+
+    private static ContractParameter Survey(WaypointBand band, bool eva = false, bool crew = false) => new()
+    {
+        Id = 1, Kind = ParameterKind.SurveyPoint, Body = "Home", Latitude = 10.0, Longitude = 20.0, RangeMetres = 5000.0, Band = band, BandThreshold = 12000.0,
+        ExperimentId = "temperatureScan", ExperimentTitle = "Thermometer", NeedsEva = eva, NeedsCrew = crew,
+        TitleKey = ContractTextKeys.TestParameter, TitleArgs = new List<string> { "x" },
+    };
+
+    private static VesselObservation AtSite(ContractSituation situation, double altitude, double latitude, double longitude, bool person = false, params string[] crew)
+    {
+        var at = Periapsis.Sim.Frames.BodyFixedFrame.ToCartesian(latitude * System.Math.PI / 180.0, longitude * System.Math.PI / 180.0, 600000.0 + altitude);
+        return new VesselObservation("Probe", "Home", situation, altitude, 0.0, 0.0, null, null, null, person, crew, new List<PartRef>(), new List<PartRef>(), BodyFixed: at);
+    }
+
+    [Fact]
+    public void A_survey_line_shows_each_condition_and_ticks_it_as_the_vessel_meets_it()
+    {
+        var model = Model();
+        var p = Survey(WaypointBand.Low);
+        var plain = model.ParameterOf(p);
+        Assert.Equal(new[] { "At Home", "Within 5,000 m of the site", "Off the ground, below 12,000 m above sea level", "Run the experiment: Thermometer" }, plain.ConditionRows.Select(c => c.Text).ToArray());
+        Assert.All(plain.ConditionRows, c => Assert.False(c.Met));
+
+        // Over the site and low enough: place, range and band tick, the experiment waits.
+        var over = model.ParameterOf(p, AtSite(ContractSituation.Flying, 3000, 10.0, 20.0)).ConditionRows;
+        Assert.True(over[0].Met);
+        Assert.True(over[1].Met);
+        Assert.True(over[2].Met);
+        Assert.False(over[3].Met);
+        // Too high: only the band drops out.
+        var high = model.ParameterOf(p, AtSite(ContractSituation.Flying, 20000, 10.0, 20.0)).ConditionRows;
+        Assert.True(high[1].Met);
+        Assert.False(high[2].Met);
+        // Far away (20 degrees of latitude): the range drops out.
+        Assert.False(model.ParameterOf(p, AtSite(ContractSituation.Flying, 3000, 30.0, 20.0)).ConditionRows[1].Met);
+        // Run: every row stays ticked.
+        p.State = ParameterState.Complete;
+        Assert.All(model.ParameterOf(p).ConditionRows, c => Assert.True(c.Met));
+    }
+
+    [Fact]
+    public void A_survey_that_needs_a_person_outside_or_crew_has_that_as_a_row_too()
+    {
+        var model = Model();
+        var eva = model.ParameterOf(Survey(WaypointBand.Ground, eva: true), AtSite(ContractSituation.Landed, 100, 10.0, 20.0)).ConditionRows;
+        Assert.Contains(eva, c => c.Text.StartsWith("Run it on EVA", StringComparison.Ordinal) && !c.Met);
+        Assert.Contains(eva, c => c.Text == "On the ground" && c.Met);
+        Assert.Contains(model.ParameterOf(Survey(WaypointBand.Ground, eva: true), AtSite(ContractSituation.Landed, 100, 10.0, 20.0, person: true)).ConditionRows, c => c.Text.StartsWith("Run it on EVA", StringComparison.Ordinal) && c.Met);
+        var crewed = Survey(WaypointBand.High, crew: true);
+        Assert.Contains(model.ParameterOf(crewed, AtSite(ContractSituation.Orbiting, 90000, 10.0, 20.0)).ConditionRows, c => c.Text == "Crew aboard" && !c.Met);
+        Assert.Contains(model.ParameterOf(crewed, AtSite(ContractSituation.Orbiting, 90000, 10.0, 20.0, false, "Jeb")).ConditionRows, c => c.Text == "Crew aboard" && c.Met);
+        Assert.Contains(model.ParameterOf(crewed).ConditionRows, c => c.Text == "Above 12,000 m above sea level");
+    }
+
+    [Fact]
+    public void A_visit_with_people_and_a_rescue_split_the_people_from_the_place()
+    {
+        var model = Model();
+        var visit = new ContractParameter { Id = 1, Kind = ParameterKind.ReachSituation, Body = "Home", Goal = SituationGoal.Orbit, People = new List<string> { "Ann" }, TitleKey = ContractTextKeys.TestParameter, TitleArgs = new List<string> { "x" } };
+        var orbitWithout = Vessel(ContractSituation.Orbiting);
+        var rows = model.ParameterOf(visit, orbitWithout).ConditionRows;
+        Assert.Equal("In orbit of Home", rows[1].Text);
+        Assert.False(rows[0].Met); // Ann is not aboard
+        Assert.True(rows[1].Met);
+        Assert.False(model.ParameterOf(visit, orbitWithout).LiveMet);
+
+        var rescue = new ContractParameter { Id = 2, Kind = ParameterKind.RescuePerson, PersonName = "Bob", TitleKey = ContractTextKeys.TestParameter, TitleArgs = new List<string> { "x" } };
+        var rescueRows = model.ParameterOf(rescue, new VesselObservation("Probe", "Home", ContractSituation.Orbiting, 0, 0, 0, null, null, null, false, new List<string> { "Bob" }, new List<PartRef>(), new List<PartRef>())).ConditionRows;
+        Assert.True(rescueRows[0].Met);
+        Assert.False(rescueRows[1].Met); // home is the parameter's own mark
     }
 
     [Fact]
