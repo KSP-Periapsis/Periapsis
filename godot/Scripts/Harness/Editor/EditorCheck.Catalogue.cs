@@ -80,6 +80,50 @@ public sealed partial class EditorCheck
             catalogue.ClearSizes();
             Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"]! && catalogue.SelectedSizes.Count == 0, "all sizes restores the whole category");
         });
+        // Plan 1230: the sort control. For every key the listed order must be monotonic in that key, and the direction toggle must reverse it exactly.
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            catalogue.SelectCategory("Structural");
+            var byName = Editor.PartCatalogue.ListedParts.ToDictionary(p => p.Name, StringComparer.Ordinal);
+            Check(catalogue.SortDropdown is { } sd && sd.IsVisibleInTree() && sd.ItemCount == 4, "the sort dropdown is on screen with four keys");
+            var sortReport = new Dictionary<string, object?>();
+            foreach (var key in Enum.GetValues<PartSortKey>())
+            {
+                double Key(PartDefinition p) => key switch
+                {
+                    PartSortKey.Mass => p.MassTonnes ?? 0.0,
+                    PartSortKey.Cost => p.Cost ?? 0.0,
+                    PartSortKey.Size => PartSizeRules.SizeRank(p),
+                    _ => 0.0,
+                };
+                catalogue.SetSort(key, false);
+                var up = catalogue.ListedPartNames.ToList();
+                catalogue.SetSort(key, true);
+                var down = catalogue.ListedPartNames.ToList();
+                var upParts = up.Select(n => byName[n]).ToList();
+                bool Monotonic(IList<PartDefinition> l, int sign)
+                {
+                    for (var i = 1; i < l.Count; i++)
+                        if (sign * (Key(l[i]) - Key(l[i - 1])) < 0.0)
+                            return false;
+                    return true;
+                }
+                var downParts = down.Select(n => byName[n]).ToList();
+                if (key != PartSortKey.Name)
+                    Check(up.Count > 1 && Monotonic(upParts, 1) && Monotonic(downParts, -1), $"sort by {key}: ascending and descending are monotonic over {up.Count} parts");
+                Check(up.Count == down.Count && up.AsEnumerable().Reverse().SequenceEqual(down), $"sort by {key}: the toggle reverses the order exactly");
+                sortReport[key.ToString()] = new { up.Count, first = up[0], last = up[^1] };
+            }
+            _report["sortChecks"] = sortReport;
+            catalogue.SetSort(PartSortKey.Mass, true);
+        });
+        Add(() => _stepSeconds > 1.0);
+        Do(() =>
+        {
+            Shot("editor-catalogue-sort.png");
+            Editor.Catalogue.SetSort(PartSortKey.Name, false);
+        });
         // Each category through its icon.
         for (var index = 0; index < 20; index++)
         {

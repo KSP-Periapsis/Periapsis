@@ -39,6 +39,21 @@ public static class PartSizeRules
         return result;
     }
 
+    /// <summary>The sort rank of a part's size: the smallest position of its profiles in <see cref="Known"/> (an unknown profile ranks after the known ones, no profile last).</summary>
+    public static int SizeRank(PartDefinition part)
+    {
+        var rank = int.MaxValue;
+        foreach (var id in ProfilesOf(part))
+        {
+            var at = -1;
+            for (var i = 0; i < Known.Count; i++)
+                if (string.Equals(Known[i].Id, id, StringComparison.Ordinal))
+                    at = i;
+            rank = Math.Min(rank, at >= 0 ? at : Known.Count);
+        }
+        return rank;
+    }
+
     /// <summary>The label of a profile id (the diameter or name for a known one, the id otherwise).</summary>
     public static string LabelOf(string id)
     {

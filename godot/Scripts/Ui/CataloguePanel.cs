@@ -40,6 +40,29 @@ public sealed partial class CataloguePanel : Control
     private readonly HashSet<string> _sizes = new(StringComparer.Ordinal);
     private OptionButton? _sizeDropdown;
     private IReadOnlyList<PartSizeChip> _sizeChips = Array.Empty<PartSizeChip>();
+    private OptionButton? _sortDropdown;
+    private Button? _sortDirection;
+
+    /// <summary>Plan 1230: the sort key the parts grid uses, kept for the session (the editor has no settings store); the default is the name, ascending.</summary>
+    public static PartSortKey SessionSortKey { get; private set; } = PartSortKey.Name;
+
+    /// <summary>Plan 1230: true when the grid is in descending order (kept for the session).</summary>
+    public static bool SessionSortDescending { get; private set; }
+
+    /// <summary>The sort control (the harness reads it).</summary>
+    public OptionButton? SortDropdown => _sortDropdown;
+
+    /// <summary>Sets the grid's order and lists it again once (the filtered list is sorted on this change, never per frame).</summary>
+    public void SetSort(PartSortKey key, bool descending)
+    {
+        SessionSortKey = key;
+        SessionSortDescending = descending;
+        if (_sortDropdown is not null && _sortDropdown.Selected != (int)key)
+            _sortDropdown.Select((int)key);
+        if (_sortDirection is not null)
+            _sortDirection.Text = descending ? "Desc" : "Asc";
+        Rebuild();
+    }
 
     /// <param name="parts">The parts to list (the catalogue's listed parts).</param>
     /// <param name="displayName">A part's display name (the localisation is the head's).</param>
@@ -431,6 +454,10 @@ public sealed partial class CataloguePanel : Control
         column.AddChild(_showLockedButton);
         // Plan 412: a row of size chips (the parts' bulkhead profiles); any number on, combined with the category and the search.
         _sizeChips = PartSizeRules.ChipsFor(_parts);
+        // Plan 1230: the sort control sits in one row with the size filter: the key (name, mass, cost, size) and an ascending/descending toggle.
+        var filterRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        filterRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        column.AddChild(filterRow);
         if (_sizeChips.Count > 0)
         {
             // Plan 441: one dropdown showing the active size filter, instead of a row of chips.
@@ -448,8 +475,23 @@ public sealed partial class CataloguePanel : Control
                     _sizes.Add(_sizeChips[(int)index - 1].Id);
                 Rebuild();
             };
-            column.AddChild(_sizeDropdown);
+            filterRow.AddChild(_sizeDropdown);
         }
+        _sortDropdown = new OptionButton { Name = "SortBy", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Sort the parts by" };
+        _sortDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+        foreach (var key in Enum.GetValues<PartSortKey>())
+            _sortDropdown.AddItem("Sort: " + key.ToString().ToLowerInvariant());
+        _sortDropdown.Select((int)SessionSortKey);
+        _sortDropdown.ItemSelected += index =>
+        {
+            UiKit.Clicked?.Invoke();
+            SetSort((PartSortKey)(int)index, SessionSortDescending);
+        };
+        filterRow.AddChild(_sortDropdown);
+        _sortDirection = UiKit.ActionButton(SessionSortDescending ? "Desc" : "Asc", "Switch between ascending and descending order");
+        _sortDirection.Name = "SortDirection";
+        _sortDirection.Pressed += () => SetSort(SessionSortKey, !SessionSortDescending);
+        filterRow.AddChild(_sortDirection);
         column.AddChild(UiKit.HorizontalDivider());
 
         _grid = new GridContainer { Columns = UiTheme.EditorTileColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -614,6 +656,8 @@ public sealed partial class CataloguePanel : Control
             : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
         // Plan 412: the size chips narrow whatever the category or the search found.
         shown = PartSizeRules.Filter(shown, _sizes);
+        if (SessionSortKey != PartSortKey.Name || SessionSortDescending)
+            shown = PartCatalogueQuery.SortBy(shown, _displayName, SessionSortKey, SessionSortDescending);
         _lockedShown.Clear();
         foreach (var part in shown)
         {

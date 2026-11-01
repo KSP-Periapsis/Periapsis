@@ -2,6 +2,15 @@
 // Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.Data.Parts;
 
+/// <summary>What the parts grid can be ordered by (plan 1230; the original's sort buttons). Name is the default.</summary>
+public enum PartSortKey
+{
+    Name,
+    Mass,
+    Cost,
+    Size,
+}
+
 /// <summary>
 /// The catalogue panel's rules (plan 274), shared by the Unity and Godot heads: which category a part is listed under, the fixed section order, the
 /// catch-all, the search, and the order within a category. The display name is the head's (it needs the localisation dictionary), passed in as a function.
@@ -86,6 +95,27 @@ public static class PartCatalogueQuery
             return c != 0 ? c : string.CompareOrdinal(a.Name, b.Name);
         });
         return list;
+    }
+
+    /// <summary>
+    /// The parts in the order of <paramref name="key"/> (the original's sort buttons: name, mass, cost, size), ties broken by the name order of <see cref="Sort"/>.
+    /// Descending is the exact reverse of ascending. A part with no mass or cost sorts as 0; a part with no size profile sorts after every sized one when ascending.
+    /// </summary>
+    public static IReadOnlyList<PartDefinition> SortBy(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName, PartSortKey key, bool descending)
+    {
+        var byName = Sort(parts, displayName);
+        IReadOnlyList<PartDefinition> ordered = key switch
+        {
+            PartSortKey.Mass => byName.OrderBy(p => p.MassTonnes ?? 0.0).ToList(),
+            PartSortKey.Cost => byName.OrderBy(p => p.Cost ?? 0.0).ToList(),
+            PartSortKey.Size => byName.OrderBy(PartSizeRules.SizeRank).ToList(),
+            _ => byName,
+        };
+        if (!descending)
+            return ordered;
+        var reversed = ordered.ToList();
+        reversed.Reverse();
+        return reversed;
     }
 
     /// <summary>
