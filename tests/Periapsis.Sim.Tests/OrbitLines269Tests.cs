@@ -354,7 +354,8 @@ public class OrbitLines269Tests
         // Plan 508: 1.05 radii (was 1.5). A small moon (13 km) can be approached to 13.65 km, the home body (600 km) to 630 km; a craft focus and an unknown radius keep the map floor.
         Assert.Equal(13_650.0, MapCameraRules.OrbitMinMetres(true, false, 13_000), 1e-6);
         Assert.Equal(630_000.0, MapCameraRules.OrbitMinMetres(true, false, 600_000), 1e-6);
-        Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, true, 13_000));
+        Assert.Equal(MapCameraRules.MapCraftMinZoomMetres, MapCameraRules.OrbitMinMetres(true, true, 13_000)); // plan 1310: a craft zooms closer than the moon it is at
+        Assert.True(MapCameraRules.OrbitMinMetres(true, true, 13_000) < MapCameraRules.OrbitMinMetres(true, false, 13_000));
         Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, false, 0.0));
         Assert.Equal(13_650.0, MapCameraRules.ClampOrbitMetres(1_000.0, true, false, 13_000), 1e-6);
         Assert.Equal(1.5e6, MapCameraRules.ClampOrbitMetres(1.5e6, true, false, 13_000), 1e-6);
@@ -363,12 +364,12 @@ public class OrbitLines269Tests
     [Fact]
     public void Map_camera_limits_and_toggle_distances()
     {
-        Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, true, 600_000));
+        Assert.Equal(MapCameraRules.MapCraftMinZoomMetres, MapCameraRules.OrbitMinMetres(true, true, 600_000));
         Assert.Equal(5.0, MapCameraRules.OrbitMinMetres(false, true, 600_000));
         Assert.Equal(720_000.0, MapCameraRules.OrbitMinMetres(false, false, 600_000), 1e-6);
         Assert.Equal(30_000.0, MapCameraRules.OrbitMaxMetresForMode(false, true));
         Assert.Equal(1e12, MapCameraRules.OrbitMaxMetresForMode(true, true));
-        Assert.Equal(700_000.0, MapCameraRules.ClampOrbitMetres(double.NaN, true, true, 600_000));
+        Assert.Equal(MapCameraRules.MapCraftMinZoomMetres, MapCameraRules.ClampOrbitMetres(double.NaN, true, true, 600_000));
         Assert.Equal(30_000.0, MapCameraRules.ClampOrbitMetres(1e6, false, true, 600_000));
 
         // Entering: 2.5 radii (1.5e6 m for a 600 km body). Leaving: the saved distance, or 100 m with none, clamped to the craft's limits.

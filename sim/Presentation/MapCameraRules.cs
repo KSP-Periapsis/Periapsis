@@ -20,6 +20,9 @@ public static class MapCameraRules
     /// <summary>Map view: do not zoom in closer than this.</summary>
     public const double MapMinOrbitMetres = 700_000.0;
 
+    /// <summary>Plan 1310: closest zoom on a focused craft in the map, in metres (a craft is tiny; the old 700 km floor kept a craft at a small moon far out while the moon itself zoomed to 1.05 radii). 20 m is 2e-5 display units; the camera's near plane follows the distance.</summary>
+    public const double MapCraftMinZoomMetres = 20.0;
+
     /// <summary>Plan 342: closest zoom on a focused body in the map, in its radii from the centre (a small moon then fills most of the screen).</summary>
     public const double MapBodyMinRadii = 1.05; // plan 508: was 1.5; a contract's marker on the ground could not be read from 1.5 radii
 
@@ -33,7 +36,11 @@ public static class MapCameraRules
     public static double OrbitMinMetres(bool mapView, bool hasCraftFocus, double nearbyRadiusMetres)
     {
         if (mapView)
-            return !hasCraftFocus && nearbyRadiusMetres > 0.0 ? nearbyRadiusMetres * MapBodyMinRadii : MapMinOrbitMetres;
+        {
+            if (hasCraftFocus)
+                return MapCraftMinZoomMetres;
+            return nearbyRadiusMetres > 0.0 ? nearbyRadiusMetres * MapBodyMinRadii : MapMinOrbitMetres;
+        }
         if (hasCraftFocus)
             return CraftMinZoomMetres;
         if (nearbyRadiusMetres > 0.0)
