@@ -366,6 +366,111 @@ public class Science405Tests
 
     [Trait("Tier", "Install")]
     [InstallFact]
+    public void Install_used_goo_and_science_jr_keep_result_and_inoperable_through_a_resume()
+    {
+        var s = Pad("Science Jr.craft");
+        if (s == null)
+            return;
+        Run(s, 1);
+        var goo = PartOf(s, 0, "GooExperiment");
+        var jr = PartOf(s, 0, "science_module");
+        Assert.Null(s.RunExperiment(0, goo, 0));
+        Assert.Null(s.RunExperiment(0, jr, 0));
+        var before = s.ScienceDataOf(0).ToDictionary(x => x.PartId, x => x.Data);
+        Assert.True(before.ContainsKey(goo) && before.ContainsKey(jr));
+        var text = s.World.ToFlightSaveText();
+
+        var fresh = Pad("Science Jr.craft")!;
+        FlightResume.Apply(fresh, text);
+        var gooBack = fresh.ScienceStateOf(0, goo).Module(0);
+        var jrBack = fresh.ScienceStateOf(0, jr).Module(0);
+        Assert.True(gooBack.Deployed);
+        Assert.True(jrBack.Deployed);
+        Assert.Equal(before[goo].SubjectId, gooBack.Data!.SubjectId);
+        Assert.Equal(before[goo].Amount, gooBack.Data.Amount, 9);
+        Assert.Equal(before[jr].SubjectId, jrBack.Data!.SubjectId);
+        Assert.Equal(before[jr].Amount, jrBack.Data.Amount, 9);
+        Assert.NotNull(fresh.ExperimentRunRefusal(0, goo, 0));
+        Assert.Equal(2, fresh.ScienceDataOf(0).Count);
+
+        // Switch away to another craft and back: the first keeps both results.
+        fresh.World.AddVessel(fresh.World.Vessels[0] with { ScienceStates = null });
+        Assert.Null(fresh.SwitchControlTo(1));
+        Run(fresh, 0.5);
+        Assert.Null(fresh.SwitchControlTo(1));
+        Run(fresh, 0.5);
+        var back = fresh.World.Vessels.Select((v, i) => (v, i)).First(x => x.v.ScienceStates is { Count: > 0 }).i;
+        Assert.Equal(2, fresh.ScienceDataOf(back).Count);
+        Assert.Equal(before[goo].SubjectId, fresh.ScienceStateOf(back, goo).Module(0).Data!.SubjectId);
+        Assert.Equal(before[jr].Amount, fresh.ScienceStateOf(back, jr).Module(0).Data!.Amount, 9);
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Install_used_experiments_on_the_moon_survive_the_game_save_file_and_a_reload()
+    {
+        var s = Pad("Science Jr.craft");
+        if (s == null)
+            return;
+        var moon = s.DebugBodies().First(b => b.Name == "Mun");
+        Assert.True(s.DebugSetCircularOrbit(moon.Id, 30_000, out var orbitMessage), orbitMessage);
+        Run(s, 2);
+        var goo = PartOf(s, 0, "GooExperiment");
+        var jr = PartOf(s, 0, "science_module");
+        Assert.Null(s.RunExperiment(0, goo, 0));
+        Assert.Null(s.RunExperiment(0, jr, 0));
+        foreach (var p in s.World.Vessels[0].AssemblyParts!.ToList())
+            for (var k = 0; k < 4; k++)
+                if (p.PartInstanceId != goo && p.PartInstanceId != jr && s.ExperimentRunRefusal(0, p.PartInstanceId, k) is null)
+                    s.RunExperiment(0, p.PartInstanceId, k);
+        var before = s.ScienceDataOf(0).ToDictionary(x => x.PartId + "#" + x.Data.SubjectId, x => x.Data);
+        _out.WriteLine("results before: " + before.Count);
+        // The experiment craft is left in lunar orbit as a rails vessel while another craft flies elsewhere (another body), then control comes back to it.
+        s.World.AddVessel(s.World.Vessels[0]);
+        s.World.SetScienceStates(0, null);
+        var home = s.DebugBodies().First(b => b.Name == "Kerbin");
+        Assert.True(s.DebugSetCircularOrbit(home.Id, 150_000, out var homeMessage), homeMessage);
+        Run(s, 1);
+        Assert.Null(s.SwitchControlTo(1));
+        Run(s, 1);
+        Assert.Equal(before.Count, s.ScienceDataOf(0).Count);
+        Assert.Null(s.SwitchControlTo(1)); // and away again: the experiment craft goes back to rails
+        Run(s, 1);
+        var root = Path.Combine(Path.GetTempPath(), "periapsis-sci-" + System.Guid.NewGuid().ToString("N"));
+        try
+        {
+            var folder = new Periapsis.Sim.Save.GameFolder(root);
+            var slug = folder.CreateGame("Science round trip");
+            Assert.Null(FlightSavePoint.Write(folder, slug, Periapsis.Sim.Save.GameFolder.QuicksaveName, s, "Flight", null));
+            var read = FlightSavePoint.Read(folder, slug, Periapsis.Sim.Save.GameFolder.QuicksaveName)!;
+            var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
+            var created = FlightSessionBootstrap.Create(new FlightSessionRequest
+            {
+                InstallRoot = installRoot, CraftPath = Path.Combine(installRoot, "Ships", "VAB", "Science Jr.craft"),
+                Data = SharedElevation.Data(installRoot), ElevationCatalog = SharedElevation.Get(installRoot), SpawnOnPad = true,
+            });
+            var fresh = created.Session;
+            FlightResume.Apply(fresh, read.SfsText, created.PartCatalogue); // the head resumes with the game's catalogue
+            var holder = fresh.World.Vessels.Select((v, i) => (v, i)).First(x => x.v.ScienceStates is { Count: > 0 }).i;
+            if (holder != 0)
+                Assert.Null(fresh.SwitchControlTo(holder));
+            Run(fresh, 0.5);
+            var after = fresh.ScienceDataOf(0).ToDictionary(x => x.PartId + "#" + x.Data.SubjectId, x => x.Data);
+            Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));
+            foreach (var (key, data) in before)
+                Assert.Equal(data.Amount, after[key].Amount, 9);
+            foreach (var part in new[] { goo, jr })
+                Assert.True(fresh.ScienceStateOf(0, part).Module(0).Deployed);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
     public void Install_a_person_runs_the_eva_report_carries_it_and_leaves_it_in_the_pod()
     {
         var s = Pad("Crater Crawler.craft", runway: true); // a lander can a metre or so above the ground: the hatch is a short drop
