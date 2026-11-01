@@ -17,13 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### "Hold target" still reported not pointing at the target or switching off near it - [reported, owner 2026-10-31]
-
-Not reproduced: a sim test (`TargetHoldTests`) with a rails target 200 m and 20 km away resolves a held nose within 0.001
-degrees of the relative position direction, and nothing in `DemoFreePlaySession` drops the mode on distance. Still to check
-in a live rendezvous: a target that is a loaded (physics) vessel, the Docking view at under 2 km, and whether the owner's
-button press reached `StabilityHoldMode.Target` (the buttons now read "hold Target" on hover).
-
 ### KV capsules: the released cradle is presentation only - [found, plan 890]
 
 The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves is a drifting copy drawn by the head
