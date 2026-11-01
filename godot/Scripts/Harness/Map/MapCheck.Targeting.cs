@@ -140,6 +140,12 @@ public sealed partial class MapCheck
             case 108:
             {
                 var menu = _map.TargetPopup;
+                // Plan 1300: a vessel's menu carries "Switch to vessel", enabled exactly when the session would accept the switch.
+                var switchButton = menu.Buttons.FirstOrDefault(b => b.Text == "Switch to vessel");
+                if (switchButton is null)
+                    Fail("the vessel menu has no Switch to vessel entry");
+                else if (switchButton.Disabled != (_session.SwitchRefusal(1) is not null))
+                    Fail("the Switch to vessel entry's enabled state differs from the session's refusal");
                 if (menu.TargetButton is { } button)
                     ClickAt(CentreOfControl(button));
                 _nextAt = t + 0.5;

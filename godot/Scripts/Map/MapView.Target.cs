@@ -56,6 +56,7 @@ public sealed partial class MapView
         bool isTarget;
         Action set;
         Action focus;
+        TargetMenu.Entry? switchEntry = null;
         if (pick.Kind == TargetKind.Waypoint)
         {
             var (contractId, parameterId) = WaypointIds.Unpack(pick.Id);
@@ -84,11 +85,23 @@ public sealed partial class MapView
             isTarget = _session.TargetVesselIndex == pick.Id;
             set = () => _session.SetTarget(pick.Id);
             focus = () => FocusVessel(pick.Id);
+            // Plan 1300: the same switch the flight view's menu, the vessel list and the tracking station use; a refusal shows as a disabled entry with its reason.
+            var index = pick.Id;
+            var refusal = _session.SwitchRefusal(index);
+            switchEntry = new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => SwitchToVessel(index), refusal is null);
         }
         _menu.Close();
         _pathMenu.Close();
-        _targetMenu.OpenAt(position, name, isTarget, set, () => _session.ClearTarget(),
-            new[] { new TargetMenu.Entry("Focus", "Centre the map on this", focus) });
+        var entries = new List<TargetMenu.Entry> { new("Focus", "Centre the map on this", focus) };
+        if (switchEntry is { } entry)
+            entries.Add(entry);
+        _targetMenu.OpenAt(position, name, isTarget, set, () => _session.ClearTarget(), entries);
+    }
+
+    private void SwitchToVessel(int index)
+    {
+        if (_session.SwitchControlTo(index) is { } failed)
+            _log("[Periapsis.Godot] cannot take control: " + failed);
     }
 
     private string BodyName(int bodyId)
