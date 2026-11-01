@@ -239,12 +239,28 @@ public sealed partial class VersionCheck : Node, IBootFlowCheck
         Check(present, $"{scene}: the version label must be visible and read '{BuildInfo.Display}', reads '{label.Text}'");
         Check(window.Encloses(rect), $"{scene}: the version label {rect} must lie inside the window {window}");
         Check(covered.Count == 0, $"{scene}: the version label covers {string.Join(", ", covered)}");
+        // Plan 960: the flight's SAS window (a panel, not one of the buttons above) must clear the label by a gap, not just touch it.
+        if (FindReadouts(_flow) is { } readouts && readouts.IsVisibleInTree())
+        {
+            var hold = readouts.HoldPanel.GetGlobalRect();
+            Check(!hold.Intersects(rect) && hold.End.Y <= rect.Position.Y - 1f, $"{scene}: the SAS window {hold} must end above the version label {rect}");
+        }
         Check(!label.Text.Contains("Kerbal", StringComparison.OrdinalIgnoreCase), $"{scene}: the version text names the game");
         _labels[scene] = new Dictionary<string, object?>
         {
             ["text"] = label.Text, ["visible"] = present, ["x"] = Math.Round(rect.Position.X, 1), ["y"] = Math.Round(rect.Position.Y, 1), ["w"] = Math.Round(rect.Size.X, 1), ["h"] = Math.Round(rect.Size.Y, 1),
             ["coveredElements"] = covered.ToArray(),
         };
+    }
+
+    private static FlightReadouts? FindReadouts(Node node)
+    {
+        if (node is FlightReadouts found)
+            return found;
+        foreach (var child in node.GetChildren())
+            if (FindReadouts(child) is { } inChild)
+                return inChild;
+        return null;
     }
 
     /// <summary>Names the visible text, buttons and bars under <paramref name="node"/> (the version label and the frame counter left out) whose rectangle meets <paramref name="rect"/>.</summary>

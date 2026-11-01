@@ -236,7 +236,8 @@ public sealed partial class FlightReadouts : Control
         _dataPanel.ResetSize();
         _dataPanel.Position = new Vector2(centre.End.X + gap, margin);
         _holdPanel.ResetSize();
-        _holdPanel.Position = new Vector2(margin, size.Y - margin - _holdPanel.Size.Y);
+        // Plan 960: the bottom-left strip belongs to the version label; the window ends a gap above it, not on it.
+        _holdPanel.Position = new Vector2(margin, size.Y - margin - gap - _holdPanel.Size.Y);
     }
 
     /// <summary>The altitude and situation box (the harness reads its place and size).</summary>

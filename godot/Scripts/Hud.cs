@@ -626,7 +626,7 @@ public partial class Hud : CanvasLayer
             BoardPrompt.Position = new Vector2(Navball.Position.X + (footprint.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
-            ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
+            ForceNote.Position = new Vector2(margin, size.Y - margin - gap - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
         // Plan 270: the manoeuvre panel at the left, right of the hold-button column; the burn bar left of the navball, on its bottom edge.
         // Plan 321: under the status panel and the flight menu (the menu now sits under the altitude box).
         double manoeuvreTop = UiTheme.Px(UiTheme.ManoeuvrePanelTop);
