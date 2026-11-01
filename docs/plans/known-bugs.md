@@ -24,17 +24,12 @@ The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves 
 after a reload (the release is remembered only by the drawn model, `PartVisibility`). A real release needs a per-part
 "object released" state in the vessel save and the mass moved to a debris piece.
 
-### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
+### Editor: mirror/radial copies do not fill the other free nodes of a multi-node part - [owner 2026-11-01, plan 921 left it]
 
-The editor now lets a part's body block attach nodes (an occupied space hides nodes inside it), but a part also blocks
-its own nodes, so nothing can be placed on the underside nodes of that same part. Owner decision: a part never blocks
-its own nodes, only other parts' nodes. Find the plan that added node blocking (search `docs/plans/` for node
-blocking/occlusion in the editor) and exclude the node's own part from the test.
-
-Investigated (plan 788): the rule is plan 754 (`EditorPlacementController.NodeVisible`, `SurfaceNearerThanNode`) and both
-already skip the node's own part. `-harness editor-fixes -p754 nodes` now also aims at the bottom node of the long tank and
-of the root seen from above and the far side (only their own bodies in the way), and both take the part, so the owner's case
-is not reproduced. Needs the owner's exact steps (which part, which node, which view, what was attached above it).
+With mirror symmetry, an engine placed on one bottom node of an engine plate should fill the plate's matching free bottom
+nodes with the copies, as the original does (`EditorSymmetryCopies.Collect` places copies by pose, not by free node). Not
+done in plan 921 (it only stopped a stack-joined neighbour's mesh from hiding the other nodes). Needs a harness count
+(copies on the plate's nodes) on `adapterLargeSmallQuad` with `liquidEngine`.
 
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 

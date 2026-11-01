@@ -264,6 +264,8 @@ public sealed partial class EditorCheck
             AddSmallTargetMountScript();
             AddRootDeleteKeepsLooseScript();
             AddLooseCopySingleScript();
+            AddNodeNeighbour921();
+            AddNodePlate921();
             Do(Finish);
             return;
         }
@@ -282,6 +284,8 @@ public sealed partial class EditorCheck
         AddSmallTargetMountScript();
         AddRootDeleteKeepsLooseScript();
         AddLooseCopySingleScript();
+        AddNodeNeighbour921();
+        AddNodePlate921();
         Do(Finish);
     }
 

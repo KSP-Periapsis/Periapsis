@@ -579,12 +579,27 @@ public sealed partial class EditorPlacementController : Node
         var seen = true;
         if (distance > 1e-4f)
         {
-            var meshes = _scene.PlacedMeshes(i => i != ownerIndex && IsConnectedIndex(i));
+            // Plan 921: the parts that touch the owner (its parent and what hangs on it) are in contact with it, so they do not hide its nodes: a separator's far node stays offered with the tank above it in the way,
+            // and so do the free nodes of a plate with parts on its other nodes. Parts one step further away still hide a node.
+            var touching = new HashSet<int>();
+            for (var i = 0; i < draft.Entries.Count; i++)
+            {
+                var e = draft.Entries[i];
+                // Only a neighbour joined by a stack node: a part lying on the owner's side (a surface mount) still stands in the way.
+                if (string.Equals(e.ParentEntryId, owner.EntryId, StringComparison.Ordinal) && IsStackJoin(e))
+                    touching.Add(i);
+                else if (string.Equals(owner.ParentEntryId, e.EntryId, StringComparison.Ordinal) && IsStackJoin(owner))
+                    touching.Add(i);
+            }
+            var meshes = _scene.PlacedMeshes(i => i != ownerIndex && !touching.Contains(i) && IsConnectedIndex(i));
             seen = !(_rays.TryCast(meshes, origin, toNode / distance, out var hit, out _) && (hit - origin).Length() < distance - NodeViewToleranceMetres);
         }
         _nodeSeen[key] = seen;
         return seen;
     }
+
+    private static bool IsStackJoin(EditorAssemblyDraftEntry child) =>
+        child.ParentNodeKey is { } parentKey && child.ChildNodeKey is { } childKey && !AttachmentNode.IsSurfaceKey(parentKey) && !AttachmentNode.IsSurfaceKey(childKey);
 
     /// <summary>Plan 754: whether the cursor is over another placed part whose surface is nearer the camera than <paramref name="stack"/>'s node, so the part would rather lie on that surface than reach behind it.</summary>
     private bool SurfaceNearerThanNode(EditorAssemblyDraft draft, PartDefinition hand, EditorStackCandidate stack)

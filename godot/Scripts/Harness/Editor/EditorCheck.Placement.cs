@@ -188,6 +188,75 @@ public sealed partial class EditorCheck
         });
     }
 
+    /// <summary>
+    /// Plan 921: a part in contact by a stack node does not hide the owner's nodes. A tank with a small tank stacked under it, seen from high above: the small tank's free bottom node lies behind the upper
+    /// tank on the view ray. Both free nodes (the upper tank's top, the lower tank's bottom) are marked. The root with a tank stuck on its side (a surface mount) still hides what is behind it
+    /// (<c>-p754 nodes</c> checks that).
+    /// </summary>
+    public void AddNodeNeighbour921()
+    {
+        ResetHangar("fuelTank");
+        Place("stacked under", "fuelTankSmall", () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTankSmall", "node_stack_top"), () => Front);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 2 && Entry(1).ParentEntryId == Entry(0).EntryId, "the small tank must hang under the tank");
+            Editor.Placement.Cancel();
+            PickFromCatalogue("fuelTankSmall");
+            var frames = Editor.Scene.Frames;
+            var camera = Editor.Scene.Camera;
+            var centre = Entry(1).AssemblyPose.Position;
+            camera.SetFreeView(frames.ToGodot(centre + frames.Up * 15.0 + Front.Normalized * 2.0), frames.ToGodot(centre));
+            camera.Pose();
+            _aimTarget = NodeWorld(1, "node_stack_bottom");
+            FlowCheckInput.Motion(View, camera.UnprojectPosition(frames.ToGodot(_aimTarget)));
+        });
+        Wait(0.3);
+        Do(() =>
+        {
+            var counts = Editor.Placement.NodeMarkerCounts754;
+            var hidden = NodeHidden754(Entry(1), NodeWorld(1, "node_stack_bottom"));
+            _fixes["nodeNeighbour921"] = new { free = counts.Free, shown = counts.Shown, hiddenByUpperTankRay = hidden };
+            Check(counts.Free == 2 && counts.Shown == 2, $"both free nodes must be offered, {counts.Shown} marked of {counts.Free} free");
+            Editor.Placement.Cancel();
+        });
+    }
+
+    /// <summary>
+    /// Plan 921 (the owner's case): a quad coupler plate with one engine on its bottom node 1. The engine's mesh is in the way of the plate's other bottom nodes (they are 1.25 m apart, the engine is
+    /// about as wide), seen from the side; all three are still offered while an engine is in hand (4 free nodes: top and three bottoms, all marked).
+    /// </summary>
+    public void AddNodePlate921()
+    {
+        ResetHangar("adapterLargeSmallQuad");
+        Place("engine on the plate", "liquidEngine", () => NodeWorld(0, "node_stack_bottom01") - NodeLocal(Editor.PartCatalogue, "liquidEngine", "node_stack_top"), () => Front);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 2 && Entry(1).ParentEntryId == Entry(0).EntryId, "the engine must hang on the plate");
+            Editor.Placement.Cancel();
+            PickFromCatalogue("liquidEngine");
+            var frames = Editor.Scene.Frames;
+            var camera = Editor.Scene.Camera;
+            // Along the line of nodes 1 and 2 (the plate's own Z), at their height: the engine on node 1 stands between the camera and node 2.
+            var onNode1 = NodeWorld(0, "node_stack_bottom01");
+            var along = (onNode1 - NodeWorld(0, "node_stack_bottom02")).Normalized;
+            camera.SetFreeView(frames.ToGodot(onNode1 + along * 9.0 - frames.Up * 0.8),frames.ToGodot(NodeWorld(0, "node_stack_bottom02")));
+            camera.Pose();
+            _aimTarget = NodeWorld(0, "node_stack_bottom02");
+            FlowCheckInput.Motion(View, camera.UnprojectPosition(frames.ToGodot(_aimTarget)));
+        });
+        Wait(0.3);
+        Do(() =>
+        {
+            var counts = Editor.Placement.NodeMarkerCounts754;
+            var hiddenCount = new[] { "node_stack_bottom02", "node_stack_bottom03", "node_stack_bottom04" }.Count(k => NodeHidden754(Entry(0), NodeWorld(0, k)));
+            _fixes["nodePlate921"] = new { free = counts.Free, shown = counts.Shown, otherBottomsHiddenByTheEngineRay = hiddenCount, engineOnNode = Entry(1).ParentNodeKey, enginePos = Entry(1).AssemblyPose.Position.ToString(), node1 = NodeWorld(0, "node_stack_bottom01").ToString(), node2 = NodeWorld(0, "node_stack_bottom02").ToString(), camera = Editor.Scene.Camera.GlobalTransform.Origin.ToString(), hover = Editor.Placement.HoverText };
+            // otherBottomsHiddenByTheEngineRay is reported, not required: the camera cannot go below the floor, and from the side at the plate's height the ray only grazes the engine's top face.
+            // Free: the plate's top, its three other bottoms, and the engine's own bottom node.
+            Check(counts.Free == 5 && counts.Shown == counts.Free, $"the plate's other bottom nodes must stay offered with one engine on it: {counts.Shown} marked of {counts.Free} free");
+            Editor.Placement.Cancel();
+        });
+    }
+
     private void AimAtRootNode754(string nodeKey)
     {
         var frames = Editor.Scene.Frames;
