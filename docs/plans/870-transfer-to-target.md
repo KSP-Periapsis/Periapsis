@@ -43,4 +43,11 @@ Quick tier plus these and `TransferCheck`; build `godot/` and `sim/`, 0 new warn
 3. The row is labelled just **Target** for whatever is targeted; if that is a body, the row is that body. The body rows stay as they are (design point 4's "Target: <name>" label and its duplicate-row note are superseded: the row reads "Target", the name shows as the tooltip/result text).
 4. No plane change (warning only), as with bodies.
 
-**Status: decisions folded in; still awaiting an explicit go-ahead to implement.**
+**Status: implemented (owner approved 2026-11-01).**
+
+## Outcome
+
+- `HohmannPlanner.TryPlanToOrbit` plans a vessel's orbit about the craft's own body (`TransferAim.TryAim`, no SOI search); `TryAim` got an optional `searchSeconds` because a vessel's window comes once a synodic period, which is more than one chaser orbit for close orbits (the scan keeps its step, so existing plans are unchanged: default 0 = the old one-orbit scan).
+- `DemoFreePlaySession.GetTransferTargetStatus` / `TryPlanToTarget` (body -> `TryPlanHohmannTo`, vessel -> `TryPlanToOrbit`; both add the departure node through the shared `AddPlannedTransfer`). The panel's Target row is labelled "Target", greyed with the reason in its tooltip and a note line.
+- Numbers (`HohmannPlannerTargetTests`, 7 tests): a station at 1,500 km sma from an 800 km craft gives the closed-form Hohmann departure Δv within 1 %; a lower orbit gives a retrograde node; own orbit, another body's vessel (names the body), open orbit, no target, own body are refused; a moon set as target gives the same node as `TryPlanHohmannTo(moon)` (Δv to 9 digits). Harness `targeting` step `transferTargetRow` passes (moon via the row: 1 node, result names it; no target: row disabled "No target set"; co-orbiting vessel: row enabled, plan refused with the planner's reason).
+- Quick tier: Data 1097 passed, Sim 5034 passed; `godot/` builds with 0 warnings. Not run: the install-tier `TransferEncounters384Tests` (no install in the worktree; the `TryAim` default path is unchanged).

@@ -52,7 +52,8 @@ public static class TransferAim
         double targetSoiRadius,
         double aimOffsetRadians,
         out TransferAimResult result,
-        out string? failure)
+        out string? failure,
+        double searchSeconds = 0.0)
     {
         result = default;
         failure = null;
@@ -77,9 +78,9 @@ public static class TransferAim
         var inclination = RelativeInclination(mu, chaser, target, t0);
 
         // The first window: scan one orbit for the zero of the aim angle.
-        if (!FirstRoot(mu, chaser, target, outward, r2, aimOffsetRadians, t0, period, out var tFirst))
+        if (!FirstRoot(mu, chaser, target, outward, r2, aimOffsetRadians, t0, period, searchSeconds, out var tFirst))
         {
-            failure = "No transfer window found within one orbit.";
+            failure = searchSeconds > 0 ? "No transfer window found." : "No transfer window found within one orbit.";
             return false;
         }
         Error(mu, chaser, target, outward, r2, aimOffsetRadians, tFirst, out var errFirst, out var solFirst, out var arrFirst);
@@ -134,14 +135,15 @@ public static class TransferAim
 
     private static bool FirstRoot(
         double mu, OrbitalElements chaser, OrbitalElements target, bool outward, double r2, double offset,
-        double t0, double period, out double root)
+        double t0, double period, double searchSeconds, out double root)
     {
         root = 0;
-        var span = period * 1.25;
-        var step = span / ScanSteps;
+        var span = System.Math.Max(period * 1.25, searchSeconds);
+        var steps = (int)System.Math.Ceiling(ScanSteps * span / (period * 1.25)); // the same step as one orbit's scan, however far it looks (plan 870)
+        var step = span / steps;
         var prevT = t0;
         var havePrev = Error(mu, chaser, target, outward, r2, offset, prevT, out var prevErr, out _, out _);
-        for (var i = 1; i <= ScanSteps; i++)
+        for (var i = 1; i <= steps; i++)
         {
             var t = t0 + step * i;
             var have = Error(mu, chaser, target, outward, r2, offset, t, out var err, out _, out _);

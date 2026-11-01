@@ -26,6 +26,18 @@ public sealed partial class TransferPanel : DraggablePanel
     private int _shownCount = -1;
     private double _statusLeft;
 
+    private readonly Label _targetNote;
+    private bool _useTarget;
+
+    /// <summary>The "Target" row (plan 870): plans to whatever is targeted.</summary>
+    public Button TargetRowButton { get; }
+
+    /// <summary>The line under the Target row: what is targeted, or why it cannot be planned to.</summary>
+    public string TargetNoteText => _targetNote.Text;
+
+    /// <summary>True when the Target row is the chosen destination.</summary>
+    public bool TargetRowSelected => _useTarget;
+
     /// <summary>The "plan transfer" button.</summary>
     public Button PlanButton { get; }
 
@@ -43,6 +55,15 @@ public sealed partial class TransferPanel : DraggablePanel
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(UiKit.Text("TRANSFER", UiTheme.FontHeading, UiTheme.Text));
         column.AddChild(UiKit.Text(TransferToolModel.SelectPrompt, UiTheme.FontCaption, UiTheme.TextDim));
+        // Plan 870: the first row plans to whatever is targeted (a body or a vessel); greyed out with the reason when it cannot.
+        TargetRowButton = UiKit.ActionButton(TransferToolModel.TargetRowLabel, "Plan a transfer to the current target");
+        TargetRowButton.Name = "TargetRow";
+        TargetRowButton.ToggleMode = true;
+        TargetRowButton.Pressed += SelectTargetRow;
+        column.AddChild(TargetRowButton);
+        _targetNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _targetNote.Name = "TargetNote";
+        column.AddChild(_targetNote);
         _targets = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Targets" };
         column.AddChild(_targets);
         _empty = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
@@ -90,6 +111,13 @@ public sealed partial class TransferPanel : DraggablePanel
             if (_statusLeft <= 0)
                 _status.Text = "";
         }
+        var status = _session.GetTransferTargetStatus();
+        TargetRowButton.Disabled = status.Refusal is not null;
+        TargetRowButton.TooltipText = status.Refusal ?? "Plan a transfer to " + status.Name;
+        _targetNote.Text = status.Refusal ?? status.Name ?? "";
+        if (status.Refusal is not null)
+            _useTarget = false;
+        TargetRowButton.SetPressedNoSignal(_useTarget);
         var targets = _session.GetEligibleHohmannTargets();
         _empty.Text = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
         // Plan 416: the planner starts from the target: a body targeted elsewhere (the map, the tracking station) is the one chosen here.
@@ -118,8 +146,16 @@ public sealed partial class TransferPanel : DraggablePanel
         CallDeferred(Control.MethodName.ResetSize);
     }
 
+    private void SelectTargetRow()
+    {
+        _useTarget = _session.GetTransferTargetStatus().Refusal is null;
+        TargetRowButton.SetPressedNoSignal(_useTarget);
+    }
+
     private void Select(int bodyId)
     {
+        _useTarget = false;
+        TargetRowButton.SetPressedNoSignal(false);
         SelectQuietly(bodyId);
         // Plan 416: choosing a body here targets it, so the map marks it and shows the closest approach of the planned path to it.
         _session.SetTargetBody(bodyId);
@@ -134,17 +170,22 @@ public sealed partial class TransferPanel : DraggablePanel
 
     private void Plan()
     {
-        if (_selected < 0)
+        if (!_useTarget && _selected < 0)
         {
             Say(TransferToolModel.SelectFirst);
             return;
         }
-        if (_session.TryPlanHohmannTo(_selected, out var reason, out var wait, out var deltaV))
+        string? reason;
+        double wait, deltaV;
+        var planned = _useTarget
+            ? _session.TryPlanToTarget(out reason, out wait, out deltaV)
+            : _session.TryPlanHohmannTo(_selected, out reason, out wait, out deltaV);
+        if (planned)
         {
-            var text = TransferToolModel.Result(NameOf(_selected), wait, deltaV);
+            var text = TransferToolModel.Result(_useTarget ? _session.TargetName ?? "target" : NameOf(_selected), wait, deltaV);
             if (_session.LastHohmannPlan is { } plan)
             {
-                var closest = TransferToolModel.ClosestApproachLine(plan.PredictedClosestApproachMetres, RadiusOf(_selected));
+                var closest = plan.TargetBodyId < 0 ? "" : TransferToolModel.ClosestApproachLine(plan.PredictedClosestApproachMetres, RadiusOf(plan.TargetBodyId));
                 if (closest.Length > 0)
                     text += System.Environment.NewLine + closest;
                 var warning = TransferToolModel.PlaneWarning(plan.RelativeInclinationRadians);

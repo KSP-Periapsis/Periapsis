@@ -170,6 +170,9 @@ public static class TransferToolModel
     /// <summary>The note under every planned transfer.</summary>
     public const string ApproximationNote = "aimed in your orbit plane — trim the node";
 
+    /// <summary>The label of the row that plans to whatever is targeted (plan 870): a body or a vessel.</summary>
+    public const string TargetRowLabel = "Target";
+
     /// <summary>The empty-list message.</summary>
     public const string NoTargets = "no sibling bodies";
 

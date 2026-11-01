@@ -336,6 +336,46 @@ public static class HohmannPlanner
         return true;
     }
 
+    /// <summary>The <see cref="HohmannPlanToBodyResult.TargetBodyId"/> of a plan to a vessel's orbit (plan 870): no body.</summary>
+    public const int NoTargetBody = -1;
+
+    /// <summary>
+    /// Plan 870: the departure burn to a target <b>orbit</b> about the chaser's own dominant body (a station, an asteroid, a vessel): aimed from the real states
+    /// at the burn time (<see cref="TransferAim.TryAim"/>, any eccentricity), with no sphere-of-influence offset search (a vessel has none). Only the departure
+    /// node is meant to be added; no plane change (<see cref="HohmannPlanToBodyResult.RelativeInclinationRadians"/> is reported for the warning).
+    /// </summary>
+    public static bool TryPlanToOrbit(
+        RailsVessel chaser,
+        IReadOnlyList<BodyRecord> bodies,
+        OrbitalElements target,
+        out HohmannPlanToBodyResult? result,
+        out string? failureReason)
+    {
+        Guard.ThrowIfNull(chaser);
+        Guard.ThrowIfNull(bodies);
+        result = null;
+        var mu = FindBody(bodies, chaser.DominantBodyId).Mu;
+        // A vessel's window comes once a synodic period, which is more than the chaser's own orbit when the two orbits are close: look that far (at most 50 orbits).
+        double search = 0.0;
+        if (chaser.Elements.SemiMajorAxis > 0 && target.SemiMajorAxis > 0)
+        {
+            var dn = System.Math.Abs(TwoBody.MeanMotion(mu, chaser.Elements.SemiMajorAxis) - TwoBody.MeanMotion(mu, target.SemiMajorAxis));
+            var chaserPeriod = TwoBody.Period(mu, chaser.Elements.SemiMajorAxis);
+            search = System.Math.Min(1.5 * OrbitalMath.TwoPi / System.Math.Max(1e-12, dn), 50.0 * chaserPeriod);
+        }
+        if (!TransferAim.TryAim(mu, chaser.Elements, target, chaser.UniversalTime, MinimumDepartureLeadSeconds, 0.0, 0.0, out var aim, out failureReason, search))
+            return false;
+        var hohmann = HohmannTransfer.Plan(mu, aim.DepartureRadius, aim.TargetRadius);
+        var aimed = new HohmannTransferResult(
+            aim.DeltaVPrograde, hohmann.DeltaV2Prograde, aim.TransferSemiMajorAxis, aim.ArrivalUt - aim.DepartureUt,
+            aim.DepartureRadius, aim.TargetRadius, mu);
+        var depart = new ManoeuvreNode(aim.DepartureUt, aim.DeltaVPrograde, DeltaVNormal: 0, DeltaVRadial: 0);
+        var arrive = new ManoeuvreNode(aim.ArrivalUt, hohmann.DeltaV2Prograde, DeltaVNormal: 0, DeltaVRadial: 0);
+        result = new HohmannPlanToBodyResult(
+            depart, arrive, aimed, aim.DepartureUt - chaser.UniversalTime, NoTargetBody, aim.RelativeInclinationRadians, null);
+        return true;
+    }
+
     private static BodyRecord FindBody(IReadOnlyList<BodyRecord> bodies, int id)
     {
         foreach (var b in bodies)

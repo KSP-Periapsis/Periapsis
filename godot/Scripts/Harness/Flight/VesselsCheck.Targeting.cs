@@ -354,5 +354,44 @@ public sealed partial class VesselsCheck
             ["nodes"] = Session.ManoeuvrePlan.Count,
         }, chosen == moon.Id && Session.LastHohmannPlan is not null && Session.TargetBodyId == moon.Id && Session.ManoeuvrePlan.Count >= 1 && transfer.ResultText.Length > 0);
         Shot("targeting-transfer.png");
+
+        // Plan 870: the Target row plans to whatever is targeted. A moon: the row is enabled, names it, plans one more node with the result naming the moon.
+        var row = transfer.TargetRowButton;
+        var rowEnabledMoon = !row.Disabled;
+        var noteMoon = transfer.TargetNoteText;
+        Session.ManoeuvrePlan.RemoveSelected(); // the node the moon's own row planned above, so the row's plan is not a duplicate of it
+        var nodesBefore = Session.ManoeuvrePlan.Count;
+        Press(row);
+        yield return 3;
+        var rowSelected = transfer.TargetRowSelected;
+        Press(transfer.PlanButton);
+        yield return 5;
+        var moonName = Session.TargetName;
+        var moonResult = transfer.ResultText;
+        var moonNodes = Session.ManoeuvrePlan.Count;
+        // No target: the row is greyed out with the reason.
+        Session.ClearTarget();
+        yield return 8;
+        var rowDisabledNone = row.Disabled;
+        var noteNone = transfer.TargetNoteText;
+        var selectedNone = transfer.TargetRowSelected;
+        // The other vessel (same orbit): the row is enabled; the plan is refused or planned with a reason shown, never silently nothing.
+        var vesselError = Session.SetTarget(1);
+        yield return 8;
+        var rowEnabledVessel = !row.Disabled;
+        Press(row);
+        yield return 3;
+        var vesselBefore = Session.ManoeuvrePlan.Count;
+        Press(transfer.PlanButton);
+        yield return 5;
+        var vesselPlanned = Session.ManoeuvrePlan.Count > vesselBefore;
+        Step("transferTargetRow", new Dictionary<string, object?>
+        {
+            ["moonRowEnabled"] = rowEnabledMoon, ["moonNote"] = noteMoon, ["moonRowSelected"] = rowSelected, ["moonResult"] = moonResult, ["moonNodesAdded"] = moonNodes - nodesBefore,
+            ["noTargetRowDisabled"] = rowDisabledNone, ["noTargetNote"] = noteNone, ["noTargetSelected"] = selectedNone,
+            ["vesselError"] = vesselError, ["vesselRowEnabled"] = rowEnabledVessel, ["vesselNodePlanned"] = vesselPlanned, ["vesselStatus"] = transfer.StatusText, ["vesselResult"] = transfer.ResultText,
+        }, rowEnabledMoon && noteMoon == moonName && rowSelected && moonNodes == nodesBefore + 1 && moonResult.StartsWith("transfer to " + moonName, StringComparison.Ordinal)
+            && rowDisabledNone && noteNone == "No target set" && !selectedNone
+            && vesselError is null && rowEnabledVessel && (vesselPlanned || transfer.StatusText.Length > 0));
     }
 }

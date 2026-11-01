@@ -2048,7 +2048,15 @@ public sealed partial class DemoFreePlaySession
         }
 
         // result is non-null when TryPlanToBody returns true.
-        var plan = result!.Value;
+        return AddPlannedTransfer(result!.Value, vessel, out failureReason, out waitTime, out totalDeltaV);
+    }
+
+    /// <summary>Adds the departure burn of a planned transfer (to a body or, plan 870, to a vessel's orbit) to the manoeuvre plan, selected, and records it.</summary>
+    private bool AddPlannedTransfer(HohmannPlanToBodyResult plan, RailsVessel vessel, out string? failureReason, out double waitTime, out double totalDeltaV)
+    {
+        failureReason = null;
+        waitTime = 0;
+        totalDeltaV = 0;
 
         // Add departure burn (node 1).
         if (!ManoeuvrePlan.TryAddNode(
