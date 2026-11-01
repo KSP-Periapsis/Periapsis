@@ -420,6 +420,38 @@ public class Asteroids697Tests
     }
 
     [Fact]
+    public void An_armed_claw_grabs_a_comet_and_a_release_gives_the_comet_back_with_its_type_and_radius()
+    {
+        var s = CreateSession("1");
+        var claw = ClawId(s);
+        var craftKg = s.PrimaryInventory!.TotalMassKg;
+        var comet = CometGenerator.GenerateAt(1090, 1, s.UniversalTime, OrbitalElements.FromSaveDegrees(7_000_000, 0.01, 0, 0, 0, 0, 0, BodyId), "short", 4);
+        Assert.True(comet.IsComet);
+        AddRock(s, 4, closing: 0.3, given: comet);
+
+        Run(s, 60);
+
+        Assert.Equal(1, s.GrappleLatchCount);
+        Assert.Equal("grabbed a comet", s.LastGrappleEvent);
+        var v = Assert.Single(s.World.Vessels);
+        var heldPart = Assert.Single(HeldAsteroid.Rocks(v.AssemblyParts));
+        Assert.True(HeldAsteroid.TryRead(heldPart, out var held));
+        Assert.True(held.IsComet);
+        Assert.Equal("short", held.Comet!.Value.Type);
+        Assert.Equal(CometRules.Radius(4), held.RadiusMetres, 9);
+        Assert.Equal(craftKg + comet.MassTonnes * 1000.0, v.Inventory!.TotalMassKg, 3);
+
+        Assert.Null(s.ExecuteAction(P, claw, DemoFreePlaySession.ActionGrappleRelease));
+
+        var back = Assert.IsType<AsteroidState>(s.World.Vessels[1].SpaceObject);
+        Assert.True(back.IsComet);
+        Assert.Equal("short", back.Comet!.Value.Type);
+        Assert.Equal(comet.Comet!.Value.Seed, back.Comet.Value.Seed);
+        Assert.Equal(CometRules.Radius(4), back.RadiusMetres, 9);
+        Assert.Equal(craftKg, s.PrimaryInventory!.TotalMassKg, 3);
+    }
+
+    [Fact]
     public void A_rock_met_faster_than_the_capture_speed_bounces_the_craft_off()
     {
         var s = CreateSession("1");

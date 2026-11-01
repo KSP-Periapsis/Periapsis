@@ -34,13 +34,16 @@ namespace Periapsis.Sim.SpaceObjects;
 public sealed record HeldRock(
     string Name, string Pid, uint PersistentId, int SizeClass, int Seed, string PrefabBaseUrl,
     double CurrentMassTonnes, double MassThresholdTonnes, double Abundance, double DisplayAbundance,
-    int DiscoveryState, double LastObservedTime, double Lifetime, double RefTime)
+    int DiscoveryState, double LastObservedTime, double Lifetime, double RefTime, CometInfo? Comet = null)
 {
     /// <summary>The ore the rock still holds, tonnes: what is above the non-ore mass [P].</summary>
     public double OreTonnes => System.Math.Max(0.0, CurrentMassTonnes - MassThresholdTonnes);
 
     /// <summary>The rock's radius in metres (its class's [H]).</summary>
-    public double RadiusMetres => SpaceObjectRules.Radius(SizeClass);
+    public double RadiusMetres => Comet?.RadiusMetres ?? SpaceObjectRules.Radius(SizeClass);
+
+    /// <summary>Plan 1090: true when the held rock is a grabbed comet (a release gives the comet back).</summary>
+    public bool IsComet => Comet is not null;
 }
 
 /// <summary>Plan 697: making a held-rock part from an asteroid vessel, reading one back, and giving the vessel back on a release.</summary>
@@ -60,7 +63,7 @@ public static class HeldAsteroid
         return new HeldRock(a.Name, a.Pid, PersistentIdOf(a), a.SizeClass, a.ShapeSeed,
             m?.PrefabBaseUrl ?? "Procedural/PA_" + a.SizeLetter,
             mass, m?.MassThresholdTonnes ?? SpaceObjectRules.ThresholdTonnes(mass, ore),
-            m?.Abundance ?? 1.0, ore, state, observed, a.Lifetime, a.RefTime);
+            m?.Abundance ?? 1.0, ore, state, observed, a.Lifetime, a.RefTime, a.Comet);
     }
 
     private static uint PersistentIdOf(AsteroidState a) =>
@@ -116,8 +119,12 @@ public static class HeldAsteroid
         var lifetime = Dbl(asteroid, "periapsisLifetime", out var life) ? life : double.PositiveInfinity;
         var refTime = Dbl(asteroid, "periapsisRefTime", out var reference) ? reference : double.PositiveInfinity;
         _ = uint.TryParse(First(asteroid, "periapsisPersistentId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var persistent);
+        CometInfo? comet = null;
+        var cometNode = asteroid.Nodes.FirstOrDefault(n => string.Equals(n.Name, CometRules.NodeName, StringComparison.Ordinal));
+        if (CometInfo.TryFromNode(cometNode, out var readComet))
+            comet = readComet;
         rock = new HeldRock(First(asteroid, "AsteroidName") ?? "", First(asteroid, "periapsisPid") ?? "", persistent, size, seed,
-            First(asteroid, "prefabBaseURL") ?? "", mass, threshold, abundance, display, state, observed, lifetime, refTime);
+            First(asteroid, "prefabBaseURL") ?? "", mass, threshold, abundance, display, state, observed, lifetime, refTime, comet);
         return true;
     }
 
@@ -143,7 +150,7 @@ public static class HeldAsteroid
     public static AsteroidState ToAsteroid(HeldRock rock, OrbitalElements orbit)
     {
         var node = AsteroidGenerator.BuildNode(rock.Name, rock.Pid, rock.PersistentId, (uint)AsteroidState.StableSeed(rock.Pid + "part"), orbit, rock.SizeClass,
-            rock.Lifetime, rock.LastObservedTime, rock);
+            rock.Lifetime, rock.LastObservedTime, rock, rock.Comet);
         if (!AsteroidState.TryFromNode(node, out var state) || state is null)
             throw new InvalidOperationException("The released asteroid does not read back.");
         return state;
@@ -169,6 +176,8 @@ public static class HeldAsteroid
         Pair(asteroid, "periapsisObserved", ConfigWriter.FormatFloat(r.LastObservedTime));
         Pair(asteroid, "periapsisLifetime", ConfigWriter.FormatFloat(r.Lifetime));
         Pair(asteroid, "periapsisRefTime", ConfigWriter.FormatFloat(r.RefTime));
+        if (r.Comet is { } comet)
+            asteroid.Add(comet.ToNode()); // plan 1090: a grabbed comet keeps its type, class, seed and radius for the release
 
         var info = new ConfigNode("MODULE");
         Pair(info, "name", "ModuleAsteroidInfo");

@@ -121,8 +121,6 @@ public sealed partial class DemoFreePlaySession
     private void NoteRockContact(int rockIndex, AsteroidState rock, WorldVessel entry, string partId, IReadOnlyList<PartBox> boxes, Quat attitude,
         in PhysicsState primary, StateVector rockState, Vec3 relativeVelocity)
     {
-        if (rock.IsComet) // plan 799: a comet is touched, not held yet (the stub keeps grabbing a comet)
-            return;
         if (UniversalTime < _grappleCooldownUntilUt || _pendingRockGrab is not null || _pendingGrapple is not null)
             return;
         if (!TryFindPart(entry, partId, out var claw) || GrappleSpecOfName(claw.PartName) is not { } spec)
@@ -168,8 +166,6 @@ public sealed partial class DemoFreePlaySession
     {
         if (rockIndex <= PrimaryVesselIndex || rockIndex >= World.Vessels.Count || World.Vessels[rockIndex].SpaceObject is not { } rock)
             return "not an asteroid";
-        if (rock.IsComet)
-            return "a comet cannot be grabbed yet";
         if (!IsGrappleUnit(PrimaryVesselIndex, clawId))
             return "not a grabbing unit";
         var original = World.Vessels[rockIndex];
@@ -212,7 +208,7 @@ public sealed partial class DemoFreePlaySession
         _separating.Clear();
         _primaryInventoryMerged = true;
         GrappleLatchCount++;
-        LastGrappleEvent = "grabbed an asteroid";
+        LastGrappleEvent = rock.IsComet ? "grabbed a comet" : "grabbed an asteroid";
         SyncPhysicsAfterDock();
         WakeSpaceObjects();
         return null;
@@ -230,7 +226,8 @@ public sealed partial class DemoFreePlaySession
                 continue;
             var released = HeldAsteroid.ToAsteroid(held, piece.Vessel.Elements);
             World.ReplaceEntry(i, AsteroidEntry(released, piece.Vessel.UniversalTime));
-            LastGrappleEvent = "released an asteroid";
+            LastGrappleEvent = held.IsComet ? "released a comet" : "released an asteroid";
+            // (a release's own event text may overwrite this one)
             WakeSpaceObjects();
         }
     }
