@@ -24,6 +24,25 @@ public class CometTests
     private const double HomeSma = 1.3599840256e10;
     private const int StarId = 0;
 
+    [Fact]
+    public void A_comet_captured_by_a_planet_is_placed_about_the_star_by_adding_the_planets_own_position()
+    {
+        var star = new Periapsis.Sim.Bodies.BodyRecord(1, 1e14, 1e18, null, 6.957e8);
+        var planet = new Periapsis.Sim.Bodies.BodyRecord(2, 1e10, 1e12, 1, 6e6,
+            new Periapsis.Sim.Bodies.BodyEphemeris(new OrbitalElements(1e7, 0, 0, 0, 0, 0, 0, 1)));
+        var bodies = new[] { star, planet };
+        var local = new StateVector(new Periapsis.Sim.Math.Vec3(0.0, 2e6, 0.0), new Periapsis.Sim.Math.Vec3(100.0, 0.0, 0.0));
+
+        var about = CometStarFrame.AboutStar(local, planet, id => bodies.FirstOrDefault(b => b.Id == id), 0.0);
+        var planetState = TwoBody.StateFromElements(1e14, planet.Ephemeris!.Value.Elements, 0.0);
+
+        Assert.Equal((planetState.Position + local.Position).X, about.Position.X, 3);
+        Assert.Equal((planetState.Position + local.Position).Y, about.Position.Y, 3);
+        Assert.Equal((planetState.Velocity + local.Velocity).Magnitude, about.Velocity.Magnitude, 6);
+        // A comet on a star orbit is returned as it is.
+        Assert.Equal(local.Position.Y, CometStarFrame.AboutStar(local, star, id => bodies.FirstOrDefault(b => b.Id == id), 0.0).Position.Y, 9);
+    }
+
     // ---- the install's numbers -------------------------------------------------------------------------------------------------------
 
     private static double Inv(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);

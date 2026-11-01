@@ -109,13 +109,16 @@ void fragment() {
             var elements = entry.Vessel.Elements;
             if (FindBody(world, elements.BodyRefId) is not { } star)
                 continue;
-            var state = TwoBody.StateFromElements(star.Mu, elements, world.UniversalTime);
+            var local = TwoBody.StateFromElements(star.Mu, elements, world.UniversalTime);
+            // Plan 1092: a comet captured into a body's sphere of influence keeps its tail away from the star, and the effect's start distance counts from the star.
+            var state = CometStarFrame.AboutStar(local, star, id => FindBody(world, id), world.UniversalTime);
             var r = state.Position.Magnitude;
-            if (r <= 0.0)
+            if (r <= 0.0 || local.Position.Magnitude <= 0.0)
                 continue;
             if (pressureKPa < 0.0)
                 pressureKPa = session.PrimaryAmbientPressureAtm * CometRules.KPaPerAtm;
-            var fade = CometVfx.Fade(star.Mu / (r * r), state.Velocity.Magnitude, pressureKPa);
+            var gravity = star.Mu / (local.Position.SqrMagnitude);
+            var fade = CometVfx.Fade(gravity, local.Velocity.Magnitude, pressureKPa);
             var shape = CometVfx.Shape(comet, r, homeSma, fade);
             if (shape.IsNone)
             {

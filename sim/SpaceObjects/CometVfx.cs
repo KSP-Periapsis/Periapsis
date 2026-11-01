@@ -1,8 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
 
 namespace Periapsis.Sim.SpaceObjects;
+
+/// <summary>Plan 1092: where a comet is about the star, whichever body its own orbit is about.</summary>
+public static class CometStarFrame
+{
+    /// <summary>
+    /// The comet's state about the root body (the star): its state about <paramref name="body"/> plus the state of that body and each of its parents about their own parent.
+    /// A comet on a star orbit is returned as it is. A captured comet (its orbit about a planet or moon) thus has its tail drawn away from the star, not away from the planet.
+    /// </summary>
+    public static StateVector AboutStar(StateVector local, BodyRecord body, Func<int, BodyRecord?> find, double universalTime)
+    {
+        var state = local;
+        var current = body;
+        for (var guard = 0; guard < 16 && current.ParentId is int parentId && current.Ephemeris is { } eph && find(parentId) is { } parent; guard++)
+        {
+            var about = TwoBody.StateFromElements(parent.Mu, eph.Elements, universalTime);
+            state = new StateVector(state.Position + about.Position, state.Velocity + about.Velocity);
+            current = parent;
+        }
+        return state;
+    }
+}
 
 /// <summary>The sizes of a comet's coma and tails at one distance from the star, in metres (what the head draws).</summary>
 /// <param name="ComaRadius">Coma radius; 0 when the effect has not started (or has faded).</param>

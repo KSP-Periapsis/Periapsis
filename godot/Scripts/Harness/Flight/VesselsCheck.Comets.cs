@@ -97,6 +97,22 @@ public sealed partial class VesselsCheck
         yield return 8;
         Shot("comets-tail.png");
 
+        // Plan 1092: the same place, but on an orbit about the home body (a comet captured into its sphere of influence): the tail still points away from the star.
+        var capturedLocal = new StateVector(phys.Position + toward * CometOffsetMetres, phys.Velocity);
+        var capturedElements = TwoBody.ElementsFromState(home.Mu, capturedLocal, epoch: ut, bodyRefId: home.Id);
+        var captured = CometGenerator.GenerateAt(20261031, 7002, ut, capturedElements, "intermediate", 6);
+        var capturedIndex = Session.AddSpaceObject(captured);
+        yield return 8;
+        var capturedDust = _boot.Comets?.DustTailFor(capturedIndex);
+        var capturedAway = GodotFrames.Direction((homeState.Position + capturedLocal.Position).Normalized);
+        var capturedError = capturedDust is null ? double.NaN : Mathf.RadToDeg(capturedAway.AngleTo(capturedDust.GlobalTransform.Basis.Y.Normalized()));
+        var wrongError = capturedDust is null ? double.NaN : Mathf.RadToDeg(GodotFrames.Direction(capturedLocal.Position.Normalized).AngleTo(capturedDust.GlobalTransform.Basis.Y.Normalized()));
+        Step("captured", new Dictionary<string, object?>
+        {
+            ["tailDirectionErrorDegrees"] = Round(capturedError, 3),
+            ["errorIfAwayFromTheBodyDegrees"] = Round(wrongError, 3),
+        }, capturedDust is not null && capturedError < DirectionToleranceDegrees);
+
         // The station: an unknown object until tracked, then a comet with its type.
         var rows = TrackingStationModel.Rows(Session.VesselList());
         var row = rows.FirstOrDefault(r => r.Index == index);
