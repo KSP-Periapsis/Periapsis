@@ -813,8 +813,6 @@ public sealed partial class MapView : Node3D
             // Plan 429: the tracking station draws no network lines; what the flight map drew is cleared.
             _network.Begin();
             _network.End();
-            _networkInfo.Visible = false;
-            _networkInfoText = "";
             UpdateStationOverlay(world);
             return;
         }
@@ -896,7 +894,6 @@ public sealed partial class MapView : Node3D
             _caption.Label.Text = caption;
             _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
             _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
-            PlaceNetworkButton(viewportSize);
         }
     }
 

@@ -402,48 +402,8 @@ public sealed partial class MapCheck
             Fail($"{mode}: the caption has no path summary ({_map.NetworkSummary})");
         if (_map.Overlays.Find(MapView.NetworkOverlayId) is not { } netRow || !netRow.Available())
             Fail($"{mode}: the network is not listed in the Overlays tool");
-        if (_map.NetworkInfoText != _map.NetworkSummary)
-            Fail($"{mode}: the pill beside the button says '{_map.NetworkInfoText}', not the summary '{_map.NetworkSummary}'");
         if (stationDots == 0)
             Fail($"{mode}: no ground station dot is shown on the near side of the home body");
-        // The button and the signal pill overlap no HUD control and stay on screen.
-        var screen = Hud?.GetViewport().GetVisibleRect() ?? new Rect2(0, 0, 1280, 720);
-        var mine = new[] { ("info", _map.NetworkInfoRect) };
-        var hudControls = new List<(string Name, Rect2 Rect)>();
-        if (Hud is { } hud)
-        {
-            void Add(string name, Control? c)
-            {
-                if (c is { Visible: true } && c.GetGlobalRect() is { Size.X: > 0, Size.Y: > 0 } r)
-                    hudControls.Add((name, r));
-            }
-            Add("rail", hud.Rail);
-            Add("status", hud.Readouts?.StatusPanel);
-            Add("altitude", hud.Readouts?.AltitudePanel);
-            Add("data", hud.Readouts?.DataPanel);
-            Add("heat", hud.Heat);
-            Add("stack", hud.Stack);
-            Add("career", hud.Career);
-            Add("navball", hud.Navball);
-            if (hud.Signal is { Shown: true } sig)
-                hudControls.Add(("signal", sig.PillRect));
-        }
-        var clashes = new List<string>();
-        foreach (var (name, rect) in mine)
-        {
-            if (rect.Size.X <= 0)
-                continue;
-            if (rect.Position.X < 0 || rect.Position.Y < 0 || rect.End.X > screen.Size.X || rect.End.Y > screen.Size.Y)
-                clashes.Add(name + " off screen");
-            foreach (var (other, otherRect) in hudControls)
-            {
-                if (rect.Intersects(otherRect))
-                    clashes.Add(name + " / " + other);
-            }
-        }
-        ((Dictionary<string, object?>)_nw[mode]!)["overlaps"] = clashes;
-        if (clashes.Count > 0)
-            Fail($"{mode}: the network button or pill clashes with the HUD: " + string.Join(", ", clashes));
     }
 
     private void ReadNoSignal(double t)

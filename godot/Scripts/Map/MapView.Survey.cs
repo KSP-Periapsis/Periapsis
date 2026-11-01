@@ -197,7 +197,7 @@ void fragment() {
             ? AbundanceResource + " abundance: off"
             : AbundanceResource + " abundance: " + (scale.LowFraction * 100.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
                 + " - " + (scale.HighFraction * 100.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " %";
-        // Top centre, under the career bar when there is one (where the buttons of plans 429 and 685 were); the network's signal pill goes under it.
+        // Top centre, under the career bar when there is one (where the buttons of plans 429 and 685 were).
         var band = TopBandBottom?.Invoke() ?? 0f;
         var top = band > 0f ? band + UiTheme.Px(UiTheme.Gap) : UiTheme.Px(UiTheme.Margin);
         if (text != _abundanceText || double.IsNaN(_legendPlaced.X) || Math.Abs(top - _legendPlaced.Y) > 0.5f || Math.Abs(viewportSize.X - _legendPlaced.X) > 0.5f)
@@ -208,7 +208,6 @@ void fragment() {
             _legend.Size = _legend.GetCombinedMinimumSize();
             _legendPlaced = new Vector2(viewportSize.X, top);
             _legend.Position = new Vector2((viewportSize.X - _legend.Size.X) * 0.5f, top);
-            PlaceNetworkInfo();
         }
     }
 }

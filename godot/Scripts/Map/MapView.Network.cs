@@ -84,24 +84,7 @@ public sealed partial class MapView
             Toggle = () => NetworkMode = NextMode(_networkMode),
             Detail = () => ModeText(_networkMode) + " (press to change)",
         });
-        // The controlled vessel's signal and path home, at the top centre (the caption pill is already long with the facility notes).
-        var info = UiKit.Pill("", UiTheme.FontBody, active: false);
-        _networkInfo = info.Pill;
-        _networkInfoLabel = info.Label;
-        _networkInfo.Name = "NetworkInfo";
-        _networkInfo.Visible = false;
-        _overlay.AddChild(_networkInfo);
     }
-
-    private PanelContainer _networkInfo = null!;
-    private Label _networkInfoLabel = null!;
-    private string _networkInfoText = "";
-
-    /// <summary>The screen rectangle of the signal pill under the button (empty while hidden).</summary>
-    public Rect2 NetworkInfoRect => _networkInfo.Visible ? new Rect2(_networkInfo.GlobalPosition, _networkInfo.Size) : new Rect2();
-
-    /// <summary>The text of the pill under the network button (the active vessel's signal and path), empty and hidden when none.</summary>
-    public string NetworkInfoText => _networkInfo.Visible ? _networkInfoLabel.Text : "";
 
     /// <summary>
     /// Draws the network for this frame (called between the markers' begin and end, after the other markers): the stations' dots on the near side of their body, then the lines. With the
@@ -113,9 +96,6 @@ public sealed partial class MapView
         _network.Begin();
         NetworkModel = on ? _session.NetworkOverlayNow(_networkMode) : NetworkOverlayModel.Empty;
         _networkSummary = on && _session.CommNetHud() is { Enabled: true } hud ? hud.Summary : "";
-        if ((TopBandBottom?.Invoke() ?? 0f) is var topNow && Math.Abs(topNow - _networkTop) > 0.5f)
-            PlaceNetworkButton(viewportSize); // the career bar moved or came
-        UpdateNetworkInfo(viewportSize);
         if (!on || _networkMode == NetworkOverlayMode.Off)
         {
             _network.End();
@@ -173,50 +153,8 @@ public sealed partial class MapView
     /// <summary>A harness label appended to the caption (empty in play).</summary>
     public string CaptionSuffix { get; set; } = "";
 
-    private Vector2 _networkViewport = new(1280f, 720f);
-    private float _networkTop = float.NaN;
-
     /// <summary>
-    /// The bottom edge of what the HUD keeps at the top centre (the career bar of plan 427 in a game that has one), set by the host; 0 when nothing is there. The network's button sits under it.
+    /// The bottom edge of what the HUD keeps at the top centre (the career bar of plan 427 in a game that has one), set by the host; 0 when nothing is there. The map's top-centre legend sits under it.
     /// </summary>
     public Func<float>? TopBandBottom { get; set; }
-
-    /// <summary>
-    /// Places the network's button at the top centre, between the radar-altitude panel and the data panel of the HUD (the band the flight HUD keeps free; the left and right edges are the
-    /// status panels, the hold-button column and the tool rail, and the bottom caption is already long with the facility notes), under the career bar when there is one, with the vessel's
-    /// signal pill under it. Called when the layout changes.
-    /// </summary>
-    private void PlaceNetworkButton(Vector2 viewportSize)
-    {
-        _networkViewport = viewportSize;
-        _networkTop = TopBandBottom?.Invoke() ?? 0f;
-        PlaceNetworkInfo();
-    }
-
-    private void PlaceNetworkInfo()
-    {
-        // A long path wraps instead of reaching the HUD panels on either side of the band.
-        var limit = Math.Min(UiTheme.Px(380f), _networkViewport.X * 0.30f);
-        var font = _networkInfoLabel.GetThemeFont("font");
-        var wide = font.GetStringSize(_networkInfoLabel.Text, fontSize: UiTheme.PxI(UiTheme.FontBody)).X + UiTheme.Px(2f * UiTheme.PanelPadding) > limit;
-        _networkInfoLabel.AutowrapMode = wide ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
-        _networkInfoLabel.CustomMinimumSize = new Vector2(wide ? limit - UiTheme.Px(2f * UiTheme.PanelPadding) : 0f, 0f);
-        _networkInfo.ResetSize();
-        _networkInfo.Size = _networkInfo.GetCombinedMinimumSize();
-        _networkInfo.Position = new Vector2((_networkViewport.X - _networkInfo.Size.X) * 0.5f, (_networkTop > 0f ? _networkTop + UiTheme.Px(UiTheme.Gap) : UiTheme.Px(UiTheme.Margin))
-            + (_legend.Visible ? _legend.Size.Y + UiTheme.Px(UiTheme.Gap) : 0f)); // under the overlay's scale legend (plan 689)
-    }
-
-    /// <summary>Shows the active vessel's signal and path in the pill beside the button, laid out again only when its text changes.</summary>
-    private void UpdateNetworkInfo(Vector2 viewportSize)
-    {
-        var show = _networkSummary.Length > 0;
-        if (_networkInfo.Visible != show)
-            _networkInfo.Visible = show;
-        if (!show || _networkSummary == _networkInfoText)
-            return;
-        _networkInfoText = _networkSummary;
-        _networkInfoLabel.Text = _networkSummary;
-        PlaceNetworkInfo();
-    }
 }
