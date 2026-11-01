@@ -63,7 +63,8 @@ public class HohmannPlannerBodyTests
 
         // Node1 Δv prograde matches HohmannTransfer at r1→r2
         var expected = HohmannTransfer.Plan(ParentMu, ChaserSma, MoonSma);
-        Assert.Equal(expected.DeltaV1Prograde, r.Node1.DeltaVPrograde, precision: 9);
+        // Plan 1330: aimed at the moon's real radius at arrival (an eccentric orbit), so close to, not exactly, the circular figure.
+        Assert.InRange(r.Node1.DeltaVPrograde, expected.DeltaV1Prograde * 0.99, expected.DeltaV1Prograde * 1.01);
         Assert.Equal(expected.DeltaV2Prograde, r.Node2.DeltaVPrograde, precision: 9);
 
         // Node1 UT = chaser UT + wait

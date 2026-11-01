@@ -233,16 +233,34 @@ public static class TransferAim
             return false;
         var hHat = h.Normalized;
 
-        if (!SolveBurn(mu, s, dir, speed, outward, r2, t, out var dv, out var after))
-            return false;
-        var n = TwoBody.MeanMotion(mu, after.SemiMajorAxis);
-        var apsisAnomaly = outward ? System.Math.PI : 0.0;
-        var dM = OrbitalMath.WrapTwoPi(apsisAnomaly - OrbitalMath.WrapTwoPi(after.MeanAnomaly));
-        var transit = dM / n;
+        // Plan 1330: the far apsis must reach where the target really is at arrival (its radius there, in the chaser plane), not its semi-major axis:
+        // an eccentric target is up to a*e off that, which was the whole miss. The arrival time depends on the radius aimed at, so iterate.
+        var chaserApo = TwoBody.ApoapsisRadius(chaser.SemiMajorAxis, chaser.Eccentricity);
+        var chaserPeri = TwoBody.PeriapsisRadius(chaser.SemiMajorAxis, chaser.Eccentricity);
+        var aimR = r2;
+        double dv = 0, transit = 0;
+        OrbitalElements after = default;
+        Vec3 tgt = default;
+        for (var it = 0; it < 40; it++)
+        {
+            if (!SolveBurn(mu, s, dir, speed, outward, aimR, t, out dv, out after))
+            {
+                if (it == 0)
+                    return false;
+                break;
+            }
+            var nn = TwoBody.MeanMotion(mu, after.SemiMajorAxis);
+            var apsisA = outward ? System.Math.PI : 0.0;
+            transit = OrbitalMath.WrapTwoPi(apsisA - OrbitalMath.WrapTwoPi(after.MeanAnomaly)) / nn;
+            tgt = TwoBody.StateFromElements(mu, target, t + transit).Position;
+            tgt = tgt - hHat * Vec3.Dot(tgt, hHat);
+            var next = tgt.Magnitude;
+            if (next <= 0 || (outward ? next <= chaserApo : next >= chaserPeri) || System.Math.Abs(next - aimR) < 0.01)
+                break;
+            aimR = next;
+        }
         arrivalUt = t + transit;
         var apsis = TwoBody.StateFromElements(mu, after, arrivalUt).Position;
-        var tgt = TwoBody.StateFromElements(mu, target, arrivalUt).Position;
-        tgt = tgt - hHat * Vec3.Dot(tgt, hHat);
         if (tgt.SqrMagnitude == 0 || apsis.SqrMagnitude == 0)
             return false;
         var a = apsis.Normalized;

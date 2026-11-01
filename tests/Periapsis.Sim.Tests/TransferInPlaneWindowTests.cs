@@ -37,7 +37,8 @@ public class TransferInPlaneWindowTests
         }
         // Both report the same plane difference, and the same Dv to the same orbit radius (an in-plane transfer from a circular orbit costs the same at any window).
         Assert.Equal(fast.RelativeInclinationRadians, inPlane.RelativeInclinationRadians, 6);
-        Assert.Equal(fast.DeltaVPrograde, inPlane.DeltaVPrograde, 3);
+        // Plan 1330: the radius aimed at is the target's real one at arrival, which differs by window for an eccentric target: about the same Dv, not the same to a millimetre.
+        Assert.InRange(inPlane.DeltaVPrograde, fast.DeltaVPrograde * 0.97, fast.DeltaVPrograde * 1.03);
     }
 
     [Fact]
