@@ -643,7 +643,7 @@ public sealed partial class VesselEditor : Node
         _topBar = new EditorTopBar(
             _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
             "Launch");
-        _topBar.SaveRequested += name => Save(name);
+        _topBar.SaveRequested += name => RequestSave(name);
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();
         _topBar.SetLaunchSites(System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(LaunchSites(), s => s.Label)));
@@ -1006,6 +1006,8 @@ public sealed partial class VesselEditor : Node
         _draft.Clear();
         _draft.MissionFlag = FlagLibrary.Agency;
         _savedPath = null;
+        _savedName = null;
+        _topBar.SetShipName(EditorCraftFiles.DefaultNewCraftName); // plan 1180: a new craft has the original's default name, so a Save cannot overwrite the cleared craft's file
         _actionGroups.SelectEntry(null);
         _crew.Reset();
         _scene.Rebuild(_draft);
@@ -1033,6 +1035,40 @@ public sealed partial class VesselEditor : Node
         {
             CloseConfirm();
             Clear();
+        };
+        _confirm.Cancelled += CloseConfirm;
+        _modal.AddChild(_confirm);
+        SetWindowOpen(true);
+    }
+
+    /// <summary>The path a Save of <paramref name="shipName"/> would write, or null when there is no game folder.</summary>
+    public string? SaveTargetPath(string shipName)
+    {
+        if (_shipsDirectory() is not { } directory)
+            return null;
+        return _savedPath is not null && string.Equals(shipName, _savedName, StringComparison.Ordinal) && IsInside(directory, _savedPath)
+            ? _savedPath
+            : Path.Combine(directory, EditorCraftFiles.SanitiseFileName(shipName) + ".craft");
+    }
+
+    /// <summary>The Save button (plan 1180): a name that already has a craft file on disk (not this craft's own file) asks before overwriting, as the original does.</summary>
+    public void RequestSave(string shipName)
+    {
+        if (_confirm is not null)
+            return;
+        var target = _draft.Entries.Count > 0 && !EditorCraftFiles.IsUntitled(shipName) ? SaveTargetPath(shipName) : null;
+        var isOwnFile = target is not null && _savedPath is not null && string.Equals(Path.GetFullPath(target), Path.GetFullPath(_savedPath), StringComparison.OrdinalIgnoreCase);
+        if (target is null || isOwnFile || !File.Exists(target))
+        {
+            Save(shipName);
+            return;
+        }
+        _placement.Cancel();
+        _confirm = new ConfirmDialog("Overwrite the craft?", $"A craft named \"{Path.GetFileNameWithoutExtension(target)}\" already exists. Saving replaces it.", "Overwrite");
+        _confirm.Confirmed += () =>
+        {
+            CloseConfirm();
+            Save(shipName);
         };
         _confirm.Cancelled += CloseConfirm;
         _modal.AddChild(_confirm);

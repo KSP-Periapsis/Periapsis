@@ -762,6 +762,19 @@ public sealed partial class EditorCheck
             var other = Editor.Save("Plan393 Other");
             Check(other is not null && other != _toolsSavedPath && Directory.GetFiles(folder).Length == before + 1, "another name must make another file");
             _tools["saveOver"] = new { file = Path.GetFileName(_toolsSavedPath), files = Directory.GetFiles(folder).Length };
+
+            // Plan 1180: clearing resets the name and forgets the file, so the next save makes a new file and leaves the earlier craft alone.
+            var bytesBefore = File.ReadAllBytes(_toolsSavedPath);
+            var craftsBefore = Directory.GetFiles(folder, "*.craft").Length;
+            Editor.Clear();
+            Check(Editor.SavedPath is null, "clearing must forget the saved file");
+            Check(Editor.TypedShipName == EditorCraftFiles.DefaultNewCraftName, $"the name field must read the default after a clear, it reads {Editor.TypedShipName}");
+            Check(EditorCraftFiles.IsUntitled(Editor.TypedShipName), "the default name must count as unnamed");
+            Check(Editor.Undo() && Editor.Draft.Entries.Count > 0, "undo must bring the cleared parts back");
+            Check(Editor.Save(Editor.TypedShipName!) is null, "a craft still under the default name must not save");
+            var fresh = Editor.Save("Plan393 Fresh");
+            Check(fresh is not null && fresh != _toolsSavedPath && Directory.GetFiles(folder, "*.craft").Length == craftsBefore + 1, "a save after a clear must make a new file");
+            _tools["clearName"] = new { name = Editor.TypedShipName, savedPathNull = Editor.SavedPath is null, craftsBefore, craftsAfter = Directory.GetFiles(folder, "*.craft").Length, earlierUnchanged = bytesBefore.AsSpan().SequenceEqual(File.ReadAllBytes(_toolsSavedPath)) };
         });
     }
 }

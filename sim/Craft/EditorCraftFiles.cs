@@ -20,6 +20,9 @@ public static class EditorCraftFiles
     /// <summary>The placeholder the editor shows for a craft nobody named.</summary>
     public const string UntitledShipName = "Untitled Ship";
 
+    /// <summary>The name a new (cleared) craft starts with, as in the original (plan 1180). <see cref="IsUntitled"/> treats it as unnamed.</summary>
+    public const string DefaultNewCraftName = "Untitled Space Craft";
+
     /// <summary>True when a save must be refused for this name (plan 563): empty, blank, or still a placeholder.</summary>
     public static bool IsUntitled(string? name)
     {
