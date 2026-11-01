@@ -36,6 +36,8 @@ public sealed partial class PartWindowModel
 
     /// <summary>The flag decal's mirror toggle (plan 350, the original's <c>isMirrored</c>).</summary>
     public const string EditorActionFlagMirrored = "MirrorFlagDecal";
+    /// <summary>Plan 930: the shroud switch (<see cref="PartShroud"/>).</summary>
+    public const string EditorActionShroud = "ToggleShroud";
 
     /// <summary>A fairing base's "Build fairing" button (plan 485): the head puts the editor into fairing build mode for the part; the draft is changed by the build itself, not by this action.</summary>
     public const string EditorActionFairingBuild = "editor.fairingBuild";
@@ -260,6 +262,10 @@ public sealed partial class PartWindowModel
         if (PartCrossfeed.CanToggleInEditor(part))
             m.Actions.Add(new PartWindowActionRow(EditorActionCrossfeed, (settings.CrossFeed ?? PartCrossfeed.DefaultOf(part)) ? "Crossfeed: On" : "Crossfeed: Off", true, null));
 
+        // Plan 930: a part with a shroud (an engine, an engine plate): the Shroud switch of its part menu.
+        if (PartShroud.Has(part))
+            m.Actions.Add(new PartWindowActionRow(EditorActionShroud, (settings.ShroudHidden ?? false) ? "Shroud: Off" : "Shroud: On", true, null));
+
         if (FlagDecalData.ReadPart(part) is not null)
         {
             m.Actions.Add(new PartWindowActionRow(EditorActionFlagShown, (settings.FlagShown ?? true) ? "Flag: Shown" : "Flag: Hidden", true, null));
@@ -356,6 +362,13 @@ public sealed partial class PartWindowModel
             var wasOn = settings.CrossFeed ?? PartCrossfeed.DefaultOf(part);
             // Back at the config's default it is stored as unset, as the craft file would read it.
             draft.SetLaunchSettings(entryId, settings.WithCrossFeed(!wasOn == PartCrossfeed.DefaultOf(part) ? null : !wasOn));
+            return null;
+        }
+        if (actionId == EditorActionShroud)
+        {
+            if (!PartShroud.Has(part))
+                return "the part has no shroud";
+            draft.SetLaunchSettings(entryId, settings.WithShroudHidden((settings.ShroudHidden ?? false) ? null : true));
             return null;
         }
         if (actionId == EditorActionFlagShown || actionId == EditorActionFlagMirrored)

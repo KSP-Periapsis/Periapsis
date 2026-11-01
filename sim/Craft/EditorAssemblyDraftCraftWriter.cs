@@ -604,6 +604,18 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Shroud (plan 930): a part with a shroud saves ModuleJettison shroudHideOverride where the player hid it (a shown shroud writes nothing) ---
+            if (settings?.ShroudHidden is true && PartShroud.Has(def))
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", PartShroud.ModuleName),
+                    new ConfigPair(PartShroud.HideKey, "True"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Wheel steering (plan 228): every steerable wheel saves its three fields, as the reference does ---
             if (WheelPartData.TryParseWheel(def, out var steerWheel) && WheelSteering.IsSteerable(steerWheel))
             {

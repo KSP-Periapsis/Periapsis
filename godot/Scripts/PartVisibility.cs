@@ -42,6 +42,7 @@ public static class PartVisibility
         public bool Valid;
         public string? Variant;
         public bool BottomOccupied;
+        public bool ShroudHidden;
         public IReadOnlyDictionary<string, string>? B9;
         /// <summary>Plan 890: the part's cradle (<see cref="PartCradle"/>) was released while this model was drawn, so it stays hidden.</summary>
         public bool CradleReleased;
@@ -54,7 +55,7 @@ public static class PartVisibility
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, CradleName> CradleCache = new();
 
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
-    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, Node3D? vesselRoot = null)
+    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, Node3D? vesselRoot = null, bool shroudHidden = false)
     {
         // Plan 890: what was under a capsule's decoupler left (the stage fired): its cradle goes with it, drawn as a free piece.
         if (Applied.TryGetValue(clone, out var fired) && fired.Valid && fired.BottomOccupied && !bottomOccupied && !fired.CradleReleased
@@ -66,10 +67,10 @@ public static class PartVisibility
                 CradleDebris.Spawn(vesselRoot, cradle, holder.GlobalBasis * -GodotFrames.Direction(new Periapsis.Sim.Math.Vec3(0, 1, 0)));
             cradle.Visible = false;
         }
-        if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied
+        if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied && memo.ShroudHidden == shroudHidden
             && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
-        Apply(clone, definition, variantName, bottomOccupied, b9Choices);
+        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
     }
 
     /// <summary>How far, metres, a shroud may run past the bottom node before it is cut back (rounding of the model's own numbers).</summary>
@@ -171,11 +172,12 @@ public static class PartVisibility
     /// <param name="variantName">The part's selected variant, or null for a part with none.</param>
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (module id to <c>currentSubtype</c>, plan 678), or null for the defaults.</param>
-    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null)
+    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, bool shroudHidden = false)
     {
         var memo = Applied.GetOrCreateValue(clone);
         memo.Variant = variantName;
         memo.BottomOccupied = bottomOccupied;
+        memo.ShroudHidden = shroudHidden;
         memo.B9 = b9Choices;
         memo.Valid = true;
         if (memo.CradleReleased && CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is { } releasedName
@@ -186,8 +188,8 @@ public static class PartVisibility
         {
             if (GodotClipTree.Find(clone, name) is { } shroud)
             {
-                shroud.Visible = bottomOccupied;
-                if (bottomOccupied)
+                shroud.Visible = bottomOccupied && !shroudHidden; // plan 930: the player's Shroud switch hides it too
+                if (bottomOccupied && !shroudHidden)
                     EndShroudAtBottomNode(clone, shroud, name, definition, variantName);
             }
         }

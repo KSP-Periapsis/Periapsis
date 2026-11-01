@@ -81,7 +81,7 @@ public sealed class EditorPartModels
     /// <param name="variantName">The part's saved variant (plan 380), or null for its default: the objects shown, the texture drawn.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (plan 678), or null for the defaults: the objects shown.</param>
     public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null, FairingShell? fairing = null,
-        IReadOnlyDictionary<string, string>? b9Choices = null)
+        IReadOnlyDictionary<string, string>? b9Choices = null, bool shroudHidden = false)
     {
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
@@ -91,7 +91,7 @@ public sealed class EditorPartModels
         SkinNodes.CopyFor(template, clone); // plan 664: its own skinned meshes, posed by its own bones (a duplicate shares the template's mesh)
         if (Definition(partName) is { } definition)
         {
-            PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices);
+            PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
             if (definition.B9Modules.Count > 0)
                 _skin.ApplyB9(clone, definition, b9Choices); // plan 679: the B9 subtypes' textures and colours

@@ -146,6 +146,7 @@ PART
             title = Test Decoupler
             category = Coupling
             mass = 0.05
+            fuelCrossFeed = False
             MODULE
             {
                 name = ModuleDecouple

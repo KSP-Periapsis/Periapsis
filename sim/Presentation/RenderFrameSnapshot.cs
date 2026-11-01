@@ -91,8 +91,10 @@ public readonly struct RenderPartSnapshot
         int mirrorAxis = -1,
         IReadOnlyDictionary<string, string>? b9Choices = null,
         int rockSeed = -1,
-        double rockRadiusMetres = 0.0)
+        double rockRadiusMetres = 0.0,
+        bool shroudHidden = false)
     {
+        ShroudHidden = shroudHidden;
         RockSeed = rockSeed;
         RockRadiusMetres = rockRadiusMetres;
         B9Choices = b9Choices;
@@ -129,6 +131,9 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>Plan 930: the player hid the part's shroud (its Shroud switch), so the head draws none whatever is mounted under it.</summary>
+    public bool ShroudHidden { get; }
 
     /// <summary>Plan 697: for a held asteroid (a part the craft carries, docs/41 §9) the seed its shape is made from; -1 for any other part. The head draws the rock, which has no model file.</summary>
     public int RockSeed { get; }

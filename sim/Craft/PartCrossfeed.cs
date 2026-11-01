@@ -54,7 +54,7 @@ public static class PartCrossfeed
             foreach (var def in decouplers)
             {
                 Add(def.JoinKey);
-                if (HasToggle(def) && DefaultOf(def))
+                if (EffectiveOf(def, null) == true)
                     CrossFeedByDefault.Add(def.JoinKey);
             }
         }
@@ -75,6 +75,18 @@ public static class PartCrossfeed
     {
         if (definition is null)
             return fileValue;
-        return HasToggle(definition) ? fileValue ?? DefaultOf(definition) : null;
+        if (HasToggle(definition))
+            return fileValue ?? DefaultOf(definition);
+        // Plan 930: a decoupler with no toggle takes the part's own fuelCrossFeed (the original's default is true). The stock decouplers and
+        // separators say False, so they cut the feed; the engine plates say nothing, so fuel runs from the tank above to the engines below.
+        if (Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(definition) && PartFuelCrossFeedConfig(definition))
+            return true;
+        return null;
+    }
+
+    private static bool PartFuelCrossFeedConfig(PartDefinition definition)
+    {
+        var values = definition.SourceNode.GetValues("fuelCrossFeed");
+        return values.Count == 0 || !bool.TryParse(values[0].Trim(), out var on) || on;
     }
 }

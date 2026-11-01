@@ -35,7 +35,8 @@ public readonly record struct CraftAssemblyPart(
     bool? CrossFeed = null, // plan 634: crossfeed through a decoupler or pylon (<c>ModuleToggleCrossfeed</c>): true lets fuel flow through it; null = the part has no toggle
     int MirrorAxis = -1, // plan 638: the part is a reflection: its geometry is negated along this local axis (0 to 2) before LocalPose turns it (craft file <c>mir</c> = 1,1,-1); -1: not flipped
     IReadOnlyList<Periapsis.Data.Config.ConfigNode>? KeptModules = null, // plan 663: the MODULE nodes of the craft or save this build does not implement, kept as read and written back as read (null: none)
-    string? B9Key = null) // plan 679: the extent key suffix of the objects the part's saved B9 subtypes hide (PartDefinition.B9ExtentKey), for their own hull, box and drag cube; null: the default's
+    string? B9Key = null, // plan 679: the extent key suffix of the objects the part's saved B9 subtypes hide (PartDefinition.B9ExtentKey), for their own hull, box and drag cube; null: the default's
+    bool? ShroudHidden = null) // plan 930: the player hid the part's shroud (ModuleJettison shroudHideOverride = True); null: shown
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
@@ -263,7 +264,8 @@ public sealed class CraftAssembly
                 CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
                 MirrorAxis: cp.MirrorAxis,
                 KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).KeptNodesOf(cp.ChildNodes),
-                B9Key: def?.B9ExtentKey));
+                B9Key: def?.B9ExtentKey,
+                ShroudHidden: ReadShroudHidden(cp) ? true : null));
 
             foreach (var link in cp.Links)
             {
@@ -274,6 +276,20 @@ public sealed class CraftAssembly
 
         var com = ComputeCom(parts);
         return new CraftAssembly(rootIndex: 0, parts, com, unresolved);
+    }
+
+    /// <summary>True when the craft part's <c>ModuleJettison</c> says <c>shroudHideOverride = True</c> (plan 930).</summary>
+    private static bool ReadShroudHidden(CraftPart part)
+    {
+        foreach (var node in part.ChildNodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count > 0 && string.Equals(names[0].Trim(), PartShroud.ModuleName, StringComparison.Ordinal) && CraftDeployStates.TryReadBool(node, PartShroud.HideKey) is true)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>A switch of the part's <c>FlagDecal</c> module (plan 350), or null when the part has none or it does not say.</summary>

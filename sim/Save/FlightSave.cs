@@ -414,7 +414,8 @@ public static class FlightSave
                 StrutTargetInstanceId: string.IsNullOrWhiteSpace(strutTarget) ? null : strutTarget,
                 Flag: string.IsNullOrWhiteSpace(flagUrl) ? null : flagUrl!.Trim(),
                 FlagShown: string.Equals(flagShown?.Trim(), "False", StringComparison.OrdinalIgnoreCase) ? false : null,
-                FlagMirrored: string.Equals(flagMirrored?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
+                FlagMirrored: string.Equals(flagMirrored?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
+                ShroudHidden: string.Equals(FirstPair(child, "shroudHidden")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
         }
 
         return parts;

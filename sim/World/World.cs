@@ -3089,6 +3089,8 @@ public sealed class World
         // Plan 638: a flipped part (a Radial twin) keeps its flip through a save and load; a part without the key loads unflipped.
         if (part.MirrorAxis is >= 0 and <= 2)
             kids.Add(new ConfigPair("mirrorAxis", ConfigWriter.FormatInt(part.MirrorAxis)));
+        if (part.ShroudHidden is true)
+            kids.Add(new ConfigPair("shroudHidden", "True")); // plan 930
         if (part.FlagShown is false)
             kids.Add(new ConfigPair("flagShown", "False"));
         if (part.FlagMirrored is true)

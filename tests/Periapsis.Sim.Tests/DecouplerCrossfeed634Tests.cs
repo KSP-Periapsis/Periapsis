@@ -59,6 +59,17 @@ public class DecouplerCrossfeed634Tests
         }
         PART
         {
+            name = decCut
+            mass = 0.1
+            fuelCrossFeed = False
+            MODULE
+            {
+                name = ModuleDecouple
+                ejectionForce = 100
+            }
+        }
+        PART
+        {
             name = decPlain
             mass = 0.1
             MODULE
@@ -91,7 +102,22 @@ public class DecouplerCrossfeed634Tests
         Assert.False(DecouplerOf(catalogue, "decOff", null).CrossFeed);   // silent file, module false although fuelCrossFeed = True
         Assert.False(DecouplerOf(catalogue, "decOn", "False").CrossFeed); // the file says off
         Assert.True(DecouplerOf(catalogue, "decOff", "True").CrossFeed);  // the file says on
-        Assert.Null(DecouplerOf(catalogue, "decPlain", null).CrossFeed);  // no toggle at all: the plain rule
+        Assert.Null(DecouplerOf(catalogue, "decCut", null).CrossFeed);    // no toggle, fuelCrossFeed = False: the plain rule, it cuts
+        Assert.True(DecouplerOf(catalogue, "decPlain", null).CrossFeed);  // plan 930: no toggle, no fuelCrossFeed (an engine plate): fuel flows through
+    }
+
+    [Fact]
+    public void Engines_under_a_plate_without_the_toggle_draw_the_tank_above()
+    {
+        var plate = new HashSet<string>(StringComparer.Ordinal) { "decPlain" };
+        var catalogue = PartCatalogue.FromText(PartsText);
+        Assert.True(catalogue.TryGet("decPlain", out var def));
+        CraftAssemblyPart Part(string id, string name, string? parent, bool? crossFeed) =>
+            new(id, name, new Pose(Vec3.Zero, Quat.Identity), 100, ParentInstanceId: parent, CrossFeed: crossFeed);
+        var feed = PartCrossfeed.EffectiveOf(def, null);
+        var sections = ActiveEngines.BuildFeedTopology(new[] { Part("a", "tankA", null, null), Part("d", "decPlain", "a", feed), Part("b", "tankA", "d", null) }, plate)
+            .SectionOfPart.Values.Distinct().Count();
+        Assert.Equal(1, sections);
     }
 
     [Fact]
@@ -116,7 +142,8 @@ public class DecouplerCrossfeed634Tests
         Assert.Contains("decOn", named);
         Assert.Contains("decOn", named.CrossFeedByDefault);
         Assert.DoesNotContain("decOff", named.CrossFeedByDefault);
-        Assert.DoesNotContain("decPlain", named.CrossFeedByDefault);
+        Assert.Contains("decPlain", named.CrossFeedByDefault);
+        Assert.DoesNotContain("decCut", named.CrossFeedByDefault);
         CraftAssemblyPart Part(string name, bool? cf) => new("x", name, new Pose(Vec3.Zero, Quat.Identity), 1, CrossFeed: cf);
         Assert.True(PartCrossfeed.FlowsThrough(Part("decOn", null), named));
         Assert.False(PartCrossfeed.FlowsThrough(Part("decOn", false), named));

@@ -601,7 +601,7 @@ void fragment() {
             var entry = entries[i];
             var launch = entry.LaunchSettings ?? default;
             var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant, launch.Fairing,
-                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(entry.KeptModules)); // plan 678: the saved part switch subtypes decide which objects show
+                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(entry.KeptModules), launch.ShroudHidden ?? false); // plan 678 (the saved part switch subtypes); plan 930 (the shroud switch): the saved part switch subtypes decide which objects show
             holder.Transform = Frames.PartTransform(entry.AssemblyPose, entry.MirrorAxis);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));

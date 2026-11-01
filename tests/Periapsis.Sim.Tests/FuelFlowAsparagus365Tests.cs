@@ -40,6 +40,7 @@ public class FuelFlowAsparagus365Tests
             maxAmount = 110 } }
         PART { name = synthDecoupler
           mass = 0.05
+          fuelCrossFeed = False
           node_stack_top = 0,1,0,0,1,0
           node_stack_bottom = 0,-1,0,0,-1,0
           MODULE { name = ModuleAnchoredDecoupler

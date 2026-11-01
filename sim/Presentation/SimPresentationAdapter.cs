@@ -417,7 +417,7 @@ public static class SimPresentationAdapter
                 servoJointPoses is not null && servoJointPoses.TryGetValue(p.PartInstanceId, out var servoJoint) ? servoJoint : null,
                 p.MirrorAxis,
                 Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules),
-                rockSeed, rockRadius));
+                rockSeed, rockRadius, p.ShroudHidden ?? false));
         }
         return render;
     }

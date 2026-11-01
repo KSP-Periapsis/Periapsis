@@ -261,14 +261,14 @@ public sealed class VesselNodes
         {
             var part = parts[j];
             var was = oldParts[map[j]];
-            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow || !Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices);
+            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow || part.ShroudHidden != was.ShroudHidden ||!Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices);
             var linkChanged = !Equals(part.LinkedMesh, was.LinkedMesh);
             if (!visibilityChanged && !linkChanged)
                 continue;
             if (_definitions[map[j]] is { } def && holders[j].GetChildCount() > 0 && holders[j].GetChild(0) is Node3D clone)
             {
                 if (visibilityChanged)
-                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root);
+                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root, part.ShroudHidden);
                 if (linkChanged)
                     linked[j]?.Apply(part.LinkedMesh);
             }
@@ -432,7 +432,7 @@ public sealed class VesselNodes
         // What can change while the part stays: the shrouds that hide under a stack child, and the linked mesh.
         if (stash.Definitions[i] is { } def && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D clone)
         {
-            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root);
+            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root, part.ShroudHidden);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.visibility", ref lapTake);
             stash.Linked[i]?.Apply(part.LinkedMesh);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.linked", ref lapTake);
@@ -1409,7 +1409,7 @@ public sealed class VesselNodes
 
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
                 // the deploy pose, chute, light and heat are posed each frame.
-                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
+                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.visibility", ref lapR);
                 SkinVariant(clone, def, part.VariantName, part.B9Choices); // plan 380: the variant's texture; plan 679: the B9 subtypes'
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.skin", ref lapR);

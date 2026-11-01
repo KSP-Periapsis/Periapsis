@@ -565,6 +565,7 @@ public class FuelLinesStruts336Tests
             maxAmount = 110 } }
         PART { name = synthDecoupler
           mass = 0.05
+          fuelCrossFeed = False
           MODULE { name = ModuleAnchoredDecoupler
             ejectionForce = 10 } }
         PART { name = fuelLine

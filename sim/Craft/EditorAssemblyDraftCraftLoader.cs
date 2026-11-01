@@ -950,6 +950,14 @@ public static class EditorAssemblyDraftCraftLoader
                     hasAny = true;
                 }
 
+                // Shroud (plan 930): ModuleJettison shroudHideOverride = True hides the shroud (a file that says nothing keeps it shown)
+                if (string.Equals(moduleName, PartShroud.ModuleName, StringComparison.Ordinal)
+                    && CraftDeployStates.TryReadBool(node, PartShroud.HideKey) is true)
+                {
+                    settings = settings with { ShroudHidden = true };
+                    hasAny = true;
+                }
+
                 // Payload fairing (plan 378): the shell's XSECTION profile, nArcs and ejectionForce, kept so the editor draws the file's shape and a save writes it back.
                 if (string.Equals(moduleName, Periapsis.Data.Craft.FairingShell.ModuleName, StringComparison.Ordinal)
                     && Periapsis.Data.Craft.FairingShell.FromModule(node) is { } shell)
