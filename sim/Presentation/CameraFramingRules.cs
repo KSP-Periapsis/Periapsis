@@ -33,6 +33,28 @@ public static class CameraFramingRules
     /// <summary>The hub's first view: pitch above the horizontal, degrees.</summary>
     public const double HubPitchDegrees = 30.0;
 
+    /// <summary>
+    /// Plan 830: the horizontal axes of the orbit camera's frame at a place whose vertical is <paramref name="up"/>, tied to the surface: the camera's offset at yaw 0 points along
+    /// <c>back</c>, which is north (the pole projected on the horizontal), and <c>right = up x back</c> (west). The old frame was the shortest turn from the world's pole axis to
+    /// <c>up</c>, which does not turn with the ground: the body spins under the inertial scene and the view rotated with it on the pad (the vertical moves east at 465 m/s there),
+    /// and drifted a few degrees over a climb. Near a pole (no horizontal part to the pole axis) the frame keeps a fixed horizontal reference.
+    /// </summary>
+    /// <param name="up">The local vertical, unit length, in the scene's frame.</param>
+    /// <param name="pole">The body's spin axis (north pole direction), unit length, in the same frame.</param>
+    public static (Math.Vec3 Right, Math.Vec3 Back) SurfaceFrame(Math.Vec3 up, Math.Vec3 pole)
+    {
+        var north = pole - up * Math.Vec3.Dot(pole, up);
+        if (north.SqrMagnitude < 1e-12)
+        {
+            // On the pole axis itself: any horizontal direction will do; take one that is stable.
+            var other = System.Math.Abs(up.X) < 0.9 ? new Math.Vec3(1, 0, 0) : new Math.Vec3(0, 0, 1);
+            north = other - up * Math.Vec3.Dot(other, up);
+        }
+        var back = north.Normalized;
+        var right = Math.Vec3.Cross(up, back).Normalized;
+        return (right, back);
+    }
+
     /// <summary>Wraps degrees into [0, 360).</summary>
     public static double Wrap(double degrees)
     {

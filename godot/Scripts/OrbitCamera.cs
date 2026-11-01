@@ -55,10 +55,21 @@ public partial class OrbitCamera : Camera3D
     {
         var r = degrees * Math.PI / 180.0;
         var horizontal = Math.Cos(r) * north + Math.Sin(r) * east;
-        var frame = new Basis(new Quaternion(Vector3.Up, _up));
+        var frame = SurfaceBasis();
         var sideways = frame * Vector3.Right;
         var forward = frame * Vector3.Back;
         _yaw = Math.Atan2(horizontal.Dot(sideways), horizontal.Dot(forward));
+    }
+
+    /// <summary>Plan 830: the camera's frame at the current up, tied to the surface (yaw 0 = camera north of the target), so the view does not turn as the body spins under the scene.</summary>
+    private Basis SurfaceBasis()
+    {
+        var (right, back) = CameraFramingRules.SurfaceFrame(
+            new Periapsis.Sim.Math.Vec3(_up.X, _up.Y, _up.Z), new Periapsis.Sim.Math.Vec3(0, 1, 0));
+        return new Basis(
+            new Vector3((float)right.X, (float)right.Y, (float)right.Z),
+            _up,
+            new Vector3((float)back.X, (float)back.Y, (float)back.Z));
     }
 
     /// <summary>True once the player turned or zoomed the camera since <see cref="ClearUserMoved"/> (the hub then stops reframing on its own).</summary>
@@ -147,8 +158,8 @@ public partial class OrbitCamera : Camera3D
             LookAt(target, _up);
             return;
         }
-        var frame = new Basis(new Quaternion(Vector3.Up, _up));
-        var local = new Vector3(
+        var frame = SurfaceBasis();
+        var local =new Vector3(
             Math.Cos(_pitch) * Math.Sin(_yaw),
             Math.Sin(_pitch),
             Math.Cos(_pitch) * Math.Cos(_yaw));

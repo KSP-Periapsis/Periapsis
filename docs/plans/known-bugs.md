@@ -49,19 +49,6 @@ Owner, later: in the two-seat "Mk2 pea" capsule, one seat Empty and one seat "De
 decision: a craft with no crew and no probe core (nothing can control it) must NOT launch: the launch is refused, with
 the reason in a toast (not a blocking popup).
 
-### Camera rotates during time warp on the launch pad - [reported, owner 2026-10-31]
-
-Warping while landed on the pad makes the flight camera rotate. The body turns under warp and the camera's frame
-probably follows inertial space instead of the landed vessel's surface frame (or the vessel's landed co-rotation,
-`CarryAttitude`, is applied to the craft but not the camera's reference). As the original: on the ground the camera
-holds its view relative to the craft and the surface while warping. Test by numbers: the camera's direction in the
-surface frame stays constant over a warp of several hours on the pad.
-Likely the same frame cause (owner, same day): around 3,000 m up, a rocket flying straight up looks in the camera as if
-it drifts a few degrees westward. The camera (or the up direction it uses) seems to switch to, or already follow, an
-inertial frame while the ground still turns east under it. Check at which altitude the camera's frame changes from
-surface to inertial and match the original (surface-relative near the ground); test by numbers that a vertical
-climb keeps the craft's drawn up-axis on the camera's surface vertical within a fraction of a degree to 10 km.
-
 ### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
 
 The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" at 1m 08s left
@@ -132,21 +119,6 @@ waypoint is re-drawn. Test by numbers over the home body's mountains.
 timed out, on main after plans 809/810/811. Earlier the same day `editor-fixes` passed (plan 804). First check the
 launch line (Godot options, then `--`, then harness args, `-install`); if it still sticks, bisect 809 (subassembly button),
 810 (game slug read at use in `Boot.Hub`) and 811. The new `-mounts-only` check (small-part surface mounts) has never run.
-
-### "Warp here" keeps the starting rate when a higher one becomes allowed - [reported, owner 2026-10-31]
-
-A "warp here" (warp to a chosen time or point) picks its rate under the altitude limit at the start and keeps it. As the
-vessel climbs out of a body's low-altitude limit zone the allowed rate rises, but the warp stays slow. It must step the
-rate up (and down again near the target or another body's limit) as the limits allow along the way, as the original's
-warp-to does, and slow down to land exactly on the target time.
-
-### Rails warp allowed while an engine is burning - [reported, owner 2026-10-31]
-
-The player can step up to rails (on-rails) time warp while an engine is thrusting. As the original: rails warp is refused
-while the vessel accelerates under thrust (only physics warp is allowed), with the usual on-screen message. Check
-`ClampWarpRate` and the hub/tracking-station frozen path of plan 786 (which must not open this up for the flown vessel).
-Owner design choice: every refused warp (rails or physics) says why in a toast (`PostMessage(..., toast: true)`), never a
-popup or dialog that blocks input.
 
 ### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
 

@@ -160,6 +160,7 @@ public sealed class FlightInput
             _session.CancelWarpTarget();
             RefusedRate = top;
             _refusedAge = 0;
+            _session.PostWarpRefusalToast();
         }
     }
 
@@ -174,6 +175,7 @@ public sealed class FlightInput
         {
             RefusedRate = rate;
             _refusedAge = 0;
+            _session.PostWarpRefusalToast();
         }
         else
         {
@@ -262,13 +264,19 @@ public sealed class FlightInput
             {
                 RefusedRate = requested;
                 _refusedAge = 0;
+                _session.PostWarpRefusalToast();
                 _warp = _session.ClampWarpRate(before);
                 return;
             }
             RequestWarp(requested);
             return;
         }
-        _warp = _session.ClampWarpRate(requested);
+        // Plan 830: a pending "warp here" re-reads the limits every frame (the rate climbs when an altitude limit lifts); a held rate the limits now cut (an engine lit
+        // at 10x) says why.
+        var held = _warp;
+        _warp = _session.WarpTowardTargetRate(requested);
+        if (_warp < held - 1e-9 && _session.WarpTargetUt is null)
+            _session.PostWarpRefusalToast();
     }
 
     /// <summary>Reads the keyboard this frame and sets the session's controls and warp. Call once per frame before the step.</summary>

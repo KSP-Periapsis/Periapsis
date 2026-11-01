@@ -8,6 +8,47 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 279: where the cameras start and what a drag does, with hand-worked values.</summary>
 public sealed class CameraFramingRulesTests
 {
+    // Plan 830: the orbit camera's frame turns with the ground. The body spins about the pole axis under the inertial scene; the vertical at a fixed place goes round with it,
+    // and the frame (north back, west right) must go round by the same angle, so the view relative to the surface never changes (it rotated on the pad before).
+    [Theory]
+    [InlineData(28.5, 0.0)]
+    [InlineData(28.5, 1.7)]
+    [InlineData(-60.0, 3.1)]
+    [InlineData(5.0, 6.0)]
+    public void SurfaceFrame_TurnsWithTheGroundAsTheBodySpins(double latitudeDegrees, double spinRadians)
+    {
+        static Periapsis.Sim.Math.Vec3 Up(double latDeg, double lon)
+        {
+            var lat = latDeg * System.Math.PI / 180.0;
+            return new Periapsis.Sim.Math.Vec3(System.Math.Cos(lat) * System.Math.Cos(lon), System.Math.Sin(lat), System.Math.Cos(lat) * System.Math.Sin(lon));
+        }
+        var pole = new Periapsis.Sim.Math.Vec3(0, 1, 0);
+        var (right0, back0) = CameraFramingRules.SurfaceFrame(Up(latitudeDegrees, 0.0), pole);
+        var (right1, back1) = CameraFramingRules.SurfaceFrame(Up(latitudeDegrees, spinRadians), pole);
+
+        // Back is north: the angle between it and the pole axis is the colatitude of the place, whatever the spin.
+        Assert.Equal(System.Math.Cos(latitudeDegrees * System.Math.PI / 180.0), Periapsis.Sim.Math.Vec3.Dot(back1, pole), 9);
+        Assert.True(Periapsis.Sim.Math.Vec3.Dot(back1, pole) > 0.0, "back points north");
+
+        // Both frames are the same frame seen after turning about the pole: components against the turned axes agree.
+        double c = System.Math.Cos(spinRadians), s = System.Math.Sin(spinRadians);
+        static Periapsis.Sim.Math.Vec3 Spin(Periapsis.Sim.Math.Vec3 v, double c, double s) => new(c * v.X - s * v.Z, v.Y, s * v.X + c * v.Z);
+        Assert.True((Spin(back0, c, s) - back1).Magnitude < 1e-9);
+        Assert.True((Spin(right0, c, s) - right1).Magnitude < 1e-9);
+        Assert.True(System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(right1, back1)) < 1e-9);
+    }
+
+    [Fact]
+    public void SurfaceFrame_AtThePoleStillGivesAnOrthonormalFrame()
+    {
+        var up = new Periapsis.Sim.Math.Vec3(0, 1, 0);
+        var (right, back) = CameraFramingRules.SurfaceFrame(up, up);
+        Assert.Equal(1.0, right.Magnitude, 9);
+        Assert.Equal(1.0, back.Magnitude, 9);
+        Assert.True(System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(right, back)) < 1e-9);
+        Assert.True(System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(back, up)) < 1e-9);
+    }
+
     [Theory]
     [InlineData(90.0, 0.0, 270.0)]   // runway nose east: the camera sits west of the craft
     [InlineData(270.0, 2.0, 90.0)]   // nose west: camera east

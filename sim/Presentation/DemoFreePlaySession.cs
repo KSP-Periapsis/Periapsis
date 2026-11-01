@@ -5240,6 +5240,60 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     public double ClampWarpRate(double requestedRate)
     {
+        WarpRefusalReason = null;
+        var granted = ClampWarpRateCore(requestedRate);
+        if (granted >= requestedRate - 1e-9)
+            WarpRefusalReason = null;
+        return granted;
+    }
+
+    /// <summary>
+    /// Plan 830: why the last <see cref="ClampWarpRate"/> gave less than was asked (for the toast the head shows), or null when it gave what was asked or the cut was only the
+    /// approach to a chosen warp time.
+    /// </summary>
+    public string? WarpRefusalReason { get; private set; }
+
+    /// <summary>Plan 830: shows <see cref="WarpRefusalReason"/> as a toast (never a blocking popup); false when there is nothing to say.</summary>
+    public bool PostWarpRefusalToast()
+    {
+        if (WarpRefusalReason is not { } reason)
+            return false;
+        const string title = "Time warp refused";
+        var severity = Periapsis.Sim.Messages.MessageSeverity.Warning;
+        PostMessage(Periapsis.Sim.Messages.MessageCategory.General, severity, title, reason, toast: true);
+        // A sandbox game toasts only science posts (CareerToasts.Qualifies), but a refused warp must say why in every mode.
+        if (!_careerToasts.Any(t => t.Text == CareerToasts.Make(severity, title, reason).Text))
+            _careerToasts.Add(CareerToasts.Make(severity, title, reason));
+        return true;
+    }
+
+    /// <summary>Plan 830: the engine of the flown vessel is firing, so only physics warp is allowed (the original refuses rails warp under thrust).</summary>
+    public bool BurningUnderThrottle =>
+        !Frozen && _controls.Throttle > 0 && _thruster is not null && World.Vessels.Count > PrimaryVesselIndex;
+
+    /// <summary>
+    /// Plan 830: the rate of a pending "warp here" for this frame: the top of the ladder under the limits of where the vessel is now, so the rate climbs when the altitude limit
+    /// lifts and falls again near the target (the approach cut of <see cref="ClampWarpRate"/>) or another limit. A pending warp the limits now refuse altogether (the rate
+    /// would be 1x while the target is still well ahead) is cancelled, with the reason in <see cref="WarpRefusalReason"/>. Without a pending warp: <paramref name="current"/> clamped.
+    /// </summary>
+    public double WarpTowardTargetRate(double current)
+    {
+        if (WarpTargetUt is not double target)
+            return ClampWarpRate(current);
+        var top = TimeWarp.Steps[^1];
+        var rate = ClampWarpRate(top);
+        // Far from the target the rate falls to physics warp only when the limits forbid rails warp here (the approach cut alone gives at most this at under 20 s left).
+        if (WarpTargetUt is not null && rate <= TimeWarp.PhysicsMaxRate + 1e-9
+            && target - World.UniversalTime - WarpStopLeadSeconds > WarpApproachSeconds * TimeWarp.PhysicsMaxRate * 2.0)
+        {
+            WarpTargetUt = null;
+            WarpRefusalReason ??= "Cannot warp to that time from here";
+        }
+        return rate;
+    }
+
+    private double ClampWarpRateCore(double requestedRate)
+    {
         // Plan 384: a warp to a chosen time (the map path menu): the rate falls as the time nears so the step never passes it, and the warp
         // ends WarpStopLeadSeconds before. Everything below (the node stop, the space-boundary rule) still applies to what is left.
         if (WarpTargetUt is double warpTarget)
@@ -5281,6 +5335,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 if (timeToBurnStart < window)
                 {
                     _warpStoppedForNodeUt = node.UniversalTime;
+                    WarpRefusalReason = "Time warp stopped before the manoeuvre burn";
                     return 1.0;
                 }
                 break; // only the next upcoming node matters
@@ -5289,6 +5344,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         if (TimeWarp.AllowsPhysics(requestedRate))
             return requestedRate;
+
+        // Plan 830: rails warp is refused while the engine fires (only physics warp), whatever the altitude.
+        if (BurningUnderThrottle)
+        {
+            WarpRefusalReason = "Rails time warp is not allowed while an engine is firing";
+            return TimeWarp.PhysicsMaxRate;
+        }
 
         // Plan 639: in the hub and the tracking station debris never blocks the warp (what is doomed in the air is destroyed, DestroyDoomedUnloadedVessels).
         if (Frozen && World.Vessels.Count > PrimaryVesselIndex && IsUncontrollableVessel(PrimaryVesselIndex))
@@ -5314,7 +5376,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             var radialSpeed = Vec3.Dot(state.Position, state.Velocity) / System.Math.Max(1.0, state.Position.Magnitude);
             if (radialSpeed < 0.0 && (altitude - atmosphereTop) < -radialSpeed * requestedRate * AtmosphereWarpLookaheadSeconds)
+            {
+                WarpRefusalReason = "Time warp stopped: descending into the atmosphere";
                 return 1.0;
+            }
         }
 
         // Plan 786: in the hub and the tracking station nobody flies the craft, so a craft in space is on rails at any rate: the altitude limits
@@ -5324,11 +5389,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         if (SpaceBoundary.WarpAllowedAt(body, requestedRate, altitude))
             return requestedRate;
+        WarpRefusalReason = "Too low for that time warp rate: warp is limited by altitude";
         if (body.WarpAltitudeLimits is not { Length: > 0 })
             return 1.0;
         // Plan 631: inside an atmosphere a refused on-rails request drops to 1x (physics warp is asked for by its own rate and passed above).
         if (body.AtmosphereTopAltitude is > 0 and var atmosphereTopNow && altitude < atmosphereTopNow)
+        {
+            WarpRefusalReason = "Rails time warp is not allowed inside the atmosphere";
             return 1.0;
+        }
 
         // Highest ladder rate this altitude allows, at most the requested one (the physics rates are always allowed).
         var granted = 1.0;
