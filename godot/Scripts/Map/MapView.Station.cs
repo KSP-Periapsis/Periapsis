@@ -223,6 +223,8 @@ public sealed partial class MapView
     private void UpdateStationOverlay(Periapsis.Sim.World.World world)
     {
         _markers.Begin();
+        _arrows.Begin(); // the station draws no burn arrows: none left over from the flight map
+        _arrows.End();
         // Only the selected vessel's apsides are labelled.
         foreach (var marker in _set.Markers)
         {

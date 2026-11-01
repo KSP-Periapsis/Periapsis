@@ -963,6 +963,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(Math.Abs(info.InclinationDegrees - el.InclinationDegrees) < 1e-9, "the panel's inclination is the elements'");
         // A planned orbit never appears in the station.
         Check(map.LastSet.NodeMarkers.Count == 0 && map.LastSet.PlannedMarkers.Count == 0, "the station draws no manoeuvre nodes");
+        Check(map.Arrows.Arrows.Count == 0, "the station draws no burn arrows (read " + map.Arrows.Arrows.Count + ")");
     }
 
     private void CheckInfoLanded()
