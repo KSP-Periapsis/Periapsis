@@ -64,6 +64,50 @@ public static class IvaGaugeRules
     /// <summary>How much air there is at <paramref name="altitudeMetres"/> above the sea, 1 at the sea level to 0 in space.</summary>
     public static double AtmosphereDepth(double altitudeMetres) => Math.Clamp(Math.Exp(-Math.Max(0.0, altitudeMetres) / AirScaleHeightMetres), 0.0, 1.0);
 
+    /// <summary>
+    /// Plan 1110: where an axis indicator's bar stands, -1 to 1, for a commanded attitude rate in rad/s. The held key's rate (45 degrees per second, <c>FlightInputRules.DefaultAttitudeRateRadiansPerSecond</c>)
+    /// is full deflection. Positive is the command's own sense (nose down, nose right, right wing down) and moves the bar toward the config's <c>max</c> end [H].
+    /// </summary>
+    public static double AxisFraction(double rateRadiansPerSecond) =>
+        double.IsNaN(rateRadiansPerSecond) ? 0.0 : Math.Clamp(rateRadiansPerSecond / FlightInputRules.DefaultAttitudeRateRadiansPerSecond, -1.0, 1.0);
+
+    /// <summary>What the speed panel shows (plan 1110): the surface speed, the orbital speed, or the speed relative to the target.</summary>
+    public enum SpeedMode
+    {
+        Surface,
+        Orbit,
+        Target,
+    }
+
+    /// <summary>The mode after <paramref name="mode"/> when the panel's button is pressed: surface, orbit, then target when there is one, then surface again.</summary>
+    public static SpeedMode NextSpeedMode(SpeedMode mode, in FlightHudSnapshot hud) => mode switch
+    {
+        SpeedMode.Surface => SpeedMode.Orbit,
+        SpeedMode.Orbit => hud.TargetRelativeSpeedMetresPerSecond is not null ? SpeedMode.Target : SpeedMode.Surface,
+        _ => SpeedMode.Surface,
+    };
+
+    /// <summary>The speed of <paramref name="mode"/> in m/s; a target mode without a target reads the surface speed.</summary>
+    public static double SpeedOf(SpeedMode mode, in FlightHudSnapshot hud) => mode switch
+    {
+        SpeedMode.Orbit => hud.OrbitalSpeedMetresPerSecond,
+        SpeedMode.Target when hud.TargetRelativeSpeedMetresPerSecond is { } t => t,
+        _ => hud.SurfaceSpeedMetresPerSecond,
+    };
+
+    /// <summary>The panel's line: a short mode tag and the speed, in metres per second under 10 km/s and in kilometres per second above, such as <c>SRF 123.4 m/s</c>.</summary>
+    public static string SpeedText(SpeedMode mode, in FlightHudSnapshot hud)
+    {
+        var tag = mode switch { SpeedMode.Orbit => "ORB", SpeedMode.Target when hud.TargetRelativeSpeedMetresPerSecond is not null => "TGT", _ => "SRF" };
+        var speed = SpeedOf(mode, hud);
+        if (double.IsNaN(speed) || double.IsInfinity(speed))
+            return tag + " ---";
+        var magnitude = Math.Abs(speed);
+        return magnitude >= 10000.0
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:0.00} km/s", tag, speed / 1000.0)
+            : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:0.0} m/s", tag, speed);
+    }
+
     private static double Wrap(double degrees)
     {
         var wrapped = degrees % 360.0;

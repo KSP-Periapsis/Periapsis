@@ -52,6 +52,39 @@ public sealed partial class IvaCheck
             _view.SetLook(0, -25);
         }));
         _queue.Enqueue((20, () => Shot("iva-gauges-rest")));
+        // Plan 1110: a mouse press on each kind of button the room has, aimed at the button's centre on the screen.
+        _queue.Enqueue((2, () =>
+        {
+            if (_view.Interior is not { } interior)
+                return;
+            var gauges = interior.Gauges;
+            var buttonsBefore = gauges.Buttons.Lit;
+            var speedBefore = gauges.SpeedTexts.FirstOrDefault() ?? "";
+            var pressed = new Dictionary<string, int>();
+            var onScreen = 0;
+            foreach (var (kind, centre) in gauges.ClickableCentres.ToList())
+            {
+                if (_camera.IsPositionBehind(centre))
+                    continue;
+                var screen = _camera.UnprojectPosition(centre);
+                if (screen.X < 0 || screen.Y < 0 || screen.X > _camera.GetViewport().GetVisibleRect().Size.X || screen.Y > _camera.GetViewport().GetVisibleRect().Size.Y)
+                    continue;
+                onScreen++;
+                if (_view.ClickAt(screen) is { } hit)
+                    pressed[hit] = pressed.GetValueOrDefault(hit) + 1;
+            }
+            _gaugeRows.Add(new Dictionary<string, object?>
+            {
+                ["step"] = "clicks", ["clickables"] = gauges.ClickableCount, ["onScreen"] = onScreen, ["pressedByKind"] = pressed,
+                ["buttonsLitBefore"] = buttonsBefore, ["buttonsLitAfter"] = gauges.Buttons.Lit, ["buttons"] = gauges.Buttons.Total,
+                ["speedTextBefore"] = speedBefore, ["speedTextNow"] = gauges.SpeedTexts.FirstOrDefault() ?? "",
+            });
+            if (gauges.ClickableCount > 0 && onScreen > 0 && pressed.Count == 0)
+                Problem("a press at a button's centre hit nothing");
+            if (gauges.Buttons.Total > 0 && onScreen > 0 && pressed.ContainsKey("InternalButtonLight") && gauges.Buttons.Lit == buttonsBefore && pressed["InternalButtonLight"] % 2 == 1)
+                Problem("a button was pressed an odd number of times and its lamp state did not change");
+        }));
+        _queue.Enqueue((6, () => Shot("iva-gauges-clicked")));
         // Hold full throttle, the stage and pitch for 4 s of frames; the keys are held by pressing them every frame.
         for (var i = 0; i < 150; i++)
         {
@@ -87,7 +120,10 @@ public sealed partial class IvaCheck
                 ["updateMicrosecondsMean"] = _framesTimed > 0 ? Math.Round((double)_updateTotal / _framesTimed, 1) : 0, ["updateMicrosecondsWorst"] = _updateWorst,
             });
             // The throttle was held on and the craft left the pad: what reads that must have moved, where the room has it.
-            foreach (var kind in new[] { "InternalLeverThrottle", "InternalVSI", "InternalAltimeterThreeHands0" })
+            _gaugeRows.Add(new Dictionary<string, object?> { ["step"] = "speed", ["texts"] = gauges.SpeedTexts.ToList(), ["missed"] = gauges.Missed });
+            if (gauges.SpeedTexts.Any(t => t.StartsWith("SRF 0.0 ", StringComparison.Ordinal)))
+                Problem("a speed panel still reads 0 after the climb");
+            foreach (var kind in new[] { "InternalLeverThrottle", "InternalVSI", "InternalAltimeterThreeHands0", "InternalAxisIndicatorPitch" })
             {
                 if (total.GetValueOrDefault(kind) > 0 && moved.GetValueOrDefault(kind) == 0)
                     Problem($"{kind}: none of {total[kind]} moved");

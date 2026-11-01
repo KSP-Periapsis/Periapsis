@@ -435,7 +435,7 @@ public sealed partial class IvaView : Node
         }
         if (_gaugeReading is { } reading)
         {
-            room.Gauges.Update(reading, deltaSeconds, fresh);
+            room.Gauges.Update(reading, _session.CurrentControls, deltaSeconds, fresh);
             _gaugesFor = room.Gauges;
         }
     }
@@ -611,7 +611,12 @@ public sealed partial class IvaView : Node
                 interior.Windows[index].Hover = true;
         }
         _hover = index;
-        var hand = index >= 0;
+        UpdateCursor();
+    }
+
+    private void UpdateCursor()
+    {
+        var hand = _hover >= 0 || _overClickable;
         if (hand != _handCursor)
         {
             _handCursor = hand;
@@ -624,12 +629,17 @@ public sealed partial class IvaView : Node
     {
         if (_turning || _interior is null || !IsInsideTree())
         {
+            _overClickable = false;
             SetHover(-1);
+            UpdateCursor();
             return;
         }
         var screen = MouseOverride ?? GetViewport().GetMousePosition();
         var (origin, direction) = MouseRay(screen);
-        SetHover(PickWindow(origin, direction, out _));
+        var window = PickWindow(origin, direction, out _);
+        _overClickable = window < 0 && _window < 0 && _interior.Gauges.ClickableCount > 0 && _interior.Gauges.PickClickable(origin, direction, false) is not null;
+        SetHover(window);
+        UpdateCursor();
     }
 
     /// <summary>A double-click at <paramref name="screen"/>: on a window's collider goes to its camera, anywhere else from a window goes back to the seat.</summary>
@@ -662,6 +672,21 @@ public sealed partial class IvaView : Node
         return new Transform3D(Basis.LookingAt(pitch * forward, pitch * up), origin);
     }
 
+    /// <summary>How far the mouse may move between press and release for the release to count as a click, in pixels.</summary>
+    public const float ClickSlopPixels = 5f;
+
+    private Vector2 _pressAt;
+    private bool _overClickable;
+
+    /// <summary>Presses the room's button under <paramref name="screen"/>; its kind, or null when there is none.</summary>
+    public string? ClickAt(Vector2 screen)
+    {
+        if (!Active || _interior is null || _window >= 0)
+            return null;
+        var (origin, direction) = MouseRay(screen);
+        return _interior.Gauges.PickClickable(origin, direction, true);
+    }
+
     /// <summary>Harness: the camera is held at a pose of the check's own (the near plane is the room's), with no seat entered.</summary>
     public bool Holding { get; set; }
 
@@ -685,6 +710,11 @@ public sealed partial class IvaView : Node
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
                 _turning = button.Pressed;
+                // Plan 1110: a press that did not turn the head is a click on a button of the panel.
+                if (button.Pressed)
+                    _pressAt = button.Position;
+                else if (button.Position.DistanceTo(_pressAt) < ClickSlopPixels)
+                    ClickAt(MouseOverride ?? button.Position);
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }:
                 _fov = IvaLookRules.Zoom(_fov, 1);

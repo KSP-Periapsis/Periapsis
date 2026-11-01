@@ -6,6 +6,7 @@ using Godot;
 using Periapsis.Data.Config;
 using Periapsis.Data.Interior;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Iva;
@@ -172,6 +173,209 @@ public sealed class InteriorGauges
         }
     }
 
+    /// <summary>Plan 1110: an axis indicator's bar, slid along the config's <c>min</c> to <c>max</c> by the commanded rate of its axis.</summary>
+    private sealed class AxisGauge : Gauge
+    {
+        public Node3D Node = null!;
+        public Vector3 Min, Max;
+        public InteriorGauges Owner = null!;
+        public Func<FlightControls, double> Command = null!;
+
+        public override void Update(in FlightHudSnapshot hud, double seconds, bool snap)
+        {
+            var target = IvaGaugeRules.AxisFraction(Command(Owner._controls));
+            Shown = snap ? target : IvaGaugeRules.Follow(Shown, target, seconds, IvaGaugeRules.NeedleRate);
+            var position = GodotFrames.ModelBasis * Min.Lerp(Max, (float)((Shown + 1.0) * 0.5));
+            if ((Node.Position - position).LengthSquared() > 1e-12f)
+                Node.Position = position;
+        }
+    }
+
+    /// <summary>Plan 1110: the speed panel; its line is a <see cref="Label3D"/> over the panel's green quad, rewritten only when the text changes.</summary>
+    private sealed class SpeedGauge : Gauge
+    {
+        public Label3D Label = null!;
+        public IvaGaugeRules.SpeedMode Mode;
+        public string Text = "";
+        public FlightHudSnapshot LastHud;
+
+        public override void Update(in FlightHudSnapshot hud, double seconds, bool snap)
+        {
+            LastHud = hud;
+            var text = IvaGaugeRules.SpeedText(Mode, hud);
+            Shown = IvaGaugeRules.SpeedOf(Mode, hud);
+            if (text == Text)
+                return;
+            Text = text;
+            Label.Text = text;
+        }
+    }
+
+    /// <summary>Plan 1110: a button the player presses with the mouse; the lamp lights while it is on (<c>InternalButtonLight</c>, off at the start).</summary>
+    private sealed class ButtonGauge : Gauge
+    {
+        public readonly List<StandardMaterial3D> Materials = new();
+        public Color On, Off;
+        public bool Lit;
+
+        public void Set(bool lit)
+        {
+            Lit = lit;
+            Shown = lit ? 1.0 : 0.0;
+            foreach (var material in Materials)
+            {
+                material.AlbedoColor = lit ? On : Off;
+                material.EmissionEnabled = lit;
+                material.Emission = On;
+            }
+        }
+
+        public override void Update(in FlightHudSnapshot hud, double seconds, bool snap)
+        {
+        }
+    }
+
+    /// <summary>What a press on a prop's node does: the node's meshes are the target.</summary>
+    private sealed class Clickable
+    {
+        public Node3D Node = null!;
+        public Action Press = null!;
+        public string Kind = "";
+    }
+
+    private FlightControls _controls;
+    private readonly List<Clickable> _clickables = new();
+
+    /// <summary>How many nodes answer a mouse press (harness).</summary>
+    public int ClickableCount => _clickables.Count;
+
+    /// <summary>The button lamps lit and in all (harness).</summary>
+    public (int Lit, int Total) Buttons
+    {
+        get
+        {
+            var lit = 0;
+            var total = 0;
+            foreach (var g in _gauges)
+            {
+                if (g is ButtonGauge b)
+                {
+                    total++;
+                    if (b.Lit)
+                        lit++;
+                }
+            }
+            return (lit, total);
+        }
+    }
+
+    /// <summary>The world centre of each clickable's meshes, with its kind (harness: a press is aimed at it).</summary>
+    public IEnumerable<(string Kind, Vector3 Centre)> ClickableCentres
+    {
+        get
+        {
+            foreach (var clickable in _clickables)
+            {
+                if (!GodotObject.IsInstanceValid(clickable.Node) || !clickable.Node.IsInsideTree())
+                    continue;
+                var sum = Vector3.Zero;
+                var count = 0;
+                foreach (var mesh in LampMeshes(clickable.Node))
+                {
+                    if (mesh.Mesh is not { } shape)
+                        continue;
+                    sum += mesh.GlobalTransform * (shape.GetAabb().Position + shape.GetAabb().Size * 0.5f);
+                    count++;
+                }
+                if (count > 0)
+                    yield return (clickable.Kind, sum / count);
+            }
+        }
+    }
+
+    /// <summary>The text of the speed panels, one per panel (harness).</summary>
+    public IEnumerable<string> SpeedTexts
+    {
+        get
+        {
+            foreach (var g in _gauges)
+            {
+                if (g is SpeedGauge s)
+                    yield return s.Text;
+            }
+        }
+    }
+
+    /// <summary>The clickable whose meshes the ray (<paramref name="origin"/>, unit <paramref name="direction"/>, world space) hits first, as a kind, or null; with <paramref name="press"/> it is pressed.</summary>
+    public string? PickClickable(Vector3 origin, Vector3 direction, bool press)
+    {
+        Clickable? best = null;
+        var bestDistance = double.MaxValue;
+        foreach (var clickable in _clickables)
+        {
+            if (!GodotObject.IsInstanceValid(clickable.Node) || !clickable.Node.IsInsideTree())
+                continue;
+            if (HitDistance(clickable.Node, origin, direction) is { } d && d < bestDistance)
+            {
+                bestDistance = d;
+                best = clickable;
+            }
+        }
+        if (best is null)
+            return null;
+        if (press)
+            best.Press();
+        return best.Kind;
+    }
+
+    /// <summary>The distance along the ray at which it enters <paramref name="box"/> (0 when it starts inside), or null when it misses (slab test).</summary>
+    private static double? RayEntersBox(Aabb box, Vector3 origin, Vector3 direction)
+    {
+        double near = 0.0, far = double.MaxValue;
+        var low = box.Position;
+        var high = box.Position + box.Size;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var o = origin[axis];
+            var d = direction[axis];
+            if (Math.Abs(d) < 1e-12)
+            {
+                if (o < low[axis] || o > high[axis])
+                    return null;
+                continue;
+            }
+            var t0 = (low[axis] - o) / d;
+            var t1 = (high[axis] - o) / d;
+            if (t0 > t1)
+                (t0, t1) = (t1, t0);
+            near = Math.Max(near, t0);
+            far = Math.Min(far, t1);
+            if (near > far)
+                return null;
+        }
+        return near;
+    }
+
+    private static double? HitDistance(Node3D node, Vector3 origin, Vector3 direction)
+    {
+        double? best = null;
+        foreach (var mesh in LampMeshes(node))
+        {
+            if (mesh.Mesh is not { } shape)
+                continue;
+            var toLocal = mesh.GlobalTransform.AffineInverse();
+            var localOrigin = toLocal * origin;
+            var localDirection = (toLocal.Basis * direction).Normalized();
+            if (RayEntersBox(shape.GetAabb().Grow(0.002), localOrigin, localDirection) is { } t)
+            {
+                var distance = (mesh.GlobalTransform * (localOrigin + localDirection * t) - origin).Length();
+                if (best is null || distance < best)
+                    best = distance;
+            }
+        }
+        return best;
+    }
+
     private sealed class IndicatorGauge : Gauge
     {
         public readonly List<(MeshInstance3D Mesh, StandardMaterial3D Material)> Lamps = new();
@@ -230,6 +434,7 @@ public sealed class InteriorGauges
                     case SlideGauge s: yield return (g.Kind, s.Node); break;
                     case LeverGauge l: yield return (g.Kind, l.Pivot.Node); break;
                     case NavballGauge b: yield return (g.Kind, b.Pivot.Node); break;
+                    case AxisGauge a: yield return (g.Kind, a.Node); break;
                 }
             }
         }
@@ -302,8 +507,144 @@ public sealed class InteriorGauges
                 case "InternalIndicatorPanel":
                     BindIndicators(holder, prop, module);
                     break;
+                case "InternalAxisIndicatorPitch":
+                    BindAxis(holder, prop, module, kind, c => c.PitchRate);
+                    break;
+                case "InternalAxisIndicatorYaw":
+                    BindAxis(holder, prop, module, kind, c => c.YawRate);
+                    break;
+                case "InternalAxisIndicatorRoll":
+                    BindAxis(holder, prop, module, kind, c => c.RollRate);
+                    break;
+                case "InternalSpeed":
+                    BindSpeed(holder, prop, kind);
+                    break;
+                case "InternalButtonLight":
+                    BindButton(holder, prop, module, kind);
+                    break;
             }
         }
+    }
+
+    private void BindAxis(Node3D holder, InternalPropDefinition prop, ConfigNode module, string kind, Func<FlightControls, double> command)
+    {
+        if (NodeOf(holder, module, "indicatorName") is not { } bar)
+        {
+            Missed.Add(prop.Name + ": no indicator node");
+            return;
+        }
+        _gauges.Add(new AxisGauge { Kind = kind, Prop = prop.Name, Node = bar, Min = Vector(module, "min"), Max = Vector(module, "max"), Owner = this, Command = command });
+    }
+
+    /// <summary>The transform of <paramref name="node"/> in the frame of <paramref name="ancestor"/> (a chain of local transforms; the nodes need not be in the tree).</summary>
+    private static Transform3D RelativeTo(Node3D node, Node3D ancestor)
+    {
+        var result = Transform3D.Identity;
+        for (Node? n = node; n is not null && n != ancestor; n = n.GetParent())
+        {
+            if (n is Node3D n3)
+                result = n3.Transform * result;
+        }
+        return result;
+    }
+
+    private void BindSpeed(Node3D holder, InternalPropDefinition prop, string kind)
+    {
+        // The config names no node; the model's own <c>textLabel</c> is an empty transform, so the text goes over the green quad (<c>ledPanel</c>).
+        if ((InteriorNodes.FindModelNode(holder, "ledPanel") ?? InteriorNodes.FindModelNode(holder, "textLabel")) is not { } face || holder.GetChildCount() == 0 || holder.GetChild(0) is not Node3D template)
+        {
+            Missed.Add(prop.Name + ": no ledPanel node");
+            return;
+        }
+        // The quad's corners in the template's frame, projected on the display's right and up (the prop's model x and z; the map is a rotation, as for the ball).
+        var f = GodotFrames.ModelBasis;
+        // This quad's text reads upside down on the navball's map, so right and up are the reverse (a half turn about the normal).
+        var map = new Basis(f * new Vector3(-1f, 0f, 0f), f * new Vector3(0f, 0f, -1f), f * new Vector3(0f, 1f, 0f));
+        double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue, depth = 0.0;
+        var any = false;
+        foreach (var mesh in LampMeshes(face))
+        {
+            if (mesh.Mesh is not { } shape)
+                continue;
+            var toTemplate = RelativeTo(mesh, template);
+            var box = shape.GetAabb();
+            for (var i = 0; i < 8; i++)
+            {
+                var p = toTemplate * box.GetEndpoint(i);
+                var x = p.Dot(map.Column0);
+                var y = p.Dot(map.Column1);
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+                depth = Math.Max(depth, p.Dot(map.Column2));
+                any = true;
+            }
+        }
+        if (!any || maxX - minX < 1e-4)
+        {
+            Missed.Add(prop.Name + ": ledPanel has no mesh");
+            return;
+        }
+        var width = maxX - minX;
+        var height = maxY - minY;
+        var centre = map.Column0 * ((minX + maxX) * 0.5) + map.Column1 * ((minY + maxY) * 0.5) + map.Column2 * (depth + 0.0004);
+        var label = new Label3D
+        {
+            Name = "SpeedText",
+            Text = "SRF 0.0 m/s",
+            Shaded = false,
+            DoubleSided = false,
+            FontSize = 48,
+            OutlineSize = 0,
+            Modulate = new Color(0.45f, 1f, 0.5f),
+            // About twelve characters of the default font fit the quad's width.
+            PixelSize = (float)(width * 0.92 / 330.0),
+            Transform = new Transform3D(map, centre),
+        };
+        // The line's height must fit the quad too: shrink when the panel is short and wide.
+        if (height > 1e-4 && 48.0 * label.PixelSize > height * 0.9)
+            label.PixelSize = (float)(height * 0.9 / 48.0);
+        template.AddChild(label);
+        var speed = new SpeedGauge { Kind = kind, Prop = prop.Name, Label = label };
+        _gauges.Add(speed);
+        foreach (var name in new[] { "toggleButton", "toggleButton0", "circularButton", "circularButton0" })
+        {
+            if (InteriorNodes.FindModelNode(holder, name) is { } button)
+                _clickables.Add(new Clickable { Node = button, Kind = kind, Press = () => speed.Mode = IvaGaugeRules.NextSpeedMode(speed.Mode, speed.LastHud) });
+        }
+    }
+
+    private void BindButton(Node3D holder, InternalPropDefinition prop, ConfigNode module, string kind)
+    {
+        if (NodeOf(holder, module, "buttonName") is not { } node)
+        {
+            Missed.Add(prop.Name + ": no button node");
+            return;
+        }
+        var button = new ButtonGauge
+        {
+            Kind = kind,
+            Prop = prop.Name,
+            On = Colour(InternalPropDefinition.Value(module, "buttonColorOn"), new Color(0f, 1f, 0f)),
+            Off = Colour(InternalPropDefinition.Value(module, "buttonColorOff"), new Color(0f, 0f, 0f)),
+        };
+        foreach (var found in LampMeshes(node))
+        {
+            var source = found.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+            var material = source is not null ? (StandardMaterial3D)source.Duplicate() : new StandardMaterial3D();
+            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            found.MaterialOverride = material;
+            button.Materials.Add(material);
+        }
+        if (button.Materials.Count == 0)
+        {
+            Missed.Add(prop.Name + ": the button has no mesh");
+            return;
+        }
+        button.Set(string.Equals(InternalPropDefinition.Value(module, "defaultValue"), "true", StringComparison.OrdinalIgnoreCase));
+        _gauges.Add(button);
+        _clickables.Add(new Clickable { Node = node, Kind = kind, Press = () => button.Set(!button.Lit) });
     }
 
     private void BindNeedle(Node3D holder, InternalPropDefinition prop, ConfigNode module, string kind, string key, Func<FlightHudSnapshot, double> reading, double sign)
@@ -378,8 +719,9 @@ public sealed class InteriorGauges
     }
 
     /// <summary>Eases every gauge toward <paramref name="hud"/> by <paramref name="seconds"/> (<paramref name="snap"/>: jump, for the first reading).</summary>
-    public void Update(in FlightHudSnapshot hud, double seconds, bool snap)
+    public void Update(in FlightHudSnapshot hud, in FlightControls controls, double seconds, bool snap)
     {
+        _controls = controls;
         foreach (var gauge in _gauges)
             gauge.Update(hud, seconds, snap);
     }

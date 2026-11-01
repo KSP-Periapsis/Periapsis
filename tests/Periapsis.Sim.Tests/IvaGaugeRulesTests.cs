@@ -20,6 +20,38 @@ public sealed class IvaGaugeRulesTests
     public void NeedleAngleFollowsTheTable(double value, double expected) =>
         Assert.InRange(IvaGaugeRules.NeedleAngle(Table, value), expected - 1e-9, expected + 1e-9);
 
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.7853981633974483, 1.0)]
+    [InlineData(-0.39269908169872414, -0.5)]
+    [InlineData(5.0, 1.0)]
+    [InlineData(double.NaN, 0.0)]
+    public void AxisFractionIsFullAtTheHeldKeyRate(double rate, double expected) =>
+        Assert.InRange(IvaGaugeRules.AxisFraction(rate), expected - 1e-9, expected + 1e-9);
+
+    [Fact]
+    public void SpeedPanelCyclesSurfaceOrbitTargetAndSkipsTargetWithNone()
+    {
+        var without = new FlightHudSnapshot { SurfaceSpeedMetresPerSecond = 120.0, OrbitalSpeedMetresPerSecond = 2300.0 };
+        var with = without with { TargetRelativeSpeedMetresPerSecond = 15.5 };
+        Assert.Equal(IvaGaugeRules.SpeedMode.Orbit, IvaGaugeRules.NextSpeedMode(IvaGaugeRules.SpeedMode.Surface, without));
+        Assert.Equal(IvaGaugeRules.SpeedMode.Surface, IvaGaugeRules.NextSpeedMode(IvaGaugeRules.SpeedMode.Orbit, without));
+        Assert.Equal(IvaGaugeRules.SpeedMode.Target, IvaGaugeRules.NextSpeedMode(IvaGaugeRules.SpeedMode.Orbit, with));
+        Assert.Equal(IvaGaugeRules.SpeedMode.Surface, IvaGaugeRules.NextSpeedMode(IvaGaugeRules.SpeedMode.Target, with));
+        Assert.Equal("SRF 120.0 m/s", IvaGaugeRules.SpeedText(IvaGaugeRules.SpeedMode.Surface, with));
+        Assert.Equal("ORB 2300.0 m/s", IvaGaugeRules.SpeedText(IvaGaugeRules.SpeedMode.Orbit, with));
+        Assert.Equal("TGT 15.5 m/s", IvaGaugeRules.SpeedText(IvaGaugeRules.SpeedMode.Target, with));
+    }
+
+    [Fact]
+    public void SpeedTextSwitchesToKilometresAboveTenAndNeverPrintsNaN()
+    {
+        var fast = new FlightHudSnapshot { OrbitalSpeedMetresPerSecond = 11250.0 };
+        Assert.Equal("ORB 11.25 km/s", IvaGaugeRules.SpeedText(IvaGaugeRules.SpeedMode.Orbit, fast));
+        var bad = new FlightHudSnapshot { SurfaceSpeedMetresPerSecond = double.NaN };
+        Assert.Equal("SRF ---", IvaGaugeRules.SpeedText(IvaGaugeRules.SpeedMode.Surface, bad));
+    }
+
     [Fact]
     public void AnEmptyTableReadsZero() => Assert.Equal(0.0, IvaGaugeRules.NeedleAngle(System.Array.Empty<(double, double)>(), 100.0));
 

@@ -506,6 +506,30 @@ public sealed partial class IvaCheck
         entry["propsMissing"] = interior.PropsMissing;
         entry["propsInSpace"] = space.Props.Count;
         entry["lights"] = interior.LightCount;
+        // Plan 1110: the gauges and buttons of the room; a press at the centre of every clickable (a ray that starts inside the node's box) must find one and toggle the lamps.
+        {
+            var gauges = interior.Gauges;
+            var litBefore = gauges.Buttons.Lit;
+            var pressesFound = 0;
+            var pressesTried = 0;
+            foreach (var (_, centre) in gauges.ClickableCentres.ToList())
+            {
+                pressesTried++;
+                if (gauges.PickClickable(centre, Vector3.Up, true) is not null)
+                    pressesFound++;
+            }
+            entry["gauges"] = gauges.Count;
+            entry["gaugeKinds"] = gauges.Rows.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Count());
+            entry["gaugesMissed"] = gauges.Missed;
+            entry["clickables"] = gauges.ClickableCount;
+            entry["buttons"] = gauges.Buttons.Total;
+            entry["pressesFound"] = pressesFound;
+            entry["buttonsLitAfterPresses"] = gauges.Buttons.Lit;
+            if (pressesTried > 0 && pressesFound == 0)
+                Problem($"{spaceName}: no press at a clickable's centre found it");
+            if (gauges.Buttons.Total > 0 && gauges.Buttons.Lit == litBefore)
+                Problem($"{spaceName}: pressing the buttons lit none");
+        }
         entry["seatsInSpace"] = space.Seats.Count;
         entry["seatNodesFound"] = interior.SeatNodes.Count(n => n is not null);
         entry["buildMs"] = Math.Round(interior.BuildMilliseconds, 1);
