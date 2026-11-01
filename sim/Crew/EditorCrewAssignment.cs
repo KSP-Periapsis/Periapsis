@@ -17,10 +17,10 @@ public readonly record struct EditorSeatedPart(int PartIndex, string PartName, i
 public sealed class EditorCrewAssignment
 {
     /// <summary>A seat that takes the default fill.</summary>
-    public const string Auto = "(default)";
+    public const string Auto = CrewAssignment.AutoSeat;
 
     /// <summary>A seat left empty.</summary>
-    public const string Empty = "(empty)";
+    public const string Empty = CrewAssignment.EmptySeat;
 
     private readonly CrewRoster _roster;
     private readonly Dictionary<int, string[]> _choices = new();
@@ -158,7 +158,7 @@ public sealed class EditorCrewAssignment
             return result;
         var parts = seated.Select(s => new SeatPart(draft.Entries[s.PartIndex].EntryId, s.Capacity, draft.Entries[s.PartIndex].ParentEntryId is null)).ToList();
         IReadOnlyDictionary<string, IReadOnlyList<string>> occupancy;
-        if (Manifest() is { } manifest)
+        if (LaunchManifest(draft, capacityOf) is { } manifest)
         {
             var byId = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             foreach (var kv in manifest)
@@ -216,6 +216,77 @@ public sealed class EditorCrewAssignment
         foreach (var kv in _choices)
             manifest[kv.Key] = kv.Value.Where(n => n != Auto && n != Empty).ToList();
         return manifest;
+    }
+
+    /// <summary>
+    /// Plan 832: why the craft may not launch, or null: nobody would be aboard (by the seats as chosen, the default fill where a seat is on it) and no part is a probe core
+    /// (a command module that needs no crew), so nothing could control it.
+    /// </summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="capacityOf">The seats of a part, by part name (0 for none).</param>
+    /// <param name="isProbeCore">Whether a part, by part name, is a probe core.</param>
+    public string? LaunchRefusal(EditorAssemblyDraft draft, Func<string, int> capacityOf, Func<string, bool> isProbeCore)
+    {
+        if (draft.Entries.Any(e => isProbeCore(e.PartName)) || OccupiedByEntryId(draft, capacityOf).Values.Sum() > 0)
+            return null;
+        return "Cannot launch: nobody is aboard and the craft has no probe core, so nothing could control it. Put someone in a seat or add a probe core.";
+    }
+
+    /// <summary>
+    /// Plan 832: the manifest that travels with the launch and into the revert record, by part index: for every crewed part of the draft one entry per seat, a name,
+    /// <see cref="Empty"/> or <see cref="Auto"/> (<see cref="CrewAssignment.ApplyManifest"/> seats the default pick in an <see cref="Auto"/> seat, and none in an empty one).
+    /// Null while every seat is the default (the launch fills by the default rule).
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<string>>? LaunchManifest(EditorAssemblyDraft draft, Func<string, int> capacityOf)
+    {
+        if (!Chosen)
+            return null;
+        var manifest = new Dictionary<int, IReadOnlyList<string>>();
+        foreach (var part in SeatedParts(draft, capacityOf))
+            manifest[part.PartIndex] = SeatsOf(part.PartIndex, part.Capacity).ToList();
+        return manifest;
+    }
+
+    /// <summary>
+    /// Plan 832: puts the choices of a <see cref="LaunchManifest"/> back (the revert to the building reopens the craft with the crew the player chose). A seat whose person is no longer
+    /// eligible, or is already seated, goes back to the default fill; a crewed part the manifest does not list keeps the default.
+    /// </summary>
+    public void Restore(IReadOnlyDictionary<int, IReadOnlyList<string>>? manifest, EditorAssemblyDraft draft, Func<string, int> capacityOf)
+    {
+        _choices.Clear();
+        if (manifest is not null)
+        {
+            var eligible = new HashSet<string>(Eligible(), StringComparer.Ordinal);
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var part in SeatedParts(draft, capacityOf))
+            {
+                if (!manifest.TryGetValue(part.PartIndex, out var listed))
+                    continue;
+                var seats = new string[part.Capacity];
+                for (var i = 0; i < seats.Length; i++)
+                {
+                    var choice = i < listed.Count ? listed[i] : Empty;
+                    seats[i] = choice is Auto or Empty ? choice : eligible.Contains(choice) && used.Add(choice) ? choice : Auto;
+                }
+                _choices[part.PartIndex] = seats;
+            }
+        }
+        Touch();
+    }
+
+    /// <summary>
+    /// Plan 832: takes over the choices of the assignment this one replaces (the editor makes a new one every time it opens, from the roster as the game has it then): a person who can
+    /// still be chosen keeps the seat, anyone else goes back to the default fill.
+    /// </summary>
+    public void Adopt(EditorCrewAssignment previous)
+    {
+        Guard.ThrowIfNull(previous);
+        _choices.Clear();
+        var eligible = new HashSet<string>(Eligible(), StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var kv in previous._choices.OrderBy(kv => kv.Key))
+            _choices[kv.Key] = kv.Value.Select(c => c is Auto or Empty ? c : eligible.Contains(c) && used.Add(c) ? c : Auto).ToArray();
+        Touch();
     }
 
     /// <summary>The manifest as text, one line per crewed part by index (<c>3 mk1pod_v2: A, B</c>): the form the heads' harnesses compare.</summary>

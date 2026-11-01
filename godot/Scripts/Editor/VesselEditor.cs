@@ -415,7 +415,14 @@ public sealed partial class VesselEditor : Node
     public Func<CrewRoster?>? LiveRoster { get; set; }
 
     /// <summary>The crew manifest that goes with a launch (part index in the draft to names), or null while every seat is the default fill.</summary>
-    public IReadOnlyDictionary<int, IReadOnlyList<string>>? CrewManifest => _crew.Manifest();
+    public IReadOnlyDictionary<int, IReadOnlyList<string>>? CrewManifest => _crew.LaunchManifest(_draft, CapacityOf);
+
+    /// <summary>Plan 832: puts the crew choice of a launch back (the revert to the building).</summary>
+    public void RestoreCrew(IReadOnlyDictionary<int, IReadOnlyList<string>>? manifest) => _crew.Restore(manifest, _draft, CapacityOf);
+
+    /// <summary>Plan 832: why the craft cannot launch for want of anyone to control it (no one aboard, no probe core), or null.</summary>
+    public string? CrewLaunchRefusal() =>
+        _crew.LaunchRefusal(_draft, CapacityOf, name => _models.Definition(name) is { } def && Periapsis.Data.Parts.CommandModuleData.MinimumCrew(def) == 0);
 
     /// <summary>The install's resource densities the stage readout uses (the harness re-runs the analysis with them).</summary>
     public IReadOnlyDictionary<string, double>? Densities => _densities();
@@ -769,7 +776,9 @@ public sealed partial class VesselEditor : Node
     /// <summary>Shows the editor: it takes input, its camera is current and its panels are up. The crew is chosen from the game's roster as the save has it now.</summary>
     public void Enter()
     {
+        var previousCrew = _crew;
         _crew = new EditorCrewAssignment(LiveRoster?.Invoke() ?? EditorCrewAssignment.RosterFromSave(_persistentSave())) { StarsOf = CrewStars };
+        _crew.Adopt(previousCrew); // plan 832: the seats chosen last time are still chosen
         Active = true;
         ProcessMode = ProcessModeEnum.Inherit;
         _scene.Visible = true;
@@ -1270,6 +1279,12 @@ public sealed partial class VesselEditor : Node
         if (LaunchRefusal() is { } refusal)
         {
             Note(refusal);
+            return null;
+        }
+        // Plan 832: nobody aboard and no probe core: nothing could control it. A timed note on the status line, no popup.
+        if (CrewLaunchRefusal() is { } crewRefusal)
+        {
+            Note(crewRefusal, MissingPartsNoteSeconds / 3);
             return null;
         }
         // Plan 417: in a career game the buildings' levels limit the craft: parts (this building), mass and size (the pad or runway it launches from). The note lists every limit it is over.

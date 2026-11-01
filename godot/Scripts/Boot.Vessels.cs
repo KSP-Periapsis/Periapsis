@@ -326,6 +326,7 @@ public partial class Boot
         }
         // Plan 393: the craft comes back under the name it was saved with and over its own file (its flag, stages and settings are in the craft text).
         editor.LoadFile(path, RevertRule.EditorShipName(record), RevertRule.EditorSavedPath(record));
+        editor.RestoreCrew(record.CrewManifest); // plan 832: the seats the player chose (Empty included) come back with the craft
         editor.WriteAutosave(); // plan 804: the building's autosave follows the craft it now shows, under its name
         GD.Print($"[Periapsis.Godot] reverted to the {(facility == CraftFacility.Sph ? "SPH" : "VAB")}: {record.CraftName}, {editor.Draft.Entries.Count} part(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }

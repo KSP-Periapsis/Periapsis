@@ -24,19 +24,6 @@ degrees of the relative position direction, and nothing in `DemoFreePlaySession`
 in a live rendezvous: a target that is a loaded (physics) vessel, the Docking view at under 2 km, and whether the owner's
 button press reached `StabilityHoldMode.Target` (the buttons now read "hold Target" on hover).
 
-### Revert to the building resets the crew seat assignments - [reported, owner 2026-10-31]
-
-The owner set one seat to Empty (for a rescue), reverted to the building to add fins, and launched again: the crew
-panel had reset to the default fill, so two crew flew instead of one. The editor's crew assignment (plan 785's Empty
-seat included) must survive a revert to the building and a re-entry of the editor, and the launch must use it. Plan 785
-notes the crew choice is not saved into the craft file; keep it in the editor/session state across the revert (and
-consider writing it to the craft file as the original's manifest does). Test: set a seat Empty, revert to building,
-launch: the manifest has the seat empty.
-Owner, later: in the two-seat "Mk2 pea" capsule, one seat Empty and one seat "Default fill" launched with **zero** crew.
-"Default fill" must put a crew member in that seat (the default pick for it), whatever the other seat holds. Owner
-decision: a craft with no crew and no probe core (nothing can control it) must NOT launch: the launch is refused, with
-the reason in a toast (not a blocking popup).
-
 ### "Pea" capsules: bottom node too high, inside the integrated decoupler - [reported, owner 2026-10-31]
 
 Both "pea" capsules (the small capsules with an integrated decoupler at the bottom; find them in the install by the
