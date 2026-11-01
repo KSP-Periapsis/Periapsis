@@ -74,8 +74,42 @@ public sealed partial class EditorCheck
         return list.ToArray();
     }
 
+    /// <summary>Plan 930 (<c>-harness editor-variants -shroud switch</c>): an engine plate under a tank with a decoupler below it; its Shroud switch turns the shroud object off and on again.</summary>
+    private void AddShroudSwitch()
+    {
+        const string plate = "EnginePlate2";
+        var states = new List<object>();
+        OpenAndWait(CraftFacility.Vab);
+        Do(() => _report["shroudSwitch"] = states);
+        Do(() => { Stack("fuelTank", plate, ShroudDecoupler); Aim775(_vEngine); });
+        Add(() => _stepSeconds > 0.7);
+        void Record(string label)
+        {
+            var holder = Editor.Scene.HolderAt(IndexOfEntry(_vEngine))!;
+            var def = Editor.PartCatalogue.ByName[plate];
+            var hidden = Editor.Draft.Entries.First(e => e.EntryId == _vEngine).LaunchSettings?.ShroudHidden;
+            var shrouds = PartVisibility.ShroudNames(def).OrderBy(n => n, StringComparer.Ordinal).Select(n =>
+            {
+                var node = GodotClipTree.Find(holder, n);
+                return new { name = n, found = node is not null, visible = node?.Visible, drawnMeshes = node is null ? 0 : EditorPartModels.Meshes(node).Count(m => m.IsVisibleInTree()) };
+            }).ToArray();
+            states.Add(new { label, part = Editor.Draft.Entries.First(e => e.EntryId == _vEngine).PartName, settingHidden = hidden, shrouds, objects = AllObjects775(holder) });
+        }
+        void Toggle() => Check(Editor.PartWindows.Open(_vEngine, new Vector2(100, 380)) == "opened", "the plate's part window opens");
+        Do(() => { Record("default"); Toggle(); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
+        Add(() => _stepSeconds > 0.7);
+        Do(() => { Record("switch Off"); Editor.PartWindows.Find(_vEngine)!.Execute?.Invoke(PartWindowModel.EditorActionShroud, 0); });
+        Add(() => _stepSeconds > 0.7);
+        Do(() => Record("switch On again"));
+    }
+
     private void AddShroud775()
     {
+        if (string.Equals(_shroud775, "switch", StringComparison.Ordinal))
+        {
+            AddShroudSwitch();
+            return;
+        }
         OpenAndWait(CraftFacility.Vab);
         var rows = new List<object>();
         Do(() => _report["shroud775"] = rows);

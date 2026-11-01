@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Engine plates draw no shroud: only the first MODEL block of a part is loaded - [found, plan 930]
+
+`EnginePlate_1p5/2/3/4/5.cfg` carry the plate as the first `MODEL` and the shrouds (`Shroud2x0` to `Shroud2x4`) as later `MODEL` blocks
+that the part variants switch on. The head builds a part from the first `MODEL` only (`PartModelPathResolver.ModelReference`), so the
+plate's model holds `EnginePlate`, `collider` and the `N*` mount objects and no `Shroud2x*` object: `-harness editor-variants -shroud switch`
+(`shroudSwitch` rows) finds none of the five names, with the Shroud switch On or Off. The switch itself works (draft setting, craft
+`shroudHideOverride`, flight snapshot, `PartVisibility`) and takes effect on any part whose shroud is in its model. Fix: compose the later
+`MODEL` blocks into the part's template (editor and flight), at their `position`/`scale`/`rotation`, then the existing variant rule shows one.
+
 ### KV capsules: the released cradle is presentation only - [found, plan 890]
 
 The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves is a drifting copy drawn by the head
