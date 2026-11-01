@@ -131,7 +131,7 @@ public class PlannedPathDuringBurn705Tests
         }
         """;
 
-    private static DemoFreePlaySession Session()
+    internal static DemoFreePlaySession Session()
     {
         var catalogue = Periapsis.Data.Parts.PartCatalogue.FromText(Parts);
         var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(Resources));
@@ -145,7 +145,7 @@ public class PlannedPathDuringBurn705Tests
             physicsConfig: DragCubeSamplerTests.Fixture());
     }
 
-    private static OrbitLineQuery Query(DemoFreePlaySession s, bool burning, double now = 0, bool pinned = true)
+    internal static OrbitLineQuery Query(DemoFreePlaySession s, bool burning, double now = 0, bool pinned = true)
     {
         var home = s.World.Bodies.First(b => b.Id == 20);
         var q = OrbitLineQuery.Default;

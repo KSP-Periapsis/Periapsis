@@ -221,7 +221,11 @@ public sealed partial class MapView : Node3D
         _editor.PathClicked += (ut, position) =>
         {
             _menu.Close();
-            _pathMenu.OpenAt(position, ut, _session.UniversalTime, _session.ManeuverFacilityRefusal());
+            var nodeRefusal = _session.ManeuverFacilityRefusal();
+            _pathMenu.OpenAt(position, ut, _session.UniversalTime, nodeRefusal);
+            // Plan 1370: the disabled button showed its reason only as a tooltip; the click says it too.
+            if (nodeRefusal is not null)
+                _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, "No manoeuvre node possible", nodeRefusal, toast: true);
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
         CreateTargetMenu(); // Plan 416

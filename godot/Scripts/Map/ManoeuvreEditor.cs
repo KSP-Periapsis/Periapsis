@@ -225,7 +225,12 @@ public sealed class ManoeuvreEditor
         var grabbed = _grabbed;
         _grabbed = -1;
         if (!click || wasRetime || suppressed)
+        {
+            // Plan 1370: a release over the vessel's own path that places nothing says why (it used to do nothing, which looked like a node that could not be set).
+            var why = wasRetime ? "the click ended a node drag" : suppressed ? "the click was the second of a double click" : "the pointer moved between press and release";
+            ReportIgnored(position, why);
             return;
+        }
         if (grabbed >= 0)
         {
             // Plan 710: a click on a node's dot selects it and opens its menu (Warp, Edit, Delete), as a right click does.
@@ -277,6 +282,16 @@ public sealed class ManoeuvreEditor
         _session.SetManoeuvreNodeTime(_preDragUt);
         _retimeIndex = -1;
         _leftArmed = false;
+    }
+
+    /// <summary>Plan 1370: logs and posts why a click on the vessel's own path placed nothing; a release away from every path says nothing.</summary>
+    private void ReportIgnored(Vector2 position, string why)
+    {
+        if (!TryFindOnLines(position, -1, out _, out _, out _))
+            return;
+        LastRefusal = "Click ignored: " + why + ".";
+        _log("[Periapsis.Godot] map click on a path ignored: " + why);
+        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Info, "Click ignored", "No node placed: " + why + ". Click the path again.", toast: true);
     }
 
     private void Place(Vector2 position)
