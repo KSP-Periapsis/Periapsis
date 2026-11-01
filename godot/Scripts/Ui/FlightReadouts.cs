@@ -259,6 +259,18 @@ public sealed partial class FlightReadouts : Control
     /// <summary>The hold button of a mode (harness reads its look).</summary>
     public Button HoldButton(StabilityHoldMode mode) => _buttons[mode];
 
+    /// <summary>Plan 831: the hover text of a hold button as it reads in the given view ("hold Prograde (target)", "hold Target").</summary>
+    public static string HoldTooltip(StabilityHoldMode mode, Periapsis.Sim.Presentation.FlightViewMode view)
+    {
+        foreach (var (m, symbol, _, tooltip) in HoldButtons)
+        {
+            if (m != mode)
+                continue;
+            return symbol is { } s ? "hold " + Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(s), view) : tooltip;
+        }
+        return "";
+    }
+
     /// <summary>Updates the readouts from one snapshot.</summary>
     private readonly Dictionary<Label, string> _shown = new();
 
@@ -308,10 +320,14 @@ public sealed partial class FlightReadouts : Control
                 button.TooltipText = "Stability assist: " + snapshot.SasRefusal;
                 button.SetMeta("sas_tip", true);
             }
-            else if (button.HasMeta("sas_tip"))
+            else
             {
-                button.TooltipText = "";
-                button.RemoveMeta("sas_tip");
+                // Plan 831: the button's hover text names the marker it arms, with the speed frame for prograde and retrograde.
+                var tip = HoldTooltip(mode, snapshot.EffectiveViewMode);
+                if (button.TooltipText != tip)
+                    button.TooltipText = tip;
+                if (button.HasMeta("sas_tip"))
+                    button.RemoveMeta("sas_tip");
             }
         }
         if (_rcsButton is not null)

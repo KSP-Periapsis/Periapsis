@@ -14,8 +14,8 @@ namespace Periapsis.Sim.Orbit;
 /// <para><b>Ascent model <c>[H]</c> (every number is a guess, none comes from the install).</b> The craft is launched at the plane window and takes <see cref="Options.AscentSeconds"/> to reach the
 /// target's altitude, flying <see cref="Options.DownrangeRadians"/> along the plane while it does; the body's turning during the ascent is ignored. They meet when the target, which moves meanwhile,
 /// arrives at that insertion point: the launch is on time when <c>u_target(t + T) = u_site(t) + downrange</c> (<c>u</c> is the angle along the plane from its ascending node), and the phase
-/// error is the difference. The defaults (<see cref="DefaultsFor"/>) are 0.4 of the period of a circular orbit at the surface for the ascent and half the surface orbital rate for its average
-/// angular speed (a gravity turn burns from rest to orbital speed): 72 degrees of downrange, whatever the body. Windows with a phase error within <see cref="Options.PhaseToleranceRadians"/>
+/// error is the difference. The defaults (<see cref="DefaultsFor"/>) are 0.4 of the period of a circular orbit at the surface for the ascent and <see cref="AscentRateFraction"/> of the surface orbital rate for its average
+/// angular speed (a gravity turn burns from rest to orbital speed): about 85 degrees of downrange, whatever the body. Windows with a phase error within <see cref="Options.PhaseToleranceRadians"/>
 /// count as meeting the phase (a few minutes of chase).</para>
 /// </remarks>
 public static class PadRendezvous
@@ -44,12 +44,18 @@ public static class PadRendezvous
     /// <summary>Within this offset of the plane all day the site counts as in the plane.</summary>
     public const double InPlaneToleranceRadians = 0.5 * System.Math.PI / 180.0;
 
+    /// <summary>An in-plane launch counts as "now" within this phase error (about 3 s of relative motion in a low orbit).</summary>
+    public const double NowToleranceRadians = 0.5 * System.Math.PI / 180.0;
+
+    /// <summary>The average angular speed of the ascent as a fraction of the surface orbital rate: 0.59 <c>[P]</c>, calibrated on the owner's flights (plan 831: 0.5, 72 degrees of downrange, launched 13 degrees of phase too early; the craft ended ahead of the target).</summary>
+    public const double AscentRateFraction = 0.59;
+
     /// <summary>The default assumptions <c>[H]</c>: see the type remarks.</summary>
     public static Options DefaultsFor(double mu, double bodyRadius, double? rotationPeriod = null)
     {
         var surfacePeriod = 2.0 * System.Math.PI * System.Math.Sqrt(bodyRadius * bodyRadius * bodyRadius / mu);
         var ascent = System.Math.Clamp(0.4 * surfacePeriod, 120.0, 1200.0);
-        var downrange = 0.5 * (2.0 * System.Math.PI / surfacePeriod) * ascent;
+        var downrange = AscentRateFraction * (2.0 * System.Math.PI / surfacePeriod) * ascent;
         var horizon = (rotationPeriod is > 0 ? rotationPeriod.Value : 86400.0) * 20.0;
         return new Options(ascent, downrange, 10.0 * System.Math.PI / 180.0, horizon);
     }
@@ -170,7 +176,8 @@ public static class PadRendezvous
             previousT = t;
             previous = value;
         }
-        if (windows.Count == 0 || System.Math.Abs(error(ut)) <= options.PhaseToleranceRadians)
+        // "Now" only within a few seconds of the true crossing (a 10 degree tolerance here said "launch now" a minute early, plan 831).
+        if (windows.Count == 0 || System.Math.Abs(error(ut)) <= NowToleranceRadians)
             windows.Insert(0, new Window(ut, WindowKind.InPlane, error(ut)));
     }
 

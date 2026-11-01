@@ -44,13 +44,27 @@ public static class NavballSymbols
         _ => "manoeuvre",
     };
 
+    /// <summary>Plan 831: the marker's own name, the base of its hover text (<see cref="Periapsis.Sim.Presentation.HudText.NavMarkerName"/> adds the speed frame to prograde and retrograde).</summary>
+    public static string TitleOf(Symbol symbol) => symbol switch
+    {
+        Symbol.Prograde => "Prograde",
+        Symbol.Retrograde => "Retrograde",
+        Symbol.Normal => "Normal",
+        Symbol.AntiNormal => "Anti-normal",
+        Symbol.RadialOut => "Radial out",
+        Symbol.RadialIn => "Radial in",
+        Symbol.Target => "Target",
+        Symbol.AntiTarget => "Anti-target",
+        _ => "Manoeuvre",
+    };
+
     private static Color TintOf(Symbol symbol) => symbol switch
     {
         Symbol.Prograde => UiTheme.MarkerPrograde,
         Symbol.Retrograde => UiTheme.MarkerRetrograde,
         Symbol.Normal or Symbol.AntiNormal => UiTheme.MarkerNormal,
         Symbol.RadialOut or Symbol.RadialIn => UiTheme.MarkerRadial,
-        Symbol.Target => UiTheme.MarkerTarget,
+        Symbol.Target or Symbol.AntiTarget => UiTheme.MarkerTarget,
         _ => UiTheme.MarkerManoeuvre,
     };
 
@@ -102,7 +116,13 @@ public static class NavballSymbols
             case Symbol.RadialIn:
                 return Mathf.Clamp(half - Mathf.Abs(Mathf.Abs(dx) + Mathf.Abs(dy) - Radius) + 0.5f, 0f, 1f);
             case Symbol.Target:
-                return Mathf.Clamp(Radius * 0.55f - Mathf.Sqrt(dx * dx + dy * dy) + 0.5f, 0f, 1f);
+            {
+                // A circled dot (the original's target marker).
+                var d = Mathf.Sqrt(dx * dx + dy * dy);
+                var dot = Mathf.Clamp(Radius * 0.35f - d + 0.5f, 0f, 1f);
+                var ring = Mathf.Clamp(half * 0.7f - Mathf.Abs(d - Radius) + 0.5f, 0f, 1f);
+                return Mathf.Max(dot, ring);
+            }
             case Symbol.Manoeuvre:
             {
                 var d = Mathf.Sqrt(dx * dx + dy * dy);

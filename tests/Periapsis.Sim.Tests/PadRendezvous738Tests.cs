@@ -114,6 +114,34 @@ public class PadRendezvous738Tests
     }
 
     [Fact]
+    public void Plan831_now_comes_only_within_seconds_of_the_crossing()
+    {
+        var options = Defaults;
+        var target = Orbit(160000, 0, 0, 90);
+        var best = PadRendezvous.Compute(Mu, R, Period, Site(0, 10), 0.0, target, options)!.Value.Best!.Value;
+        foreach (var lead in new[] { 90.0, 59.0, 5.0, 0.0, -5.0 })
+        {
+            var ut = best.UniversalTime - lead;
+            var site = Turned(Site(0, 10), Omega * ut);
+            var r = PadRendezvous.Compute(Mu, R, Period, site, ut, target, options)!.Value;
+            var wait = r.Best!.Value.UniversalTime - ut;
+            if (lead >= 5.0)
+                Assert.True(System.Math.Abs(wait - lead) < 1e-3, "lead " + lead + " wait " + wait);
+            else if (lead == 0.0)
+                Assert.True(System.Math.Abs(wait) < 1e-3, "wait " + wait);
+            else
+                Assert.True(wait > 100.0, "lead " + lead + " wait " + wait); // just missed: the next crossing is a synodic period away
+        }
+    }
+
+    [Fact]
+    public void Plan831_the_assumed_downrange_is_13_degrees_more_than_before_the_owner_calibration()
+    {
+        var degrees = Defaults.DownrangeRadians * 180.0 / System.Math.PI;
+        Assert.InRange(degrees, 72.0 + 12.0, 72.0 + 14.0);
+    }
+
+    [Fact]
     public void A_target_that_grazes_the_ground_gives_nothing()
     {
         Assert.Null(PadRendezvous.Compute(Mu, R, Period, Site(0, 0), 0.0, new OrbitalElements(R + 50000, 0.5, 0, 0, 0, 0, 0, 1), Defaults));

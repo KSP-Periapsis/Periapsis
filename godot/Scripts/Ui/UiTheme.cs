@@ -89,8 +89,8 @@ public static class UiTheme
     public static Color MarkerPrograde { get; } = new(0.2f, 1f, 0.2f);
     public static Color MarkerRetrograde { get; } = new(0.6f, 1f, 0.6f);
     public static Color MarkerNormal { get; } = new(0.35f, 0.6f, 1f);
-    public static Color MarkerRadial { get; } = new(1f, 0.3f, 1f);
-    public static Color MarkerTarget { get; } = new(1f, 0.85f, 0.2f);
+    public static Color MarkerRadial { get; } = new(0.2f, 0.85f, 0.95f);
+    public static Color MarkerTarget { get; } = new(0.9f, 0.25f, 0.85f);
     public static Color MarkerManoeuvre { get; } = new(0.1f, 0.25f, 0.7f);
 
     // ---- staging, resources, warp (plan 267) ----

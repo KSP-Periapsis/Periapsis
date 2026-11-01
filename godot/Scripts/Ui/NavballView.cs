@@ -104,6 +104,14 @@ public sealed partial class NavballView : Control
         container.AddChild(_viewport);
         AddChild(container);
 
+        // Plan 831: hover text for the markers on the ball (behind the pills and the other controls, so those keep their own).
+        var hover = new MarkerHover(p => MarkerTooltipAt(p + _centre - new Vector2(_outerRadiusPx, _outerRadiusPx)))
+        {
+            Position = _centre - new Vector2(_outerRadiusPx, _outerRadiusPx), Size = new Vector2(_outerRadiusPx, _outerRadiusPx) * 2f, MouseFilter = MouseFilterEnum.Pass,
+        };
+        hover.Name = "MarkerHover";
+        AddChild(hover);
+
         // The bezel is drawn by this control (behind the ball); the reticle on top by the overlay.
         _overlay = new Control { MouseFilter = MouseFilterEnum.Ignore, Size = Size };
         _overlay.Draw += DrawOverlay;
@@ -239,6 +247,7 @@ public sealed partial class NavballView : Control
         _ball.Basis = new Basis(ToGodot(_orientation.RowX), ToGodot(_orientation.RowY), ToGodot(_orientation.RowZ)).Transposed();
 
         var frame = snapshot.NavReference;
+        _viewMode = snapshot.EffectiveViewMode;
         Place(NavballSymbols.Symbol.Prograde, frame, frame.Prograde);
         Place(NavballSymbols.Symbol.Retrograde, frame, frame.Retrograde);
         Place(NavballSymbols.Symbol.RadialOut, frame, frame.RadialOut);
@@ -602,6 +611,40 @@ public sealed partial class NavballView : Control
         var origin = _camera.UnprojectPosition(Vector3.Zero);
         return projected - origin;
     }
+
+    private Periapsis.Sim.Presentation.FlightViewMode _viewMode;
+
+    private sealed partial class MarkerHover : Control
+    {
+        private readonly Func<Vector2, string> _text;
+
+        public MarkerHover(Func<Vector2, string> text) => _text = text;
+
+        public override string _GetTooltip(Vector2 atPosition) => _text(atPosition);
+    }
+
+    /// <summary>Plan 831: the symbol whose marker is visible and nearest to a point of this control within a marker's size, or null.</summary>
+    public NavballSymbols.Symbol? MarkerAt(Vector2 position)
+    {
+        NavballSymbols.Symbol? best = null;
+        double bestDistance = UiTheme.Px(UiTheme.MarkerSize) * 0.6;
+        foreach (var symbol in Enum.GetValues<NavballSymbols.Symbol>())
+        {
+            if (MarkerOffsetPixels(symbol) is not { } offset)
+                continue;
+            double distance = (_centre + offset - position).Length();
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = symbol;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Plan 831: the hover text of the marker under a point, "" when none.</summary>
+    public string MarkerTooltipAt(Vector2 position) =>
+        MarkerAt(position) is { } symbol ? Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(symbol), _viewMode) : "";
 
     /// <summary>The marker's display-frame direction as last placed, or null when hidden.</summary>
     public Vec3? MarkerDisplayDirection(NavballSymbols.Symbol symbol) => _display.TryGetValue(symbol, out var d) ? d : null;

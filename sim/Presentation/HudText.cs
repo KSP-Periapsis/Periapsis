@@ -412,6 +412,23 @@ public static class HudText
         return active ? HoldButtonState.Active : HoldButtonState.Idle;
     }
 
+    /// <summary>
+    /// Plan 831: the name of a navball marker (hover text of the marker and, with "hold " in front, of its button). Prograde and retrograde name the speed frame the ball shows:
+    /// "Prograde (target)" in the target view, "(surface)" and "(orbit)" in the others.
+    /// </summary>
+    public static string NavMarkerName(string baseName, FlightViewMode view)
+    {
+        if (baseName != "Prograde" && baseName != "Retrograde")
+            return baseName;
+        return view switch
+        {
+            FlightViewMode.Docking => baseName + " (target)",
+            FlightViewMode.Surface or FlightViewMode.Rover => baseName + " (surface)",
+            FlightViewMode.Orbit => baseName + " (orbit)",
+            _ => baseName,
+        };
+    }
+
     /// <summary>The state word of the SAS and RCS indicators (plan 279): "ON" or "OFF". The caption is the indicator's own ("SAS", "RCS").</summary>
     public static string ToggleStateText(bool on) => on ? "ON" : "OFF";
 

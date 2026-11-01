@@ -17,24 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Navball markers have no hover text; which one points at the target is unclear - [reported, owner 2026-10-31]
+### "Hold target" still reported not pointing at the target or switching off near it - [reported, owner 2026-10-31]
 
-The owner was unsure whether the yellow dot among the SAS direction buttons (left panel: green circle prograde, green
-X retrograde, blue triangles, magenta diamonds, UP, yellow dot, blue X, blue circle) is "towards target". Checked in
-`godot/Scripts/Ui/NavballSymbols.cs`: the yellow dot (3rd from the bottom) is "hold target"; below it the anti-target
-(X) and manoeuvre (circle). The colour switch has no case for `AntiTarget`, so anti-target falls through to the
-manoeuvre colour (blue); `UiTheme.MarkerTarget` is yellow where the original's target markers are magenta. Fix both
-colours to the original's and give each button a hover text (the names exist already as the "hold ..." strings).
-**Also a real fault (owner):** "hold target" does not point at the target, or switches itself off when the target is
-close (during the rendezvous). As the original, it points the craft's nose at the target vessel at any distance and
-drops back to stability assist only when the target is cleared. Check the target direction it steers to (relative
-position, not velocity; frame) and any distance cut-off. Test by numbers: a craft 200 m and 20 km from a target holds
-within 1 degree of the target direction. Prograde/retrograde switching to target-relative in the navball's Target speed
-mode is correct (owner agrees); the hover text should name the frame, e.g. "Prograde (target)". In the original the target
-markers are magenta (target direction and anti-target, a circled dot), and the yellow-green ones are prograde/retrograde
-and the like. Check our marker colours and glyphs against the original's navball textures (`docs` for the navball
-plan), and give every navball marker (and the SAS mode buttons beside it) hover text naming it ("Target", "Prograde",
-"Radial out", ...). Harness check by numbers that each marker has its tooltip.
+Not reproduced: a sim test (`TargetHoldTests`) with a rails target 200 m and 20 km away resolves a held nose within 0.001
+degrees of the relative position direction, and nothing in `DemoFreePlaySession` drops the mode on distance. Still to check
+in a live rendezvous: a target that is a loaded (physics) vessel, the Docking view at under 2 km, and whether the owner's
+button press reached `StabilityHoldMode.Target` (the buttons now read "hold Target" on hover).
 
 ### Revert to the building resets the crew seat assignments - [reported, owner 2026-10-31]
 
@@ -48,22 +36,6 @@ Owner, later: in the two-seat "Mk2 pea" capsule, one seat Empty and one seat "De
 "Default fill" must put a crew member in that seat (the default pick for it), whatever the other seat holds. Owner
 decision: a craft with no crew and no probe core (nothing can control it) must NOT launch: the launch is refused, with
 the reason in a toast (not a blocking popup).
-
-### Rendezvous launch countdown says "launch now" with a minute left - [reported, owner 2026-10-31]
-
-The countdown to the launch time for a rendezvous with a craft in orbit switches to "launch now" at 1m 08s left
-(owner's reading), not at zero. A craft with more performance gives the same 1m 08s (owner), so it does not come from
-the craft's ascent estimate. Launching at 1m 08s put the craft well ahead of the target, so the countdown's time is
-right (owner) and only the "launch now" label comes early: find the ~68 s threshold that switches the label and make
-it a few seconds. **Correction, owner later the same day:** launching at the true T-0 (timed 68 s past "launch now"
-with a stopwatch) still put the craft 122 km ahead of the target, both in a 160 km circular orbit. So the computed
-launch time is also too early: the countdown should run longer. The calculator showed a phase angle of -29 deg (target
-behind the site); the owner ended about 9 deg ahead of the target, so for that craft about -20 deg was right (estimate). Owner flew it at -20 deg: still 50 km (about 4 deg) ahead, so the
-right angle for that craft and ascent is about -16 deg, 13 deg less than the calculator's -29. Check the ascent-time estimate and the phase-angle
-lead (e.g. the target's motion during the ascent, the launch site's eastward speed or the body's rotation counted
-with the wrong sign or missing), and test with a stock ascent: the craft reaches the target's orbit within a few km of it. The countdown shows minutes and seconds all along (owner), so it is not rounding: the "launch
-now" threshold is about 60 s, or the computed launch time is a minute off (e.g. an ascent-time lead subtracted twice or
-not at all). Find which; "launch now" only within a few seconds of the right time, the lateness after it. Test by numbers at 90 s, 59 s, 5 s, 0 s and -5 s.
 
 ### "Pea" capsules: bottom node too high, inside the integrated decoupler - [reported, owner 2026-10-31]
 

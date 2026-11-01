@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Physics;
@@ -185,8 +186,18 @@ public sealed class NavballCheck
         var opposite = marker == NavballSymbols.Symbol.Prograde ? NavballSymbols.Symbol.Retrograde : NavballSymbols.Symbol.AntiNormal;
         var oppositeHidden = navball.MarkerOffsetPixels(opposite) is null;
         var (dataOk, dataReport) = CheckData(snapshot);
+        // Plan 831: the held marker's hover text is its name (with the speed frame), and every symbol has a named hold button and a marker name.
+        var markerTip = offset is { } po ? navball.MarkerTooltipAt(navball.BallCentre + po) : "";
+        var expectedTip = HudText.NavMarkerName(NavballSymbols.TitleOf(marker), snapshot.EffectiveViewMode);
+        var allNamed = Enum.GetValues<NavballSymbols.Symbol>().All(s => HudText.NavMarkerName(NavballSymbols.TitleOf(s), snapshot.EffectiveViewMode).Length > 0)
+            && _hud.Readouts!.HoldButton(StabilityHoldMode.Target).TooltipText == "hold Target"
+            && _hud.Readouts!.HoldButton(marker == NavballSymbols.Symbol.Prograde ? StabilityHoldMode.Prograde : StabilityHoldMode.Normal).TooltipText == "hold " + expectedTip;
+        var tipOk = markerTip == expectedTip && allNamed;
         return new Dictionary<string, object?>
         {
+            ["markerTooltip"] = markerTip,
+            ["markerTooltipExpected"] = expectedTip,
+            ["tooltipsOk"] = tipOk,
             ["data"] = dataReport,
             ["hold"] = hold,
             ["marker"] = marker.ToString(),
@@ -201,7 +212,7 @@ public sealed class NavballCheck
             ["oppositeMarkerHidden"] = oppositeHidden,
             ["pitchDegrees"] = Math.Round(snapshot.PitchDegrees, 3),
             ["ballRadiusPixels"] = Math.Round(navball.BallRadiusPixels, 1),
-            ["pass"] = markerOk && headingOk && oppositeHidden && dataOk,
+            ["pass"] = markerOk && headingOk && oppositeHidden && dataOk && tipOk,
         };
     }
 
