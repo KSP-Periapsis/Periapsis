@@ -1,6 +1,6 @@
 # 850 - Pause menu: Load
 
-**Status:** plan, awaiting approval. **Owner request:** 2026-10-31 (was the backlog stub `pause-menu-load`, now removed). No task doc yet: written when the plan is approved.
+**Status:** plan, owner's questions answered 2026-11-01 (see "Owner decisions"); awaiting an explicit go-ahead to implement. **Owner request:** 2026-10-31 (was the backlog stub `pause-menu-load`, now removed). Task doc: `850-pause-menu-load-task.md`.
 
 ## Goal
 
@@ -38,8 +38,14 @@ Extend the `pause` scenario (`PauseCheck`, it already plays the pause menu throu
 
 Unit tests (Sim): `QuickSave.LastSavedUt` / dirty rule; `SavePointLabel` mapping. Quick tier plus these and `PauseCheck`; build `godot/` and `sim/` (net8.0), 0 new warnings.
 
+## Owner decisions (2026-11-01)
+
+1. **Three rolling autosaves, the oldest dropped; all listed in Load.** Design: `persistent` stays the newest autosave (it is the running game every reader uses: Continue, the hub, the start menu). Before each autosave writes `persistent`, `GameFolder.RotateAutosaves(slug)` shifts the previous one: the oldest (`autosave-2`) is dropped, `autosave-1` becomes `autosave-2`, `persistent` becomes `autosave-1`, then the new `persistent` is written. That keeps the last 3 (`persistent`, `autosave-1`, `autosave-2`). Every file of a point moves together (`.sfs`, `.meta.json`, `.camera.cfg`, `.career.snap`, `.messages.snap`, thumbnail `.png`). `autosave-1` and `autosave-2` join `ReservedNames` (a "Save as" cannot take them). Labels: "Autosave" (persistent), "Autosave 2", "Autosave 3". Only the interval/quit/space-centre autosave rotates, not the Save entry's write of the same file twice in a row within 1 s [H] (no flood). Loading any of them rewinds the career (decision 3).
+2. **The prompt is Load or Cancel only**, no "Save and load" (design item 3 stands).
+3. **Menu Load rewinds the career for every point, autosaves included; Continue keeps the current career files** (design item 4 stands; `RewindCareer`).
+
+Check additions: after four autosaves (UT spaced apart) the game has exactly 3 autosave points whose `Meta.UniversalTime` are the last three written and the first is gone (denominator printed); the Load list shows 3 autosave rows plus quicksave and named (5 rows of 5 on disk); loading `autosave-2` restores that point's funds, contracts and messages. Unit tests: `RotateAutosaves` moves every companion file and drops the oldest; reserved names refused.
+
 ## Open questions
 
-1. "Persistent" and "autosave" are one file here; is a separate rolling autosave (e.g. last 3) wanted, or is the single `persistent` enough? (Plan assumes the latter.)
-2. The prompt asks only about lost progress and offers no "Save and load" (saving first would overwrite the autosave the player may want to load). OK?
-3. F9 and the menu's Load rewind the career for `persistent` too; Continue from the start menu keeps the current career files. OK?
+None left.
