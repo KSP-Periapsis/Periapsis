@@ -732,6 +732,29 @@ public sealed partial class MapCheck
             section["moonFocused"] = _map.FocusBodyId == _munId;
             if (_map.FocusBodyId != _munId)
                 Fail("a double click on the moon did not focus it");
+            // Plan 970: double clicks at several spots inside the drawn disc (and just inside its edge) all focus it; no frame runs between them, so the projection holds.
+            _map.BodyRadiusPixels.TryGetValue(_munId, out var radiusPixels);
+            var size = Viewport.GetVisibleRect().Size;
+            int tried = 0, focused = 0;
+            foreach (var fraction in new[] { 0.0, 0.5, 0.9 })
+            {
+                for (var k = 0; k < 6; k++)
+                {
+                    var angle = k * System.Math.PI / 3.0;
+                    var spot = moon + new Vector2((float)(System.Math.Cos(angle) * radiusPixels * fraction), (float)(System.Math.Sin(angle) * radiusPixels * fraction));
+                    if (spot.X < 0 || spot.Y < 0 || spot.X >= size.X || spot.Y >= size.Y || (fraction == 0.0 && k > 0))
+                        continue;
+                    _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                    DoubleClick(spot);
+                    tried++;
+                    if (_map.FocusBodyId == _munId)
+                        focused++;
+                }
+            }
+            section["moonDiscRadiusPixels"] = radiusPixels;
+            section["discDoubleClicks"] = $"{focused}/{tried}";
+            if (focused != tried)
+                Fail($"only {focused} of {tried} double clicks inside the moon's disc focused it");
         }
         else
         {

@@ -154,6 +154,11 @@ public static class ForwardOrbitPath
             dNu = OrbitalMath.TwoPi / denom;
         }
 
+        // Open path: even steps in true anomaly (plan 970), not in time, so periapsis is not one chord.
+        var openTimes = bound
+            ? null
+            : TimesByTrueAnomaly(current.Mu, el, startUt, startUt + span, maxSamples, current.SphereOfInfluenceRadius * 1.1);
+
         double prevT = startUt;
         var clipped = false;
         for (var i = 0; i < maxSamples; i++)
@@ -161,7 +166,7 @@ public static class ForwardOrbitPath
             double t;
             if (!bound)
             {
-                t = startUt + span * i / denom;
+                t = openTimes is null ? startUt + span * i / denom : openTimes[i];
             }
             else if (i == 0)
             {
@@ -365,16 +370,19 @@ public static class ForwardOrbitPath
         else
         {
             var vRel = (inertial.Velocity - VelAt(vel0, newBodyId)).Magnitude;
-            var chord = 2.0 * soi / System.Math.Max(vRel, 1.0);
+            // Twice the straight-line crossing time: a bent path inside the sphere takes longer than the chord, and the radius cap ends the walk at the exit.
+            var chord = 4.0 * soi / System.Math.Max(vRel, 1.0);
             if (chord > 0 && double.IsFinite(chord))
                 span = System.Math.Min(span, chord);
         }
 
+        // Plan 970: even steps in true anomaly (a flyby's bend at periapsis got one or two chords with even time steps).
+        var patchTimes = TimesByTrueAnomaly(newBody.Mu, elNew, tCross, tCross + span, samples, captured ? 0 : soi * 1.1);
         var pts = new List<Point>(samples);
         var denom = samples - 1;
         for (var i = 0; i < samples; i++)
         {
-            var t = tCross + span * i / denom;
+            var t = patchTimes is null ? tCross + span * i / denom : patchTimes[i];
             PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
             if (!pos.TryGetValue(newBodyId, out var centre))
                 break;
@@ -486,6 +494,121 @@ public static class ForwardOrbitPath
     {
         PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out _);
         return pos.TryGetValue(id, out var c) ? c : Vec3.Zero;
+    }
+
+    /// <summary>
+    /// Times for <paramref name="samples"/> points spread evenly in true anomaly between <paramref name="tStart"/> and <paramref name="tEnd"/> (the first and last are those
+    /// times exactly). Even time steps on an open or eccentric conic leave the whole bend at periapsis to one or two chords (a flyby of a moon at 104 km was drawn with a
+    /// handful of long segments); even angle keeps the turn between neighbours bounded wherever the craft is. <paramref name="rMax"/> (0: none) stops the walk at that
+    /// radius when the conic reaches it before <paramref name="tEnd"/>. Null when the conic cannot be walked this way (the caller keeps even time steps).
+    /// </summary>
+    private static double[]? TimesByTrueAnomaly(double mu, OrbitalElements el, double tStart, double tEnd, int samples, double rMax)
+    {
+        var e = el.Eccentricity;
+        var a = el.SemiMajorAxis;
+        if (samples < 3 || !(tEnd > tStart) || mu <= 0 || !double.IsFinite(tEnd))
+            return null;
+        var n = TwoBody.MeanMotion(mu, a);
+        if (!(n > 0) || !double.IsFinite(n))
+            return null;
+
+        var bound = e < 1.0;
+        var m0 = el.MeanAnomaly + n * (tStart - el.Epoch);
+        var m1 = el.MeanAnomaly + n * (tEnd - el.Epoch);
+        double nu0, nu1;
+        if (bound)
+        {
+            nu0 = NuFromEllipticE(UnwrappedE(m0, e), e);
+            nu1 = NuFromEllipticE(UnwrappedE(m1, e), e);
+        }
+        else
+        {
+            nu0 = NuFromHyperbolicF(TwoBody.SolveKeplerHyperbolic(m0, e), e);
+            nu1 = NuFromHyperbolicF(TwoBody.SolveKeplerHyperbolic(m1, e), e);
+        }
+
+        if (rMax > 0)
+        {
+            var p = a * (1.0 - e * e);
+            var c = (p / rMax - 1.0) / e;
+            if (c >= -1.0 && c <= 1.0)
+            {
+                var cap = System.Math.Acos(c);
+                if (cap > nu0 && cap < nu1)
+                    nu1 = cap;
+            }
+        }
+
+        if (!(nu1 > nu0) || !double.IsFinite(nu0) || !double.IsFinite(nu1))
+            return null;
+
+        var times = new double[samples];
+        times[0] = tStart;
+        var denom = samples - 1;
+        for (var i = 1; i < denom; i++)
+        {
+            var nu = nu0 + (nu1 - nu0) * i / denom;
+            double m;
+            if (bound)
+            {
+                var ea = EllipticEFromNu(nu, e);
+                m = ea - e * System.Math.Sin(ea);
+            }
+            else
+            {
+                var f = HyperbolicFFromNu(nu, e);
+                m = e * System.Math.Sinh(f) - f;
+            }
+
+            var t = tStart + (m - m0) / n;
+            times[i] = System.Math.Min(System.Math.Max(t, times[i - 1]), tEnd);
+        }
+
+        // The last sample is where the walk ends: tEnd, or the time of the radius cap.
+        double mEnd;
+        if (bound)
+        {
+            var ea = EllipticEFromNu(nu1, e);
+            mEnd = ea - e * System.Math.Sin(ea);
+        }
+        else
+        {
+            var f = HyperbolicFFromNu(nu1, e);
+            mEnd = e * System.Math.Sinh(f) - f;
+        }
+
+        times[denom] = System.Math.Min(System.Math.Max(tStart + (mEnd - m0) / n, times[denom - 1]), tEnd);
+        return times;
+    }
+
+    private static double UnwrappedE(double meanAnomaly, double e)
+    {
+        var turns = System.Math.Floor(meanAnomaly / OrbitalMath.TwoPi);
+        return TwoBody.SolveKeplerElliptical(OrbitalMath.WrapTwoPi(meanAnomaly), e) + turns * OrbitalMath.TwoPi;
+    }
+
+    private static double NuFromEllipticE(double ea, double e)
+    {
+        var k = System.Math.Round(ea / OrbitalMath.TwoPi);
+        var er = ea - k * OrbitalMath.TwoPi;
+        return 2.0 * System.Math.Atan(System.Math.Sqrt((1.0 + e) / (1.0 - e)) * System.Math.Tan(er / 2.0)) + k * OrbitalMath.TwoPi;
+    }
+
+    private static double EllipticEFromNu(double nu, double e)
+    {
+        var k = System.Math.Round(nu / OrbitalMath.TwoPi);
+        var nr = nu - k * OrbitalMath.TwoPi;
+        return 2.0 * System.Math.Atan(System.Math.Sqrt((1.0 - e) / (1.0 + e)) * System.Math.Tan(nr / 2.0)) + k * OrbitalMath.TwoPi;
+    }
+
+    private static double NuFromHyperbolicF(double f, double e) =>
+        2.0 * System.Math.Atan(System.Math.Sqrt((e + 1.0) / (e - 1.0)) * System.Math.Tanh(f / 2.0));
+
+    private static double HyperbolicFFromNu(double nu, double e)
+    {
+        var x = System.Math.Sqrt((e - 1.0) / (e + 1.0)) * System.Math.Tan(nu / 2.0);
+        x = System.Math.Min(System.Math.Max(x, -1.0 + 1e-12), 1.0 - 1e-12);
+        return 2.0 * 0.5 * System.Math.Log((1.0 + x) / (1.0 - x));
     }
 
     private static bool TrySpan(double mu, OrbitalElements el, double soiRadius, out double span, out bool bound)

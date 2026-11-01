@@ -139,6 +139,61 @@ public class ForwardOrbitPathTests
             $"than near apoapsis (min gap {minDistNearApoapsis:E3})");
     }
 
+    private static double MaxTurn(IReadOnlyList<ForwardOrbitPath.Point> pts)
+    {
+        var worst = 0.0;
+        for (var i = 2; i < pts.Count; i++)
+        {
+            var d0 = pts[i - 1].Relative - pts[i - 2].Relative;
+            var d1 = pts[i].Relative - pts[i - 1].Relative;
+            var c = Vec3.Dot(d0, d1) / (d0.Magnitude * d1.Magnitude);
+            worst = System.Math.Max(worst, System.Math.Acos(System.Math.Clamp(c, -1.0, 1.0)));
+        }
+
+        return worst;
+    }
+
+    [Fact]
+    public void Hyperbolic_flyby_inside_child_soi_is_finely_sampled_for_every_eccentricity_and_start()
+    {
+        // Plan 970: a moon flyby (periapsis 3.04e5 m about mu 1e12, sphere 5e6 m) was drawn with a few long chords because the open path was walked in even time steps.
+        const double rp = 3.04e5;
+        foreach (var e in new[] { 1.0005, 1.001, 1.01, 1.05, 1.3, 2.0, 4.0 })
+        {
+            // Start points inside the sphere: fractions of the mean anomaly at the sphere's radius.
+            var coshSoi = ((SoiChild / (rp / (e - 1.0))) + 1.0) / e;
+            var fSoi = System.Math.Acosh(coshSoi);
+            var mSoi = e * System.Math.Sinh(fSoi) - fSoi;
+            foreach (var m0 in new[] { 0.0, -0.8 * mSoi, 0.5 * mSoi })
+            {
+                var el = new OrbitalElements(-rp / (e - 1.0), e, 0, 0, 0, m0, 0, ChildId);
+                var vessel = new RailsVessel(ChildId, el, 0);
+                var path = ForwardOrbitPath.Sample(vessel, Catalogue, Positions, null, startUt: 0, maxSamples: 128);
+                var turn = MaxTurn(path.Current);
+                Assert.True(path.Current.Count >= 60, $"e={e} M0={m0}: only {path.Current.Count} points");
+                Assert.True(turn < 0.12, $"e={e} M0={m0}: worst turn {turn:F3} rad over {path.Current.Count} points");
+            }
+        }
+    }
+
+    [Fact]
+    public void Patch_through_child_soi_is_finely_sampled_across_a_sweep_of_apoapsis()
+    {
+        const double rp = 2e7;
+        for (var k = -6; k <= 6; k++)
+        {
+            var ra = 1.0e8 + k * 4e5;
+            var a = 0.5 * (rp + ra);
+            var e = (ra - rp) / (ra + rp);
+            var el = new OrbitalElements(a, e, 0, System.Math.PI, 0, 0, 0, ParentId);
+            var path = ForwardOrbitPath.Sample(new RailsVessel(ParentId, el, 0), Catalogue, Positions, null, startUt: 0, maxSamples: 128);
+            if (path.Next.Count < 3)
+                continue;
+            var turn = MaxTurn(path.Next);
+            Assert.True(turn < 0.2, $"ra={ra:E3}: worst turn {turn:F3} rad over {path.Next.Count} points");
+        }
+    }
+
     [Fact]
     public void Captured_patch_is_limited_to_half_period()
     {

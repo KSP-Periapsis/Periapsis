@@ -42,6 +42,10 @@ public sealed partial class MapView : Node3D
     private readonly OrbitLineSet _set = new();
     private readonly Dictionary<int, (Node3D Root, MeshInstance3D Sphere)> _spheres = new();
     private readonly Dictionary<int, Vector2> _bodyScreen = new();
+    private readonly Dictionary<int, double> _bodyRadiusPixels = new();
+
+    /// <summary>The drawn radius in pixels of a pickable body this frame (harness).</summary>
+    public IReadOnlyDictionary<int, double> BodyRadiusPixels => _bodyRadiusPixels;
     private int _nameFamily = -1;
     private float _nameSystemFade = 1f;
 
@@ -419,14 +423,20 @@ public sealed partial class MapView : Node3D
         var best = double.MaxValue;
         var bestBody = -1;
         var bestVessel = -1;
+        var bestRadius = double.MaxValue;
         foreach (var pair in _bodyScreen)
         {
-            var d = pair.Value.DistanceSquaredTo(screen);
-            if (d < best)
+            // Plan 970: the distance is to the disc's edge (0 anywhere inside it), as the target pick does; a click on a big disc away from its centre missed.
+            _bodyRadiusPixels.TryGetValue(pair.Key, out var radiusPixels);
+            var edge = System.Math.Max(0.0, pair.Value.DistanceTo(screen) - radiusPixels);
+            var d = edge * edge;
+            // Inside several discs (a moon in front of its planet): the smaller one on screen.
+            if (d < best || (d <= best && radiusPixels < bestRadius))
             {
                 best = d;
                 bestBody = pair.Key;
                 bestVessel = -1;
+                bestRadius = radiusPixels;
             }
         }
         if (StationMode)
@@ -445,7 +455,7 @@ public sealed partial class MapView : Node3D
                 }
             }
         }
-        else if (_markers.Screen.TryGetValue(VesselKey, out var vesselScreen) && vesselScreen.DistanceSquaredTo(screen) < best)
+        else if (_markers.Screen.TryGetValue(VesselKey, out var vesselScreen) && vesselScreen.DistanceSquaredTo(screen) <= best)
         {
             best = vesselScreen.DistanceSquaredTo(screen);
             bestBody = -1;
@@ -742,6 +752,7 @@ public sealed partial class MapView : Node3D
         var camPos = _camera.GlobalPosition;
         var family = OrbitLines.FamilyBodyId(LodBodyId(world), ParentOf(world, LodBodyId(world)));
         _bodyScreen.Clear();
+        _bodyRadiusPixels.Clear();
         BodyNames.Clear(); // plan 515: only this frame's names (a body left out of the named set kept a stale one)
         _nameFamily = family;
         _nameSystemFade = family >= 0 && family != OrbitLines.StarBodyId
@@ -778,7 +789,11 @@ public sealed partial class MapView : Node3D
                 entry.Root.Visible = iconVisible;
             // Plan 382: a moon whose orbit is too small on screen sits on its parent: the parent stands for both, so it is no pick target of its own.
             if (!_camera.IsPositionBehind(mapPosition) && IsBodyPickable(world, body, family))
+            {
                 _bodyScreen[body.Id] = _camera.UnprojectPosition(mapPosition);
+                var distanceUnits = (mapPosition - camPos).Length();
+                _bodyRadiusPixels[body.Id] = distanceUnits > 1e-9f ? radius / distanceUnits * PixelsPerRadian() : 0.0;
+            }
         }
 
         // One light for the whole map, from the star towards the focus.
