@@ -134,6 +134,16 @@ public static class CometRules
     /// <summary>The radius of a comet class (E to I) in metres.</summary>
     public static double Radius(int sizeClass) => RadiusMetres[System.Math.Max(4, System.Math.Min(8, sizeClass))];
 
+    /// <summary><c>vesselRangeOrbitLoadOverride</c>: a comet is drawn from this far, metres [C] (a rock's is 100 km, plan 688 [H]).</summary>
+    public const double LoadRangeMetres = 150_000.0;
+
+    /// <summary><c>vesselRangeOrbitUnloadOverride</c>: a drawn comet stays drawn out to this, metres [C].</summary>
+    public const double UnloadRangeMetres = 151_000.0;
+
+    /// <summary>How far from the controlled vessel an object is drawn: a comet by its own range, with the unload margin once drawn; a rock by <paramref name="rockRange"/>.</summary>
+    public static double DrawRange(bool isComet, bool alreadyDrawn, double rockRange) =>
+        isComet ? (alreadyDrawn ? UnloadRangeMetres : LoadRangeMetres) : rockRange;
+
     // ---- COMET_MANAGER: what is drawn [C] ----
 
     /// <summary><c>minVFXStartDistance</c>: how far from the star (home SMA multiples) a comet's effect starts, lowest [C].</summary>

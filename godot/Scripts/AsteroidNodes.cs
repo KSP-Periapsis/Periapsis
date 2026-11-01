@@ -70,7 +70,9 @@ public sealed class AsteroidNodes
                 continue;
             var vessel = frame.Vessels[i];
             var p = vessel.CameraLocalPositionExact;
-            if (p.Magnitude > DrawRangeMetres)
+            // Plan 1093: a comet is drawn from its own range (the install's vesselRange overrides), with the unload margin once drawn.
+            var drawn = _nodes.TryGetValue(i, out var existing) && existing.Visible;
+            if (p.Magnitude > CometRules.DrawRange(rock.IsComet, drawn, DrawRangeMetres))
                 continue;
             if (!_nodes.TryGetValue(i, out var node))
             {

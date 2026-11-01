@@ -49,6 +49,15 @@ public class CometTests
 
     private static double One(ConfigNode node, string key) => Inv(node.GetValues(key)[0].Trim());
 
+    [Fact]
+    public void A_comet_is_drawn_from_150_km_and_stays_to_151_km_while_a_rock_keeps_its_own_range()
+    {
+        Assert.Equal(150_000.0, CometRules.DrawRange(true, false, 100_000.0), 6);
+        Assert.Equal(151_000.0, CometRules.DrawRange(true, true, 100_000.0), 6);
+        Assert.Equal(100_000.0, CometRules.DrawRange(false, true, 100_000.0), 6);
+        Assert.Equal(100_000.0, CometRules.DrawRange(false, false, 100_000.0), 6);
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Install_the_orbit_types_and_the_managers_numbers_are_the_files()
@@ -101,6 +110,9 @@ public class CometTests
         Assert.Equal(CometRules.GravityFadeStartAddition, One(manager, "gravityAdditionForVFXFadeStart"));
         Assert.Equal(CometRules.GravityFadeEndMultiplier, One(manager, "gravityMultiplierForVFXFadeEnd"));
         Assert.Equal(CometRules.GravityFadeEndSubtraction, One(manager, "gravitySubtractionForVFXFadeEnd"));
+
+        Assert.Equal(CometRules.LoadRangeMetres, One(manager, "vesselRangeOrbitLoadOverride"));
+        Assert.Equal(CometRules.UnloadRangeMetres, One(manager, "vesselRangeOrbitUnloadOverride"));
 
         // The curves, at their own keys.
         foreach (var key in manager.Nodes.Single(n => n.Name == "maxCometsPerUntrackedObjects").GetValues("key"))
