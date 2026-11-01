@@ -19,3 +19,5 @@ The original keeps no crew in the `.craft` file either, so the state goes in a f
 ## Outcome
 
 `EditorCrewRestartTests` (5): lab with two named scientists restored after a fresh load; hitchhiker can with 4 Empty seats plus the lab's two names restored together; a gone scientist falls back to the default fill; no crew and no identity deletes the file; saved identity survives and the confirm rule (own file no, after Clear yes, other craft yes, new name no). `CrewManifestSurvivesRevertTests`, `EditorCraftFilesTests` pass. Godot head builds, 0 warnings. No harness scenario was run (no editor harness drives a restart; the head wiring is a few lines and is covered by the build).
+
+Follow-up: a crew choice alone marks the autosave dirty (`EditorChangeWatch` on `EditorCrewAssignment.Version`, read by `TickAutosave`), and the editor writes the autosave and crew file when the tree exits or the window close is requested while it is active (`EditorChangeWatchTests`).

@@ -505,7 +505,18 @@ public sealed partial class VesselEditor : Node
     public EditorPartModels Models => _models;
 
     // Plan 700: the templates are models outside the tree; only the editor that built them can free them.
-    public override void _ExitTree() => _models.FreeTemplates();
+    public override void _ExitTree()
+    {
+        if (Active)
+            WriteAutosave(); // plan 1270: quitting from inside the editor keeps the craft, its crew and its saved identity
+        _models.FreeTemplates();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest && Active)
+            WriteAutosave(); // plan 1270: the window's close button
+    }
 
     /// <summary>Env <c>PERIAPSIS_EDITOR_TIER=1..3</c> (harness): builds that tier's room whatever the game's level is.</summary>
     public const string TierVariable = "PERIAPSIS_EDITOR_TIER";
@@ -1467,11 +1478,14 @@ public sealed partial class VesselEditor : Node
 
     private double _autosaveClock;
     private bool _autosaveDirty;
+    private readonly EditorChangeWatch _crewWatch = new();
 
     /// <summary>Plan 397: the periodic autosave's clock, run from <see cref="_Process"/>. True when it wrote the file this call.</summary>
     public bool TickAutosave(double delta)
     {
         _autosaveClock += delta;
+        if (_crewWatch.Changed(_crew.Version))
+            _autosaveDirty = true; // plan 1270: a crew choice alone is an unsaved change (it is written beside the autosave)
         if (_autosaveClock < AutosaveIntervalSeconds)
             return false;
         _autosaveClock = 0;

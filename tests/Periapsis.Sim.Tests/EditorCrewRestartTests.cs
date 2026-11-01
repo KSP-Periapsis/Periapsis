@@ -150,3 +150,21 @@ public sealed class EditorCrewRestartTests
         }
     }
 }
+
+/// <summary>Plan 1270: a crew choice alone is noticed as a change (the periodic autosave then writes the crew file).</summary>
+public sealed class EditorChangeWatchTests
+{
+    [Fact]
+    public void A_crew_choice_changes_the_stamp_and_is_seen_once()
+    {
+        var crew = new EditorCrewAssignment(new CrewRoster(new[] { new CrewMember("Ada", CrewRole.Pilot, CrewStatus.Available) }));
+        var watch = new EditorChangeWatch();
+        Assert.True(watch.Changed(crew.Version)); // the first look
+        Assert.False(watch.Changed(crew.Version)); // nothing since
+        Assert.True(crew.Set(0, 0, 1, EditorCrewAssignment.Empty));
+        Assert.True(watch.Changed(crew.Version)); // a seat choice
+        Assert.False(watch.Changed(crew.Version));
+        crew.Reset();
+        Assert.True(watch.Changed(crew.Version)); // back to the default fill
+    }
+}
