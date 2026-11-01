@@ -24,25 +24,17 @@ degrees of the relative position direction, and nothing in `DemoFreePlaySession`
 in a live rendezvous: a target that is a loaded (physics) vessel, the Docking view at under 2 km, and whether the owner's
 button press reached `StabilityHoldMode.Target` (the buttons now read "hold Target" on hover).
 
-### "Pea" capsules: bottom node too high, inside the integrated decoupler - [reported, owner 2026-10-31]
+### KV capsules ("pea" is the KV-2): the integrated cradle is not jettisoned, and the ablator does not ablate - [reported, owner 2026-10-31]
 
-Both "pea" capsules (the small capsules with an integrated decoupler at the bottom; find them in the install by the
-owner's name in their titles) attach their bottom node at the capsule body's bottom, not at the bottom of the integrated
-decoupler, so the part below sits inside the decoupler. Compare the config's `node_stack_bottom` (and any variant or
-`ModuleDecouple` / model offset that moves it) with where our editor places the node and the drawn model's bottom;
-check node scaling (`rescaleFactor`, `scale`) for these parts. Test by numbers: the node at the drawn mesh's lowest
-point within 1 cm.
-Owner, later: staging the pea capsule must also release the cradle around it (its integrated decoupler/shroud part of
-the model jettisoned and drawn as separate debris, as the part's decouple/jettison modules say); today nothing comes off.
-Owner: the pea's heat shield ablator did not ablate on re-entry. Possibly because the cradle still covers the underside
-(the shield is occluded, so it takes no flux), or the ablator module is not read for this part. After the cradle fix,
-check by numbers that the ablator resource drops during a re-entry at the usual speed.
-
-### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
-
-The `GearSmall` (LY-10) drawn strut never moves with suspension compression; the `wheels` harness now skips the
-strut-slope check for a strut that does not move. Check which transform the original's wheel suspension module names for
-this part and whether we bind it.
+Owner: staging a KV capsule must also release the cradle around it (the model object named `Jettison`, the mesh of the
+`vostok` ring with children `JCOL1`/`JCOL2`, which the part's `ModuleAnchoredDecoupler` names as its `anchorName`),
+drawn as separate debris; today nothing comes off. Needs a per-part "jettison this object" state in the sim snapshot and a
+debris draw; the node half is done (plan 840).
+Owner: the pea's heat shield ablator did not ablate on re-entry. `ModuleAblator` is read for all eight stock parts that
+carry it (`AblatorDataTests`), so "not read" is ruled out. Possibly the cradle still covers the underside (occluded, no
+flux). After the cradle fix, check by numbers that the ablator resource drops during a re-entry at the usual speed.
+Also open: `PartMeshBounds`/`PartHullPoints`/the drag cube read the KV and Mk2 capsule meshes without the `MODEL` block's
+`position` (0.2 and 0.25 m up), so their hull and collision bounds sit that far low.
 
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 

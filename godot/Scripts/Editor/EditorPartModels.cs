@@ -260,6 +260,12 @@ public sealed class EditorPartModels
         return x == 1 && y == 1 && z == 1 ? null : new Vector3((float)x, (float)y, (float)z);
     }
 
+    private static Vector3? BlockPosition(PartDefinition def)
+    {
+        var (x, y, z) = PartModelBlockPosition.Read(def);
+        return x == 0 && y == 0 && z == 0 ? null : new Vector3((float)x, (float)y, (float)z);
+    }
+
     private Node3D BuildTemplate(string partName)
     {
         if (Definition(partName) is { } def)
@@ -272,7 +278,7 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path);
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def));
+                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
                     PartLightNodes.PrepareTemplate(built, def, model);
                     return built;

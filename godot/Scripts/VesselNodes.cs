@@ -154,6 +154,12 @@ public sealed class VesselNodes
         return x == 1 && y == 1 && z == 1 ? null : new Vector3((float)x, (float)y, (float)z);
     }
 
+    private static Vector3? ModelBlockPosition(PartDefinition def)
+    {
+        var (x, y, z) = PartModelBlockPosition.Read(def);
+        return x == 0 && y == 0 && z == 0 ? null : new Vector3((float)x, (float)y, (float)z);
+    }
+
     private static List<T> PickBy<T>(List<T> source, int[] map)
     {
         var result = new List<T>(map.Length);
@@ -1727,7 +1733,7 @@ public sealed class VesselNodes
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
-                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def));
+                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def), blockPosition: ModelBlockPosition(def));
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.models-build", ref tplLap);
                     PartLightNodes.PrepareTemplate(built, def, model);
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.lights-prep", ref tplLap);

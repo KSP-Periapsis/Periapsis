@@ -541,7 +541,7 @@ public sealed class PartStateCheck
                 var noseClockwiseDeg = _noseClockwiseUnwrapped * 180.0 / Math.PI;
                 var turnSenseOk = noseClockwiseDeg > 5.0 && _steerNodeClockwiseMaxDeg > 1.0 && _spinSenseFrames > 0 && _spinAboutLeftSumRad > 0;
                 // Plan 645: a strut whose spring compressed more than a millimetre over the run must have been drawn moving into the hull with it (slope above zero).
-                // (a strut the drawn model does not move at all, the LY-10's, has nothing to compare: its own plan, not this check's)
+                // (a strut that never moved would have nothing to compare and is skipped; plan 840 made the LY-10's slide along its own axis, so it is compared now)
                 var strutOk = _strutSums.Values.All(s => s.Sq < 1e-8 || s.Dy2 < 1e-12 || s.Cross / s.Sq > 0.0);
                 // The hinge's axis is the model's own, canted a little and rolled with the craft in a turn: it only has to stay within about 60 degrees of up.
                 var steerWorldOk = _steerPerWheel.Values.All(r => r.MaxErrorDeg < SteerWorldToleranceDegrees && r.MinAboutUp > 0.5);
