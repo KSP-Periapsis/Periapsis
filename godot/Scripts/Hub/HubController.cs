@@ -121,32 +121,10 @@ public sealed partial class HubController : Node
             var east = north.Cross(up).Normalized();
             _camera.SetBearing(CameraFramingRules.HubFlagBearingDegrees, north, east);
             _bearingPending = false;
-            _lastNorthAngle = null;
         }
-        FollowBodySpin(up);
+        // Plan 910: no per-frame yaw compensation for the body's spin here any more (plan 332 had it): the camera's frame is tied to the surface's north
+        // (OrbitCamera.SurfaceBasis, plan 830), so the bearing to the ground holds by itself; compensating as well turned the hub with a warp.
         return FlagCentre ?? up * (float)LookHeightMetres;
-    }
-
-    private double? _lastNorthAngle;
-
-    /// <summary>
-    /// Plan 332: the camera's yaw is measured in a frame built from the site's up by shortest arc, which twists against the ground as the body spins under the camera (a warp
-    /// to the morning turned the whole space centre on screen). The surface's north (the sim pole projected on the tangent plane) is fixed on the ground, so each frame the yaw
-    /// moves by how far north has turned in that frame: the camera keeps its bearing to the ground, and during a warp only the sky and the sun move.
-    /// </summary>
-    private void FollowBodySpin(Vector3 up)
-    {
-        var north = Vector3.Up - up * Vector3.Up.Dot(up);
-        if (north.LengthSquared() < 1e-12)
-            return;
-        var local = new Basis(new Quaternion(Vector3.Up, up)).Inverse() * north.Normalized();
-        var angle = Math.Atan2(local.X, local.Z);
-        if (_lastNorthAngle is double last)
-        {
-            var delta = Math.IEEERemainder(angle - last, 2.0 * Math.PI);
-            _camera.YawDegrees += delta * 180.0 / Math.PI;
-        }
-        _lastNorthAngle = angle;
     }
 
     /// <summary>Stops the facilities taking the mouse while a window (the craft picker, the settings) is over the hub.</summary>
