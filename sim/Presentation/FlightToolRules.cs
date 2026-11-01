@@ -150,7 +150,11 @@ public static class DockingToolModel
             return "target: " + session.TargetName + (session.TargetKind == TargetKind.Body ? " (body)" : " (waypoint)")
                 + (hud?.TargetDistanceMetres is { } distance ? "  " + FlightToolText.Distance(distance) : "")
                 + (hud?.TargetRelativeSpeedMetresPerSecond is { } speed ? "  " + speed.ToString("F1", Inv) + " m/s" : "");
-        return TargetLine(session.TargetVesselIndex, hud?.TargetDistanceMetres, hud?.TargetRelativeSpeedMetresPerSecond);
+        var line = TargetLine(session.TargetVesselIndex, hud?.TargetDistanceMetres, hud?.TargetRelativeSpeedMetresPerSecond);
+        // Plan 1350: a docking port as the target: its name, and how far the two ports are from facing each other.
+        if (session.TargetPortPartId is not null)
+            line += "  port" + (session.TargetPortAlignmentDegrees() is { } alignment ? "  " + alignment.ToString("F0", Inv) + " deg off axis" : "");
+        return line;
     }
 
     /// <summary>The rail badge for a session now (the distance to the target of either kind).</summary>

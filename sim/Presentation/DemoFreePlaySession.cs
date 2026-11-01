@@ -4488,6 +4488,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         private set
         {
             _targetVesselIndex = value;
+            if (value is null)
+                _targetPartId = null; // plan 1350
             // Plan 416: one target at a time, a vessel or a body.
             if (value is not null)
             {
@@ -4858,6 +4860,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var i = (start + step) % World.Vessels.Count;
             if (i != PrimaryVesselIndex && World.Vessels[i].Kind != VesselKind.GroundFixture)
             {
+                _targetPartId = null; // plan 1350
                 TargetVesselIndex = i;
                 return;
             }

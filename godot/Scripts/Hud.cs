@@ -146,20 +146,41 @@ public partial class Hud : CanvasLayer
     /// <summary>
     /// Plan 416: opens the popup for vessel <paramref name="index"/> at a screen position: set or clear it as the target, or take control of it (the Vessels tool's refusals apply).
     /// </summary>
-    public void OpenVesselMenu(int index, Vector2 screen)
+    public void OpenVesselMenu(int index, Vector2 screen, string? partInstanceId = null)
     {
         if (TargetPopup is null || index <= DemoFreePlaySession.PrimaryVesselIndex || index >= _session.World.Vessels.Count)
             return;
         var name = string.IsNullOrEmpty(_session.World.Vessels[index].Vessel.Name) ? "Vessel " + index : _session.World.Vessels[index].Vessel.Name!;
         var refusal = _session.SwitchRefusal(index);
-        TargetPopup.OpenAt(screen, name, _session.TargetVesselIndex == index,
+        var switchEntry = new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => _session.SwitchControlTo(index), refusal is null);
+        // Plan 1350: a right click on a docking port of another vessel targets the port (its position and its docking axis); "Target vessel" still targets the whole craft.
+        if (_session.IsTargetablePort(index, partInstanceId))
+        {
+            var portId = partInstanceId!;
+            var portIsTarget = _session.TargetVesselIndex == index && _session.TargetPortPartId == portId;
+            var vesselEntry = new TargetMenu.Entry("Target vessel", "Target the whole vessel, not this port", () =>
+            {
+                if (_session.SetTarget(index) is { } failedVessel)
+                    _log("[Periapsis.Godot] cannot target: " + failedVessel);
+            });
+            TargetPopup.OpenAt(screen, name + " (docking port)", portIsTarget,
+                () =>
+                {
+                    if (_session.SetTargetPort(index, portId) is { } failed)
+                        _log("[Periapsis.Godot] cannot target: " + failed);
+                },
+                () => _session.ClearTarget(),
+                new[] { vesselEntry, switchEntry });
+            return;
+        }
+        TargetPopup.OpenAt(screen, name, _session.TargetVesselIndex == index && _session.TargetPortPartId is null,
             () =>
             {
                 if (_session.SetTarget(index) is { } failed)
                     _log("[Periapsis.Godot] cannot target: " + failed);
             },
             () => _session.ClearTarget(),
-            new[] { new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => _session.SwitchControlTo(index), refusal is null) });
+            new[] { switchEntry });
     }
 
     /// <summary>The flight menu (plan 273): Space Centre and Settings; null until the node is in the tree.</summary>

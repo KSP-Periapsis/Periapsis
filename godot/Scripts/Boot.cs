@@ -922,7 +922,7 @@ public partial class Boot : Node3D
             if (right && flightSession.PrimaryKind !=Periapsis.Sim.World.VesselKind.Eva)
             {
                 _hud?.Windows?.HandleWorldClick(vessel, null, position);
-                _hud?.OpenVesselMenu(vessel, position);
+                _hud?.OpenVesselMenu(vessel, position, partId); // plan 1350: a docking port is offered as the target itself
             }
             else
             {

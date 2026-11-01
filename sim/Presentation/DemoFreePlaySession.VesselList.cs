@@ -97,6 +97,7 @@ public sealed partial class DemoFreePlaySession
             return "no such vessel";
         if (World.Vessels[index].Kind == VesselKind.GroundFixture)
             return "a released clamp cannot be targeted";
+        _targetPartId = null; // plan 1350: the whole vessel (SetTargetPort sets the port after this)
         TargetVesselIndex = index;
         return null;
     }

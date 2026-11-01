@@ -80,6 +80,7 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return "no vessel to target from";
         _targetVesselIndex = null;
+        _targetPartId = null;
         TargetBodyId = null;
         _targetWaypoint = waypoint;
         _targetWaypointRadius = ContractWaypointMarkerRadius(waypoint) ?? 0.0;
@@ -120,7 +121,10 @@ public sealed partial class DemoFreePlaySession
                 return "body " + bodyId.ToString(CultureInfo.InvariantCulture);
             }
             if (TargetVesselIndex is int index && index >= 0 && index < World.Vessels.Count)
-                return string.IsNullOrEmpty(World.Vessels[index].Vessel.Name) ? "vessel " + index.ToString(CultureInfo.InvariantCulture) : World.Vessels[index].Vessel.Name;
+            {
+                var vesselName = string.IsNullOrEmpty(World.Vessels[index].Vessel.Name) ? "vessel " + index.ToString(CultureInfo.InvariantCulture) : World.Vessels[index].Vessel.Name;
+                return TargetPortPartId is null ? vesselName : vesselName + " (docking port)"; // plan 1350
+            }
             return null;
         }
     }
@@ -139,6 +143,7 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return "no vessel to target from";
         _targetVesselIndex = null;
+        _targetPartId = null;
         _targetWaypoint = null;
         TargetBodyId = bodyId;
         ResetTargetApproachCache();
@@ -149,6 +154,7 @@ public sealed partial class DemoFreePlaySession
     public void ClearTarget()
     {
         _targetVesselIndex = null;
+        _targetPartId = null;
         _targetWaypoint = null;
         TargetBodyId = null;
         _targetModeLatched = false;
@@ -223,7 +229,7 @@ public sealed partial class DemoFreePlaySession
             var other = PositionOf(i, selfBody) is { } live
                 ? new StateVector(live.Position, live.Velocity)
                 : vessel.RelativeState(selfBody.Mu);
-            position = other.Position - self.Position;
+            position = other.Position + TargetPortOffset() - self.Position; // plan 1350: a docking port target is the port, not the vessel's centre
             velocity = other.Velocity - self.Velocity;
             return true;
         }
@@ -235,7 +241,7 @@ public sealed partial class DemoFreePlaySession
         var state = PositionOf(i, otherBody) is { } liveOther
             ? new StateVector(liveOther.Position, liveOther.Velocity)
             : vessel.RelativeState(otherBody.Mu);
-        position = centre + state.Position - self.Position;
+        position = centre + state.Position + TargetPortOffset() - self.Position;
         velocity = centreVelocity + state.Velocity - self.Velocity;
         return true;
     }
@@ -508,11 +514,15 @@ public sealed partial class DemoFreePlaySession
                     if (string.Equals(World.Vessels[k].Vessel.Name ?? "", name, StringComparison.Ordinal))
                         before++;
                 }
-                return "vessel:" + name + "#" + before.ToString(CultureInfo.InvariantCulture);
+                var vesselKey = "vessel:" + name + "#" + before.ToString(CultureInfo.InvariantCulture);
+                return TargetPortPartId is { } port ? vesselKey + PortKeyMarker + port : vesselKey; // plan 1350
             }
             return null;
         }
     }
+
+    /// <summary>Plan 1350: separates a docking port's part instance id from the vessel in <see cref="TargetKey"/> (<c>vessel:Name#2|port:partId</c>).</summary>
+    private const string PortKeyMarker = "|port:";
 
     /// <summary>Writes the controlled vessel's target onto its record (a save, a change of control).</summary>
     private void CommitTargetToWorld()
@@ -547,6 +557,12 @@ public sealed partial class DemoFreePlaySession
         if (!key.StartsWith("vessel:", StringComparison.Ordinal))
             return false;
         var rest = key.Substring(7);
+        string? portId = null;
+        if (rest.LastIndexOf(PortKeyMarker, StringComparison.Ordinal) is var marker and >= 0)
+        {
+            portId = rest.Substring(marker + PortKeyMarker.Length);
+            rest = rest.Substring(0, marker);
+        }
         var hash = rest.LastIndexOf('#');
         if (hash < 0 || !int.TryParse(rest.AsSpan(hash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ordinal))
             return false;
@@ -556,8 +572,13 @@ public sealed partial class DemoFreePlaySession
         {
             if (!string.Equals(World.Vessels[i].Vessel.Name ?? "", name, StringComparison.Ordinal))
                 continue;
-            if (seen++ == ordinal)
-                return SetTarget(i) is null;
+            if (seen++ != ordinal)
+                continue;
+            if (SetTarget(i) is not null)
+                return false;
+            if (portId is not null)
+                SetTargetPort(i, portId); // plan 1350: a port that is gone leaves the vessel as the target
+            return true;
         }
         return false;
     }

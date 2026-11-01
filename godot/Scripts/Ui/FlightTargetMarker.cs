@@ -53,6 +53,8 @@ public sealed partial class FlightTargetMarker : Control
             && _session.TryGetTargetRelativeMotion(out var delta, out _) && InRange(delta.Magnitude))
         {
             var world = GodotFrames.Position(frame.Vessels[index]);
+            if (_session.TargetPortGeometry() is { } port)
+                world += GodotFrames.Direction(port.Offset); // plan 1350: the marker sits on the targeted docking port
             var size = GetViewportRect().Size;
             if (!camera.IsPositionBehind(world))
             {
