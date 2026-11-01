@@ -1007,7 +1007,9 @@ public sealed partial class EditorPlacementController : Node
             return false;
         var entry = draft.Entries[hit.Index];
         // Plan 633 (owner choice): a click on any part of a loose (not connected to the root) assembly takes the whole assembly, from its top part down.
-        if (!draft.IsConnectedToRoot(entry.EntryId))
+        // A copy (Shift) of a part of a loose assembly is that one part only (owner, 2026-11-01); a copy of an attached part keeps the branch beneath it, as the original's copy does.
+        var looseSingleCopy = duplicate && !draft.IsConnectedToRoot(entry.EntryId);
+        if (!looseSingleCopy && !draft.IsConnectedToRoot(entry.EntryId))
         {
             var guard = 0;
             while (entry.ParentEntryId is string upId && draft.TryGetEntry(upId, out var up) && guard++ < 10000)
@@ -1015,7 +1017,7 @@ public sealed partial class EditorPlacementController : Node
         }
         if (_models.Definition(entry.PartName) is not { } part)
             return false;
-        var subtree = draft.GetSubtree(entry.EntryId);
+        var subtree = looseSingleCopy ? (IReadOnlyList<EditorAssemblyDraftEntry>)new[] { entry } : draft.GetSubtree(entry.EntryId);
         if (subtree.Count == 0)
             return false;
         var copy = new EditorAssemblyDraftEntry[subtree.Count];

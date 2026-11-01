@@ -83,6 +83,59 @@ public sealed partial class EditorCheck
         });
     }
 
+    /// <summary>
+    /// A copy (Shift) of a part of a loose assembly is that one part. A cockpit root, a loose tank and a second tank stacked under it (a loose branch of two): the lower tank is copied
+    /// and put down free; the draft grows by exactly one part.
+    /// </summary>
+    private int _looseLower;
+
+    private void AddLooseCopySingleScript()
+    {
+        var before = 0;
+        ResetHangar("Mark1Cockpit");
+        Place("attached top", "fuelTank", () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTank", "node_stack_top"), () => Front);
+        Place("attached under", "fuelTank", () => NodeWorld(1, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTank", "node_stack_top"), () => Front);
+        // Lift the upper tank (its branch comes along) and put it down far away: a loose branch of two.
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 3 && Entry(2).ParentEntryId == Entry(1).EntryId && Editor.Draft.IsConnectedToRoot(Entry(2).EntryId), "the setup must stack two tanks under the cockpit");
+            Aim(Centre(BoundsOf(1)), Front);
+        });
+        Wait(0.3);
+        Do(() => ClickAim());
+        Wait(0.3);
+        Do(() => Aim(Entry(0).AssemblyPose.Position + ScreenRightAssembly() * 6.4, Front));
+        Wait(0.3);
+        Do(() => ClickAim());
+        Wait(0.3);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 3, $"the loose branch must hold the three parts, {Editor.Draft.Entries.Count}");
+            var lower = Editor.Draft.Entries.ToList().FindIndex(e => e.ParentEntryId is not null && Editor.Draft.TryGetEntry(e.ParentEntryId, out var p) && p.PartName == "fuelTank");
+            Check(lower >= 0 && !Editor.Draft.IsConnectedToRoot(Editor.Draft.Entries[lower].EntryId), "the lower tank must hang under a loose tank");
+            _looseLower = lower;
+            before = Editor.Draft.Entries.Count;
+            Editor.Scene.Camera.ClearFreeView();
+            Aim(Centre(BoundsOf(_looseLower)), Front);
+        });
+        Wait(0.3);
+        Do(() =>
+        {
+            Check(Editor.Placement.PickOff(duplicate: true), "Shift on a loose part must copy it");
+            Check(Editor.Draft.Entries.Count == before, "a copy leaves the original");
+            Aim(Entry(0).AssemblyPose.Position + Editor.Scene.Frames.Up * 3.2 - ScreenRightAssembly() * 3.2, Front);
+        });
+        Wait(0.3);
+        Do(() => ClickAim());
+        Wait(0.3);
+        Do(() =>
+        {
+            var after = Editor.Draft.Entries.Count;
+            _fixes["looseCopy"] = new { before, after };
+            Check(after == before + 1, $"a copy of a loose part must be that part alone: {before} parts became {after}");
+        });
+    }
+
     private void AddToolsScript()
     {
         OpenAndWait(CraftFacility.Vab);

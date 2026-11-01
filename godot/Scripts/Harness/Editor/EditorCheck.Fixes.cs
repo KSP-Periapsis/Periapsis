@@ -263,6 +263,7 @@ public sealed partial class EditorCheck
         {
             AddSmallTargetMountScript();
             AddRootDeleteKeepsLooseScript();
+            AddLooseCopySingleScript();
             Do(Finish);
             return;
         }
@@ -280,6 +281,7 @@ public sealed partial class EditorCheck
         AddPodMountScript();
         AddSmallTargetMountScript();
         AddRootDeleteKeepsLooseScript();
+        AddLooseCopySingleScript();
         Do(Finish);
     }
 
