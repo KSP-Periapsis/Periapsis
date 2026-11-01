@@ -698,14 +698,14 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
-    private (string LabPartId, string? Why)? LabTargetFor(int vesselIndex, string sourcePartId, ScienceData data)
+    private (string LabPartId, string? Why)? LabTargetFor(int vesselIndex, string sourcePartId, ScienceData data, string? onlyLab = null)
     {
         if (vesselIndex != PrimaryVesselIndex || PrimaryKind != VesselKind.Craft || World.Vessels[vesselIndex].AssemblyParts is not { } parts)
             return null;
         string? firstWhy = null;
         foreach (var p in parts)
         {
-            if (!TryLabOf(p.PartName, out _, out _) || p.PartInstanceId == sourcePartId)
+            if (!TryLabOf(p.PartName, out _, out _) || p.PartInstanceId == sourcePartId || onlyLab is not null && p.PartInstanceId != onlyLab)
                 continue;
             // Plan 791 [P] (wiki): a lab takes each unique result once; data that does not fit whole is refused.
             var held = ScienceStateOf(vesselIndex, p.PartInstanceId);
@@ -722,10 +722,10 @@ public sealed partial class DemoFreePlaySession
         return firstWhy is null ? null : ("", firstWhy);
     }
 
-    private string? FileIntoLab(int vesselIndex, string partId, int module, int dataIndex, ScienceData data)
+    private string? FileIntoLab(int vesselIndex, string partId, int module, int dataIndex, ScienceData data, string? onlyLab = null)
     {
-        if (LabTargetFor(vesselIndex, partId, data) is not { Why: null } target)
-            return LabTargetFor(vesselIndex, partId, data)?.Why ?? "no lab";
+        if (LabTargetFor(vesselIndex, partId, data, onlyLab) is not { Why: null } target)
+            return LabTargetFor(vesselIndex, partId, data, onlyLab)?.Why ?? "no lab";
         var source = ScienceStateOf(vesselIndex, partId);
         if (module == ScienceDialogRequest.ContainerModule)
         {

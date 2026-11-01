@@ -126,6 +126,74 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    // ---- collect all into the lab (plan 1290) ----------------------------------------------------------------------------------------
+
+    /// <summary>Every result held outside a lab: (part, module or container, data index, data). Experiments first, then containers' stored data, highest index first.</summary>
+    private List<(string PartId, int Module, int DataIndex, ScienceData Data)> LabCollectCandidates(int vesselIndex)
+    {
+        var list = new List<(string, int, int, ScienceData)>();
+        if (World.Vessels[vesselIndex].AssemblyParts is not { } parts)
+            return list;
+        foreach (var p in parts)
+        {
+            if (TryLabOf(p.PartName, out _, out _) || !HasScienceModules(p.PartName))
+                continue;
+            var state = ScienceStateOf(vesselIndex, p.PartInstanceId);
+            var experiments = ExperimentModulesOf(p.PartName);
+            for (var k = 0; k < experiments.Count; k++)
+                if (state.Module(k).Data is { } d)
+                    list.Add((p.PartInstanceId, k, 0, d));
+            if (ContainerModulesOf(p.PartName).Count > 0)
+                for (var i = state.Stored.Count - 1; i >= 0; i--)
+                    list.Add((p.PartInstanceId, ScienceDialogRequest.ContainerModule, i, state.Stored[i]));
+        }
+        return list;
+    }
+
+    /// <summary>Null when lab <paramref name="labId"/> can take results from the craft now, else why not (its crew, and something it can take).</summary>
+    public string? LabCollectAllRefusal(int vesselIndex, string labId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || PrimaryKind != Periapsis.Sim.World.VesselKind.Craft || !TryFindPart(World.Vessels[vesselIndex], labId, out var part) || !TryLabOf(part.PartName, out var lab, out _))
+            return "no lab";
+        var crew = World.Vessels[vesselIndex].Crew is { } c && c.TryGetValue(labId, out var names) ? names.Count : 0;
+        if (crew < lab.CrewsRequired)
+            return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+        var all = LabCollectCandidates(vesselIndex);
+        if (all.Count == 0)
+            return "no science elsewhere on the craft";
+        string? firstWhy = null;
+        foreach (var x in all)
+        {
+            var t = LabTargetFor(vesselIndex, x.PartId, x.Data, labId);
+            if (t is { Why: null })
+                return null;
+            firstWhy ??= t?.Why;
+        }
+        return firstWhy ?? "the lab takes none of it";
+    }
+
+    /// <summary>Plan 1290 ("Collect all" on a lab): files every result aboard into this lab by the per-result Lab rules, then says what went and what stayed. Null, or why not.</summary>
+    public string? LabCollectAll(int vesselIndex, string labId)
+    {
+        if (LabCollectAllRefusal(vesselIndex, labId) is { } refusal)
+            return refusal;
+        var taken = 0;
+        var reasons = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var x in LabCollectCandidates(vesselIndex))
+        {
+            if (FileIntoLab(vesselIndex, x.PartId, x.Module, x.DataIndex, x.Data, labId) is { } why)
+                reasons[why] = reasons.GetValueOrDefault(why) + 1;
+            else
+                taken++;
+        }
+        var skipped = reasons.Values.Sum();
+        var detail = taken.ToString(CultureInfo.InvariantCulture) + (taken == 1 ? " result" : " results") + " taken into the lab";
+        if (skipped > 0)
+            detail += "; " + skipped.ToString(CultureInfo.InvariantCulture) + " skipped (" + string.Join(", ", reasons.Select(r => r.Key + (r.Value > 1 ? " x" + r.Value.ToString(CultureInfo.InvariantCulture) : ""))) + ")";
+        PostMessage(MessageCategory.Science, taken > 0 ? MessageSeverity.Good : MessageSeverity.Warning, "Lab: collect all", detail, toast: true);
+        return null;
+    }
+
     // ---- transmit the stored science -------------------------------------------------------------------------------------------------
 
     /// <summary>Null when lab <paramref name="partId"/> can start sending its stored science, else why not.</summary>

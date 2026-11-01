@@ -371,4 +371,39 @@ public class Science405LabTests
         Assert.NotEmpty(Periapsis.Sim.Crew.CrewFlightLog.Career(s.Roster.Find("Flyer")!));
         Assert.Contains(s.GetAvailableActions(P, lab), a => a.ActionId == DemoFreePlaySession.ActionScienceLabLevelUp);
     }
+
+    [Fact]
+    public void Lab_collect_all_files_every_experiment_result_aboard_and_reports_it()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var exp = PartId(s, "demo_exp");
+        Put(s, exp, PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, Datum("probe@BodyInSpaceLow", 10))));
+        // The lab needs its crew, as Clean experiments does.
+        s.World.SetCrew(P, null);
+        Assert.Equal("needs 1 crew in the lab", s.LabCollectAllRefusal(P, lab));
+        Crew(s, lab);
+        Assert.Contains(s.GetAvailableActions(P, lab), a => a.ActionId == DemoFreePlaySession.ActionScienceLabCollectAll && a.Enabled);
+        Assert.Null(s.LabCollectAll(P, lab));
+        Assert.Null(s.ScienceStateOf(P, exp).Module(0).Data);
+        Assert.True(s.ScienceStateOf(P, lab).Lab!.Has("probe@BodyInSpaceLow"));
+        Assert.Single(s.ScienceStateOf(P, lab).Stored);
+        Assert.Contains(s.Messages.NewestFirst(), m => m.Title == "Lab: collect all" && m.Body.Contains("1 result taken"));
+        // Nothing left aboard to take.
+        Assert.Equal("no science elsewhere on the craft", s.LabCollectAllRefusal(P, lab));
+    }
+
+    [Fact]
+    public void Lab_collect_all_refuses_a_result_the_lab_already_processed()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var exp = PartId(s, "demo_exp");
+        Crew(s, lab);
+        var d = Datum("probe@BodyInSpaceLow", 10);
+        PutTwo(s, lab, Filed(d), exp, PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, d)));
+        Assert.Equal("this lab already has that result", s.LabCollectAllRefusal(P, lab));
+        Assert.Equal("this lab already has that result", s.LabCollectAll(P, lab));
+        Assert.NotNull(s.ScienceStateOf(P, exp).Module(0).Data);
+    }
 }

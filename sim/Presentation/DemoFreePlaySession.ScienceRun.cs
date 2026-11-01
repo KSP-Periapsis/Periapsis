@@ -52,6 +52,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 788: the lab resets every experiment aboard that can be reset ("Clean Experiments").</summary>
     public const string ActionScienceLabClean = "ScienceLabClean";
 
+    /// <summary>Plan 1290: the lab files every unprocessed result on the vessel into itself, as each result's own Lab button would ("Collect all").</summary>
+    public const string ActionScienceLabCollectAll = "ScienceLabCollectAll";
+
     /// <summary>Plan 788: the lab sends the science it has stored through an antenna.</summary>
     public const string ActionScienceLabTransmit = "ScienceLabTransmit";
 
@@ -959,6 +962,8 @@ public sealed partial class DemoFreePlaySession
             var why = on ? null : LabCannotRun(vesselIndex, partInstanceId, lab);
             actions.Add(new PartAction(ActionScienceLabToggle,
                 ScienceText(on ? converter.StopActionName : converter.StartActionName, on ? "Stop research" : "Start research"), why is null, why));
+            var collectWhy = LabCollectAllRefusal(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(ActionScienceLabCollectAll, "Collect all", collectWhy is null, collectWhy));
             var cleanWhy = LabCleanRefusal(vesselIndex, partInstanceId);
             actions.Add(new PartAction(ActionScienceLabClean, "Clean experiments", cleanWhy is null, cleanWhy));
             var sendWhy = LabTransmitRefusal(vesselIndex, partInstanceId);
@@ -998,6 +1003,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceContainerCollect: return CollectContainerData(vesselIndex, partInstanceId);
             case ActionScienceCollectAll: return CollectAllIntoContainer(vesselIndex, partInstanceId);
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
+            case ActionScienceLabCollectAll: return LabCollectAll(vesselIndex, partInstanceId);
             case ActionScienceLabClean: return CleanExperiments(vesselIndex, partInstanceId);
             case ActionScienceLabTransmit: return TransmitLabScience(vesselIndex, partInstanceId);
             case ActionScienceLabLevelUp: return LevelUpCrew(vesselIndex, partInstanceId);

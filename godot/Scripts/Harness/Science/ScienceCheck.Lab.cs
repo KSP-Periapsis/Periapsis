@@ -49,7 +49,8 @@ public sealed partial class ScienceCheck
             Check("the lab's window offers Start research", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { Disabled: false }, $"buttons [{ids}]");
             Check("it offers Clean experiments, Transmit lab science and Level Up Crew", window?.ButtonFor(DemoFreePlaySession.ActionScienceLabClean) is not null
                 && window.ButtonFor(DemoFreePlaySession.ActionScienceLabTransmit) is not null
-                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabLevelUp) is not null, $"buttons [{ids}]");
+                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabCollectAll) is not null
+                && window.ButtonFor(DemoFreePlaySession.ActionScienceLabLevelUp) is not null, $"buttons [{ids}] (plan 1290: also Collect all)");
             Shot("lab-window");
             var refusal = window?.ButtonFor(DemoFreePlaySession.ActionScienceLabToggle) is { } toggle ? PressAndSay(toggle, lab) : "no button";
             Check("Start research starts the lab", refusal is null, refusal ?? "");
