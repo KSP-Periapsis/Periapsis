@@ -243,6 +243,14 @@ public static class UiKit
         return label;
     }
 
+    /// <summary>Gives a label drawn straight on the world a black outline so it reads on any ground (owner 2026-11-01: the burn text on bright green).</summary>
+    public static Label WorldOutlined(Label label)
+    {
+        label.AddThemeConstantOverride("outline_size", UiTheme.PxI(5));
+        label.AddThemeColorOverride("font_outline_color", Colors.Black);
+        return label;
+    }
+
     /// <summary>A small dim caption over a big value (the flanking readouts). Returns the box and the value label to update.</summary>
     public static (VBoxContainer Box, Label Value) Readout(string caption, string value, HorizontalAlignment align = HorizontalAlignment.Left)
     {

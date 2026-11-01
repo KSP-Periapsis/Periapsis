@@ -22,8 +22,8 @@ public sealed partial class LandingReadout : Control
         Visible = false;
         var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         box.AddThemeConstantOverride("separation", 0);
-        _main = UiKit.Text("", UiTheme.FontChip, UiTheme.MapLanding);
-        _detail = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _main = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontChip, UiTheme.MapLanding));
+        _detail = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim));
         box.AddChild(_main);
         box.AddChild(_detail);
         AddChild(box);
