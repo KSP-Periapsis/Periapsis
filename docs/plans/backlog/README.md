@@ -8,7 +8,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 
 | Stub | Feature |
 |---|---|
-| [`transfer-to-target`](transfer-to-target.md) | Transfer window plans to the current target, a body or a vessel (owner, 2026-10-31) |
 | [`contract-condition-checks`](contract-condition-checks.md) | Every condition of a contract line (distance, altitude, situation, experiment) as its own live checkbox, all contract types (owner, 2026-10-31) |
 | [`comm-overlay-active-link`](comm-overlay-active-link.md) | Communication overlay option to show only the active (shortest) link path (owner, 2026-10-31) |
 | [`contract-rebalance`](contract-rebalance.md) | What plans 782 and 789 left of contract pricing: time and risk of hand-flown goals, capacity as a count (ports, power, a lab), tuning by play |
