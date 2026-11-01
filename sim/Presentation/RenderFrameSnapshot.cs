@@ -92,8 +92,12 @@ public readonly struct RenderPartSnapshot
         IReadOnlyDictionary<string, string>? b9Choices = null,
         int rockSeed = -1,
         double rockRadiusMetres = 0.0,
-        bool shroudHidden = false)
+        bool shroudHidden = false,
+        bool cradleReleased = false,
+        bool cradleOnly = false)
     {
+        CradleReleased = cradleReleased;
+        CradleOnly = cradleOnly;
         ShroudHidden = shroudHidden;
         RockSeed = rockSeed;
         RockRadiusMetres = rockRadiusMetres;
@@ -134,6 +138,12 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>Plan 930: the player hid the part's shroud (its Shroud switch), so the head draws none whatever is mounted under it.</summary>
     public bool ShroudHidden { get; }
+
+    /// <summary>Plan 1070: the part's cradle left as a debris vessel of its own, so the model's cradle object is not drawn on it.</summary>
+    public bool CradleReleased { get; }
+
+    /// <summary>Plan 1070: this part is that released cradle (the debris vessel's one part): the head draws only the model object the part's cradle names.</summary>
+    public bool CradleOnly { get; }
 
     /// <summary>Plan 697: for a held asteroid (a part the craft carries, docs/41 §9) the seed its shape is made from; -1 for any other part. The head draws the rock, which has no model file.</summary>
     public int RockSeed { get; }

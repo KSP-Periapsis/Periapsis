@@ -11,6 +11,16 @@ namespace Periapsis.Data.Parts;
 /// </summary>
 public static class PartCradle
 {
+    /// <summary>
+    /// The share of the part's own mass the released cradle carries (plan 1070, <c>[H]</c>). No config of the three capsules states a mass for the object (<c>ModuleAnchoredDecoupler</c>
+    /// has <c>ejectionForce</c>, <c>anchorName</c>, <c>explosiveNodeID</c> and <c>partDecoupled</c>, nothing else about it), so a tenth is a design choice, to be replaced by a reading.
+    /// </summary>
+    public const double MassFraction = 0.1;
+
+    /// <summary>The mass, tonnes, that leaves with the part's cradle (<see cref="MassFraction"/> of the config mass); 0 for a part without a cradle.</summary>
+    public static double MassTonnes(PartDefinition definition) =>
+        ObjectName(definition) is null ? 0.0 : (definition.MassTonnes ?? 0.0) * MassFraction;
+
     /// <summary>The model object that is released when the part's decoupler fires, or null for a part without a cradle.</summary>
     public static string? ObjectName(PartDefinition definition)
     {

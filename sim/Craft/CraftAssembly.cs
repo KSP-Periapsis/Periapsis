@@ -36,7 +36,9 @@ public readonly record struct CraftAssemblyPart(
     int MirrorAxis = -1, // plan 638: the part is a reflection: its geometry is negated along this local axis (0 to 2) before LocalPose turns it (craft file <c>mir</c> = 1,1,-1); -1: not flipped
     IReadOnlyList<Periapsis.Data.Config.ConfigNode>? KeptModules = null, // plan 663: the MODULE nodes of the craft or save this build does not implement, kept as read and written back as read (null: none)
     string? B9Key = null, // plan 679: the extent key suffix of the objects the part's saved B9 subtypes hide (PartDefinition.B9ExtentKey), for their own hull, box and drag cube; null: the default's
-    bool? ShroudHidden = null) // plan 930: the player hid the part's shroud (ModuleJettison shroudHideOverride = True); null: shown
+    bool? ShroudHidden = null, // plan 930: the player hid the part's shroud (ModuleJettison shroudHideOverride = True); null: shown
+    bool? CradleReleased = null, // plan 1070: the part's cradle (PartCradle) left as its own debris vessel: its mass is gone from this part and its model object is not drawn; null: still on
+    bool? CradleOnly = null) // plan 1070: this part IS that released cradle (the debris vessel's one part): it draws only the model object the part's cradle names; null: a whole part
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.

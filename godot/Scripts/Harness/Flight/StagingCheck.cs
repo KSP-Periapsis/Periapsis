@@ -39,7 +39,11 @@ public sealed class StagingCheck
     private int _mismatchFrames;
     private string? _firstMismatch;
     private bool _done;
-    private int _cradlePieces;
+    private int _cradleVessels;
+    private double _cradleKg;
+    private string? _releasedPart;
+    private double _releasedPartKgNow;
+    private readonly Dictionary<string, double> _partKgMax = new(StringComparer.Ordinal);
 
     /// <summary>True when a measured value is outside its tolerance (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
@@ -86,7 +90,7 @@ public sealed class StagingCheck
         }
 
         SampleDebris(t);
-        _cradlePieces = Math.Max(_cradlePieces, _hud.GetTree().GetNodesInGroup(CradleDebris.Group).Count); // plan 890: a capsule's cradle drawn as a free piece
+        SampleCradle();
 
         if (!_shotTaken && t >= ShotBeforeSeconds)
         {
@@ -140,6 +144,65 @@ public sealed class StagingCheck
     }
 
     private readonly Dictionary<string, DebrisTrack> _debris = new();
+
+    /// <summary>
+    /// Plan 1070: a capsule's cradle is a debris vessel of the sim. Every frame: the vessels whose one part is a released cradle, its mass, and for the primary's part that released one
+    /// the part's mass before (the most seen) and now.
+    /// </summary>
+    private void SampleCradle()
+    {
+        var vessels = _session.World.Vessels;
+        var count = 0;
+        for (var i = DemoFreePlaySession.PrimaryVesselIndex + 1; i < vessels.Count; i++)
+        {
+            if (vessels[i].AssemblyParts is { } parts && parts.Any(p => p.CradleOnly is true))
+            {
+                count++;
+                _cradleKg = parts.Where(p => p.CradleOnly is true).Sum(p => p.MassKg ?? 0.0);
+            }
+        }
+        _cradleVessels = Math.Max(_cradleVessels, count);
+        if (vessels.Count > DemoFreePlaySession.PrimaryVesselIndex && vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts is { } primary)
+        {
+            foreach (var p in primary)
+            {
+                var kg = p.MassKg ?? 0.0;
+                _partKgMax[p.PartInstanceId] = _partKgMax.TryGetValue(p.PartInstanceId, out var seen) ? Math.Max(seen, kg) : kg;
+                if (p.CradleReleased is true)
+                {
+                    _releasedPart = p.PartInstanceId;
+                    _releasedPartKgNow = kg;
+                }
+            }
+        }
+    }
+
+    /// <summary>How many cradle objects (the <c>Jettison</c> node of a KV capsule's model) are in the scene and drawn (<paramref name="visible"/>) or not.</summary>
+    private int CradleNodes(bool visible) =>
+        _hud.GetTree().Root.FindChildren("Jettison", "Node3D", true, false).Count(n => n is Godot.Node3D node && node.IsVisibleInTree() == visible);
+
+    /// <summary>
+    /// The meshes drawn in the capsule models of the first debris vessel (<paramref name="primary"/> false) or the controlled vessel: those under the cradle object (<paramref name="underCradle"/>)
+    /// or any other. The cradle piece must draw only the first kind; the capsule none of it.
+    /// </summary>
+    private int CradlePieceMeshes(bool underCradle, bool primary = false)
+    {
+        var holder = _hud.GetTree().Root.FindChildren(primary ? "Vessel" : "OtherVessel", "Node3D", true, false).FirstOrDefault();
+        var count = 0;
+        void Walk(Godot.Node node, bool inside)
+        {
+            if (node is Godot.Node3D n3 && !n3.IsVisibleInTree())
+                return;
+            inside |= node.Name == "Jettison";
+            if (node is Godot.MeshInstance3D && inside == underCradle)
+                count++;
+            foreach (var child in node.GetChildren())
+                Walk(child, inside);
+        }
+        if (holder?.FindChild("kv*Pod", true, false) is { } pod)
+            Walk(pod, false);
+        return count;
+    }
 
     private void SampleDebris(double t)
     {
@@ -218,7 +281,15 @@ public sealed class StagingCheck
             ["framesWithMismatch"] = _mismatchFrames,
             ["firstMismatch"] = _firstMismatch,
             ["stageRequests"] = _events.Count,
-            ["cradlePiecesSeen"] = _cradlePieces,
+            ["cradlePieceMeshesDrawn"] = CradlePieceMeshes(underCradle: true),
+            ["cradlePieceMeshesDrawnElsewhere"] = CradlePieceMeshes(underCradle: false),
+            ["capsuleMeshesDrawnUnderCradle"] = CradlePieceMeshes(underCradle: true, primary: true),
+            ["cradleNodesDrawn"] = CradleNodes(visible: true),
+            ["cradleNodesHidden"] = CradleNodes(visible: false),
+            ["cradleDebrisVessels"] = _cradleVessels,
+            ["cradleDebrisKg"] = Math.Round(_cradleKg, 3),
+            ["capsulePartKgBefore"] = _releasedPart is not null && _partKgMax.TryGetValue(_releasedPart, out var before) ? Math.Round(before, 3) : null,
+            ["capsulePartKgAfter"] = _releasedPart is not null ? Math.Round(_releasedPartKgNow, 3) : null,
             ["events"] = _events,
             ["final"] = Describe(),
             ["debris"] = _debris.Values.Select(d => new Dictionary<string, object?>

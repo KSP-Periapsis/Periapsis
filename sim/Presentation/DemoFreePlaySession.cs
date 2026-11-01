@@ -8949,7 +8949,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 0 } old || entry.Inventory is not ResourceInventory inv)
             return crewMoved;
-        var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force);
+        var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force, CradleKgByPartName());
         if (fresh is null)
             return crewMoved;
         CommitFreshPrimaryParts(old, fresh);
@@ -11276,8 +11276,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 result[part.PartInstanceId] = rockKg;
                 continue;
             }
+            // Plan 1070: a released cradle is its own debris piece with its own mass, and is gone from the part it left.
+            if (part.CradleOnly is true && part.MassKg is { } cradleKg)
+            {
+                result[part.PartInstanceId] = cradleKg;
+                continue;
+            }
             if (_dryMassByPartId.TryGetValue(part.PartName, out var massKg))
             {
+                massKg -= LiveMassRefresh.ReleasedKg(part, CradleKgByPartName());
                 // Plan 378: a closed fairing still carries its panels' mass; a deployed one has dropped it already.
                 if (part.Fairing is not null && !(activated?.Contains(part.PartInstanceId) ?? false))
                     massKg += FairingShellMassKg(part);

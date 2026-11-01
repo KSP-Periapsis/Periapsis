@@ -11,6 +11,10 @@ namespace Periapsis.Sim.Craft;
 /// </summary>
 public static class LiveMassRefresh
 {
+    /// <summary>Plan 1070: the mass of the cradle a part has released (its definition's, by part name), 0 for a part that has not released one.</summary>
+    public static double ReleasedKg(in CraftAssemblyPart part, IReadOnlyDictionary<string, double>? cradleKgByPartName) =>
+        part.CradleReleased is true && cradleKgByPartName is not null && cradleKgByPartName.TryGetValue(part.PartName, out var kg) ? kg : 0.0;
+
     /// <summary>A refresh happens when the summed per-part change exceeds this share of the vessel's mass...</summary>
     public const double RelativeThreshold = 0.001;
 
@@ -29,7 +33,8 @@ public static class LiveMassRefresh
         ResourceInventory inventory,
         IReadOnlyDictionary<string, double> dryMassKgByPartName,
         Dictionary<string, double> scratch,
-        bool force = false)
+        bool force = false,
+        IReadOnlyDictionary<string, double>? cradleKgByPartName = null)
     {
         if (parts.Count == 0 || inventory.Tanks.Count == 0)
             return null;
@@ -56,6 +61,7 @@ public static class LiveMassRefresh
             if (!scratch.TryGetValue(p.PartInstanceId, out var contents)
                 || !dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
                 continue;
+            dry -= ReleasedKg(p, cradleKgByPartName);
             var delta = System.Math.Abs(dry + contents + p.CrewMassKg - (p.MassKg ?? 0));
             if (delta > 1e-9)
             {
@@ -75,7 +81,7 @@ public static class LiveMassRefresh
             if (scratch.TryGetValue(p.PartInstanceId, out var contents)
                 && dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
             {
-                var m = dry + contents + p.CrewMassKg; // plan 471: the people seated in the part stay in its mass
+                var m = dry - ReleasedKg(p, cradleKgByPartName) + contents + p.CrewMassKg; // plan 471: the people seated in the part stay in its mass; plan 1070: a released cradle is gone from it
                 p = p with { MassKg = m > 0 ? m : null };
             }
             result.Add(p);

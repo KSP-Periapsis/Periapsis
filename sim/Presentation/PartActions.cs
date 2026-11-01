@@ -1138,6 +1138,10 @@ public sealed partial class DemoFreePlaySession
                             ejection[childId] = jd; // the piece that leaves is the child's; the decoupler stays
         }
 
+        // Plan 1070: a capsule whose decoupler lets go of what hangs under it sheds its cradle as a debris vessel of its own, before the split reads the masses.
+        World.SetAttitude(vesselIndex, EffectiveAttitude);
+        var cradleIndex = cuts is not null ? ReleaseCradles(vesselIndex, cuts) : -1;
+
         var lapSp = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var stagingDryMass = BuildDryMassByInstanceId();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.dry-mass", ref lapSp);
@@ -1154,6 +1158,8 @@ public sealed partial class DemoFreePlaySession
             partExtentsByPartName: _partExtentsByPartName, // plan 639: the push's turn uses the piece's real inertia
             cutByDecouplerId: cuts);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
+        if (cradleIndex >= 0 && vesselIndex == PrimaryVesselIndex)
+            RecordSeparatingPieces(cradleIndex); // plan 1070: the cradle is clear of the capsule as a stage piece is
         if (pieces == 0)
             return "nothing separated";
 

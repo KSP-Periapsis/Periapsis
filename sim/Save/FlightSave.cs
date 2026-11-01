@@ -415,7 +415,9 @@ public static class FlightSave
                 Flag: string.IsNullOrWhiteSpace(flagUrl) ? null : flagUrl!.Trim(),
                 FlagShown: string.Equals(flagShown?.Trim(), "False", StringComparison.OrdinalIgnoreCase) ? false : null,
                 FlagMirrored: string.Equals(flagMirrored?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
-                ShroudHidden: string.Equals(FirstPair(child, "shroudHidden")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
+                ShroudHidden: string.Equals(FirstPair(child, "shroudHidden")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
+                CradleReleased: string.Equals(FirstPair(child, "cradleReleased")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
+                CradleOnly: string.Equals(FirstPair(child, "cradleOnly")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
         }
 
         return parts;

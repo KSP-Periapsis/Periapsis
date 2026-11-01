@@ -60,6 +60,8 @@ public sealed partial class DemoFreePlaySession
         var allKnown = true;
         foreach (var part in parts)
         {
+            if (part.CradleOnly is true)
+                continue; // plan 1070: a released cradle is a piece of the capsule's shell, not a command part
             if (part.PartName is not { } name || !_partCatalogueByName.TryGetValue(name, out var def))
             {
                 allKnown = false; // a part the catalogue does not know: cannot say it is not a command part

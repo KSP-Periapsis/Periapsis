@@ -44,8 +44,10 @@ public static class PartVisibility
         public bool BottomOccupied;
         public bool ShroudHidden;
         public IReadOnlyDictionary<string, string>? B9;
-        /// <summary>Plan 890: the part's cradle (<see cref="PartCradle"/>) was released while this model was drawn, so it stays hidden.</summary>
+        /// <summary>Plan 1070: the part's cradle (<see cref="PartCradle"/>) left as a debris vessel of its own (the sim says so), so this model does not draw it.</summary>
         public bool CradleReleased;
+        /// <summary>Plan 1070: this part is that released cradle: only the cradle object is drawn.</summary>
+        public bool CradleOnly;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, AppliedState> Applied = new();
@@ -55,22 +57,43 @@ public static class PartVisibility
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, CradleName> CradleCache = new();
 
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
-    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, Node3D? vesselRoot = null, bool shroudHidden = false)
+    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false)
     {
-        // Plan 890: what was under a capsule's decoupler left (the stage fired): its cradle goes with it, drawn as a free piece.
-        if (Applied.TryGetValue(clone, out var fired) && fired.Valid && fired.BottomOccupied && !bottomOccupied && !fired.CradleReleased
-            && CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is { } cradleName
-            && GodotClipTree.Find(clone, cradleName) is { } cradle)
-        {
-            fired.CradleReleased = true;
-            if (vesselRoot is not null && clone.GetParent() is Node3D holder)
-                CradleDebris.Spawn(vesselRoot, cradle, holder.GlobalBasis * -GodotFrames.Direction(new Periapsis.Sim.Math.Vec3(0, 1, 0)));
-            cradle.Visible = false;
-        }
         if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied && memo.ShroudHidden == shroudHidden
+            && memo.CradleReleased == cradleReleased && memo.CradleOnly == cradleOnly
             && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
-        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
+        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, cradleReleased, cradleOnly);
+    }
+
+    /// <summary>
+    /// Plan 1070: the cradle of a capsule is a real piece in the sim. A part that has released it (<paramref name="released"/>) does not draw the model's cradle object; the part that is the
+    /// released cradle (<paramref name="only"/>, the debris vessel's one part) draws nothing but that object (every object of the model that is neither it, inside it nor on the path to it is hidden).
+    /// </summary>
+    private static void ApplyCradle(Node3D clone, PartDefinition definition, bool released, bool only)
+    {
+        if (!released && !only)
+            return;
+        if (CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is not { } cradleName
+            || GodotClipTree.Find(clone, cradleName) is not { } cradle)
+            return;
+        if (released)
+        {
+            cradle.Visible = false;
+            return;
+        }
+        cradle.Visible = true;
+        for (Node? up = cradle; up is not null && up != clone; up = up.GetParent())
+        {
+            if (up.GetParent() is not Node3D parent)
+                break;
+            foreach (var sibling in parent.GetChildren())
+                if (sibling is Node3D other && other != up)
+                    other.Visible = false;
+        }
+        for (Node? up = cradle.GetParent(); up is Node3D ancestor && up != clone.GetParent(); up = up.GetParent())
+            ancestor.Visible = true;
     }
 
     /// <summary>How far, metres, a shroud may run past the bottom node before it is cut back (rounding of the model's own numbers).</summary>
@@ -172,17 +195,23 @@ public static class PartVisibility
     /// <param name="variantName">The part's selected variant, or null for a part with none.</param>
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (module id to <c>currentSubtype</c>, plan 678), or null for the defaults.</param>
-    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, bool shroudHidden = false)
+    public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false)
     {
         var memo = Applied.GetOrCreateValue(clone);
         memo.Variant = variantName;
         memo.BottomOccupied = bottomOccupied;
         memo.ShroudHidden = shroudHidden;
         memo.B9 = b9Choices;
+        memo.CradleReleased = cradleReleased;
+        memo.CradleOnly = cradleOnly;
         memo.Valid = true;
-        if (memo.CradleReleased && CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is { } releasedName
-            && GodotClipTree.Find(clone, releasedName) is { } releasedNode)
-            releasedNode.Visible = false;
+        ApplyObjects(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
+        ApplyCradle(clone, definition, cradleReleased, cradleOnly); // last: nothing the variant or a switch shows brings the cradle back
+    }
+
+    private static void ApplyObjects(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices, bool shroudHidden)
+    {
         var shrouds = ShroudNames(definition);
         foreach (var name in shrouds)
         {

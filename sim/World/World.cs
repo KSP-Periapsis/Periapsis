@@ -2126,6 +2126,58 @@ public sealed class World
     }
 
     /// <summary>
+    /// Plan 1070: a capsule lets its cradle (<c>PartCradle</c>) go. The cradle becomes a debris vessel of its own, appended at the end: one part, the capsule's part with
+    /// <see cref="CraftAssemblyPart.CradleOnly"/> set and the id <c>&lt;capsule id&gt;-cradle</c>, <paramref name="cradleMassKg"/> of dry mass and no tanks, at the capsule part's place with the vessel's
+    /// velocity (and its turning) plus <paramref name="driftMetresPerSecond"/> along the part's own -Y (down the stack). The parent keeps its state but for the reaction of that push
+    /// (momentum is conserved). The parent's part list, mass and centre of mass are the caller's to change (<c>CradleReleased</c>, the lighter part), as for a dropped fairing.
+    /// </summary>
+    /// <returns>The index of the new debris vessel, or -1 when the part is not on the vessel, has released already, or weighs no more than the cradle.</returns>
+    public int AddCradleDebris(int vesselIndex, string capsulePartId, double cradleMassKg, double driftMetresPerSecond)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return -1;
+        var parent = _vessels[vesselIndex];
+        if (parent.AssemblyParts is not { Count: > 0 } parts || cradleMassKg <= 0)
+            return -1;
+        CraftAssemblyPart? found = null;
+        foreach (var p in parts)
+            if (string.Equals(p.PartInstanceId, capsulePartId, StringComparison.Ordinal)) { found = p; break; }
+        if (found is not { } part || part.CradleReleased is true || part.CradleOnly is true || part.MassKg is not { } partKg || partKg <= cradleMassKg)
+            return -1;
+
+        var vessel = AlignToUt(parent.Vessel, UniversalTime);
+        var mu = FindMu(vessel.DominantBodyId);
+        var stateA = vessel.RelativeState(mu);
+        var attitude = parent.Attitude ?? Quat.Identity;
+        var debrisPart = part with
+        {
+            PartInstanceId = part.PartInstanceId + "-cradle", MassKg = cradleMassKg, Stage = null, ParentInstanceId = null, AttachLinks = null,
+            FuelLineTargetInstanceId = null, StrutTargetInstanceId = null, Fairing = null, LinkedMesh = null, CoMOffset = null, Flag = null, FlagShown = null, FlagMirrored = null,
+            CrewMassKg = 0.0, CrossFeed = null, KeptModules = null, ShroudHidden = null, CradleReleased = null, CradleOnly = true,
+        };
+        var omega = parent.AngularVelocity ?? Vec3.Zero;
+        var offsetBody = CraftAssembly.AssemblyToBodyPosition(debrisPart.LocalPose.Position - ComputeComLocal(parts));
+        var down = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(new Vec3(0, -1, 0))));
+        var velocity = stateA.Velocity + (omega.SqrMagnitude > 0 ? attitude.Rotate(Vec3.Cross(omega, offsetBody)) : Vec3.Zero) + down * driftMetresPerSecond;
+        var state = new StateVector(stateA.Position + attitude.Rotate(offsetBody), velocity);
+        var el = TwoBody.ElementsFromState(mu, state, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+        var rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, (vessel.Name ?? "Vessel") + "-debris");
+        var inventory = new ResourceInventory(cradleMassKg, new List<ResourceTank>(), parent.Inventory?.CurrentStage ?? 0);
+        AddStamped(new WorldVessel(rails, inventory, new[] { part.PartName }, parent.Sit, new[] { debrisPart },
+            attitude, OnRails: parent.OnRails, Kind: parent.Kind, AngularVelocity: omega.SqrMagnitude > 0 ? omega : null));
+
+        // The reaction on what is left: the cradle's momentum, over the mass that stays.
+        var stays = (parent.Inventory?.TotalMassKg ?? partKg) - cradleMassKg;
+        if (stays > 0)
+        {
+            var back = new StateVector(stateA.Position, stateA.Velocity - down * (driftMetresPerSecond * cradleMassKg / stays));
+            var pel = TwoBody.ElementsFromState(mu, back, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+            _vessels[vesselIndex] = parent with { Vessel = new RailsVessel(vessel.DominantBodyId, pel, vessel.UniversalTime, vessel.Name) };
+        }
+        return _vessels.Count - 1;
+    }
+
+    /// <summary>
     /// Remove a set of parts from a vessel and split what remains into connected pieces (plan 062 §C).
     /// Destroyed parts are dropped entirely — their children become orphans that start new components.
     /// The primary piece is the root's surviving component, or (if the root was destroyed) the heaviest
@@ -3091,6 +3143,10 @@ public sealed class World
             kids.Add(new ConfigPair("mirrorAxis", ConfigWriter.FormatInt(part.MirrorAxis)));
         if (part.ShroudHidden is true)
             kids.Add(new ConfigPair("shroudHidden", "True")); // plan 930
+        if (part.CradleReleased is true)
+            kids.Add(new ConfigPair("cradleReleased", "True")); // plan 1070
+        if (part.CradleOnly is true)
+            kids.Add(new ConfigPair("cradleOnly", "True")); // plan 1070
         if (part.FlagShown is false)
             kids.Add(new ConfigPair("flagShown", "False"));
         if (part.FlagMirrored is true)

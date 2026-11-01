@@ -17,13 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### KV capsules: the released cradle is presentation only - [found, plan 890]
-
-The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves is a drifting copy drawn by the head
-(`CradleDebris`, 20 s). It is not in the sim: the cradle's mass stays on the capsule, and the capsule draws its cradle again
-after a reload (the release is remembered only by the drawn model, `PartVisibility`). A real release needs a per-part
-"object released" state in the vessel save and the mass moved to a debris piece.
-
 ### Plume fit: four nozzles the picture-based fit flags by its own limits - [plan 694's `fit` run, `PERIAPSIS_PLUME_FIT=1 -harness plumes`]
 
 Plan 694's picture-based fit over all 91 engine parts/variants/modes (114 nozzles) flags four nozzles that are the harness's own limits, to read by eye in `fit-<part>.png`: `liquidEngineMini` and `liquidEngineMini_v2` measure the engine body, not the bell (bell drawn 0.46 m against a 0.23 m bell); `microEngine_v2-Shroud` and `liquidEngineMini_v2-Shroud` are drawn inside a shroud wider than the bell; `solidBooster_sm` is the deprecated box-shaped part with no bell (its flame starts at the box's end).
