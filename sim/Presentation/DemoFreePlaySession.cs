@@ -3743,6 +3743,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
             // Nothing burns on rails, so the engines are at their target when physics resumes (plan 092).
             ResetEngineSpool(_controls.Throttle);
+            // Plan 1020: a person on a ladder rides with the host through the warp (a rails orbit of their own would carry them off the craft; warp on a ladder is allowed).
+            if (PrimaryKind == Periapsis.Sim.World.VesselKind.Eva && EvaHeld && StepEvaHeld(deltaTime, onRails: true))
+            {
+                ApplyElectricalOnRails(deltaTime);
+                return;
+            }
             if (IsLanded)
             {
                 HoldOnSurface(deltaTime);

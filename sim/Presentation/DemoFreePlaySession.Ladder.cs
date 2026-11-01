@@ -348,12 +348,13 @@ public sealed partial class DemoFreePlaySession
     /// along the axis (and on to a touching ladder at an end). Returns false when the hold ended without using the step (the host
     /// or ladder is gone, the ladder retracted, or the person jumped): the ordinary step then flies them free.
     /// </summary>
-    private bool StepEvaHeld(double deltaTime)
+    private bool StepEvaHeld(double deltaTime, bool onRails = false)
     {
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.EvaHold is not { } hold || !TryPrimaryPhys(out var phys, out var body) || IsCrashed)
             return false;
-        var input = CurrentEvaInput();
+        // Plan 1020: under rails warp the person keeps holding the ladder and rides with the host, but does not climb (a climb step of seconds would be a leap) and cannot jump.
+        var input = onRails ? EvaInput.None : CurrentEvaInput();
 
         // Up (the jetpack key) is the jump.
         if (input.Up > 0)
@@ -364,6 +365,16 @@ public sealed partial class DemoFreePlaySession
 
         var ut1 = phys.UniversalTime + deltaTime;
         var host = FindHostIndex(hold, phys.Position, body, phys.UniversalTime);
+        if (onRails && host >= 0)
+        {
+            // The rails step first, so the host's record is at ut1 and its pose needs no extrapolation (a long step is a curve, not a line). The nearby vessels are on rails too:
+            // none is kept as a physics piece through a warp.
+            var vesselsBefore = World.Vessels.Count;
+            _unpacked.Clear();
+            AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
+            if (World.Vessels.Count != vesselsBefore)
+                host = FindHostIndex(hold, phys.Position, body, ut1);
+        }
         if (host < 0 || !TryHostFrame(host, body, ut1, out var frame))
         {
             ReleaseLadder();
@@ -371,7 +382,7 @@ public sealed partial class DemoFreePlaySession
             return false;
         }
         // A vessel in the bubble moves while this step runs; extrapolate it, a held one is exact at ut1.
-        if (World.Vessels[host].LandedBodyFixed is null)
+        if (!onRails && World.Vessels[host].LandedBodyFixed is null)
             frame = frame with { Position = frame.Position + frame.Velocity * deltaTime };
 
         var sites = LadderSitesOf(host);
@@ -440,9 +451,12 @@ public sealed partial class DemoFreePlaySession
             ClimbSpeed: EvaLadder.ClimbSpeedMetresPerSecond * System.Math.Clamp(input.Forward, -1.0, 1.0) * (end == 0 ? 1 : 0),
             TurnInput: 0, JetpackThrust: false);
 
-        var skip = MaintainNearbyPhysics(deltaTime);
-        skip.Add(PrimaryVesselIndex);
-        AdvanceRailsWithGround(skip, deltaTime, RailsMaxStep);
+        if (!onRails)
+        {
+            var skip = MaintainNearbyPhysics(deltaTime);
+            skip.Add(PrimaryVesselIndex);
+            AdvanceRailsWithGround(skip, deltaTime, RailsMaxStep);
+        }
         CommitFlightToWorld();
         return true;
     }
