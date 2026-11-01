@@ -293,7 +293,10 @@ public sealed partial class EditorPlacementController : Node
         if (wholeCraft is not null)
         {
             // Plan 393: a drop on the catalogue deletes what is in hand, and that is the whole craft (Ctrl+Z brings it back).
-            _draft().Detach(wholeCraft);
+            // The root's own tree only: loose (not connected) parts and branches lying in the hall stay where they are.
+            var tree = _draft().GetSubtree(wholeCraft);
+            _draft().DetachTakingIds(tree.Select(x => x.EntryId).ToList());
+            _draft().RemoveDanglingLinks();
             Changed();
             return;
         }

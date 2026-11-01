@@ -79,12 +79,6 @@ Owner: the pea's heat shield ablator did not ablate on re-entry. Possibly becaus
 (the shield is occluded, so it takes no flux), or the ablator module is not read for this part. After the cradle fix,
 check by numbers that the ablator resource drops during a re-entry at the usual speed.
 
-### Editor: removing the root part also removes the loose (ghost) parts - [reported, owner 2026-10-31]
-
-In the editor, deleting the root part deletes every loose part as well: the detached, not-attached ("ghost") parts and
-branches lying in the building. They belong to no tree of the root and must stay where they are (as in the original,
-where only the root's own tree goes). Check the delete path for the root and the draft's list of loose entries.
-
 ### Tracking station lets the player fly a rescue contract's craft - [reported, owner 2026-10-31]
 
 The "Fly" button works on a rescue (or part-recovery) contract's stranded craft in the tracking station. In the original
@@ -112,13 +106,6 @@ waypoint whose altitude window is drawn at random can end up below the ground ov
 over 2,000 m mountains), so it cannot be met. The generator must check the terrain height at the waypoint: the window's
 top must be above the terrain plus a safe margin (and the bottom raised to at least the terrain plus margin), or the
 waypoint is re-drawn. Test by numbers over the home body's mountains.
-
-### Editor harness scenarios stuck at the start menu (late 2026-10-31) - [reported, plan 809 surface-attach agent]
-
-`-harness editor-fixes` (full and `-mounts-only 1`) and the unchanged `editor-attach` stayed at "screen: start menu" and
-timed out, on main after plans 809/810/811. Earlier the same day `editor-fixes` passed (plan 804). First check the
-launch line (Godot options, then `--`, then harness args, `-install`); if it still sticks, bisect 809 (subassembly button),
-810 (game slug read at use in `Boot.Hub`) and 811. The new `-mounts-only` check (small-part surface mounts) has never run.
 
 ### LY-10 landing gear strut does not compress - [verified, plan 808 wheels harness]
 

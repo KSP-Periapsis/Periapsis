@@ -47,6 +47,42 @@ public sealed partial class EditorCheck
 
     private void Wait(double seconds) => Add(() => _stepSeconds > seconds);
 
+    /// <summary>
+    /// Deleting the root (the whole craft lifted by its root, then dropped on the catalogue) takes the root's own tree and leaves loose parts and loose branches where they are.
+    /// A tank root and two loose tanks far off to the side.
+    /// </summary>
+    private void AddRootDeleteKeepsLooseScript()
+    {
+        ResetHangar("fuelTank");
+        Do(() =>
+        {
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.Placement.Cancel();
+            var rootId = Entry(0).EntryId;
+            var loose = Editor.Draft.PlaceFree("fuelTank", new Pose(new Vec3(30, 0, 0), Quat.Identity), 40.0);
+            var branchTop = Editor.Draft.PlaceFree("fuelTank", new Pose(new Vec3(40, 0, 0), Quat.Identity), 40.0);
+            _report["rootDeleteBefore"] = Editor.Draft.Entries.Count;
+            _fixes["rootDeleteIds"] = new { rootId, loose = loose?.ToString(), branchTop = branchTop?.ToString() };
+            Editor.Scene.Rebuild(Editor.Draft);
+            Aim(Entry(0).AssemblyPose.Position, Front);
+        });
+        Wait(0.25);
+        Do(() => ClickAim());
+        Wait(0.3);
+        Do(() =>
+        {
+            Check(Editor.Placement.Placing && Editor.Placement.Hand?.Name == "fuelTank", "a click on the root must lift the craft");
+            Editor.Placement.Discard();
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var left = Editor.Draft.Entries.Count;
+            _fixes["rootDeleteLeft"] = left;
+            Check(left == 2, $"deleting the root must leave the two loose tanks, {left} parts are left");
+        });
+    }
+
     private void AddToolsScript()
     {
         OpenAndWait(CraftFacility.Vab);
