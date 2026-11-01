@@ -77,6 +77,25 @@ public static class PartInfoLines
                 if (Number(module, "chargeRate") is { } rate)
                     lines.Add("Solar panel " + F(rate, 2) + " EC/s");
                 break;
+            case "ModuleDataTransmitter":
+                // The configs carry no gain field; the original shows the rating (antennaPower), the type and the combining.
+                if (First(module, "antennaType") is { } type)
+                {
+                    var t = type.ToUpperInvariant();
+                    lines.Add("Antenna type " + (t == "RELAY" ? "Relay" : t == "DIRECT" ? "Direct" : t == "INTERNAL" ? "Internal" : type));
+                    if (t == "RELAY")
+                        lines.Add("Can act as a relay");
+                }
+                if (Number(module, "antennaPower") is { } rating)
+                    lines.Add("Antenna Rating " + Rating(rating));
+                if (First(module, "antennaCombinable") is { } comb)
+                {
+                    var yes = comb.Equals("true", StringComparison.OrdinalIgnoreCase);
+                    lines.Add("Combinable " + (yes ? "yes" : "no"));
+                    if (yes && Number(module, "antennaCombinableExponent") is { } exp)
+                        lines.Add("Combinable exponent " + F(exp, 2));
+                }
+                break;
             case "ModuleGenerator":
             case "ModuleAlternator":
                 foreach (var output in module.Nodes.Where(n => n.Name is "OUTPUT_RESOURCE" or "RESOURCE"))
@@ -85,6 +104,9 @@ public static class PartInfoLines
                 break;
         }
     }
+
+    private static string Rating(double v) =>
+        v >= 1e9 ? F(v / 1e9, 2) + "G" : v >= 1e6 ? F(v / 1e6, 2) + "M" : v >= 1e3 ? F(v / 1e3, 2) + "k" : F(v, 2);
 
     private static double? CurveAt(ConfigNode curve, double x)
     {

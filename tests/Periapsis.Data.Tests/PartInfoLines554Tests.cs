@@ -48,6 +48,41 @@ public class PartInfoLines554Tests
         Assert.Contains("Burns LiquidFuel, Oxidizer", lines);
     }
 
+    private static IReadOnlyList<string> Antenna(string type, string power, string? combinable)
+    {
+        var def = PartDefinition.Parse("PART\n{\n name = a\n mass = 0.1\n MODULE\n {\n  name = ModuleDataTransmitter\n  antennaType = " + type
+            + "\n  antennaPower = " + power + (combinable is null ? "" : "\n  antennaCombinable = " + combinable) + "\n }\n}\n");
+        return PartInfoLines.For(def, "Antenna");
+    }
+
+    [Fact]
+    public void Relay_antenna_says_relay_rating_and_combinable()
+    {
+        var lines = Antenna("RELAY", "5000000", "True"); // HG-5 values
+        Assert.Contains("Antenna type Relay", lines);
+        Assert.Contains("Can act as a relay", lines);
+        Assert.Contains("Antenna Rating 5M", lines);
+        Assert.Contains("Combinable yes", lines);
+    }
+
+    [Fact]
+    public void Direct_antenna_is_not_a_relay()
+    {
+        var lines = Antenna("DIRECT", "500000", "False"); // Communotron 16 values
+        Assert.Contains("Antenna type Direct", lines);
+        Assert.DoesNotContain("Can act as a relay", lines);
+        Assert.Contains("Antenna Rating 500k", lines);
+        Assert.Contains("Combinable no", lines);
+    }
+
+    [Fact]
+    public void Probe_core_internal_antenna_shows_type_and_rating()
+    {
+        var lines = Antenna("INTERNAL", "5000", null);
+        Assert.Contains("Antenna type Internal", lines);
+        Assert.Contains("Antenna Rating 5k", lines);
+    }
+
     [Fact]
     public void Tank_lists_resource_capacities()
     {
