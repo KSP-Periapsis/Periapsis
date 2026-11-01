@@ -268,7 +268,7 @@ public sealed class VesselNodes
             if (_definitions[map[j]] is { } def && holders[j].GetChildCount() > 0 && holders[j].GetChild(0) is Node3D clone)
             {
                 if (visibilityChanged)
-                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
+                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root);
                 if (linkChanged)
                     linked[j]?.Apply(part.LinkedMesh);
             }
@@ -432,7 +432,7 @@ public sealed class VesselNodes
         // What can change while the part stays: the shrouds that hide under a stack child, and the linked mesh.
         if (stash.Definitions[i] is { } def && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D clone)
         {
-            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices);
+            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, Root);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.visibility", ref lapTake);
             stash.Linked[i]?.Apply(part.LinkedMesh);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.linked", ref lapTake);

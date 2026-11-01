@@ -58,21 +58,21 @@ public static class PartHullPoints
                 continue;
             var variants = PartVariantsData.ReadPart(part);
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-            if (FromModel(extract, part.ModelScale, defaultActive) is { } points)
+            if (FromModel(extract, part,defaultActive) is { } points)
                 result[part.JoinKey] = points;
             if (variants is not null)
                 foreach (var option in variants.Options)
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantPoints)
+                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantPoints)
                         result[PartExtentKey.Of(part.JoinKey, saved)] = variantPoints;
                 }
             // Plan 679: the points of the objects another B9 subtype shows (see PartMeshBounds.Build).
             foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
                 var altKey = alt.B9ExtentKey;
-                if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altPoints)
+                if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altPoints)
                     result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altPoints;
                 if (variants is null)
                     continue;
@@ -80,12 +80,24 @@ public static class PartHullPoints
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantPoints)
+                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantPoints)
                         result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantPoints;
                 }
             }
         }
         return result;
+    }
+
+    /// <summary>Plan 890: the points at the part's model scale, moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>).</summary>
+    public static Vec3d[]? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null)
+    {
+        var points = FromModel(extract, part.ModelScale, objectActive);
+        var (x, y, z) = PartModelBlockPosition.Read(part);
+        if (points is null || (x == 0 && y == 0 && z == 0))
+            return points;
+        for (var i = 0; i < points.Length; i++)
+            points[i] = new Vec3d(points[i].X + x, points[i].Y + y, points[i].Z + z);
+        return points;
     }
 
     /// <summary>The support points of a model's render meshes, scaled by <paramref name="modelScale"/> (null when it has none), one per direction of <see cref="Directions"/>, equal points merged.</summary>

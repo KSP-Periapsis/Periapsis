@@ -43,13 +43,29 @@ public static class PartVisibility
         public string? Variant;
         public bool BottomOccupied;
         public IReadOnlyDictionary<string, string>? B9;
+        /// <summary>Plan 890: the part's cradle (<see cref="PartCradle"/>) was released while this model was drawn, so it stays hidden.</summary>
+        public bool CradleReleased;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, AppliedState> Applied = new();
 
+    private sealed record CradleName(string? Name);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, CradleName> CradleCache = new();
+
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
-    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null)
+    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null, Node3D? vesselRoot = null)
     {
+        // Plan 890: what was under a capsule's decoupler left (the stage fired): its cradle goes with it, drawn as a free piece.
+        if (Applied.TryGetValue(clone, out var fired) && fired.Valid && fired.BottomOccupied && !bottomOccupied && !fired.CradleReleased
+            && CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is { } cradleName
+            && GodotClipTree.Find(clone, cradleName) is { } cradle)
+        {
+            fired.CradleReleased = true;
+            if (vesselRoot is not null && clone.GetParent() is Node3D holder)
+                CradleDebris.Spawn(vesselRoot, cradle, holder.GlobalBasis * -GodotFrames.Direction(new Periapsis.Sim.Math.Vec3(0, 1, 0)));
+            cradle.Visible = false;
+        }
         if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied
             && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
@@ -162,6 +178,9 @@ public static class PartVisibility
         memo.BottomOccupied = bottomOccupied;
         memo.B9 = b9Choices;
         memo.Valid = true;
+        if (memo.CradleReleased && CradleCache.GetValue(definition, d => new CradleName(PartCradle.ObjectName(d))).Name is { } releasedName
+            && GodotClipTree.Find(clone, releasedName) is { } releasedNode)
+            releasedNode.Visible = false;
         var shrouds = ShroudNames(definition);
         foreach (var name in shrouds)
         {

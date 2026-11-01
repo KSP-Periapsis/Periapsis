@@ -17,17 +17,19 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### KV capsules ("pea" is the KV-2): the integrated cradle is not jettisoned, and the ablator does not ablate - [reported, owner 2026-10-31]
+### "Hold target" still reported not pointing at the target or switching off near it - [reported, owner 2026-10-31]
 
-Owner: staging a KV capsule must also release the cradle around it (the model object named `Jettison`, the mesh of the
-`vostok` ring with children `JCOL1`/`JCOL2`, which the part's `ModuleAnchoredDecoupler` names as its `anchorName`),
-drawn as separate debris; today nothing comes off. Needs a per-part "jettison this object" state in the sim snapshot and a
-debris draw; the node half is done (plan 840).
-Owner: the pea's heat shield ablator did not ablate on re-entry. `ModuleAblator` is read for all eight stock parts that
-carry it (`AblatorDataTests`), so "not read" is ruled out. Possibly the cradle still covers the underside (occluded, no
-flux). After the cradle fix, check by numbers that the ablator resource drops during a re-entry at the usual speed.
-Also open: `PartMeshBounds`/`PartHullPoints`/the drag cube read the KV and Mk2 capsule meshes without the `MODEL` block's
-`position` (0.2 and 0.25 m up), so their hull and collision bounds sit that far low.
+Not reproduced: a sim test (`TargetHoldTests`) with a rails target 200 m and 20 km away resolves a held nose within 0.001
+degrees of the relative position direction, and nothing in `DemoFreePlaySession` drops the mode on distance. Still to check
+in a live rendezvous: a target that is a loaded (physics) vessel, the Docking view at under 2 km, and whether the owner's
+button press reached `StabilityHoldMode.Target` (the buttons now read "hold Target" on hover).
+
+### KV capsules: the released cradle is presentation only - [found, plan 890]
+
+The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves is a drifting copy drawn by the head
+(`CradleDebris`, 20 s). It is not in the sim: the cradle's mass stays on the capsule, and the capsule draws its cradle again
+after a reload (the release is remembered only by the drawn model, `PartVisibility`). A real release needs a per-part
+"object released" state in the vessel save and the mass moved to a debris piece.
 
 ### Editor: a part blocks its own attach nodes - [reported, owner 2026-10-31]
 

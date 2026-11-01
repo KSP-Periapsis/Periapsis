@@ -34,6 +34,26 @@ public sealed class ModelBlockPositionTests
         Assert.Equal((0.0, 0.0, 0.0), PartModelBlockPosition.Read(def));
     }
 
+    /// <summary>Plan 890: the mesh box and the hull points of a KV capsule carry the position line, so the lowest point is the bottom node (1 cm).</summary>
+    [InstallFact]
+    public void CapsuleMeshBoxAndHullPointsIncludeTheModelOffset()
+    {
+        var root = KspCorpus.InstallRootRequired;
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "SquadExpansion", "MakingHistory", "Parts", "Pods"));
+        foreach (var name in new[] { "kv1Pod", "kv2Pod", "kv3Pod" })
+        {
+            var def = catalogue.ByName[name];
+            var model = InstallCache.MuExtract(PartModelPathResolver.Resolve(def, Path.Combine(root, "GameData"))!.Value.Path);
+            var bottom = def.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom").PosY;
+            var box = PartMeshBounds.FromModel(model, def)!;
+            Assert.True(Math.Abs(box.Centre.Y - box.Extent.Y * 0.5 - bottom) < 0.01, $"{name}: box bottom {box.Centre.Y - box.Extent.Y * 0.5:F3} vs node {bottom:F3}");
+            var points = PartHullPoints.FromModel(model, def)!;
+            Assert.True(Math.Abs(points.Min(p => p.Y) - bottom) < 0.01, $"{name}: lowest hull point {points.Min(p => p.Y):F3} vs node {bottom:F3}");
+            var cube = ComputedDragCube.FromModel(model, def)!;
+            Assert.True(Math.Abs(cube.Centre.Y - cube.Extent.Y * 0.5 - bottom) < 0.01, $"{name}: cube bottom vs node {bottom:F3}");
+        }
+    }
+
     /// <summary>
     /// The three KV capsules (the Mk2 capsule shares the position line but has no integrated decoupler and a looser node): the drawn model's lowest vertex, lifted by the MODEL block's position, is the bottom stack node (1 cm), so the part below sits against the
     /// integrated decoupler's underside, not inside it. Without the offset the node was 0.2 (KV) or 0.25 (Mk2) m above the mesh bottom.

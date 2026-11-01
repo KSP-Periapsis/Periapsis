@@ -548,13 +548,15 @@ public sealed partial class DemoFreePlaySession
                 }
             }
             var totalArea = total > 0 ? total : FallbackRadiatingArea;
-            // Plan 578: every part but a shield (which ablates, and keeps its one lumped temperature) has a skin and an interior.
-            var twoNode = !ws.HasAblator[i] && keys.InternalLimitKelvin > 0;
+            // Plan 578: every part but a shield (which ablates, and keeps its one lumped temperature) has a skin and an interior. Plan 890: a part that ablates
+            // and also states a skin limit (the KV capsules) has both, and its ablator spends against the skin.
+            var twoNode = keys.InternalLimitKelvin > 0 && (!ws.HasAblator[i] || keys.SkinLimitKelvin > 0);
             var law = ConvectionLawInUse;
             inputs[i] = twoNode
                 ? new PartThermalInput(p.PartInstanceId,
                     PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
                     keys.InternalLimitKelvin, keys.Emissivity, exposed, totalArea, heat,
+                    ablatorKg, ablatorSpec, ablatorMaxKg,
                     SkinCapacity: PartThermalModel.SkinCapacity(totalArea), SkinLimitKelvin: keys.SkinLimitKelvin,
                     SkinConductance: law.SkinInternalConductance(keys.Conductivity, keys.SkinInternalConductionMult, totalArea),
                     WetShare: shadowOn && ws.Has[i] ? ws.Shadow[i] : 1.0)
@@ -1049,7 +1051,7 @@ public sealed partial class DemoFreePlaySession
                 ablatorLeft = inventory.Tanks[ti].Amount;
                 ablatorMax = inventory.Tanks[ti].MaxAmount;
             }
-            var twoNode = !ws.HasAblator[i] && ws.Keys[i].InternalLimitKelvin > 0;
+            var twoNode = ws.Keys[i].InternalLimitKelvin > 0 && (!ws.HasAblator[i] || ws.Keys[i].SkinLimitKelvin > 0);
             list.Add(new PartThermalReadout(parts[i].PartInstanceId, ws.Titles[i], ws.Temps[i],
                 twoNode ? ws.Keys[i].InternalLimitKelvin : ws.Keys[i].LimitKelvin, fraction, exposedArea,
                 ablatorLeft, ablatorMax, twoNode ? ws.Skin[i] : 0, twoNode ? ws.Keys[i].SkinLimitKelvin : 0));

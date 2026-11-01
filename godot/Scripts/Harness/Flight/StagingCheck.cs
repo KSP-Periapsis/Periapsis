@@ -39,6 +39,7 @@ public sealed class StagingCheck
     private int _mismatchFrames;
     private string? _firstMismatch;
     private bool _done;
+    private int _cradlePieces;
 
     /// <summary>True when a measured value is outside its tolerance (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
@@ -85,6 +86,7 @@ public sealed class StagingCheck
         }
 
         SampleDebris(t);
+        _cradlePieces = Math.Max(_cradlePieces, _hud.GetTree().GetNodesInGroup(CradleDebris.Group).Count); // plan 890: a capsule's cradle drawn as a free piece
 
         if (!_shotTaken && t >= ShotBeforeSeconds)
         {
@@ -216,6 +218,7 @@ public sealed class StagingCheck
             ["framesWithMismatch"] = _mismatchFrames,
             ["firstMismatch"] = _firstMismatch,
             ["stageRequests"] = _events.Count,
+            ["cradlePiecesSeen"] = _cradlePieces,
             ["events"] = _events,
             ["final"] = Describe(),
             ["debris"] = _debris.Values.Select(d => new Dictionary<string, object?>

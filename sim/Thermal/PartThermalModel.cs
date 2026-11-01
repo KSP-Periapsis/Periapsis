@@ -304,7 +304,11 @@ public static class PartThermalModel
                     {
                         if (parts[i].Ablator is { } spec && ablator[i] > 0)
                         {
-                            var dm = Ablate(spec, parts[i].HeatCapacity, ref t[i], ablator[i], parts[i].AblatorMaxKg, h);
+                            // Plan 890: a capsule that carries its own shield (the KV pods: ablator and a skin) ablates from its skin, which the flow heats to a thousand kelvin while the
+                            // 1.5 t interior stays under the 500 K threshold; a bare shield has one lumped temperature and ablates from that.
+                            var dm = skin is not null && parts[i].SkinCapacity > 0
+                                ? Ablate(spec, parts[i].SkinCapacity, ref skin[i], ablator[i], parts[i].AblatorMaxKg, h)
+                                : Ablate(spec, parts[i].HeatCapacity, ref t[i], ablator[i], parts[i].AblatorMaxKg, h);
                             ablator[i] -= dm;
                             lost[i] += dm;
                         }

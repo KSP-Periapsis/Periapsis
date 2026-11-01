@@ -34,6 +34,16 @@ public static class ComputedDragCube
     /// <summary>The slope of the coefficient fit (stock, 293 parts and 1640 faces: stored = 0.293 + 0.722 * computed, R^2 0.66).</summary>
     public const double CoefficientSlope = 0.72;
 
+    /// <summary>Plan 890: the cube at the part's model scale, its centre moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>); faces are unchanged by a move.</summary>
+    public static DragCube? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null)
+    {
+        var cube = FromModel(extract, part.ModelScale, objectActive);
+        var (x, y, z) = PartModelBlockPosition.Read(part);
+        if (cube is null || (x == 0 && y == 0 && z == 0))
+            return cube;
+        return new DragCube(cube.Label, cube.Faces, new Vec3d(cube.Centre.X + x, cube.Centre.Y + y, cube.Centre.Z + z), cube.Extent);
+    }
+
     /// <summary>The cube of a model (null when it has no render mesh or no volume), scaled by <paramref name="modelScale"/>; <paramref name="objectActive"/> as in <see cref="PartMeshBounds.FromModel"/>.</summary>
     public static DragCube? FromModel(ModelExtract extract, double modelScale, Func<string, bool>? objectActive = null)
     {
@@ -107,14 +117,14 @@ public static class ComputedDragCube
                 var extract = ModelExtractCache.ExtractFile(path);
                 var variants = PartVariantsData.ReadPart(part);
                 Func<string, bool>? active = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-                if (extract is null || FromModel(extract, part.ModelScale, active) is not { } cube)
+                if (extract is null || FromModel(extract, part,active) is not { } cube)
                     continue;
                 var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";
                 extra.Add(new PartDragCubes(folder + "/" + part.Name, new[] { cube }));
                 added?.Add(part.Name);
                 // Plan 679: the cube of the objects another B9 subtype shows, an entry of its own beside the part's (the aero sampler tries the part name joined to the B9 key first).
                 foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
-                    if (FromModel(extract, part.ModelScale, name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
+                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
                         extra.Add(new PartDragCubes(folder + "/" + part.Name + "~" + alt.B9ExtentKey, new[] { altCube }));
             }
             catch (Exception)
