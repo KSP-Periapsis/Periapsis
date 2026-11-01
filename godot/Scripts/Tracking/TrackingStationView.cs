@@ -780,7 +780,8 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Deferred: a row added this frame has no place until the container has laid out.
         Callable.From(() =>
         {
-            if (!IsInstanceValid(button) || !IsInstanceValid(_scroll))
+            // The list may have been rebuilt before this runs: a row that left the scroll container has nowhere to scroll to.
+            if (!IsInstanceValid(button) || !IsInstanceValid(_scroll) || !_scroll.IsAncestorOf(button))
                 return;
             _scroll.EnsureControlVisible(button);
         }).CallDeferred();
