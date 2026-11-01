@@ -45,6 +45,10 @@ Quick tier plus these and `TransferCheck`; build `godot/` and `sim/`, 0 new warn
 
 **Status: implemented (owner approved 2026-11-01).**
 
+## Fastest window and the in-plane option (owner, 2026-11-01)
+
+The Transfer tool plans the **first window** by default and may miss an inclined target: the far apsis lands at the target's orbital radius, at the angle the target's position projected into the craft's orbit plane has at arrival; there is no out-of-plane aiming and no normal burn. The option "Wait for an in-plane window" (off by default, `[H]`) looks on, one synodic period at a time, for the window where the target is within 35 % of its sphere's radius of the plane at arrival, which keeps the encounter. Before this the planner always did the in-plane wait (the plane search ran whenever the target had a sphere of influence). Tests: `TransferEncounters384Tests` (install tier): the default to the inclined moon asserts apoapsis radius within 1 % of the target's and the in-plane angle under 1 degree (measured 0.000 degrees, both parking orbits); the option asserts the encounter.
+
 ## Outcome
 
 - `HohmannPlanner.TryPlanToOrbit` plans a vessel's orbit about the craft's own body (`TransferAim.TryAim`, no SOI search); `TryAim` got an optional `searchSeconds` because a vessel's window comes once a synodic period, which is more than one chaser orbit for close orbits (the scan keeps its step, so existing plans are unchanged: default 0 = the old one-orbit scan).

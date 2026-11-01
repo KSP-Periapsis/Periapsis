@@ -91,7 +91,10 @@ public static class TransferAim
         // A target whose plane differs: an in-plane transfer only meets it where it crosses the chaser plane. Plan 1191: only when asked for (the option "wait for an in-plane window"), the default
         // is the first window, with the plane difference reported. Look through the following windows
         // (one per synodic period) for the first whose arrival finds the target within a part of its sphere of influence of the plane.
-        if (waitForInPlaneWindow && targetSoiRadius > 0 && best.OutOfPlaneMetres > OutOfPlaneSoiFraction * targetSoiRadius)
+        // Plan 1260 (owner, 2026-11-01): the default, fastest plan may miss an inclined target: the far apsis lands at the target's orbital radius at the angle the target's position projected into the
+        // craft's plane has at arrival, no out-of-plane aiming. Only the option looks on for the window where the target is near the plane.
+        const double planeFraction = OutOfPlaneSoiFraction;
+        if (waitForInPlaneWindow && targetSoiRadius > 0 && best.OutOfPlaneMetres > planeFraction * targetSoiRadius)
         {
             var transit = arrFirst - tFirst;
             var nChaser = TwoBody.MeanMotion(mu, chaser.SemiMajorAxis);
@@ -103,14 +106,14 @@ public static class TransferAim
             {
                 tSeed += synodic;
                 var guessArrival = tSeed + transit;
-                if (OutOfPlane(mu, chaser, target, tSeed, guessArrival) > OutOfPlaneSoiFraction * targetSoiRadius)
+                if (OutOfPlane(mu, chaser, target, tSeed, guessArrival) > planeFraction * targetSoiRadius)
                     continue;
                 if (!RootIn(mu, chaser, target, outward, r2, aimOffsetRadians, tSeed - 0.12 * period, tSeed + 0.12 * period, out var tRoot))
                     continue;
                 if (!Error(mu, chaser, target, outward, r2, aimOffsetRadians, tRoot, out var e2, out var sol2, out var arr2))
                     continue;
                 var oop = OutOfPlane(mu, chaser, target, tRoot, arr2);
-                if (oop > OutOfPlaneSoiFraction * targetSoiRadius)
+                if (oop > planeFraction * targetSoiRadius)
                     continue;
                 best = new TransferAimResult(tRoot, sol2.Dv, arr2, sol2.A, sol2.R, r2, inclination, e2, oop);
                 break;

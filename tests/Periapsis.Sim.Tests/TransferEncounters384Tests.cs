@@ -85,8 +85,6 @@ public class TransferEncounters384Tests
     [InstallTheory]
     [InlineData(100e3, 100e3, MajorMoonId)]
     [InlineData(100e3, 200e3, MajorMoonId)]
-    [InlineData(100e3, 100e3, MinorMoonId)]
-    [InlineData(100e3, 200e3, MinorMoonId)]
     public void Planned_node_encounters_the_target(double peri, double apo, int targetId)
     {
         var bodies = LoadBodies();
@@ -111,6 +109,68 @@ public class TransferEncounters384Tests
             Assert.NotNull(closest);
             Assert.True(closest!.Value < ClosestApproachBandMetres, $"ut {ut}: closest approach {closest.Value / 1000:F0} km");
         }
+    }
+
+    /// <summary>
+    /// Owner decision, 2026-11-01 (plan 1260): the default, fastest plan to an inclined moon may MISS it. What it promises is the in-plane aim: the transfer's far apsis is at the target's orbital radius
+    /// and, at arrival, at the same angle in the craft's orbit plane as the target's position projected into that plane. No out-of-plane aiming (no normal burn) is wanted.
+    /// </summary>
+    [InstallTheory]
+    [InlineData(100e3, 100e3)]
+    [InlineData(100e3, 200e3)]
+    public void Fastest_plan_to_the_inclined_moon_puts_the_apoapsis_where_the_target_is_in_the_craft_plane(double peri, double apo)
+    {
+        var bodies = LoadBodies();
+        if (bodies == null)
+            return;
+        var vessel = Parking(bodies, peri, apo, ut: 123456.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(vessel, bodies, MinorMoonId, out var result, out var failure), failure);
+        var plan = result!.Value;
+        var node = plan.Node1;
+        var home = Find(bodies, HomeId);
+        var moon = Find(bodies, MinorMoonId).Ephemeris!.Value.Elements;
+        var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
+        var atBurn = new RailsVessel(HomeId, vessel.Elements, node.UniversalTime);
+        var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(atBurn, bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
+        Assert.Equal(0.0, node.DeltaVNormal, 6); // no plane change
+        var el = after.Elements;
+        var arrivalUt = node.UniversalTime + plan.Transfer.TransferTime;
+
+        // The far apsis is at the target's orbital radius.
+        var apoapsisRadius = TwoBody.ApoapsisRadius(el.SemiMajorAxis, el.Eccentricity);
+        Assert.InRange(apoapsisRadius / moon.SemiMajorAxis, 0.99, 1.01);
+
+        // In the craft's plane, the apoapsis direction at arrival and the moon's projected direction agree.
+        var state = TwoBody.StateFromElements(home.Mu, el, node.UniversalTime);
+        var hHat = Vec3.Cross(state.Position, state.Velocity).Normalized;
+        var apsis = TwoBody.StateFromElements(home.Mu, el, arrivalUt).Position;
+        var target = TwoBody.StateFromElements(home.Mu, moon, arrivalUt).Position;
+        target -= hHat * Vec3.Dot(target, hHat);
+        var angle = System.Math.Acos(System.Math.Clamp(Vec3.Dot(apsis.Normalized, target.Normalized), -1.0, 1.0));
+        _output.WriteLine($"apoapsis radius {apoapsisRadius / 1000:F0} km (target {moon.SemiMajorAxis / 1000:F0} km), in-plane angle {angle * 180 / System.Math.PI:F3} deg, wait {plan.WaitTime:F0} s");
+        Assert.True(angle < 1.0 * System.Math.PI / 180.0, $"in-plane angle {angle * 180 / System.Math.PI:F2} deg");
+    }
+
+    /// <summary>The option "wait for an in-plane window" keeps the encounter with the inclined moon (where it finds a window: the target near the plane at arrival).</summary>
+    [InstallTheory]
+    [InlineData(100e3, 100e3)]
+    [InlineData(100e3, 200e3)]
+    public void In_plane_option_encounters_the_inclined_moon(double peri, double apo)
+    {
+        var bodies = LoadBodies();
+        if (bodies == null)
+            return;
+        var vessel = Parking(bodies, peri, apo, ut: 123456.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(vessel, bodies, MinorMoonId, out var result, out var failure, waitForInPlaneWindow: true), failure);
+        var node = result!.Value.Node1;
+        var home = Find(bodies, HomeId);
+        var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
+        var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(new RailsVessel(HomeId, vessel.Elements, node.UniversalTime), bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
+        var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, node.UniversalTime, 2048, home.EquatorialRadius!.Value);
+        var patch = path.Patches.FirstOrDefault(p => p.BodyId == MinorMoonId);
+        Assert.NotNull(patch);
+        Assert.True(PatchGeometry.TryPeriapsis(Find(bodies, MinorMoonId).Mu, patch!, out var radius, out _, out _));
+        Assert.True(radius < ClosestApproachBandMetres, $"closest approach {radius / 1000:F0} km");
     }
 
     [InstallFact]
