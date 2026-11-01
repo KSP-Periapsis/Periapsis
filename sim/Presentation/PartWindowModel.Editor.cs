@@ -42,6 +42,9 @@ public sealed partial class PartWindowModel
     /// <summary>A fairing base's "Build fairing" button (plan 485): the head puts the editor into fairing build mode for the part; the draft is changed by the build itself, not by this action.</summary>
     public const string EditorActionFairingBuild = "editor.fairingBuild";
 
+    /// <summary>Plan 1250: the "Remove fairing" row of a fairing base's window: deletes the built sections.</summary>
+    public const string EditorActionFairingRemove = "editor.fairingRemove";
+
     /// <summary>Plan 751: the "Save as subassembly" row: the head opens its save window for the part (the draft is not changed). Every placed part's window has it; <see cref="BuildEditor"/> does not add it (a part with no setting has no rows), the head's window host does, with <see cref="SaveSubassemblyRow"/>.</summary>
     public const string EditorActionSaveSubassembly = "editor.subassembly.save";
 
@@ -274,7 +277,12 @@ public sealed partial class PartWindowModel
 
         // Plan 485: a fairing base's shell is shaped section by section; the button puts the editor back into that build mode.
         if (Periapsis.Data.Craft.FairingBuild.IsFairingBase(part))
+        {
             m.Actions.Add(new PartWindowActionRow(EditorActionFairingBuild, "Build fairing", true, null));
+            // Plan 1250: takes the built sections away and leaves the base bare (a draft change, so undo puts them back).
+            if (settings.Fairing is not null)
+                m.Actions.Add(new PartWindowActionRow(EditorActionFairingRemove, "Remove fairing", true, null));
+        }
 
         var others = draft.GetGroupMembers(entryId).Count - 1;
         if (others > 0)
@@ -306,6 +314,13 @@ public sealed partial class PartWindowModel
         if (actionId == EditorActionFairingBuild)
             return Periapsis.Data.Craft.FairingBuild.IsFairingBase(part) ? null : "the part is not a fairing base";
         var settings = SettingsOf(draft, entryId);
+        if (actionId == EditorActionFairingRemove)
+        {
+            if (!Periapsis.Data.Craft.FairingBuild.IsFairingBase(part))
+                return "the part is not a fairing base";
+            draft.SetLaunchSettings(entryId, settings.WithFairing(null));
+            return null;
+        }
         if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
             return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));
         if (actionId.StartsWith(EditorActionB9Prefix, StringComparison.Ordinal))

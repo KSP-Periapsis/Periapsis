@@ -162,6 +162,53 @@ public sealed partial class EditorCheck
             Check(again?.Fairing is { Profile.Count: 2 }, "the loaded draft must keep the (closed, two-section) shell");
             Check(again?.SelectedVariant == "Silver", "the loaded draft must keep the variant: " + again?.SelectedVariant);
         });
+        // Plan 1250: "Remove fairing" in the base's window deletes the built sections and keeps the base on the craft; undo brings them back.
+        Do(() =>
+        {
+            var baseEntry = Editor.Draft.Entries.First(e => e.PartName == FairingPartName);
+            var id = baseEntry.EntryId;
+            var definition = Editor.Models.Definition(FairingPartName)!;
+            var model = Periapsis.Sim.Presentation.PartWindowModel.BuildEditor(Editor.Draft, id, definition, FairingPartName);
+            Check(model.Actions.Any(a => a.Id == Periapsis.Sim.Presentation.PartWindowModel.EditorActionFairingRemove && a.Label == "Remove fairing"), "the base's window offers Remove fairing while it has a shell");
+            var before = Editor.Draft.Entries.First(e => e.EntryId == id).LaunchSettings?.Fairing?.Profile.Count ?? 0;
+            Editor.Undo(); // settle the history so the removal is its own step
+            Editor.Redo();
+            var error = Periapsis.Sim.Presentation.PartWindowModel.ApplyEditor(Editor.Draft, id, definition, Periapsis.Sim.Presentation.PartWindowModel.EditorActionFairingRemove);
+            var after = Editor.Draft.Entries.First(e => e.EntryId == id).LaunchSettings?.Fairing?.Profile.Count ?? 0;
+            _report["removeFairing"] = new { before, after };
+            Check(error is null && before > 0 && after == 0, $"Remove fairing: sections {before} -> {after} ({error})");
+            Check(Editor.Draft.IsConnectedToRoot(id), "the base stays attached after Remove fairing");
+            Editor.Undo();
+            var restored = Editor.Draft.Entries.First(e => e.EntryId == id).LaunchSettings?.Fairing?.Profile.Count ?? 0;
+            Check(restored == before, $"undo restores the sections: {restored} (was {before})");
+        });
+        // Plan 1250: a base dropped loose (parked, not attached) does not start the build; a right click on the first step cancels a build and leaves the base bare.
+        Do(() =>
+        {
+            Editor.Placement.Pick(Editor.Models.Definition(FairingPartName)!);
+            FlowCheckInput.Motion(View, new Vector2(View.GetVisibleRect().Size.X * 0.5f, 60f));
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => FlowCheckInput.Click(View, new Vector2(View.GetVisibleRect().Size.X * 0.5f, 60f)));
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var loose = Editor.Draft.Entries.Last(e => e.PartName == FairingPartName);
+            Check(loose.EntryId != Entry(_fairingIndex).EntryId && !Editor.Draft.IsConnectedToRoot(loose.EntryId), "the second base must be dropped loose (parked)");
+            _report["looseDropBuilding"] = Editor.Placement.FairingBuilding;
+            Check(!Editor.Placement.FairingBuilding, "a loose drop must not start the build mode");
+            Check(Editor.Placement.BeginFairingBuild(loose.EntryId) && Editor.Placement.FairingMode.Sections.Count == 1, "the build mode can be entered on the loose base (step 1: no section placed)");
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() => RightClick(new Vector2(View.GetVisibleRect().Size.X * 0.5f, 300f)));
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var loose = Editor.Draft.Entries.Last(e => e.PartName == FairingPartName);
+            _report["rightClickStep1Building"] = Editor.Placement.FairingBuilding;
+            Check(!Editor.Placement.FairingBuilding, "a right click on the first step must end the build mode");
+            Check(loose.LaunchSettings?.Fairing is null, "the base must be left bare: no sections");
+        });
     }
 
     private void FairingView(Vec3 around, double up, double distance)

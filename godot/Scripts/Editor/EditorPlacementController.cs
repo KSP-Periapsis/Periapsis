@@ -996,7 +996,9 @@ public sealed partial class EditorPlacementController : Node
             {
                 if (!idsBefore.Contains(entry.EntryId) && string.Equals(entry.PartName, hand.Name, StringComparison.Ordinal))
                 {
-                    BeginFairingBuild(entry.EntryId);
+                    // Plan 1250: as in the original, the build starts only when the base is attached to the craft; a loose drop (a parked ghost) does not start it.
+                    if (draft.IsConnectedToRoot(entry.EntryId))
+                        BeginFairingBuild(entry.EntryId);
                     break;
                 }
             }
@@ -1107,8 +1109,8 @@ public sealed partial class EditorPlacementController : Node
                     var finish = _rightArmed && !_rightDragged;
                     _rightArmed = false;
                     _rightDragged = false;
-                    if (finish)
-                        _fairing.RemoveLast(); // plan 514: a right click steps back one section; the build stays open
+                    if (finish && !_fairing.RemoveLast()) // plan 514: a right click steps back one section; the build stays open
+                        EndFairingBuild(); // plan 1250: on the first step (no section placed) it cancels the build and leaves the base bare
                     break;
             }
             return;

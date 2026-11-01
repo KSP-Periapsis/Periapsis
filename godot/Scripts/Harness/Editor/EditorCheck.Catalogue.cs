@@ -138,6 +138,14 @@ public sealed partial class EditorCheck
                 if (Editor.Catalogue.Category == name && other != name)
                     Editor.Catalogue.SelectCategory(other);
                 Editor.Catalogue.ScrollCategoryIntoView(name);
+            });
+            // The scroll takes effect on the next layout pass: click the button where it is after it, not where it was.
+            Add(() => _stepSeconds > 0.2);
+            Do(() =>
+            {
+                if (i >= Editor.Catalogue.Categories.Count)
+                    return;
+                var name = Editor.Catalogue.Categories[i];
                 FlowCheckInput.Click(View, Editor.Catalogue.CategoryButton(name)!.GetGlobalRect().GetCenter());
             });
             Add(() =>
