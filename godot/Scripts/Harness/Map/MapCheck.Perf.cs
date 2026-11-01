@@ -35,7 +35,31 @@ public sealed partial class MapCheck
     private static readonly (bool Moon, double PhaseDegrees, string Name)[] LightViews =
     {
         (false, 90.0, "home"), (false, 0.0, "home-full-day"), (false, 180.0, "home-full-night"), (true, 90.0, "moon"),
+        // Plan 1140: the moon seen from the sun side, first as the harness's own time has it, then at the time of its deepest eclipse (the home body between it and the star).
+        (true, 0.0, "moon-lit"), (true, 0.0, "moon-eclipse"),
     };
+
+    private double? _eclipseRestoreUt;
+
+    /// <summary>Plan 1140: the universal time in the next two moon orbits when the moon sees least of the star (the shared <see cref="Periapsis.Sim.Resources.SunExposure"/> at its centre), and that share.</summary>
+    private (double Ut, double Share) DeepestMoonEclipse()
+    {
+        var world = _session.World;
+        var home = Home();
+        var moon = Moon(home.Id);
+        var period = Periapsis.Sim.Orbit.TwoBody.Period(home.Mu, moon.Ephemeris!.Value.Elements.SemiMajorAxis);
+        var start = world.UniversalTime;
+        var best = (Ut: start, Share: 2.0);
+        for (var i = 0; i <= 4000; i++)
+        {
+            var ut = start + period * 2.0 * i / 4000.0;
+            var positions = Periapsis.Sim.Bodies.BodyPropagator.ComputePositions(world.Bodies, ut);
+            var share = Periapsis.Sim.Resources.SunExposure.At(positions, world.Bodies, positions[moon.Id], OrbitLines.StarBodyId, moon.Id);
+            if (share < best.Share)
+                best = (ut, share);
+        }
+        return best;
+    }
 
     private void LightSample(double t)
     {
@@ -54,6 +78,22 @@ public sealed partial class MapCheck
         _lightView++;
         if (_lightView >= LightViews.Length)
         {
+            if (_eclipseRestoreUt is double back)
+            {
+                _session.World.SetUniversalTime(back);
+                _eclipseRestoreUt = null;
+            }
+            if (_report.TryGetValue("light-moon-lit", out var litObj) && _report.TryGetValue("light-moon-eclipse", out var darkObj)
+                && litObj is Dictionary<string, object?> lit && darkObj is Dictionary<string, object?> dark
+                && lit["dayLuminance"] is double litL && dark["dayLuminance"] is double darkL)
+            {
+                _report["eclipse-check"] = new Dictionary<string, object?> { ["litLuminance"] = litL, ["eclipsedLuminance"] = darkL, ["ratio"] = Math.Round(darkL / Math.Max(litL, 1e-4), 4) };
+                // The shadowed moon keeps only the map's ambient light, which is what the moon's own night side shows (the quarter view's night pixel).
+                var nightL = _report.TryGetValue("light-moon", out var quarterObj) && quarterObj is Dictionary<string, object?> quarter && quarter["nightLuminance"] is double q ? q : 0.0;
+                ((Dictionary<string, object?>)_report["eclipse-check"]!)["moonNightSideLuminance"] = nightL;
+                if (darkL > 0.4 * litL || darkL > 1.7 * nightL)
+                    Fail($"moon-eclipse: the moon in the home body's shadow is {darkL:F3} bright, lit it is {litL:F3}, its own night side {nightL:F3} (wanted under 40 % of lit and near the night side)");
+            }
             _step = 11;
             _nextAt = t + 0.1;
             return;
@@ -66,6 +106,13 @@ public sealed partial class MapCheck
     private void LightPrepare((bool Moon, double PhaseDegrees, string Name) view)
     {
         var bodyId = view.Moon ? Moon(Home().Id).Id : Home().Id;
+        if (view.Name == "moon-eclipse")
+        {
+            var (ut, share) = DeepestMoonEclipse();
+            _eclipseRestoreUt = _session.World.UniversalTime;
+            _report["eclipse-time"] = new Dictionary<string, object?> { ["ut"] = ut, ["sunShareAtMoonCentre"] = Math.Round(share, 6) };
+            _session.World.SetUniversalTime(ut);
+        }
         _lightBody = bodyId;
         _map.FocusBody(bodyId);
         var world = _session.World;

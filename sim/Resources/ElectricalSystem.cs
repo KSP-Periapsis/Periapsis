@@ -534,7 +534,7 @@ public static class ElectricalSystem
 
         // c. Compute variable generation (panels).
         // Build panel normals in body frame from assembly part poses.
-        var shadowFactor = shadowFactorOverride ?? (IsInShadow(world, vesselPosition, sunBodyId) ? 0.0 : 1.0);
+        var shadowFactor = shadowFactorOverride ?? SunExposure.At(world.BodyPositions, world.Bodies, vesselPosition, sunBodyId);
         var distanceScale = distanceScaleOverride ?? SunDistanceScale(world, vesselPosition, sunBodyId);
 
         // Normals and tracking axes are precomputed in the snapshot; tracking angles are stepped in

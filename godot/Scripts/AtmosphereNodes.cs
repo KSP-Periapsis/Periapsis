@@ -194,7 +194,37 @@ public sealed class AtmosphereNodes
         SunLevel = craftFromBodyCentre is { } from && towardsSunSim is { } sun && from.Magnitude > 1.0 && FocusRadius(frame, focusBodyId) is { } radius
             ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)
             : 1.0;
+        // Plan 1140: the other bodies' shadows (the planet is already in the horizon term above): the same exposure the panels read.
+        if (towardsSunSim is not null && !MapViewActive)
+            SunLevel *= BodyShadowShare(frame, camera.GlobalPosition, focusBodyId);
         UpdateSunDisc(frame, camera);
+    }
+
+    private readonly System.Collections.Generic.List<Periapsis.Sim.Resources.SunExposure.Occluder> _shadowers = new();
+
+    /// <summary>Plan 1140: the share of the star's disc a point sees past every body but <paramref name="exceptBodyId"/> (<see cref="Periapsis.Sim.Resources.SunExposure"/>), from the frame's body positions.</summary>
+    public double BodyShadowShare(RenderFrameSnapshot frame, Vector3 point, int exceptBodyId)
+    {
+        RenderBodySnapshot star = default;
+        var haveStar = false;
+        _shadowers.Clear();
+        foreach (var b in frame.Bodies)
+        {
+            if (b.Id == StarBodyId)
+            {
+                star = b;
+                haveStar = true;
+            }
+            else if (b.RadiusMetres > 0 && b.Id != exceptBodyId)
+            {
+                var p = GodotFrames.Position(b);
+                _shadowers.Add(new Periapsis.Sim.Resources.SunExposure.Occluder(b.Id, new Vec3(p.X, p.Y, p.Z), b.RadiusMetres));
+            }
+        }
+        if (!haveStar || star.RadiusMetres <= 0 || _shadowers.Count == 0)
+            return 1.0;
+        var s = GodotFrames.Position(star);
+        return Periapsis.Sim.Resources.SunExposure.Fraction(new Vec3(point.X, point.Y, point.Z), new Vec3(s.X, s.Y, s.Z), star.RadiusMetres, _shadowers);
     }
 
     /// <summary>The star's body id in stock content (the sun's disc is drawn for it).</summary>

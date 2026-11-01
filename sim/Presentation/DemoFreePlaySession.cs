@@ -10057,13 +10057,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>The body blocking the sun at the last electrical step, or null when it is in view (plan 077).</summary>
     public int? LastEcOccluderBodyId { get; private set; }
 
+    /// <summary>Plan 1140: the share of the star's disc the vessel saw at the last electrical step, 0 (umbra) to 1 (full sun): the factor the panels were multiplied by.</summary>
+    public double LastEcSunShare { get; private set; } = 1.0;
+
     /// <summary>Sun-distance scale at the last electrical step (1 at the home body's distance, plan 077).</summary>
     public double LastEcDistanceScale { get; private set; } = 1.0;
 
     private void RecordSunView(Vec3 vesselPosition, int sunBodyId)
     {
         LastEcOccluderBodyId = ElectricalSystem.FindOccluder(World, vesselPosition, sunBodyId);
-        LastEcInShadow = LastEcOccluderBodyId is not null;
+        LastEcSunShare = SunExposure.At(World.BodyPositions, World.Bodies, vesselPosition, sunBodyId);
+        LastEcInShadow = LastEcSunShare <= 0.0;
         LastEcDistanceScale = ElectricalSystem.SunDistanceScale(World, vesselPosition, sunBodyId);
     }
 
@@ -10087,9 +10091,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var normal = gen.NormalBodyFrame;
             if (gen.IsTracking && _panelTracking?.Get(partInstanceId) is { } t)
                 normal = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, t.CurrentAngleRadians).Rotate(normal);
-            var occluded = LastEcOccluderBodyId is not null;
+            var occluded = LastEcSunShare <= 0.0;
             var fraction = retracted ? 0.0
-                : ElectricalSystem.PanelSunFraction(normal, LastEcSunDirectionBody, LastEcDistanceScale, occluded);
+                : ElectricalSystem.PanelSunFraction(normal, LastEcSunDirectionBody, LastEcDistanceScale, occluded) * LastEcSunShare;
             var facingAway = !retracted && !occluded && Vec3.Dot(normal, LastEcSunDirectionBody) <= ElectricalSystem.Epsilon;
             // Plan 245: what the panel makes now, the same product the EC step uses (chargeRate x sun fraction).
             return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction);
@@ -10236,7 +10240,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId);
 
             // Shadow and distance from body positions at sub-step UT (override StepPool's world-based computation).
-            var shadow = ElectricalSystem.IsInShadowAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
+            var sunShare = SunExposure.At(bodyPositions, World.Bodies, vesselPos, sunBodyId);
             var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
 
             // Plan 195: running fuel cells burn per sub-step, so a long jump stops when the fuel or the room does.
@@ -10247,7 +10251,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 snapshot, currentInventory, sunDir, tracking, subDt,
                 World, vesselPos, sunBodyId, entry.DeployStates,
                 wheelDemandFraction: 0.0,
-                shadowFactorOverride: shadow ? 0.0 : 1.0,
+                shadowFactorOverride: sunShare,
                 distanceScaleOverride: distScale,
                 drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld,
                 lightDrawRate: LightDrawRate(entry),

@@ -45,6 +45,8 @@ public sealed class BodyNodes
         public ReliefLibrary.Maps? ReliefMaps;
         /// <summary>Plan 601: the camera came within <see cref="PrefetchRadii"/> before the terrain was wanted, so its assets are made ahead and the switch waits for them.</summary>
         public bool PrefetchBegun;
+        /// <summary>Plan 1140: the globe's eclipse uniforms are set (another body shadows it).</summary>
+        public bool EclipseOn;
     }
 
     /// <summary>
@@ -284,6 +286,102 @@ public sealed class BodyNodes
             UpdateRelief(body, entry, cameraWorld);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("bodies.relief", ref lap);
         }
+        UpdateEclipses(frame);
+    }
+
+    private readonly List<Periapsis.Sim.Resources.SunExposure.Occluder> _occluders = new();
+
+    /// <summary>Plan 1140: the share of the star's disc each body's centre sees past the other bodies (1 = full sun), from the last <see cref="Update"/>; the same function the panels use.</summary>
+    public Dictionary<int, double> EclipseShare { get; } = new();
+
+    /// <summary>
+    /// Plan 1140: a body that another body shadows is darkened by its globe shader. Per body the strongest blocker (the other body whose disc covers most of the star at the
+    /// body's centre, within a margin of the body's own size) goes to the shader as an offset and radius, with the star's offset and radius, so the shader works out the
+    /// share per pixel (a moon half in the planet's shadow is half dark). Written only when the numbers change.
+    /// </summary>
+    private void UpdateEclipses(RenderFrameSnapshot frame)
+    {
+        RenderBodySnapshot star = default;
+        var haveStar = false;
+        foreach (var b in frame.Bodies)
+        {
+            if (b.Id == StarId)
+            {
+                star = b;
+                haveStar = true;
+            }
+        }
+        if (!haveStar || star.RadiusMetres <= 0)
+            return;
+        var starPos = GodotFrames.Position(star);
+        _occluders.Clear();
+        foreach (var b in frame.Bodies)
+        {
+            if (b.Id != StarId && b.RadiusMetres > 0)
+            {
+                var p = GodotFrames.Position(b);
+                _occluders.Add(new Periapsis.Sim.Resources.SunExposure.Occluder(b.Id, new Periapsis.Sim.Math.Vec3(p.X, p.Y, p.Z), b.RadiusMetres));
+            }
+        }
+        var sun = new Periapsis.Sim.Math.Vec3(starPos.X, starPos.Y, starPos.Z);
+        foreach (var body in frame.Bodies)
+        {
+            if (body.Id == StarId || body.RadiusMetres <= 0 || !_nodes.TryGetValue(body.Id, out var entry))
+                continue;
+            var centre = GodotFrames.Position(body);
+            var c = new Periapsis.Sim.Math.Vec3(centre.X, centre.Y, centre.Z);
+            // The strongest blocker: the lowest share at the centre, else the one whose shadow comes nearest (so a limb in the penumbra is caught).
+            var best = -1;
+            var bestShare = 2.0;
+            var others = new List<Periapsis.Sim.Resources.SunExposure.Occluder>(1);
+            for (var i = 0; i < _occluders.Count; i++)
+            {
+                if (_occluders[i].BodyId == body.Id)
+                    continue;
+                others.Clear();
+                others.Add(_occluders[i]);
+                // Sampled at the centre and at the four limb points around the sun axis would be exact; the centre and the two limbs along the occluder's line are enough.
+                var share = System.Math.Min(Periapsis.Sim.Resources.SunExposure.Fraction(c, sun, star.RadiusMetres, others),
+                    System.Math.Min(Periapsis.Sim.Resources.SunExposure.Fraction(c + Offset(c, _occluders[i].Centre, body.RadiusMetres), sun, star.RadiusMetres, others),
+                                    Periapsis.Sim.Resources.SunExposure.Fraction(c - Offset(c, _occluders[i].Centre, body.RadiusMetres), sun, star.RadiusMetres, others)));
+                if (share < bestShare)
+                {
+                    bestShare = share;
+                    best = i;
+                }
+            }
+            EclipseShare[body.Id] = bestShare >= 2.0 ? 1.0 : Periapsis.Sim.Resources.SunExposure.Fraction(c, sun, star.RadiusMetres, _occluders.FindAll(o => o.BodyId != body.Id));
+            if (entry.Globe is not { } globe)
+                continue;
+            var on = best >= 0 && bestShare < 0.9999;
+            if (!on)
+            {
+                if (entry.EclipseOn)
+                {
+                    globe.SetShaderParameter("eclipse_on", 0f);
+                    entry.EclipseOn = false;
+                }
+                continue;
+            }
+            entry.EclipseOn = true;
+            var o = _occluders[best];
+            var occRel = new Vector3((float)(o.Centre.X - c.X), (float)(o.Centre.Y - c.Y), (float)(o.Centre.Z - c.Z));
+            var sunRel = new Vector3((float)(sun.X - c.X), (float)(sun.Y - c.Y), (float)(sun.Z - c.Z));
+            globe.SetShaderParameter("eclipse_on", 1f);
+            globe.SetShaderParameter("body_radius", (float)body.RadiusMetres);
+            globe.SetShaderParameter("occ_rel", occRel);
+            globe.SetShaderParameter("occ_radius", (float)o.Radius);
+            globe.SetShaderParameter("sun_rel", sunRel);
+            globe.SetShaderParameter("sun_radius", (float)star.RadiusMetres);
+        }
+    }
+
+    /// <summary>A vector of the body's radius across the line to the occluder (perpendicular to it), to sample the limb.</summary>
+    private static Periapsis.Sim.Math.Vec3 Offset(Periapsis.Sim.Math.Vec3 from, Periapsis.Sim.Math.Vec3 to, double radius)
+    {
+        var axis = (to - from).Normalized;
+        var up = System.Math.Abs(axis.Y) > 0.9 ? new Periapsis.Sim.Math.Vec3(1, 0, 0) : new Periapsis.Sim.Math.Vec3(0, 1, 0);
+        return Periapsis.Sim.Math.Vec3.Cross(axis, up).Normalized * radius;
     }
 
     private void UpdateTerrain(RenderBodySnapshot body, BodyEntry entry, Vector3 cameraWorld)

@@ -205,6 +205,32 @@ uniform float ao_strength = 0.6;
 uniform float home_look = 0.0;
 uniform float crater_soft = 1.0;
 uniform float crater_bump = 0.0;
+// Plan 1140: another body (occ_rel from this globe's centre, radius occ_radius) blocks part of the star (sun_rel, sun_radius), all in scene metres.
+uniform float eclipse_on = 0.0;
+uniform float body_radius = 1.0;
+uniform vec3 occ_rel = vec3(0.0);
+uniform float occ_radius = 1.0;
+uniform vec3 sun_rel = vec3(0.0, 0.0, 1.0e9);
+uniform float sun_radius = 1.0;
+varying float v_eclipse;
+
+// The share of the star's disc seen from p (relative to the globe's centre) past the occluding disc: two discs on the sky, 1 minus their overlap over the star's.
+float eclipse_share(vec3 p) {
+    vec3 ts = sun_rel - p;
+    float ds = length(ts);
+    vec3 oc = occ_rel - p;
+    float dist = length(oc);
+    if (dist <= occ_radius) { return 0.0; }
+    float rs = asin(min(1.0, sun_radius / ds));
+    float rb = asin(min(1.0, occ_radius / dist));
+    float d = acos(clamp(dot(oc, ts) / (dist * ds), -1.0, 1.0));
+    if (d >= rs + rb) { return 1.0; }
+    if (d <= abs(rb - rs)) { return rb >= rs ? 0.0 : 1.0 - rb * rb / (rs * rs); }
+    float a = rs * rs * acos(clamp((d * d + rs * rs - rb * rb) / (2.0 * d * rs), -1.0, 1.0));
+    float b = rb * rb * acos(clamp((d * d + rb * rb - rs * rs) / (2.0 * d * rb), -1.0, 1.0));
+    float k = 0.5 * sqrt(max(0.0, (-d + rs + rb) * (d + rs - rb) * (d - rs + rb) * (d + rs + rb)));
+    return clamp(1.0 - (a + b - k) / (3.14159265 * rs * rs), 0.0, 1.0);
+}
 
 " + Chunk + @"
 " + HazeShader.GlobeChunk + @"
@@ -257,6 +283,12 @@ void fragment() {
     float mean_h = (h_a.x + h_a.y + h_a.z + h_a.w + h_b.x + h_b.y + h_b.z + h_b.w) * 0.125 * horizon_max;
     AO = 1.0 - ao_strength * relief_on * clamp(sin(mean_h), 0.0, 1.0) * 2.0;
     AO_LIGHT_AFFECT = 0.0;
+    v_eclipse = 1.0;
+    if (eclipse_on > 0.5) {
+        // The point's offset from the centre in real metres, from its direction in the world (the same on the flight scene's real-size globe and the map's scaled one).
+        vec3 wp = normalize(mat3(MODEL_MATRIX) * lp) * body_radius;
+        v_eclipse = eclipse_share(wp);
+    }
 
     // Plan 379: the same distance haze as the terrain and the water (HazeShader.Chunk, the same globals), after lighting, so the ground does not clear when this globe replaces the chunks.
     float haze = haze_opacity(VERTEX, VIEW_MATRIX);
@@ -272,6 +304,7 @@ void light() {
         float lit = relief_shadow(LIGHT, v_up, v_east, v_north, h_a, h_b, horizon_max, shadow_soft);
         sh = mix(1.0, lit, shadow_strength * relief_on);
     }
+    sh *= v_eclipse;
     DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * nl * sh / PI;
     if (water_k > 0.001) {
         // Plan 389: Blinn-Phong with the exponent of roughness 0.42 (2 / r^4 - 2), a broad soft patch from orbit, normalised so its peak is not a hot disc.
