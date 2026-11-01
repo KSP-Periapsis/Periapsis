@@ -294,6 +294,9 @@ public sealed class BodyNodes
     /// <summary>Plan 1140: the share of the star's disc each body's centre sees past the other bodies (1 = full sun), from the last <see cref="Update"/>; the same function the panels use.</summary>
     public Dictionary<int, double> EclipseShare { get; } = new();
 
+    /// <summary>Plan 1240 harness: per body, the share of the star at its centre, whether its globe material carries the eclipse and whether its terrain material does.</summary>
+    public static Dictionary<int, (double Share, bool Globe, bool Terrain)> LastEclipse { get; } = new();
+
     /// <summary>
     /// Plan 1140: a body that another body shadows is darkened by its globe shader. Per body the strongest blocker (the other body whose disc covers most of the star at the
     /// body's centre, within a margin of the body's own size) goes to the shader as an offset and radius, with the star's offset and radius, so the shader works out the
@@ -354,6 +357,8 @@ public sealed class BodyNodes
             // The globe and the terrain (when it is drawn) take the same numbers (plan 1141).
             var materials = new ShaderMaterial?[] { entry.Globe, entry.TerrainMaterial };
             var on = best >= 0 && bestShare < 0.9999;
+            // Plan 1240 harness reading: the share the body's centre sees, and which materials carry the eclipse.
+            LastEclipse[body.Id] = (EclipseShare[body.Id], on && entry.Globe is not null, on && entry.TerrainMaterial is not null);
             if (!on)
             {
                 if (entry.EclipseOn)

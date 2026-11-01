@@ -655,10 +655,13 @@ public partial class Boot : Node3D
                 StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
                     : double.TryParse(ReadArg(args, "-sun-elevation") ?? (harnessScenario == Harness.AtmosphereScenario ? AtmosphereCheck.DefaultSunElevationDegrees.ToString(CultureInfo.InvariantCulture) : null), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
                 SpawnOnPad = (site == "pad" || site == "island" || SurfaceSiteArgs.ContainsKey(site)) && !spaceCentre,
-                AltitudeMetres = PrecisionCheck.IsScenario(harnessScenario) ? 600_000.0 : 100_000.0,
+                // Plan 1240: a harness may start in orbit of another body (-site orbit -orbit-body <id> -orbit-alt <m>), at a chosen universal time (-ut <s>); a player's game never does.
+                AltitudeMetres = double.TryParse(harnessScenario is null ? null : ReadArg(args, "-orbit-alt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var orbitAlt) && site == "orbit" ? orbitAlt
+                    : PrecisionCheck.IsScenario(harnessScenario) ? 600_000.0 : 100_000.0,
+                StartUniversalTimeOverride = harnessScenario is not null && double.TryParse(ReadArg(args, "-ut"), NumberStyles.Float, CultureInfo.InvariantCulture, out var startUt) ? startUt : null,
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
-                BodyId = FlightSessionBootstrap.HomeBodyId,
+                BodyId = harnessScenario is not null && site == "orbit" && int.TryParse(ReadArg(args, "-orbit-body"), out var orbitBody) ? orbitBody : FlightSessionBootstrap.HomeBodyId,
                 // Plan 688: a real game spawns asteroids; a harness run does not, except the scenario about them (its counts would move otherwise).
                 // (ExternalOpen.Stub is the flag of a scripted run: the hub and tracking scenarios reach this through the start menu with no harness scenario of their own.)
                 SpawnSpaceObjects = (Request is not null && !ExternalOpen.Stub) || harnessScenario == VesselsCheck.AsteroidsScenario,

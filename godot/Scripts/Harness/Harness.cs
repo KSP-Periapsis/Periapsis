@@ -599,6 +599,7 @@ public sealed class Harness
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
             jitMethods = JitTrace.Snapshot(),
             sunDisc = camera is not null ? SunDiscReading(frame, camera) : null,
+            eclipse = BodyNodes.LastEclipse.Where(e => e.Value.Share < 0.9999 || e.Value.Globe || e.Value.Terrain).ToDictionary(e => e.Key.ToString(), e => new { share = Round(e.Value.Share, 5), globe = e.Value.Globe, terrain = e.Value.Terrain }),
             asymmetric,
             terrain,
             site,
