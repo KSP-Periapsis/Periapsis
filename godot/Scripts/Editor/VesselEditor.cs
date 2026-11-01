@@ -864,6 +864,7 @@ public sealed partial class VesselEditor : Node
                 : EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
             _savedPath = path;
             _savedName = shipName;
+            WriteAutosave(); // plan 1270: the autosave and the saved identity (and the crew) are current, so a quit now loses nothing
             RequestThumbnail(path);
             Note($"Saved {Path.GetFileName(path)}");
             GD.Print($"[Periapsis.Godot] editor saved {path}");
@@ -1057,8 +1058,7 @@ public sealed partial class VesselEditor : Node
         if (_confirm is not null)
             return;
         var target = _draft.Entries.Count > 0 && !EditorCraftFiles.IsUntitled(shipName) ? SaveTargetPath(shipName) : null;
-        var isOwnFile = target is not null && _savedPath is not null && string.Equals(Path.GetFullPath(target), Path.GetFullPath(_savedPath), StringComparison.OrdinalIgnoreCase);
-        if (target is null || isOwnFile || !File.Exists(target))
+        if (target is null || !EditorCraftFiles.SaveNeedsOverwriteConfirm(target, _savedPath))
         {
             Save(shipName);
             return;
@@ -1262,6 +1262,7 @@ public sealed partial class VesselEditor : Node
         try
         {
             var path = EditorCraftFiles.WriteAutosave(_draft, _catalogue, directory, TypedShipName);
+            WriteBuildingFile(directory); // plan 1270: the seats chosen and the saved file's identity go with the craft they belong to
             GD.Print($"[Periapsis.Godot] editor autosave {path}");
             return path;
         }
@@ -1286,12 +1287,25 @@ public sealed partial class VesselEditor : Node
         var path = EditorCraftFiles.AutosavePath(directory, _facility);
         if (!File.Exists(path) || !LoadFile(path))
             return false;
+        _crew = new EditorCrewAssignment(LiveRoster?.Invoke() ?? EditorCrewAssignment.RosterFromSave(_persistentSave())) { StarsOf = CrewStars }; // the game's roster, not the constructor's default one
+        RestoreCrew(EditorCrewFile.Read(directory, _facility)); // plan 1270: the seats chosen before the restart (an ineligible person goes back to the default fill)
         var restored = EditorCraftFiles.RestoredShipName(File.ReadAllText(path), LastLaunchName?.Invoke());
         _topBar.SetShipName(restored); // the craft comes back under its name
         _savedName = null;
+        _savedPath = null;
+        // Plan 1270: the craft is still the one saved under its name, so a Save writes over that file without asking.
+        if (EditorCrewFile.ReadSaved(directory, _facility) is { } saved && string.Equals(saved.Name, restored, StringComparison.Ordinal)
+            && _shipsDirectory() is { } ships && IsInside(ships, saved.Path) && File.Exists(saved.Path))
+        {
+            _savedPath = saved.Path;
+            _savedName = saved.Name;
+        }
         Note("Restored the craft you left (autosave).");
         return true;
     }
+
+    /// <summary>Plan 1270: the building's file beside the autosave: the crew seats chosen and the file this craft was saved as.</summary>
+    private void WriteBuildingFile(string directory) => EditorCrewFile.Write(directory, _facility, CrewManifest, _savedPath, _savedName);
 
     /// <summary>Return (plan 309): the craft is autosaved, then the host gives the screen back to the hub.</summary>
     public void Return()
@@ -1349,6 +1363,7 @@ public sealed partial class VesselEditor : Node
             GD.Print($"[Periapsis.Godot] editor launch file {path}");
             // The launched craft is what the building shows next time (plan 309; the Unity editor copies launch.craft the same way).
             EditorCraftFiles.CopyLaunchToAutosave(path, directory, _facility);
+            WriteBuildingFile(directory);
             LaunchRequested?.Invoke(path);
             return path;
         }

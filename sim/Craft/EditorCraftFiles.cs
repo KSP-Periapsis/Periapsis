@@ -40,6 +40,17 @@ public static class EditorCraftFiles
     public static string TypeOf(EditorFacility facility) => facility == EditorFacility.SPH ? "SPH" : "VAB";
 
     /// <summary>
+    /// Plan 1180/1270: whether a Save to <paramref name="target"/> asks before overwriting: the file exists and it is not the file this craft was loaded from or last saved as
+    /// (<paramref name="savedPath"/>; null after Clear or for a craft never saved).
+    /// </summary>
+    public static bool SaveNeedsOverwriteConfirm(string? target, string? savedPath)
+    {
+        if (target is null || !File.Exists(target))
+            return false;
+        return savedPath is null || !string.Equals(Path.GetFullPath(target), Path.GetFullPath(savedPath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Strips characters that are invalid in file names or could escape the craft folder (path separators, dots), collapses runs to one underscore and trims
     /// them. <c>untitled</c> when nothing is left.
     /// </summary>
