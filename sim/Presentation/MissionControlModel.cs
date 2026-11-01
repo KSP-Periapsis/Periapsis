@@ -381,14 +381,24 @@ public sealed class MissionControlModel
                 var rockText = "Holding a captured asteroid of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(p.RockClass ?? 0);
                 lines.Add(rockText);
                 conditions.Add(new MissionControlCondition(rockText, done || (askedFor is not null && askedFor.HoldsRock(p.RockClass ?? 0))));
-                var placeText = (p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body");
+                // Plan 1120: a solar ejection asks for an escape trajectory from the star, not a place at a body.
+                var ejection = p.Ejection == true;
+                var placeText = ejection ? "On an escape trajectory from " + (p.Body ?? "the star") : (p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body");
                 lines.Add(placeText);
-                conditions.Add(new MissionControlCondition(placeText, done || (askedFor is not null && ContractEngine.BuildPlaceMet(p, askedFor))));
+                conditions.Add(new MissionControlCondition(placeText, done || (askedFor is not null && (ejection ? ContractEngine.EjectedMet(p, askedFor) : ContractEngine.BuildPlaceMet(p, askedFor)))));
                 break;
             }
             case ParameterKind.MapAsteroids:
-                // Plan 790: the survey's progress (the engine's note) is the line; the class asked is in the title.
-                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + (p.RockClass is int mapClass ? " of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass) : "") + " with a survey telescope in space");
+                // Plan 790: the survey's progress (the engine's note) is the line; the class asked is in the title. Plan 1120: and the orbit limit of the inclination and eccentricity variants.
+                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + (p.RockClass is int mapClass ? " of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass) : "")
+                    + (p.MinInclination is double minInc ? " with an inclination above " + minInc.ToString("0.##", Inv) + " degrees" : "")
+                    + (p.MinEccentricity is double minEcc ? " with an eccentricity above " + minEcc.ToString("0.###", Inv) : "") + " with a survey telescope in space");
+                break;
+            case ParameterKind.MapComets:
+                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + " new comets with a survey telescope in space");
+                break;
+            case ParameterKind.SampleComet:
+                lines.Add("A sample of a " + (p.CometType ?? "") + " comet, taken by a person and transmitted or recovered");
                 break;
             case ParameterKind.RecoverPart:
                 // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).

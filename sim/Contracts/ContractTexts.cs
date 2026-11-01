@@ -204,6 +204,26 @@ public static class ContractTextKeys
     public const string ScanSynopsis = "#autoLOC_6002309";
     public const string ScanComplete = "#autoLOC_6002311";
 
+    // ---- plan 1120: ARM's solar ejection, Sentinel's inclination and eccentricity variants, the comet contracts, all the install's ----
+
+    /// <summary>"Eject a Class X asteroid out of the solar system." (title and line).</summary>
+    public const string ArmEjectTitle = "#autoLOC_278139";
+    public const string ArmEjectSynopsis = "#autoLOC_278175";
+    public const string ArmEjectComplete = "#autoLOC_278195";
+    public const string ScanEccentricityTitle = "#autoLOC_6002306";
+    public const string ScanInclinationTitle = "#autoLOC_6002307";
+    public const string CometDetectTitle = "#autoLOC_6011147";
+    public const string CometDetectSynopsis = "#autoLOC_6011146";
+    public const string CometDetectParameter = "#autoLOC_6011148";
+    public const string CometDetectComplete = "#autoLOC_8003398";
+    public const string CometSampleTitle = "#autoLOC_8012043";
+    public const string CometSampleSynopsis = "#autoLOC_8012044";
+    public const string CometSampleParameter = "#autoLOC_8012045";
+    public const string CometSampleComplete = "#autoLOC_8012046";
+    public const string CometShortHint = "#autoLOC_8012047";
+    public const string CometIntermediateHint = "#autoLOC_8012048";
+    public const string CometLongHint = "#autoLOC_8012049";
+
     public const string ResourceParameter = "#autoLOC_284677";
     public const string CrewParameter = "#autoLOC_6001095";
 

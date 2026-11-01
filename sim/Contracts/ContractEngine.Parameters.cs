@@ -206,20 +206,35 @@ public sealed partial class ContractEngine
     /// not held at the accept is the exclusion list's part; "undisturbed" itself is not a key anywhere in the data (docs/41 section 6.4).
     /// </summary>
     public static bool DeliverMet(ContractParameter p, VesselObservation v) =>
-        p.RockClass is int rockClass && v.HoldsRock(rockClass) && BuildPlaceMet(p, v);
+        p.RockClass is int rockClass && v.HoldsRock(rockClass) && (p.Ejection == true ? EjectedMet(p, v) : BuildPlaceMet(p, v));
+
+    /// <summary>Plan 1120 (ARM's solar ejection): the vessel is on an escape trajectory from the star (its dominant body, escaping) while it holds the rock.</summary>
+    public static bool EjectedMet(ContractParameter p, VesselObservation v) =>
+        string.Equals(p.Body, v.Body, StringComparison.Ordinal) && v.Situation == ContractSituation.Escaping;
 
     /// <summary>
     /// Plan 790 (the install's Sentinel type): a survey telescope in space found unknown objects of these size classes. Each active mapping contract counts the ones of its class (any class when it names none) and is
     /// complete at its number (the parameter's line in Mission Control says how far it is).
     /// </summary>
-    public void OnAsteroidsMapped(IReadOnlyList<int> sizeClasses, double ut)
+    public void OnAsteroidsMapped(IReadOnlyList<int> sizeClasses, double ut) =>
+        OnObjectsMapped(sizeClasses.Select(s => new MappedObject(s, false, 0.0, 0.0)).ToList(), ut);
+
+    /// <summary>
+    /// Plan 1120: <see cref="OnAsteroidsMapped"/> for objects with their orbit and whether they are comets. A mapping contract counts the asteroids that fit its class, inclination or eccentricity (the install's
+    /// Sentinel variants: "greater than"); a comet detection counts the comets.
+    /// </summary>
+    public void OnObjectsMapped(IReadOnlyList<MappedObject> objects, double ut)
     {
         var changed = false;
         foreach (var c in _book.ActiveContracts.ToList())
         {
-            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.MapAsteroids && p.State == ParameterState.Incomplete).ToList())
+            foreach (var p in c.Parameters.Where(p => p.Kind is ParameterKind.MapAsteroids or ParameterKind.MapComets && p.State == ParameterState.Incomplete).ToList())
             {
-                var found = p.RockClass is int want ? sizeClasses.Count(s => s == want) : sizeClasses.Count;
+                var found = objects.Count(o => p.Kind == ParameterKind.MapComets
+                    ? o.IsComet
+                    : !o.IsComet && (p.RockClass is not int want || o.SizeClass == want)
+                        && (p.MinInclination is not double inc || o.InclinationDegrees > inc)
+                        && (p.MinEccentricity is not double ecc || o.Eccentricity > ecc));
                 if (found == 0)
                     continue;
                 p.Mapped += found;
@@ -634,6 +649,16 @@ public sealed partial class ContractEngine
                     }
                     MarkComplete(c, p, null, ut);
                 }
+            }
+        }
+        // Plan 1120: a comet sample (the experiment of an orbit type) transmitted or recovered completes a comet sample contract of that type.
+        if (experimentId is { Length: > 0 })
+        {
+            foreach (var c in _book.ActiveContracts.ToList())
+            {
+                foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.SampleComet && p.State == ParameterState.Incomplete && p.CometType is { } type
+                    && string.Equals(experimentId, Periapsis.Sim.SpaceObjects.CometRules.SampleExperimentId(type), StringComparison.Ordinal)).ToList())
+                    MarkComplete(c, p, null, ut);
             }
         }
         if (scope is null)

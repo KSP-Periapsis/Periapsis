@@ -126,6 +126,8 @@ public sealed partial class ContractGenerator
             ContractTypes.FieldResearch => MakeFieldResearch(book, world, def, allowed, rng, reputationFraction),
             ContractTypes.Arm => MakeArm(book, world, def, allowed, rng, reputationFraction),
             ContractTypes.Sentinel => MakeSentinel(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.CometDetection => MakeCometDetection(world, def, allowed, rng, reputationFraction),
+            ContractTypes.CometSample => MakeCometSample(book, world, def, allowed, rng),
             _ => null,
         };
         if (contract is null)

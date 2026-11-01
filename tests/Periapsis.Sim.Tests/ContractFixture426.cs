@@ -261,6 +261,76 @@ internal sealed class ContractFixture426
                     BaseFailure = 10
                 }
             }
+            CometDetection
+            {
+                MaximumAvailable = 1
+                MaximumActive = 1
+                Expiration
+                {
+                    MinimumExpireDays = 1
+                    MaximumExpireDays = 2
+                    DeadlineDays = 10
+                }
+                Funds
+                {
+                    BaseAdvance = 18000
+                    BaseReward = 26000
+                    BaseFailure = 0
+                }
+                Science
+                {
+                    BaseReward = 6
+                }
+                Reputation
+                {
+                    BaseReward = 10
+                    BaseFailure = 5
+                }
+                Significant
+                {
+                    FundsMultiplier = 2f
+                    ScienceMultiplier = 1.5f
+                    ReputationMultiplier = 1.5f
+                }
+                Exceptional
+                {
+                    FundsMultiplier = 3f
+                    ScienceMultiplier = 2f
+                    ReputationMultiplier = 2f
+                }
+            }
+            CometSample
+            {
+                MaximumAvailable = 1
+                MaximumActive = 1
+                Expiration
+                {
+                    MinimumExpireDays = 1
+                    MaximumExpireDays = 2
+                    DeadlineDays = 10
+                }
+                Funds
+                {
+                    BaseAdvance = 75000
+                    BaseReward = 100000
+                    BaseFailure = 0
+                }
+                Science
+                {
+                    BaseReward = 25
+                }
+                Reputation
+                {
+                    BaseReward = 25
+                    BaseFailure = 10
+                }
+                Exceptional
+                {
+                    FundsMultiplier = 2
+                    ScienceMultiplier = 1.5
+                    ReputationMultiplier = 1.5
+                }
+            }
             ARM
             {
                 MaximumExistent = 9999
@@ -294,6 +364,8 @@ internal sealed class ContractFixture426
                 MaximumAvailable = 3
                 ScanTypeBaseMultiplier = 0.25
                 ScanTypeClassMultiplier = 0.3
+                ScanTypeInclinationMultiplier = 0.35
+                ScanTypeEccentricityMultiplier = 0.35
                 Expiration
                 {
                     MinimumExpireDays = 1

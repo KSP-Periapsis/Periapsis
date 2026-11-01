@@ -108,6 +108,12 @@ public enum ParameterKind
 
     /// <summary>Plan 790 (the install's Sentinel type): have survey telescopes find a number of unknown objects (of one size class, or any).</summary>
     MapAsteroids,
+
+    /// <summary>Plan 1120 (the install's CometDetection type): have survey telescopes find a number of unknown comets.</summary>
+    MapComets,
+
+    /// <summary>Plan 1120 (the install's CometSample type): a sample of a comet of one orbit type is transmitted or recovered.</summary>
+    SampleComet,
 }
 
 /// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
@@ -369,6 +375,22 @@ public sealed class ContractParameter
     [JsonProperty("rockClass", NullValueHandling = NullValueHandling.Ignore)]
     public int? RockClass { get; set; }
 
+    /// <summary>Plan 1120 (the install's ARM solar ejection): the rock has to be on a solar escape trajectory (the vessel holding it escapes the star) rather than at <see cref="Body"/>'s orbit or ground.</summary>
+    [JsonProperty("ejection", NullValueHandling = NullValueHandling.Ignore)]
+    public bool? Ejection { get; set; }
+
+    /// <summary>Plan 1120 (the install's Sentinel inclination variant): a <see cref="ParameterKind.MapAsteroids"/> counts only objects whose inclination is greater than this (degrees).</summary>
+    [JsonProperty("minInclination", NullValueHandling = NullValueHandling.Ignore)]
+    public double? MinInclination { get; set; }
+
+    /// <summary>Plan 1120 (the install's Sentinel eccentricity variant): a <see cref="ParameterKind.MapAsteroids"/> counts only objects whose eccentricity is greater than this.</summary>
+    [JsonProperty("minEccentricity", NullValueHandling = NullValueHandling.Ignore)]
+    public double? MinEccentricity { get; set; }
+
+    /// <summary>Plan 1120: the comet orbit type (<c>short</c>, <c>intermediate</c>, <c>long</c>, <c>interstellar</c>) a <see cref="ParameterKind.SampleComet"/> asks a sample of.</summary>
+    [JsonProperty("cometType", NullValueHandling = NullValueHandling.Ignore)]
+    public string? CometType { get; set; }
+
     /// <summary>Plan 789: the different experiments a <see cref="ParameterKind.ReturnScience"/> of <see cref="Count"/> results has seen at its place so far (a contract without a count takes any one result).</summary>
     [JsonProperty("results")]
     public List<string> Results { get; set; } = new();
@@ -575,7 +597,13 @@ public static class ContractTypes
     public const string Explore = "Explore";
 
     /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
-    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch, Arm, Sentinel };
+    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour, FieldResearch, Arm, Sentinel, CometDetection, CometSample };
+
+    /// <summary>Plan 1120: the install's comet survey type (<c>CometDetection</c>): find unknown comets with a survey telescope.</summary>
+    public const string CometDetection = "CometDetection";
+
+    /// <summary>Plan 1120: the install's comet sample type (<c>CometSample</c>): a person takes a sample of a comet, transmitted or recovered.</summary>
+    public const string CometSample = "CometSample";
 
     /// <summary>Plan 790: the install's asteroid recovery type (<c>ARM</c>): capture an asteroid and bring it to a body.</summary>
     public const string Arm = "ARM";

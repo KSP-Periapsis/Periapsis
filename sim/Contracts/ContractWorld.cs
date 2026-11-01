@@ -94,6 +94,12 @@ public sealed record ContractPartOption(string PartName, string Title);
 /// </summary>
 public sealed record ResearchSubjectOption(string ExperimentId, string ExperimentTitle, string Body, ScienceSituation Situation, string? BiomeKey, string? BiomeName, string SubjectId, double Remaining, double? SiteDistanceMetres = null);
 
+/// <summary>Plan 1120: a comet the player knows of: its name and orbit type (<c>short</c>, <c>intermediate</c>, <c>long</c>, <c>interstellar</c>).</summary>
+public sealed record ContractComet(string Name, string Type);
+
+/// <summary>Plan 1120: an object a survey telescope has just found: its size class, whether it is a comet, and its orbit's inclination (degrees) and eccentricity.</summary>
+public readonly record struct MappedObject(int SizeClass, bool IsComet, double InclinationDegrees, double Eccentricity);
+
 /// <summary>Everything the generator reads from the game (plan 421), built by the session when offers are made.</summary>
 public sealed record ContractWorldInfo(
     IReadOnlyList<ContractBodyInfo> Bodies,
@@ -112,8 +118,12 @@ public sealed record ContractWorldInfo(
     Func<string, string, WaypointBand, double, double, double?>? ScienceRemainingAt = null,
     Func<IReadOnlyList<VesselObservation>>? Fleet = null,
     Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null,
-    Func<string, double, double, double?>? TerrainHeightAt = null)
+    Func<string, double, double, double?>? TerrainHeightAt = null,
+    Func<IReadOnlyList<ContractComet>>? Comets = null)
 {
+    /// <summary>Plan 1120: the comets the player knows of right now (tracked, or detectable); empty when the game cannot say (a fixture), and no comet sample is offered then.</summary>
+    public IReadOnlyList<ContractComet> CometsNow => Comets?.Invoke() ?? System.Array.Empty<ContractComet>();
+
     /// <summary>
     /// Plan 814: the height of the ground above sea level (the datum) at a body's latitude and longitude (degrees), metres; null when the game cannot say (a fixture), and a waypoint's altitude window is then
     /// not checked against the terrain.

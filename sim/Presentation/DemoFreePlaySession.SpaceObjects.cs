@@ -115,7 +115,19 @@ public sealed partial class DemoFreePlaySession
             : by + " has found " + fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " objects, up to class " + SpaceObjectRules.Letter(fresh.Max(r => r.SizeClass)) + ". Track them from the tracking station to learn more.";
         PostMessage(MessageCategory.General,MessageSeverity.Good, title, detail, toast: true);
         if (telescopes > 0 && ContractsActive)
-            Contracts!.OnAsteroidsMapped(fresh.Select(r => r.SizeClass).ToList(), World.UniversalTime);
+            Contracts!.OnObjectsMapped(fresh.Select(r => new Periapsis.Sim.Contracts.MappedObject(r.SizeClass, r.IsComet, r.Orbit.InclinationDegrees, r.Orbit.Eccentricity)).ToList(), World.UniversalTime);
+    }
+
+    /// <summary>Plan 1120: the comets the player knows of now (tracked, or detectable), for the comet sample contracts.</summary>
+    private IReadOnlyList<Periapsis.Sim.Contracts.ContractComet> ContractCometsNow()
+    {
+        var list = new List<Periapsis.Sim.Contracts.ContractComet>();
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (SpaceObjectAt(i) is { Comet: { } comet } rock && SpaceObjectKnown(i))
+                list.Add(new Periapsis.Sim.Contracts.ContractComet(rock.Name, comet.Type));
+        }
+        return list;
     }
 
     private bool CarriesSurveyTelescope(WorldVessel entry)

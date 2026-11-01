@@ -325,6 +325,9 @@ public sealed class ContractTuning
     /// <summary>Plan 790: the chance (percent) that a mapping contract asks for one size class rather than any object (<c>[H]</c>; the install has the class variant, not its chance).</summary>
     public double SentinelClassChance { get; set; } = 40;
 
+    /// <summary>Plan 1120: the chance (percent, after the class variant's) that a mapping contract asks for objects above an inclination or an eccentricity, half and half (<c>[H]</c>).</summary>
+    public double SentinelOrbitChance { get; set; } = 20;
+
     public double PartRequestPrice { get; set; } = 10_000;
 
     public double CrewRequestPrice { get; set; } = 6_000;
@@ -399,11 +402,12 @@ public sealed class ContractTuning
         new ContractTuningRow("fieldResearchSurfaceOverSpace", FieldResearchSurfaceOverSpace, "[H]", "Plan 801, owner: away from home a surface line pays at least this times the space-high line of that body."),
         new ContractTuningRow("fieldResearchValueShare", FieldResearchValueShare, "[H]", "Plan 783: the science a research line asks for, as a share of what the subject would still bank (the owner's draft, 0.8)."),
         new ContractTuningRow("fieldResearchShare", FieldResearchShare, "[H]", "Plan 783: pay per experiment = science base x this x place x situation; plan 801 raised it 0.6 to 0.7 (owner: paid a tad too little)."),
-        new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 790: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (ejection is not built)."),
+        new ContractTuningRow("armClasses", ArmClasses[ContractPrestige.Exceptional].Max, "[H]", "Plan 790: the asteroid recovery asks for a class A to C (one star), C to E (two) or D to G (three) asteroid. The chance of a home landing (20 %), of a solar ejection and the multipliers are the install's own [C] (plan 1120 builds the ejection)."),
         new ContractTuningRow("armBase", ArmBase, "[H]", "Plan 790: asteroid recovery pay = base x (1 + per-class x class index) x place (an orbit the reach, a landing the landing's factor; home 1)."),
         new ContractTuningRow("armPerClass", ArmPerClass, "[H]", "Plan 790: the share of the base each class above A adds."),
         new ContractTuningRow("sentinelBase", SentinelBase, "[H]", "Plan 790: a mapping contract pays this x the objects x the install's ScanTypeBaseMultiplier (0.25) or ScanTypeClassMultiplier (0.3) [C]; the objects are the install's MinAsteroids and MaxAsteroids of the prestige [C]."),
-        new ContractTuningRow("sentinelClassChance", SentinelClassChance, "[H]", "Plan 790: how often a mapping contract asks for one size class (the install has the variant, not its chance); the inclination and eccentricity variants are not built."),
+        new ContractTuningRow("sentinelClassChance", SentinelClassChance, "[H]", "Plan 790: how often a mapping contract asks for one size class (the install has the variant, not its chance)."),
+        new ContractTuningRow("sentinelOrbitChance", SentinelOrbitChance, "[H]", "Plan 1120: how often a mapping contract asks for objects above an inclination or an eccentricity (half each, multiplier 0.35 each [C]); the limit is 1/6, 1/3 or 1/2 of the ceiling the spawner draws below, by stars."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

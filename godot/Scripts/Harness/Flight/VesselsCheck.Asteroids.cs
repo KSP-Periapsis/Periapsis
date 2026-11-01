@@ -35,7 +35,9 @@ public sealed partial class VesselsCheck
         var spawningOn = Session.SpaceObjectSpawning;
         Session.RunSpaceObjectPass();
         var rocks = Rocks();
-        var inRange = rocks.All(r =>
+        // A comet spawns beside the asteroids at the install's chance (plan 799) and has orbit ranges of its own (CometRules, by orbit type); drawing one made this check fail at random (a class H "asteroid" with a comet's
+        // orbit), so the asteroid ranges are checked on the asteroids and a comet only has to be of a comet's classes (E to I).
+        var inRange = rocks.Where(r => r.Rock.IsComet).All(r => r.Rock.SizeClass >= 4) && rocks.Where(r => !r.Rock.IsComet).All(r =>
         {
             var o = r.Rock.Orbit;
             var ratio = o.SemiMajorAxis / homeSma;

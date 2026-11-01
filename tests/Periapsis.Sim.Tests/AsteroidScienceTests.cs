@@ -164,13 +164,17 @@ public class AsteroidScienceTests
             Assert.Equal(ParameterKind.MapAsteroids, p.Kind);
             Assert.Equal("Home", p.Body);
             Assert.InRange(p.Count!.Value, ranges[c.Prestige].Min, ranges[c.Prestige].Max);
-            var multiplier = p.RockClass is null ? 0.25 : 0.3;
+            var multiplier = p.RockClass is not null ? 0.3 : p.MinInclination is not null || p.MinEccentricity is not null ? 0.35 : 0.25;
             if (p.RockClass is not null)
             {
                 classed++;
                 Assert.InRange(p.RockClass.Value, 0, 4);
                 Assert.Equal(ContractTextKeys.ScanClassTitle, c.TitleKey);
             }
+            else if (p.MinInclination is not null)
+                Assert.Equal(ContractTextKeys.ScanInclinationTitle, c.TitleKey);
+            else if (p.MinEccentricity is not null)
+                Assert.Equal(ContractTextKeys.ScanEccentricityTitle, c.TitleKey);
             else
             {
                 Assert.Equal(ContractTextKeys.ScanTitle, c.TitleKey);
@@ -189,7 +193,7 @@ public class AsteroidScienceTests
         var world = World(grab: false, telescope: true);
         f.Engine.World = () => world;
         var book = f.State.Contracts!;
-        var any = Draw(f.Engine.Generator, book, world, ContractTypes.Sentinel, 100).First(c => c.Parameters[0].RockClass is null);
+        var any = Draw(f.Engine.Generator, book, world, ContractTypes.Sentinel, 100).First(c => c.Parameters[0].RockClass is null && c.Parameters[0].MinInclination is null && c.Parameters[0].MinEccentricity is null);
         any.Id = book.NextId++;
         book.Contracts.Add(any);
         f.Accept(any);
