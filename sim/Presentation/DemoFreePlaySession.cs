@@ -2042,7 +2042,7 @@ public sealed partial class DemoFreePlaySession
 
         if (!HohmannPlanner.TryPlanToBody(
                 vessel, World.Bodies, targetBodyId,
-                out var result, out failureReason))
+                out var result, out failureReason, TransferWaitsForInPlaneWindow))
         {
             return false;
         }

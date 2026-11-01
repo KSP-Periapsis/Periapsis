@@ -146,7 +146,8 @@ public static class HohmannPlanner
         IReadOnlyList<BodyRecord> bodies,
         int targetBodyId,
         out HohmannPlanToBodyResult? result,
-        out string? failureReason)
+        out string? failureReason,
+        bool waitForInPlaneWindow = false)
     {
         Guard.ThrowIfNull(chaser);
         Guard.ThrowIfNull(bodies);
@@ -227,7 +228,7 @@ public static class HohmannPlanner
             var soi = targetBody.Value.SphereOfInfluenceRadius;
             if (!TransferAim.TryAim(
                     centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
-                    chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var aim, out var aimFailure))
+                    chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var aim, out var aimFailure, 0.0, waitForInPlaneWindow))
             {
                 failureReason = aimFailure;
                 return false;
@@ -251,7 +252,7 @@ public static class HohmannPlanner
                     {
                         if (!TransferAim.TryAim(
                                 centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
-                                chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, offset, out var trial, out _)
+                                chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, offset, out var trial, out _, 0.0, waitForInPlaneWindow)
                             || ClosestApproach(chaser, bodies, targetBodyId, trial, out var trialEscapes) is not double cm || cm < safe)
                             return false;
                         // A path that stays bound beats one thrown out of the sphere; then the nearer to the wanted height.

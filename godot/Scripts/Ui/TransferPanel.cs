@@ -70,6 +70,10 @@ public sealed partial class TransferPanel : DraggablePanel
         _empty = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _empty.Name = "Empty";
         column.AddChild(_empty);
+        // Plan 1191: one option, the first window (default) or the in-plane one. Changing it replans the transfer that is planned, so the panel shows the chosen plan only.
+        InPlaneCheck = new CheckBox { Text = TransferToolModel.InPlaneOptionLabel, ButtonPressed = session.TransferWaitsForInPlaneWindow, Name = "InPlaneWindow", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.InPlaneOptionHint };
+        InPlaneCheck.Toggled += InPlaneToggled;
+        column.AddChild(InPlaneCheck);
         PlanButton = UiKit.ActionButton("Plan transfer", "Add the departure burn to the manoeuvre plan");
         PlanButton.Name = "PlanTransferBtn";
         PlanButton.Pressed += Plan;
@@ -153,6 +157,17 @@ public sealed partial class TransferPanel : DraggablePanel
             _buttons[id] = button;
         }
         CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    /// <summary>The "wait for an in-plane window" option (plan 1191).</summary>
+    public CheckBox InPlaneCheck { get; }
+
+    private void InPlaneToggled(bool on)
+    {
+        _session.TransferWaitsForInPlaneWindow = on;
+        // A transfer already planned is swapped for the other option's plan (the old departure node goes), so only one is ever shown.
+        if (_session.PlannedTransferDepartureUt is not null && _session.ClearPlannedTransfer())
+            Plan();
     }
 
     private void SelectTargetRow()

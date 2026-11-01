@@ -53,7 +53,8 @@ public static class TransferAim
         double aimOffsetRadians,
         out TransferAimResult result,
         out string? failure,
-        double searchSeconds = 0.0)
+        double searchSeconds = 0.0,
+        bool waitForInPlaneWindow = false)
     {
         result = default;
         failure = null;
@@ -87,9 +88,10 @@ public static class TransferAim
         var best = new TransferAimResult(tFirst, solFirst.Dv, arrFirst, solFirst.A, solFirst.R, r2, inclination, errFirst,
             OutOfPlane(mu, chaser, target, tFirst, arrFirst));
 
-        // A target whose plane differs: an in-plane transfer only meets it where it crosses the chaser plane. Look through the following windows
+        // A target whose plane differs: an in-plane transfer only meets it where it crosses the chaser plane. Plan 1191: only when asked for (the option "wait for an in-plane window"), the default
+        // is the first window, with the plane difference reported. Look through the following windows
         // (one per synodic period) for the first whose arrival finds the target within a part of its sphere of influence of the plane.
-        if (targetSoiRadius > 0 && best.OutOfPlaneMetres > OutOfPlaneSoiFraction * targetSoiRadius)
+        if (waitForInPlaneWindow && targetSoiRadius > 0 && best.OutOfPlaneMetres > OutOfPlaneSoiFraction * targetSoiRadius)
         {
             var transit = arrFirst - tFirst;
             var nChaser = TwoBody.MeanMotion(mu, chaser.SemiMajorAxis);

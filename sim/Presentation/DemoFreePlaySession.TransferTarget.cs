@@ -50,6 +50,25 @@ public sealed partial class DemoFreePlaySession
         return new TransferTargetStatus(kind, name, null);
     }
 
+    /// <summary>
+    /// Plan 1191 <c>[H]</c> (the original has no such tool): the Transfer tool's option "wait for an in-plane window". Off (the default) plans the first window the phase angle gives, the plane difference
+    /// reported; on waits for the window at which the target crosses the craft's orbit plane at arrival, so no plane change is needed, at the price of a longer wait.
+    /// </summary>
+    public bool TransferWaitsForInPlaneWindow { get; set; }
+
+    /// <summary>Takes the departure node of the last planned transfer out of the manoeuvre plan (so the other option's plan can replace it). True when a node went.</summary>
+    public bool ClearPlannedTransfer()
+    {
+        if (LastHohmannPlan is not { } plan || PlannedTransferDepartureUt is null)
+            return false;
+        var index = ManoeuvrePlan.IndexOfNode(plan.Node1);
+        if (index < 0)
+            return false;
+        ManoeuvrePlan.SelectIndex(index);
+        ManoeuvrePlan.RemoveSelected();
+        return true;
+    }
+
     private string BodyNameOf(int bodyId)
     {
         foreach (var body in World.Bodies)

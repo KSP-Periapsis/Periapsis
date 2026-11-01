@@ -173,6 +173,12 @@ public static class TransferToolModel
     /// <summary>The label of the row that plans to whatever is targeted (plan 870): a body or a vessel.</summary>
     public const string TargetRowLabel = "Target";
 
+    /// <summary>The Transfer tool's option label (plan 1191): off plans the first window, on waits for the window where no plane change is needed.</summary>
+    public const string InPlaneOptionLabel = "Wait for an in-plane window";
+
+    /// <summary>The option's tooltip.</summary>
+    public const string InPlaneOptionHint = "Off: depart at the first window. On: wait until the target crosses your orbit plane at arrival, so no plane change is needed (a longer wait, less delta-v).";
+
     /// <summary>The empty-list message.</summary>
     public const string NoTargets = "no sibling bodies";
 
