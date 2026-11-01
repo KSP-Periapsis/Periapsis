@@ -51,6 +51,12 @@ public enum NetworkOverlayMode
 
     /// <summary>Every link of the network.</summary>
     All = 2,
+
+    /// <summary>
+    /// Only the one path the active vessel's signal takes home (the solver's chosen path, each hop drawn), nothing else; a vessel with no connection shows the blocked pairs that touch it
+    /// instead. The default (plan 880, owner). The value is 3 so a stored 1 or 2 keeps its meaning.
+    /// </summary>
+    ActivePath = 3,
 }
 
 /// <summary>One link as the map draws it.</summary>
@@ -138,6 +144,8 @@ public sealed class NetworkOverlayModel
             var touches = activeNodeId is not null && (link.A == activeNodeId || link.B == activeNodeId);
             if (mode == NetworkOverlayMode.ActiveVessel && !onPath && !touches)
                 continue;
+            if (mode == NetworkOverlayMode.ActivePath && !onPath)
+                continue;
             if (!byId.TryGetValue(link.A, out var a) || !byId.TryGetValue(link.B, out var b))
                 continue;
             links.Add(new OverlayLink(link.A, link.B, a.Position, b.Position, link.Strength, SignalDisplay.Band(link.Strength, tuning), onPath, false));
@@ -148,6 +156,8 @@ public sealed class NetworkOverlayModel
         {
             var touches = activeNodeId is not null && (blocked.A == activeNodeId || blocked.B == activeNodeId);
             if (mode == NetworkOverlayMode.ActiveVessel && !touches)
+                continue;
+            if (mode == NetworkOverlayMode.ActivePath && (!touches || pathEdges.Count > 0))
                 continue;
             if (!byId.TryGetValue(blocked.A, out var a) || !byId.TryGetValue(blocked.B, out var b))
                 continue;

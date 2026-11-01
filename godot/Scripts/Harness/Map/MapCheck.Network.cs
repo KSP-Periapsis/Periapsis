@@ -233,6 +233,26 @@ public sealed partial class MapCheck
             }
             case 204:
             {
+                // Plan 880: the default is the active link only, exactly the hops of the solver's path home and nothing else.
+                if (_map.NetworkMode != NetworkOverlayMode.ActivePath)
+                    Fail("the default mode is not the active link (" + _map.NetworkMode + ")");
+                ReadNetworkMap("activeLink", expectBlocked: false);
+                var hops = _session.CommNetConnectionOf(DemoFreePlaySession.PrimaryVesselIndex)?.Hops ?? 0;
+                var drawn = _map.NetworkModel.Links;
+                var pathLines = _map.Network.Segments.Count;
+                ((Dictionary<string, object?>)_nw["activeLink"]!)["pathHops"] = hops;
+                if (drawn.Count != hops || drawn.Any(l => !l.OnActivePath || l.Blocked) || pathLines > hops || _map.Network.Segments.Any(s => s.Dashed || !s.OnPath))
+                    Fail($"the active link mode draws {drawn.Count} links ({pathLines} on screen) for a {hops}-hop path, or one off the path");
+                _saveShot(System.IO.Path.Combine(_outDir, "network-map-active-link.png"));
+                _map.Overlays.Find(MapView.NetworkOverlayId)!.Toggle(); // this vessel's links
+                _nextAt = t + 0.6;
+                _step = 205;
+                break;
+            }
+            case 205:
+            {
+                if (_map.NetworkMode != NetworkOverlayMode.ActiveVessel)
+                    Fail("the button did not move the mode to this vessel's links (" + _map.NetworkMode + ")");
                 ReadNetworkMap("active", expectBlocked: true);
                 _nwActiveSegments = _map.Network.Segments.Count;
                 CheckLabels("network-map-active");
@@ -268,10 +288,10 @@ public sealed partial class MapCheck
             }
             case 211:
             {
-                if (_map.NetworkMode != NetworkOverlayMode.ActiveVessel)
-                    Fail("the button did not come round to this vessel's links (" + _map.NetworkMode + ")");
-                if (_nwModeChanges != 3)
-                    Fail("the button raised " + _nwModeChanges + " mode changes, expected 3");
+                if (_map.NetworkMode != NetworkOverlayMode.ActivePath)
+                    Fail("the button did not come round to the active link (" + _map.NetworkMode + ")");
+                if (_nwModeChanges != 4)
+                    Fail("the button raised " + _nwModeChanges + " mode changes, expected 4");
                 if (StoredNetworkMode?.Invoke() is { } stored && stored != _map.NetworkMode)
                     Fail("the mode was not stored as a setting (" + stored + ")");
                 _nw["storedMode"] = StoredNetworkMode?.Invoke()?.ToString();

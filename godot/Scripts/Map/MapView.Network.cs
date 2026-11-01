@@ -16,7 +16,7 @@ namespace Periapsis.GodotHead.Map;
 public sealed partial class MapView
 {
     private NetworkOverlay _network = null!;
-    private NetworkOverlayMode _networkMode = NetworkOverlayMode.ActiveVessel;
+    private NetworkOverlayMode _networkMode = NetworkOverlayMode.ActivePath;
     private string _networkSummary = "";
 
     /// <summary>The model drawn at the last update (empty with the network off).</summary>
@@ -53,16 +53,18 @@ public sealed partial class MapView
     /// <summary>The mode after <paramref name="mode"/> when the button is pressed: the active vessel's, all, off, then back.</summary>
     public static NetworkOverlayMode NextMode(NetworkOverlayMode mode) => mode switch
     {
+        NetworkOverlayMode.ActivePath => NetworkOverlayMode.ActiveVessel,
         NetworkOverlayMode.ActiveVessel => NetworkOverlayMode.All,
         NetworkOverlayMode.All => NetworkOverlayMode.Off,
-        _ => NetworkOverlayMode.ActiveVessel,
+        _ => NetworkOverlayMode.ActivePath,
     };
 
     private static string ModeText(NetworkOverlayMode mode) => mode switch
     {
         NetworkOverlayMode.All => "Network: all links",
         NetworkOverlayMode.Off => "Network: off",
-        _ => "Network: this vessel",
+        NetworkOverlayMode.ActiveVessel => "Network: this vessel",
+        _ => "Network: active link",
     };
 
     private void CreateNetworkUi()

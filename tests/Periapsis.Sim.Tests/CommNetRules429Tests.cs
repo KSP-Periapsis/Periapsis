@@ -203,6 +203,33 @@ public class CommNetRules429Tests
     }
 
     [Fact]
+    public void The_active_path_mode_draws_only_the_hops_of_the_one_path_home()
+    {
+        var solution = Network(out var probe);
+        var model = NetworkOverlayModel.Build(solution, probe, NetworkOverlayMode.ActivePath);
+        // P reaches S through R (0.855, over the direct 0.85 and the 0.738 through R2): exactly those two hops, every one on the path, none of the links that merely touch P.
+        Assert.Equal(2, model.Links.Count);
+        Assert.All(model.Links, l => Assert.True(l.OnActivePath && !l.Blocked));
+        Assert.DoesNotContain(model.Links, l => l.A is "R2" || l.B is "R2" || l.A is "Q" || l.B is "Q");
+        Assert.DoesNotContain(model.Links, l => (l.A, l.B) is ("S", "P") or ("P", "S"));
+        Assert.Contains(model.Nodes, n => n is { Id: "S", IsStation: true });
+        Assert.DoesNotContain(model.Nodes, n => n.Id is "R2" or "Q");
+    }
+
+    [Fact]
+    public void The_active_path_mode_of_an_unconnected_vessel_shows_the_blocked_pair_that_explains_it()
+    {
+        var nodes = new[]
+        {
+            CommNode.Station("S", "Home", true, new Vec3(-700_000, 0, 0), 1e7),
+            CommNode.Vessel("V", "Probe", new Vec3(700_000, 0, 0), 1e7, 0.0),
+        };
+        var blocked = CommNetwork.Solve(nodes, new[] { new CommOccluder(1, "Planet", Vec3.Zero, 600_000) }, Linear);
+        var link = Assert.Single(NetworkOverlayModel.Build(blocked, "V", NetworkOverlayMode.ActivePath).Links);
+        Assert.True(link.Blocked);
+    }
+
+    [Fact]
     public void The_all_mode_draws_every_link_and_flags_only_the_active_path()
     {
         var solution = Network(out var probe);
