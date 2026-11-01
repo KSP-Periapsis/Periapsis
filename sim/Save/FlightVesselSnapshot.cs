@@ -124,6 +124,9 @@ public sealed class FlightVesselSnapshot
     /// <summary>Plan 777: the vessel's own id (the node's <c>pid</c>); null in a save from before it was written (the world then gives it one).</summary>
     public string? Pid { get; init; }
 
+    /// <summary>Plan 1380: the part chosen with "Control from here" (the node's <c>ref</c>); null when none. An id that matches no part is ignored by the control frame.</summary>
+    public string? ControlPartId { get; init; }
+
     /// <summary>Plan 608: the turning rate (rad/s, body frame) a piece of debris had when saved, or null.</summary>
     public Periapsis.Sim.Math.Vec3? AngularVelocity { get; }
 

@@ -39,6 +39,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Undock at this docking port.</summary>
     public const string ActionUndockHere = "UndockHere";
 
+    /// <summary>Plan 1380: make this command part or docking port the vessel's control reference ("Control from here").</summary>
+    public const string ActionControlFromHere = "ControlFromHere";
+
     /// <summary>Plan 323: the controlled person boards this part of another craft (the part window of a craft seen from outside).</summary>
     public const string ActionBoard = "Board";
 
@@ -218,6 +221,17 @@ public sealed partial class DemoFreePlaySession
                 "Undock here",
                 isControlled && DockedCutId(entry, part) is not null,
                 !isControlled ? "not controlled" : DockedCutId(entry, part) is null ? "not docked" : null));
+        }
+
+        // Plan 1380: Control from here, on every command part and docking port; the active reference is greyed.
+        if (isDockingPort || IsCommandPartName(partName))
+        {
+            var isReference = isControlled && string.Equals(ControlPartId, partInstanceId, StringComparison.Ordinal);
+            actions.Add(new PartAction(
+                ActionControlFromHere,
+                "Control from here",
+                isControlled && !isReference,
+                !isControlled ? "not controlled" : isReference ? "already the control point" : null));
         }
 
         // Grabbing unit (plan 606): Release, Decouple node, Free / Lock pivot.
@@ -697,6 +711,17 @@ public sealed partial class DemoFreePlaySession
             return DecoupleAtPart(vesselIndex, partInstanceId);
         }
 
+        // Plan 1380: Control from here
+        if (string.Equals(actionId, ActionControlFromHere, StringComparison.Ordinal))
+        {
+            if (vesselIndex != PrimaryVesselIndex)
+                return "not controlled";
+            if (!DockingMagnet.IsDockingPort(PartNameOf(entry, partInstanceId)) && !IsCommandPartName(PartNameOf(entry, partInstanceId)))
+                return "not a command part or docking port";
+            World.SetControlPart(vesselIndex, partInstanceId);
+            return null;
+        }
+
         // UndockHere
         if (string.Equals(actionId, ActionUndockHere, StringComparison.Ordinal))
         {
@@ -1126,6 +1151,29 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        // Plan 1380: an undock pushes the halves apart along the port's axis with the port's own ejection impulse, equal and opposite.
+        Dictionary<string, Periapsis.Sim.Math.Vec3>? ejectionAxis = null;
+        if (pieceNameByCutPartId is not null && _partCatalogueByName is not null)
+        {
+            ejection = new Dictionary<string, double>(StringComparer.Ordinal);
+            ejectionAxis = new Dictionary<string, Periapsis.Sim.Math.Vec3>(StringComparer.Ordinal);
+            foreach (var id in cutPartIds)
+            {
+                foreach (var p in entry.AssemblyParts)
+                {
+                    if (!string.Equals(p.PartInstanceId, id, StringComparison.Ordinal))
+                        continue;
+                    if (p.PartName is { } pn && _partCatalogueByName.TryGetValue(pn, out var portDef)
+                        && DecouplerEjection.UndockImpulseNewtonSeconds(portDef) is var jp && jp > 0)
+                    {
+                        ejection[id] = jp;
+                        ejectionAxis[id] = p.LocalPose.Rotation.Rotate(Periapsis.Sim.Math.Vec3.UnitY);
+                    }
+                    break;
+                }
+            }
+        }
+
         // Plan 747: a decoupler cuts at its explosive node, root or not.
         Dictionary<string, DecouplerCut>? cuts = null;
         if (withEjection && pieceNameByCutPartId is null && _partCatalogueByName is not null)
@@ -1156,7 +1204,8 @@ public sealed partial class DemoFreePlaySession
             pieceNameByCutPartId: pieceNameByCutPartId,
             angularVelocityBody: vesselIndex == PrimaryVesselIndex ? AngularVelocity : null, // plan 608: the debris keeps the turning rate
             partExtentsByPartName: _partExtentsByPartName, // plan 639: the push's turn uses the piece's real inertia
-            cutByDecouplerId: cuts);
+            cutByDecouplerId: cuts,
+            ejectionAxisAssemblyById: ejectionAxis);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
         if (cradleIndex >= 0 && vesselIndex == PrimaryVesselIndex)
             RecordSeparatingPieces(cradleIndex); // plan 1070: the cradle is clear of the capsule as a stage piece is
@@ -1231,6 +1280,11 @@ public sealed partial class DemoFreePlaySession
             names[cutId] = recorded;
         return SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false, pieceNameByCutPartId: names);
     }
+
+    /// <summary>Plan 1380: a part that has a command module (a pod or a probe core).</summary>
+    private bool IsCommandPartName(string? partName) =>
+        partName is not null && _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def) && CommandModuleData.HasCommandModule(def);
 
     /// <summary>The part whose parent edge is the docked joint at this port, or null when undocked.</summary>
     private static string? DockedCutId(WorldVessel entry, CraftAssemblyPart port)

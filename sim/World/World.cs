@@ -229,6 +229,15 @@ public sealed class World
         _vessels[index] = entry with { ParachuteStates = states };
     }
 
+    /// <summary>Plan 1380: make a part the vessel's control reference ("Control from here"). Null goes back to the first command part.</summary>
+    public void SetControlPart(int index, string? partInstanceId)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { ControlPartId = KeepControlPart(partInstanceId, entry.AssemblyParts) };
+    }
+
     /// <summary>Set per-engine thrust limits on a vessel (plan 072b). Null clears all limits.</summary>
     public void SetThrustLimits(int index, IReadOnlyDictionary<string, double>? limits)
     {
@@ -858,6 +867,7 @@ public sealed class World
                 LaunchSite: snap.LaunchSite,
                 Pid: snap.Pid,
                 ThrustLimits: snap.ThrustLimits,
+                ControlPartId: snap.ControlPartId,
                 DeployStates: snap.DeployStates,
                 LastEcAdvanceUt: snap.LastEcAdvanceUt,
                 EngineModes: snap.EngineModes,
@@ -1165,7 +1175,7 @@ public sealed class World
         }
 
         var survivor = new WorldVessel(railsA, merged, partNames, a.Sit ?? b.Sit, asmParts, attA, a.OnRails, Crew: mergedCrew, Kind: a.Kind, Pid: a.Pid,
-            ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, bThrustLimits), asmParts),
+            ThrustLimits: KeepForParts(MergeById(a.ThrustLimits, bThrustLimits), asmParts), ControlPartId: KeepControlPart(a.ControlPartId, asmParts), // plan 1380: the active vessel's reference part survives a dock
             DeployStates: KeepForParts(MergeById(a.DeployStates, bDeployStates), asmParts),
             EngineModes: KeepForParts(MergeById(a.EngineModes, bEngineModes), asmParts),
             EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, bEngineAutoSwitch), asmParts),
@@ -1312,6 +1322,17 @@ public sealed class World
                 ? t with { OwnerPartInstanceId = n }
                 : t);
         return inventory.WithTanks(tanks);
+    }
+
+    /// <summary>Plan 1380: the chosen control part when it is still one of <paramref name="parts"/>, else null (the piece falls back to its own command part).</summary>
+    private static string? KeepControlPart(string? id, IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (string.IsNullOrEmpty(id) || parts is null)
+            return null;
+        foreach (var p in parts)
+            if (string.Equals(p.PartInstanceId, id, StringComparison.Ordinal))
+                return id;
+        return null;
     }
 
     /// <summary>The entries of a per-part map whose part is in <paramref name="parts"/>; null when none.</summary>
@@ -1573,7 +1594,8 @@ public sealed class World
         IReadOnlyDictionary<string, string>? pieceNameByCutPartId = null,
         Vec3? angularVelocityBody = null,
         IReadOnlyDictionary<string, Periapsis.Data.Parts.DragCube>? partExtentsByPartName = null,
-        IReadOnlyDictionary<string, DecouplerCut>? cutByDecouplerId = null)
+        IReadOnlyDictionary<string, DecouplerCut>? cutByDecouplerId = null,
+        IReadOnlyDictionary<string, Vec3>? ejectionAxisAssemblyById = null)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return 0;
@@ -1824,6 +1846,23 @@ public sealed class World
                     ? offsetInertial.Normalized
                     : (stateA.Position.Magnitude > 1e-9 ? stateA.Position.Normalized : Vec3.UnitX);
 
+                // Plan 1380: an undock pushes along the port's own axis (assembly frame), signed to point from the kept side to the leaving piece.
+                if (ejectionAxisAssemblyById is not null)
+                {
+                    foreach (var p in compParts)
+                    {
+                        if (!ejectionAxisAssemblyById.TryGetValue(p.PartInstanceId, out var axisAsm))
+                            continue;
+                        var axisWorld = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(axisAsm));
+                        if (axisWorld.SqrMagnitude > 1e-12)
+                        {
+                            axisWorld = axisWorld.Normalized;
+                            dir = Vec3.Dot(axisWorld, dir) >= 0 ? axisWorld : axisWorld * -1.0;
+                        }
+                        break;
+                    }
+                }
+
                 newVessels[i] = (indices, new StateVector(state.Position, state.Velocity + dir * (impulse / debrisMassKg)), compParts);
                 primaryDv -= dir * (impulse / primaryMassKg);
 
@@ -2044,7 +2083,7 @@ public sealed class World
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
             Crew: primaryCrew, Kind: parent.Kind, Pid: parent.Pid,
-            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
+            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts), ControlPartId: KeepControlPart(parent.ControlPartId, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
@@ -2096,7 +2135,7 @@ public sealed class World
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677: a piece with a lit engine keeps the throttle it was left at
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
-                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
+                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts), ControlPartId: KeepControlPart(parent.ControlPartId, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
@@ -2722,7 +2761,7 @@ public sealed class World
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
             Crew: primaryCrew, Kind: parent.Kind, Pid: parent.Pid,
-            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts),
+            ThrustLimits: KeepForParts(parent.ThrustLimits, primaryParts), ControlPartId: KeepControlPart(parent.ControlPartId, primaryParts),
             DeployStates: KeepForParts(parent.DeployStates, primaryParts),
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
@@ -2760,7 +2799,7 @@ public sealed class World
                 ParachuteStates: debrisParachuteStates[i - 1], PartTemperatures: debrisPartTemperatures[i - 1],
                 Throttle: debrisActivated[i - 1] is not null ? parent.Throttle : null, // plan 677
                 Crew: debrisCrew[i - 1], Kind: parent.Kind,
-                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts),
+                ThrustLimits: KeepForParts(parent.ThrustLimits, compParts), ControlPartId: KeepControlPart(parent.ControlPartId, compParts),
                 DeployStates: KeepForParts(parent.DeployStates, compParts),
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
@@ -2863,6 +2902,10 @@ public sealed class World
         // Plan 608: a piece of debris that is turning keeps its rate (body frame, rad/s) through a save.
         if (entry.AngularVelocity is { } savedOmega && savedOmega.SqrMagnitude > 0)
             kids.Add(new ConfigPair("PERIAPSIS_ANG_VEL", BuildVec3String(savedOmega)));
+
+        // Plan 1380: the reference part, under the original's key for it (ref); ours holds the part's instance id.
+        if (!string.IsNullOrEmpty(entry.ControlPartId))
+            kids.Add(new ConfigPair("ref", entry.ControlPartId!));
 
         // Serialize staging index if present
         if (entry.Inventory != null)
@@ -3476,7 +3519,8 @@ public readonly record struct WorldVessel(
     Vec3? AngularVelocity = null,
     IReadOnlyDictionary<string, double>? CoreEnergies = null, // plan 687: core thermal energy (kJ) by part instance id
     Periapsis.Sim.SpaceObjects.AsteroidState? SpaceObject = null, // plan 688: the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its VESSEL node, whole)
-    string? Pid = null); // plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
+    string? Pid = null, // plan 777
+    string? ControlPartId = null); // plan 1380: the part the player chose with "Control from here" (the save's ref); null = the first command part. Dropped when that part leaves the vessel. Plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

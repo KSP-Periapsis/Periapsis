@@ -38,12 +38,34 @@ public static class ControlFrames
     /// </summary>
     public static Quat Compute(
         IReadOnlyList<CraftAssemblyPart>? parts,
-        IReadOnlyDictionary<string, PartDefinition>? partCatalogue)
+        IReadOnlyDictionary<string, PartDefinition>? partCatalogue,
+        string? controlPartId = null)
     {
         if (parts is null || parts.Count == 0)
             return Quat.Identity;
 
+        var index = ResolveIndex(parts, partCatalogue, controlPartId);
+        var forward = CraftAssembly.PartAxisToBody(parts[index].LocalPose.Rotation, Vec3.UnitY);
+        return ShortestArc(Vec3.UnitZ, forward);
+    }
+
+    /// <summary>
+    /// Plan 1380: the index of the control part: the one the player chose (<paramref name="controlPartId"/>, "Control from here")
+    /// when it is still in the list, else the first command part in list order, else part 0. A chosen docking port gives its
+    /// docking axis (its own +Y, pointing out of the port) as forward, like a pod's.
+    /// </summary>
+    public static int ResolveIndex(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, PartDefinition>? partCatalogue,
+        string? controlPartId)
+    {
         var index = 0;
+        if (!string.IsNullOrEmpty(controlPartId))
+        {
+            for (var i = 0; i < parts.Count; i++)
+                if (string.Equals(parts[i].PartInstanceId, controlPartId, StringComparison.Ordinal))
+                    return i;
+        }
         if (partCatalogue is not null)
         {
             for (var i = 0; i < parts.Count; i++)
@@ -58,8 +80,7 @@ public static class ControlFrames
             }
         }
 
-        var forward = CraftAssembly.PartAxisToBody(parts[index].LocalPose.Rotation, Vec3.UnitY);
-        return ShortestArc(Vec3.UnitZ, forward);
+        return index;
     }
 
     /// <summary>

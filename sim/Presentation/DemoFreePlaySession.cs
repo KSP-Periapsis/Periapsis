@@ -1330,12 +1330,31 @@ public sealed partial class DemoFreePlaySession
             var parts = World.Vessels.Count > PrimaryVesselIndex
                 ? World.Vessels[PrimaryVesselIndex].AssemblyParts
                 : null;
-            if (!ReferenceEquals(parts, _controlFrameParts))
+            var chosen = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].ControlPartId : null;
+            if (!ReferenceEquals(parts, _controlFrameParts) || !string.Equals(chosen, _controlFrameChosen, StringComparison.Ordinal))
             {
                 _controlFrameParts = parts;
-                _controlFrame = ControlFrames.Compute(parts, _partCatalogueByName);
+                _controlFrameChosen = chosen;
+                _controlFrame = ControlFrames.Compute(parts, _partCatalogueByName, chosen);
             }
             return _controlFrame;
+        }
+    }
+
+    private string? _controlFrameChosen;
+
+    /// <summary>
+    /// Plan 1380: the instance id of the part the primary vessel is controlled from: the one chosen with "Control from here", else
+    /// its first command part (what the frame used before the choice existed). Null for an empty vessel.
+    /// </summary>
+    public string? ControlPartId
+    {
+        get
+        {
+            if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts)
+                return null;
+            var entry = World.Vessels[PrimaryVesselIndex];
+            return parts[ControlFrames.ResolveIndex(parts, _partCatalogueByName, entry.ControlPartId)].PartInstanceId;
         }
     }
 

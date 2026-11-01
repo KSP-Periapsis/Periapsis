@@ -166,6 +166,7 @@ public static class FlightSave
         {
             SpaceObjectNode = spaceObjectNode,
             Pid = FirstPair(vessel, "pid") is { Length: > 0 } pid ? pid : null,
+            ControlPartId = FirstPair(vessel, "ref") is { Length: > 0 } refId ? refId : null,
         };
         return true;
     }

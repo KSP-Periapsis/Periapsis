@@ -44,6 +44,34 @@ public static class DecouplerEjection
         return 0;
     }
 
+    /// <summary>[H] the undock push when a docking port's module names none: the original's own default, 0.1 kN, taken as acting for one second.</summary>
+    public const double DefaultUndockImpulseNewtonSeconds = 100.0;
+
+    /// <summary>
+    /// Plan 1380: the separation impulse (N·s) of undocking at a docking port: the <c>undockEjectionForce</c> key of its
+    /// <c>ModuleDockingNode</c> (kN, [H] acting for one second) when it has one, else <see cref="DefaultUndockImpulseNewtonSeconds"/>.
+    /// The installed stock ports carry no such key (0 of 13 modules), so the default is what the stock game gives. 0 for a part with no docking module.
+    /// </summary>
+    public static double UndockImpulseNewtonSeconds(PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = module.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), "ModuleDockingNode", StringComparison.Ordinal))
+                continue;
+            var raw = module.GetValues("undockEjectionForce");
+            if (raw.Count > 0
+                && double.TryParse(raw[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var kn)
+                && kn >= 0)
+                return kn * 1000.0;
+            return DefaultUndockImpulseNewtonSeconds;
+        }
+        return 0;
+    }
+
     /// <summary>Plan 747: what a decoupler's module says about where it cuts: the node id of <c>explosiveNodeID</c> (null when absent) and <c>isOmniDecoupler</c> (both sides separate).</summary>
     public static (string? ExplosiveNodeId, bool Omni) CutSpec(PartDefinition definition)
     {
