@@ -338,6 +338,25 @@ public sealed class ContractParameter
     [JsonProperty("expandName", NullValueHandling = NullValueHandling.Ignore)]
     public string? ExpandName { get; set; }
 
+    /// <summary>
+    /// Plan 1080: the seats an expansion's <see cref="ParameterKind.BuildVessel"/> asks to add to the named vessel's. At the accept <see cref="Count"/> is taken again as the seats the vessel has then plus these (the
+    /// offer's absolute figure may be stale); null for a contract saved before, which keeps its absolute count.
+    /// </summary>
+    [JsonProperty("addedSeats", NullValueHandling = NullValueHandling.Ignore)]
+    public int? AddedSeats { get; set; }
+
+    /// <summary>Plan 1080: how much more than the named vessel held at the offer an expansion's resource row (units) or crew row (kerbals) asks; re-based at the accept like <see cref="AddedSeats"/>. Null for a contract saved before.</summary>
+    [JsonProperty("asked", NullValueHandling = NullValueHandling.Ignore)]
+    public double? Asked { get; set; }
+
+    /// <summary>Plan 1080: a <see cref="ParameterKind.ResearchSubject"/> that is done when the science its results gain (<see cref="Gained"/>) reaches <see cref="Amount"/>, not by any one result. False for a contract saved before.</summary>
+    [JsonProperty("measuresGain")]
+    public bool MeasuresGain { get; set; }
+
+    /// <summary>Plan 1080: the science the results of a gain-measuring research subject have gained so far (the ledger's value of each result, a transmission at its loss).</summary>
+    [JsonProperty("gained")]
+    public double Gained { get; set; }
+
     /// <summary>Plan 783: a <see cref="ParameterKind.ResearchSubject"/>'s science subject id (<c>experiment@BodySituationBiome</c>), the key a transmitted or recovered result is filed under.</summary>
     [JsonProperty("subject", NullValueHandling = NullValueHandling.Ignore)]
     public string? SubjectId { get; set; }

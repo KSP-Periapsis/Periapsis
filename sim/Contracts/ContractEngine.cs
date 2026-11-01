@@ -302,7 +302,9 @@ public sealed partial class ContractEngine
             switch (p.Kind)
             {
                 case ParameterKind.BuildVessel when p.ExpandKey is not null:
-                    break; // plan 783: an expansion asks for the vessel that was there, so no vessel is excluded
+                    // plan 783: an expansion asks for the vessel that was there, so no vessel is excluded; plan 1080: what it asks to add counts from what the vessel holds now.
+                    RebaseExpansion(c, p, current);
+                    break;
                 case ParameterKind.ReachOrbit:
                 case ParameterKind.HasPart:
                 case ParameterKind.BuildVessel:

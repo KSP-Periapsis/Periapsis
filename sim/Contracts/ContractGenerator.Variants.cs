@@ -95,6 +95,7 @@ public sealed partial class ContractGenerator
             Capabilities = capabilities,
             ExpandKey = vessel.Key,
             ExpandName = vessel.Name,
+            AddedSeats = added,
             TitleKey = ContractTextKeys.EnsureParameter,
             TitleArgs = new List<string> { vesselWord, "can seat " + Id(seats) + " kerbals" },
         });
@@ -105,6 +106,13 @@ public sealed partial class ContractGenerator
         if (request is not null && rng.NextDouble() < _tuning.BuildRequestChance)
         {
             AddRequestParameters(contract, request, world, vesselWord, prestige.ToString(), vessel);
+            foreach (var row in contract.Parameters)
+            {
+                if (row.Kind == ParameterKind.HasResource)
+                    row.Asked = System.Math.Max(0.0, (row.Amount ?? 0.0) - System.Math.Round(vessel.ResourceAmount(row.ResourceName ?? "")));
+                else if (row.Kind == ParameterKind.HasCrewTrait)
+                    row.Asked = System.Math.Max(1, (row.Count ?? 1) - vessel.TraitsAboard.Count(t => string.Equals(t, row.Trait, StringComparison.OrdinalIgnoreCase)));
+            }
             sciMult = request.Row.TierNumber(prestige.ToString(), "ScienceMultiplier", 1.0);
             repMult = request.Row.TierNumber(prestige.ToString(), "ReputationMultiplier", 1.0);
         }
@@ -218,6 +226,7 @@ public sealed partial class ContractGenerator
                 ExperimentId = option.ExperimentId,
                 ExperimentTitle = option.ExperimentTitle,
                 SubjectId = option.SubjectId,
+                MeasuresGain = true,
                 BiomeName = option.BiomeName,
                 SiteName = ResearchSituationWords(option.Situation),
                 Amount = System.Math.Round(option.Remaining * _tuning.FieldResearchValueShare, 1),

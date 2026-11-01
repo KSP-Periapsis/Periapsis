@@ -356,7 +356,9 @@ public sealed class MissionControlModel
                 conditions.Add(new MissionControlCondition(lines[^1], done));
                 lines.Add("Situation: " + (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : ""));
                 conditions.Add(new MissionControlCondition(lines[^1], done));
-                if (p.Amount is double worth)
+                if (p.Amount is double need && p.MeasuresGain)
+                    lines.Add("Science gained: " + System.Math.Min(done ? need : p.Gained, need).ToString("0.#", Inv) + " of " + need.ToString("0.#", Inv));
+                else if (p.Amount is double worth)
                     lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
                 break;
             case ParameterKind.ReturnScience when p.Count is > 1:

@@ -57,6 +57,32 @@ public sealed partial class ContractEngine
             _save?.Invoke();
     }
 
+    /// <summary>
+    /// Plan 1080: an expansion's targets were absolute figures taken when the offer was made; the vessel may have grown since. At the accept the seats, the resources and the crew of a trait it asks are taken again as
+    /// "this much more than the vessel holds now" (what the offer asked to add), and a capability the vessel has gained meanwhile is dropped from the asked list. A contract saved before (no added count) is left as it was.
+    /// </summary>
+    private static void RebaseExpansion(Contract c, ContractParameter anchor, IReadOnlyList<VesselObservation> current)
+    {
+        if (anchor.AddedSeats is not int added || current.FirstOrDefault(v => string.Equals(v.Key, anchor.ExpandKey, StringComparison.Ordinal)) is not { } vessel)
+            return;
+        anchor.Count = vessel.CrewCapacity + added;
+        anchor.Capabilities.RemoveAll(vessel.Can);
+        if (anchor.TitleArgs.Count > 1)
+            anchor.TitleArgs[1] = "can seat " + anchor.Count.Value.ToString(Inv) + " kerbals";
+        foreach (var row in c.Parameters.Where(r => r.Asked is not null))
+        {
+            var asked = row.Asked!.Value;
+            if (row.Kind == ParameterKind.HasResource)
+            {
+                row.Amount = System.Math.Round(vessel.ResourceAmount(row.ResourceName ?? "")) + asked;
+                if (row.TitleArgs.Count > 0)
+                    row.TitleArgs[0] = row.Amount.Value.ToString("N0", Inv);
+            }
+            else if (row.Kind == ParameterKind.HasCrewTrait)
+                row.Count = vessel.TraitsAboard.Count(t => string.Equals(t, row.Trait, StringComparison.OrdinalIgnoreCase)) + (int)asked;
+        }
+    }
+
     private static bool PruneExclusions(Contract c, IReadOnlyList<VesselObservation> vessels)
     {
         var changed = false;
@@ -589,16 +615,25 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>Science from <paramref name="body"/> reached the ledger (transmitted or recovered), taken in <paramref name="scope"/>.</summary>
-    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null, string? experimentId = null)
+    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null, string? experimentId = null, double value = 0.0)
     {
         ReachMilestone("Science:" + body, body, ut);
         // Plan 783: field research asks for results of a subject (experiment, body, situation and biome), whatever the scope: the subject id carries all of it.
+        // Plan 1080: a line made now measures the science the results gain (the value of each, a transmission at its loss) against the line's worth; one saved before is done by any result.
         if (subjectId is { Length: > 0 })
         {
             foreach (var c in _book.ActiveContracts.ToList())
             {
                 foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ResearchSubject && p.State == ParameterState.Incomplete && string.Equals(p.SubjectId, subjectId, StringComparison.Ordinal)).ToList())
+                {
+                    if (p.MeasuresGain)
+                    {
+                        p.Gained += System.Math.Max(0.0, value);
+                        if (p.Gained + 1e-9 < (p.Amount ?? 0.0))
+                            continue;
+                    }
                     MarkComplete(c, p, null, ut);
+                }
             }
         }
         if (scope is null)

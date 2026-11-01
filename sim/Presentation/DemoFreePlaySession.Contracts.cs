@@ -809,7 +809,7 @@ public sealed partial class DemoFreePlaySession
             _ => null,
         };
         if (!string.IsNullOrEmpty(ev.BodyName))
-            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId, ev.ExperimentId);
+            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId, ev.ExperimentId, ev.ValueEstimate);
     }
 
     private void ContractsFlagPlanted(string body)

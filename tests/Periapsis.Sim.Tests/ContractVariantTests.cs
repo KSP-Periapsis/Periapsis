@@ -209,6 +209,45 @@ public class ContractVariantTests
         Assert.Equal(ContractState.Completed, c.State);
     }
 
+    [Fact]
+    public void An_expansion_takes_its_seats_resources_and_crew_again_from_the_vessel_as_it_is_at_the_accept()
+    {
+        var f = new ContractFixture426().WithProgress("Launch", "Space", "Orbit:Home");
+        var generator = Generator(requestChance: 1.0);
+        var offered = ContractFixture426.Obs("Alpha", "Home", ContractSituation.Orbiting, 100_000, "Station", 4, new[] { ContractCapabilities.DockingPort }) with
+        {
+            Resources = new Dictionary<string, double> { ["LiquidFuel"] = 300.0, ["Oxidizer"] = 100.0 },
+            CrewTraits = new[] { "Pilot" },
+        };
+        var c = Draw(generator, f.State.Contracts!, World(offered), ContractTypes.Station, 200).First(x => Expands(x) && x.Parameters.Any(p => p.Kind is ParameterKind.HasResource or ParameterKind.HasCrewTrait));
+        var anchor = c.Parameters[0];
+        var added = anchor.AddedSeats!.Value;
+        Assert.Equal(4 + added, anchor.Count);
+        c.Id = f.State.Contracts!.NextId++;
+        c.State = ContractState.Offered;
+        f.State.Contracts.Contracts.Add(c);
+        // Before the accept the player enlarged the station and filled it: six seats, more fuel, two pilots.
+        var grown = offered with
+        {
+            CrewCapacity = 6,
+            Resources = new Dictionary<string, double> { ["LiquidFuel"] = 700.0, ["Oxidizer"] = 500.0 },
+            CrewTraits = new[] { "Pilot", "Pilot" },
+        };
+        var askedFuel = c.Parameters.Where(p => p.Kind == ParameterKind.HasResource).ToDictionary(p => p.ResourceName!, p => p.Asked!.Value);
+        var askedPilots = c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.HasCrewTrait)?.Asked;
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, new[] { grown }));
+        Assert.Equal(6 + added, anchor.Count);
+        Assert.Contains("kerbals", anchor.TitleArgs[1]);
+        Assert.Contains((6 + added).ToString(), anchor.TitleArgs[1]);
+        foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.HasResource))
+            Assert.Equal(System.Math.Round(grown.ResourceAmount(p.ResourceName!)) + askedFuel[p.ResourceName!], p.Amount!.Value, 6);
+        if (askedPilots is double pilots)
+            Assert.Equal(2 + (int)pilots, c.Parameters.First(p => p.Kind == ParameterKind.HasCrewTrait).Count);
+        // The vessel as it stood at the offer no longer completes it.
+        f.Engine.Observe(f.Ut + 1, new[] { grown with { CrewCapacity = 4 + added } });
+        Assert.Equal(ContractState.Active, c.State);
+    }
+
     // ---- mobile outposts and asteroid stations ----------------------------------------------------------------------------------------
 
     [Fact]
@@ -409,10 +448,35 @@ public class ContractVariantTests
         f.Engine.OnScience("Home", null, f.Ut + 1, first.ExperimentId + "@MoonLanded");
         Assert.Equal(ParameterState.Incomplete, first.State);
         // The subject's own result counts whatever the scope (flying has none).
-        f.Engine.OnScience("Home", null, f.Ut + 2, first.SubjectId);
+        f.Engine.OnScience("Home", null, f.Ut + 2, first.SubjectId, null, 10.0);
         Assert.Equal(ParameterState.Complete, first.State);
         Assert.Equal(ContractState.Active, c.State);
-        f.Engine.OnScience("Home", ScienceScope.Space, f.Ut + 3, second.SubjectId);
+        f.Engine.OnScience("Home", ScienceScope.Space, f.Ut + 3, second.SubjectId, null, 10.0);
         Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void A_research_line_counts_the_science_the_results_gain_and_a_transmission_at_a_loss_alone_is_not_enough()
+    {
+        var f = new ContractFixture426().WithProgress("Launch", "Space", "Orbit:Home");
+        var c = Draw(Generator(), f.State.Contracts!, ResearchWorld(), ContractTypes.FieldResearch, 100).First(x => x.Prestige == ContractPrestige.Trivial);
+        c.Id = f.State.Contracts!.NextId++;
+        c.State = ContractState.Active;
+        c.AcceptedUt = f.Ut;
+        f.State.Contracts.Contracts.Add(c);
+        var line = c.Parameters.Single();
+        Assert.True(line.MeasuresGain);
+        Assert.Equal(8.0, line.Amount); // 0.8 of the 10 still to gain
+        // A transmission worth 3 (30 % of the 10), then another of 3: 6 of 8.
+        f.Engine.OnScience("Home", null, f.Ut + 1, line.SubjectId, null, 3.0);
+        f.Engine.OnScience("Home", null, f.Ut + 2, line.SubjectId, null, 3.0);
+        Assert.Equal(ParameterState.Incomplete, line.State);
+        Assert.Equal(6.0, line.Gained, 6);
+        // The recovery worth 10 brings it past 8.
+        f.Engine.OnScience("Home", null, f.Ut + 3, line.SubjectId, null, 10.0);
+        Assert.Equal(ContractState.Completed, c.State);
+        // A line saved before (no measuring flag) is still done by any result.
+        var old = new ContractParameter { Kind = ParameterKind.ResearchSubject, SubjectId = "x@y", Amount = 8.0, State = ParameterState.Incomplete };
+        Assert.False(old.MeasuresGain);
     }
 }
