@@ -8,6 +8,13 @@ using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Parts;
 
+/// <summary>A <c>MODEL</c> block's own placement in the part frame: position, Euler rotation in degrees (Unity order) and scale.</summary>
+public readonly record struct PartPlacement((double X, double Y, double Z) Position, (double X, double Y, double Z) RotationDegrees, (double X, double Y, double Z) Scale)
+{
+    /// <summary>True when the block sits at the part's origin, unturned, at scale one.</summary>
+    public bool IsIdentity => Position == (0, 0, 0) && RotationDegrees == (0, 0, 0) && Scale == (1, 1, 1);
+}
+
 /// <summary>One <c>MODEL</c> block of a part after the first (plan 990): the model file and the block's own placement in the part frame.</summary>
 /// <param name="Path">The resolved <c>.mu</c> file (it exists).</param>
 /// <param name="Reference">The block's raw <c>model</c> value.</param>
@@ -35,7 +42,7 @@ public static class PartModelBlocks
         foreach (var child in node.Nodes)
             if (child.Name == "MODEL" && child.GetValues("model").Count > 0 && !string.IsNullOrEmpty(child.GetValues("model")[0]))
                 blocks.Add(child);
-        if (blocks.Count < 2 || PartModelPathResolver.ChooseVariantModel(node, gameDataPath) is not null)
+        if (blocks.Count < 2 || PartModelPathResolver.ChooseVariantModel(node, gameDataPath) is not null || OwnsItsModels(node))
             return Array.Empty<PartModelBlock>();
         var result = new List<PartModelBlock>();
         for (var i = 1; i < blocks.Count; i++)
@@ -47,6 +54,44 @@ public static class PartModelBlocks
             result.Add(new PartModelBlock(path, reference, Vec(blocks[i], "position", 0), Vec(blocks[i], "rotation", 0), Vec(blocks[i], "scale", 1)));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Plan 1010: the placement lines of the part's first <c>MODEL</c> block (its model is the one <see cref="PartModelPathResolver"/> chose). Zero position and rotation, scale one, for a part with a
+    /// part-level <c>model</c> key, no block, or a variant-chosen later block (plan 444: those keep the placement they always had, none).
+    /// </summary>
+    public static (PartPlacement Placement, bool Applies) FirstPlacement(PartDefinition definition, string gameDataPath)
+    {
+        var none = (new PartPlacement((0, 0, 0), (0, 0, 0), (1, 1, 1)), false);
+        var node = definition.SourceNode;
+        if (node.Name != PartDefinition.NodeName)
+            node = FirstPart(node) ?? node;
+        if (node.GetValues("model").Count > 0)
+            return none;
+        ConfigNode? first = null;
+        var count = 0;
+        foreach (var child in node.Nodes)
+        {
+            if (child.Name != "MODEL" || child.GetValues("model").Count == 0)
+                continue;
+            first ??= child;
+            count++;
+        }
+        if (first is null || OwnsItsModels(node) || (count > 1 && PartModelPathResolver.ChooseVariantModel(node, gameDataPath) is not null))
+            return none;
+        return (new PartPlacement(Vec(first, "position", 0), Vec(first, "rotation", 0), Vec(first, "scale", 1)), true);
+    }
+
+    /// <summary>
+    /// A payload fairing base (<c>ModuleProceduralFairing</c>): its later <c>MODEL</c> block is the auto truss, a prefab the module clones into the interstages it builds, not an object of the base
+    /// (drawn as part of the base it stood 3 to 12 m tall), and its first block's 180 degree turn belongs to the module's own base mesh handling. Such a part keeps the single model it always had.
+    /// </summary>
+    private static bool OwnsItsModels(ConfigNode partNode)
+    {
+        foreach (var child in partNode.Nodes)
+            if (child.Name == "MODULE" && child.GetValues("name") is { Count: > 0 } names && string.Equals(names[0].Trim(), "ModuleProceduralFairing", StringComparison.Ordinal))
+                return true;
+        return false;
     }
 
     private static string? ResolveReference(string reference, string gameDataPath)

@@ -109,7 +109,7 @@ public sealed class ModelBuilder
     }
 
     /// <summary>Unity's Euler order: the object turns about Z, then X, then Y (angles in degrees), the quaternion being Y * X * Z.</summary>
-    private static Quaternion UnityEuler(double xDeg, double yDeg, double zDeg)
+    public static Quaternion UnityEuler(double xDeg, double yDeg, double zDeg)
     {
         var qx = new Quaternion(Vector3.Right, (float)(xDeg * Math.PI / 180.0));
         var qy = new Quaternion(Vector3.Up, (float)(yDeg * Math.PI / 180.0));

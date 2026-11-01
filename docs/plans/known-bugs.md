@@ -17,14 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Parts with several MODEL blocks: hull, bounds and surface-attach read the first block only - [found, plan 990]
-
-The head now draws every `MODEL` block of a part (`PartModelBlocks.Extras`, `ModelBuilder.AddExtraBlocks`; 21 install parts have later
-blocks), but `PartMeshBounds`, `PartHullPoints`, `ComputedDragCube` and the editor's collider/surface-mount reads still use the first
-block's mesh. An engine plate's shroud (and a fairing base's truss) is drawn yet takes no part in the part's box, hull points or
-collision. Also left as before: a part whose resolver picked a later block for its variant (the nose cones, plan 444) draws that
-block only, and the first block's own `position`/`rotation` is read for a single-block part only.
-
 ### KV capsules: the released cradle is presentation only - [found, plan 890]
 
 The cradle (`Jettison` object) a KV capsule sheds when what was under it leaves is a drifting copy drawn by the head

@@ -58,21 +58,21 @@ public static class PartHullPoints
                 continue;
             var variants = PartVariantsData.ReadPart(part);
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-            if (FromModel(extract, part,defaultActive) is { } points)
+            if (FromModel(extract, part, defaultActive, installRoot) is { } points)
                 result[part.JoinKey] = points;
             if (variants is not null)
                 foreach (var option in variants.Options)
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantPoints)
+                    if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(part, saved, name), installRoot) is { } variantPoints)
                         result[PartExtentKey.Of(part.JoinKey, saved)] = variantPoints;
                 }
             // Plan 679: the points of the objects another B9 subtype shows (see PartMeshBounds.Build).
             foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
                 var altKey = alt.B9ExtentKey;
-                if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altPoints)
+                if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, null, name), installRoot) is { } altPoints)
                     result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altPoints;
                 if (variants is null)
                     continue;
@@ -80,7 +80,7 @@ public static class PartHullPoints
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantPoints)
+                    if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, saved, name), installRoot) is { } altVariantPoints)
                         result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantPoints;
                 }
             }
@@ -89,8 +89,11 @@ public static class PartHullPoints
     }
 
     /// <summary>Plan 890: the points at the part's model scale, moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>).</summary>
-    public static Vec3d[]? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null)
+    public static Vec3d[]? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null, string? installRoot = null)
     {
+        // Plan 1010: a part drawn from several MODEL blocks (or turned by its block's rotation line) rests on the points of all of them, each at its own placement.
+        if (PartMeshBounds.BlockSet.Of(extract, part, installRoot) is { } blocks)
+            return Points(blocks.ForEachVertex, objectActive, 1.0);
         var points = FromModel(extract, part.ModelScale, objectActive);
         var (x, y, z) = PartModelBlockPosition.Read(part);
         if (points is null || (x == 0 && y == 0 && z == 0))
@@ -104,13 +107,18 @@ public static class PartHullPoints
     public static Vec3d[]? FromModel(ModelExtract extract, double modelScale, Func<string, bool>? objectActive = null)
     {
         Guard.ThrowIfNull(extract);
+        return Points((active, visit) => PartMeshBounds.ForEachVertex(extract, active, visit), objectActive, modelScale);
+    }
+
+    private static Vec3d[]? Points(Action<Func<string, bool>?, Action<double, double, double>> each, Func<string, bool>? objectActive, double modelScale)
+    {
         var count = Directions.Count;
         var best = new double[count];
         var at = new (double X, double Y, double Z)[count];
         for (var i = 0; i < count; i++)
             best[i] = double.NegativeInfinity;
         var any = false;
-        PartMeshBounds.ForEachVertex(extract, objectActive, (x, y, z) =>
+        each(objectActive, (x, y, z) =>
         {
             any = true;
             for (var i = 0; i < count; i++)

@@ -35,8 +35,11 @@ public static class ComputedDragCube
     public const double CoefficientSlope = 0.72;
 
     /// <summary>Plan 890: the cube at the part's model scale, its centre moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>); faces are unchanged by a move.</summary>
-    public static DragCube? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null)
+    public static DragCube? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null, string? installRoot = null)
     {
+        // Plan 1010: a part drawn from several MODEL blocks (or turned by its block's rotation line) is one cube over all of them, each at its own placement.
+        if (PartMeshBounds.BlockSet.Of(extract, part, installRoot) is { } blocks)
+            return Compute(blocks.ForEachTriangle, objectActive, 1.0);
         var cube = FromModel(extract, part.ModelScale, objectActive);
         var (x, y, z) = PartModelBlockPosition.Read(part);
         if (cube is null || (x == 0 && y == 0 && z == 0))
@@ -48,10 +51,17 @@ public static class ComputedDragCube
     public static DragCube? FromModel(ModelExtract extract, double modelScale, Func<string, bool>? objectActive = null)
     {
         Guard.ThrowIfNull(extract);
+        return Compute((active, visit) => PartMeshBounds.ForEachTriangle(extract, active, visit), objectActive, modelScale);
+    }
+
+    private static DragCube? Compute(
+        Action<Func<string, bool>?, Action<(double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z)>> each,
+        Func<string, bool>? objectActive, double modelScale)
+    {
         var triangles = new List<double[]>();
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-        PartMeshBounds.ForEachTriangle(extract, objectActive, (a, b, c) =>
+        each(objectActive, (a, b, c) =>
         {
             var t = new[]
             {
@@ -117,14 +127,14 @@ public static class ComputedDragCube
                 var extract = ModelExtractCache.ExtractFile(path);
                 var variants = PartVariantsData.ReadPart(part);
                 Func<string, bool>? active = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-                if (extract is null || FromModel(extract, part,active) is not { } cube)
+                if (extract is null || FromModel(extract, part, active, installRoot) is not { } cube)
                     continue;
                 var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";
                 extra.Add(new PartDragCubes(folder + "/" + part.Name, new[] { cube }));
                 added?.Add(part.Name);
                 // Plan 679: the cube of the objects another B9 subtype shows, an entry of its own beside the part's (the aero sampler tries the part name joined to the B9 key first).
                 foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
-                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
+                    if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, null, name), installRoot) is { } altCube)
                         extra.Add(new PartDragCubes(folder + "/" + part.Name + "~" + alt.B9ExtentKey, new[] { altCube }));
             }
             catch (Exception)

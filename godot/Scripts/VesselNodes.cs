@@ -154,10 +154,18 @@ public sealed class VesselNodes
         return x == 1 && y == 1 && z == 1 ? null : new Vector3((float)x, (float)y, (float)z);
     }
 
-    private static Vector3? ModelBlockPosition(PartDefinition def)
+    private Vector3? ModelBlockPosition(PartDefinition def)
     {
-        var (x, y, z) = PartModelBlockPosition.Read(def);
+        // Plan 1010: the first block's own position, for a part with several blocks too (plan 890 read it for a single block only).
+        var (placement, applies) = _gameDataDirectory is null ? (default(PartPlacement), false) : PartModelBlocks.FirstPlacement(def, _gameDataDirectory);
+        var (x, y, z) = applies ? placement.Position : PartModelBlockPosition.Read(def);
         return x == 0 && y == 0 && z == 0 ? null : new Vector3((float)x, (float)y, (float)z);
+    }
+
+    private Quaternion? ModelBlockRotation(PartDefinition def)
+    {
+        var (placement, applies) = _gameDataDirectory is null ? (default(PartPlacement), false) : PartModelBlocks.FirstPlacement(def, _gameDataDirectory);
+        return applies && placement.RotationDegrees != (0, 0, 0) ? ModelBuilder.UnityEuler(placement.RotationDegrees.X, placement.RotationDegrees.Y, placement.RotationDegrees.Z) : null;
     }
 
     private static List<T> PickBy<T>(List<T> source, int[] map)
@@ -1733,7 +1741,7 @@ public sealed class VesselNodes
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
-                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def), blockPosition: ModelBlockPosition(def));
+                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameDataDirectory!), blockScale: ModelBlockScale(def), blockPosition: ModelBlockPosition(def), blockRotation: ModelBlockRotation(def));
                     // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
                     _models.AddExtraBlocks(built, def, _gameDataDirectory!, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameDataDirectory!), error => LogOnce(partName, $"part '{partName}': {error}"));
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.models-build", ref tplLap);

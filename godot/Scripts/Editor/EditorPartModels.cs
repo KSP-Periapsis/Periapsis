@@ -260,10 +260,18 @@ public sealed class EditorPartModels
         return x == 1 && y == 1 && z == 1 ? null : new Vector3((float)x, (float)y, (float)z);
     }
 
-    private static Vector3? BlockPosition(PartDefinition def)
+    private Vector3? BlockPosition(PartDefinition def)
     {
-        var (x, y, z) = PartModelBlockPosition.Read(def);
+        // Plan 1010: the first block's own position, for a part with several blocks too (plan 890 read it for a single block only).
+        var (placement, applies) = PartModelBlocks.FirstPlacement(def, _gameData);
+        var (x, y, z) = applies ? placement.Position : PartModelBlockPosition.Read(def);
         return x == 0 && y == 0 && z == 0 ? null : new Vector3((float)x, (float)y, (float)z);
+    }
+
+    private Quaternion? BlockRotation(PartDefinition def)
+    {
+        var (placement, applies) = PartModelBlocks.FirstPlacement(def, _gameData);
+        return applies && placement.RotationDegrees != (0, 0, 0) ? ModelBuilder.UnityEuler(placement.RotationDegrees.X, placement.RotationDegrees.Y, placement.RotationDegrees.Z) : null;
     }
 
     private Node3D BuildTemplate(string partName)
@@ -278,7 +286,7 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path);
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def));
+                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def), blockRotation: BlockRotation(def));
                     // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
                     _builder.AddExtraBlocks(built, def, _gameData, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameData), error => LogOnce(partName, $"editor part '{partName}': {error}"));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.

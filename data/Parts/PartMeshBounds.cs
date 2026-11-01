@@ -70,21 +70,21 @@ public static class PartMeshBounds
             // PartExtentKey.Of(key, variant): a double-bell engine is not the box of the single-bell one's extended bell.
             var variants = PartVariantsData.ReadPart(part);
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-            if (FromModel(extract, part,defaultActive) is { } cube)
+            if (FromModel(extract, part, defaultActive, installRoot) is { } cube)
                 result[part.JoinKey] = cube;
             if (variants is not null)
                 foreach (var option in variants.Options)
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(part, saved, name)) is { } variantCube)
+                    if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(part, saved, name), installRoot) is { } variantCube)
                         result[PartExtentKey.Of(part.JoinKey, saved)] = variantCube;
                 }
             // Plan 679: the objects another B9 subtype shows are another box, for the default variant and for each variant that shows or hides objects.
             foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
                 var altKey = alt.B9ExtentKey;
-                if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, null, name)) is { } altCube)
+                if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, null, name), installRoot) is { } altCube)
                     result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altCube;
                 if (variants is null)
                     continue;
@@ -92,7 +92,7 @@ public static class PartMeshBounds
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
-                    if (FromModel(extract, part,name => PartVariantsData.IsObjectActive(alt, saved, name)) is { } altVariantCube)
+                    if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, saved, name), installRoot) is { } altVariantCube)
                         result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantCube;
                 }
             }
@@ -127,9 +127,35 @@ public static class PartMeshBounds
             new Vec3d((maxX - minX) * modelScale, (maxY - minY) * modelScale, (maxZ - minZ) * modelScale));
     }
 
-    /// <summary>Plan 890: <see cref="FromModel(ModelExtract, double, Func{string, bool}?)"/> at the part's model scale, moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>: the KV and Mk2 capsules sit 0.2 / 0.25 m up).</summary>
-    public static DragCube? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null)
+    private static DragCube? FromVertices(Action<Func<string, bool>?, Action<double, double, double>> each, Func<string, bool>? objectActive)
     {
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        var any = false;
+        each(objectActive, (x, y, z) =>
+        {
+            any = true;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (z < minZ) minZ = z;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+            if (z > maxZ) maxZ = z;
+        });
+        if (!any)
+            return null;
+        var faces = new DragCubeFace[6];
+        for (var i = 0; i < 6; i++)
+            faces[i] = new DragCubeFace(0, 0, 0);
+        return new DragCube(Label, faces, new Vec3d((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5), new Vec3d(maxX - minX, maxY - minY, maxZ - minZ));
+    }
+
+    /// <summary>Plan 890: <see cref="FromModel(ModelExtract, double, Func{string, bool}?)"/> at the part's model scale, moved by the part's <c>MODEL</c> block position (<see cref="PartModelBlockPosition"/>: the KV and Mk2 capsules sit 0.2 / 0.25 m up).</summary>
+    public static DragCube? FromModel(ModelExtract extract, PartDefinition part, Func<string, bool>? objectActive = null, string? installRoot = null)
+    {
+        // Plan 1010: a part drawn from several MODEL blocks (or turned by its block's rotation line) takes the box of all of them, each at its own placement.
+        if (BlockSet.Of(extract, part, installRoot) is { } blocks)
+            return FromVertices(blocks.ForEachVertex, objectActive);
         var cube = FromModel(extract, part.ModelScale, objectActive);
         var (x, y, z) = PartModelBlockPosition.Read(part);
         if (cube is null || (x == 0 && y == 0 && z == 0))
@@ -182,18 +208,110 @@ public static class PartMeshBounds
         });
     }
 
+    /// <summary>
+    /// Plan 1010: the model blocks of a part that are drawn together (every <c>MODEL</c> block: the first, with its own placement, and the later ones, <see cref="PartModelBlocks.Extras"/>), each with the
+    /// transform that takes its model frame to the part frame at the part's model scale. Null when the part has one block with no placement of its own, or <paramref name="installRoot"/> is null:
+    /// the caller then keeps the plain single-model path (the position-only rule of plan 890).
+    /// </summary>
+    public sealed class BlockSet
+    {
+        internal readonly List<(ModelExtract Extract, (double X, double Y, double Z) Position, (double x, double y, double z, double w) Rotation, (double x, double y, double z) Scale, bool CheckRoot)> Blocks = new();
+
+        /// <summary>The set for <paramref name="part"/>, or null (see the type remarks).</summary>
+        public static BlockSet? Of(ModelExtract first, PartDefinition part, string? installRoot)
+        {
+            if (string.IsNullOrEmpty(installRoot))
+                return null;
+            var gameData = System.IO.Path.Combine(installRoot, "GameData");
+            var extras = PartModelBlocks.Extras(part, gameData);
+            var (placement, applies) = PartModelBlocks.FirstPlacement(part, gameData);
+            if (extras.Count == 0 && (!applies || placement.RotationDegrees == (0, 0, 0)))
+                return null;
+            var set = new BlockSet();
+            set.AddBlock(first, placement, part.ModelScale, false);
+            foreach (var block in extras)
+            {
+                ModelExtract? extract;
+                try { extract = ModelExtractCache.ExtractFile(block.Path); }
+                catch { continue; }
+                if (extract?.RootObject is not null)
+                    set.AddBlock(extract, new PartPlacement(block.Position, block.RotationDegrees, block.Scale), part.ModelScale, true);
+            }
+            return set;
+        }
+
+        private void AddBlock(ModelExtract extract, PartPlacement p, double modelScale, bool checkRoot) =>
+            Blocks.Add((extract, p.Position, UnityEuler(p.RotationDegrees.X, p.RotationDegrees.Y, p.RotationDegrees.Z), (p.Scale.X * modelScale, p.Scale.Y * modelScale, p.Scale.Z * modelScale), checkRoot));
+
+        /// <summary>Calls <paramref name="visit"/> with every vertex of the render meshes of every block, in the part frame and metres.</summary>
+        public void ForEachVertex(Func<string, bool>? objectActive, Action<double, double, double> visit)
+        {
+            foreach (var b in Blocks)
+                WalkRenderMeshes(b.Extract, objectActive, (mesh, rot, pos, scale) =>
+                {
+                    var p = mesh.Positions;
+                    for (var i = 0; i + 2 < p.Length; i += 3)
+                    {
+                        var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
+                        visit(w.x, w.y, w.z);
+                    }
+                }, (b.Position, b.Rotation, b.Scale), b.CheckRoot);
+        }
+
+        /// <summary>Calls <paramref name="visit"/> with every triangle of the render meshes of every block, in the part frame and metres.</summary>
+        public void ForEachTriangle(Func<string, bool>? objectActive, Action<(double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z)> visit)
+        {
+            foreach (var b in Blocks)
+                WalkRenderMeshes(b.Extract, objectActive, (mesh, rot, pos, scale) =>
+                {
+                    var p = mesh.Positions;
+                    (double X, double Y, double Z) At3(int v)
+                    {
+                        var w = Add(pos, Rotate(rot, (p[v * 3] * scale.x, p[v * 3 + 1] * scale.y, p[v * 3 + 2] * scale.z)));
+                        return (w.x, w.y, w.z);
+                    }
+                    var vertexCount = p.Length / 3;
+                    foreach (var submesh in mesh.Submeshes)
+                    {
+                        var ix = submesh.Indices;
+                        for (var i = 0; i + 2 < ix.Length; i += 3)
+                        {
+                            if (ix[i] < 0 || ix[i + 1] < 0 || ix[i + 2] < 0 || ix[i] >= vertexCount || ix[i + 1] >= vertexCount || ix[i + 2] >= vertexCount)
+                                continue;
+                            visit(At3(ix[i]), At3(ix[i + 1]), At3(ix[i + 2]));
+                        }
+                    }
+                }, (b.Position, b.Rotation, b.Scale), b.CheckRoot);
+        }
+    }
+
+    /// <summary>Unity's Euler order (the object turns about Z, then X, then Y; degrees): the quaternion is Y * X * Z.</summary>
+    private static (double x, double y, double z, double w) UnityEuler(double xDeg, double yDeg, double zDeg)
+    {
+        (double x, double y, double z, double w) Axis(double ax, double ay, double az, double deg)
+        {
+            var h = deg * System.Math.PI / 360.0;
+            var s = System.Math.Sin(h);
+            return (ax * s, ay * s, az * s, System.Math.Cos(h));
+        }
+        return Multiply(Multiply(Axis(0, 1, 0, yDeg), Axis(1, 0, 0, xDeg)), Axis(0, 0, 1, zDeg));
+    }
+
     private static void WalkRenderMeshes(
         ModelExtract extract,
         Func<string, bool>? objectActive,
-        Action<MeshData, (double x, double y, double z, double w), (double x, double y, double z), (double x, double y, double z)> onMesh)
+        Action<MeshData, (double x, double y, double z, double w), (double x, double y, double z), (double x, double y, double z)> onMesh,
+        ((double X, double Y, double Z) Position, (double x, double y, double z, double w) Rotation, (double x, double y, double z) Scale)? start = null,
+        bool checkRoot = false)
     {
         if (extract.RootObject is not { } root)
             return;
-        Walk(root, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), true);
+        var s = start ?? ((0, 0, 0), (0, 0, 0, 1), (1, 1, 1));
+        Walk(root, s.Rotation, s.Position, s.Scale, true);
 
         void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot)
         {
-            if (!node.IsActive || (!isRoot && objectActive is not null && !objectActive(node.Name)))
+            if (!node.IsActive || ((!isRoot || checkRoot) && objectActive is not null && !objectActive(node.Name)))
                 return;
             var rot = Multiply(parentRot, Rotation(node));
             // The model root's own position is scene junk and the loader zeroes it (as the ladder and RCS readers do); its rotation and scale are kept.
