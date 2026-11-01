@@ -107,7 +107,10 @@ folder is tracked (it holds a README), so it always exists: copying the folder i
 godot/.nuget-local/.nuget-local (most agents did on 2026-10-22 and 2026-10-26); never stage a nested .nuget-local. Take the next free plan number
 (check git log origin/main and docs/plans); renumber on a collision. Number plans one by one, with no gaps (owner, 2026-11-01: from about
 plan 800 orchestrators stepped by 10, then 100, to leave room for follow-up slices; that was a habit, not a rule). A follow-up slice of a
-plan simply takes the next free number too.
+plan simply takes the next free number too. Every plan number that is merged has a plan doc (`docs/plans/NNN-<slug>.md`, plus its task
+doc when the change is non-trivial), even a small fix: never brief an agent "no plan doc needed" (owner, 2026-11-01: plans 930 to 990
+were merged with only commit messages, and the plans folder looked as if they did not exist). A one-file tweak too small for a plan takes no
+plan number at all.
 
 Task: <entries from known-bugs.md by title, "read each in full">, <owner decisions>, <tests wanted; at most one screenshot, only if visual>.
 Other agents are working on <areas>; stay off them. Remove each fixed known-bugs entry.
