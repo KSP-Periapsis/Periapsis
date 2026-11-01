@@ -28,6 +28,7 @@ public sealed partial class TransferPanel : DraggablePanel
 
     private readonly Label _targetNote;
     private bool _useTarget;
+    private TransferTargetStatus? _shownStatus;
 
     /// <summary>The "Target" row (plan 870): plans to whatever is targeted.</summary>
     public Button TargetRowButton { get; }
@@ -112,14 +113,22 @@ public sealed partial class TransferPanel : DraggablePanel
                 _status.Text = "";
         }
         var status = _session.GetTransferTargetStatus();
-        TargetRowButton.Disabled = status.Refusal is not null;
-        TargetRowButton.TooltipText = status.Refusal ?? "Plan a transfer to " + status.Name;
-        _targetNote.Text = status.Refusal ?? status.Name ?? "";
+        // Plan 1190: a write to a control notifies it (and its tree), so only a change is written.
+        if (status != _shownStatus)
+        {
+            _shownStatus = status;
+            TargetRowButton.Disabled = status.Refusal is not null;
+            TargetRowButton.TooltipText = status.Refusal ?? "Plan a transfer to " + status.Name;
+            _targetNote.Text = status.Refusal ?? status.Name ?? "";
+        }
         if (status.Refusal is not null)
             _useTarget = false;
-        TargetRowButton.SetPressedNoSignal(_useTarget);
+        if (TargetRowButton.ButtonPressed != _useTarget)
+            TargetRowButton.SetPressedNoSignal(_useTarget);
         var targets = _session.GetEligibleHohmannTargets();
-        _empty.Text = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
+        var emptyText = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
+        if (_empty.Text != emptyText)
+            _empty.Text = emptyText;
         // Plan 416: the planner starts from the target: a body targeted elsewhere (the map, the tracking station) is the one chosen here.
         if (_session.SuggestedTransferTarget() is int suggested && suggested != _selected)
             SelectQuietly(suggested);

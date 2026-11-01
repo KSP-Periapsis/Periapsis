@@ -302,6 +302,11 @@ public sealed partial class DemoFreePlaySession
     private bool _plannedEncounter;
     private double _plannedUt = double.NaN;
     private string _plannedKey = "";
+    private long _plannedWallMs;
+    private (int, TargetKind, int?, int?, int) _plannedQuick;
+
+    /// <summary>The shortest wall time between two time-driven looks for the planned path's approaches (plan 1190: 20 a second).</summary>
+    public const long ApproachRefreshWallMilliseconds = 50;
 
     /// <summary>True when the path from <paramref name="vessel"/> at <paramref name="ut"/> enters the target body's sphere of influence (or the vessel is in it already).</summary>
     private bool PathEntersTargetBody(RailsVessel vessel, double ut, int bodyId)
@@ -336,17 +341,30 @@ public sealed partial class DemoFreePlaySession
                 var current = TargetApproaches;
                 return TargetBodyId is not null && _approachesEncounter ? Array.Empty<TargetApproachInfo>() : current;
             }
-            if (ManoeuvreDragActive || World.Vessels.Count <= PrimaryVesselIndex || PrimaryRailsNow() is not { } vessel)
+            if (ManoeuvreDragActive || World.Vessels.Count <= PrimaryVesselIndex)
                 return Array.Empty<TargetApproachInfo>();
+            // Plan 1190: read back from the physics state, the orbit costs a millisecond or more, and everything that asks (the map, the HUD, the Transfer panel) asks every frame: within 50 ms of the last
+            // look, for the same plan, target and vessel, the answer is the cached one and the orbit is not made at all.
+            var quick = (OrbitLines.ComputePlanHash(ManoeuvrePlan), TargetKind, TargetBodyId, TargetVesselIndex, PrimaryVesselIndex);
+            if (quick == _plannedQuick && !double.IsNaN(_plannedUt) && UniversalTime >= _plannedUt && Environment.TickCount64 - _plannedWallMs < ApproachRefreshWallMilliseconds)
+                return _plannedEncounter ? Array.Empty<TargetApproachInfo>() : _plannedApproaches;
+            if (PrimaryRailsNow() is not { } vessel)
+                return Array.Empty<TargetApproachInfo>();
+            _plannedQuick = quick;
             var e = vessel.Elements;
             var key = string.Join("|", OrbitLines.ComputePlanHash(ManoeuvrePlan), TargetKind, TargetBodyId, TargetVesselIndex, vessel.DominantBodyId,
-                e.SemiMajorAxis.ToString("R", CultureInfo.InvariantCulture), e.Eccentricity.ToString("R", CultureInfo.InvariantCulture),
-                e.MeanAnomaly.ToString("R", CultureInfo.InvariantCulture), e.Epoch.ToString("R", CultureInfo.InvariantCulture));
+                e.SemiMajorAxis.ToString("G5", CultureInfo.InvariantCulture), e.Eccentricity.ToString("G3", CultureInfo.InvariantCulture),
+                e.Inclination.ToString("G3", CultureInfo.InvariantCulture)); // plan 1190: the orbit's shape, not its phase or epoch (rebuilt from the physics state every frame: every frame was a new key)
             var ut = UniversalTime;
-            if (key != _plannedKey || double.IsNaN(_plannedUt) || ut < _plannedUt || ut - _plannedUt >= ApproachRefreshSeconds)
+            // Plan 1190: the time-based refresh is also held to at most ~20 a second of wall time: at a warp rate the clock passes the refresh interval every frame, and the chained path walk
+            // and the approach search would run at the frame rate. A change of key (a node, the target, the orbit) is always looked for at once.
+            var wallMs = Environment.TickCount64;
+            if (key != _plannedKey || double.IsNaN(_plannedUt) || ut < _plannedUt
+                || (ut - _plannedUt >= ApproachRefreshSeconds && wallMs - _plannedWallMs >= ApproachRefreshWallMilliseconds))
             {
                 _plannedKey = key;
                 _plannedUt = ut;
+                _plannedWallMs = wallMs;
                 _plannedApproaches = Array.Empty<TargetApproachInfo>();
                 _plannedEncounter = false;
                 try
@@ -371,6 +389,8 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyList<TargetApproachInfo> _approaches = Array.Empty<TargetApproachInfo>();
     private double _approachesUt = double.NaN;
     private string _approachesKey = "";
+    private long _approachesWallMs;
+    private (TargetKind, int?, int?, int) _approachesQuick;
 
     private void ResetTargetApproachCache()
     {
@@ -392,18 +412,25 @@ public sealed partial class DemoFreePlaySession
         {
             if (!HasTarget || World.Vessels.Count <= PrimaryVesselIndex)
                 return Array.Empty<TargetApproachInfo>();
+            var quick = (TargetKind, TargetBodyId, TargetVesselIndex, PrimaryVesselIndex);
+            if (quick == _approachesQuick && !double.IsNaN(_approachesUt) && UniversalTime >= _approachesUt && Environment.TickCount64 - _approachesWallMs < ApproachRefreshWallMilliseconds)
+                return _approaches; // plan 1190: as for the planned path, the orbit is not even made inside the interval
             var vessel = PrimaryRailsNow();
             if (vessel is null)
                 return Array.Empty<TargetApproachInfo>();
+            _approachesQuick = quick;
             var e = vessel.Elements;
             var key = string.Join("|", TargetKind, TargetBodyId, TargetVesselIndex, vessel.DominantBodyId,
-                e.SemiMajorAxis.ToString("R", CultureInfo.InvariantCulture), e.Eccentricity.ToString("R", CultureInfo.InvariantCulture),
-                e.MeanAnomaly.ToString("R", CultureInfo.InvariantCulture), e.Epoch.ToString("R", CultureInfo.InvariantCulture));
+                e.SemiMajorAxis.ToString("G5", CultureInfo.InvariantCulture), e.Eccentricity.ToString("G3", CultureInfo.InvariantCulture),
+                e.Inclination.ToString("G3", CultureInfo.InvariantCulture)); // plan 1190: the orbit's shape, not its phase or epoch (rebuilt from the physics state every frame: every frame was a new key)
             var ut = UniversalTime;
-            if (key == _approachesKey && !double.IsNaN(_approachesUt) && ut >= _approachesUt && ut - _approachesUt < ApproachRefreshSeconds)
+            var wallMs = Environment.TickCount64;
+            if (key == _approachesKey && !double.IsNaN(_approachesUt) && ut >= _approachesUt
+                && (ut - _approachesUt < ApproachRefreshSeconds || wallMs - _approachesWallMs < ApproachRefreshWallMilliseconds))
                 return _approaches;
             _approachesKey = key;
             _approachesUt = ut;
+            _approachesWallMs = wallMs;
             _approachesEncounter = TargetBodyId is int encounterBody && PathEntersTargetBody(vessel, ut, encounterBody);
             _approaches = ComputeApproaches(vessel, ut);
             return _approaches;
@@ -438,9 +465,22 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return null;
         if (TryPrimaryPhys(out var phys, out var body))
-            return RailsFromPhysics(phys, body, null);
+        {
+            // Plan 1190: the orbit read back from the physics state is the same for every caller of one step (the HUD readout, the map, the Transfer panel each ask), so it is made once per clock value.
+            if (_primaryRailsNow is { } cached && _primaryRailsNowUt == UniversalTime && _primaryRailsNowIndex == PrimaryVesselIndex)
+                return cached;
+            var made = RailsFromPhysics(phys, body, null);
+            _primaryRailsNow = made;
+            _primaryRailsNowUt = UniversalTime;
+            _primaryRailsNowIndex = PrimaryVesselIndex;
+            return made;
+        }
         return World.Vessels[PrimaryVesselIndex].Vessel;
     }
+
+    private RailsVessel? _primaryRailsNow;
+    private double _primaryRailsNowUt = double.NaN;
+    private int _primaryRailsNowIndex = -1;
 
     /// <summary>The next closest approach (the earliest ahead), or null.</summary>
     public TargetApproachInfo? NextTargetApproach => TargetApproaches.Count > 0 ? TargetApproaches[0] : null;

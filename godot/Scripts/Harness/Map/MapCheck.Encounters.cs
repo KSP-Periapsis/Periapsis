@@ -21,6 +21,29 @@ namespace Periapsis.GodotHead.Map;
 /// </summary>
 public sealed partial class MapCheck
 {
+    private const int CostFrameCount = 90;
+    private int _costFrames;
+    private readonly List<double[]>[] _costPhases = { new(), new(), new(), new() };
+    private ulong _costWall;
+
+    /// <summary>Mean and worst of each part of the map's per-frame update: sampling the lines, the bodies, the line nodes, the overlay, the total (ms).</summary>
+    private static Dictionary<string, object?> CostSummary(List<double[]> frames)
+    {
+        var names = new[] { "sample", "bodies", "lines", "overlay", "total", "wallFrame" };
+        var result = new Dictionary<string, object?> { ["frames"] = frames.Count };
+        for (var k = 0; k < names.Length && frames.Count > 0; k++)
+        {
+            double sum = 0, max = 0;
+            foreach (var f in frames)
+            {
+                sum += f[k];
+                max = Math.Max(max, f[k]);
+            }
+            result[names[k]] = new[] { Math.Round(sum / frames.Count, 3), Math.Round(max, 3) };
+        }
+        return result;
+    }
+
     private int _targetId = -1;
     private double _warpPointUt;
     private double _warpStartUt;
@@ -118,6 +141,7 @@ public sealed partial class MapCheck
             case 71:
             {
                 var ok = _session.TryPlanHohmannTo(_targetId, out var reason, out var wait, out var dv);
+                _session.SetTargetBody(_targetId); // plan 1190: the owner's case, the moon is the target as well
                 _report["encounterPlan"] = new Dictionary<string, object?>
                 {
                     ["planned"] = ok, ["reason"] = reason, ["waitSeconds"] = wait, ["deltaV"] = dv,
@@ -136,6 +160,34 @@ public sealed partial class MapCheck
             }
             case 74:
             {
+                // Plan 1190: the cost of a frame of the map with the moon targeted and the transfer node planned, then with the node gone (the target kept): the map's own breakdown, per frame.
+                if (_costFrames < 4 * CostFrameCount)
+                {
+                    var phase = _costFrames / CostFrameCount;
+                    if (_costFrames % CostFrameCount == 0)
+                    {
+                        var open = phase is 1 or 2;
+                        if (phase == 2)
+                            _session.ManoeuvrePlan.Restore(Array.Empty<ManoeuvreNode>(), -1);
+                        if (_map.GetTree().Root.FindChild("TransferPanel", true, false) is Control panel)
+                            panel.Visible = open;
+                        _costWall = Time.GetTicksUsec();
+                    }
+                    var now = Time.GetTicksUsec();
+                    var m = _map.LastUpdateMs;
+                    _costPhases[phase].Add(new[] { m.Sample, m.Bodies, m.Lines, m.Overlay, m.Total, (now - _costWall) / 1000.0 });
+                    _costWall = now;
+                    _costFrames++;
+                    _nextAt = t;
+                    break;
+                }
+                if (_map.GetTree().Root.FindChild("TransferPanel", true, false) is Control closePanel)
+                    closePanel.Visible = false;
+                _report["mapFrameCostMs"] = new Dictionary<string, object?>
+                {
+                    ["nodeAndMoonTarget"] = CostSummary(_costPhases[0]), ["nodeMoonTargetAndTransferPanel"] = CostSummary(_costPhases[1]),
+                    ["moonTargetTransferPanelNoNode"] = CostSummary(_costPhases[2]), ["moonTargetNoNode"] = CostSummary(_costPhases[3]),
+                };
                 // The plan goes; the vessel's own orbit in view; a click on a point of its line.
                 _session.ManoeuvrePlan.Restore(Array.Empty<ManoeuvreNode>(), -1);
                 _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
