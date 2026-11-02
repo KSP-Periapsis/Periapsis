@@ -22,9 +22,11 @@ public sealed class MuParseResult
         int bytesConsumed,
         int fileLength,
         string? stopTag = null,
-        int animationCount = 0)
+        int animationCount = 0,
+        int particleEmitterCount = 0)
     {
         AnimationCount = animationCount;
+        ParticleEmitterCount = particleEmitterCount;
         ByteExact = byteExact;
         Error = error;
         Version = version;
@@ -50,6 +52,8 @@ public sealed class MuParseResult
     public int TextureCount { get; }
     /// <summary>Tag-2 animation chunks walked (docs/02 §8.10).</summary>
     public int AnimationCount { get; }
+    /// <summary>Tag-31 particle emitters walked (docs/02 §8.8.4).</summary>
+    public int ParticleEmitterCount { get; }
     public long TotalVertices { get; }
     public long TotalIndices { get; }
     public int BytesConsumed { get; }
@@ -124,6 +128,13 @@ public static class MuReader
                     continue;
                 }
 
+                // A close marker left over after the tree (an object closed more often than it was opened).
+                if (tag == 1)
+                {
+                    r.ReadUInt32();
+                    continue;
+                }
+
                 if (tag == 10)
                 {
                     r.ReadUInt32();
@@ -166,7 +177,8 @@ public static class MuReader
                 stats.TotalIndices,
                 r.Position,
                 data.Length,
-                animationCount: stats.AnimationCount);
+                animationCount: stats.AnimationCount,
+                particleEmitterCount: stats.ParticleEmitterCount);
         }
         catch (Exception ex)
         {
@@ -198,7 +210,8 @@ public static class MuReader
             pos,
             data.Length,
             stopTag,
-            stats.AnimationCount);
+            stats.AnimationCount,
+            stats.ParticleEmitterCount);
     }
 
     private sealed class Stats
@@ -208,6 +221,7 @@ public static class MuReader
         public int MaterialCount;
         public int TextureCount;
         public int AnimationCount;
+        public int ParticleEmitterCount;
         public long TotalVertices;
         public long TotalIndices;
     }
@@ -257,6 +271,15 @@ public static class MuReader
                 // File-level tables terminate the object tree.
                 if (tag is 10 or 12)
                     return true;
+
+                // Plan 1389 (docs/02 §8.9.1): tag 1 is the object's own close marker. It ends the chunk list; reading it as a
+                // payload-less chunk and carrying on made every following sibling a child of this object, so a model with a long
+                // run of siblings (the reflector dishes: 300+) reached the depth limit with a tree that is really 12 deep.
+                if (tag == 1)
+                {
+                    r.ReadUInt32();
+                    return true;
+                }
 
                 // Known object-level chunk?
                 if (IsKnownObjectChunkTag(tag))
@@ -350,8 +373,12 @@ public static class MuReader
                 return true;
 
             case 31:
+                // Plan 1389 (docs/02 §8.8.4): a particle emitter is 294 bytes incl. tag; the 4 bytes after it are the object's
+                // own close marker (tag 1) when the object has one, and in the files that end the tree with an emitter the next
+                // word is the tag-10 material table. The earlier 298 swallowed that word.
                 r.ReadUInt32();
-                r.Skip(298 - 4);
+                MuParticleEmitter.Skip(r);
+                stats.ParticleEmitterCount++;
                 return true;
 
             case 7:

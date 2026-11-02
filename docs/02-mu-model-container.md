@@ -259,7 +259,7 @@ payload sizes:
 | 27 | 37 (44 of 69) | [P] — contains a string |
 | 29 | 84 (7 of 12) | [P] |
 | 30 | 53 (64 of 86) | [P] — contains a string |
-| 31 | 298 (18 of 24) | [P] — large fixed struct, consistent with a particle emitter |
+| 31 | 298 (18 of 24) | [P] — large fixed struct, consistent with a particle emitter. **Corrected: 294 with the tag, §8.8.4 (plan 1389)** |
 | 1 | 8 (481), 12 (106), 16 (29) | [P] — small counted list, `4 + n×4` |
 | 7, 25 | highly variable, large | mesh data (§8) |
 | 9 | very large (11 KB – 150 KB) | animation clips |
@@ -670,7 +670,7 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | 28 | 29 | **box collider** `[C]`: byte, size xyz, centre xyz; fits 379 of 379 |
 | 29 | 84 | |
 | 30 | 45 | **camera** `[C]` (plan 403): clear flags `uint32`, background colour (4 floats), culling mask `uint32`, one byte (orthographic), field of view, near, far, depth (floats). *Corrected 2026-10-20: this row said 49; the other 4 bytes are the object's own tag-1 close marker (§8.9.1 "Correction").* |
-| 31 | 298 | particle emitter |
+| 31 | ~~298~~ **294** incl. tag | **particle emitter** [C] — §8.8.4 (plan 1389); the 298 was 294 plus the following tag-1 close marker, and in files whose tree ends with an emitter it also swallowed the first word of the material table |
 | 7 | computed | mesh (§8.2) |
 | 25 | computed | wrapper + embedded mesh (§8.7) |
 | 2 | variable | **animation** (§8.10) |
@@ -1058,6 +1058,59 @@ the "11 off-size" spans were the same effect with other marker counts.
 models with a `LightAnimation` clip store intensity 0 (8) or 2 (2) and animate `m_Intensity` from 0 up to 1 over the
 dim time (curve end value 1 in 10 of 10); their lit intensity is the curve end, not the stored field. The four gear
 models have no such curve and store 0.65 .. 0.80.
+
+### 8.8.4 Tag 31 is a particle emitter, 294 bytes with its tag **[C for size, P for field meanings]** (plan 1389)
+
+*Derived from the bytes of 771 modded and 702 stock `.mu` files; field order and sizes follow the community's public description of the
+format (the Blender importer `io_object_mu`, `mu.py`, class `MuParticles`, https://github.com/taniwha/io_object_mu, GPL; read as a
+description of the layout, no code copied) and were checked against the data.* The earlier table said 298. **The 4 extra bytes were the
+tag-1 close marker that follows the emitter in most files.** It stayed hidden in stock because the stock emitter chunk is followed by that
+marker; in 111 of 771 files of a modded install (the particle meshes under `FX/`: plume core, glow, shock, RCS puffs, 70 parts' effects)
+the object tree ends with the emitter and the **tag-10 material table follows directly**, so a 298-byte skip ate the table's tag word and the
+reader stopped on the table's count ("unrecognised file-level token", 142 to 178 bytes left, the tail being the material record with a
+particle shader, `_TintColor`, `_MainTex`, `_InvFade` and then the texture table). Nothing in the tail was a new layout: it is the ordinary
+§5.3 / §7 material table and §5.4 texture table.
+
+Payload after the tag word, 290 bytes, little-endian (`B` = one byte, `i` = int32, `f` = float32; vectors are 3 floats in the model's own axes):
+
+| # | Field | Size |
+|---|---|---|
+| 1 | emit (`B`) | 1 |
+| 2 | shape (`i`) | 4 |
+| 3 | shape 3-D, 2-D, 1-D (3 f, 2 f, 1 f) | 24 |
+| 4 | colour RGBA (4 f) | 16 |
+| 5 | world space (`B`) | 1 |
+| 6 | size min, max (2 f) | 8 |
+| 7 | energy (lifetime) min, max (2 f) | 8 |
+| 8 | emission rate min, max (2 i) | 8 |
+| 9 | world velocity, local velocity, random velocity (3 x 3 f) | 36 |
+| 10 | emitter-velocity scale, angular velocity, random angular velocity (3 f) | 12 |
+| 11 | random rotation, animate colour (2 `B`) | 2 |
+| 12 | colour animation: 5 RGBA keys (20 f) | 80 |
+| 13 | world rotation axis, local rotation axis (2 x 3 f) | 24 |
+| 14 | size grow (f) | 4 |
+| 15 | random force, force (2 x 3 f) | 24 |
+| 16 | damping (f) | 4 |
+| 17 | cast shadows, receive shadows (2 `B`) | 2 |
+| 18 | length scale, velocity scale, max particle size (3 f) | 12 |
+| 19 | render mode (`i`) | 4 |
+| 20 | uv animation: x tiles, y tiles, cycles (3 i) | 12 |
+| 21 | count (`i`) | 4 |
+
+Sum 290. **Test run (falsification):** with 294 the reader consumes **771 of 771** modded `.mu` files byte-exact (114 failed before: 111 this
+section, 3 the depth limit below) and the stock install stays at 701 of 702 (the one residual of §8.9 unchanged). A sample emitter
+(`ionArgon-0625-02-glow.mu`) decodes to sane values from the first field on: emit 1, shape 7, colour (1,1,1,1), size 0.4 to 0.4, energy 0.1 to 0.1,
+emission 100 to 100, then plausible velocities, a five-key colour ramp inside 0..1, damping and uv tiles 1 x 1 x 1. Field *meanings* are `[P]`
+(taken from the public description, plausible against the values, not tested by a render); the layout is `[C]`. The reader exposes the decoded
+record as `MuParticleEmitter` (`data/Model/MuParticleEmitter.cs`) and counts emitters in `MuParseResult.ParticleEmitterCount`; the head does not
+draw model-embedded emitters yet (its engine plumes are chosen by effect name, `EngineEffects`), listed as a follow-up in plan 1389.
+
+**The depth limit was a reader error, not a property of the three reflector models.** `nfex-antenna-reflector-{large,huge,giant}-1.mu`
+(0.4 to 3.4 MB left unread) failed with "object nesting depth exceeded" at 256: the reader consumed tag 1 as a payload-less chunk and carried on,
+so each tag-0 sibling became a child of the one before it (§8.8's old row for tags 1 and 22, which §8.9.1 had already corrected in the spec but
+not in the reader). The reflector dishes are 300 or more siblings of one parent, about a dozen levels deep. With tag 1 ending the object, as
+§8.9.1 states, all three read byte-exact and the 256 limit stays as a guard against a runaway file; the corpus needs none of it (the object
+paths in the reflectors' own animation clips are at most about a dozen names long). Byte consumption is unchanged, as §8.9.1 predicted.
 
 ### 8.9 Object termination **[C — resolved; supersedes an earlier draft of this section]**
 

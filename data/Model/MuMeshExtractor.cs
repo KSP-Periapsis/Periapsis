@@ -79,6 +79,13 @@ public static class MuMeshExtractor
                 continue;
             }
 
+            // A close marker left over after the tree (docs/02 §8.9.1, plan 1389).
+            if (tag == 1)
+            {
+                r.ReadUInt32();
+                continue;
+            }
+
             if (tag == 10)
             {
                 r.ReadUInt32();
@@ -420,8 +427,9 @@ public static class MuMeshExtractor
                 r.Skip(49 - 4);
                 return true;
             case 31:
+                // docs/02 §8.8.4 (plan 1389): 294 bytes incl. tag; the 4 after it are the close marker or the tag-10 table.
                 r.ReadUInt32();
-                r.Skip(298 - 4);
+                MuParticleEmitter.Skip(r);
                 return true;
             case 7:
                 r.ReadUInt32();
