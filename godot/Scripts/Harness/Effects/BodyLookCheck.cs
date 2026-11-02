@@ -329,6 +329,73 @@ public sealed class BodyLookCheck
     /// sea-or-land at the UV, shifted a quarter, half and three quarters of a turn and mirrored, is compared with the sampler at the vertex's own place (rows within 70 degrees of the
     /// equator: the poles are ice either way). The drawn mapping is the row with shift 0 and no mirror; the chunks' mapping (u = longitude / 2 pi + 0.5 on the sampler's longitude) is the control.
     /// </summary>
+    /// <summary>
+    /// Plan 1411: for a body whose land has no sea to score (a moon with flats), the correlation of the colour map's luminance with the sampler's height at every sphere vertex, for the map as the globe draws it
+    /// and as the chunks read it, each moved by 0 to 15 sixteenths of a turn and mirrored or not. A registered map has its strongest correlation at shift 0, no mirror, in both rows.
+    /// </summary>
+    private void LogHeightColourCorrelation(Vector3[] vertices, Vector2[] uvs, Image image, StandardMaterial3D drawn)
+    {
+        var w = image.GetWidth();
+        var h = image.GetHeight();
+        var heights = new List<double>();
+        var drawnUv = new List<(double U, double V)>();
+        var chunkUv = new List<(double U, double V)>();
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            var (lat, lon) = LatLon(vertices[i].Normalized());
+            if (Math.Abs(lat) > 70.0 * Math.PI / 180.0 || !_sampler.TryGetRenderElevationMetres(_bodyId, lat, lon, out var e))
+                continue;
+            heights.Add(e);
+            drawnUv.Add((uvs[i].X * drawn.Uv1Scale.X + drawn.Uv1Offset.X, uvs[i].Y));
+            chunkUv.Add((lon / (2.0 * Math.PI) + 0.5, 0.5 - lat / Math.PI));
+        }
+        if (heights.Count < 100)
+            return;
+        double Lum(double u, double v, bool flipU, bool flipV, double shift)
+        {
+            var uu = (((flipU ? 1.0 - u : u) + shift) % 1.0 + 1.0) % 1.0;
+            var vv = flipV ? 1.0 - v : v;
+            var c = image.GetPixel(Math.Clamp((int)(uu * w), 0, w - 1), Math.Clamp((int)(vv * h), 0, h - 1));
+            return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
+        }
+        double Pearson(List<(double U, double V)> uv, bool flipU, bool flipV, double shift)
+        {
+            var n = heights.Count;
+            double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+            for (var i = 0; i < n; i++)
+            {
+                var a = heights[i];
+                var b = Lum(uv[i].U, uv[i].V, flipU, flipV, shift);
+                sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+            }
+            var cov = sab / n - sa / n * sb / n;
+            var den = Math.Sqrt(Math.Max(1e-18, (saa / n - sa * sa / n / n) * (sbb / n - sb * sb / n / n)));
+            return cov / den;
+        }
+        var lums = new List<double>();
+        double floorSum = 0, upSum = 0; int floorN = 0, upN = 0;
+        for (var i = 0; i < heights.Count; i++)
+        {
+            var l = Lum(chunkUv[i].U, chunkUv[i].V, false, false, 0.0);
+            lums.Add(l);
+            if (heights[i] < 0.5) { floorSum += l; floorN++; } else { upSum += l; upN++; }
+        }
+        lums.Sort();
+        _log($"[Periapsis.Godot] bodylook: floor (below 0.5 m) share {floorN / (double)heights.Count:F3}, mean luminance floor {floorSum / Math.Max(floorN, 1):F3} above {upSum / Math.Max(upN, 1):F3}; luminance p10 {lums[lums.Count / 10]:F3} p50 {lums[lums.Count / 2]:F3} p90 {lums[lums.Count * 9 / 10]:F3}; heights max {heights.Max():F0}");
+        foreach (var (name, uv) in new[] { ("drawn", drawnUv), ("chunks", chunkUv) })
+        {
+            var rows = new List<(double R, string Label)>();
+            for (var k = 0; k < 64; k++)
+            {
+                var flipU = (k & 1) != 0; var flipV = (k & 2) != 0; var shift = (k >> 2) / 16.0;
+                rows.Add((Pearson(uv, flipU, flipV, shift), $"mirrorU={flipU} flipV={flipV} shift={shift:F4}"));
+            }
+            var asDrawn = rows[0].R;
+            var best = rows.OrderByDescending(r => Math.Abs(r.R)).Take(3).ToList();
+            _log($"[Periapsis.Godot] bodylook: height-colour correlation body {_bodyId} {name}: {heights.Count} points, unshifted {asDrawn:F4}; strongest " + string.Join("; ", best.Select(r => $"{r.R:F4} at {r.Label}")));
+        }
+    }
+
     private object? GlobeAlignment(Node3D root)
     {
         if (root.GetNodeOrNull<MeshInstance3D>("Sphere") is not { Mesh: SphereMesh mesh } node
@@ -377,6 +444,7 @@ public sealed class BodyLookCheck
         for (var k = 0; k < 16; k++)
             rows.Add(new { mirroredU = (k & 1) != 0, flippedV = (k & 2) != 0, shiftTurns = shifts[k >> 2], drawn = Math.Round(agree[k] / (double)Math.Max(n, 1), 4), chunks = Math.Round(control[k] / (double)Math.Max(n, 1), 4) });
         var bestControl = Array.IndexOf(control, control.Max());
+        LogHeightColourCorrelation(vertices, uvs, image, drawn);
         _log($"[Periapsis.Godot] bodylook: globe alignment body {_bodyId}: {n} vertices, as drawn {agree[0] / (double)Math.Max(n, 1):F4}, chunk mapping {control[0] / (double)Math.Max(n, 1):F4}, best chunk reading k={bestControl} {control[bestControl] / (double)Math.Max(n, 1):F4}");
         return new { vertices = n, drawnMaterialUvScale = standard.Uv1Scale.X, candidates = rows };
     }

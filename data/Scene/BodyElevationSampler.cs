@@ -81,7 +81,14 @@ public sealed class BodyElevationSampler
     private readonly Dictionary<int, TerrainDetail> _details = new();
     private readonly Dictionary<int, SurfaceFloor> _floors = new();
 
-    private sealed record SurfaceFloor(Func<double, double, double> Weight, double LevelMetres);
+    private sealed record SurfaceFloor(Func<double, double, double> Weight, double LevelMetres, bool Level = false);
+
+    /// <summary>
+    /// Plan 1411: level the ground of an area (a biome the original draws flat, such as the small moon's flats) to <paramref name="levelMetres"/>, from above and below: the weight (0..1, a bilinear biome
+    /// weight, so the edge is a slope) blends the height toward the level. The project's own noise does not put a flat where the original's biome map does; the map is the data that says where it is.
+    /// </summary>
+    public void SetSurfaceLevel(int bodyId, Func<double, double, double> weight, double levelMetres) =>
+        _floors[bodyId] = new SurfaceFloor(weight, levelMetres, true);
 
     /// <summary>
     /// Plan 763: raise the ground of an area (a biome such as the home body's polar ice shelves) to at least <paramref name="levelMetres"/>.
@@ -94,7 +101,7 @@ public sealed class BodyElevationSampler
 
     private double ApplySurfaceFloor(int bodyId, double latitudeRadians, double longitudeRadians, double height)
     {
-        if (!_floors.TryGetValue(bodyId, out var f) || height >= f.LevelMetres)
+        if (!_floors.TryGetValue(bodyId, out var f) || (!f.Level && height >= f.LevelMetres))
             return height;
         var w = SmoothStep(f.Weight(latitudeRadians, longitudeRadians));
         return w <= 0 ? height : height + (f.LevelMetres - height) * w;
@@ -293,7 +300,7 @@ public sealed class BodyElevationSampler
         }
         if (_floors.TryGetValue(bodyId, out var floor))
         {
-            w.Write("surface-floor-763");
+            w.Write(floor.Level ? "surface-level-1411" : "surface-floor-763");
             w.Write(floor.LevelMetres);
         }
         for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates
@@ -576,7 +583,7 @@ public sealed class BodyElevationSampler
         {
             // Plan 347: the procedural terrain of a map-less body (decals still apply).
             return _procedural.TryGetValue(bodyId, out var procedural)
-                ? ApplyDecals(bodyId, latitudeRadians, longitudeRadians, procedural.ElevationMetres(latitudeRadians, longitudeRadians))
+                ? ApplyDecals(bodyId, latitudeRadians, longitudeRadians, ApplySurfaceFloor(bodyId, latitudeRadians, longitudeRadians, procedural.ElevationMetres(latitudeRadians, longitudeRadians)))
                 : 0;
         }
 

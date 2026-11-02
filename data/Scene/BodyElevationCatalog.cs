@@ -66,6 +66,7 @@ public sealed class BodyElevationCatalog
                                 BodyElevationSampler.HomeSeaLevelByteShift / 255.0 * binding.A);
                     }
                     RegisterIceShelfFloor(sampler);
+                    RegisterSmallMoonFlats(sampler);
                     foreach (var (bodyId, terrain) in ProceduralTerrains)
                         sampler.SetProceduralTerrain(bodyId, terrain);
                     _sampler = sampler;
@@ -83,6 +84,76 @@ public sealed class BodyElevationCatalog
     public const double IceShelfLevelMetres = 3.0;
 
     private const int HomeBodyId = 5;
+    private const int SmallMoonBodyId = 7;
+
+    /// <summary>
+    /// Plan 1411: the small moon's flats (the biomes whose name says "flats") are level ground at the datum. The project's noise (<see cref="PlanetNoiseTerm"/>) has no way to know where the original has them,
+    /// so its own level floor sat elsewhere and a landing in the Greater Flats stood on hills; the biome map says where they are.
+    /// </summary>
+    public const double FlatsLevelMetres = 0.0;
+
+    private void RegisterSmallMoonFlats(BodyElevationSampler sampler)
+    {
+        // PERIAPSIS_FLATS=old draws the ground without the biome flats (the before pictures of plan 1411).
+        if (Environment.GetEnvironmentVariable("PERIAPSIS_FLATS") == "old")
+            return;
+        if (Biomes == null || !Biomes.TryGetMap(SmallMoonBodyId, out var map) || !ProceduralTerrains.ContainsKey(SmallMoonBodyId))
+            return;
+        var flats = new List<int>();
+        for (int i = 0; i < map.Attributes.Count; i++)
+            if (map.Attributes[i].Name.Contains("flats", StringComparison.OrdinalIgnoreCase))
+                flats.Add(i);
+        if (flats.Count == 0)
+            return;
+        // The weight is read once on a 0.5 degree raster and blurred (a box of 3 cells, three passes), so a flat meets the hills around it over a few kilometres, not over one biome-map texel
+        // (a wall of several kilometres at the flats' edge otherwise).
+        const int cols = 720, rows = 360, radius = 1;
+        var grid = new float[cols * rows];
+        System.Threading.Tasks.Parallel.For(0, rows, r =>
+        {
+            var lat = (-90.0 + (r + 0.5) * 0.5) * Math.PI / 180.0;
+            for (var c = 0; c < cols; c++)
+            {
+                var lon = (-180.0 + (c + 0.5) * 0.5) * Math.PI / 180.0;
+                var blend = BiomeBlend.Sample(map, lat, lon);
+                if (blend == null)
+                    continue;
+                double w = 0;
+                foreach (var i in flats)
+                    w += blend.Value.WeightOf(i);
+                grid[r * cols + c] = (float)Math.Min(1.0, w);
+            }
+        });
+        var scratch = new float[grid.Length];
+        for (var pass = 0; pass < 3; pass++)
+        {
+            for (var r = 0; r < rows; r++) // along longitude (wraps)
+                for (var c = 0; c < cols; c++)
+                {
+                    float s = 0;
+                    for (var d = -radius; d <= radius; d++)
+                        s += grid[r * cols + (c + d + cols) % cols];
+                    scratch[r * cols + c] = s / (2 * radius + 1);
+                }
+            for (var r = 0; r < rows; r++) // along latitude (clamps)
+                for (var c = 0; c < cols; c++)
+                {
+                    float s = 0;
+                    for (var d = -radius; d <= radius; d++)
+                        s += scratch[Math.Clamp(r + d, 0, rows - 1) * cols + c];
+                    grid[r * cols + c] = s / (2 * radius + 1);
+                }
+        }
+        sampler.SetSurfaceLevel(SmallMoonBodyId, (lat, lon) =>
+        {
+            var fy = (lat * 180.0 / Math.PI + 90.0) / 0.5 - 0.5;
+            var fx = ((lon * 180.0 / Math.PI + 180.0) % 360.0 + 360.0) % 360.0 / 0.5 - 0.5;
+            var y0 = (int)Math.Floor(fy); var x0 = (int)Math.Floor(fx);
+            var ty = fy - y0; var tx = fx - x0;
+            double At(int x, int y) => grid[Math.Clamp(y, 0, rows - 1) * cols + ((x % cols) + cols) % cols];
+            return (At(x0, y0) * (1 - tx) + At(x0 + 1, y0) * tx) * (1 - ty) + (At(x0, y0 + 1) * (1 - tx) + At(x0 + 1, y0 + 1) * tx) * ty;
+        }, FlatsLevelMetres);
+    }
 
     private void RegisterIceShelfFloor(BodyElevationSampler sampler)
     {
