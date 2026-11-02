@@ -49,10 +49,22 @@ public sealed record B9Subtype(
     IReadOnlyList<B9TankResource> Resources,
     IReadOnlyList<B9TextureEdit>? TextureEdits = null,
     IReadOnlyList<B9MaterialEdit>? MaterialEdits = null,
-    IReadOnlyList<B9NodeEdit>? NodeEdits = null);
+    IReadOnlyList<B9NodeEdit>? NodeEdits = null,
+    IReadOnlyList<B9ModulePatch>? ModulePatches = null,
+    IReadOnlyDictionary<string, string>? PartFields = null,
+    string? UpgradeRequired = null,
+    IReadOnlyList<string>? EnabledNodes = null);
+
+/// <summary>
+/// A <c>MODULE { IDENTIFIER { ... } DATA { ... } }</c> node of a subtype (plan 1390, <b>[P]</b>, from the mod's public documentation, https://github.com/blowfishpro/B9PartSwitch/wiki):
+/// while the subtype is active, the part's first module whose keys equal every key of <c>IDENTIFIER</c> (<c>name</c> at least; <c>engineID</c> and the like narrow it) is loaded with <c>DATA</c> on top
+/// of its own config. <see cref="B9PartSwitch.ApplyModulePatches"/> says what loading on top means.
+/// </summary>
+public sealed record B9ModulePatch(ConfigNode Identifier, ConfigNode Data);
 
 /// <summary>A <c>ModuleB9PartSwitch</c> module of a part.</summary>
-public sealed record B9SwitchModule(string ModuleId, string? ParentId, string? Description, double BaseVolume, string? TankType, IReadOnlyList<B9Subtype> Subtypes)
+/// <param name="SwitchInFlight">The module's <c>switchInFlight</c> (default false <b>[P]</b>): whether the subtype may change on a placed, launched vessel.</param>
+public sealed record B9SwitchModule(string ModuleId, string? ParentId, string? Description, double BaseVolume, string? TankType, IReadOnlyList<B9Subtype> Subtypes, bool SwitchInFlight = false)
 {
     /// <summary>
     /// The subtype a freshly placed part takes: the highest <c>defaultSubtypePriority</c> (0 when absent), the first of them on a tie (the mod's documented rule, changelog 2.10.0).
@@ -80,8 +92,25 @@ public sealed record B9Resolved(
     IReadOnlyDictionary<string, string> Chosen,
     IReadOnlyList<B9TextureEdit>? Textures = null,
     IReadOnlyList<B9MaterialEdit>? Materials = null,
-    IReadOnlyList<B9NodeEdit>? NodeEdits = null)
+    IReadOnlyList<B9NodeEdit>? NodeEdits = null,
+    IReadOnlyList<B9ModulePatch>? ModulePatches = null,
+    IReadOnlyDictionary<string, string>? PartFields = null,
+    IReadOnlyCollection<string>? HiddenNodes = null)
 {
+    /// <summary>
+    /// The attachment nodes (ids as written in a subtype's <c>node</c> lines: <c>top</c> is <c>node_stack_top</c>) some subtype of a module names but the bound one does not enable (plan 1390 <b>[P]</b>);
+    /// <see cref="AttachmentNode.ParseAll(PartDefinition)"/> drops them from the part's nodes. Never null.
+    /// </summary>
+    public IReadOnlyCollection<string> HiddenNodeList => HiddenNodes ?? Array.Empty<string>();
+
+    /// <summary>The module patches of the bound subtypes, module order (never null).</summary>
+    public IReadOnlyList<B9ModulePatch> ModulePatchList => ModulePatches ?? Array.Empty<B9ModulePatch>();
+
+    /// <summary>The part-level values (<see cref="B9PartSwitch.PartFieldKeys"/>) the bound subtypes set, later modules over earlier (never null).</summary>
+    public IReadOnlyDictionary<string, string> PartFieldMap => PartFields ?? EmptyFields;
+
+    private static readonly IReadOnlyDictionary<string, string> EmptyFields = new Dictionary<string, string>();
+
     /// <summary>The texture edits of the bound subtypes, module order (never null).</summary>
     public IReadOnlyList<B9TextureEdit> TextureList => Textures ?? Array.Empty<B9TextureEdit>();
 
@@ -118,7 +147,13 @@ public static class B9PartSwitch
     public const string TankTypeNodeName = "B9_TANK_TYPE";
 
     /// <summary>The plugin module names this project implements (the rest of a pack's plugin modules stay inert).</summary>
-    public static readonly IReadOnlyCollection<string> ImplementedModules = new[] { SwitchModuleName, InfoModuleName };
+    public static readonly IReadOnlyCollection<string> ImplementedModules = new[] { SwitchModuleName, InfoModuleName, DisableTransformModuleName, AssignUiGroupsModuleName };
+
+    /// <summary>Plan 1390: <c>ModuleB9DisableTransform</c> hides the model objects its <c>transform</c> lines name, for good.</summary>
+    public const string DisableTransformModuleName = "ModuleB9DisableTransform";
+
+    /// <summary>Plan 1390: <c>ModuleB9AssignUiGroups</c> only orders and groups the part's context-menu fields in the original; this project's part window has no such menu, so it is accepted and has no effect.</summary>
+    public const string AssignUiGroupsModuleName = "ModuleB9AssignUiGroups";
 
     private static double? Num(ConfigNode n, string key)
     {
@@ -223,6 +258,25 @@ public static class B9PartSwitch
                 if (position is not null || orientation is not null || size is not null)
                     list.Add(new B9NodeEdit(id, position, orientation, size));
             }
+        // Plan 1390 [P]: "attachNode = x, y, z, dx, dy, dz" moves the surface attach node.
+        if (Text(subtype, "attachNode")?.Split(',') is { Length: >= 6 } a)
+        {
+            var v = new double[6];
+            var ok = true;
+            for (var i = 0; i < 6 && ok; i++)
+                ok = double.TryParse(a[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) && !double.IsNaN(v[i]) && !double.IsInfinity(v[i]);
+            if (ok)
+                list.Add(new B9NodeEdit("srfAttach", (v[0], v[1], v[2]), (v[3], v[4], v[5]), null));
+        }
+        return list;
+    }
+
+    private static List<string>? ReadEnabledNodes(ConfigNode subtype)
+    {
+        List<string>? list = null;
+        foreach (var n in subtype.GetValues("node"))
+            if (n.Trim() is { Length: > 0 } id)
+                (list ??= new List<string>()).Add(id);
         return list;
     }
 
@@ -237,9 +291,7 @@ public static class B9PartSwitch
         var list = new List<AttachmentNode>(raw);
         foreach (var edit in edits)
         {
-            var key = edit.Id.StartsWith("node_", StringComparison.Ordinal) ? edit.Id
-                : string.Equals(edit.Id, "srfAttach", StringComparison.OrdinalIgnoreCase) || string.Equals(edit.Id, "attach", StringComparison.OrdinalIgnoreCase) ? "node_attach"
-                : "node_stack_" + edit.Id;
+            var key = NodeKeyOf(edit.Id);
             var at = list.FindIndex(n => string.Equals(n.Key, key, StringComparison.Ordinal));
             if (at < 0)
                 continue;
@@ -275,11 +327,148 @@ public static class B9PartSwitch
                 subtypes.Add(new B9Subtype(
                     sname, Text(s, "title"), Text(s, "tankType"), Num(s, "addedMass") ?? 0.0, Num(s, "addedCost") ?? 0.0,
                     Num(s, "volumeAddedToParent") ?? 0.0, Num(s, "percentFilled"), Num(s, "defaultSubtypePriority") ?? 0.0, transforms, ReadResources(s),
-                    ReadTextureEdits(s), ReadMaterialEdits(s), ReadNodeEdits(s)));
+                    ReadTextureEdits(s), ReadMaterialEdits(s), ReadNodeEdits(s), ReadModulePatches(s), ReadPartFields(s), Text(s, "upgradeRequired"), ReadEnabledNodes(s)));
             }
-            list.Add(new B9SwitchModule(Text(m, "moduleID") ?? "", Text(m, "parentID"), Text(m, "switcherDescription"), Num(m, "baseVolume") ?? 0.0, Text(m, "tankType"), subtypes));
+            list.Add(new B9SwitchModule(Text(m, "moduleID") ?? "", Text(m, "parentID"), Text(m, "switcherDescription"), Num(m, "baseVolume") ?? 0.0, Text(m, "tankType"), subtypes,
+                Text(m, "switchInFlight") is { } flight && bool.TryParse(flight, out var inFlight) && inFlight));
         }
         return list;
+    }
+
+    /// <summary>The part-level keys a subtype can set (plan 1390 <b>[P]</b>, the wiki's subtype fields): written into the part's own config when the subtype is active.</summary>
+    public static readonly IReadOnlyList<string> PartFieldKeys = new[] { "maxTemp", "skinMaxTemp", "crashTolerance", "breakingForce", "breakingTorque", "stackSymmetry" };
+
+    /// <summary>The config key of an attachment node id as a subtype's <c>node</c> line or <c>NODE</c> node writes it (<c>top</c> is <c>node_stack_top</c>, <c>srfAttach</c> is <c>node_attach</c>).</summary>
+    public static string NodeKeyOf(string id) =>
+        id.StartsWith("node_", StringComparison.Ordinal) ? id
+        : string.Equals(id, "srfAttach", StringComparison.OrdinalIgnoreCase) || string.Equals(id, "attach", StringComparison.OrdinalIgnoreCase) ? "node_attach"
+        : "node_stack_" + id;
+
+    private static IReadOnlyDictionary<string, string>? ReadPartFields(ConfigNode subtype)
+    {
+        Dictionary<string, string>? map = null;
+        foreach (var key in PartFieldKeys)
+            if (Num(subtype, key) is { } value)
+                (map ??= new Dictionary<string, string>(StringComparer.Ordinal))[key] = value.ToString("R", CultureInfo.InvariantCulture);
+        return map;
+    }
+
+    private static List<B9ModulePatch>? ReadModulePatches(ConfigNode subtype)
+    {
+        List<B9ModulePatch>? list = null;
+        foreach (var m in subtype.Nodes)
+        {
+            if (!string.Equals(m.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var identifier = m.Nodes.FirstOrDefault(n => string.Equals(n.Name, "IDENTIFIER", StringComparison.Ordinal));
+            if (identifier is null || Text(identifier, "name") is null)
+                continue;
+            var data = m.Nodes.FirstOrDefault(n => string.Equals(n.Name, "DATA", StringComparison.Ordinal)) ?? new ConfigNode("DATA");
+            (list ??= new List<B9ModulePatch>()).Add(new B9ModulePatch(identifier, data));
+        }
+        return list;
+    }
+
+    /// <summary>The <c>transform</c> names every <c>ModuleB9DisableTransform</c> of a part's config hides for good (plan 1390 <b>[P]</b>).</summary>
+    public static IReadOnlyList<string> ReadDisabledTransforms(ConfigNode partNode)
+    {
+        var list = new List<string>();
+        foreach (var m in partNode.Nodes)
+            if (string.Equals(m.Name, "MODULE", StringComparison.Ordinal) && string.Equals(Text(m, "name"), DisableTransformModuleName, StringComparison.Ordinal))
+                list.AddRange(TransformsOf(m));
+        return list;
+    }
+
+    /// <summary>
+    /// Loads a subtype's module data on top of the part's modules (plan 1390 <b>[P]</b>): for each patch the first <c>MODULE</c> whose keys equal all of the patch's <c>IDENTIFIER</c> keys gets
+    /// the <c>DATA</c> keys (a key replaces every value the module had for it) and nodes (a node name replaces every node of that name the module had, as the module's own load does for
+    /// <c>PROPELLANT</c> or a curve). A patch that matches no module changes nothing. Returns a new node; the input is not edited.
+    /// </summary>
+    public static ConfigNode ApplyModulePatches(ConfigNode partNode, IReadOnlyList<B9ModulePatch> patches)
+    {
+        if (patches.Count == 0)
+            return partNode;
+        var children = new List<ConfigElement>(partNode.Children);
+        foreach (var patch in patches)
+        {
+            var at = children.FindIndex(c => c is ConfigNode m && string.Equals(m.Name, "MODULE", StringComparison.Ordinal) && IdentifierMatches(m, patch.Identifier));
+            if (at < 0)
+                continue;
+            var module = (ConfigNode)children[at];
+            children[at] = new ConfigNode(module.Name, MergeData(module.Children, patch.Data)) { SourceFile = module.SourceFile, Line = module.Line };
+        }
+        return new ConfigNode(partNode.Name, children) { SourceFile = partNode.SourceFile, Line = partNode.Line };
+    }
+
+    private static bool IdentifierMatches(ConfigNode module, ConfigNode identifier)
+    {
+        foreach (var pair in identifier.Pairs)
+        {
+            var have = module.GetValues(pair.Key);
+            if (have.Count == 0 || !string.Equals(have[0].Trim(), pair.Value.Trim(), StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private static List<ConfigElement> MergeData(IReadOnlyList<ConfigElement> existing, ConfigNode data)
+    {
+        var dataKeys = new HashSet<string>(data.Pairs.Select(p => p.Key), StringComparer.Ordinal);
+        var dataNodes = new HashSet<string>(data.Nodes.Select(n => n.Name), StringComparer.Ordinal);
+        var result = new List<ConfigElement>(existing.Count + data.Children.Count);
+        var keysWritten = new HashSet<string>(StringComparer.Ordinal);
+        var nodesWritten = new HashSet<string>(StringComparer.Ordinal);
+        void WriteKey(string key)
+        {
+            if (keysWritten.Add(key))
+                foreach (var p in data.Pairs)
+                    if (string.Equals(p.Key, key, StringComparison.Ordinal))
+                        result.Add(p);
+        }
+        void WriteNodes(string name)
+        {
+            if (nodesWritten.Add(name))
+                foreach (var n in data.Nodes)
+                    if (string.Equals(n.Name, name, StringComparison.Ordinal))
+                        result.Add(n);
+        }
+        foreach (var child in existing)
+        {
+            if (child is ConfigPair p && dataKeys.Contains(p.Key))
+                WriteKey(p.Key);
+            else if (child is ConfigNode n && dataNodes.Contains(n.Name))
+                WriteNodes(n.Name);
+            else
+                result.Add(child);
+        }
+        foreach (var key in dataKeys)
+            WriteKey(key);
+        foreach (var name in dataNodes)
+            WriteNodes(name);
+        return result;
+    }
+
+    /// <summary>Sets <paramref name="fields"/> (key to value) on a part's own config: an existing key is replaced where it stood, a missing one is appended. Returns a new node.</summary>
+    public static ConfigNode ApplyPartFields(ConfigNode partNode, IReadOnlyDictionary<string, string> fields)
+    {
+        if (fields.Count == 0)
+            return partNode;
+        var children = new List<ConfigElement>(partNode.Children.Count + fields.Count);
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var child in partNode.Children)
+        {
+            if (child is ConfigPair p && fields.TryGetValue(p.Key, out var value))
+            {
+                if (written.Add(p.Key))
+                    children.Add(new ConfigPair(p.Key, value));
+                continue;
+            }
+            children.Add(child);
+        }
+        foreach (var (key, value) in fields)
+            if (written.Add(key))
+                children.Add(new ConfigPair(key, value));
+        return new ConfigNode(partNode.Name, children) { SourceFile = partNode.SourceFile, Line = partNode.Line };
     }
 
     /// <summary>The <c>currentSubtype</c> each switcher module of a craft or saved part holds, by <c>moduleID</c> (empty when it keeps none).</summary>
@@ -407,7 +596,8 @@ public static class B9PartSwitch
         IReadOnlyDictionary<string, B9TankType> tankTypes,
         double baseMassTonnes,
         double? baseCost,
-        IReadOnlyDictionary<string, string>? choices)
+        IReadOnlyDictionary<string, string>? choices,
+        IReadOnlyCollection<string>? disabledTransforms = null)
     {
         var active = new B9Subtype?[modules.Count];
         for (var i = 0; i < modules.Count; i++)
@@ -480,9 +670,32 @@ public static class B9PartSwitch
                 shown.Add(t);
         }
         var hidden = new List<string>();
+        // Plan 1390: a ModuleB9DisableTransform object is hidden whatever any subtype shows.
+        if (disabledTransforms is not null)
+            foreach (var t in disabledTransforms)
+            {
+                shown.Remove(t);
+                if (!hidden.Contains(t))
+                    hidden.Add(t);
+            }
         foreach (var t in managed)
-            if (!shown.Contains(t))
+            if (!shown.Contains(t) && !hidden.Contains(t))
                 hidden.Add(t);
+
+        // Plan 1390 [P]: a node some subtype of a module lists in its node lines is that module's to manage; it stays only when the module's active subtype lists it.
+        var hiddenNodes = new List<string>();
+        for (var i = 0; i < modules.Count; i++)
+        {
+            var managedNodes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var s in modules[i].Subtypes)
+                if (s.EnabledNodes is { } listed)
+                    foreach (var id in listed)
+                        managedNodes.Add(NodeKeyOf(id));
+            var enabled = new HashSet<string>(active[i]?.EnabledNodes?.Select(NodeKeyOf) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            foreach (var key in managedNodes)
+                if (!enabled.Contains(key) && !hiddenNodes.Contains(key))
+                    hiddenNodes.Add(key);
+        }
 
         var list = new List<B9ResolvedResource>(amounts.Count);
         foreach (var (name, v) in amounts)
@@ -491,9 +704,16 @@ public static class B9PartSwitch
         var textures = new List<B9TextureEdit>();
         var materials = new List<B9MaterialEdit>();
         var nodeEdits = new List<B9NodeEdit>();
+        var patches = new List<B9ModulePatch>();
+        Dictionary<string, string>? fields = null;
         for (var i = 0; i < modules.Count; i++)
             if (active[i] is { } chosenSubtype)
             {
+                if (chosenSubtype.ModulePatches is { } mp)
+                    patches.AddRange(mp);
+                if (chosenSubtype.PartFields is { } pf)
+                    foreach (var (k, v) in pf)
+                        (fields ??= new Dictionary<string, string>(StringComparer.Ordinal))[k] = v;
                 if (chosenSubtype.TextureEdits is { } te)
                     textures.AddRange(te);
                 if (chosenSubtype.MaterialEdits is { } me)
@@ -502,7 +722,8 @@ public static class B9PartSwitch
                     nodeEdits.AddRange(ne);
             }
         return new B9Resolved(Math.Max(0.0, mass), baseCost is null && !contributed ? null : cost, list, shown, hidden, chosen,
-            textures.Count == 0 ? null : textures, materials.Count == 0 ? null : materials, nodeEdits.Count == 0 ? null : nodeEdits);
+            textures.Count == 0 ? null : textures, materials.Count == 0 ? null : materials, nodeEdits.Count == 0 ? null : nodeEdits,
+            patches.Count == 0 ? null : patches, fields, hiddenNodes.Count == 0 ? null : hiddenNodes);
     }
 
     /// <summary>The most subtype combinations <see cref="HiddenAlternatives"/> tries for one part (a part with several big switchers keeps the default's boxes for the rest).</summary>
@@ -599,6 +820,8 @@ public static class B9PartSwitch
         children.InsertRange(at < 0 ? children.Count : at, nodes);
         if (!massWritten)
             children.Add(new ConfigPair("mass", resolved.MassTonnes.ToString("R", CultureInfo.InvariantCulture)));
-        return new ConfigNode(partNode.Name, children) { SourceFile = partNode.SourceFile, Line = partNode.Line };
+        var node = new ConfigNode(partNode.Name, children) { SourceFile = partNode.SourceFile, Line = partNode.Line };
+        // Plan 1390: the bound subtypes' module data and part-level values go on last.
+        return ApplyPartFields(ApplyModulePatches(node, resolved.ModulePatchList), resolved.PartFieldMap);
     }
 }

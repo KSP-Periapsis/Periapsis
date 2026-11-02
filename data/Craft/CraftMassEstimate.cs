@@ -65,6 +65,7 @@ public static class CraftMassEstimate
                 continue;
             }
 
+            def = def.WithB9Choices(B9PartSwitch.SavedChoices(part.ChildNodes)); // plan 1390: the saved part switch subtypes' mass, as CraftAssembly.Build takes it
             if (def.MassTonnes is double m)
             {
                 // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.

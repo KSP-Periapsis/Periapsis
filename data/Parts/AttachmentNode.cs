@@ -87,6 +87,8 @@ public readonly record struct AttachmentNode(
             raw = PartVariantsData.ApplyNodes(raw, variants.Active(part.VariantName));
         if (part.B9State is { NodeEdits: { Count: > 0 } b9Edits }) // plan 679: the bound B9 subtypes' node edits
             raw = B9PartSwitch.ApplyNodeEdits(raw, b9Edits);
+        if (part.B9State is { HiddenNodes: { Count: > 0 } hiddenNodes }) // plan 1390: the nodes the bound subtypes do not enable
+            raw = raw.Where(n => !hiddenNodes.Contains(n.Key)).ToList();
         var k = part.NodeScale;
         var list = new List<AttachmentNode>(raw.Count);
         // Plan 754: a part with an initRotation (the LT-1 and LT-2 landing struts) lies on a surface with its plate flat: its surface node's direction is the plate's normal (PartInitRotation), not the config's.

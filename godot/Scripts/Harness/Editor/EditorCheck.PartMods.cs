@@ -118,6 +118,11 @@ public sealed partial class EditorCheck
             Editor.Clear();
         });
 
+        if (_partModsB9)
+        {
+            AddB9ModsScript();
+            return;
+        }
         if (!counts.ContainsKey("FuelTanksPlus"))
             return;
         // A stack of the pack's own parts, built through the same catalogue picks and snaps as a player's, then launched.

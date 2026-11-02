@@ -25,6 +25,21 @@ public static class ActiveEngines
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StockEngineSpec, string> MixSignatures = new();
 
     /// <summary>
+    /// The part's definition from the catalogue bound to the part switch subtypes the part is set to (plan 1390): a subtype's <c>MODULE { IDENTIFIER, DATA }</c> data
+    /// (a different thrust, propellants or Isp per subtype) reaches the thruster this way.
+    /// </summary>
+    private static bool TryGetBound(IReadOnlyDictionary<string, PartDefinition> partCatalogue, CraftAssemblyPart part, out PartDefinition def)
+    {
+        if (part.PartName is not null && partCatalogue.TryGetValue(part.PartName, out var found))
+        {
+            def = part.BoundDefinition(found);
+            return true;
+        }
+        def = null!;
+        return false;
+    }
+
+    /// <summary>
     /// Build a combined thruster from the activated engine parts.
     /// Returns null when no activated engine is found (no thrust available → coast).
     /// </summary>
@@ -90,7 +105,7 @@ public static class ActiveEngines
         {
             if (!activatedPartIds.Contains(part.PartInstanceId))
                 continue;
-            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            if (!TryGetBound(partCatalogue, part, out var def))
                 continue;
 
             // Apply thrust limit (plan 072b): default 1.0 when no limit set
@@ -233,7 +248,7 @@ public static class ActiveEngines
         {
             if (!activatedPartIds.Contains(part.PartInstanceId))
                 continue;
-            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            if (!TryGetBound(partCatalogue, part, out var def))
                 continue;
 
             var limit = thrustLimits is not null && thrustLimits.TryGetValue(part.PartInstanceId, out var l)
@@ -288,7 +303,7 @@ public static class ActiveEngines
             var part = parts[i];
             if (!activatedPartIds.Contains(part.PartInstanceId))
                 continue;
-            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            if (!TryGetBound(partCatalogue, part, out var def))
                 continue;
 
             if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
@@ -321,7 +336,7 @@ public static class ActiveEngines
         {
             if (part.Stage is int stage && stage >= 0)
             {
-                if (part.PartName is not null && partCatalogue.TryGetValue(part.PartName, out var def))
+                if (TryGetBound(partCatalogue, part, out var def))
                 {
                     if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
                         && stockSpec.VacuumIspSeconds > 0)
@@ -349,7 +364,7 @@ public static class ActiveEngines
 
         foreach (var part in parts)
         {
-            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            if (!TryGetBound(partCatalogue, part, out var def))
                 continue;
 
             if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
@@ -492,7 +507,7 @@ public static class ActiveEngines
                 continue;
 
             // Check if this part is actually an engine
-            if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            if (!TryGetBound(partCatalogue, part, out var def))
                 continue;
             var isEngine = (DemoEngineModule.TryParseStockEngine(def, IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
                         || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);
@@ -685,7 +700,7 @@ public static class ActiveEngines
 
     private static bool IsEngine(CraftAssemblyPart part, IReadOnlyDictionary<string, PartDefinition> partCatalogue)
     {
-        if (part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+        if (!TryGetBound(partCatalogue, part, out var def))
             return false;
         return (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
             || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);

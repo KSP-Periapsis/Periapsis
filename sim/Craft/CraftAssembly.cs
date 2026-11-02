@@ -53,6 +53,26 @@ public readonly record struct CraftAssemblyPart(
     };
 
     /// <summary>
+    /// The catalogue's definition of this part bound to the part switch subtypes it is set to (plan 1390): its modules as the active subtypes' <c>MODULE { IDENTIFIER, DATA }</c> patches leave
+    /// them. The part's own definition when it has no switcher or none of its choices differs from the default.
+    /// </summary>
+    public PartDefinition BoundDefinition(PartDefinition catalogueDefinition) => catalogueDefinition.WithSavedB9(KeptModules);
+
+    /// <summary>
+    /// The key a by-part-name table of data read from a bound definition files this part under (plan 1390): the part's name alone when it keeps no part switch choice, else the name and the choices.
+    /// A table built for the default subtypes is looked up by <see cref="PartName"/>; one built for the subtypes parts are set to is looked up by this first.
+    /// </summary>
+    public string BoundName
+    {
+        get
+        {
+            if (PartName is null || B9PartSwitch.ChoicesOf(KeptModules) is not { } choices)
+                return PartName ?? "";
+            return PartName + "\u001d" + string.Join("\u001e", choices.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "\u001f" + p.Value));
+        }
+    }
+
+    /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
     /// Both draw the same way; only a fuel line moves fuel (<see cref="FuelLineTargetInstanceId"/>), only a strut is a rigid link (<see cref="StrutTargetInstanceId"/>).
     /// </summary>

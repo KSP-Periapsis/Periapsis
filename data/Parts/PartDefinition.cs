@@ -142,12 +142,15 @@ public sealed class PartDefinition
 
     private sealed record B9Base(
         ConfigNode Node, double? Mass, double? Cost, IReadOnlyList<B9SwitchModule> Modules,
-        IReadOnlyDictionary<string, B9TankType> TankTypes, HashSet<string> Managed);
+        IReadOnlyDictionary<string, B9TankType> TankTypes, HashSet<string> Managed, IReadOnlyList<string> Disabled);
 
     private B9Base? _b9;
 
     /// <summary>The part's <c>ModuleB9PartSwitch</c> modules (plan 673), empty when it has none.</summary>
     public IReadOnlyList<B9SwitchModule> B9Modules => _b9?.Modules ?? Array.Empty<B9SwitchModule>();
+
+    /// <summary>The names of every resource a part switcher of this part can hold in some subtype (plan 1390): the switchers' to set, the part's own <c>RESOURCE</c> nodes of those names are replaced.</summary>
+    public IReadOnlyCollection<string> B9ManagedResources => _b9?.Managed ?? (IReadOnlyCollection<string>)Array.Empty<string>();
 
     /// <summary>The model objects the bound B9 subtypes show and hide (plan 673); both empty for a part with no switcher.</summary>
     public B9Resolved? B9State { get; private set; }
@@ -172,16 +175,17 @@ public sealed class PartDefinition
         if (_b9 is not null)
             return;
         var modules = B9PartSwitch.ReadModules(SourceNode);
-        if (modules.Count == 0)
+        var disabled = B9PartSwitch.ReadDisabledTransforms(SourceNode);
+        if (modules.Count == 0 && disabled.Count == 0)
             return;
-        _b9 = new B9Base(SourceNode, MassTonnes, Cost, modules, tankTypes, B9PartSwitch.ManagedResources(modules, tankTypes));
+        _b9 = new B9Base(SourceNode, MassTonnes, Cost, modules, tankTypes, B9PartSwitch.ManagedResources(modules, tankTypes), disabled);
         ApplyB9(null);
     }
 
     private void ApplyB9(IReadOnlyDictionary<string, string>? choices)
     {
         var b = _b9!;
-        var resolved = B9PartSwitch.Resolve(b.Modules, b.TankTypes, b.Mass ?? 0.0, b.Cost, choices);
+        var resolved = B9PartSwitch.Resolve(b.Modules, b.TankTypes, b.Mass ?? 0.0, b.Cost, choices, b.Disabled);
         B9State = resolved;
         var key = PartExtentKey.B9KeyOf(resolved.HiddenTransforms);
         _b9DefaultKey ??= key; // the first bind is the default subtypes'
@@ -210,22 +214,37 @@ public sealed class PartDefinition
             && int.TryParse(setText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var setIndex) && sets.Clamp(setIndex) != NodeSetIndex)
         {
             self = (PartDefinition)MemberwiseClone();
+            self._boundCache = null;
             self.NodeSetIndex = sets.Clamp(setIndex);
             self._attachmentNodes = null;
         }
         return self.WithB9ChoicesOnly(choices);
     }
 
+    // Plan 1390: the definitions this one was bound to, by the choices asked for (a flight step asks for every engine's bound definition every tick, and every cache keyed by a definition
+    // needs the same instance back). Per instance: the three clones below start with none.
+    private System.Collections.Concurrent.ConcurrentDictionary<string, PartDefinition>? _boundCache;
+
     private PartDefinition WithB9ChoicesOnly(IReadOnlyDictionary<string, string> choices)
     {
         if (_b9 is null)
             return this;
-        var wanted = B9PartSwitch.Resolve(_b9.Modules, _b9.TankTypes, _b9.Mass ?? 0.0, _b9.Cost, choices).Chosen;
+        var cache = _boundCache ??= new System.Collections.Concurrent.ConcurrentDictionary<string, PartDefinition>(StringComparer.Ordinal);
+        var key = string.Join("\u001e", choices.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "\u001f" + p.Value));
+        if (cache.TryGetValue(key, out var cached))
+            return cached;
+        var wanted = B9PartSwitch.Resolve(_b9.Modules, _b9.TankTypes, _b9.Mass ?? 0.0, _b9.Cost, choices, _b9.Disabled).Chosen;
+        PartDefinition result;
         if (B9State is { } now && wanted.Count == now.Chosen.Count && wanted.All(p => now.Chosen.TryGetValue(p.Key, out var v) && v == p.Value))
-            return this;
-        var copy = (PartDefinition)MemberwiseClone();
-        copy.ApplyB9(choices);
-        return copy;
+            result = this;
+        else
+        {
+            var copy = (PartDefinition)MemberwiseClone();
+            copy._boundCache = null;
+            copy.ApplyB9(choices);
+            result = copy;
+        }
+        return cache.GetOrAdd(key, result);
     }
 
     /// <summary>
@@ -257,6 +276,7 @@ public sealed class PartDefinition
         if (DynamicNodesData.ReadPart(this) is not { } sets || sets.Clamp(index) == NodeSetIndex)
             return this;
         var copy = (PartDefinition)MemberwiseClone();
+        copy._boundCache = null;
         copy.NodeSetIndex = sets.Clamp(index);
         copy._attachmentNodes = null;
         return copy;
@@ -311,7 +331,8 @@ public sealed class PartDefinition
         if (Variants is null || string.Equals(savedName, VariantName, StringComparison.Ordinal))
             return this;
         var copy = (PartDefinition)MemberwiseClone();
-        copy.VariantName = string.IsNullOrWhiteSpace(savedName) ? null : savedName.Trim();
+        copy._boundCache = null;
+        copy.VariantName =string.IsNullOrWhiteSpace(savedName) ? null : savedName.Trim();
         copy._attachmentNodes = null; // the bound variant moves nodes of its own
         return copy;
     }

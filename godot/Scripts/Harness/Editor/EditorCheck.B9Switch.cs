@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using Periapsis.Data.Content;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
@@ -92,6 +93,116 @@ public sealed partial class EditorCheck
             }
         }
         """;
+
+    /// <summary><c>-mods-b9</c> (plan 1390): with <c>editor-part-mods</c>, the part switch of up to three third-party tank parts is switched through the part window and the numbers are checked, then one is launched.</summary>
+    private bool _partModsB9;
+
+    /// <summary>
+    /// Plan 1390 (<c>-harness editor-part-mods -mods-parts 0 -mods-b9 1 -install &lt;modded copy&gt;</c>): up to three third-party parts with one switcher of at least two subtypes that fill the tank with different
+    /// tank types are placed as the root, each subtype is chosen in the part window, and the part's mass and resources are checked against the documented rule worked out here from the tank types
+    /// (the mass differs between subtypes by the added mass plus the volume times the tank mass, a resource holds the volume times its units per volume). The first part is then launched in its last subtype and the
+    /// session's inventory is checked for the same resources, its dry mass and the physics state's mass.
+    /// </summary>
+    private void AddB9ModsScript()
+    {
+        var catalogue = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(_installPath)).Catalogue;
+        var candidates = catalogue.Parts
+            .Where(p => p.SourceNode.SourceFile is { } s && s.IndexOf('/') > 0 && !s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase)
+                        && !p.HiddenFromCatalogue && p.B9Modules.Count == 1 && p.B9Modules[0].ParentId is null && p.B9Modules[0].BaseVolume > 0 && p.B9Modules[0].Subtypes.Count >= 2
+                        && p.B9Modules[0].Subtypes.Select(st => st.TankType ?? p.B9Modules[0].TankType).Distinct().Count() >= 2)
+            .Take(3).ToList();
+        _report["b9Candidates"] = candidates.Select(c => c.Name).ToArray();
+        _report["b9PartsWithSwitch"] = catalogue.Parts.Count(p => p.B9Modules.Count > 0);
+        _report["b9PartsWithModulePatch"] = catalogue.Parts.Count(p => p.B9Modules.Any(m => m.Subtypes.Any(st => st.ModulePatches is { Count: > 0 })));
+        Check(candidates.Count > 0, "the install has a third-party part with a fuel switch to check");
+        if (candidates.Count == 0)
+            return;
+        var rows = new List<string>(); // the VAB is open already (AddPartModsScript)
+        _report["b9Rows"] = rows;
+        foreach (var candidate in candidates)
+        {
+            var name = candidate.Name;
+            var module = candidate.B9Modules[0];
+            var firstMass = double.NaN;
+            B9Subtype? first = null;
+            var lastMass = double.NaN;
+            Do(() =>
+            {
+                Editor.Clear();
+                PickFromCatalogue(name);
+            });
+            foreach (var subtype in module.Subtypes.Take(4))
+            {
+                var st = subtype;
+                Do(() =>
+                {
+                    var entry = Editor.Draft.Entries[0];
+                    Check(Editor.PartWindows.Open(entry.EntryId, new Vector2(40, 140)) == "opened", name + ": the window opens");
+                    Check(Editor.PartWindows.Find(entry.EntryId)!.ChooseB9(module.ModuleId, st.Name), $"{name}: {st.Name} is chosen in the window");
+                });
+                Add(() => _stepSeconds > 0.4);
+                Do(() =>
+                {
+                    var entry = Editor.Draft.Entries[0];
+                    var mass = entry.MassTonnes ?? double.NaN;
+                    lastMass = mass;
+                    var tank = (st.TankType ?? module.TankType) is { } tn && catalogue.B9TankTypes.TryGetValue(tn, out var t) ? t : null;
+                    first ??= st;
+                    if (double.IsNaN(firstMass))
+                        firstMass = mass;
+                    var firstTank = (first!.TankType ?? module.TankType) is { } ftn && catalogue.B9TankTypes.TryGetValue(ftn, out var ft) ? ft : null;
+                    var expectedDelta = (st.AddedMass - first.AddedMass) +module.BaseVolume * ((tank?.TankMass ?? 0.0) - (firstTank?.TankMass ?? 0.0));
+                    Check(Math.Abs((mass - firstMass) - expectedDelta) < 1e-6, $"{name}/{st.Name}: mass {mass:0.#####} t differs from the first subtype's by {mass - firstMass:0.#####}, the rule says {expectedDelta:0.#####}");
+                    var resources = PartWindowModel.BuildEditor(Editor.Draft, entry.EntryId, Editor.PartCatalogue.ByName[name], "x").Resources;
+                    var expected = (tank?.Resources ?? new List<B9TankResource>()).ToDictionary(r => r.Name, r => module.BaseVolume * r.UnitsPerVolume);
+                    foreach (var own in st.Resources)
+                        expected[own.Name] = module.BaseVolume * own.UnitsPerVolume;
+                    var same = resources.Count == expected.Count && resources.All(r => expected.TryGetValue(r.Name, out var units) && Math.Abs(units - r.MaxAmount) < 1e-6);
+                    Check(same, $"{name}/{st.Name}: the window lists {string.Join(",", resources.Select(r => r.Name + "=" + r.MaxAmount))}, the tank type says {string.Join(",", expected.Select(r => r.Key + "=" + r.Value))}");
+                    rows.Add($"{name}/{st.Name}: {mass:0.#####} t; " + string.Join(",", resources.Select(r => r.Name + "=" + r.MaxAmount)));
+                });
+            }
+            if (!ReferenceEquals(candidate, candidates[^1]))
+                continue;
+            // Launch the last part in the last subtype it was switched to.
+            Do(() =>
+            {
+                // A craft with nobody aboard and no probe core does not launch (plan 832): a stock probe core goes on top of the tank.
+                Editor.PartWindows.CloseAll();
+                var probe = Editor.PartCatalogue.ByName["probeCoreSphere_v2"];
+                var tankEntry = Editor.Draft.Entries[0];
+                var tankPart = Editor.PartCatalogue.ByName[name];
+                var topNode = tankPart.WithSavedB9(tankEntry.KeptModules).GetAttachmentNodes().First(n => n.Key == "node_stack_top");
+                Editor.Draft.Attach(tankEntry.EntryId, topNode, probe.Name, probe.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom"), probe.MassTonnes);
+                Editor.Scene.Rebuild(Editor.Draft);
+                lastMass += probe.MassTonnes ?? 0.0;
+                Editor.Scene.Camera.ClearFreeView();
+                Editor.TopBar.LaunchButton!.EmitSignal(BaseButton.SignalName.Pressed);
+            });
+            Add(() => Flight is { HubActive: false } && Flight.Session!.VesselCount == 1 && _stepSeconds > 6.0);
+            Do(() =>
+            {
+                var session = Flight!.Session!;
+                var inventory = session.PrimaryInventory;
+                Check(inventory is not null, name + ": the launch has an inventory");
+                if (inventory is null)
+                    return;
+                var last = module.Subtypes.Take(4).Last();
+                var tank = (last.TankType ?? module.TankType) is { } tn && catalogue.B9TankTypes.TryGetValue(tn, out var t) ? t : null;
+                var expected = (tank?.Resources ?? new List<B9TankResource>()).ToDictionary(r => r.Name, r => module.BaseVolume * r.UnitsPerVolume);
+                foreach (var own in last.Resources)
+                    expected[own.Name] = module.BaseVolume * own.UnitsPerVolume;
+                var held = inventory.Tanks.GroupBy(x => x.Definition.Name).ToDictionary(g => g.Key, g => g.Sum(x => x.MaxAmount));
+                foreach (var (resource, units) in expected)
+                    Check(held.TryGetValue(resource, out var have) && Math.Abs(have - units) < 1e-6, $"{name} launched in {last.Name}: {resource} holds {(held.TryGetValue(resource, out var h) ? h : 0)}, the tank type says {units}");
+                Check(Math.Abs(inventory.DryMassKg - lastMass * 1000.0) < 1e-3 * Math.Max(1.0, inventory.DryMassKg),
+                    $"{name} launched: dry mass {inventory.DryMassKg:0.###} kg, the editor's part weighed {lastMass * 1000.0:0.###} kg");
+                var physics = session.PrimaryPhysics?.Mass ?? double.NaN;
+                Check(Math.Abs(physics - inventory.TotalMassKg) < 0.005 * inventory.TotalMassKg, $"{name} launched: the physics state weighs {physics:0.##} kg, the inventory {inventory.TotalMassKg:0.##} kg");
+                _report["b9Launched"] = $"{name}/{last.Name}: dry {inventory.DryMassKg:0.###} kg, total {inventory.TotalMassKg:0.###} kg, physics {physics:0.###} kg, tanks {string.Join(",", held.Select(r => r.Key + "=" + r.Value))}";
+            });
+        }
+    }
 
     private string _b9A = "", _b9B = "";
 

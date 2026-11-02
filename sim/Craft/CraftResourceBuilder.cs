@@ -107,6 +107,7 @@ public static class CraftResourceBuilder
         foreach (var craftPart in craft.Parts)
         {
             partCatalogue.TryGetValue(craftPart.GetPartName(), out var def);
+            def = def?.WithB9Choices(B9PartSwitch.SavedChoices(craftPart.ChildNodes)); // plan 1390: the saved part switch subtypes' resources
             var specs = ResourcesForInstance(craftPart, def);
 
             // A tank with no explicit stage key inherits the owning part's istg.

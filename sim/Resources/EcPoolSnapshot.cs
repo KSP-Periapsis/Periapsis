@@ -336,7 +336,8 @@ public sealed class EcPoolSnapshot
         var variableGenerators = new List<EcVariableGenerator>();
         foreach (var part in assemblyParts)
         {
-            if (part.PartName is null || !solarPanelDataByPartName.TryGetValue(part.PartName, out var solar))
+            // Plan 1390: a table that also holds the part switch subtypes' panels (the session's) files them under the part's bound name.
+            if (part.PartName is null || (!solarPanelDataByPartName.TryGetValue(part.BoundName, out var solar) && !solarPanelDataByPartName.TryGetValue(part.PartName, out solar)))
                 continue;
             if (solar.GenerationRate <= 0)
                 continue;

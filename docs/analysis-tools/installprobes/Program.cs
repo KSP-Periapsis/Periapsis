@@ -19,6 +19,7 @@ switch (args[1])
     case "spawn-markers": SpawnMarkers(root); break;
     case "facility-gap": FacilityGap(root); break;
     case "mod-census": ModCensus.Run(root); break;
+    case "b9-census": B9Census.Run(root); break;
     default: Console.Error.WriteLine("unknown mode " + args[1]); return 2;
 }
 return 0;

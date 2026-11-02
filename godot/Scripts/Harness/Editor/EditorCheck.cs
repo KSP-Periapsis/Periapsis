@@ -127,6 +127,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _missingPartsMode = missingParts,
             _subassemblyMode = subassembly,
             _partModsStack = FlowCheckInput.Arg(args, "-mods-stack"),
+            _partModsB9 = FlowCheckInput.Arg(args, "-mods-b9") is not null,
             _partModsLimit = int.TryParse(FlowCheckInput.Arg(args, "-mods-parts"), out var modsParts) ? modsParts : int.MaxValue,
             _toolsMode = tools,
             _techMode = tech,

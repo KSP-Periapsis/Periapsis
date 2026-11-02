@@ -858,6 +858,7 @@ public sealed partial class DemoFreePlaySession
             }
             _crashToleranceByPartId = tol;
             _dryMassByPartId = mass;
+            _dryMassTable = mass; // plan 1390: parts set to a part switch subtype add their own under their bound name
             foreach (var kvp in _partCatalogueByName)
             {
                 if (PartStagingEligibility.IsCompoundPart(kvp.Value))
@@ -8989,6 +8990,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 0 } old || entry.Inventory is not ResourceInventory inv)
             return crewMoved;
+        RegisterBoundDryMass(old); // plan 1390
         var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force, CradleKgByPartName());
         if (fresh is null)
             return crewMoved;
@@ -9224,7 +9226,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         _ecSnapshot = ElectricalSystem.BuildSnapshot(
             entry.AssemblyParts,
             inv,
-            _solarPanelsByPartName ?? emptySolar,
+            SolarFor(entry.AssemblyParts),
             _generatorsByPartName ?? emptyGen,
             _commandModulesByPartName ?? emptyCmd,
             _reactionWheelEcByPartName ?? emptyRw,
@@ -10361,7 +10363,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return ElectricalSystem.BuildSnapshot(
             entry.AssemblyParts,
             inv,
-            _solarPanelsByPartName ?? emptySolar,
+            SolarFor(entry.AssemblyParts),
             _generatorsByPartName ?? emptyGen,
             _commandModulesByPartName ?? emptyCmd,
             _reactionWheelEcByPartName ?? emptyRw,
@@ -11340,6 +11342,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var parts = World.Vessels[vesselIndex].AssemblyParts;
         if (parts is null || parts.Count == 0) return null;
 
+        RegisterBoundDryMass(parts); // plan 1390
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
         var activated = World.Vessels[vesselIndex].ActivatedPartIds;
         foreach (var part in parts)
@@ -11356,7 +11359,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 result[part.PartInstanceId] = cradleKg;
                 continue;
             }
-            if (_dryMassByPartId.TryGetValue(part.PartName, out var massKg))
+            if (_dryMassByPartId.TryGetValue(part.BoundName, out var massKg) || _dryMassByPartId.TryGetValue(part.PartName, out massKg))
             {
                 massKg -= LiveMassRefresh.ReleasedKg(part, CradleKgByPartName());
                 // Plan 378: a closed fairing still carries its panels' mass; a deployed one has dropped it already.

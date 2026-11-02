@@ -491,6 +491,8 @@ public sealed partial class DemoFreePlaySession
         // A part an accepted test contract asks for and that is not staged is tested by hand.
         if (RunTestAction(vesselIndex, partName, isControlled) is { } runTest)
             actions.Add(runTest);
+        // Plan 1390: a part switch whose module says switchInFlight offers each other subtype.
+        AddB9SwitchActions(actions, part, isControlled);
 
         // Plan 581: what needs the craft itself under control (staging, engines, lights, converters, ...) says so plainly to a person outside.
         if (evaOutside)
@@ -555,6 +557,9 @@ public sealed partial class DemoFreePlaySession
         // Plan 447: inventory moves (a drag between slots, store and take).
         if (actionId.StartsWith(ActionInvPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteInventoryAction(vesselIndex, partInstanceId, actionId);
+        // Plan 1390: a part switch subtype chosen on the vessel.
+        if (actionId.StartsWith(ActionB9Prefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteB9Action(vesselIndex, partInstanceId, actionId);
         // Plan 358: the person's own menu (the person is the controlled vessel; Board there is the board key's rule, not a named part).
         if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
         {

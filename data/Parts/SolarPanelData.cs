@@ -80,6 +80,9 @@ public static class SolarPanelData
         return total;
     }
 
+    /// <summary>The solar panel data of one definition (plan 1390: of a definition bound to a part switch subtype); false when it has no panel module.</summary>
+    public static bool TryRead(PartDefinition part, out SolarPanelEntry entry) => TryReadPart(part, out entry);
+
     internal static bool TryReadPart(
         PartDefinition part,
         out SolarPanelEntry entry)

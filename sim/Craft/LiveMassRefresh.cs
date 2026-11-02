@@ -15,6 +15,10 @@ public static class LiveMassRefresh
     public static double ReleasedKg(in CraftAssemblyPart part, IReadOnlyDictionary<string, double>? cradleKgByPartName) =>
         part.CradleReleased is true && cradleKgByPartName is not null && cradleKgByPartName.TryGetValue(part.PartName, out var kg) ? kg : 0.0;
 
+    // Plan 1390: a part set to a part switch subtype weighs that subtype's dry mass: the table holds it under the part's bound name, the part name alone is the default subtypes'.
+    private static bool TryDry(IReadOnlyDictionary<string, double> table, in CraftAssemblyPart part, out double dry) =>
+        table.TryGetValue(part.BoundName, out dry) || table.TryGetValue(part.PartName, out dry);
+
     /// <summary>A refresh happens when the summed per-part change exceeds this share of the vessel's mass...</summary>
     public const double RelativeThreshold = 0.001;
 
@@ -59,7 +63,7 @@ public static class LiveMassRefresh
             var p = parts[i];
             totalMass += p.MassKg ?? 0;
             if (!scratch.TryGetValue(p.PartInstanceId, out var contents)
-                || !dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
+                || !TryDry(dryMassKgByPartName, p, out var dry))
                 continue;
             dry -= ReleasedKg(p, cradleKgByPartName);
             var delta = System.Math.Abs(dry + contents + p.CrewMassKg - (p.MassKg ?? 0));
@@ -79,7 +83,7 @@ public static class LiveMassRefresh
         {
             var p = parts[i];
             if (scratch.TryGetValue(p.PartInstanceId, out var contents)
-                && dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
+                && TryDry(dryMassKgByPartName, p, out var dry))
             {
                 var m = dry - ReleasedKg(p, cradleKgByPartName) + contents + p.CrewMassKg; // plan 471: the people seated in the part stay in its mass; plan 1070: a released cradle is gone from it
                 p = p with { MassKg = m > 0 ? m : null };
