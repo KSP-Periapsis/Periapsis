@@ -637,7 +637,8 @@ public class Facilities417Tests : IDisposable
 
         Assert.False(session.PatchedConicsAllowed);
         Assert.Equal("The map shows only the current orbit: upgrade the Tracking Station (it is at level 1).", session.PatchedConicsNote);
-        Assert.Equal("Manoeuvre nodes are not available yet: upgrade the Mission Control (it is at level 1).", session.ManeuverFacilityRefusal());
+        Assert.Contains("Tracking Station", session.ManeuverFacilityRefusal());
+        Assert.Contains("Mission Control", session.ManeuverFacilityRefusal());
         Assert.False(session.TryAddManoeuvreNodeAtUt(session.UniversalTime + 100.0, out var why));
         Assert.Equal(session.ManeuverFacilityRefusal(), why);
         Assert.False(session.TryAddManoeuvreNode(10.0, 0.0, 0.0, out var why2));
@@ -645,7 +646,7 @@ public class Facilities417Tests : IDisposable
         Assert.Equal(2_000_000.0, session.DsnPower);
 
         Assert.Null(levels.TryUpgrade(FacilityBuildings.TrackingStation));
-        Assert.False(session.ManeuverFacilityRefusal() is null, "the tracking station does not gate nodes");
+        Assert.False(session.ManeuverFacilityRefusal() is null, "mission control is still short");
         Assert.Null(levels.TryUpgrade(FacilityBuildings.MissionControl));
         Assert.True(session.PatchedConicsAllowed);
         Assert.Null(session.PatchedConicsNote);

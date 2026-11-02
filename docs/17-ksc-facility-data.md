@@ -519,6 +519,8 @@ The tooltip string is the same at all three levels of a building and names the s
 
 The figures behind the stats of §5.4 are in `FacilityLimitsTable.Default`, one row per stat and level, each labelled `[P]` with its wiki page (`wiki.kerbalspaceprogram.com/wiki/` `Launch_Pad`, `Vehicle_Assembly_Building`, `Spaceplane_Hangar`, `Kerbal_Space_Center`); the table is listed in `docs/plans/423-facility-limit-values.md`. The price floats of §5.4 equal the overview page's Normal-difficulty costs (vessel assembly building 225,000 and 845,000 at levels 2 and 3); the VAB page's 337,500 and 1,267,500 are exactly 1.5 times those, the funds-penalties difficulty multiplier above Normal. Not given and left unrecorded: DSN power and the unowned-object class.
 
+**Manoeuvre nodes need both buildings (owner decision, 2026-11-02, plan 1381).** The install's text names the tracking station for the manoeuvre tool and plan 423 named mission control (flight planning); the owner chose both: in career a node can be placed only when the Tracking Station and Mission Control are both at level 2 (index 1) or higher. `DemoFreePlaySession.ManeuverFacilityRefusal` reads the tracking station's patched-conics flag and mission control's flight-planning flag, and its message names both buildings with their levels. Sandbox and sessions with no levels are never gated.
+
 ---
 
 ## 6. Building geometry is scene-baked `Mesh`, not the `.mu` container — **[C], and it is a negative result**

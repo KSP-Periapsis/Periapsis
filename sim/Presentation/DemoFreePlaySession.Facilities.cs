@@ -57,10 +57,24 @@ public sealed partial class DemoFreePlaySession
     public string? SurfaceSampleFacilityRefusal() =>
         LimitsOf(FacilityBuildings.ResearchAndDevelopment).EvaSurfaceSamples == false ? NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, "Surface samples cannot be collected on foot yet") : null;
 
-    /// <summary>Why a manoeuvre node cannot be placed now, or null (mission control's level: flight planning, plan 423; the tracking station gates patched conics and unowned objects).</summary>
+    /// <summary>
+    /// Why a manoeuvre node cannot be placed now, or null. Plan 1381 (owner, 2026-11-02): both the Tracking Station (patched conics) and Mission Control (flight planning) must be at
+    /// level 2 or higher; the install's text names the tracking station and plan 423 named mission control, the owner chose both. Sandbox and a session with no levels are never gated.
+    /// </summary>
     public string? ManeuverFacilityRefusal() =>
-        (LimitsOf(FacilityBuildings.MissionControl).FlightPlanning == false ? NeedsUpgrade(FacilityBuildings.MissionControl, "Manoeuvre nodes are not available yet") : null)
-        ?? ManeuverControlRefusal(); // plan 429: a vessel with no connection cannot be burned
+        ManeuverBuildingsRefusal() ?? ManeuverControlRefusal(); // plan 429: a vessel with no connection cannot be burned
+
+    private string? ManeuverBuildingsRefusal()
+    {
+        var trackingShort = LimitsOf(FacilityBuildings.TrackingStation).PatchedConics == false;
+        var controlShort = LimitsOf(FacilityBuildings.MissionControl).FlightPlanning == false;
+        if (!trackingShort && !controlShort)
+            return null;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        string Level(string building) => HubFacilityRules.DisplayName(building) + " is at level " + (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(ci);
+        return "Manoeuvre nodes need the " + HubFacilityRules.DisplayName(FacilityBuildings.TrackingStation) + " and the " + HubFacilityRules.DisplayName(FacilityBuildings.MissionControl)
+            + " at level 2: upgrade them (" + Level(FacilityBuildings.TrackingStation) + ", " + Level(FacilityBuildings.MissionControl) + ").";
+    }
 
     /// <summary>False when the map shows only the current orbit (the tracking station's level does not draw patched conics yet).</summary>
     public bool PatchedConicsAllowed => LimitsOf(FacilityBuildings.TrackingStation).PatchedConics != false;
