@@ -5,19 +5,22 @@ using Periapsis.Data.Model;
 
 namespace Periapsis.Data.Tests;
 
-/// <summary>The stock install's .mu files stay as they were after the emitter and close-marker changes (701 of 702 byte-exact).</summary>
+/// <summary>
+/// Every stock .mu file is byte-exact (702 of 702) after the emitter, close-marker and box-collider (tag 6) rules. The residual
+/// decouplerRadialHDM/model.mu was the walker not reading tag 6 (plan 1401); the first version of this test named it
+/// "decouplerRadialHDM.mu", a file name that does not exist (every stock model is model.mu), so it failed from the start.
+/// </summary>
 [Trait("Tier", "Install")]
 public class MuStockExactnessTests
 {
     [InstallFact]
-    public void Stock_models_byte_exact_count_does_not_drop()
+    public void Stock_models_are_all_byte_exact()
     {
         var root = KspCorpus.InstallRootRequired;
         var files = Directory.GetFiles(Path.Combine(root, "GameData"), "*.mu", SearchOption.AllDirectories);
-        var failed = files.Where(f => !MuReader.ReadFile(f).ByteExact).Select(Path.GetFileName).ToList();
-        // The one known residual (docs/02 §8.9): decouplerRadialHDM.mu.
-        var unexpected = failed.Where(n => n != "decouplerRadialHDM.mu").ToList();
-        Assert.True(unexpected.Count == 0, $"{failed.Count} of {files.Length} failed: {string.Join(", ", failed)}");
+        var failed = files.Select(f => (Path: f, Result: MuReader.ReadFile(f))).Where(x => !x.Result.ByteExact)
+            .Select(x => $"{Path.GetRelativePath(root, x.Path).Replace('\\', '/')} ({x.Result.Error})").ToList();
+        Assert.True(failed.Count == 0, $"{failed.Count} of {files.Length} failed: {string.Join("; ", failed)}");
     }
 }
 

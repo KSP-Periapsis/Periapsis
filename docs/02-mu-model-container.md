@@ -1232,6 +1232,14 @@ the loader reads it into the object's box collider.
 - Whole-file byte-exactness is by this project's loader (`MuMeshExtractor`); `analysis-tools/muprobe` `walk` measures
   object spans only and is unchanged by this chunk (5593 of 5613 spans before and after, the 20 stuck spans being
   mesh-chunk cases, not this file); its fixed-size table now lists tag 6 (28 bytes).
+- **Correction (plan 1401): `MuReader` (the byte-exact walker behind the "701 of 702" figure) did not read tag 6.** The
+  statement above says whole-file exactness is by `MuMeshExtractor`; the figure quoted in the tables (701 of 702) is
+  `MuReader.ByteExact`, a different reader, and it kept `decouplerRadialHDM/model.mu` as its one residual because it
+  stopped at byte 11778 on the tag-6 word. The earlier reasoning failed by assuming the two readers shared a chunk
+  table. With tag 6 added to `MuReader` (28 bytes incl. tag): stock **702 of 702** byte-exact, modded copy (NF packs and
+  dependencies) still **771 of 771**. The install-tier test that guards this was first written to tolerate a residual
+  named `decouplerRadialHDM.mu`, a file name that does not exist (every stock model is `model.mu`), so it failed
+  from the day it was added; it now requires 702 of 702.
 
 Four things remain ruled out from the earlier investigation, unchanged by this resolution:
 

@@ -304,7 +304,7 @@ public static class MuReader
     }
 
     private static bool IsKnownObjectChunkTag(uint tag) =>
-        tag is 0 or 1 or 2 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
+        tag is 0 or 1 or 2 or 6 or 7 or 8 or 9 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32;
 
     private static bool TryReadChunk(
         MuBinaryReader r,
@@ -342,6 +342,13 @@ public static class MuReader
                 r.ReadUInt32();
                 if (!TryReadRenderer(r, out error))
                     return false;
+                return true;
+
+            case 6:
+                // Plan 1401 (docs/02 §8.9 "Closed"): a box collider, 28 bytes incl. tag (size, centre). The mesh extractor read it
+                // since plan 103; this byte-exact walker did not, which is why decouplerRadialHDM was the one residual.
+                r.ReadUInt32();
+                r.Skip(28 - 4);
                 return true;
 
             case 23:
