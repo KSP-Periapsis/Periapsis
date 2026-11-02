@@ -198,7 +198,7 @@ public sealed partial class MapCheck
                 break;
             case 0 when ScanMapOnly:
                 break;
-            case >= 250 and < 260:
+            case >= 250 and < 270:
                 ScanMapDrive(t);
                 break;
             case 0 when TargetingOnly:

@@ -92,4 +92,46 @@ public sealed class ScanBigMapTests
         Assert.Equal(1, snapshot.Biome!.Count);
         Assert.Equal(2, store.Find("Test", ScanBits.Biome)!.Count);
     }
+
+    [Fact]
+    public void OverlayLeavesUnscannedCellsClear()
+    {
+        var ground = ScanMapBase.Build(Flat());
+        var store = new ScanCoverageStore();
+        store.Mark("Test", ScanBits.Biome, 100, 90);
+        var pixels = ScanMapRenderer.Draw(ground, ScanMapLayer.Biome, null, ScanMapCoverage.Snapshot(store, "Test"), 200);
+        var shown = 0;
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            Assert.True(pixels[i] == 0 || pixels[i] == 200);
+            shown += pixels[i] == 200 ? 1 : 0;
+        }
+        Assert.Equal(4, shown);
+    }
+
+    [Fact]
+    public void SphereLayoutPutsACellWhereTheBodyColourMapDoes()
+    {
+        // Cell (x, y) is elevation longitude x - 180 and latitude y - 90 (degrees). On the sphere picture row 0 is the south and column u is the elevation longitude over 360 degrees.
+        var ground = ScanMapBase.Build(Flat());
+        var store = new ScanCoverageStore();
+        store.Mark("Test", ScanBits.Biome, 100, 20);
+        var pixels = ScanMapRenderer.DrawOnSphere(ground, ScanMapLayer.Biome, null, ScanMapCoverage.Snapshot(store, "Test"), 200);
+        var w = ScanMapBase.Width;
+        for (var ye = 0; ye < ScanMapBase.Height; ye++)
+            for (var xe = 0; xe < w; xe++)
+            {
+                var lat = (ye + 0.5) / ScanMapBase.Height * 180.0 - 90.0;
+                var lon = ScanMapBase.WrapDegrees((xe + 0.5) * 360.0 / w);
+                var expected = ScanCoverage.XOf(lon) == 100 && ScanCoverage.YOf(lat) == 20;
+                Assert.Equal(expected, pixels[(ye * w + xe) * 4 + 3] == 200);
+            }
+    }
+
+    [Fact]
+    public void FullCoverageCoversEveryCell()
+    {
+        var full = ScanMapRenderer.FullCoverage();
+        Assert.Equal(ScanCoverage.Width * ScanCoverage.Height, full.Count);
+    }
 }

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Frames;
@@ -99,6 +100,45 @@ public sealed partial class MapCheck
             Fail(name + ": " + wrong + " of " + tested + " sampled pixels disagree with the session's coverage");
         if (litCells == 0)
             Fail(name + ": nothing is shown although cells are scanned");
+    }
+
+    private readonly Dictionary<string, object?> _so = new();
+
+    /// <summary>Plan 1414: every sampled texel of the overlay on the sphere is clear exactly where the session says the cell is not scanned (the sphere layout: row 0 south, u the elevation longitude).</summary>
+    private void ScanOverlayTexelCheck(int bodyId, string body, int bits, string name)
+    {
+        var image = _map.ScanTextureOf(bodyId)?.GetImage();
+        if (image is null)
+        {
+            Fail("the overlay has no picture for " + name);
+            return;
+        }
+        var wrong = 0;
+        var tested = 0;
+        var shown = 0;
+        for (var y = 3; y < image.GetHeight(); y += 7)
+            for (var x = 5; x < image.GetWidth(); x += 9)
+            {
+                var lat = (y + 0.5) / image.GetHeight() * 180.0 - 90.0;
+                var elevationLon = (x + 0.5) / image.GetWidth() * 360.0;
+                var lon = ScanMapBase.WrapDegrees(elevationLon);
+                var scanned = false;
+                foreach (var bit in new[] { ScanBits.AltimetryLoRes, ScanBits.AltimetryHiRes, ScanBits.Biome, ScanBits.ResourceLoRes, ScanBits.ResourceHiRes })
+                    if ((bits & bit) != 0 && _session.ScanIsScanned(body, bit, lat, lon))
+                        scanned = true;
+                var lit = image.GetPixel(x, y).A8 > 0;
+                tested++;
+                shown += lit ? 1 : 0;
+                if (lit != scanned)
+                    wrong++;
+            }
+        _so[name + "TexelsTested"] = tested;
+        _so[name + "TexelsShown"] = shown;
+        _so[name + "TexelsWrong"] = wrong;
+        if (wrong != 0)
+            Fail(name + " overlay: " + wrong + " of " + tested + " sampled texels disagree with the session's coverage");
+        if (shown == 0)
+            Fail(name + " overlay: nothing is shown although cells are scanned");
     }
 
     private void ScanMapDrive(double t)
@@ -235,7 +275,101 @@ public sealed partial class MapCheck
                 if (window.Canvas.Markers.Count < 1 || window.Canvas.Track.Count < 10)
                     Fail("the map shows no vessel marker or no ground track");
                 window.Canvas.ResetView();
+                window.Visible = false;
                 _report["scanMap"] = _sm;
+                // Plan 1414: the planetary overlay on the 3D map.
+                Key(Godot.Key.M);
+                _nextAt = t + 0.8;
+                _step = 258;
+                break;
+            }
+            case 258:
+            {
+                _map.FocusBody(Home().Id);
+                if (Hud?.Overlays is { Visible: false } panel)
+                    Hud.TogglePanel(panel, Periapsis.GodotHead.Ui.ToolRail.OverlaysId);
+                _map.Camera.OrbitMetres = 1.9e6;
+                // The sun high over the spot: look from the sun's side.
+                var sun = _map.SunDirection;
+                _map.Camera.Yaw = Math.Atan2(sun.X, sun.Z) + 0.3;
+                _map.Camera.Pitch = Math.Clamp(Math.Asin(Math.Clamp(sun.Y, -1f, 1f)), 0.0, 1.0) + 0.3;
+                _so["sunDirection"] = sun.X.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Y.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Z.ToString("0.00", CultureInfo.InvariantCulture);
+                Hud?.Overlays?.Refresh();
+                _so["rowsBefore"] = Hud?.Overlays?.RowIds.ToArray();
+                _so["meshBeforeSwitch"] = _map.ScanMeshOf(Home().Id)?.Visible;
+                Hud?.Overlays?.ButtonFor(MapView.ScanOverlayId(ScanMapLayer.Altimetry))?.EmitSignal(BaseButton.SignalName.Pressed);
+                _nextAt = t + 3.0;
+                _step = 259;
+                break;
+            }
+            case 259:
+            {
+                var home = Home();
+                var name = home.Name ?? "";
+                _so["layerOn"] = _map.ScanLayerOn?.ToString();
+                var mesh = _map.ScanMeshOf(home.Id);
+                _so["meshVisible"] = mesh?.Visible;
+                _so["detail"] = Hud?.Overlays?.DetailOf(MapView.ScanOverlayId(ScanMapLayer.Altimetry));
+                if (_map.ScanLayerOn != ScanMapLayer.Altimetry || mesh is not { Visible: true })
+                    Fail("the altimetry overlay is not on the home body after its row was pressed");
+                ScanOverlayTexelCheck(home.Id, name, ScanBits.AltimetryLoRes | ScanBits.AltimetryHiRes, "altimetry");
+                _saveShot(System.IO.Path.Combine(_outDir, "scanoverlay.png"));
+                _so["redrawsAltimetry"] = _map.ScanRedraws;
+                // A resource layer replaces the stock abundance overlay.
+                var rowId = Hud?.Overlays?.RowIds.FirstOrDefault(r => r.StartsWith("scan:resource:", StringComparison.Ordinal));
+                _so["resourceRow"] = rowId;
+                _so["stockOverlayBefore"] = _map.AbundanceOn;
+                if (rowId is null)
+                    Fail("no scanned resource row is listed");
+                else
+                    Hud!.Overlays!.ButtonFor(rowId)!.EmitSignal(BaseButton.SignalName.Pressed);
+                _nextAt = t + 3.0;
+                _step = 260;
+                break;
+            }
+            case 260:
+            {
+                var home = Home();
+                var name = home.Name ?? "";
+                _so["resourceLayerOn"] = _map.ScanLayerOn?.ToString();
+                _so["stockOverlayWhileResourceOn"] = _map.AbundanceOn;
+                if (_map.ScanLayerOn != ScanMapLayer.Resource || _map.AbundanceOn)
+                    Fail("the resource layer should be on and the stock overlay off");
+                ScanOverlayTexelCheck(home.Id, name, ScanBits.ResourceLoRes | ScanBits.ResourceHiRes, "resource");
+                _saveShot(System.IO.Path.Combine(_outDir, "scanoverlay-resource.png"));
+                // Quiet: no redraw while nothing changes.
+                _smRebuilds = _map.ScanRedraws;
+                _nextAt = t + 2.0;
+                _step = 261;
+                break;
+            }
+            case 261:
+            {
+                _so["idleRedraws"] = _map.ScanRedraws - _smRebuilds;
+                if (_map.ScanRedraws != _smRebuilds)
+                    Fail("the overlay was redrawn with no change in coverage");
+                var rowId = Hud?.Overlays?.RowIds.FirstOrDefault(r => r.StartsWith("scan:resource:", StringComparison.Ordinal));
+                if (rowId is not null)
+                    Hud!.Overlays!.ButtonFor(rowId)!.EmitSignal(BaseButton.SignalName.Pressed); // off
+                _nextAt = t + 0.5;
+                _step = 262;
+                break;
+            }
+            case 262:
+            {
+                _so["offLayer"] = _map.ScanLayerOn?.ToString();
+                _so["offMeshVisible"] = _map.ScanMeshOf(Home().Id)?.Visible;
+                _so["stockOverlayRestored"] = _map.AbundanceOn;
+                if (_map.ScanLayerOn is not null || _map.ScanMeshOf(Home().Id)?.Visible == true || !_map.AbundanceOn)
+                    Fail("switching the layer off should hide it and bring the stock overlay back");
+                _report["scanOverlay"] = _so;
+                Key(Godot.Key.M);
+                _nextAt = t + 0.3;
+                _step = 263;
+                break;
+            }
+            case 263:
+            {
                 _done = true;
                 _finish();
                 break;

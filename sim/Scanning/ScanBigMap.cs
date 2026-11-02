@@ -85,6 +85,9 @@ public sealed class ScanMapBase
     /// <summary>The geodetic longitude in degrees of an elevation-convention one (the same formula), wrapped to -180..180.</summary>
     public static double GeodeticLongitudeOf(double elevationDegrees) => Wrap(90.0 - elevationDegrees);
 
+    /// <summary>A longitude in degrees wrapped to -180..180.</summary>
+    public static double WrapDegrees(double degrees) => Wrap(degrees);
+
     private static double Wrap(double degrees)
     {
         var d = (degrees + 180.0) % 360.0;
@@ -295,7 +298,10 @@ public static class ScanMapPalette
 public static class ScanMapRenderer
 {
     /// <summary>The picture of a layer as RGBA bytes, row 0 first (the north): the ground where the layer's scan covers the cell, the dark unscanned colour elsewhere.</summary>
-    public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage)
+    public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage) => Draw(ground, layer, resource, coverage, 255);
+
+    /// <summary>The same picture with the cells the layer's scan did not cover left clear (alpha 0) when <paramref name="scannedAlpha"/> is below 255, the scanned ones at that alpha (plan 1414: the overlay on the 3D body).</summary>
+    public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage, byte scannedAlpha)
     {
         var w = ScanMapBase.Width;
         var h = ScanMapBase.Height;
@@ -347,9 +353,44 @@ public static class ScanMapRenderer
                 pixels[i * 4] = colour.R;
                 pixels[i * 4 + 1] = colour.G;
                 pixels[i * 4 + 2] = colour.B;
-                pixels[i * 4 + 3] = 255;
+                pixels[i * 4 + 3] = scannedAlpha == 255 || colour != (ur, ug, ub) ? scannedAlpha : (byte)0;
             }
         }
         return pixels;
+    }
+
+    /// <summary>
+    /// A picture of <see cref="Draw(ScanMapBase, ScanMapLayer, string?, ScanMapCoverage, byte)"/> laid out for a body's sphere (plan 1414): the layout of the body's colour map and of the abundance
+    /// overlay, row 0 the south, column u the elevation-convention longitude over 360 degrees (docs/17: geodetic is 90 minus it), the same size as the flat map.
+    /// </summary>
+    public static byte[] DrawOnSphere(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage, byte scannedAlpha)
+    {
+        var flat = Draw(ground, layer, resource, coverage, scannedAlpha);
+        var w = ScanMapBase.Width;
+        var h = ScanMapBase.Height;
+        var sphere = new byte[flat.Length];
+        var source = new int[w];
+        for (var xe = 0; xe < w; xe++)
+        {
+            var geodetic = ScanMapBase.GeodeticLongitudeOf((xe + 0.5) * 360.0 / w);
+            source[xe] = System.Math.Clamp((int)System.Math.Floor((geodetic + 180.0) / 360.0 * w), 0, w - 1);
+        }
+        for (var ye = 0; ye < h; ye++)
+        {
+            var from = (h - 1 - ye) * w;
+            for (var xe = 0; xe < w; xe++)
+                Array.Copy(flat, (from + source[xe]) * 4, sphere, (ye * w + xe) * 4, 4);
+        }
+        return sphere;
+    }
+
+    /// <summary>A coverage with every cell covered (plan 1414: a body surveyed from orbit for a resource shows that resource everywhere, as the stock overlay does).</summary>
+    public static ScanCoverage FullCoverage()
+    {
+        var full = new ScanCoverage();
+        for (var y = 0; y < ScanCoverage.Height; y++)
+            for (var x = 0; x < ScanCoverage.Width; x++)
+                full.Mark(x, y);
+        return full;
     }
 }
