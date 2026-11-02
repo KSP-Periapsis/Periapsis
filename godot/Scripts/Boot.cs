@@ -2343,6 +2343,7 @@ public partial class Boot : Node3D
         foreach (var message in _messageScratch)
             _hud.Messages?.Show(message);
         _hud.Messages?.ShowToasts(_session.TakeCareerToasts());
+        PumpContractDialogs();
         var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
         var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);

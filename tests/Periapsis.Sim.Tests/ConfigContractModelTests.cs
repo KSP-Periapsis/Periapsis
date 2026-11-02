@@ -276,7 +276,8 @@ CONTRACT_TYPE
         // plan 1415 adds VisitWaypoint (slice 3) and the WaypointGenerator behaviour
         Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
         Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement && t.Implemented));
-        Assert.Equal(new[] { "AwardExperience", "ChangeKerbalType", "Expression", "RemoveKerbal", "SpawnPassengers", "WaypointGenerator" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal));
+        // plan 1417 adds the DialogBox behaviour
+        Assert.Equal(new[] { "AwardExperience", "ChangeKerbalType", "DialogBox", "Expression", "RemoveKerbal", "SpawnPassengers", "WaypointGenerator" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal));
         Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Contains(t.Slice, new[] { 1, 3, 4, 7 }));
     }
 }

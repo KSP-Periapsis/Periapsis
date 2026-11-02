@@ -39,7 +39,7 @@ public static class ConfigTypeRegistry
     public static readonly IReadOnlySet<string> ProseKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         "title", "genericTitle", "description", "genericDescription", "synopsis", "completedMessage", "notes", "motivation", "topic", "tip", "message", "hint", "text", "failedMessage", "preDescription",
-        "completionText", "preWaitText", "waitingText", "displayName", "tooltip", "agent",
+        "completionText", "preWaitText", "waitingText", "displayName", "tooltip", "agent", "url", "characterName", "animation",
         // names and paths: text, where a '-' or a '/' must not read as arithmetic
         "name", "group", "icon", "tag", "sortKey", "disabledContractType",
         // plan 1399: part and module names carry dashes (<c>scansat-radar-1</c>): text, not a difference
@@ -76,7 +76,7 @@ public static class ConfigTypeRegistry
             t[(kind, name)] = new ConfigTypeInfo(kind, name, slice, implemented, all, subNodes.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal));
         }
         // plan 1405: the people types of slice 4 that have a runtime body, and the SCANsat ones (slice 7)
-        var bodiesBeyondSlice1 = new HashSet<string>(StringComparer.Ordinal) { "HasPassengers", "RecoverKerbal", "SCANsatCoverage", "SpawnPassengers", "RemoveKerbal", "ChangeKerbalType", "AwardExperience", "Expression", "VisitWaypoint", "WaypointGenerator" };
+        var bodiesBeyondSlice1 = new HashSet<string>(StringComparer.Ordinal) { "HasPassengers", "RecoverKerbal", "SCANsatCoverage", "SpawnPassengers", "RemoveKerbal", "ChangeKerbalType", "AwardExperience", "Expression", "VisitWaypoint", "WaypointGenerator", "DialogBox" };
         void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes, slice == 1 || bodiesBeyondSlice1.Contains(name));
         void R(string name, string keys, int slice = 2) => Add(ConfigNodeKind.Requirement, name, slice, keys, "", true);
         void B(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Behaviour, name, slice, keys, subNodes, bodiesBeyondSlice1.Contains(name));

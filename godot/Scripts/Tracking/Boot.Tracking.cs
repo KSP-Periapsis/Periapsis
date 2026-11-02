@@ -138,6 +138,7 @@ public partial class Boot
         _tracking!.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
         _tracking.Tick(delta);
         _tracking.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
+        PumpContractDialogs();
         _map!.Update();
         CheckShotAndRun();
     }

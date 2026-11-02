@@ -111,7 +111,31 @@ public sealed partial class ContractEngine
             return;
         data.Existing = (current ?? World()?.FleetNow ?? System.Array.Empty<VesselObservation>()).Select(v => v.Key).Distinct(StringComparer.Ordinal).ToList();
         Fire(c, "CONTRACT_ACCEPTED", Ut(c));
+        ConfigShowDialogs(c, "CONTRACT_ACCEPTED", null, Ut(c), current);
     }
+
+    /// <summary>Plan 1417: raises the story dialogs of one condition (and parameter) of a configured contract, once each (the save remembers which have been shown).</summary>
+    private void ConfigShowDialogs(Contract c, string condition, string? parameter, double ut, IReadOnlyList<VesselObservation>? vessels)
+    {
+        var key = "dialog:" + condition + ":" + parameter;
+        if (c.Config is not { } data || ConfigSet is not { } set || set.Find(data.TypeName) is not { } type || data.Fired.Contains(key))
+            return;
+        data.Fired.Add(key);
+        if (ConfigWorldNow(ut, vessels) is not { } world)
+            return;
+        try
+        {
+            foreach (var dialog in ConfigDialogs.Collect(new ConfigRun(c, data, type, set, world, _book, ut, Home), condition, parameter))
+                Dialog?.Invoke(dialog);
+        }
+        catch (ExprException)
+        {
+            // a text that cannot be worked out is not shown
+        }
+    }
+
+    /// <summary>Plan 1417: a story dialog a configured contract wants shown (the game queues it for the screen).</summary>
+    public event Action<ContractDialog>? Dialog;
 
     private double Ut(Contract c) => c.AcceptedUt ?? c.OfferedUt;
 
@@ -221,14 +245,21 @@ public sealed partial class ContractEngine
             if (state.State == was || run.Eval.NodeAt(path) is not { Kind: ConfigNodeKind.Parameter } node)
                 continue;
             if (state.State == ParameterState.Complete)
+            {
                 PayParameter(c, run, node, "reward", 1.0);
+                ConfigShowDialogs(c, "PARAMETER_COMPLETED", node.Name, ut, vessels);
+            }
             else if (state.State == ParameterState.Failed)
+            {
                 PayParameter(c, run, node, "failure", -1.0);
+                ConfigShowDialogs(c, "PARAMETER_FAILED", node.Name, ut, vessels);
+            }
         }
         if (result.Contract == ParameterState.Complete && c.State == ContractState.Active)
         {
             Complete(c, ut);
             Fire(c, "CONTRACT_COMPLETED_SUCCESS", ut, vessels);
+            ConfigShowDialogs(c, "CONTRACT_SUCCESS", null, ut, vessels);
             ConfigRunPeople(c, "CONTRACT_COMPLETED_SUCCESS", ut, vessels);
             changed = true;
         }
@@ -236,6 +267,7 @@ public sealed partial class ContractEngine
         {
             Fail(c, ut, ContractState.Failed, c.Parameters.FirstOrDefault(p => p.State == ParameterState.Failed));
             Fire(c, "CONTRACT_COMPLETED_FAILURE", ut, vessels);
+            ConfigShowDialogs(c, "CONTRACT_FAILED", null, ut, vessels);
             ConfigRunPeople(c, "CONTRACT_COMPLETED_FAILURE", ut, vessels);
             changed = true;
         }

@@ -86,6 +86,7 @@ public sealed partial class DemoFreePlaySession
         };
         Contracts = engine;
         engine.Notice += OnContractNotice;
+        engine.Dialog += d => _contractDialogs.Add(d);
         ScienceEventRaised += OnScienceForContracts;
         PartAvailability.ContractProvides = ContractProvidesPart;
     }
@@ -179,6 +180,18 @@ public sealed partial class DemoFreePlaySession
                 PostMessage(MessageCategory.Contract, MessageSeverity.Good, title, Join(t.Render(c.CompleteKey, c.CompleteArgs), reward));
                 break;
         }
+    }
+
+    private readonly List<Periapsis.Sim.Contracts.Config.ContractDialog> _contractDialogs = new();
+
+    /// <summary>Plan 1417: the story dialogs configured contracts have raised since the last call (oldest first); the head shows them one after another. Not saved: a dialog is shown once.</summary>
+    public IReadOnlyList<Periapsis.Sim.Contracts.Config.ContractDialog> TakeContractDialogs()
+    {
+        if (_contractDialogs.Count == 0)
+            return System.Array.Empty<Periapsis.Sim.Contracts.Config.ContractDialog>();
+        var taken = _contractDialogs.ToArray();
+        _contractDialogs.Clear();
+        return taken;
     }
 
     private void FlushOfferedNotice()

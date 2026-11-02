@@ -266,6 +266,23 @@ public sealed partial class ConfigContractsCheck : Node, IBootFlowCheck
             Check(Window!.RowIds.Contains(_id), "the archive must list the completed contract");
             Shot("cc-archive.png");
         });
+        // plan 1417: a story dialog (the shape the AnomalySurveyor pack writes) is shown by the head, looked at, and closed again
+        Do(() =>
+        {
+            var text = new DialogBlock(DialogBlockKind.Text, Text: "That totally looks like a Kerbal!", Color: "#CCCCCC", FontSize: 20);
+            var dialog = new ContractDialog("Face", "Cydunia", "#FFFFFF", "LEFT", 0.8, new[] { new DialogBlock(DialogBlockKind.Instructor, Name: "Strategy_ScienceGuy", Caption: "Linus", Animation: "false_disagreeC", Color: "#BADA55"), text });
+            Flight.ShowContractDialogs(new[] { dialog });
+        });
+        WaitSeconds(0.8);
+        Do(() =>
+        {
+            var open = Flight.OpenContractDialog;
+            Check(open is { Visible: true } && open.Dialog.Title == "Cydunia", "the story dialog must be on the screen");
+            Shot("cc-dialog.png");
+            Press(open?.FindChild("Ok", true, false) as BaseButton);
+        });
+        WaitSeconds(0.4);
+        Do(() => Check(Flight.OpenContractDialog is null, "OK must close the dialog"));
     }
 
     private void Fail(string what)

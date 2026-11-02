@@ -1070,6 +1070,7 @@ public partial class Boot
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose", ref lap);
         _hub!.Tick(delta);
         _hub.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
+        PumpContractDialogs();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.view-tick", ref lap);
         CheckShotAndRun();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.check", ref lap);

@@ -168,6 +168,11 @@ public static class ConfigContractValidator
                 Add(e.Line, ConfigProblemKind.UnknownKey, $"{child.NodeName} {child.Type}.{e.Key}");
             foreach (var other in child.Children.Where(c => c.Kind == ConfigNodeKind.Other && !info.SubNodes.Contains(c.NodeName)))
                 Add(other.Line, ConfigProblemKind.UnknownNode, $"{child.NodeName} {child.Type}/{other.NodeName}");
+            if (child.Kind == ConfigNodeKind.Behaviour && child.Type == "DialogBox")
+            {
+                foreach (var (line, detail) in ConfigDialogs.Check(child))
+                    Add(line, ConfigProblemKind.MissingKey, detail);
+            }
         }
 
         void Entry(ConfigContractNode node, ConfigEntry entry)
