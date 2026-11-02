@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Newtonsoft.Json.Linq;
+using Periapsis.Sim.Contracts.Config.Expressions;
+
+namespace Periapsis.Sim.Contracts.Config;
+
+/// <summary>
+/// Plan 1399: makes an offer of a Contract Configurator contract type: checks that every type it uses has a runtime body, that its limits and requirements allow it, evaluates every value once (a random pick or a chosen vessel
+/// is then fixed for the contract's life [H, plan 1394]), honours <c>requiredValue</c> and <c>uniquenessCheck</c> of the <c>DATA</c> nodes (https://github.com/jrossignol/ContractConfigurator/wiki/Data-Node [P]) and builds the
+/// <see cref="Contract"/> with its rows. A contract that cannot be made says why in <c>skip</c>; nothing is half-made.
+/// </summary>
+public static class ConfigContractMaker
+{
+    private const int Attempts = 6;
+
+    /// <summary>True when every parameter, requirement and behaviour type of the contract and its groups has a runtime body (the registry's <see cref="ConfigTypeInfo.Implemented"/>).</summary>
+    public static bool IsPlayable(ConfigContractType type, ConfigContractSet set, out string? reason)
+    {
+        reason = null;
+        foreach (var root in new[] { type }.Concat(set.GroupChain(type)))
+        {
+            foreach (var node in Walk(root.Root))
+            {
+                if (node.Kind is ConfigNodeKind.Parameter or ConfigNodeKind.Requirement or ConfigNodeKind.Behaviour)
+                {
+                    var info = ConfigTypeRegistry.Find(node.Kind, node.Type);
+                    if (info is null || !info.Implemented)
+                    {
+                        reason = $"{node.Kind} {node.Type} has no runtime body";
+                        return false;
+                    }
+                }
+                else if (node.Kind is ConfigNodeKind.DataExpand)
+                {
+                    reason = "DATA_EXPAND is not built yet";
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static IEnumerable<ConfigContractNode> Walk(ConfigContractNode node)
+    {
+        yield return node;
+        foreach (var child in node.Children)
+            foreach (var d in Walk(child))
+                yield return d;
+    }
+
+    /// <summary>The value of a key of the contract or, failing that, of its groups (nearest first); null when none has it.</summary>
+    public static object? Inherited(ConfigContractEvaluator evaluator, ConfigContractType type, ConfigContractSet set, string key)
+    {
+        if (ConfigScopeIndex.FindKey(type.Root, key) is { } own)
+            return evaluator.Evaluate(own.Definer, own.Entry);
+        foreach (var group in set.GroupChain(type))
+        {
+            if (ConfigScopeIndex.FindKey(group.Root, key) is { } found)
+                return evaluator.Evaluate(found.Definer, found.Entry);
+        }
+        return null;
+    }
+
+    private static double Number(ConfigContractEvaluator evaluator, ConfigContractType type, ConfigContractSet set, string key, double fallback) =>
+        Inherited(evaluator, type, set, key) is { } v ? ExprValues.ToDouble(v) : fallback;
+
+    /// <summary>The names a contract goes by for <c>GROUP</c> scopes: its groups, nearest first.</summary>
+    public static List<string> GroupNames(ConfigContractType type, ConfigContractSet set) => set.GroupChain(type).Select(g => g.Name).ToList();
+
+    public static Contract? TryMake(ConfigContractType type, ConfigContractSet set, ConfigWorld world, ContractBook book, double ut, int seed, string home, double daySeconds, out string? skip)
+    {
+        skip = null;
+        if (!IsPlayable(type, set, out var why))
+        {
+            skip = why;
+            return null;
+        }
+        for (var attempt = 0; attempt < Attempts; attempt++)
+        {
+            world.Random = new Random(unchecked(seed * 31 + attempt));
+            world.UniversalTime = ut;
+            try
+            {
+                var made = Once(type, set, world, book, ut, seed, home, daySeconds, out skip, out var retry);
+                if (made is not null || !retry)
+                    return made;
+            }
+            catch (ExprException ex)
+            {
+                skip = ex.Message;
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Contract? Once(ConfigContractType type, ConfigContractSet set, ConfigWorld world, ContractBook book, double ut, int seed, string home, double daySeconds, out string? skip, out bool retry)
+    {
+        skip = null;
+        retry = false;
+        var evaluator = new ConfigContractEvaluator(type, set, world);
+        var alive = book.Contracts.Count(c => c.TypeName == type.Name && c.IsAlive);
+        var maxSimultaneous = Number(evaluator, type, set, "maxSimultaneous", 0.0);
+        if (maxSimultaneous > 0.0 && alive >= maxSimultaneous)
+        {
+            skip = "maxSimultaneous";
+            return null;
+        }
+        var completed = book.Contracts.Count(c => c.TypeName == type.Name && c.State == ContractState.Completed);
+        var maxCompletions = Number(evaluator, type, set, "maxCompletions", 0.0);
+        if (maxCompletions > 0.0 && completed >= maxCompletions)
+        {
+            skip = "maxCompletions";
+            return null;
+        }
+        world.Prestige = Inherited(evaluator, type, set, "prestige") is { } p ? ExprValues.Text(p) : "Trivial";
+        var failures = evaluator.EvaluateAll().Where(r => r.Error is not null).ToList();
+        if (failures.Count > 0)
+        {
+            skip = failures[0].Error;
+            return null;
+        }
+        // requiredValue and uniquenessCheck of the DATA nodes (the contract's, then its groups')
+        foreach (var root in new[] { type }.Concat(set.GroupChain(type)))
+        {
+            foreach (var data in root.Root.Of(ConfigNodeKind.Data))
+            {
+                var required = !data.Has("requiredValue") || !string.Equals(data.Value("requiredValue"), "false", StringComparison.OrdinalIgnoreCase);
+                var unique = data.Value("uniquenessCheck") ?? "NONE";
+                foreach (var entry in data.DefinedValues)
+                {
+                    object? value;
+                    try
+                    {
+                        value = evaluator.Evaluate(data, entry);
+                    }
+                    catch (ExprException)
+                    {
+                        continue;
+                    }
+                    if (required && value is null)
+                    {
+                        skip = $"required value {entry.Key} is empty";
+                        return null;
+                    }
+                    if (value is not null && unique != "NONE" && Taken(book, type, set, entry.Key, ConfigValueCodec.Encode(value), unique))
+                    {
+                        skip = $"value {entry.Key} is already used ({unique})";
+                        retry = true;
+                        return null;
+                    }
+                }
+            }
+        }
+        var contractBody = Inherited(evaluator, type, set, "targetBody") is { } bodyValue ? ExprValues.Text(bodyValue) : null;
+        if (ConfigRequirements.FirstUnmet(type, set, evaluator, book, contractBody, home) is { } unmet)
+        {
+            skip = "requirement " + unmet;
+            return null;
+        }
+        return Build(type, set, evaluator, world, ut, seed, daySeconds, contractBody);
+    }
+
+    private static bool Taken(ContractBook book, ConfigContractType type, ConfigContractSet set, string key, JToken? value, string check)
+    {
+        var groups = GroupNames(type, set);
+        var wantsActive = check.EndsWith("_ACTIVE", StringComparison.Ordinal);
+        var byGroup = check.StartsWith("GROUP", StringComparison.Ordinal);
+        foreach (var other in book.Contracts)
+        {
+            if (other.Config is not { } data || (wantsActive ? !other.IsAlive : other.State is ContractState.Declined or ContractState.Withdrawn or ContractState.Cancelled))
+                continue;
+            if (byGroup ? !data.Groups.Intersect(groups).Any() : other.TypeName != type.Name)
+                continue;
+            foreach (var (id, token) in data.Values)
+            {
+                var bar = id.LastIndexOf('|');
+                if (bar >= 0 && id[(bar + 1)..] == key && JToken.DeepEquals(token, value))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static string Text(ConfigContractEvaluator evaluator, ConfigContractType type, ConfigContractSet set, string key) =>
+        Inherited(evaluator, type, set, key) is { } v ? ExprValues.Text(v) : "";
+
+    /// <summary>A text that is a dictionary key stays one; any other text is shown as it is (the <c>=</c> prefix <see cref="ContractTexts.Render"/> reads).</summary>
+    public static string Mark(string text) => text.StartsWith("#", StringComparison.Ordinal) ? text : "=" + text;
+
+    private static Contract Build(ConfigContractType type, ConfigContractSet set, ConfigContractEvaluator evaluator, ConfigWorld world, double ut, int seed, double daySeconds, string? contractBody)
+    {
+        var prestige = Enum.TryParse<ContractPrestige>(world.Prestige, true, out var level) ? level : ContractPrestige.Trivial;
+        double Reward(string key) => System.Math.Max(0.0, Number(evaluator, type, set, key, 0.0));
+        var contract = new Contract
+        {
+            TypeName = type.Name,
+            State = ContractState.Offered,
+            Prestige = prestige,
+            Agent = Text(evaluator, type, set, "agent"),
+            Body = contractBody,
+            TitleKey = Mark(Text(evaluator, type, set, "title")),
+            SynopsisKey = Mark(Text(evaluator, type, set, "synopsis")),
+            CompleteKey = Mark(Text(evaluator, type, set, "completedMessage")),
+            Seed = seed,
+            OfferedUt = ut,
+            Rewards = new ContractRewards
+            {
+                AdvanceFunds = Reward("advanceFunds"),
+                RewardFunds = Reward("rewardFunds"),
+                RewardScience = Reward("rewardScience"),
+                RewardReputation = Reward("rewardReputation"),
+                FailureFunds = Reward("failureFunds"),
+                FailureReputation = Reward("failureReputation"),
+            },
+        };
+        var maxExpiry = Number(evaluator, type, set, "maxExpiry", 0.0);
+        if (maxExpiry > 0.0)
+        {
+            var minExpiry = System.Math.Min(Number(evaluator, type, set, "minExpiry", maxExpiry), maxExpiry);
+            contract.ExpireUt = ut + (minExpiry + (maxExpiry - minExpiry) * world.Random.NextDouble()) * daySeconds;
+        }
+        if (Inherited(evaluator, type, set, "deadline") is { } deadline && ExprValues.ToDouble(deadline) > 0.0)
+            contract.DeadlineSeconds = ExprValues.ToDouble(deadline);
+        var data = new ConfigContractData { TypeName = type.Name, Values = evaluator.ExportMemo(), Groups = GroupNames(type, set) };
+        contract.Config = data;
+        ConfigRows.Build(contract, data, type, evaluator, world);
+        return contract;
+    }
+}

@@ -301,6 +301,9 @@ public static class FlightSessionBootstrap
         {
             session.ContractCatalogue = Periapsis.Data.Contracts.ContractsCatalogue.FromInstall(root);
             session.ContractTexts = new Periapsis.Sim.Contracts.ContractTexts(localization);
+            // Plan 1399: Contract Configurator packs (CONTRACT_TYPE / CONTRACT_GROUP nodes of GameData), read on the first offer.
+            session.ConfigContractSource = new Lazy<Periapsis.Sim.Contracts.Config.ConfigContractSet?>(() =>
+                Periapsis.Sim.Contracts.Config.ConfigContractLoader.Load(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)) is { Types.Count: > 0 } set ? set : null);
             foreach (var problem in session.ContractCatalogue.Problems)
                 log.Warn("[Periapsis] Contracts.cfg: " + problem);
         }

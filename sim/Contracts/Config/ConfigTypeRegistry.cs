@@ -42,6 +42,8 @@ public static class ConfigTypeRegistry
         "completionText", "preWaitText", "waitingText", "displayName", "tooltip", "agent",
         // names and paths: text, where a '-' or a '/' must not read as arithmetic
         "name", "group", "icon", "tag", "sortKey", "disabledContractType",
+        // plan 1399: part and module names carry dashes (<c>scansat-radar-1</c>): text, not a difference
+        "part", "partModule", "partModuleType", "contractType",
     };
 
     /// <summary>What type a contract key's value is converted to: the keys the stock contract machinery reads (rewards, expiry, counts, flags, the target).</summary>
@@ -73,8 +75,8 @@ public static class ConfigTypeRegistry
                 all.Add(k);
             t[(kind, name)] = new ConfigTypeInfo(kind, name, slice, implemented, all, subNodes.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal));
         }
-        void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes);
-        void R(string name, string keys) => Add(ConfigNodeKind.Requirement, name, 2, keys, "", name == "Expression");
+        void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes, slice == 1);
+        void R(string name, string keys) => Add(ConfigNodeKind.Requirement, name, 2, keys, "", true);
         void B(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Behaviour, name, slice, keys, subNodes, name == "Expression");
 
         // parameters (slice numbers: plan 1394 section 5, ContractRank)

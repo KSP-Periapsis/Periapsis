@@ -354,6 +354,8 @@ public sealed class ContractTexts
     {
         if (string.IsNullOrEmpty(key))
             return "";
+        if (key[0] == '=')
+            return key[1..]; // plan 1399: a Contract Configurator text, already resolved: not a dictionary key
         if (key.IndexOf('+') > 0 && key[0] == '#')
             return string.Join(" ", key.Split('+').Select(part => Render(part, args)));
         var list = args is null ? Array.Empty<string>() : args.Select(Argument).ToArray();

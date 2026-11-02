@@ -44,6 +44,69 @@ public sealed class ConfigContractEvaluator : IRefResolver
 
     public int IteratorIndex { get; }
 
+    // ---- plan 1399: node paths and the memo as saved values -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// A stable name for a node: the contract's own nodes are the child indices from the root (<c>2/0/1</c>), a node of a group <c>g:Name/2</c> (the contract itself is <c>/</c> with no indices: <c>""</c>).
+    /// </summary>
+    public string PathOf(ConfigContractNode node)
+    {
+        var indices = new List<int>();
+        var n = node;
+        while (n.Parent is { } parent)
+        {
+            indices.Insert(0, parent.Children.ToList().IndexOf(n));
+            n = parent;
+        }
+        var prefix = ReferenceEquals(n, Contract.Root) ? "" : "g:" + (Set.Groups.Values.FirstOrDefault(g => ReferenceEquals(g.Root, n))?.Name ?? "?") + "/";
+        return prefix + string.Join("/", indices);
+    }
+
+    /// <summary>The node a <see cref="PathOf"/> name stands for, or null.</summary>
+    public ConfigContractNode? NodeAt(string path)
+    {
+        ConfigContractNode n;
+        if (path.StartsWith("g:", StringComparison.Ordinal))
+        {
+            var slash = path.IndexOf('/');
+            var name = slash < 0 ? path[2..] : path[2..slash];
+            if (!Set.Groups.TryGetValue(name, out var g))
+                return null;
+            n = g.Root;
+            path = slash < 0 ? "" : path[(slash + 1)..];
+        }
+        else
+        {
+            n = Contract.Root;
+        }
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!int.TryParse(part, out var i) || i < 0 || i >= n.Children.Count)
+                return null;
+            n = n.Children[i];
+        }
+        return n;
+    }
+
+    /// <summary>Every value evaluated so far, by <c>path|key</c>, as saved values.</summary>
+    public Dictionary<string, Newtonsoft.Json.Linq.JToken?> ExportMemo() =>
+        _memo.ToDictionary(kv => PathOf(kv.Key.Item1) + "|" + kv.Key.Item2, kv => ConfigValueCodec.Encode(kv.Value), StringComparer.Ordinal);
+
+    /// <summary>Puts saved values back as the evaluated ones (what a contract made at the offer keeps for its life).</summary>
+    public void ImportMemo(IReadOnlyDictionary<string, Newtonsoft.Json.Linq.JToken?> values)
+    {
+        foreach (var (id, token) in values)
+        {
+            var bar = id.LastIndexOf('|');
+            if (bar < 0 || NodeAt(id[..bar]) is not { } node)
+                continue;
+            _memo[(node, id[(bar + 1)..])] = ConfigValueCodec.Decode(token, World);
+        }
+    }
+
+    /// <summary>Evaluates an entry again, fresh and not remembered (a value read at run time: an <c>Expression</c> that reads the data store).</summary>
+    public object? EvaluateLive(ConfigContractNode node, ConfigEntry entry) => Compute(node, entry);
+
     /// <summary>The evaluation context for an expression sitting in <paramref name="node"/>.</summary>
     public ExprContext ContextFor(ConfigContractNode node, bool storeIdentifiers = false) =>
         new(World, this) { Scope = ConfigScopeIndex.ScopeOf(node), IteratorIndex = IteratorIndex, StoreIdentifiers = storeIdentifiers };

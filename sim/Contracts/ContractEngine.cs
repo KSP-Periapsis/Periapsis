@@ -222,6 +222,7 @@ public sealed partial class ContractEngine
         c.DeadlineUt = c.DeadlineSeconds is double span ? ut + span : null;
         AdjustWeight(c.TypeName, _tuning.WeightAcceptDelta);
         SnapshotExclusions(c, current);
+        OnConfigAccepted(c, current); // plan 1399
         var reward = _rewards.Apply(new CareerReward(RewardReason.ContractAdvance, c.TitleKey, Funds: c.Rewards.AdvanceFunds));
         _save?.Invoke();
         Raise(ContractNoticeKind.Accepted, c, reward: reward);
@@ -424,6 +425,7 @@ public sealed partial class ContractEngine
         var fraction = _rewards.Reputation?.Fraction ?? 0.5;
         var attempts = 0;
         var maxAttempts = System.Math.Max(8, _tuning.OfferTarget * 6);
+        var configPool = BuildConfigPool(ut); // plan 1399: one candidate per contract group of the Contract Configurator packs
         while (_book.OfferedContracts.Count() < _tuning.OfferTarget && attempts++ < maxAttempts)
         {
             var rng = new ContractRandom(_book.Seed, _book.Round, _book.NextId + attempts);
@@ -433,6 +435,7 @@ public sealed partial class ContractEngine
                 if (_generator.TryMake(_book, world, type, rng, ut, fraction) is { } made1)
                     candidates.Add(made1);
             }
+            candidates.AddRange(configPool);
             if (candidates.Count == 0)
                 break;
             // Plan 588 (owner): the pool holds a mix by stars, scaled by its size (8 offers: two of 2 stars, one of 3). While a level the progress allows is short, only offers of a short level are taken
@@ -452,6 +455,7 @@ public sealed partial class ContractEngine
             }
             var pick = candidates[rng.PickWeighted(candidates.Select(c => WeightOf(c.TypeName)).ToList())];
             Add(pick);
+            configPool.Remove(pick);
             made++;
         }
         // The minimum rule: a game must not be left with nothing to do while anything is eligible.
@@ -484,6 +488,7 @@ public sealed partial class ContractEngine
         c.Id = _book.NextId++;
         _book.AssignNumber(c);
         _book.Contracts.Add(c);
+        Fire(c, "CONTRACT_OFFERED", c.OfferedUt); // plan 1399: a configured contract's triggers
         Raise(ContractNoticeKind.Offered, c);
     }
 

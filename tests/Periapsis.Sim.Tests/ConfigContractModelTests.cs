@@ -236,11 +236,14 @@ CONTRACT_TYPE
         var c = report.Contracts.Single();
         Assert.Empty(c.Problems);
         Assert.True(c.Ready);
-        Assert.False(c.Playable);
-        Assert.Contains(new PendingType(ConfigNodeKind.Parameter, "VesselParameterGroup", 1), c.Pending);
-        Assert.DoesNotContain(c.Pending, p => p.Name == "Expression");
+        // plan 1399: the group, ReachState and Expression types it uses all have runtime bodies
+        Assert.True(c.Playable);
+        Assert.Empty(c.Pending);
         Assert.Equal(1, report.Ready);
-        Assert.Equal(0, report.Playable);
+        Assert.Equal(1, report.Playable);
+        var withWaypoints = ConfigContractValidator.Validate(Load("CONTRACT_TYPE\n{\n name = W\n BEHAVIOUR\n {\n  name = G\n  type = WaypointGenerator\n }\n PARAMETER\n {\n  name = V\n  type = VisitWaypoint\n }\n}\n"), ConfigWorld.Fake()).Contracts.Single();
+        Assert.False(withWaypoints.Playable);
+        Assert.Contains(new PendingType(ConfigNodeKind.Parameter, "VisitWaypoint", 3), withWaypoints.Pending);
     }
 
     [Fact]
@@ -263,11 +266,15 @@ CONTRACT_TYPE
     }
 
     [Fact]
-    public void The_registry_knows_the_corpus_types_and_only_the_expression_ones_have_bodies()
+    public void The_registry_knows_the_corpus_types_and_slices_one_and_two_have_bodies()
     {
         Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter));
         Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement));
         Assert.Equal(11, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Behaviour));
-        Assert.Equal(new[] { "Expression", "Expression" }, ConfigTypeRegistry.All.Where(t => t.Implemented).Select(t => t.Name));
+        // plan 1399: 19 parameter types (slice 1), all 23 requirement types (slice 2) and the Expression behaviour
+        Assert.Equal(19, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
+        Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement && t.Implemented));
+        Assert.Equal(new[] { "Expression" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name));
+        Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Equal(1, t.Slice));
     }
 }

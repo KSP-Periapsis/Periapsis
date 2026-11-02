@@ -36,77 +36,109 @@ public sealed record NodeRefValue(string Kind, string Name, string Type);
 /// </summary>
 public sealed class ConfigWorld
 {
-    public IReadOnlyList<ContractBodyInfo> Bodies { get; init; } = System.Array.Empty<ContractBodyInfo>();
+    public IReadOnlyList<ContractBodyInfo> Bodies { get; set; } = System.Array.Empty<ContractBodyInfo>();
 
-    public IReadOnlyList<VesselObservation> Vessels { get; init; } = System.Array.Empty<VesselObservation>();
+    public IReadOnlyList<VesselObservation> Vessels { get; set; } = System.Array.Empty<VesselObservation>();
 
-    public IReadOnlyList<KerbalValue> Kerbals { get; init; } = System.Array.Empty<KerbalValue>();
+    public IReadOnlyList<KerbalValue> Kerbals { get; set; } = System.Array.Empty<KerbalValue>();
 
-    public IReadOnlyList<PartValue> Parts { get; init; } = System.Array.Empty<PartValue>();
+    public IReadOnlyList<PartValue> Parts { get; set; } = System.Array.Empty<PartValue>();
 
-    public IReadOnlyList<ExperimentValue> Experiments { get; init; } = System.Array.Empty<ExperimentValue>();
+    public IReadOnlyList<ExperimentValue> Experiments { get; set; } = System.Array.Empty<ExperimentValue>();
 
-    public IReadOnlyList<ResearchSubjectOption> Subjects { get; init; } = System.Array.Empty<ResearchSubjectOption>();
+    public IReadOnlyList<ResearchSubjectOption> Subjects { get; set; } = System.Array.Empty<ResearchSubjectOption>();
 
     /// <summary>The biomes of a body (key, display name); empty when the game cannot say.</summary>
-    public Func<string, IReadOnlyList<BiomeValue>>? BiomesOf { get; init; }
+    public Func<string, IReadOnlyList<BiomeValue>>? BiomesOf { get; set; }
 
     /// <summary>Whether the player has reached a body in a progress sense: <c>REACHED</c>, <c>ORBITED</c>, <c>LANDED</c>, <c>ESCAPED</c> or <c>RETURNED_FROM</c> (plan 588's progress tree).</summary>
-    public Func<string, string, bool>? BodyProgress { get; init; }
+    public Func<string, string, bool>? BodyProgress { get; set; }
 
     /// <summary>The next bodies the player has not reached yet, nearest first.</summary>
-    public Func<int, IReadOnlyList<string>>? NextUnreached { get; init; }
+    public Func<int, IReadOnlyList<string>>? NextUnreached { get; set; }
 
-    public Func<string, double>? SemiMajorAxisOf { get; init; }
+    public Func<string, double>? SemiMajorAxisOf { get; set; }
 
-    public Func<string, double>? MassOf { get; init; }
+    public Func<string, double>? MassOf { get; set; }
 
     /// <summary>The altitude where a body's science changes from flying to space, and from low flying to high flying (the body's science values).</summary>
-    public Func<string, double>? SpaceThresholdOf { get; init; }
+    public Func<string, double>? SpaceThresholdOf { get; set; }
 
-    public Func<string, double>? FlyingThresholdOf { get; init; }
+    public Func<string, double>? FlyingThresholdOf { get; set; }
 
-    public Func<string, double>? RotationPeriodOf { get; init; }
+    public Func<string, double>? RotationPeriodOf { get; set; }
 
     /// <summary>True when the body can host the orbit named (<c>Kolniya</c>, <c>Tundra</c>, <c>Synchronous</c> with eccentricity in the second number).</summary>
-    public Func<string, string, double, bool>? CanHaveOrbit { get; init; }
+    public Func<string, string, double, bool>? CanHaveOrbit { get; set; }
 
-    public Func<string, bool>? OrbitalSurveyComplete { get; init; }
+    public Func<string, bool>? OrbitalSurveyComplete { get; set; }
 
     /// <summary>Antenna power of a vessel: <c>transmit</c> or <c>relay</c>, in the game's units.</summary>
-    public Func<VesselObservation, string, double>? AntennaPower { get; init; }
+    public Func<VesselObservation, string, double>? AntennaPower { get; set; }
 
     /// <summary>Where a vessel is over its body (latitude and longitude, degrees).</summary>
-    public Func<VesselObservation, LocationValue?>? VesselLocation { get; init; }
+    public Func<VesselObservation, LocationValue?>? VesselLocation { get; set; }
 
     /// <summary>The vessel a name stands for: one a <c>VesselParameterGroup</c> <c>define</c>d under that name (<c>Vessel(BaseRover)</c>, <c>[BaseRover]</c>); null when none is.</summary>
-    public Func<string, VesselObservation?>? DefinedVessel { get; init; }
+    public Func<string, VesselObservation?>? DefinedVessel { get; set; }
 
     /// <summary>The science already collected from a subject (the ledger's total for it); 0 when the game cannot say.</summary>
-    public Func<ResearchSubjectOption, double>? SubjectCollected { get; init; }
+    public Func<ResearchSubjectOption, double>? SubjectCollected { get; set; }
 
     /// <summary>The places in a biome that are hard to reach (<c>Biome.DifficultLocations()</c>).</summary>
-    public Func<BiomeValue, IReadOnlyList<LocationValue>>? DifficultLocationsOf { get; init; }
+    public Func<BiomeValue, IReadOnlyList<LocationValue>>? DifficultLocationsOf { get; set; }
 
     /// <summary>The biome at a place; null when the game cannot say.</summary>
-    public Func<LocationValue, BiomeValue?>? BiomeAt { get; init; }
+    public Func<LocationValue, BiomeValue?>? BiomeAt { get; set; }
 
     /// <summary>What a named node of the contract generated (<c>Waypoints</c>, <c>Kerbals</c>); follow-ups C and D fill it. Empty here.</summary>
-    public Func<string, string, IReadOnlyList<object>>? NodeOutputs { get; init; }
+    public Func<string, string, IReadOnlyList<object>>? NodeOutputs { get; set; }
 
-    public double Funds { get; init; }
+    // ---- plan 1399: what the runtime reads beyond the expression language ----------------------------------------------------------------
 
-    public double StartingFunds { get; init; } = 25000;
+    /// <summary>The key of the vessel the player flies (a parameter outside a <c>VesselParameterGroup</c> tracks it); null when none.</summary>
+    public Func<string?>? PrimaryVesselKey { get; set; }
 
-    public double Reputation { get; init; }
+    /// <summary>The height of the ground above sea level at a place (body, latitude, longitude in degrees); null when the game cannot say.</summary>
+    public Func<string, double, double, double?>? TerrainHeight { get; set; }
 
-    public double StartingReputation { get; init; }
+    /// <summary>True when the tech node or part named has been researched (<c>TechResearched</c>).</summary>
+    public Func<string, bool>? TechResearched { get; set; }
 
-    public double Science { get; init; }
+    /// <summary>The level of a space centre building by its install name (<c>TrackingStation</c>, <c>MissionControl</c>, ...); 1 when the game cannot say.</summary>
+    public Func<string, int>? FacilityLevel { get; set; }
 
-    public double StartingScience { get; init; }
+    /// <summary>True when part <c>a</c> carries module <c>b</c>.</summary>
+    public Func<string, string, bool>? PartHasModule { get; set; }
 
-    public double UniversalTime { get; init; }
+    /// <summary>True when an unlocked part carries the module named.</summary>
+    public Func<string, bool>? ModuleUnlocked { get; set; }
+
+    /// <summary>True when the part named is unlocked.</summary>
+    public Func<string, bool>? PartUnlocked { get; set; }
+
+    /// <summary>True when an unlocked part gives the capability named (<c>antenna</c>, <c>dock</c>, <c>power</c>).</summary>
+    public Func<string, bool>? CapabilityUnlocked { get; set; }
+
+    /// <summary>The contracts of a type that were completed (finished contracts of the book): how many, and when the last one finished; for the <c>CompleteContract</c> requirement.</summary>
+    public Func<string, (int Count, double? LastUt)>? CompletedContracts { get; set; }
+
+    /// <summary>The number of contracts of the type that are offered or accepted now.</summary>
+    public Func<string, int>? ActiveContracts { get; set; }
+
+    public double Funds { get; set; }
+
+    public double StartingFunds { get; set; } = 25000;
+
+    public double Reputation { get; set; }
+
+    public double StartingReputation { get; set; }
+
+    public double Science { get; set; }
+
+    public double StartingScience { get; set; }
+
+    public double UniversalTime { get; set; }
 
     /// <summary>The prestige of the contract being evaluated: <c>Trivial</c>, <c>Significant</c> or <c>Exceptional</c>.</summary>
     public string Prestige { get; set; } = "Trivial";
@@ -115,9 +147,9 @@ public sealed class ConfigWorld
     public double ContractMultiplier { get; set; } = 1.0;
 
     /// <summary>The persistent data store (<c>$name</c>): written by the <c>Expression</c> behaviour, kept in the save.</summary>
-    public IDictionary<string, object?> Store { get; init; } = new Dictionary<string, object?>(StringComparer.Ordinal);
+    public IDictionary<string, object?> Store { get; set; } = new Dictionary<string, object?>(StringComparer.Ordinal);
 
-    public Random Random { get; init; } = new();
+    public Random Random { get; set; } = new();
 
     public ContractBodyInfo? Body(string name) => Bodies.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -129,6 +161,12 @@ public sealed class ConfigWorld
         Bodies = info.Bodies,
         Vessels = info.FleetNow,
         Random = random ?? new Random(),
+        TerrainHeight = info.TerrainHeightAt,
+        PartHasModule = info.PartHasModule,
+        ModuleUnlocked = info.UnlockedPartHasModule,
+        PartUnlocked = info.PartUnlocked,
+        CapabilityUnlocked = info.HasUnlockedCapability,
+        SpaceThresholdOf = body => info.Find(body)?.AtmosphereTop ?? 0.0,
     };
 
     /// <summary>

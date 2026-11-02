@@ -4924,6 +4924,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 World.ReplaceVessel(target, otherLive.ToRails(body.Mu, World.Vessels[target].Vessel.Name));
         }
 
+        var dockedA = ContractsActive ? ContractObservationOfPrimary()?.Key : null; // plan 1399: keys before the merge
+        var dockedB = ContractsActive && target < World.Vessels.Count ? ContractObservationOf(target)?.Key : null;
         var result = World.TryDock(
             PrimaryVesselIndex, target, DockMaxDistanceMetres, DockMaxRelSpeedMetresPerSecond);
         if (!result.Success)
@@ -4931,6 +4933,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             LastDockFailureReason = result.Reason;
             return false;
         }
+        ContractsDocked(dockedA, dockedB);
 
         TargetVesselIndex = null;
         // Plan 286: with the target gone the docking view (target velocity on the navball) has nothing to show; back to the automatic view.

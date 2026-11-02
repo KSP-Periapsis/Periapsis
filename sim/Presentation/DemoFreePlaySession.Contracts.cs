@@ -80,6 +80,9 @@ public sealed partial class DemoFreePlaySession
             Host = new StrandedHost(this),
             ActiveLimit = () => ActiveContractLimit,
             OfferProgressChain = true,
+            // Plan 1399: the Contract Configurator packs, when the install has any (the set is read on the first offer)
+            ConfigContracts = new Lazy<Periapsis.Sim.Contracts.Config.ConfigContractSet?>(() => ConfigContractSource?.Value),
+            ConfigWorldProvider = BuildConfigWorld,
         };
         Contracts = engine;
         engine.Notice += OnContractNotice;

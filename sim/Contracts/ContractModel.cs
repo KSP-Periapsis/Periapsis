@@ -114,6 +114,9 @@ public enum ParameterKind
 
     /// <summary>Plan 1120 (the install's CometSample type): a sample of a comet of one orbit type is transmitted or recovered.</summary>
     SampleComet,
+
+    /// <summary>Plan 1399: a row of a Contract Configurator contract's parameter tree (its text is <see cref="ContractParameter.TitleKey"/> after a <c>=</c>; the tree itself is <see cref="Contract.Config"/>).</summary>
+    Configured,
 }
 
 /// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
@@ -414,6 +417,10 @@ public sealed class ContractParameter
     /// <summary>The vessel that met the parameter, when it was one (display only).</summary>
     [JsonProperty("metBy", NullValueHandling = NullValueHandling.Ignore)]
     public string? MetBy { get; set; }
+
+    /// <summary>Plan 1399: the node path of a <see cref="ParameterKind.Configured"/> row in the contract's parameter tree (<c>0/2</c>); null for the typed kinds.</summary>
+    [JsonProperty("path", NullValueHandling = NullValueHandling.Ignore)]
+    public string? NodePath { get; set; }
 }
 
 /// <summary>
@@ -551,6 +558,10 @@ public sealed class Contract
     [JsonProperty("spawnedPeople")]
     public List<string> SpawnedPeople { get; set; } = new();
 
+    /// <summary>Plan 1399: what a Contract Configurator contract keeps beyond the typed fields (its resolved values, the state of its parameter tree); null for every other contract.</summary>
+    [JsonProperty("config", NullValueHandling = NullValueHandling.Ignore)]
+    public Periapsis.Sim.Contracts.Config.ConfigContractData? Config { get; set; }
+
     [JsonIgnore]
     public bool IsMilestone => string.Equals(TypeName, ContractTypes.Progression, StringComparison.Ordinal);
 
@@ -679,6 +690,22 @@ public sealed class ContractBook
     [JsonProperty("nextGenerationUt")]
     public double NextGenerationUt { get; set; }
 
+    /// <summary>Plan 1399: the data store of the Contract Configurator layer (<c>$name</c> values written by <c>Expression</c> behaviours), as JSON values.</summary>
+    [JsonProperty("store")]
+    public Dictionary<string, Newtonsoft.Json.Linq.JToken?> Store { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 1399: the names a <c>VesselParameterGroup</c> <c>define</c>d, mapped to the vessel's key.</summary>
+    [JsonProperty("defined")]
+    public Dictionary<string, string> Defined { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 1399: progress facts the stock milestones do not keep (<c>Escape:Kerbin</c>, <c>Spacewalk</c>, <c>SurfaceEVA:Mun</c>, <c>Docking</c>, <c>Rendezvous</c>, <c>ReturnFromOrbit:Mun</c>, <c>ReturnFromSurface:Mun</c>).</summary>
+    [JsonProperty("progress")]
+    public List<string> Progress { get; set; } = new();
+
+    /// <summary>Plan 1399: what each vessel has done that a progress fact needs (<c>orbit:Mun</c>, <c>landed:Mun</c>), by the vessel's key.</summary>
+    [JsonProperty("vesselHistory")]
+    public Dictionary<string, List<string>> VesselHistory { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>The short numbers go 1 to this, then round again (plan 484).</summary>
     public const int MaxShortNumber = 99;
 
@@ -755,5 +782,9 @@ public sealed class ContractBook
         Seed = other.Seed;
         Round = other.Round;
         NextGenerationUt = other.NextGenerationUt;
+        Store = other.Store;
+        Defined = other.Defined;
+        Progress = other.Progress;
+        VesselHistory = other.VesselHistory;
     }
 }

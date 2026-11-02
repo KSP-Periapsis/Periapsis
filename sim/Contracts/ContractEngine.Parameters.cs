@@ -17,9 +17,15 @@ public sealed partial class ContractEngine
     public void Observe(double ut, IReadOnlyList<VesselObservation> vessels)
     {
         ObserveMilestones(ut, vessels);
+        UpdateConfigProgress(vessels);
         var changed = false;
         foreach (var c in _book.ActiveContracts.ToList())
         {
+            if (c.Config is not null)
+            {
+                changed |= ObserveConfig(c, ut, vessels); // plan 1399: a Contract Configurator contract's tree
+                continue;
+            }
             changed |= PruneExclusions(c, vessels);
             changed |= EvaluateVessels(c, ut, vessels);
         }
@@ -621,6 +627,7 @@ public sealed partial class ContractEngine
     public void OnFlagPlanted(string body, double ut)
     {
         ReachMilestone("Flag:" + body, body, ut);
+        ConfigMark("PlantFlag", ut);
         foreach (var c in _book.ActiveContracts.ToList())
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.PlantFlag && p.State == ParameterState.Incomplete && p.Body == body).ToList())
@@ -742,6 +749,7 @@ public sealed partial class ContractEngine
     /// </summary>
     public void OnPartsLost(IReadOnlyList<string> partIds, double ut)
     {
+        ConfigMark("VesselDestroyed", ut);
         foreach (var c in _book.ActiveContracts.ToList())
         {
             if (c.SpawnedPartId is not { } id || !partIds.Contains(id))
