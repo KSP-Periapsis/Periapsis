@@ -14,11 +14,17 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public sealed class PartHeatNodes
 {
+    /// <summary>Plan 1409: what a part is in a resource transfer.</summary>
+    public enum TransferMark { None, From, To }
+
     private readonly List<MeshInstance3D> _meshes = new();
     private StandardMaterial3D? _overlay;
     private HeatTintColor _applied = new(0, 0, 0, -1);
     private StandardMaterial3D? _highlight;
     private bool _highlighted;
+    private TransferMark _mark;
+    private StandardMaterial3D? _fromMaterial;
+    private StandardMaterial3D? _toMaterial;
     private bool _dirty;
 
     /// <summary>Plan 448: the char of an ablative shield, carried with the heat tint through a rebuild of the vessel's nodes; null for a part with none.</summary>
@@ -76,11 +82,30 @@ public sealed class PartHeatNodes
         }
         // The highlight rides as the heat overlay's next pass, or alone.
         _highlight ??= Ui.UiKit.PartHighlightMaterial();
+        // Plan 1409: a transfer mark replaces the hover colour with its own.
+        StandardMaterial3D? shown = _mark switch
+        {
+            TransferMark.From => _fromMaterial ??= Ui.UiKit.PartTintMaterial(Ui.UiTheme.TransferFromTint),
+            TransferMark.To => _toMaterial ??= Ui.UiKit.PartTintMaterial(Ui.UiTheme.TransferToTint),
+            _ => _highlighted ? _highlight : null,
+        };
         if (_overlay is not null)
-            _overlay.NextPass = _highlighted ? _highlight : null;
-        Material? slot = color.A > 0f ? _overlay : _highlighted ? _highlight : null;
+            _overlay.NextPass = shown;
+        Material? slot = color.A > 0f ? _overlay : shown;
         foreach (var mesh in _meshes)
             mesh.MaterialOverlay = slot;
+    }
+
+    /// <summary>Plan 1409: the part's role in a resource transfer (its own colour), None for no mark.</summary>
+    public TransferMark Mark => _mark;
+
+    /// <summary>Plan 1409: marks the part as a transfer's source or target, or clears it; writes nothing when unchanged, takes effect at the next <see cref="Apply"/>.</summary>
+    public void SetMark(TransferMark mark)
+    {
+        if (_mark == mark)
+            return;
+        _mark = mark;
+        _dirty = true;
     }
 
     /// <summary>Draws the part highlighted (the cursor is over it) or not; takes effect at the next <see cref="Apply"/>.</summary>

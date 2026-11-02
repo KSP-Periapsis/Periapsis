@@ -603,13 +603,16 @@ public static class UiKit
     }
 
     /// <summary>The material a hovered part is highlighted with (plan 268): unshaded, additive, in <see cref="UiTheme.PartHighlight"/>.</summary>
-    public static StandardMaterial3D PartHighlightMaterial() => new()
+    public static StandardMaterial3D PartHighlightMaterial() => PartTintMaterial(UiTheme.PartHighlight);
+
+    /// <summary>Plan 1409: an additive unshaded overlay of one colour, for a part highlighted by a transfer.</summary>
+    public static StandardMaterial3D PartTintMaterial(Color color) => new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
         Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
         BlendMode = BaseMaterial3D.BlendModeEnum.Add,
         CullMode = BaseMaterial3D.CullModeEnum.Back,
-        AlbedoColor = UiTheme.PartHighlight,
+        AlbedoColor = color,
     };
 
     /// <summary>A horizontal slider from 0 to 1 in hundredths (the thrust limit), <paramref name="value"/> set without a signal.</summary>

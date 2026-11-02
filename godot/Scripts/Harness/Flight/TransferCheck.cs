@@ -30,6 +30,7 @@ public sealed class TransferCheck
 
     private readonly DemoFreePlaySession _session;
     private readonly Hud _hud;
+    private readonly VesselNodes _vessel;
     private readonly Action<string> _saveShot;
     private readonly string _outDir;
     private readonly Action _finish;
@@ -47,10 +48,11 @@ public sealed class TransferCheck
     /// <summary>True when a held rule failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
-    public TransferCheck(DemoFreePlaySession session, Hud hud, Action<string> saveShot, string outDir, Action finish)
+    public TransferCheck(DemoFreePlaySession session, Hud hud, VesselNodes vessel, Action<string> saveShot, string outDir, Action finish)
     {
         _session = session;
         _hud = hud;
+        _vessel = vessel;
         _saveShot = saveShot;
         _outDir = outDir;
         _finish = finish;
@@ -113,6 +115,22 @@ public sealed class TransferCheck
             case "res-opened":
                 if (t >= _stageAt + 0.6)
                     ResourcesStart(t);
+                break;
+            case "res-early":
+                if (t >= _stageAt + 0.25)
+                    ResourcesEarly(t);
+                break;
+            case "res-craft":
+                if (t >= _stageAt + 0.6)
+                    ResourcesCraft(t);
+                break;
+            case "res-hover":
+                if (t >= _stageAt + 0.5)
+                    ResourcesHover(t);
+                break;
+            case "res-stopped":
+                if (t >= _stageAt + 0.5)
+                    ResourcesStopped(t);
                 break;
             case "res-running":
                 if (t >= _stageAt + 2.0)
@@ -212,6 +230,7 @@ public sealed class TransferCheck
         // A resource two parts hold, and a pair of its holders in one stage with fuel to give and room to take (the destination is made half full first).
         var found = false;
         var bestAmount = 0.0;
+        var bestSame = false;
         foreach (var part in Parts)
         {
             foreach (var resource in ResourceTransfer.MovableResources(inv, part.PartInstanceId))
@@ -223,9 +242,11 @@ public sealed class TransferCheck
                         continue;
                     var path = _session.TransferPathBetween(0, part.PartInstanceId, other);
                     var give = ResourceTransfer.Held(inv, resource, part.PartInstanceId).Amount;
-                    if (path.IsLocal && give > 5 && give > bestAmount)
+                    // Plan 1409: a pair with one display name is the better case (the rows then differ only by their number).
+                    var same = part.PartName == Parts.First(p => p.PartInstanceId == other).PartName;
+                    if (path.IsLocal && give > 5 && ((same && !bestSame) || (same == bestSame && give > bestAmount)))
                     {
-                        (_resource, _a, _b, found, bestAmount) = (resource, part.PartInstanceId, other, true, give);
+                        (_resource, _a, _b, found, bestAmount, bestSame) = (resource, part.PartInstanceId, other, true, give, same);
                     }
                     if (_crossA is null && path.CrossesDecoupler && path.BlockedByCrossfeed && ResourceTransfer.Held(inv, resource, part.PartInstanceId).Amount > 5)
                         (_crossA, _crossB) = (part.PartInstanceId, other);
@@ -241,7 +262,7 @@ public sealed class TransferCheck
         // Make room: take the destination to a third of its capacity (the units go nowhere: the check measures the pair, not the vessel).
         var tanks = inv.Tanks.ToArray();
         for (var i = 0; i < tanks.Length; i++)
-            if (tanks[i].OwnerPartInstanceId == _b && tanks[i].Definition.Name == _resource)
+            if (tanks[i].OwnerPartInstanceId == _b && (tanks[i].Definition.Name == _resource || (_resource == ResourceTransfer.Combined && tanks[i].Definition.Name is "LiquidFuel" or "Oxidizer")))
                 tanks[i] = tanks[i].WithAmount(tanks[i].MaxAmount / 3.0);
         _session.World.ReplaceInventory(0, inv.WithTanks(tanks));
         var opened = Windows.Open(0, _a, new Vector2(40, 140));
@@ -274,11 +295,67 @@ public sealed class TransferCheck
             ["partners"] = window.PartnerIds.Count, ["outEnabled"] = outButton is { Disabled: false }, ["resource"] = window.Resource, ["status"] = window.StatusText,
         });
         Shot("transfer-resources.png");
+        Step("same-named-rows-tell-apart", window.LabelOf(_a) != window.LabelOf(_b), new Dictionary<string, object?>
+        {
+            ["a"] = window.LabelOf(_a), ["b"] = window.LabelOf(_b), ["sameDisplayName"] = _session.GetPartInfo(0, _a)?.DisplayName == _session.GetPartInfo(0, _b)?.DisplayName,
+        });
+        // Plan 1409: the cursor on Out marks this part as the source and the partner as the target.
+        outButton?.EmitSignal(Control.SignalName.MouseEntered);
+        Go("res-hover", t);
+    }
+
+    private void ResourcesHover(double t)
+    {
+        var window = Windows.ResourceTransfer!;
+        var (from, to) = MarkedParts();
+        Step("hover-marks-source-and-target-on-the-craft", from.SetEquals(new[] { _a }) && to.SetEquals(new[] { _b }), new Dictionary<string, object?>
+        {
+            ["from"] = string.Join(",", from), ["to"] = string.Join(",", to), ["expectedFrom"] = _a, ["expectedTo"] = _b,
+        });
+        Shot("transfer-highlight-hover.png");
+        _hud.Visible = false; // the craft alone, source orange and target green
+        Go("res-craft", t);
+    }
+
+    private void ResourcesCraft(double t)
+    {
+        Shot("transfer-highlight-craft.png");
+        _hud.Visible = true;
+        var window = Windows.ResourceTransfer!;
+        window.OutButton(_b)?.EmitSignal(Control.SignalName.MouseExited);
         window.RateSlider.Value = 0.5;
-        Press(outButton);
+        Press(window.OutButton(_b));
         var running = _session.ActiveResourceTransfers.Count == 1 && _session.ActiveResourceTransfers[0].RateFraction is > 0.49 and < 0.51;
         Step("resources-started-at-the-sliders-rate", running, new Dictionary<string, object?> { ["running"] = _session.ActiveResourceTransfers.Count, ["rate"] = window.RateFraction });
-        Go("res-running", t);
+        Go("res-early", t);
+    }
+
+    private void ResourcesEarly(double t)
+    {
+        // Plan 1409: while the transfer runs (the destination is a third full, so it fills within a second or two) the craft shows the pair.
+        var (from, to) = MarkedParts();
+        Step("running-transfer-marks-source-and-target-on-the-craft", _session.ActiveResourceTransfers.Count == 1 && from.SetEquals(new[] { _a }) && to.SetEquals(new[] { _b }), new Dictionary<string, object?>
+        {
+            ["from"] = string.Join(",", from), ["to"] = string.Join(",", to), ["expectedFrom"] = _a, ["expectedTo"] = _b, ["running"] = _session.ActiveResourceTransfers.Count,
+        });
+        Shot("transfer-highlight-running.png");
+        Go("res-running", _stageAt);
+    }
+
+    /// <summary>The ids of the parts drawn as a transfer's source and target now (read from the part nodes, not from the window).</summary>
+    private (HashSet<string> From, HashSet<string> To) MarkedParts()
+    {
+        var from = new HashSet<string>(StringComparer.Ordinal);
+        var to = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < _vessel.HeatTints.Count && i < _vessel.PartIds.Count; i++)
+        {
+            switch (_vessel.HeatTints[i]?.Mark)
+            {
+                case PartHeatNodes.TransferMark.From: from.Add(_vessel.PartIds[i]); break;
+                case PartHeatNodes.TransferMark.To: to.Add(_vessel.PartIds[i]); break;
+            }
+        }
+        return (from, to);
     }
 
     private static double Total(ResourceInventory inv) => inv.Tanks.Where(tank => tank.Definition.Name != "ElectricCharge").Sum(tank => tank.Amount * tank.Definition.DensityKgPerUnit);
@@ -300,6 +377,13 @@ public sealed class TransferCheck
         Shot("transfer-resources-running.png");
         Press(window?.StopButton(_resource));
         Step("resources-stopped", _session.ActiveResourceTransfers.Count == 0);
+        Go("res-stopped", t);
+    }
+
+    private void ResourcesStopped(double t)
+    {
+        var (from, to) = MarkedParts();
+        Step("marks-cleared-after-stop", from.Count == 0 && to.Count == 0, new Dictionary<string, object?> { ["from"] = from.Count, ["to"] = to.Count });
         Go("res-ran", t);
     }
 

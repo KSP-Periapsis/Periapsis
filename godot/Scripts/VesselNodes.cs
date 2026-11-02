@@ -775,6 +775,9 @@ public sealed class VesselNodes
     /// <summary>Whether the light of a part is on, by part instance id. Set by <see cref="Boot"/>.</summary>
     public Func<string, bool>? LightOn { get; set; }
 
+    /// <summary>Plan 1409: the parts a resource transfer takes from and gives to (part id to mark), or null/empty for none; the resource transfer window's marks, written to a part only when they change.</summary>
+    public IReadOnlyDictionary<string, PartHeatNodes.TransferMark>? TransferMarks { get; set; }
+
     /// <summary>The temperature over the limit of each part that has one, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
     public Func<IReadOnlyDictionary<string, double>?>? HeatRatios { get; set; }
 
@@ -1273,6 +1276,10 @@ public sealed class VesselNodes
         {
             var ratio = ForcedHeatRatio
                 ?? (heatRatios is not null && part.PartInstanceId is { } heatId && heatRatios.TryGetValue(heatId, out var r) ? r : 0.0);
+            if (TransferMarks is { Count: > 0 } marks)
+                heat.SetMark(part.PartInstanceId is { } markId && marks.TryGetValue(markId, out var mark) ? mark : PartHeatNodes.TransferMark.None);
+            else if (heat.Mark != PartHeatNodes.TransferMark.None)
+                heat.SetMark(PartHeatNodes.TransferMark.None);
             heat.Apply(ratio);
             // Plan 448: the shield's char follows the ablator left (full when no figure is known).
             if (heat.Char is { } charNodes)

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Godot;
 using Periapsis.Sim.Presentation;
@@ -41,6 +42,10 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
     private string _shown = "";
     private string _shownActive = "";
     private string _choiceSignature = "";
+    private readonly Dictionary<string, string> _labels = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, PartHeatNodes.TransferMark> _marks = new Dictionary<string, PartHeatNodes.TransferMark>();
+    private string _marksSignature = "";
+    private string? _hoverFrom, _hoverTo;
 
     /// <summary>Raised when the window was closed.</summary>
     public event Action<ResourceTransferWindow>? Finished;
@@ -167,20 +172,50 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         RefreshPartners();
         RefreshActive();
         var (amount, capacity) = ResourceTransfer.Held(_session.World.Vessels[VesselIndex].Inventory!, _resource, _partId);
-        _source.Text = _partTitle + "   " + _resource + " " + Format(amount) + " / " + Format(capacity);
+        _source.Text = LabelOf(_partId) + "   " + _resource + " " + Format(amount) + " / " + Format(capacity);
     }
 
     private static string Format(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Plan 1409: a label for each part of the list that tells same-named parts apart: the name alone when it is the only one of its name, otherwise the name and its number
+    /// ("Fuel Tank #2", counted in the craft's part order among the parts of that name the window lists, this part included).
+    /// </summary>
+    private void BuildLabels(IReadOnlyList<ResourceTransferPartner> partners)
+    {
+        _labels.Clear();
+        var order = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (_session.World.Vessels[VesselIndex].AssemblyParts is { } parts)
+        {
+            for (var i = 0; i < parts.Count; i++)
+                if (parts[i].PartInstanceId is { } id)
+                    order[id] = i;
+        }
+        var all = new List<(string Id, string Title)> { (_partId, _partTitle) };
+        foreach (var p in partners)
+            all.Add((p.PartId, p.Title));
+        foreach (var group in all.GroupBy(a => a.Title, StringComparer.Ordinal))
+        {
+            var members = group.OrderBy(m => order.TryGetValue(m.Id, out var o) ? o : int.MaxValue).ThenBy(m => m.Id, StringComparer.Ordinal).ToList();
+            for (var i = 0; i < members.Count; i++)
+                _labels[members[i].Id] = members.Count > 1 ? members[i].Title + " #" + (i + 1).ToString(CultureInfo.InvariantCulture) : members[i].Title;
+        }
+    }
+
+    /// <summary>The label of a part in this window (see <see cref="BuildLabels"/>); its display name for a part the list does not hold.</summary>
+    public string LabelOf(string partId) => _labels.TryGetValue(partId, out var label) ? label : _session.GetPartInfo(VesselIndex, partId)?.DisplayName ?? partId;
+
     private void RefreshPartners()
     {
         var partners = _session.ResourceTransferPartners(VesselIndex, _partId, _resource);
+        BuildLabels(partners);
         var signature = new StringBuilder(_resource).Append('#');
         foreach (var p in partners)
-            signature.Append(p.PartId).Append(':').Append(p.Refusal).Append('|');
+            signature.Append(p.PartId).Append(':').Append(p.Refusal).Append(':').Append(LabelOf(p.PartId)).Append('|');
         if (signature.ToString() != _shown)
         {
             _shown = signature.ToString();
+            _hoverFrom = _hoverTo = null; // a rebuilt row sends no mouse-exit
             foreach (var child in _partners.GetChildren())
                 child.QueueFree();
             _rows.Clear();
@@ -196,7 +231,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         foreach (var partner in partners)
         {
             if (_rows.TryGetValue(partner.PartId, out var row))
-                row.Amount.Text = partner.Title + "   " + Format(partner.Amount) + " / " + Format(partner.Capacity);
+                row.Amount.Text = LabelOf(partner.PartId) + "   " + Format(partner.Amount) + " / " + Format(partner.Capacity);
         }
     }
 
@@ -204,20 +239,29 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
     {
         var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Row_" + partner.PartId };
         box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
-        var amount = UiKit.Text(partner.Title, UiTheme.FontBody, UiTheme.Text);
+        var label = LabelOf(partner.PartId);
+        var amount = UiKit.Text(label, UiTheme.FontBody, UiTheme.Text);
         amount.ClipText = true;
+        amount.MouseFilter = MouseFilterEnum.Pass;
+        var hoverId = partner.PartId;
+        amount.MouseEntered += () => SetHover(_partId, hoverId, true);
+        amount.MouseExited += () => SetHover(null, null, false);
         box.AddChild(amount);
         var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         buttons.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var partnerId = partner.PartId;
-        var send = UiKit.ActionButton("Out", partner.Refusal ?? "Move " + _resource + " from this part to " + partner.Title);
+        var send = UiKit.ActionButton("Out", partner.Refusal ?? "Move " + _resource + " from this part to " + label);
         send.Name = "Out_" + partner.PartId;
         send.Disabled = partner.Refusal is not null;
         send.Pressed += () => Start(_partId, partnerId);
-        var receive = UiKit.ActionButton("In", partner.Refusal ?? "Move " + _resource + " from " + partner.Title + " to this part");
+        send.MouseEntered += () => SetHover(_partId, partnerId, true);
+        send.MouseExited += () => SetHover(null, null, false);
+        var receive = UiKit.ActionButton("In", partner.Refusal ?? "Move " + _resource + " from " + label + " to this part");
         receive.Name = "In_" + partner.PartId;
         receive.Disabled = partner.Refusal is not null;
         receive.Pressed += () => Start(partnerId, _partId);
+        receive.MouseEntered += () => SetHover(partnerId, _partId, true);
+        receive.MouseExited += () => SetHover(null, null, false);
         buttons.AddChild(send);
         buttons.AddChild(receive);
         box.AddChild(buttons);
@@ -239,8 +283,53 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         RefreshActive();
     }
 
+    /// <summary>Plan 1409: marks the pair a hovered row or button stands for (source orange, target green), or clears them.</summary>
+    private void SetHover(string? from, string? to, bool on)
+    {
+        _hoverFrom = on ? from : null;
+        _hoverTo = on ? to : null;
+        UpdateMarks();
+    }
+
+    /// <summary>
+    /// Plan 1409: the parts the transfer takes from and gives to, as the window shows them now: the running transfers, or the pair under the cursor while none involve it.
+    /// A running transfer's marks win over the hover, so the player can tell the two apart.
+    /// </summary>
+    public IReadOnlyDictionary<string, PartHeatNodes.TransferMark> Marks => _marks;
+
+    /// <summary>Raised when <see cref="Marks"/> changed (the head draws them on the craft).</summary>
+    public event Action<ResourceTransferWindow>? MarksChanged;
+
+    private void UpdateMarks()
+    {
+        var marks = new Dictionary<string, PartHeatNodes.TransferMark>(StringComparer.Ordinal);
+        if (_hoverFrom is not null)
+            marks[_hoverFrom] = PartHeatNodes.TransferMark.From;
+        if (_hoverTo is not null)
+            marks[_hoverTo] = PartHeatNodes.TransferMark.To;
+        foreach (var t in _session.ActiveResourceTransfers)
+        {
+            marks[t.FromPartId] = PartHeatNodes.TransferMark.From;
+            marks[t.ToPartId] = PartHeatNodes.TransferMark.To;
+        }
+        var signature = string.Join('|', marks.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => m.Key + ":" + (int)m.Value));
+        if (signature == _marksSignature)
+            return;
+        _marksSignature = signature;
+        _marks = marks;
+        MarksChanged?.Invoke(this);
+    }
+
+    public override void _ExitTree()
+    {
+        _marks = new Dictionary<string, PartHeatNodes.TransferMark>();
+        _marksSignature = "";
+        MarksChanged?.Invoke(this);
+    }
+
     private void RefreshActive()
     {
+        UpdateMarks();
         var running = _session.ActiveResourceTransfers;
         var signature = new StringBuilder();
         foreach (var t in running)
@@ -255,8 +344,8 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         {
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Running_" + transfer.Resource };
             row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-            var from = _session.GetPartInfo(VesselIndex, transfer.FromPartId)?.DisplayName ?? transfer.FromPartId;
-            var to = _session.GetPartInfo(VesselIndex, transfer.ToPartId)?.DisplayName ?? transfer.ToPartId;
+            var from = LabelOf(transfer.FromPartId);
+            var to = LabelOf(transfer.ToPartId);
             var label = UiKit.Text(transfer.Resource + ": " + from + " to " + to, UiTheme.FontCaption, UiTheme.TextDim);
             label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             label.ClipText = true;

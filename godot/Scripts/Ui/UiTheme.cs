@@ -65,6 +65,12 @@ public static class UiTheme
     /// <summary>The tint a hovered part is drawn with (plan 268): the accent, additive over the part's own materials.</summary>
     public static Color PartHighlight => new(Accent.R, Accent.G, Accent.B, 0.30f);
 
+    /// <summary>Plan 1409: the tint of the part a resource transfer takes from (orange), additive over the part's own materials. [H] our choice.</summary>
+    public static Color TransferFromTint => new(1.0f, 0.55f, 0.1f, 0.45f);
+
+    /// <summary>Plan 1409: the tint of the part a resource transfer gives to (green). [H] our choice.</summary>
+    public static Color TransferToTint => new(0.2f, 0.9f, 0.35f, 0.45f);
+
     /// <summary>The accent at a low fill, for an armed button.</summary>
     public static Color AccentFill => new(Accent.R * 0.35f, Accent.G * 0.35f, Accent.B * 0.35f, 0.92f);
 

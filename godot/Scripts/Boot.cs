@@ -915,6 +915,12 @@ public partial class Boot : Node3D
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
         _picker = new PartPicker(_camera, _vessel);
         AddChild(_picker);
+        if (_hud.Windows is { } transferWindows)
+            transferWindows.TransferMarksChanged += (vesselIndex, marks) =>
+            {
+                if (vesselIndex == DemoFreePlaySession.PrimaryVesselIndex)
+                    _vessel.TransferMarks = marks;
+            };
         _picker.Clicked += (_, partId, position, _) => _hud?.Windows?.HandleWorldClick(DemoFreePlaySession.PrimaryVesselIndex, partId, position);
         // Plan 323: a click on a part of another craft (the one a person left behind) opens that part's window too: its Board button.
         _picker.OtherVessels = () => _others?.Drawn ?? System.Array.Empty<(int, VesselNodes)>();
@@ -1143,7 +1149,7 @@ public partial class Boot : Node3D
         if (FuelFlowCheck.IsScenario(harnessScenario))
             _fuelFlowCheck = new FuelFlowCheck(_session, () => _harness!.FinishNow());
         if (TransferCheck.IsScenario(harnessScenario))
-            _transferCheck = new TransferCheck(_session, _hud, SaveShot, outDir, () => _harness!.FinishNow());
+            _transferCheck = new TransferCheck(_session, _hud, _vessel, SaveShot, outDir, () => _harness!.FinishNow());
         if (GlowCheck.IsScenario(harnessScenario))
             _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
         if (Iva.IvaCheck.IsScenario(harnessScenario))

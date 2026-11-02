@@ -189,6 +189,9 @@ public sealed partial class PartWindows : Control
     /// <summary>Plan 758: the resource transfer window (one at a time), or null.</summary>
     public ResourceTransferWindow? ResourceTransfer { get; private set; }
 
+    /// <summary>Plan 1409: the resource transfer window's marks changed (vessel index, part id to mark; empty when the window closed); the head draws them on the craft.</summary>
+    public event Action<int, IReadOnlyDictionary<string, PartHeatNodes.TransferMark>>? TransferMarksChanged;
+
     /// <summary>Plan 758: opens the crew transfer window for a person of a vessel, replacing an open one.</summary>
     public CrewTransferWindow OpenCrewTransfer(int vesselIndex, string crewName, Vector2 near)
     {
@@ -208,6 +211,7 @@ public sealed partial class PartWindows : Control
         CloseResourceTransfer();
         var window = new ResourceTransferWindow(_session, vesselIndex, partId);
         window.Finished += _ => CloseResourceTransfer();
+        window.MarksChanged += w => TransferMarksChanged?.Invoke(w.VesselIndex, w.Marks);
         AddChild(window);
         window.Refresh();
         Place(window, near);
