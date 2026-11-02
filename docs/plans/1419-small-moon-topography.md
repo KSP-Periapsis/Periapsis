@@ -46,3 +46,20 @@ See the Outcome section below.
 Global maximum 5,800 m (was 5,731 m); level share of the whole surface 2.6 %, above 4,500 m 7.8 %. Midlands (typical touchdown) mean 2,446 m. `SmallMoonFlatsTests` level threshold lowered from 0.6 to 0.55 (the flats' edge now blends toward higher hills).
 Pictures (`-harness bodylook -look-body 7 -look-sun 80 -look-heights 400`, before with `PERIAPSIS_FLATS=old PERIAPSIS_TOPO=old`): flats lat -30 lon 66; highland mesa lat -51 lon -33.5 (5,381 m); midland lat -53 lon -56.5 (2,300 m).
 Limits: the mesas' positions follow the biome map and the noise, not the community map's individual plateaus; the narrow Flats biome stays partly rough.
+
+## Follow-up 1419b: smoother ground (owner, 2026-11-02: "needs a little more smoothing")
+
+- The shaping now reads the noise through a low-pass raster (0.25 degree, about 260 m cells, box of 3 three times, `BodyElevationCatalog.LowPassNoise`) and adds back only 0.15 of what the noise has finer (`SmallMoonTopography.ResidualScale`); the group weights are blurred wider (radius 4 cells, six passes, about 3 km sigma, was one cell and three passes); the plateau ramp is 700 noise-metres (was 300); plateau starts 400 m (Highlands) and 1,900 m (Midlands); Lowlands base 1,300 m (was 1,500, it also lifts the community-map correlation). Heights are capped at 5,800 m. Flats unchanged (0 m). Fingerprint tag `small-moon-topography-1419-v3`.
+- Slope (degrees, 0.1 degree = about 105 m apart, points 0.5 degree apart, latitudes -80..80), p50 / p90 / p99, before then after:
+
+| Group | before | after |
+|---|---|---|
+| Lowlands | 5.4 / 18.3 / 53.0 | 4.8 / 14.6 / 43.9 |
+| Midlands | 6.5 / 27.1 / 74.1 | 5.8 / 21.9 / 61.9 |
+| Highlands | 6.3 / 44.3 / 66.1 (v1 shaping) | 6.0 / 29.9 / 51.4 |
+| Slopes | 13.2 / 31.3 / 56.5 | 6.1 / 17.4 / 52.0 |
+| Poles | 6.8 / 16.8 / 65.2 | 4.6 / 16.6 / 39.5 |
+| Flats biomes | 0.1 / 38.6 / 57.5 | 0.1 / 39.2 / 58.1 (unchanged: the steep part is the edge of the narrow flats) |
+
+(The before column is the 1419 shaping as merged, measured by `Slope_distribution_per_group` before the change; the ground without the shaping was not measured per group.)
+- Per-biome means after: Highlands 3,402, Midlands 2,356, Lowlands 1,474, Slopes 1,906, Poles 2,493, Greater Flats 113 or less; global maximum 5,744 m; level share 2.6 %. Community-map correlation (2 degree grid): Pearson 0.510, Spearman 0.527 (was 0.478 / 0.483); the test asserts rank correlation at least 0.48.

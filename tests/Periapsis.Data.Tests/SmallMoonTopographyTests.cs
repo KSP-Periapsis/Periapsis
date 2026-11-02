@@ -75,6 +75,36 @@ public class SmallMoonTopographyTests
         Assert.True(maxA[Array.FindIndex(map.Attributes.ToArray(), a => a.Name == "Greater Flats")] < 3500);
     }
 
+    /// <summary>Plan 1419b: slope (degrees, from heights 0.1 degree = about 105 m apart) at points 0.5 degrees apart, per biome group: p50 / p90 / p99.</summary>
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Slope_distribution_per_group()
+    {
+        var cat = BodyElevationCatalog.Load(KspCorpus.InstallRootRequired)!;
+        var sampler = cat.Sampler;
+        Assert.True(cat.Biomes!.TryGetMap(Body, out var map));
+        const double step = 0.1, radius = 60000.0;
+        var perGroup = new Dictionary<string, List<double>>();
+        double H(double lat, double lon) { sampler.TryGetElevationMetres(Body, lat * Math.PI / 180, lon * Math.PI / 180, out var h); return h; }
+        for (var lat = -80.0; lat < 80; lat += 0.5)
+            for (var lon = -179.75; lon < 180; lon += 0.5)
+            {
+                if (cat.Biomes.Lookup(Body, lat * Math.PI / 180, lon * Math.PI / 180) is not { } s) continue;
+                var name = map.Attributes[s.AttributeIndex].Name;
+                var key = name.Contains("Flats") ? "Flats" : name;
+                var dy = (H(lat + step, lon) - H(lat - step, lon)) / (2 * step * Math.PI / 180 * radius);
+                var dx = (H(lat, lon + step) - H(lat, lon - step)) / (2 * step * Math.PI / 180 * radius * Math.Cos(lat * Math.PI / 180));
+                var deg = Math.Atan(Math.Sqrt(dx * dx + dy * dy)) * 180 / Math.PI;
+                if (!perGroup.TryGetValue(key, out var l)) perGroup[key] = l = new List<double>();
+                l.Add(deg);
+            }
+        foreach (var (k, l) in perGroup)
+        {
+            l.Sort();
+            _out.WriteLine($"SLOPE {k,-10} n {l.Count,6}  p50 {l[l.Count / 2]:F1}  p90 {l[l.Count * 9 / 10]:F1}  p99 {l[l.Count * 99 / 100]:F1} deg");
+        }
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Correlation_with_the_community_map()
@@ -128,6 +158,7 @@ public class SmallMoonTopographyTests
         var img = pts.Select(p => Img(p.lat, p.lon, bv.Item1, bv.Item2, bv.Item3)).ToArray();
         _out.WriteLine($"Pearson noise {Pearson(pts.Select(p => p.hn).ToArray(), img):F3}  sampler {Pearson(pts.Select(p => p.hs).ToArray(), img):F3}");
         _out.WriteLine($"Spearman noise {Pearson(Ranks(pts.Select(p => p.hn).ToArray()), Ranks(img)):F3}  sampler {Pearson(Ranks(pts.Select(p => p.hs).ToArray()), Ranks(img)):F3}");
+        Assert.True(Pearson(Ranks(pts.Select(p => p.hs).ToArray()), Ranks(img)) >= 0.48, "rank correlation with the community map");
         for (var i = 0; i < map.Attributes.Count; i++)
         {
             var sel = Enumerable.Range(0, pts.Count).Where(k => pts[k].biome == i).ToArray();

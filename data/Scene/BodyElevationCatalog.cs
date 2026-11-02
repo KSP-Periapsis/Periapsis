@@ -122,21 +122,55 @@ public sealed class BodyElevationCatalog
                 if (SmallMoonTopography.GroupOf(map.Attributes[i].Name) == (SmallMoonTopography.Group)g)
                     idx.Add(i);
             if (idx.Count > 0)
-                fields[g] = BlurredWeight(map, idx);
+                fields[g] = BlurredWeight(map, idx, 6, 4);
         }
+        var low = LowPassNoise(ProceduralTerrains[SmallMoonBodyId]);
         sampler.SetProceduralShaper(SmallMoonBodyId, (lat, lon, h) =>
         {
+            var l = low(lat, lon);
             Span<double> w = stackalloc double[fields.Length];
             for (var g = 0; g < fields.Length; g++)
                 w[g] = fields[g]?.Invoke(lat, lon) ?? 0.0;
-            return SmallMoonTopography.Shape(lat, lon, h, w);
+            return Math.Min(SmallMoonTopography.MaxMetres, SmallMoonTopography.Shape(lat, lon, l, w) + SmallMoonTopography.ResidualScale * (h - l));
         }, SmallMoonTopography.Tag, SmallMoonTopography.MaxMetres);
     }
 
-    /// <summary>The summed weight of the given biomes, read once on a 0.5 degree raster and blurred (box of 3 cells, three passes) so an edge is a slope of a few kilometres, not one biome-map texel; bilinear between cells.</summary>
-    private static Func<double, double, double> BlurredWeight(BiomeMapData map, List<int> biomes)
+    /// <summary>Plan 1419b: the noise height read on a 0.25 degree raster (about 260 m) and blurred (box of 3, three passes), bilinear between cells: the broad shape the biome bands are built on; what the noise has finer than that comes back scaled by <see cref="SmallMoonTopography.ResidualScale"/>.</summary>
+    private static Func<double, double, double> LowPassNoise(ProceduralBodyTerrain noise)
     {
-        const int cols = 720, rows = 360, radius = 1;
+        const int cols = 1440, rows = 720;
+        var grid = new float[cols * rows];
+        System.Threading.Tasks.Parallel.For(0, rows, r =>
+        {
+            var lat = (-90.0 + (r + 0.5) * 0.25) * Math.PI / 180.0;
+            for (var c = 0; c < cols; c++)
+                grid[r * cols + c] = (float)noise.ElevationMetres(lat, (-180.0 + (c + 0.5) * 0.25) * Math.PI / 180.0);
+        });
+        var scratch = new float[grid.Length];
+        for (var pass = 0; pass < 3; pass++)
+        {
+            for (var r = 0; r < rows; r++)
+                for (var c = 0; c < cols; c++)
+                    scratch[r * cols + c] = (grid[r * cols + (c + cols - 1) % cols] + grid[r * cols + c] + grid[r * cols + (c + 1) % cols]) / 3f;
+            for (var r = 0; r < rows; r++)
+                for (var c = 0; c < cols; c++)
+                    grid[r * cols + c] = (scratch[Math.Max(r - 1, 0) * cols + c] + scratch[r * cols + c] + scratch[Math.Min(r + 1, rows - 1) * cols + c]) / 3f;
+        }
+        return (lat, lon) =>
+        {
+            var fy = (lat * 180.0 / Math.PI + 90.0) / 0.25 - 0.5;
+            var fx = ((lon * 180.0 / Math.PI + 180.0) % 360.0 + 360.0) % 360.0 / 0.25 - 0.5;
+            var y0 = (int)Math.Floor(fy); var x0 = (int)Math.Floor(fx);
+            var ty = fy - y0; var tx = fx - x0;
+            double At(int x, int y) => grid[Math.Clamp(y, 0, rows - 1) * cols + ((x % cols) + cols) % cols];
+            return (At(x0, y0) * (1 - tx) + At(x0 + 1, y0) * tx) * (1 - ty) + (At(x0, y0 + 1) * (1 - tx) + At(x0 + 1, y0 + 1) * tx) * ty;
+        };
+    }
+
+    /// <summary>The summed weight of the given biomes, read once on a 0.5 degree raster and blurred (box of 3 cells, three passes) so an edge is a slope of a few kilometres, not one biome-map texel; bilinear between cells.</summary>
+    private static Func<double, double, double> BlurredWeight(BiomeMapData map, List<int> biomes, int passes = 3, int radius = 1)
+    {
+        const int cols = 720, rows = 360;
         var grid = new float[cols * rows];
         System.Threading.Tasks.Parallel.For(0, rows, r =>
         {
@@ -154,7 +188,7 @@ public sealed class BodyElevationCatalog
             }
         });
         var scratch = new float[grid.Length];
-        for (var pass = 0; pass < 3; pass++)
+        for (var pass = 0; pass < passes; pass++)
         {
             for (var r = 0; r < rows; r++) // along longitude (wraps)
                 for (var c = 0; c < cols; c++)

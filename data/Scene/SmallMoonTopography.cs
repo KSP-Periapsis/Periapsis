@@ -13,10 +13,13 @@ namespace Periapsis.Data.Scene;
 public static class SmallMoonTopography
 {
     /// <summary>Version tag, written into the terrain cache fingerprint.</summary>
-    public const string Tag = "small-moon-topography-1419-v2";
+    public const string Tag = "small-moon-topography-1419-v3";
 
     /// <summary>The tallest height the shaping can give (the mesa top cap), for the terrain bound.</summary>
     public const double MaxMetres = 5800;
+
+    /// <summary>Plan 1419b: the share of the noise finer than the low-pass raster that stays in the ground (the rest is smoothed away).</summary>
+    public const double ResidualScale = 0.15;
 
     public enum Group { Lowlands, Midlands, Highlands, Slopes, Poles, Count }
 
@@ -35,15 +38,15 @@ public static class SmallMoonTopography
     /// <summary>Centre height (m) of each group's band.</summary>
     public static double Base(Group g) => g switch
     {
-        Group.Lowlands => 1500, Group.Midlands => 2200, Group.Highlands => 2800, Group.Slopes => 2500, _ => 1800,
+        Group.Lowlands => 1300, Group.Midlands => 2200, Group.Highlands => 2800, Group.Slopes => 2500, _ => 1800,
     };
 
     private const double NoiseMean = 1200, DetailRange = 2000, DetailScale = 0.5;
-    private const double MesaNoiseRamp = 300, MesaTop = 5000, MesaTopSlope = 0.25, MesaTopMax = 5800;
+    private const double MesaNoiseRamp = 700, MesaTop = 5000, MesaTopSlope = 0.25, MesaTopMax = 5800;
     private const double PoleMesaLatDeg = 85, PoleMesaLonDeg = 0, PoleMesaRadiusDeg = 5, PoleMesaEdgeDeg = 1;
 
     /// <summary>Noise height above which a group stands as a plateau: the highlands nearly everywhere, the midlands on their higher part (the community map has 84 % and 29 % of them high), none elsewhere.</summary>
-    private static double? MesaStart(Group g) => g switch { Group.Highlands => 700, Group.Midlands => 2300, _ => null };
+    private static double? MesaStart(Group g) => g switch { Group.Highlands => 400, Group.Midlands => 1900, _ => null };
 
     private static double Detail(double h) => DetailScale * DetailRange * Math.Tanh((h - NoiseMean) / DetailRange);
 
