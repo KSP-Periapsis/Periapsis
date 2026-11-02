@@ -132,12 +132,12 @@ public class ConfigExpressionTests
     {
         Assert.Contains("unknown function", Assert.Throws<ExprException>(() => Eval("Nope(1)")).Message);
         Assert.Contains("unknown method", Assert.Throws<ExprException>(() => Eval("HomeWorld().Nope()")).Message);
-        Assert.Contains("not supported", Assert.Throws<ExprException>(() => Eval("HomeWorld().SCANsatCoverage(\"x\")")).Message);
+        Assert.Contains("not supported", Assert.Throws<ExprException>(() => Eval("HomeWorld().RemoteTechCoverage(\"x\")")).Message);
         Assert.Contains("does not take", Assert.Throws<ExprException>(() => Eval("HomeWorld().Where()")).Message);
         Assert.Contains("does not apply", Assert.Throws<ExprException>(() => Eval("HomeWorld().CrewCount()")).Message);
         Assert.Equal(LibrarySupport.Unknown, ExprLibrary.GlobalSupport("Nope", out _));
         Assert.Equal(LibrarySupport.Implemented, ExprLibrary.GlobalSupport("HomeWorld", out _));
-        Assert.Equal(LibrarySupport.Unsupported, ExprLibrary.MethodSupport("SCANsatCoverage", out var reason));
+        Assert.Equal(LibrarySupport.Unsupported, ExprLibrary.MethodSupport("RemoteTechCoverage", out var reason));
         Assert.NotNull(reason);
     }
 

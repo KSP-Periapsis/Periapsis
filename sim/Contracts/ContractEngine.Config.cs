@@ -115,6 +115,51 @@ public sealed partial class ContractEngine
 
     private double Ut(Contract c) => c.AcceptedUt ?? c.OfferedUt;
 
+    // ---- plan 1405: people ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Makes the people of a configured contract's <c>SpawnPassengers</c> behaviours (at the accept); returns why not, or null (also null for any other contract).</summary>
+    private string? ConfigSpawnPeople(Contract c, double ut, IReadOnlyList<VesselObservation>? current)
+    {
+        if (c.Config is not { } data || ConfigSet is not { } set || set.Find(data.TypeName) is not { } type || ConfigWorldNow(ut, current) is not { } world)
+            return null;
+        try
+        {
+            return ConfigKerbals.Spawn(new ConfigRun(c, data, type, set, world, _book, ut, Home), Host);
+        }
+        catch (ExprException ex)
+        {
+            return "The contract's people cannot be made: " + ex.Message;
+        }
+    }
+
+    /// <summary>The contract is over: the people it made leave the roster (see <see cref="ConfigKerbals.Finish"/>).</summary>
+    private void ConfigFinishPeople(Contract c, bool success)
+    {
+        if (c.Config is { } data)
+            ConfigKerbals.Finish(data, Host, success);
+    }
+
+    /// <summary>Runs the people behaviours (<c>RemoveKerbal</c>, <c>ChangeKerbalType</c>, <c>AwardExperience</c>) of one trigger once.</summary>
+    private void ConfigRunPeople(Contract c, string trigger, double ut, IReadOnlyList<VesselObservation>? vessels)
+    {
+        if (c.Config is not { } data || ConfigSet is not { } set || set.Find(data.TypeName) is not { } type || data.Fired.Contains("people:" + trigger))
+            return;
+        data.Fired.Add("people:" + trigger);
+        if (ConfigWorldNow(ut, vessels) is not { } world)
+            return;
+        try
+        {
+            ConfigKerbals.Run(new ConfigRun(c, data, type, set, world, _book, ut, Home), Host, trigger);
+        }
+        catch (ExprException)
+        {
+            // a value that cannot be worked out leaves the roster as it was
+        }
+    }
+
+    /// <summary>The names the roster keeps while a configured contract is active (its made people and the ones it only refers to); the session's sweep of finished tourists reads it.</summary>
+    public IEnumerable<string> ConfigHeldPeople() => _book.ActiveContracts.Where(c => c.Config is not null).SelectMany(c => c.Config!.HeldPeople());
+
     /// <summary>Runs the <c>Expression</c> behaviours' assignments of one trigger (<c>CONTRACT_OFFERED</c>, <c>CONTRACT_ACCEPTED</c>, <c>CONTRACT_COMPLETED_SUCCESS</c>, <c>CONTRACT_COMPLETED_FAILURE</c>) once.</summary>
     private void Fire(Contract c, string trigger, double ut, IReadOnlyList<VesselObservation>? vessels = null)
     {
@@ -184,12 +229,14 @@ public sealed partial class ContractEngine
         {
             Complete(c, ut);
             Fire(c, "CONTRACT_COMPLETED_SUCCESS", ut, vessels);
+            ConfigRunPeople(c, "CONTRACT_COMPLETED_SUCCESS", ut, vessels);
             changed = true;
         }
         else if (result.Contract == ParameterState.Failed && c.State == ContractState.Active)
         {
             Fail(c, ut, ContractState.Failed, c.Parameters.FirstOrDefault(p => p.State == ParameterState.Failed));
             Fire(c, "CONTRACT_COMPLETED_FAILURE", ut, vessels);
+            ConfigRunPeople(c, "CONTRACT_COMPLETED_FAILURE", ut, vessels);
             changed = true;
         }
         return changed;

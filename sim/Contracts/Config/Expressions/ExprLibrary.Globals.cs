@@ -134,13 +134,40 @@ public static partial class ExprLibrary
     private static HashSet<(string Body, string Key)> BiomeKeys(object? v) =>
         ExprValues.ToList(v).OfType<BiomeValue>().Select(b => (b.Body, b.Name)).ToHashSet();
 
-    private static string KerbalName(ExprContext c, string gender)
+    private static string KerbalName(ExprContext c, string gender) => NameFor(c.World, gender);
+
+    /// <summary>Plan 1405: a made-up person for a <c>SpawnPassengers</c> with a <c>count</c> (a new name, a random gender).</summary>
+    public static KerbalValue NewPerson(ConfigWorld world, string trait)
     {
-        var first = gender.Equals("Female", StringComparison.OrdinalIgnoreCase)
-            ? new[] { "Valentina", "Wehrey", "Nedwin", "Lisa", "Gus" }
-            : new[] { "Jebediah", "Bill", "Bob", "Neildo", "Adlan" };
-        return first[c.World.Random.Next(first.Length)] + " Kerman";
+        var gender = world.Random.Next(2) == 0 ? "Male" : "Female";
+        return new KerbalValue(NameFor(world, gender), trait, 0, gender, "Tourist");
     }
+
+    private static string NameFor(ConfigWorld world, string gender)
+    {
+        // plan 1405: a made-up person must not share a name with anyone in the roster or with another made-up person of this world (a name is a roster identity), so the pool is large and a taken name is skipped
+        var pool = gender.Equals("Female", StringComparison.OrdinalIgnoreCase) ? FemaleNames : MaleNames;
+        var start = world.Random.Next(pool.Length);
+        for (var i = 0; i < pool.Length * 2; i++)
+        {
+            var name = pool[(start + i) % pool.Length] + (i < pool.Length ? "" : " " + (i - pool.Length + 2)) + " Kerman";
+            if (!world.Kerbals.Any(k => k.Name == name) && world.UsedKerbalNames.Add(name))
+                return name;
+        }
+        return pool[start] + " " + world.UsedKerbalNames.Count + " Kerman";
+    }
+
+    private static readonly string[] FemaleNames =
+    {
+        "Valentina", "Wehrey", "Nedwin", "Lisa", "Gus", "Mildorf", "Sigrun", "Tiana", "Orlina", "Bettrix", "Camille", "Dorella", "Esmara", "Fenwyn", "Gilda", "Hestia", "Ivonne", "Jasmina", "Kestra", "Linnea",
+        "Marlina", "Nerissa", "Odessa", "Petronel", "Quilla", "Rosalba", "Sabine", "Tamsin", "Ulrika", "Vesna", "Winnifa", "Xanthe", "Ysolde", "Zelda", "Amelda", "Brynja",
+    };
+
+    private static readonly string[] MaleNames =
+    {
+        "Jebediah", "Bill", "Bob", "Neildo", "Adlan", "Hanley", "Walt", "Gerdon", "Herbert", "Sheldon", "Ulysses", "Barzel", "Cedwin", "Dunfrey", "Elbart", "Fingal", "Gaspar", "Holmer", "Ignatz", "Jorvik",
+        "Kelvan", "Lorcan", "Mortimer", "Nigel", "Osgood", "Percival", "Quentin", "Rufford", "Stanlow", "Thaddeus", "Uther", "Vernon", "Wolfram", "Xerxel", "Yorick", "Zebulon",
+    };
 
     private static KerbalValue NewKerbal(ExprContext c, string? gender, string? name, string? trait)
     {

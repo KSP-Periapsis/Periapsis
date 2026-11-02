@@ -37,7 +37,10 @@ public sealed partial class DemoFreePlaySession
             }
             return null;
         }
-        world.Kerbals = Roster.Members.Where(m => m.IsPlayerCrew).Select(m => new KerbalValue(m.Name, CrewTraits.TraitName(m.Role), LevelOf(m.Name), m.Female ? "Female" : "Male", m.SaveType)).ToList();
+        world.Kerbals = Roster.Members.Where(m => m.IsPlayerCrew).Select(m => new KerbalValue(m.Name, CrewTraits.TraitName(m.Role), LevelOf(m.Name), m.Female ? "Female" : "Male", m.SaveType, 0.0, KerbalStatusWord(m.Status))).ToList();
+        // plan 1405: the scan coverage of plan 1402 (SCANsatCoverage(), the SCANsat parameter and requirements)
+        world.ScanCoverage = (name, bits) => ScanPercent(name, bits);
+        world.ScanLocationCovered = (name, bits, lat, lon) => ScanIsScanned(name, bits, lat, lon);
         if (TechParts is { } catalogue)
         {
             world.Parts = catalogue.Parts.Select(p => new PartValue(p.Name, PartDisplayName(p), p.Cost ?? 0.0, p.MassTonnes ?? 0.0, CrewCapacityOf(p.Name), PartAvailability.IsAvailable(p), p.Category ?? "None")).ToList();
@@ -86,6 +89,68 @@ public sealed partial class DemoFreePlaySession
         world.Reputation = Reputation?.Value ?? 0.0;
         world.Science = ScienceBalance;
         return world;
+    }
+
+    /// <summary>Plan 1405: the roster status as the expression language and the <c>RecoverKerbal</c> parameter read it (<c>Available</c>, <c>Assigned</c>, <c>Dead</c>, <c>Missing</c>).</summary>
+    private static string KerbalStatusWord(CrewStatus status) => status switch
+    {
+        CrewStatus.Available => "Available",
+        CrewStatus.Lost => "Dead",
+        CrewStatus.Missing => "Missing",
+        _ => "Assigned",
+    };
+
+    private readonly HashSet<string> _peopleToRemove = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Plan 1405: puts the people of a configured contract in the roster as available tourists (or crew of the trait named); a name already there as the same sort of person stays as it is, one that is someone else's
+    /// (a different type) refuses.
+    /// </summary>
+    public bool AddPeople(IReadOnlyList<ContractPerson> people)
+    {
+        foreach (var p in people)
+        {
+            if (Roster.Find(p.Name) is { } existing && (existing.Role == CrewRole.Tourist) != (p.Type == "Tourist"))
+                return false;
+        }
+        foreach (var p in people)
+        {
+            if (Roster.Find(p.Name) is not null)
+                continue;
+            var role = p.Type == "Crew" ? CrewRosterConfig.ReadRole(p.Trait) : CrewRole.Tourist;
+            World.Roster.Add(new CrewMember(p.Name, role, CrewStatus.Available, p.Female, p.Type == "Crew" ? CrewMember.CrewType : "Tourist"));
+        }
+        return true;
+    }
+
+    /// <summary>Plan 1405: takes the people of a finished configured contract out of the roster: at once when they are not aboard anything, else as soon as they are back (<see cref="SweepTourists"/>).</summary>
+    public void RemovePeople(IReadOnlyList<string> names)
+    {
+        foreach (var name in names)
+        {
+            if (Roster.Find(name) is not { } member)
+                continue;
+            if (member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+                World.Roster.Remove(name);
+            else
+                _peopleToRemove.Add(name);
+        }
+    }
+
+    /// <summary>Plan 1405: makes a roster person crew (or a tourist) with a trait; nobody else is changed.</summary>
+    public void ChangePerson(string name, string type, string? trait)
+    {
+        World.Roster.Update(name, m =>
+        {
+            var role = type == "Crew" ? (trait is { Length: > 0 } ? CrewRosterConfig.ReadRole(trait) : m.Role == CrewRole.Tourist ? CrewRole.Pilot : m.Role) : CrewRole.Tourist;
+            return m with { Role = role, SaveType = type == "Crew" ? CrewMember.CrewType : "Tourist" };
+        });
+    }
+
+    /// <summary>Plan 1405: adds experience points to a roster person (the save's <c>extraXP</c>, as a lab's level-up does).</summary>
+    public void AwardExperience(string name, double points)
+    {
+        World.Roster.Update(name, m => m.WithPair("extraXP", (m.ExtraPoints + points).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     /// <summary>Plan 1399: a docking succeeded between the vessel flown and its target: the contracts' docking and rendezvous facts follow.</summary>

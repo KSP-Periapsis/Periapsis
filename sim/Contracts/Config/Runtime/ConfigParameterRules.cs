@@ -18,6 +18,7 @@ public static class ConfigParameterRules
         "Orbit" => Orbit(run, n, v),
         "ReturnHome" => string.Equals(v.Body, run.Home, StringComparison.Ordinal) && v.Situation is ContractSituation.Landed or ContractSituation.Splashed,
         "HasCrew" => HasCrew(run, n, v),
+        "HasPassengers" => HasPassengers(run, n, v),
         "VesselIsType" => run.Strings(n, "vesselType").Any(t => string.Equals(t, v.VesselType, StringComparison.OrdinalIgnoreCase)),
         "NewVessel" => !v.IsPerson && !run.Data.Existing.Contains(v.Key, StringComparer.Ordinal),
         "HasCrewCapacity" => v.CrewCapacity >= run.Number(n, "minCapacity", 0.0),
@@ -165,6 +166,13 @@ public static class ConfigParameterRules
             count++;
         }
         return Within(count, run.Number(n, "minCrew", 0.0), run.Number(n, "maxCrew", int.MaxValue));
+    }
+
+    /// <summary>Plan 1405: met when the vessel's crew holds every passenger asked for; with none to ask for it is never met [P, source <c>HasPassengers.cs</c>].</summary>
+    private static bool HasPassengers(ConfigRun run, ConfigContractNode n, VesselObservation v)
+    {
+        var names = run.PassengerNames(n);
+        return names.Count > 0 && names.All(name => v.Crew.Contains(name, StringComparer.Ordinal));
     }
 
     private static bool HasResource(ConfigRun run, ConfigContractNode n, VesselObservation v)

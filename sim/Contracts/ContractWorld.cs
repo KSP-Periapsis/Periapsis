@@ -207,7 +207,28 @@ public interface IContractHost
     void RemoveTourists(IReadOnlyList<string> names)
     {
     }
+
+    /// <summary>Plan 1405: puts people of a configured contract in the roster, available for a seat; a name already there as the same sort of person stays as it is. False when a name belongs to someone else.</summary>
+    bool AddPeople(IReadOnlyList<ContractPerson> people) => false;
+
+    /// <summary>Plan 1405: takes people a configured contract made out of the roster (at once when they are not aboard anything, else as soon as they are back).</summary>
+    void RemovePeople(IReadOnlyList<string> names)
+    {
+    }
+
+    /// <summary>Plan 1405: makes a roster person of <paramref name="type"/> (<c>Crew</c>) with the trait <paramref name="trait"/> (null keeps it).</summary>
+    void ChangePerson(string name, string type, string? trait)
+    {
+    }
+
+    /// <summary>Plan 1405: adds experience points to a roster person (the save's <c>extraXP</c>).</summary>
+    void AwardExperience(string name, double points)
+    {
+    }
 }
+
+/// <summary>Plan 1405: a person a configured contract asks the game to put in the roster: name, trait (<c>Pilot</c>, <c>Engineer</c>, <c>Scientist</c>, <c>Tourist</c>), gender and roster type (<c>Tourist</c> or <c>Crew</c>).</summary>
+public sealed record ContractPerson(string Name, string Trait, bool Female, string Type);
 
 /// <summary>What happened to a contract, for messages and screens (plan 421).</summary>
 public enum ContractNoticeKind

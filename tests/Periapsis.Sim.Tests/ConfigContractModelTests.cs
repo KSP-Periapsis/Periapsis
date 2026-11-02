@@ -164,7 +164,7 @@ CONTRACT_TYPE
     group = G
     title = Fly @nowhere
     mystery = 1
-    rewardFunds = Nope(1) + HomeWorld().Whatever() + HomeWorld().SCANsatCoverage(""x"")
+    rewardFunds = Nope(1) + HomeWorld().Whatever() + HomeWorld().RemoteTechCoverage(""x"")
     DATA
     {
         type = Gizmo
@@ -215,7 +215,7 @@ CONTRACT_TYPE
         Has(ConfigProblemKind.UnknownKey, "CONTRACT_TYPE.mystery");
         Has(ConfigProblemKind.UnknownFunction, "Nope()");
         Has(ConfigProblemKind.UnknownMethod, ".Whatever()");
-        Has(ConfigProblemKind.UnsupportedMethod, ".SCANsatCoverage()");
+        Has(ConfigProblemKind.UnsupportedMethod, ".RemoteTechCoverage()");
         Has(ConfigProblemKind.UnknownDataType, "Gizmo");
         Has(ConfigProblemKind.UnknownParameterType, "Teleport");
         Has(ConfigProblemKind.UnknownKey, "PARAMETER ReachState.wobble");
@@ -268,13 +268,14 @@ CONTRACT_TYPE
     [Fact]
     public void The_registry_knows_the_corpus_types_and_slices_one_and_two_have_bodies()
     {
-        Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter));
-        Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement));
+        // plan 1405 adds the SCANsat parameter (27), the requirements All, SCANsatCoverage and SCANsatLocationCoverage (26)
+        Assert.Equal(27, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter));
+        Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement));
         Assert.Equal(11, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Behaviour));
-        // plan 1399: 19 parameter types (slice 1), all 23 requirement types (slice 2) and the Expression behaviour
-        Assert.Equal(19, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
-        Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement && t.Implemented));
-        Assert.Equal(new[] { "Expression" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name));
-        Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Equal(1, t.Slice));
+        // plan 1399: 19 parameter types (slice 1); plan 1405: HasPassengers, RecoverKerbal (slice 4) and SCANsatCoverage (slice 7); every requirement type; the Expression behaviour and the four people behaviours
+        Assert.Equal(22, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
+        Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement && t.Implemented));
+        Assert.Equal(new[] { "AwardExperience", "ChangeKerbalType", "Expression", "RemoveKerbal", "SpawnPassengers" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Contains(t.Slice, new[] { 1, 4, 7 }));
     }
 }

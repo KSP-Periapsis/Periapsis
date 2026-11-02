@@ -92,6 +92,15 @@ public sealed class ConfigScopeIndex
                 return new ConfigRefTarget(found.Definer, found.Entry, null);
         }
         var node = start.FindChild(key);
+        if (node is null && path.Group is null && !path.FromRoot && path.Up == 0 && path.Segments.Count == 1)
+        {
+            // plan 1405 [H]: a plain @x that the node itself does not define is looked for in the nodes above it (the SCANsat patches write @targetBody in the title of a requirement, a key of the contract)
+            for (var up = start.Parent; up is not null; up = up.Parent)
+            {
+                if (FindKey(ScopeOf(up), key) is { } above)
+                    return new ConfigRefTarget(above.Definer, above.Entry, null);
+            }
+        }
         return node is null ? null : new ConfigRefTarget(null, null, node);
     }
 }

@@ -20,13 +20,18 @@ public class ConfigContractRuntimeCorpusTests
 {
     private static ConfigContractSet? Read() => ConfigContractCorpusTests.Read();
 
-    private static ContractFixture Fixture(ConfigContractSet set)
+    private static ContractFixture Fixture(ConfigContractSet set, Action<ConfigWorld>? tweak = null, params string[] progress)
     {
-        var fixture = new ContractFixture(tune: t => { t.OfferTarget = 40; t.MinimumOffers = 3; }).WithProgress("Space");
+        var fixture = new ContractFixture(tune: t => { t.OfferTarget = 40; t.MinimumOffers = 3; }).WithProgress("Space").WithProgress(progress);
         fixture.Engine.HomeBody = "Kerbin";
         fixture.Engine.World = () => new ContractWorldInfo(ConfigWorld.Fake().Bodies, Array.Empty<ContractTestPart>(), _ => true, n => n, null);
         fixture.Engine.ConfigContracts = new Lazy<ConfigContractSet?>(() => set);
-        fixture.Engine.ConfigWorldProvider = () => ConfigWorld.Fake(3);
+        fixture.Engine.ConfigWorldProvider = () =>
+        {
+            var world = ConfigWorld.Fake(3);
+            tweak?.Invoke(world);
+            return world;
+        };
         return fixture;
     }
 
@@ -76,6 +81,64 @@ public class ConfigContractRuntimeCorpusTests
         f.Engine.Observe(ut += 1, new[] { Ship("tour", "Kerbin", ContractSituation.Landed, 1, 70) });
         Assert.Equal(ContractState.Completed, offer.State);
         Assert.All(offer.Parameters, p => Assert.Equal(ParameterState.Complete, p.State));
+    }
+
+    /// <summary>Plan 1405: a real Tourism contract: the tourists join the roster at the accept, fly in orbit with a pilot for an hour, come home, and go out of the roster.</summary>
+    [InstallFact]
+    public void A_tourism_contract_puts_tourists_in_the_roster_is_flown_and_completed()
+    {
+        if (Read() is not { } set || set.Find("Tourism_LowOrbit") is null)
+            return;
+        var f = Fixture(set);
+        // the pack's gate: a tourism contract must have been done before (the stock one, or the pack's first)
+        f.Engine.Book.Contracts.Add(new Contract { Id = f.Engine.Book.NextId++, TypeName = "Tourism_FirstTourist", State = ContractState.Completed, FinishedUt = 0.0 });
+        var offer = f.Engine.OfferConfigured("Tourism_LowOrbit", f.Ut, out var skip);
+        Assert.True(offer is not null, skip);
+        Assert.Null(f.Engine.Accept(offer!.Id, f.Ut, Array.Empty<VesselObservation>()));
+        var tourists = f.Host.People;
+        Assert.InRange(tourists.Count, 1, 4);
+        Assert.All(tourists, p => Assert.Equal("Tourist", p.Type));
+        var crew = new[] { "Jebediah Kerman" }.Concat(tourists.Select(p => p.Name)).ToList();
+        VesselObservation Flight(ContractSituation s, IReadOnlyList<string> aboard, string trait = "Pilot") =>
+            new("tour", "Kerbin", s, s == ContractSituation.Orbiting ? 100000 : 70, 0, 0, s == ContractSituation.Orbiting ? 120000 : null, s == ContractSituation.Orbiting ? 100000 : null,
+                s == ContractSituation.Orbiting ? 5.0 : null, false, aboard, Array.Empty<PartRef>(), Array.Empty<PartRef>(), "Ship", aboard.Count, aboard.Select(n => n == "Jebediah Kerman" ? trait : "Tourist").ToList(), null, null, null, null, Pid: "tour");
+        var ut = f.Ut;
+        f.Engine.Observe(ut += 1, new[] { Flight(ContractSituation.Orbiting, crew) });
+        Assert.Equal(ContractState.Active, offer.State); // the hour in orbit has to pass first
+        f.Engine.Observe(ut += 3700, new[] { Flight(ContractSituation.Orbiting, crew) });
+        Assert.Equal(ContractState.Active, offer.State); // and they have to come home
+        f.Engine.Observe(ut += 10, new[] { Flight(ContractSituation.Landed, Array.Empty<string>()) });
+        Assert.Equal(ContractState.Completed, offer.State);
+        Assert.Equal(tourists.Select(p => p.Name).OrderBy(n => n), f.Host.PeopleRemoved.OrderBy(n => n));
+        Assert.Equal("Tourism_LowOrbit", f.Engine.Book.Contracts.Last(c => c.State == ContractState.Completed && c.TypeName == "Tourism_LowOrbit").TypeName);
+    }
+
+    /// <summary>Plan 1405: SCANsat's own contract is made and completed by coverage, and a pack contract that needs a body not scanned yet appears only while the coverage is under its limit.</summary>
+    [InstallFact]
+    public void A_scansat_contract_is_offered_when_coverage_allows_it_and_completed_when_it_reaches_the_target()
+    {
+        if (Read() is not { } set || set.Find("SCAN_Trivial") is null || set.Find("BaseScan") is null)
+            return;
+        var coverage = 10.0;
+        void Tweak(ConfigWorld w)
+        {
+            w.PartUnlocked = _ => true;
+            w.ScanCoverage = (body, bits) => coverage;
+        }
+        var f = Fixture(set, Tweak, "Orbit:Kerbin", "Orbit:Mun");
+        var trivial = f.Engine.OfferConfigured("SCAN_Trivial", f.Ut, out var skip);
+        Assert.True(trivial is not null, skip);
+        Assert.Contains(trivial!.Parameters, p => p.TitleKey.Contains("% ", StringComparison.Ordinal) || p.TitleKey.EndsWith("75%", StringComparison.Ordinal));
+        Assert.Null(f.Engine.Accept(trivial.Id, f.Ut, Array.Empty<VesselObservation>()));
+        coverage = 80;
+        f.Engine.Observe(f.Ut + 1, Array.Empty<VesselObservation>());
+        Assert.Equal(ContractState.Completed, trivial.State);
+
+        // BaseScan reads the coverage of the orbited bodies: at 90 percent no body is left to scan, at 10 one is
+        coverage = 90;
+        Assert.Null(f.Engine.OfferConfigured("BaseScan", f.Ut + 5, out _));
+        coverage = 10;
+        Assert.NotNull(f.Engine.OfferConfigured("BaseScan", f.Ut + 5, out skip));
     }
 
     [InstallFact]

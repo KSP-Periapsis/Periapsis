@@ -10,6 +10,10 @@ public static partial class ExprLibrary
 
     private static double Progress(ExprContext c, ContractBodyInfo b, string kind) => c.World.BodyProgress?.Invoke(b.Name, kind) == true ? 1 : 0;
 
+    /// <summary>The scan-type bits a name stands for (<c>AltimetryHiRes</c>, <c>Biome</c>, ...); an unknown name is an error, never a silent 0.</summary>
+    public static int ScanBitsOf(string name) =>
+        Periapsis.Data.Parts.Modules.ScanTypes.Parse(name) is var bits and not 0 ? bits : throw new ExprException($"unknown scan type '{name}'");
+
     private static object? Pick(ExprContext c, List<object?> l) => l.Count == 0 ? null : l[c.World.Random.Next(l.Count)];
 
     private static List<object?> RandomSubset(ExprContext c, List<object?> input, int count)
@@ -112,7 +116,8 @@ public static partial class ExprLibrary
         M<ContractBodyInfo>("Biomes", 0, 0, (c, b, a) => L(c.World.BiomesOf?.Invoke(b.Name) ?? System.Array.Empty<BiomeValue>()));
         M<ContractBodyInfo>("Name", 0, 0, (c, b, a) => b.Name);
         M<ContractBodyInfo>("Multiplier", 0, 0, (c, b, a) => b.RewardFactor);
-        MUnsupported<ContractBodyInfo>("SCANsatCoverage", "SCANsat is another mod (queue item 2 of backlog/mod-support-queue.md); a stand-in answer is the owner's design choice");
+        // plan 1405: SCANsatCoverage("AltimetryHiRes") is the percent (0 to 100) of the body scanned for that scan type, from the session's scan coverage (plan 1402); the name is one of the mod's scan types [P, SCANsat contract pages]
+        M<ContractBodyInfo>("SCANsatCoverage", 1, 1, (c, b, a) => c.World.ScanCoverage?.Invoke(b.Name, ScanBitsOf(ExprValues.Text(a[0]))) ?? 0.0);
         MUnsupported<ContractBodyInfo>("RemoteTechCoverage", "RemoteTech is another mod");
         MUnsupported<ContractBodyInfo>("PQSCities", "a PQS city (a named ground site) has no model here");
         MUnsupported<ContractBodyInfo>("HasOcean", "the body info does not say whether there is an ocean");

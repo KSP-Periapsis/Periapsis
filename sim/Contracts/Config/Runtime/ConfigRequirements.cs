@@ -133,6 +133,26 @@ public static class ConfigRequirements
             }
             case "Any":
                 return node.Of(ConfigNodeKind.Requirement).Any(c => Met(c, evaluator, book, contractBody, home));
+            case "All":
+                return node.Of(ConfigNodeKind.Requirement).All(c => Met(c, evaluator, book, contractBody, home));
+            case "SCANsatCoverage":
+            {
+                // plan 1405 [P, SCANsatCoverage-Requirement]: the scan coverage of the body for the type lies between minCoverage (default 0) and maxCoverage (default 100); the bounds are inclusive [H], the wiki does not say
+                var scanType = Text(node, evaluator, "scanType");
+                if (scanType.Length == 0)
+                    throw new ExprException("SCANsatCoverage requirement needs a scanType");
+                var percent = world.ScanCoverage?.Invoke(BodyOf(node, evaluator, contractBody), ExprLibrary.ScanBitsOf(scanType)) ?? 0.0;
+                return percent >= Num(node, evaluator, "minCoverage", 0.0) && percent <= Num(node, evaluator, "maxCoverage", 100.0);
+            }
+            case "SCANsatLocationCoverage":
+            {
+                // plan 1405 [P, SCANsatLocationCoverage-Requirement]: the place has been scanned; no default scan type is documented, the anomaly scan is the one the packs' titles name [H]
+                if (node.Has("pqsCity"))
+                    throw new ExprException("a pqsCity has no position source yet (follow-up D)");
+                var scanType = Text(node, evaluator, "scanType");
+                var bits = scanType.Length == 0 ? Periapsis.Data.Parts.Modules.ScanTypes.Anomaly : ExprLibrary.ScanBitsOf(scanType);
+                return world.ScanLocationCovered?.Invoke(BodyOf(node, evaluator, contractBody), bits, Num(node, evaluator, "latitude", 0.0), Num(node, evaluator, "longitude", 0.0)) ?? false;
+            }
             case "AtLeast":
                 return node.Of(ConfigNodeKind.Requirement).Count(c => Met(c, evaluator, book, contractBody, home)) >= Num(node, evaluator, "count", 1.0);
         }

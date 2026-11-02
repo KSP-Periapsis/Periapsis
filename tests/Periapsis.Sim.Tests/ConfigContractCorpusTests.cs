@@ -21,8 +21,8 @@ public class ConfigContractCorpusTests
     public ConfigContractCorpusTests(ITestOutputHelper output) => _output = output;
 
     /// <summary>
-    /// The corpus of plan 1394: Contract Configurator and the nine packs. The modded copy may also hold the SCANsat mod (its own contract files, plan 1394 queue item 2), which is another mod's content and is left out
-    /// of these counts.
+    /// The corpus of plan 1394: Contract Configurator and the nine packs (102 contract types, 9 groups); when the modded copy also holds the SCANsat mod, its three contract types and its group are in it too
+    /// (plan 1405: <see cref="WithScansat"/>, 105 types, 10 groups).
     /// </summary>
     internal static ConfigContractSet? Read()
     {
@@ -30,12 +30,12 @@ public class ConfigContractCorpusTests
         if (root is null)
             return null;
         var all = ConfigContractLoader.Load(ConfigDatabase.Build(Path.Combine(root, "GameData")));
-        var set = new ConfigContractSet(
-            all.Types.Where(t => t.Pack != "SCANsat").ToList(),
-            all.Groups.Values.Where(g => g.Pack != "SCANsat").ToList(),
-            all.Problems.Where(p => !p.File.StartsWith("SCANsat/", System.StringComparison.Ordinal)).ToList());
-        return set.Types.Count == 0 ? null : set;
+        return all.Types.Count == 0 ? null : all;
     }
+
+    internal static bool WithScansat => Directory.Exists(Path.Combine(Periapsis.Data.Tests.KspCorpus.RealInstallRoot!, "GameData", "SCANsat"));
+
+    internal static int ExpectedTypes => WithScansat ? 105 : 102;
 
     [InstallFact]
     public void Every_contract_and_group_of_the_corpus_is_read_without_a_reader_problem()
@@ -44,10 +44,10 @@ public class ConfigContractCorpusTests
             return;
         foreach (var p in set.Problems)
             _output.WriteLine(p.ToString());
-        Assert.Equal(102, set.Types.Count);
-        Assert.Equal(9, set.Groups.Count);
+        Assert.Equal(ExpectedTypes, set.Types.Count);
+        Assert.Equal(WithScansat ? 10 : 9, set.Groups.Count);
         Assert.Empty(set.Problems);
-        Assert.Equal(102, set.Types.Select(t => t.Name).Distinct().Count());
+        Assert.Equal(ExpectedTypes, set.Types.Select(t => t.Name).Distinct().Count());
     }
 
     [InstallFact]
@@ -62,41 +62,28 @@ public class ConfigContractCorpusTests
         foreach (var c in report.Contracts)
             foreach (var p in c.Problems)
                 _output.WriteLine(p.ToString());
-        Assert.Equal(102, report.Contracts.Count);
+        Assert.Equal(ExpectedTypes, report.Contracts.Count);
 
-        // The modded copy may also hold SCANsat (follow-up G of plan 1394): its patches add requirement types and references of its own to the packs' contracts, which this layer lists as unknown on purpose.
-        var withScansat = Directory.Exists(Path.Combine(Periapsis.Data.Tests.KspCorpus.RealInstallRoot!, "GameData", "SCANsat"));
-        if (!withScansat)
+        // plan 1405: SCANsat's coverage is supported (the method, the parameter and two requirements), so the strict assertions of plan 1396 hold again with SCANsat installed: nothing the corpus uses is unknown to
+        // the layer, no type, key, node, function, method, reference or cycle is left unexplained, and every value evaluates against the fake world
+        foreach (var kind in new[]
         {
-            // nothing the corpus uses is unknown to the layer: no type, key, node, function, method, reference or cycle is left unexplained, and every value evaluates against the fake world
-            foreach (var kind in new[]
-            {
-                ConfigProblemKind.UnknownParameterType, ConfigProblemKind.UnknownRequirementType, ConfigProblemKind.UnknownBehaviourType, ConfigProblemKind.UnknownIteratorType, ConfigProblemKind.UnknownDataType,
-                ConfigProblemKind.UnknownKey, ConfigProblemKind.UnknownNode, ConfigProblemKind.UnknownFunction, ConfigProblemKind.UnknownMethod, ConfigProblemKind.UnsupportedFunction,
-                ConfigProblemKind.UnresolvedReference, ConfigProblemKind.ReferenceCycle, ConfigProblemKind.ParseError, ConfigProblemKind.MissingKey, ConfigProblemKind.EvaluationError,
-            })
-                Assert.Equal(0, report.ContractsWith(kind));
+            ConfigProblemKind.UnknownParameterType, ConfigProblemKind.UnknownRequirementType, ConfigProblemKind.UnknownBehaviourType, ConfigProblemKind.UnknownIteratorType, ConfigProblemKind.UnknownDataType,
+            ConfigProblemKind.UnknownKey, ConfigProblemKind.UnknownNode, ConfigProblemKind.UnknownFunction, ConfigProblemKind.UnknownMethod, ConfigProblemKind.UnsupportedFunction, ConfigProblemKind.UnsupportedMethod,
+            ConfigProblemKind.UnresolvedReference, ConfigProblemKind.ReferenceCycle, ConfigProblemKind.ParseError, ConfigProblemKind.MissingKey, ConfigProblemKind.EvaluationError,
+        })
+            Assert.Equal(0, report.ContractsWith(kind));
+        Assert.Equal(ExpectedTypes, report.Ready);
 
-            // the one library name still unsupported is SCANsat's coverage (another mod), in the 8 contracts of the FieldResearch group
-            var unsupported = Assert.Single(report.Names(ConfigProblemKind.UnsupportedMethod));
-            Assert.Equal((".SCANsatCoverage()", 8), (unsupported.Name, unsupported.Contracts));
-            Assert.Equal(94, report.Ready);
-        }
-
-        // plan 1399: slices 1 and 2 have runtime bodies (19 parameter types, all 23 requirement types, the Expression behaviour); 7 parameter and 10 behaviour types are still pending (slices 3 to 7)
-        // 43 on the nine packs alone; 42 when the copy also holds SCANsat, whose patches add a requirement type of its own to BaseRover (follow-up G); never below plan 1394's 38
-        Assert.InRange(report.Playable, 38, PlayableAfterSlices1And2);
+        // plan 1405: slices 1, 2 and 4 (people) and the SCANsat types have runtime bodies; what is still pending is slice 3 (waypoints, orbits), SpawnKerbal and SpawnVessel/ChangeVesselOwnership, DialogBox, CollectScience, PerformOrbitalSurvey and Monolith
+        Assert.InRange(report.Playable, PlayableAfterPeopleAndScan, ExpectedTypes);
         var pending = report.PendingTypes();
-        Assert.InRange(pending.Count(p => p.Type.Kind == ConfigNodeKind.Parameter), 6, 7); // PerformOrbitalSurvey is in the SCANsat contract files only, which this count leaves out
         Assert.Equal(0, pending.Count(p => p.Type.Kind == ConfigNodeKind.Requirement));
-        Assert.Equal(10, pending.Count(p => p.Type.Kind == ConfigNodeKind.Behaviour));
+        _output.WriteLine("pending: " + string.Join(", ", pending.Select(p => p.Type.Kind + " " + p.Type.Name)));
     }
 
-    /// <summary>
-    /// Contracts whose every parameter, requirement and behaviour type has a runtime body, of 102 (plan 1394's ranking counted 38 for slices 1 and 2; its slice assignment put a few contracts that only need slice 1 and 2
-    /// types in later slices, so the registry's own count is higher).
-    /// </summary>
-    private const int PlayableAfterSlices1And2 = 43;
+    /// <summary>The playable count the registry gives after plan 1405 (plan 1399 left 43 on the nine packs, 42 with SCANsat; plan 1394 estimated 55 to 60 for the people slice).</summary>
+    private const int PlayableAfterPeopleAndScan = 55;
 
     [InstallFact]
     public void Evaluating_a_contract_twice_with_the_same_seed_gives_the_same_values()

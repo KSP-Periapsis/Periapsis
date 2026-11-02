@@ -917,6 +917,14 @@ public sealed partial class DemoFreePlaySession
         public bool AddTourists(IReadOnlyList<string> names) => _session.AddTourists(names);
 
         public void RemoveTourists(IReadOnlyList<string> names) => _session.RemoveTourists(names);
+
+        public bool AddPeople(IReadOnlyList<ContractPerson> people) => _session.AddPeople(people);
+
+        public void RemovePeople(IReadOnlyList<string> names) => _session.RemovePeople(names);
+
+        public void ChangePerson(string name, string type, string? trait) => _session.ChangePerson(name, type, trait);
+
+        public void AwardExperience(string name, double points) => _session.AwardExperience(name, points);
     }
 
     /// <summary>Puts a tour's tourists in the roster, available for a seat (plan 426); a name that is already there stays as it is. False when a name belongs to someone who is not a tourist.</summary>
@@ -960,11 +968,20 @@ public sealed partial class DemoFreePlaySession
         // Plan 744: stateless, so it also holds after a save and load (the pending set below is memory only): a tourist in the roster whom no active tour holds goes as soon as they are back (never any other role).
         if (Contracts is { } engine)
         {
-            var held = new HashSet<string>(engine.Book.ActiveContracts.SelectMany(c => c.SpawnedPeople), StringComparer.Ordinal);
+            var held = new HashSet<string>(engine.Book.ActiveContracts.SelectMany(c => c.SpawnedPeople).Concat(engine.ConfigHeldPeople()), StringComparer.Ordinal);
             foreach (var member in Roster.Members.ToList())
             {
                 if (member.Role == CrewRole.Tourist && !held.Contains(member.Name) && member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
                     World.Roster.Remove(member.Name);
+            }
+            // plan 1405: people a finished configured contract left in the roster aboard something go as soon as they are back
+            foreach (var name in _peopleToRemove.ToList())
+            {
+                if (Roster.Find(name) is not { } person || person.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+                {
+                    World.Roster.Remove(name);
+                    _peopleToRemove.Remove(name);
+                }
             }
         }
         _touristsToRemove.Clear();

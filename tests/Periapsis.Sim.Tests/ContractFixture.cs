@@ -313,5 +313,26 @@ internal sealed class ContractFixture
         }
 
         public void RemoveStranded(string person) => Removed.Add(person);
+
+        // plan 1405: the people of a configured contract
+        public List<ContractPerson> People { get; } = new();
+
+        public List<string> PeopleRemoved { get; } = new();
+
+        public List<(string Name, string Type, string? Trait)> PeopleChanged { get; } = new();
+
+        public List<(string Name, double Points)> Awards { get; } = new();
+
+        public bool AddPeople(IReadOnlyList<ContractPerson> people)
+        {
+            People.AddRange(people);
+            return Succeeds;
+        }
+
+        public void RemovePeople(IReadOnlyList<string> names) => PeopleRemoved.AddRange(names);
+
+        public void ChangePerson(string name, string type, string? trait) => PeopleChanged.Add((name, type, trait));
+
+        public void AwardExperience(string name, double points) => Awards.Add((name, points));
     }
 }

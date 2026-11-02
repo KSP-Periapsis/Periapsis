@@ -83,6 +83,13 @@ public static class ConfigRows
             case "PartValidation": return "Parts: " + (Str(evaluator, n, "part") is { Length: > 0 } p ? p : Str(evaluator, n, "partModule")) + (n.Has("minCount") ? " (at least " + Num(evaluator, n, "minCount", 1.0).ToString("0", Inv) + ")" : "");
             case "HasAntenna":
                 return "Antenna: " + (Str(evaluator, n, "antennaType") is { Length: > 0 } t ? Words(t) + " " : "") + "power at least " + Num(evaluator, n, "minAntennaPower", 0.0).ToString("N0", Inv);
+            case "HasPassengers":
+                return n.Has("kerbal") ? "Passengers: " + Str(evaluator, n, "kerbal") + " aboard" : "Passengers loaded" + (n.Has("count") ? ": " + Num(evaluator, n, "count", 0.0).ToString("0", Inv) : "");
+            case "RecoverKerbal":
+                return n.Has("kerbal") ? Str(evaluator, n, "kerbal") + ": Recovered" : "Recover the passengers";
+            case "SCANsatCoverage":
+                // the mod's own localisation: "<scan type> of <body>: <percent>%" (#cc.scansat.param.SCANsatCoverage) [C]
+                return Str(evaluator, n, "scanType") + " of " + (Str(evaluator, n, "targetBody") is { Length: > 0 } scanBody ? scanBody : "the target body") + ": " + Num(evaluator, n, "coverage", 0.0).ToString("0.#", Inv) + "%";
             case "HasCrew":
             {
                 var min = Num(evaluator, n, "minCrew", 0.0);

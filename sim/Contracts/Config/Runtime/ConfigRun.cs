@@ -30,6 +30,7 @@ public sealed partial class ConfigRun
         Eval = new ConfigContractEvaluator(type, set, world);
         Eval.ImportMemo(data.Values);
         ContractBody = ReadContractBody();
+        HookPeople();
     }
 
     public Contract Contract { get; }
@@ -113,6 +114,7 @@ public sealed partial class ConfigRun
     public (ParameterState Contract, bool Changed) Update()
     {
         var before = Data.Nodes.ToDictionary(kv => kv.Key, kv => (kv.Value.State, kv.Value.Done?.Count ?? 0, kv.Value.Tracked, kv.Value.Until), StringComparer.Ordinal);
+        TrackPeople();
         var top = Combine(Type.Root, null, true, false);
         var changed = Data.Nodes.Count != before.Count
             || Data.Nodes.Any(kv => !before.TryGetValue(kv.Key, out var b) || b != (kv.Value.State, kv.Value.Done?.Count ?? 0, kv.Value.Tracked, kv.Value.Until));
@@ -322,6 +324,11 @@ public sealed partial class ConfigRun
 
     private ParameterState Leaf(ConfigContractNode n, ConfigNodeState st, VesselObservation? v)
     {
+        // plan 1405: parameters about people and scanning look at the game, not at one vessel
+        if (n.Type == "RecoverKerbal")
+            return RecoverKerbal(n, st);
+        if (n.Type == "SCANsatCoverage")
+            return ScanCoverageParameter(n);
         var latch = Flag(n, "disableOnStateChange", _inGroup > 0);
         var key = v?.Key ?? "*";
         if (n.Type is "PlantFlag" or "VesselDestroyed")

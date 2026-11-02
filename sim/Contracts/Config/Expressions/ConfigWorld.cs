@@ -3,7 +3,7 @@
 namespace Periapsis.Sim.Contracts.Config.Expressions;
 
 /// <summary>A kerbal as the expression language sees one (the roster entry or a made-up one): name, trait, level, gender (<c>Male</c>/<c>Female</c>), type (<c>Crew</c>, <c>Tourist</c>, <c>Applicant</c>, <c>Unowned</c>).</summary>
-public sealed record KerbalValue(string Name, string Trait, int ExperienceLevel, string Gender, string Type, double Experience = 0);
+public sealed record KerbalValue(string Name, string Trait, int ExperienceLevel, string Gender, string Type, double Experience = 0, string Status = "Available");
 
 /// <summary>A part of the catalogue as the expression language sees it.</summary>
 public sealed record PartValue(string Name, string Title, double Cost, double MassTonnes, int CrewCapacity, bool Unlocked, string Category = "None");
@@ -126,6 +126,17 @@ public sealed class ConfigWorld
     /// <summary>The number of contracts of the type that are offered or accepted now.</summary>
     public Func<string, int>? ActiveContracts { get; set; }
 
+    // ---- plan 1405: scan coverage and made-up people --------------------------------------------------------------------------------------
+
+    /// <summary>The percent (0 to 100) of a body covered for a set of scan-type bits (<c>Periapsis.Data.Parts.Modules.ScanTypes</c>); null when the game has no scan coverage.</summary>
+    public Func<string, int, double>? ScanCoverage { get; set; }
+
+    /// <summary>Whether the point (body, latitude, longitude in degrees) is covered for every bit of the set.</summary>
+    public Func<string, int, double, double, bool>? ScanLocationCovered { get; set; }
+
+    /// <summary>The names <c>NewKerbal</c> and friends made in this world, so two made-up people never share one.</summary>
+    public HashSet<string> UsedKerbalNames { get; } = new(StringComparer.Ordinal);
+
     public double Funds { get; set; }
 
     public double StartingFunds { get; set; } = 25000;
@@ -239,6 +250,8 @@ public sealed class ConfigWorld
             RotationPeriodOf = body => 21600,
             CanHaveOrbit = (body, kind, ecc) => body is "Kerbin" or "Duna",
             OrbitalSurveyComplete = body => false,
+            ScanCoverage = (body, bits) => 50.0,
+            ScanLocationCovered = (body, bits, lat, lon) => false,
             AntennaPower = (v, kind) => 5e6,
             VesselLocation = v => new LocationValue(v.Body, 1.5, 20.5),
             BiomeAt = l => new BiomeValue(l.Body, "Highlands", "Highlands"),

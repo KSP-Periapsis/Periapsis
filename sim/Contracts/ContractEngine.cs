@@ -217,6 +217,9 @@ public sealed partial class ContractEngine
                 return "The tourists cannot join the roster.";
             c.SpawnedPeople = new List<string>(tourists);
         }
+        // plan 1405: a configured contract's people (SpawnPassengers) join the roster before the contract starts, so one that cannot be placed refuses the accept
+        if (ConfigSpawnPeople(c, ut, current) is { } peopleRefusal)
+            return peopleRefusal;
         c.State = ContractState.Active;
         c.AcceptedUt = ut;
         c.DeadlineUt = c.DeadlineSeconds is double span ? ut + span : null;
@@ -272,6 +275,7 @@ public sealed partial class ContractEngine
         }
         RemoveStrandedPart(c);
         RemoveTourists(c);
+        ConfigFinishPeople(c, false); // plan 1405
     }
 
     /// <summary>Plan 609: takes the stranded part's craft away when the contract did not finish (a part that was joined to another vessel stays with it).</summary>
@@ -344,6 +348,7 @@ public sealed partial class ContractEngine
         c.SpawnedPartId = null;
         c.SpawnedPartVessel = null;
         RemoveTourists(c);
+        ConfigFinishPeople(c, true); // plan 1405
         Trim();
         _save?.Invoke();
         Raise(ContractNoticeKind.Completed, c, reward: reward);

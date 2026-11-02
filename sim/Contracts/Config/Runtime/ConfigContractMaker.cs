@@ -31,11 +31,6 @@ public static class ConfigContractMaker
                         return false;
                     }
                 }
-                else if (node.Kind is ConfigNodeKind.DataExpand)
-                {
-                    reason = "DATA_EXPAND is not built yet";
-                    return false;
-                }
             }
         }
         return true;
@@ -99,7 +94,10 @@ public static class ConfigContractMaker
     {
         skip = null;
         retry = false;
-        var evaluator = new ConfigContractEvaluator(type, set, world);
+        // plan 1405 [H]: the original makes one contract of its type for every element a DATA_EXPAND lists; the offer pool makes one per type, so one element is picked at random (the node's list is read at
+        // this index, modulo its length) and fixed with the other values
+        var expands = new[] { type }.Concat(set.GroupChain(type)).Any(t => t.Root.Of(ConfigNodeKind.DataExpand).Any());
+        var evaluator = new ConfigContractEvaluator(type, set, world, expands ? world.Random.Next(1 << 20) : 0);
         var alive = book.Contracts.Count(c => c.TypeName == type.Name && c.IsAlive);
         var maxSimultaneous = Number(evaluator, type, set, "maxSimultaneous", 0.0);
         if (maxSimultaneous > 0.0 && alive >= maxSimultaneous)

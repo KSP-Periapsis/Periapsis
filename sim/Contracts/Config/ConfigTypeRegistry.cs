@@ -75,9 +75,11 @@ public static class ConfigTypeRegistry
                 all.Add(k);
             t[(kind, name)] = new ConfigTypeInfo(kind, name, slice, implemented, all, subNodes.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal));
         }
-        void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes, slice == 1);
-        void R(string name, string keys) => Add(ConfigNodeKind.Requirement, name, 2, keys, "", true);
-        void B(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Behaviour, name, slice, keys, subNodes, name == "Expression");
+        // plan 1405: the people types of slice 4 that have a runtime body, and the SCANsat ones (slice 7)
+        var bodiesBeyondSlice1 = new HashSet<string>(StringComparer.Ordinal) { "HasPassengers", "RecoverKerbal", "SCANsatCoverage", "SpawnPassengers", "RemoveKerbal", "ChangeKerbalType", "AwardExperience", "Expression" };
+        void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes, slice == 1 || bodiesBeyondSlice1.Contains(name));
+        void R(string name, string keys, int slice = 2) => Add(ConfigNodeKind.Requirement, name, slice, keys, "", true);
+        void B(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Behaviour, name, slice, keys, subNodes, bodiesBeyondSlice1.Contains(name));
 
         // parameters (slice numbers: plan 1394 section 5, ContractRank)
         P("All", 1, "");
@@ -101,11 +103,12 @@ public static class ConfigTypeRegistry
         P("Rendezvous", 1, "distance,vessel");
         P("VisitWaypoint", 3, "distance,hideOnCompletion,index,showMessages");
         P("ReachSpecificOrbit", 3, "deviationWindow,index");
-        P("RecoverKerbal", 4, "kerbal");
-        P("HasPassengers", 4, "index,kerbal");
+        P("RecoverKerbal", 4, "index,kerbal");
+        P("HasPassengers", 4, "count,index,kerbal");
         P("CollectScience", 5, "biome,experiment,recoveryMethod,situation,subject");
         P("PerformOrbitalSurvey", 5, "targetBody");
         P("Monolith", 7, "");
+        P("SCANsatCoverage", 7, "coverage,scanType,targetBody");
 
         // requirements (slice 2)
         R("Expression", "expression");
@@ -131,6 +134,9 @@ public static class ConfigTypeRegistry
         R("Spacewalk", "");
         R("SplashDown", "targetBody");
         R("SurfaceEVA", "targetBody");
+        R("All", "hideChildren");
+        R("SCANsatCoverage", "maxCoverage,minCoverage,scanType,targetBody", 7);
+        R("SCANsatLocationCoverage", "latitude,longitude,pqsCity,scanType,targetBody", 7);
 
         // behaviours
         B("Expression", 2, "", "CONTRACT_OFFERED,CONTRACT_ACCEPTED,CONTRACT_COMPLETED_SUCCESS,CONTRACT_COMPLETED_FAILURE,PARAMETER_COMPLETED");
@@ -140,7 +146,7 @@ public static class ConfigTypeRegistry
         B("SpawnKerbal", 4, "", "KERBAL,KERBAL_INFO");
         B("RemoveKerbal", 4, "kerbal");
         B("ChangeKerbalType", 4, "kerbal,kerbalType", "KERBAL_INFO");
-        B("AwardExperience", 4, "experience,kerbal");
+        B("AwardExperience", 4, "awardImmediately,experience,kerbal,parameter");
         B("SpawnVessel", 4, "deferVesselCreation", "VESSEL");
         B("ChangeVesselOwnership", 4, "owned,vessel");
         B("DialogBox", 6, "", "DIALOG_BOX");
