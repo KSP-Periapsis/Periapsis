@@ -24,6 +24,10 @@ public static class ConverterKey
     /// <summary>The key of the asteroid drill of a part (plan 697): <c>id#a0</c>.</summary>
     public static string AsteroidDrill(string partInstanceId) => partInstanceId + Separator + "a0";
 
+    /// <summary>The key of a switch of a registered plugin module (plan 1395): <c>id#m:Module:Flag</c>. The part id owns it, as for the other keys.</summary>
+    public static string ModuleFlag(string partInstanceId, string moduleName, string flag) =>
+        partInstanceId + Separator + "m:" + moduleName + ":" + flag;
+
     /// <summary>The part id a key belongs to: everything before the last separator, or the whole key when it has none.</summary>
     public static string PartOf(string key)
     {

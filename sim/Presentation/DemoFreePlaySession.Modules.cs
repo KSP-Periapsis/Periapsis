@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 1395: the generic module-behaviour layer in the session. A plugin module with a stepped <see cref="IModuleBehaviour"/> (<see cref="ModuleBehaviourRegistry"/>) is run every electrical step
+/// (<see cref="StepConverters"/> calls <see cref="StepModuleBehaviours"/> on all three electrical paths): the electric charge it makes and takes joins the converters' rates for the pool, its changes to
+/// the tanks the part owns go to the inventory, and its switches live in <see cref="WorldVessel.ConverterStates"/> under <see cref="ConverterKey.ModuleFlag"/> keys (saved, partitioned and merged with the
+/// vessel like the converter switches). A module that is a stock module under another name (the curved solar panel) is not stepped: the part definition carries the stock node
+/// (<see cref="ModuleBehaviourRegistry.Adapt"/>) and the stock systems handle it.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    private sealed record ModulePart(string PartInstanceId, IReadOnlyList<IModuleBehaviour> Behaviours);
+
+    // The parts of a part list that carry a stepped module, built once per list instance (the list is replaced, never edited, when the craft changes; plan 394).
+    private static readonly ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, IReadOnlyList<ModulePart>> ModulePartTables = new();
+
+    private IReadOnlyList<ModulePart> ModulePartsOf(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (_partCatalogueByName is not { } catalogue)
+            return Array.Empty<ModulePart>();
+        return ModulePartTables.GetValue(parts, list =>
+        {
+            List<ModulePart>? found = null;
+            foreach (var part in list)
+            {
+                if (part.PartName is not { } name || !catalogue.TryGetValue(name, out var def))
+                    continue;
+                var behaviours = ModuleBehaviourRegistry.BehavioursOf(part.BoundDefinition(def));
+                if (behaviours.Count > 0)
+                    (found ??= new List<ModulePart>()).Add(new ModulePart(part.PartInstanceId, behaviours));
+            }
+            return found is null ? Array.Empty<ModulePart>() : found;
+        });
+    }
+
+    /// <summary>What a behaviour sees of one vessel and one part (plan 1395).</summary>
+    private sealed class ModuleContext : IModuleStepContext
+    {
+        private readonly ResourceInventory _inventory;
+        private readonly IReadOnlyDictionary<string, bool>? _flags;
+        private readonly string _module;
+        private readonly double _pool;
+
+        public ModuleContext(ResourceInventory inventory, IReadOnlyDictionary<string, bool>? flags, string partInstanceId, string module, double deltaTime, double pool)
+        {
+            _inventory = inventory;
+            _flags = flags;
+            PartInstanceId = partInstanceId;
+            _module = module;
+            DeltaTime = deltaTime;
+            _pool = pool;
+        }
+
+        public double DeltaTime { get; }
+        public string PartInstanceId { get; }
+        public double PoolCharge => _pool;
+
+        public double Amount(string resource)
+        {
+            var sum = 0.0;
+            foreach (var t in _inventory.Tanks)
+                if (string.Equals(t.OwnerPartInstanceId, PartInstanceId, StringComparison.Ordinal) && string.Equals(t.Definition.Name, resource, StringComparison.Ordinal))
+                    sum += t.Amount;
+            return sum;
+        }
+
+        public double Capacity(string resource)
+        {
+            var sum = 0.0;
+            foreach (var t in _inventory.Tanks)
+                if (string.Equals(t.OwnerPartInstanceId, PartInstanceId, StringComparison.Ordinal) && string.Equals(t.Definition.Name, resource, StringComparison.Ordinal))
+                    sum += t.MaxAmount;
+            return sum;
+        }
+
+        public bool Flag(string flag) =>
+            _flags is not null && _flags.TryGetValue(ConverterKey.ModuleFlag(PartInstanceId, _module, flag), out var on) && on;
+    }
+
+    private static double PoolChargeOf(ResourceInventory inventory)
+    {
+        var pool = 0.0;
+        foreach (var t in inventory.Tanks)
+            if (string.Equals(t.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal) && t.EcFlowMode == EcFlowMode.PoolOnly)
+                pool += t.Amount;
+        return pool;
+    }
+
+    /// <summary>
+    /// Runs the stepped plugin modules of a vessel's parts for <paramref name="deltaTime"/> seconds. Null when the vessel carries none (the common case, no allocation). Otherwise the inventory after
+    /// the modules' own-tank changes and the electric charge rates (per second) they make and take for the pool. Switch changes (a capacitor that emptied) are written to the vessel.
+    /// </summary>
+    private (ResourceInventory Inventory, double EcRate, double EcDrawRate)? StepModuleBehaviours(int vesselIndex, WorldVessel entry, ResourceInventory inventory, double deltaTime)
+    {
+        if (entry.AssemblyParts is not { } parts)
+            return null;
+        var carriers = ModulePartsOf(parts);
+        if (carriers.Count == 0)
+            return null;
+
+        double made = 0, taken = 0;
+        ResourceTank[]? tanks = null;
+        List<(string Key, bool Value)>? flagWrites = null;
+        var current = inventory;
+        var pool = PoolChargeOf(current);
+        foreach (var carrier in carriers)
+        {
+            foreach (var behaviour in carrier.Behaviours)
+            {
+                var context = new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool);
+                var output = behaviour.Step(context);
+                made += System.Math.Max(0.0, output.EcGenerationRate);
+                taken += System.Math.Max(0.0, output.EcDrawRate);
+                pool = System.Math.Max(0.0, pool - System.Math.Max(0.0, output.EcDrawRate) * deltaTime);
+                if (output.OwnResourceChanges is { Count: > 0 } changes)
+                {
+                    tanks ??= new ResourceTank[current.Tanks.Count];
+                    for (var i = 0; i < tanks.Length; i++)
+                        tanks[i] = current.Tanks[i];
+                    foreach (var change in changes)
+                        ApplyOwnChange(tanks, carrier.PartInstanceId, change);
+                    current = current.WithTanks(tanks);
+                    tanks = null;
+                }
+                if (output.FlagChanges is { Count: > 0 } flags)
+                    foreach (var f in flags)
+                        (flagWrites ??= new List<(string, bool)>()).Add((ConverterKey.ModuleFlag(carrier.PartInstanceId, behaviour.ModuleName, f.Flag), f.Value));
+            }
+        }
+        if (flagWrites is not null)
+            WriteModuleFlags(vesselIndex, entry, flagWrites);
+        return (current, made, taken);
+    }
+
+    private static void ApplyOwnChange(ResourceTank[] tanks, string partInstanceId, ResourceChange change)
+    {
+        var remaining = change.Delta;
+        for (var i = 0; i < tanks.Length && System.Math.Abs(remaining) > 1e-12; i++)
+        {
+            var t = tanks[i];
+            if (!string.Equals(t.OwnerPartInstanceId, partInstanceId, StringComparison.Ordinal) || !string.Equals(t.Definition.Name, change.Resource, StringComparison.Ordinal))
+                continue;
+            var room = remaining > 0 ? t.MaxAmount - t.Amount : -t.Amount;
+            var applied = remaining > 0 ? System.Math.Min(remaining, room) : System.Math.Max(remaining, room);
+            tanks[i] = t.WithAmount(t.Amount + applied);
+            remaining -= applied;
+        }
+    }
+
+    private void WriteModuleFlags(int index, WorldVessel entry, List<(string Key, bool Value)> writes)
+    {
+        if (index < 0 || index >= World.Vessels.Count)
+            return;
+        var dict = entry.ConverterStates is { } existing
+            ? new Dictionary<string, bool>(existing, StringComparer.Ordinal)
+            : new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var (key, value) in writes)
+        {
+            if (value)
+                dict[key] = true;
+            else
+                dict.Remove(key);
+        }
+        World.SetConverterStates(index, dict.Count > 0 ? dict : null);
+    }
+
+    private ModuleContext? ContextFor(int vesselIndex, string partInstanceId, string moduleName)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return null;
+        var entry = World.Vessels[vesselIndex];
+        var inventory = vesselIndex == PrimaryVesselIndex ? PrimaryInventory : entry.Inventory;
+        if (inventory is null)
+            return null;
+        return new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory));
+    }
+
+    private IModuleBehaviour? FindBehaviour(WorldVessel entry, string partInstanceId, string moduleName)
+    {
+        if (entry.AssemblyParts is not { } parts)
+            return null;
+        foreach (var carrier in ModulePartsOf(parts))
+            if (string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                foreach (var b in carrier.Behaviours)
+                    if (string.Equals(b.ModuleName, moduleName, StringComparison.Ordinal))
+                        return b;
+        return null;
+    }
+
+    /// <summary>The registered plugin modules of a part with their part-window readouts and actions (plan 1395); empty for a part that has none.</summary>
+    public IReadOnlyList<(string Module, IReadOnlyList<ModuleField> Fields, IReadOnlyList<ModuleAction> Actions)> GetModuleStatuses(int vesselIndex, string partInstanceId)
+    {
+        var result = new List<(string, IReadOnlyList<ModuleField>, IReadOnlyList<ModuleAction>)>();
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].AssemblyParts is not { } parts)
+            return result;
+        foreach (var carrier in ModulePartsOf(parts))
+        {
+            if (!string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                continue;
+            foreach (var b in carrier.Behaviours)
+                if (ContextFor(vesselIndex, partInstanceId, b.ModuleName) is { } context)
+                    result.Add((b.ModuleName, b.Fields(context), b.Actions));
+        }
+        return result;
+    }
+
+    /// <summary>Runs an action of a registered plugin module (plan 1395). Returns null on success, or why not.</summary>
+    public string? InvokeModuleAction(int vesselIndex, string partInstanceId, string moduleName, string actionId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (FindBehaviour(entry, partInstanceId, moduleName) is not { } behaviour || ContextFor(vesselIndex, partInstanceId, moduleName) is not { } context)
+            return "no such module";
+        var changes = behaviour.Invoke(actionId, context);
+        if (changes.Count == 0)
+            return null;
+        var writes = new List<(string, bool)>(changes.Count);
+        foreach (var c in changes)
+            writes.Add((ConverterKey.ModuleFlag(partInstanceId, moduleName, c.Flag), c.Value));
+        WriteModuleFlags(vesselIndex, entry, writes);
+        return null;
+    }
+}

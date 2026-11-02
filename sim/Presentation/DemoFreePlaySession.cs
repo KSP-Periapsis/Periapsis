@@ -9971,7 +9971,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
         // Resource converters (fuel cells, plan 195): burn their inputs, hand the charge to the pool.
-        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true, IsLandedForHarvest(PrimaryVesselIndex, entry));
+        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true, IsLandedForHarvest(PrimaryVesselIndex, entry), PrimaryVesselIndex);
         inv = converters.Inventory;
 
         // Step the pool.
@@ -10085,7 +10085,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 shareOverride = SunExposure.At(positionsAt, World.Bodies, stepPosition, sunBodyId);
                 scaleOverride = ElectricalSystem.SunDistanceScaleAt(positionsAt, World.Bodies, stepPosition, sunBodyId);
             }
-            var converters = StepConverters(entry, inv, subDt, recordReadout: k == chunks - 1, IsLandedForHarvest(PrimaryVesselIndex, entry));
+            var converters = StepConverters(entry, inv, subDt, recordReadout: k == chunks - 1, IsLandedForHarvest(PrimaryVesselIndex, entry), PrimaryVesselIndex);
             inv = converters.Inventory;
             result = ElectricalSystem.StepPool(
                 _ecSnapshot, inv, stepSunDir, tracking, subDt,
@@ -10316,7 +10316,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
 
             // Plan 195: running fuel cells burn per sub-step, so a long jump stops when the fuel or the room does.
-            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false, IsLandedForHarvest(vesselIndex, entry));
+            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false, IsLandedForHarvest(vesselIndex, entry), vesselIndex);
             currentInventory = converters.Inventory;
 
             var result = ElectricalSystem.StepPool(

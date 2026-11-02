@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Runtime.CompilerServices;
+using Periapsis.Data.Config;
+
+namespace Periapsis.Data.Parts.Modules;
+
+/// <summary>
+/// Plan 1395: the registry that maps a plugin module name to behaviour (docs/12 section 3, plan 1387 follow-up F4). A name with a <see cref="ModuleBehaviourDefinition"/> counts as supported
+/// (<see cref="ModuleSupport"/>), so it leaves the unsupported-module report; a name without one stays inert as before. Stock modules are not registered here and are not rewritten: the registry
+/// only <i>adds</i> to a part, either a stock node equivalent to a plugin node (<see cref="Adapt"/>, built into <see cref="PartDefinition.SourceNode"/>) or a stepped behaviour
+/// (<see cref="BehavioursOf"/>, run by the session each electrical step).
+/// <para>
+/// A mod's module is added with <see cref="Register"/> (one call, one definition class). The built-in set is <see cref="BuiltIn"/>; a later content-file route (data-only definitions) would
+/// register through the same call.
+/// </para>
+/// </summary>
+public static class ModuleBehaviourRegistry
+{
+    private static readonly object Gate = new();
+    private static Dictionary<string, ModuleBehaviourDefinition> _byName = BuiltIn();
+
+    // Stepped behaviours by definition (a bound definition is a cached instance, plan 1390, so the table is built once per definition).
+    private static readonly ConditionalWeakTable<PartDefinition, IReadOnlyList<IModuleBehaviour>> Behaviours = new();
+
+    private static Dictionary<string, ModuleBehaviourDefinition> BuiltIn()
+    {
+        var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
+        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour() })
+            map[definition.Name] = definition;
+        return map;
+    }
+
+    /// <summary>Adds or replaces the definition of a module name. Definitions registered after part definitions were built apply to definitions built afterwards.</summary>
+    public static void Register(ModuleBehaviourDefinition definition)
+    {
+        lock (Gate)
+        {
+            var copy = new Dictionary<string, ModuleBehaviourDefinition>(_byName, StringComparer.Ordinal) { [definition.Name] = definition };
+            _byName = copy;
+        }
+    }
+
+    /// <summary>The definition of a module name, or false when the module is not supported.</summary>
+    public static bool TryGet(string moduleName, out ModuleBehaviourDefinition definition) => _byName.TryGetValue(moduleName, out definition!);
+
+    /// <summary>The module names that have behaviour, in ordinal order.</summary>
+    public static IReadOnlyList<string> Names => _byName.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+    private static string? ModuleName(ConfigNode node)
+    {
+        if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+            return null;
+        var values = node.GetValues("name");
+        return values.Count == 0 ? null : values[0].Trim();
+    }
+
+    /// <summary>
+    /// The part's config with the stock equivalents of its registered plugin modules written after its last child (the node itself when none apply; the input is never edited). Called on the part as
+    /// patched and as bound to its part switch subtypes, so a subtype's <c>DATA</c> for a plugin module reaches the stock node it makes.
+    /// </summary>
+    public static ConfigNode Adapt(ConfigNode partNode)
+    {
+        List<ConfigNode>? added = null;
+        var table = _byName;
+        foreach (var child in partNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition))
+                foreach (var stock in definition.StockEquivalents(child))
+                    (added ??= new List<ConfigNode>()).Add(stock);
+        if (added is null)
+            return partNode;
+        var children = new List<ConfigElement>(partNode.Children);
+        children.AddRange(added);
+        return new ConfigNode(partNode.Name, children) { SourceFile = partNode.SourceFile, Line = partNode.Line };
+    }
+
+    /// <summary>The stepped behaviours of a part definition's registered modules, in module order; empty when it has none. Read once per definition; the list is shared.</summary>
+    public static IReadOnlyList<IModuleBehaviour> BehavioursOf(PartDefinition part) => Behaviours.GetValue(part, Build);
+
+    private static IReadOnlyList<IModuleBehaviour> Build(PartDefinition part)
+    {
+        List<IModuleBehaviour>? list = null;
+        var table = _byName;
+        foreach (var child in part.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.Create(child) is { } behaviour)
+                (list ??= new List<IModuleBehaviour>()).Add(behaviour);
+        return list is null ? Array.Empty<IModuleBehaviour>() : list;
+    }
+
+    internal static double Number(ConfigNode node, string key, double fallback)
+    {
+        var values = node.GetValues(key);
+        return values.Count > 0 && double.TryParse(values[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            && !double.IsNaN(v) && !double.IsInfinity(v) ? v : fallback;
+    }
+
+    internal static bool Bool(ConfigNode node, string key, bool fallback)
+    {
+        var values = node.GetValues(key);
+        return values.Count == 0 ? fallback : string.Equals(values[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string? Text(ConfigNode node, string key) =>
+        node.GetValues(key) is { Count: > 0 } v && v[0].Trim() is { Length: > 0 } t ? t : null;
+}

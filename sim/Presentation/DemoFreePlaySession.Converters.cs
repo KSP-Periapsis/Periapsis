@@ -316,6 +316,17 @@ public sealed partial class DemoFreePlaySession
     /// and rails paths. <paramref name="landed"/> says whether the vessel sits on the ground (drills need it).
     /// </summary>
     private (ResourceInventory Inventory, double EcRate, double EcDrawRate) StepConverters(
+        WorldVessel entry, ResourceInventory inventory, double deltaTime, bool recordReadout, bool landed, int vesselIndex)
+    {
+        var core = StepConvertersCore(entry, inventory, deltaTime, recordReadout, landed);
+        // Plan 1395: the registered plugin modules (capacitors) run after the converters on the inventory they leave, and add their charge rates.
+        if (deltaTime <= 0)
+            return core;
+        var modules = StepModuleBehaviours(vesselIndex, entry, core.Inventory, deltaTime);
+        return modules is null ? core : (modules.Value.Inventory, core.EcRate + modules.Value.EcRate, core.EcDrawRate + modules.Value.EcDrawRate);
+    }
+
+    private (ResourceInventory Inventory, double EcRate, double EcDrawRate) StepConvertersCore(
         WorldVessel entry, ResourceInventory inventory, double deltaTime, bool recordReadout, bool landed)
     {
         var runs = RunningConverters(entry);

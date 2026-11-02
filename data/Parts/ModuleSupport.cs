@@ -78,6 +78,9 @@ public sealed class ModuleSupport
     {
         // Plan 673: the plugin modules this project reimplements from their configs (phase 7) count as known whichever folder declares them.
         var known = new HashSet<string>(B9PartSwitch.ImplementedModules, StringComparer.Ordinal);
+        // Plan 1395: a plugin module with a registered behaviour (stock equivalent or stepped) is implemented too.
+        foreach (var registered in Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.Names)
+            known.Add(registered);
         var list = parts as IReadOnlyList<PartDefinition> ?? parts.ToList();
         // Plan 1388: when the unpatched stock trees' names are given they are the stock set: a plugin module a mod patches onto a stock part must not count as stock.
         // Stock parts of no stock folder (no source file) still count by their own modules.

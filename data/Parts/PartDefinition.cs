@@ -29,7 +29,8 @@ public sealed class PartDefinition
         Title = title;
         Category = category;
         AttachRules = attachRules ?? new bool[5];
-        SourceNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
+        _rawNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
+        SourceNode = Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.Adapt(sourceNode); // plan 1395: stock equivalents of registered plugin modules
         ScaleKey = ReadFactor(sourceNode, "scale", 1.0);
         RescaleFactor = ReadFactor(sourceNode, "rescaleFactor", AbsentRescaleFactor);
         TechRequired = FirstOrNull(sourceNode, "TechRequired")?.Trim() is { Length: > 0 } tech ? tech : null;
@@ -140,6 +141,9 @@ public sealed class PartDefinition
     /// <summary>Full PART config node (opaque retention). With a B9 switcher (plan 673) its <c>mass</c>, <c>cost</c> and <c>RESOURCE</c> nodes are the switcher's, set for the bound subtypes.</summary>
     public ConfigNode SourceNode { get; private set; }
 
+    // Plan 1395: the config as read, before the registry added stock equivalents; part switch data is applied to this and the equivalents are made again from the result.
+    private readonly ConfigNode _rawNode;
+
     private sealed record B9Base(
         ConfigNode Node, double? Mass, double? Cost, IReadOnlyList<B9SwitchModule> Modules,
         IReadOnlyDictionary<string, B9TankType> TankTypes, HashSet<string> Managed, IReadOnlyList<string> Disabled);
@@ -178,7 +182,7 @@ public sealed class PartDefinition
         var disabled = B9PartSwitch.ReadDisabledTransforms(SourceNode);
         if (modules.Count == 0 && disabled.Count == 0)
             return;
-        _b9 = new B9Base(SourceNode, MassTonnes, Cost, modules, tankTypes, B9PartSwitch.ManagedResources(modules, tankTypes), disabled);
+        _b9 = new B9Base(_rawNode, MassTonnes, Cost, modules, tankTypes, B9PartSwitch.ManagedResources(modules, tankTypes), disabled);
         ApplyB9(null);
     }
 
@@ -190,7 +194,7 @@ public sealed class PartDefinition
         var key = PartExtentKey.B9KeyOf(resolved.HiddenTransforms);
         _b9DefaultKey ??= key; // the first bind is the default subtypes'
         B9ExtentKey = key == _b9DefaultKey ? null : key;
-        SourceNode = B9PartSwitch.ApplyToNode(b.Node, b.Managed, resolved);
+        SourceNode = Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.Adapt(B9PartSwitch.ApplyToNode(b.Node, b.Managed, resolved));
         MassTonnes = b.Mass is null && resolved.MassTonnes <= 0.0 ? null : resolved.MassTonnes;
         Cost = resolved.Cost;
         _variants = null;
