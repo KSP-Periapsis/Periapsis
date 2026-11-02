@@ -38,7 +38,7 @@ public sealed record VesselObservation(
     string? Pid = null,
     IReadOnlyList<int>? HeldRockClasses = null)
 {
-    /// <summary>Plan 790: true when the vessel holds a captured asteroid of size class <paramref name="sizeClass"/> (0..8).</summary>
+    /// <summary>Plan 790: true when the vessel holds a captured asteroid of size class <paramref name="sizeClass"/> (0..8) that was undisturbed when grabbed (plan 1384: <see cref="HeldRockClasses"/> lists only those).</summary>
     public bool HoldsRock(int sizeClass) => HeldRockClasses is not null && HeldRockClasses.Contains(sizeClass);
 
     /// <summary>

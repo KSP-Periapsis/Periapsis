@@ -34,8 +34,9 @@ namespace Periapsis.Sim.SpaceObjects;
 public sealed record HeldRock(
     string Name, string Pid, uint PersistentId, int SizeClass, int Seed, string PrefabBaseUrl,
     double CurrentMassTonnes, double MassThresholdTonnes, double Abundance, double DisplayAbundance,
-    int DiscoveryState, double LastObservedTime, double Lifetime, double RefTime, CometInfo? Comet = null)
+    int DiscoveryState, double LastObservedTime, double Lifetime, double RefTime, CometInfo? Comet = null, bool WasUndisturbed = true)
 {
+    // WasUndisturbed (plan 1384): the object was undisturbed when this grab took it. A held rock is disturbed from then on; a contract that asks for an undisturbed rock counts only the grab that found it so.
     /// <summary>The ore the rock still holds, tonnes: what is above the non-ore mass [P].</summary>
     public double OreTonnes => System.Math.Max(0.0, CurrentMassTonnes - MassThresholdTonnes);
 
@@ -63,7 +64,17 @@ public static class HeldAsteroid
         return new HeldRock(a.Name, a.Pid, PersistentIdOf(a), a.SizeClass, a.ShapeSeed,
             m?.PrefabBaseUrl ?? "Procedural/PA_" + a.SizeLetter,
             mass, m?.MassThresholdTonnes ?? SpaceObjectRules.ThresholdTonnes(mass, ore),
-            m?.Abundance ?? 1.0, ore, state, observed, a.Lifetime, a.RefTime, a.Comet);
+            m?.Abundance ?? 1.0, ore, state, observed, a.Lifetime, a.RefTime, a.Comet, !a.IsDisturbed);
+    }
+
+    /// <summary>Plan 1384: the size classes of the rocks of a part list that were undisturbed when grabbed (what an undisturbed-asteroid contract counts).</summary>
+    public static List<int>? UndisturbedRockClasses(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        List<int>? classes = null;
+        foreach (var part in Rocks(parts))
+            if (TryRead(part, out var rock) && rock.WasUndisturbed)
+                (classes ??= new List<int>()).Add(rock.SizeClass);
+        return classes;
     }
 
     private static uint PersistentIdOf(AsteroidState a) =>
@@ -124,7 +135,8 @@ public static class HeldAsteroid
         if (CometInfo.TryFromNode(cometNode, out var readComet))
             comet = readComet;
         rock = new HeldRock(First(asteroid, "AsteroidName") ?? "", First(asteroid, "periapsisPid") ?? "", persistent, size, seed,
-            First(asteroid, "prefabBaseURL") ?? "", mass, threshold, abundance, display, state, observed, lifetime, refTime, comet);
+            First(asteroid, "prefabBaseURL") ?? "", mass, threshold, abundance, display, state, observed, lifetime, refTime, comet,
+            !string.Equals(First(asteroid, "periapsisDisturbedAtGrab"), "True", StringComparison.Ordinal));
         return true;
     }
 
@@ -153,7 +165,8 @@ public static class HeldAsteroid
             rock.Lifetime, rock.LastObservedTime, rock, rock.Comet);
         if (!AsteroidState.TryFromNode(node, out var state) || state is null)
             throw new InvalidOperationException("The released asteroid does not read back.");
-        return state;
+        // Plan 1384: it was held, so it is disturbed for good (a drill only ever works on a held rock, and a held rock only moves under physics as part of a vessel).
+        return state.WithDisturbed();
     }
 
     /// <summary>The three module nodes of a held rock, in the original's key names plus the <c>periapsis</c> ones a release needs.</summary>
@@ -176,6 +189,7 @@ public static class HeldAsteroid
         Pair(asteroid, "periapsisObserved", ConfigWriter.FormatFloat(r.LastObservedTime));
         Pair(asteroid, "periapsisLifetime", ConfigWriter.FormatFloat(r.Lifetime));
         Pair(asteroid, "periapsisRefTime", ConfigWriter.FormatFloat(r.RefTime));
+        Pair(asteroid, "periapsisDisturbedAtGrab", r.WasUndisturbed ? "False" : "True");
         if (r.Comet is { } comet)
             asteroid.Add(comet.ToNode()); // plan 1090: a grabbed comet keeps its type, class, seed and radius for the release
 

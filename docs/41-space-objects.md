@@ -396,8 +396,8 @@ solar ejection 10/20 %), `Sentinel` (scan 5–11 / 10–16 / 15–21 asteroids b
 variants; `MaximumAvailable` 3, `MaximumActive` 1), `CometDetection` (1 available, 1 active), `CometSample`
 (deadline 7200 days), and station contracts with `AllowAsteroid`, `Trivial/Significant/ExceptionalAsteroidChance`
 0/10/20 % and `AsteroidMultiplier` 1.2–1.3. Contract text requires an "undisturbed" (never grabbed) asteroid
-(`#autoLOC_282744`, `282825`) — `[H]` one of the `DISCOVERY.state` bits or a module flag records disturbance; no saved
-key for it was found.
+(`#autoLOC_282744`, `282825`) — `[H]` one of the `DISCOVERY.state` bits or a module flag records disturbance (the `state = -1` of §3.2 is the candidate, kept `[H]` for reading the original's saves); no saved
+key for it was found, and the original's marker is buggy (owner, 2026-11-02). Periapsis does not read it: see §10, the owner's own rule.
 
 ---
 
@@ -470,6 +470,7 @@ Not data: the implementation's choices. Install values `[C]`, the rest `[H]`.
 | `Sentinel`: `MinAsteroids`/`MaxAsteroids` per tier, `ScanTypeBaseMultiplier` 0.25 or class variant 0.3 (40 % of offers, classes A-E); counted when a survey telescope in space finds an object; at most 1 active, 3 available | `[C]`, class chance `[H]`. Plan 1120: the inclination and eccentricity variants ("greater than", multiplier 0.35 `[C]`, 20 % of offers `[H]`, a limit of 1/6, 1/3 or 1/2 of the spawner's ceilings by stars `[H]`); a comet found does not count for them |
 | `CometDetection` (plan 1120): find 1, 2 or 3 unknown comets (the install gives no number, `[H]`) with a survey telescope; pay = (advance + reward 44,000) x the tier's funds multiplier (1, 2, 3) `[C]` | texts and numbers `[C]`, the count `[H]` |
 | `CometSample` (plan 1120): a sample of a comet the player knows of, transmitted or recovered; done by a sample of any comet of the same orbit type (the result does not name the comet); short = one star, intermediate = two, long and interstellar = three `[H]`; pay = 175,000 x the tier's multiplier (1, 1, 2) `[C]` | texts and numbers `[C]`, the rest `[H]` |
+| **"Undisturbed" (plan 1384): an owner design choice, not the original's behaviour** (its `DISCOVERY.state = -1` candidate of §3.2, §3.5 and §6.4 stays `[H]` and is not read). A space object is undisturbed until a vessel grabs it, a drill takes ore from it, it is docked into a vessel, or its orbit is changed by anything other than rails propagation (it was under physics as part of a vessel that thrusted); then it is disturbed for good. Saved as the pair `periapsisDisturbed = True` on the object's `VESSEL` node (a held rock carries `periapsisDisturbedAtGrab` on its `ModuleAsteroid`); no key means undisturbed. In practice every one of the four needs the rock held, so a grab marks it and a release hands back a disturbed asteroid. A contract that asks for an undisturbed rock (ARM, the station-asteroid contracts) counts only a rock that was undisturbed when the vessel grabbed it (`HeldRock.WasUndisturbed`), and still not one already held at the accept | owner, 2026-11-02 |
 | Station-asteroid contracts | plan 783 (a held rock in the vessel) |
 | A station is asked to be enlarged only when it has a docking port | owner, 2026-10-31 |
 

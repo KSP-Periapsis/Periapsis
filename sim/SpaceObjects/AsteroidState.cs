@@ -162,6 +162,25 @@ public sealed class AsteroidState
         return new AsteroidState(copy, Name, Pid, Orbit, PartName, PartMassTonnes, state, lastObservedTime, Lifetime, RefTime, SizeClass, Module, Comet);
     }
 
+    /// <summary>The <c>VESSEL</c> key that records a disturbed space object (plan 1384, an owner design choice, not the original's <c>DISCOVERY.state</c> candidate).</summary>
+    public const string DisturbedKey = "periapsisDisturbed";
+
+    /// <summary>
+    /// Plan 1384 (owner design choice): true once the object has been grabbed, drilled, docked into a vessel or put under physics by one that thrusted; for good. A node without the key (an
+    /// old save, an object nobody touched) is undisturbed.
+    /// </summary>
+    public bool IsDisturbed => string.Equals(First(Node, DisturbedKey), "True", StringComparison.Ordinal);
+
+    /// <summary>The same object marked disturbed (a copy of the node with the key set); this one when it already is.</summary>
+    public AsteroidState WithDisturbed()
+    {
+        if (IsDisturbed)
+            return this;
+        var copy = CloneNode(Node);
+        SetPair(copy, DisturbedKey, "True");
+        return TryFromNode(copy, out var state) && state is not null ? state : throw new InvalidOperationException("The disturbed object does not read back.");
+    }
+
     /// <summary>The same object under another vessel name (a copy of the node with its <c>name</c> changed).</summary>
     public AsteroidState WithName(string name)
     {

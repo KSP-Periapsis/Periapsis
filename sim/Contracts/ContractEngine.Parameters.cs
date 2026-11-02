@@ -203,7 +203,7 @@ public sealed partial class ContractEngine
 
     /// <summary>
     /// Plan 790 (the install's ARM type): the vessel holds a captured asteroid of the parameter's size class and is at its body, in orbit of it or landed on it (<see cref="ContractParameter.Goal"/>). That the rock was
-    /// not held at the accept is the exclusion list's part; "undisturbed" itself is not a key anywhere in the data (docs/41 section 6.4).
+    /// not held at the accept is the exclusion list's part; "undisturbed" is the owner's rule of plan 1384 (docs/41 section 10): the observation lists only rocks that were undisturbed when grabbed.
     /// </summary>
     public static bool DeliverMet(ContractParameter p, VesselObservation v) =>
         p.RockClass is int rockClass && v.HoldsRock(rockClass) && (p.Ejection == true ? EjectedMet(p, v) : BuildPlaceMet(p, v));

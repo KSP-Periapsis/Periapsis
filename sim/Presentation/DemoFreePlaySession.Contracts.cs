@@ -372,15 +372,8 @@ public sealed partial class DemoFreePlaySession
                     resources[tank.Definition.Name] = (resources.TryGetValue(tank.Definition.Name, out var held) ? held : 0.0) + tank.Amount;
             }
             // Plan 790: the size classes of the captured asteroids the vessel holds (an ARM contract asks for one).
-            List<int>? heldRocks = null;
-            if (capabilities.Contains(ContractCapabilities.Asteroid) && entry.AssemblyParts is { } holding)
-            {
-                foreach (var part in holding)
-                {
-                    if (Periapsis.Sim.SpaceObjects.HeldAsteroid.IsRock(part) && Periapsis.Sim.SpaceObjects.HeldAsteroid.TryRead(part, out var rock))
-                        (heldRocks ??= new List<int>()).Add(rock.SizeClass);
-                }
-            }
+            // Plan 1384: only rocks that were undisturbed when this vessel grabbed them count (a rock grabbed or released before is disturbed for good).
+            var heldRocks = capabilities.Contains(ContractCapabilities.Asteroid) ? Periapsis.Sim.SpaceObjects.HeldAsteroid.UndisturbedRockClasses(entry.AssemblyParts) : null;
             Vec3? bodyFixed = state is { } fixedState ? BodyFixedFrame.FromInertial(fixedState.Position, body.RotationAngleAt(World.UniversalTime)) : null;
             return new VesselObservation(
                 string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
