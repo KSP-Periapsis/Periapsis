@@ -35,6 +35,9 @@ public sealed partial class TechTreeCanvas : Control
     /// <summary>The zoom a view started at before plan 412 (a tile about 100 px wide); <see cref="ShowStart"/> still uses it.</summary>
     public const double StartZoom = 0.85f;
 
+    /// <summary>Plan 1393: the smallest zoom at which a tile's title is legible (a tile about 80 px wide); the opening view never goes below it.</summary>
+    public const double ReadableZoom = 0.6f;
+
     /// <summary>Edge of one index cell, in the file's units: a few tiles, so a cell holds a handful of nodes in a dense tree.</summary>
     private const double CellSize = 320;
 
@@ -258,11 +261,20 @@ public sealed partial class TechTreeCanvas : Control
     private void UpdateMinZoom() => _minZoomNow = Mathf.Min(MinZoom, FitZoom() * 0.8f);
 
     /// <summary>Puts the left end of the tree (the start node) at the left of the view, at the starting zoom.</summary>
-    public void ShowStart()
+    public void ShowStart(double zoom = StartZoom)
     {
-        _zoom = _zoomTarget = StartZoom;
+        _zoom = _zoomTarget = zoom;
         var margin = UiTheme.Px(16);
         _pan = _panTarget = new Vector2(margin + TileWidth * 0.5f * _zoom, Mathf.Max(margin, (Size.Y - TreeHeight * _zoom) * 0.5f) + TileHeight * 0.5f * _zoom);
+        if (_u.Length > 0 && TreeHeight * zoom > Size.Y)
+        {
+            // A tree taller than the view: put the start node (the leftmost) in the middle of the view's height.
+            var start = 0;
+            for (var i = 1; i < _u.Length; i++)
+                if (_u[i] < _u[start])
+                    start = i;
+            _pan = _panTarget = new Vector2(_pan.X, (float)(Size.Y * 0.5 - _v[start] * zoom));
+        }
         QueueRedraw();
     }
 
@@ -346,7 +358,11 @@ public sealed partial class TechTreeCanvas : Control
             if (Size.X > 80 && Size.Y > 80 && Size == _fitSeenSize)
             {
                 _fitPending = false;
-                FitAll();
+                // Plan 1393: a tree too big to show whole with readable titles (a tree mod's 144 nodes) opens at a readable zoom at the start node; Fit still gives the overview.
+                if (FitZoom() < ReadableZoom)
+                    ShowStart(ReadableZoom);
+                else
+                    FitAll();
             }
             _fitSeenSize = Size;
         }
@@ -593,7 +609,12 @@ public sealed partial class TechTreeCanvas : Control
         var textWidth = (double)(rect.End.X - textX - pad);
         if (rect.Size.X > 60)
         {
-            DrawMultilineString(font, new Vector2(textX, rect.Position.Y + pad + fontSize), n.Title, HorizontalAlignment.Left, (float)textWidth, fontSize, 2, textColor);
+            // Plan 1393: the title's longest word must fit the width ("Survivability", "Construction"), so the type shrinks a little before a word is cut.
+            var titleSize = fontSize;
+            foreach (var word in n.Title.Split(' '))
+                while (titleSize > 8 && font.GetStringSize(word, HorizontalAlignment.Left, -1, titleSize).X > textWidth)
+                    titleSize--;
+            DrawMultilineString(font, new Vector2(textX, rect.Position.Y + pad + titleSize), n.Title, HorizontalAlignment.Left, (float)textWidth, titleSize, 2, textColor);
             // The cost (or, once researched, a check mark) sits on a small dark badge in the corner of the icon, so it never runs into the title.
             var badgeFont = Mathf.Max(8, fontSize - 2);
             if (researched)

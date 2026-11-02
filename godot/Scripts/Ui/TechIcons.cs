@@ -18,10 +18,34 @@ public sealed class TechIcons
     private readonly Action<string> _log;
     private readonly Dictionary<string, ImageTexture?> _icons = new(StringComparer.Ordinal);
 
-    public TechIcons(BodyTextureCatalog? catalog, Action<string> log)
+    private readonly string? _gameData;
+
+    public TechIcons(BodyTextureCatalog? catalog, string? gameDataRoot, Action<string> log)
     {
         _catalog = catalog;
+        _gameData = gameDataRoot;
         _log = log;
+    }
+
+    /// <summary>Plan 1393: an icon value a mod gives as a GameData URL (<c>Mod/UI/name</c>, no extension), read from the texture file beside the mod's configs.</summary>
+    private ImageTexture? FromGameDataUrl(string url)
+    {
+        if (_gameData is null || url.Contains(".."))
+            return null;
+        var relative = url.Replace('\\', '/').TrimStart('/');
+        foreach (var extension in new[] { ".png", ".dds", ".jpg", ".tga" })
+        {
+            var path = System.IO.Path.Combine(_gameData, relative + extension);
+            if (!System.IO.File.Exists(path))
+                continue;
+            var image = Image.LoadFromFile(path);
+            if (image is null || image.IsEmpty())
+                continue;
+            if (image.IsCompressed())
+                image.Decompress();
+            return ImageTexture.CreateFromImage(image);
+        }
+        return null;
     }
 
     /// <summary>How many distinct icons were asked for and found.</summary>
@@ -49,10 +73,11 @@ public sealed class TechIcons
                 texture = ImageTexture.CreateFromImage(image);
             }
         }
+        texture ??= FromGameDataUrl(name);
         if (texture is null)
         {
             Missing++;
-            _log($"[Periapsis.Godot] tech icon '{name}' not found in the install's textures");
+            _log($"[Periapsis.Godot] tech icon '{name}' is neither a stock icon nor a texture under GameData");
         }
         else
             Found++;

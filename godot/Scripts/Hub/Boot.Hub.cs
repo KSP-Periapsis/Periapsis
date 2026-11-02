@@ -400,7 +400,7 @@ public partial class Boot
     {
         if (_hub is null || _session is null)
             return null;
-        _techIcons ??= new TechIcons(_bodies?.SharedCatalog, message => GD.Print(message));
+        _techIcons ??= new TechIcons(_bodies?.SharedCatalog, Path.Combine(_installRoot, "GameData"), message => GD.Print(message));
         if (_techPreviews is null && _boot?.PartCatalogue is { } catalogue)
         {
             _techPreviews = new PartPreviewRenderer(new EditorPartModels(catalogue, Path.Combine(_installRoot, "GameData"), message => GD.Print(message)));

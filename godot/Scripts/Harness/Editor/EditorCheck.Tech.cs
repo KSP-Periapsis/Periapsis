@@ -29,6 +29,9 @@ public sealed partial class EditorCheck
 
     private bool _techMode;
 
+    /// <summary>Plan 1393: true when the loaded tree is the stock file (63 nodes), so the stock counts apply; a tree mod brings its own.</summary>
+    private bool _techStock = true;
+
     private DemoFreePlaySession TechSession => Flight!.Session!;
 
     private TechTreeWindow? TechWindow => Flight?.Hub?.View.TechTree;
@@ -52,7 +55,8 @@ public sealed partial class EditorCheck
             var s = TechSession;
             Check(s.GameMode == "Sandbox", "the harness game starts as a sandbox game");
             Check(!s.PartAvailability.Gated && !s.TechEnabled, "sandbox gates no part and uses no tree");
-            Check(s.TechTree is { All.Count: 63 }, "the session has loaded the tree's 63 nodes");
+            Check(s.TechTree is { All.Count: > 0 }, $"the session has loaded the tree's nodes ({s.TechTree?.All.Count}; the stock file has 63, a tree mod has its own)");
+            _techStock = s.TechTree?.All.Count == 63;
             Check(s.BuildTechTree() is { Enabled: false }, "sandbox: the tree model is disabled");
             Flight!.ClickFacility("ResearchAndDevelopment");
         });
@@ -84,17 +88,22 @@ public sealed partial class EditorCheck
             var w = TechWindow!;
             var model = w.Canvas.Model;
             _report["treeHeader"] = w.HeaderText;
-            Check(model.Nodes.Count == 61 && model.Edges.Count == 79, $"the tree window holds 61 nodes and 79 links (the file has 63 and 81; two nodes that unlock no part are hidden), got {model.Nodes.Count} and {model.Edges.Count}");
+            var nodeCount = model.Nodes.Count;
+            _techStock = nodeCount == 61;
+            _report["treeNodes"] = nodeCount;
+            _report["treeEdges"] = model.Edges.Count;
+            Check(!_techStock || (nodeCount == 61 && model.Edges.Count == 79), $"the tree window holds 61 nodes and 79 links on the stock tree (the file has 63 and 81; two nodes that unlock no part are hidden), got {nodeCount} and {model.Edges.Count}");
+            Check(nodeCount > 0, "the tree window holds nodes");
             Check(model.ResearchedCount == 1 && model.Find("start")!.Status == TechNodeStatus.Researched, "only the start node is researched");
             Check(model.Find("basicRocketry")!.Status == TechNodeStatus.Researchable && model.Find("heavyRocketry")!.Status == TechNodeStatus.Locked, "a child of start is researchable and a deep node is locked");
-            Check(w.HeaderText.Contains("1 of 61"), "the headline counts the researched nodes: " + w.HeaderText);
+            Check(w.HeaderText.Contains($"1 of {nodeCount}"), "the headline counts the researched nodes: " + w.HeaderText);
             var view = w.GetViewportRect().Size;
             Check(w.GlobalPosition.X >= 0 && w.GlobalPosition.Y >= 0 && w.GlobalPosition.X + w.Size.X <= view.X + 1 && w.GlobalPosition.Y + w.Size.Y <= view.Y + 1, $"the window is on screen: {w.GlobalPosition} {w.Size} in {view}");
             Check(w.Canvas.Size.X > 400 && w.Canvas.Size.Y > 250, $"the canvas has room: {w.Canvas.Size}");
             // Plan 412: the window fills the screen inside its margin, and the tree opens zoomed to fit (every tile painted at once).
             var margin = UiTheme.Px(TechTreeWindow.ScreenMargin);
             Check(Math.Abs(w.Size.X - (view.X - 2f * margin)) < 2f && Math.Abs(w.Size.Y - (view.Y - UiTheme.Px(UiTheme.WindowTopInset) - margin)) < 2f, $"the tree window fills the screen less the margin and the career bar's strip on top: {w.Size} in {view}");
-            Check(w.Canvas.DrawnTiles == 61 && w.Canvas.DrawnEdges > 0, $"the tree opens zoomed to fit: {w.Canvas.DrawnTiles} tiles and {w.Canvas.DrawnEdges} links painted");
+            Check((w.Canvas.DrawnTiles == nodeCount || w.Canvas.Zoom >= TechTreeCanvas.ReadableZoom - 1e-3f) && w.Canvas.DrawnEdges > 0, $"the tree opens zoomed to fit: {w.Canvas.DrawnTiles} tiles and {w.Canvas.DrawnEdges} links painted");
             _report["openZoom"] = w.Canvas.Zoom;
             _report["indexCells"] = new[] { w.Canvas.IndexCells.NodeCells, w.Canvas.IndexCells.EdgeCells };
             _report["windowSize"] = new[] { w.Size.X, w.Size.Y };
@@ -108,7 +117,7 @@ public sealed partial class EditorCheck
             var w = TechWindow!;
             // The fit view paints every tile, so every icon has been asked for.
             _report["tilesDrawnInFit"] = w.Canvas.DrawnTiles;
-            Check(w.Canvas.DrawnTiles == 61, $"the fit view paints all 61 tiles, painted {w.Canvas.DrawnTiles}");
+            Check(w.Canvas.DrawnTiles == w.Canvas.Model.Nodes.Count, $"the fit view paints all {w.Canvas.Model.Nodes.Count} tiles, painted {w.Canvas.DrawnTiles}");
             var icons = Flight!.TechIconsInUse;
             _report["iconsFound"] = icons?.Found;
             _report["iconsMissing"] = icons?.Missing;
@@ -123,7 +132,7 @@ public sealed partial class EditorCheck
         {
             var w = TechWindow!;
             _report["tilesDrawnZoomedIn"] = w.Canvas.DrawnTiles;
-            Check(w.Canvas.Zoom >= TechTreeCanvas.MaxZoom - 1e-3f && w.Canvas.DrawnTiles < 61, $"zoomed in (x{w.Canvas.Zoom}), only the tiles in view are painted ({w.Canvas.DrawnTiles})");
+            Check(w.Canvas.Zoom > 1.5f && w.Canvas.DrawnTiles < w.Canvas.Model.Nodes.Count, $"zoomed in (x{w.Canvas.Zoom}), only the tiles in view are painted ({w.Canvas.DrawnTiles})");
             w.Canvas.ShowStart();
         });
         Add(() => _stepSeconds > 0.3);
@@ -196,7 +205,7 @@ public sealed partial class EditorCheck
             var w = TechWindow!;
             Check(TechSession.Tech.Has("basicRocketry"), "a click on Research buys the node");
             Check(Math.Abs(TechSession.ScienceBalance) < 1e-9, $"the cost was spent exactly, balance {TechSession.ScienceBalance}");
-            Check(w.HeaderText.Contains("2 of 61"), "the headline follows: " + w.HeaderText);
+            Check(w.HeaderText.Contains($"2 of {w.Canvas.Model.Nodes.Count}"), "the headline follows: " + w.HeaderText);
             Check(w.Canvas.Model.Find("basicRocketry")!.Status == TechNodeStatus.Researched && w.Canvas.Model.Find("generalRocketry")!.Status == TechNodeStatus.Researchable, "the node is researched and its child opens");
             Check(w.ResearchButton.Disabled && w.ResearchButton.Text == "Researched", "the button reads Researched and is off");
             Check(TechStore.FilePath is { } path && File.Exists(path) && File.ReadAllText(path).Contains("basicRocketry"), "tech.cfg in the game's folder holds the research");

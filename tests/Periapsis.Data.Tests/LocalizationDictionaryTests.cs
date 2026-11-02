@@ -25,6 +25,14 @@ public class LocalizationDictionaryTests
         """;
 
     [Fact]
+    public void A_mods_own_LOC_key_resolves_like_an_autoLOC_key()
+    {
+        var dict = LocalizationDictionary.Load("Localization\n{\n\ten-us\n\t{\n\t\t#LOC_CTT_start = Start\n\t}\n}\n");
+        Assert.True(LocalizationDictionary.IsAutoLocReference("#LOC_CTT_start"));
+        Assert.Equal("Start", dict.Resolve("en-us", "#LOC_CTT_start"));
+    }
+
+    [Fact]
     public void Lookup_existing_key()
     {
         var dict = LocalizationDictionary.Load(Fixture);
