@@ -126,6 +126,18 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>The smallest, largest and step of the setting.</summary>
     public virtual (double Min, double Max, double Step) SettingRange => (0.0, 100.0, 10.0);
 
+    /// <summary>
+    /// Plan 1403: the state-driven animations and colours this module adds to <paramref name="part"/> (the whole part node, so a driver can find the colour module it names): each is a
+    /// <see cref="GlowDriverSpec"/> whose position follows part state (throttle, engine state, heat, a module's own state, the engine mode). Empty by default.
+    /// </summary>
+    public virtual IReadOnlyList<GlowDriverSpec> GlowDrivers(ConfigNode module, ConfigNode part) => Array.Empty<GlowDriverSpec>();
+
+    /// <summary>
+    /// Plan 1403: the animation position (0..1) the part's engines wait for after they are activated before they may fire (a deployable engine's shroud), or null when the module holds nothing.
+    /// The sim integrates the position (<c>ModuleEngineDeploy</c>) and keeps the engines off until it has been reached.
+    /// </summary>
+    public virtual double? EngineHoldPosition(ConfigNode module) => null;
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

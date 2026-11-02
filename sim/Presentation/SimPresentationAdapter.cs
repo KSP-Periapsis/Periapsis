@@ -40,7 +40,8 @@ public static class SimPresentationAdapter
         Func<int, IReadOnlyDictionary<string, Pose>?>? servoJointPosesOfVessel = null,
         Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null,
         Func<int, IReadOnlyDictionary<string, WheelState>?>? wheelStatesOfVessel = null,
-        Func<int, HashSet<string>?>? burningPartsOfVessel = null)
+        Func<int, HashSet<string>?>? burningPartsOfVessel = null,
+        Func<int, IReadOnlyDictionary<string, double>?>? moduleStatesOfVessel = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -117,7 +118,8 @@ public static class SimPresentationAdapter
                 engineModesByInstanceId: entry.EngineModes,
                 deployedPartIds: entry.ActivatedPartIds,
                 brokenPartIds: entry.BrokenParts,
-                servoJointPoses: servoJointPosesOfVessel?.Invoke(i)));
+                servoJointPoses: servoJointPosesOfVessel?.Invoke(i),
+                moduleStates: moduleStatesOfVessel?.Invoke(i)));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -199,12 +201,13 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null,
         HashSet<string>? deployedPartIds = null,
         IReadOnlyDictionary<string, bool>? brokenPartIds = null,
-        IReadOnlyDictionary<string, Pose>? servoJointPoses = null)
+        IReadOnlyDictionary<string, Pose>? servoJointPoses = null,
+        IReadOnlyDictionary<string, double>? moduleStates = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -326,7 +329,8 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null,
         HashSet<string>? deployedPartIds = null,
         IReadOnlyDictionary<string, bool>? brokenPartIds = null,
-        IReadOnlyDictionary<string, Pose>? servoJointPoses = null)
+        IReadOnlyDictionary<string, Pose>? servoJointPoses = null,
+        IReadOnlyDictionary<string, double>? moduleStates = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -417,7 +421,8 @@ public static class SimPresentationAdapter
                 servoJointPoses is not null && servoJointPoses.TryGetValue(p.PartInstanceId, out var servoJoint) ? servoJoint : null,
                 p.MirrorAxis,
                 Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules),
-                rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false));
+                rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false,
+                moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0));
         }
         return render;
     }

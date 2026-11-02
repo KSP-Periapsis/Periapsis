@@ -19,7 +19,8 @@ public readonly record struct GlowColor(float R, float G, float B);
 /// <param name="HeatRatio">Part temperature over its limit (kelvin over limit, as the heat tint reads it).</param>
 /// <param name="LightLevel">A light's brightness 0..1, already faded (plan 373); drives a <see cref="GlowDriverKind.LightSwitch"/> clip.</param>
 /// <param name="SecondaryMode">The part runs its secondary engine mode (plan 501); a clip that names an engine (<c>engineName</c>) follows its own mode only.</param>
-public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0, bool SecondaryMode = false);
+/// <param name="ModuleState">Plan 1403: the part's module state position 0..1 as the sim integrated it (<c>RenderPartSnapshot.ModuleState</c>); drives a <see cref="GlowDriverKind.ModuleState"/> clip.</param>
+public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0, bool SecondaryMode = false, double ModuleState = 0.0);
 
 /// <summary>
 /// The runtime emissive glow of one part (plan 295): the animations its config declares (<see cref="PartGlowData"/>), each played at a position
@@ -87,8 +88,9 @@ public sealed class PartGlow
     /// <summary>One animation of the part: its driver, clip, owner object and the objects it colours.</summary>
     public sealed class Channel
     {
-        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets, int engineMode = AnyEngineMode, OwnGlowRegion own = OwnGlowRegion.None)
+        internal Channel(GlowDriverSpec spec, AnimationClip clip, string ownerPath, IReadOnlyList<Target> targets, int engineMode = AnyEngineMode, OwnGlowRegion own = OwnGlowRegion.None, ColourDriver? colour = null)
         {
+            Colour = colour;
             Spec = spec;
             Clip = clip;
             OwnerPath = ownerPath;
@@ -102,6 +104,9 @@ public sealed class PartGlow
 
         /// <summary>The engine mode the clip follows: <see cref="AnyEngineMode"/>, 0 for the primary or 1 for the secondary (plan 501).</summary>
         public int EngineMode { get; }
+
+        /// <summary>Plan 1403: the module colour this channel sets (a colour-changer module driven by part state), or null for a model clip. The channel then has one target with a synthetic clip one unit long and a head picks the surfaces by <see cref="ColourDriver.IncludedRenderer"/> and <see cref="ColourDriver.ExcludedRenderer"/>.</summary>
+        public ColourDriver? Colour { get; }
 
         /// <summary>What drives it.</summary>
         public GlowDriverSpec Spec { get; }
@@ -254,6 +259,13 @@ public sealed class PartGlow
         List<MotionChannel>? motions = null;
         foreach (var spec in specs)
         {
+            // Plan 1403: a module colour (no model clip): one synthetic channel whose curves are the module's.
+            if (spec.Colour is { } colour)
+            {
+                if (withMotion)
+                    (channels ??= new List<Channel>()).Add(ColourChannel(spec, colour, EngineModeOf(definition, spec)));
+                continue;
+            }
             var found = false;
             foreach (var animation in animations)
             {
@@ -265,7 +277,7 @@ public sealed class PartGlow
                 var targets = TargetsOf(clip);
                 if (targets.Count > 0)
                     (channels ??= new List<Channel>()).Add(new Channel(spec, clip, animation.OwnerPath, targets, mode));
-                if (withMotion && spec.PlaysByPosition && spec.Kind is GlowDriverKind.EngineThrottle or GlowDriverKind.EngineState)
+                if (withMotion && spec.PlaysByPosition && spec.Kind is GlowDriverKind.EngineThrottle or GlowDriverKind.EngineState or GlowDriverKind.ModuleState or GlowDriverKind.EngineMode)
                 {
                     var moves = clip.Curves.Any(c => c.Kind == AnimationCurveKind.Transform && c.Keys.Count > 0);
                     var lights = LightsOf(clip);
@@ -282,7 +294,7 @@ public sealed class PartGlow
             }
             // Plan 690: the model has no clip of that name (eight stock parts): the part gets the project's own glow, driven the same way.
             // A light's clip (withMotion false) is not replaced.
-            if (!found && withMotion && spec.PlaysByPosition)
+            if (!found && withMotion && spec.PlaysByPosition && spec.Kind is not (GlowDriverKind.ModuleState or GlowDriverKind.EngineMode))
             {
                 var region = IsEngine(definition) ? OwnGlowRegion.Nozzle : OwnGlowRegion.WholePart;
                 var own = GlowDesign.OwnClip();
@@ -290,6 +302,18 @@ public sealed class PartGlow
             }
         }
         return channels is null && motions is null ? null : new PartGlow(channels ?? new List<Channel>(), motions ?? new List<MotionChannel>());
+    }
+
+    /// <summary>The synthetic clip of a module colour: curves on a time axis 0..1, so the clip is one unit long and the channel position is the curves' time.</summary>
+    private static readonly AnimationClip UnitClip = new("periapsis-module-colour", new[]
+    {
+        new AnimationCurve(string.Empty, EmissiveProperty + ".r", new[] { new AnimationKeyframe(0f, 0f, 0f, 0f, 0), new AnimationKeyframe(1f, 0f, 0f, 0f, 0) }, AnimationCurveKind.Material),
+    });
+
+    private static Channel ColourChannel(GlowDriverSpec spec, ColourDriver colour, int engineMode)
+    {
+        var target = new Target(string.Empty, new[] { colour.Red, colour.Green, colour.Blue }, colour.DrivesBaseColor);
+        return new Channel(spec, UnitClip, string.Empty, new[] { target }, engineMode, OwnGlowRegion.None, colour);
     }
 
     private static bool IsEngine(PartDefinition definition)
@@ -387,8 +411,21 @@ public sealed class PartGlow
         GlowDriverKind.EngineThrottle => inputs.EngineRunning ? SysMath.Clamp(inputs.ThrustFraction, 0.0, 1.0) : 0.0,
         GlowDriverKind.EngineState => inputs.EngineRunning ? 1.0 : 0.0,
         GlowDriverKind.LightSwitch => SysMath.Clamp(inputs.LightLevel, 0.0, 1.0),
+        GlowDriverKind.ModuleState => SysMath.Clamp(inputs.ModuleState, 0.0, 1.0),
+        GlowDriverKind.EngineMode => inputs.SecondaryMode ? 1.0 : 0.0,
         _ => HeatPosition(inputs.HeatRatio),
     };
+
+    // Plan 1403: the target of one channel. A mode clip is at its start in the mode named at time zero (engineMode: 0 primary, 1 secondary) and at its end in the other.
+    private static double TargetOf(GlowDriverKind kind, int engineMode, in GlowInputs inputs)
+    {
+        if (kind != GlowDriverKind.EngineMode)
+            return TargetPosition(kind, inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(engineMode, inputs.SecondaryMode) });
+        var secondary = inputs.SecondaryMode;
+        return engineMode == AnyEngineMode ? (secondary ? 1.0 : 0.0) : (secondary == (engineMode == 1) ? 0.0 : 1.0);
+    }
+
+    private static bool Unlagged(GlowDriverKind kind) => kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch or GlowDriverKind.ModuleState;
 
     /// <summary>The heat animation position for a temperature ratio: 0 up to <see cref="GlowDesign.HeatGlowStartRatio"/> (owner design, plan 690), 1 at the limit.</summary>
     public static double HeatPosition(double ratio) =>
@@ -409,11 +446,10 @@ public sealed class PartGlow
         foreach (var channel in _channels)
         {
             // Plan 501: a clip that names an engine follows that engine's mode only (a jet's Wet heat clip does not glow in Dry mode).
-            var own = inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(channel.EngineMode, inputs.SecondaryMode) };
-            var target = TargetPosition(channel.Spec.Kind, own);
+            var target = TargetOf(channel.Spec.Kind, channel.EngineMode, inputs);
             // A heat animation has no response speed: the temperature is already smooth.
             // Plan 690 (owner design): the lag is the config's, warmed up and cooled down at the design's scales.
-            channel.Position = channel.Spec.Kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch
+            channel.Position = Unlagged(channel.Spec.Kind)
                 ? target
                 : Approach(channel.Position, target, GlowDesign.EffectiveSpeed(channel.Spec.ResponseSpeed, target > channel.Position), deltaSeconds);
         }
@@ -432,7 +468,8 @@ public sealed class PartGlow
                 motion.Position = phase - SysMath.Floor(phase);
                 continue;
             }
-            motion.Position = Approach(motion.Position, TargetPosition(motion.Spec.Kind, own), motion.Spec.ResponseSpeed, deltaSeconds);
+            var motionTarget = TargetOf(motion.Spec.Kind, motion.EngineMode, inputs);
+            motion.Position = Unlagged(motion.Spec.Kind) ? motionTarget : Approach(motion.Position, motionTarget, motion.Spec.ResponseSpeed, deltaSeconds);
         }
     }
 

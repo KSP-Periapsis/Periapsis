@@ -151,13 +151,22 @@ public sealed class GlowCheck
             for (var m = 0; m < nodes.Glow.Motions.Count; m++)
             {
                 var motion = nodes.Glow.Motions[m];
-                if (motion.Spins)
+                if (motion.Spins || motion.Spec.Kind == GlowDriverKind.EngineMode)
                     continue;
                 live.Add((id, MotionKeyBase + m));
                 if (!_tracks.TryGetValue((id, MotionKeyBase + m), out var mtrack))
                 {
                     mtrack = new Track { Part = parts[i].PartName, Channel = MotionKeyBase + m, Clip = motion.Spec.ClipName, Kind = motion.Spec.Kind, Speed = motion.Spec.ResponseSpeed };
                     _tracks[(id, MotionKeyBase + m)] = mtrack;
+                }
+                if (motion.Spec.Kind == GlowDriverKind.ModuleState)
+                {
+                    // Plan 1403: the clip position is the sim's module state (no lag of its own).
+                    mtrack.Reference = Math.Clamp(parts[i].ModuleState, 0.0, 1.0);
+                    mtrack.Target = mtrack.Reference;
+                    mtrack.Running = running;
+                    mtrack.MaxPositionError = Math.Max(mtrack.MaxPositionError, Math.Abs(motion.Position - mtrack.Reference));
+                    continue;
                 }
                 var active = running && (motion.EngineMode < 0 || (motion.EngineMode == 1) == parts[i].EngineSecondaryMode);
                 var mtarget = motion.Spec.Kind == GlowDriverKind.EngineThrottle ? (active ? Math.Clamp(thrust, 0.0, 1.0) : 0.0) : (active ? 1.0 : 0.0);

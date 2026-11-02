@@ -21,6 +21,22 @@ public enum GlowDriverKind
 
     /// <summary>A light's own animation (<c>ModuleLight</c> <c>animationName</c>, plan 373): the clip position is the light's brightness 0..1, already faded, so it has no lag of its own.</summary>
     LightSwitch,
+
+    /// <summary>Plan 1403: a module's own state position 0..1, integrated by the sim and carried in the snapshot (<c>RenderPartSnapshot.ModuleState</c>): a deployable engine's shroud animation. Not lagged by the head.</summary>
+    ModuleState,
+
+    /// <summary>Plan 1403: the clip is at its start while the part's engine runs in the mode named by <see cref="GlowDriverSpec.EngineName"/> and at its end in the other mode (a multi-state engine's reverser or nozzle animation).</summary>
+    EngineMode,
+}
+
+/// <summary>
+/// Plan 1403: a material colour a driver sets (<c>ModuleColorChanger</c>-style): the shader property and three curves of the driver's position 0..1 (the curves' own time axis).
+/// <paramref name="IncludedRenderer"/> restricts it to the renderer of that name, <paramref name="ExcludedRenderer"/> leaves that renderer out (both null: every surface that carries an emissive mask).
+/// </summary>
+public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteCurve? Red, Periapsis.Sim.Curves.HermiteCurve? Green, Periapsis.Sim.Curves.HermiteCurve? Blue, string? IncludedRenderer, string? ExcludedRenderer)
+{
+    /// <summary>True when the property is the surface's base colour (an unlit tint) rather than its emissive colour.</summary>
+    public bool DrivesBaseColor => !string.Equals(Property, "_EmissiveColor", StringComparison.Ordinal);
 }
 
 /// <summary>One animation of a part that a runtime input drives (plan 295, docs of the plan: census).</summary>
@@ -29,7 +45,7 @@ public enum GlowDriverKind
 /// <param name="ResponseSpeed">The config's <c>responseSpeed</c> (0 for a heat animation, which has none).</param>
 /// <param name="EngineName">The config's <c>engineName</c> (plan 501): the engine mode the module follows (a turbojet's <c>Dry</c> and <c>Wet</c> modes each have their own nozzle clip and the heat clip is the <c>Wet</c> one), or null for every mode.</param>
 /// <param name="PlaysByPosition">False when the module says <c>affectTime = false</c> (the turbofan's fan spin: the config sets a speed, not a position); such a clip is not played by position (plan 501).</param>
-public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true);
+public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true, ColourDriver? Colour = null);
 
 /// <summary>
 /// The glow-driving animation modules of a part, read from its config (plan 295). Stock engines declare their emissive glow as animations on the
@@ -81,6 +97,8 @@ public static class PartGlowData
                 result.Add(new GlowDriverSpec(GlowDriverKind.Heat, thermal, 0.0));
             }
         }
+        // Plan 1403: the drivers registered plugin modules add (state-driven animation and colour), after the stock ones.
+        result.AddRange(Modules.ModuleBehaviourRegistry.GlowDriversOf(part));
         return result;
     }
 

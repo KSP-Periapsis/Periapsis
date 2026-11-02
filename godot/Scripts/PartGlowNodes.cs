@@ -121,6 +121,11 @@ public sealed class PartGlowNodes
         var bySurface = new Dictionary<(MeshInstance3D, int), Slot>();
         foreach (var channel in glow.Channels)
         {
+            if (channel.Colour is not null)
+            {
+                nodes.CaptureColour(clone, channel, bySurface);
+                continue;
+            }
             if (channel.Own != PartGlow.OwnGlowRegion.None)
             {
                 nodes.CaptureOwn(clone, channel, bySurface);
@@ -260,6 +265,61 @@ public sealed class PartGlowNodes
         }
     }
 
+    /// <summary>
+    /// Plan 1403: a module colour (<c>ModuleColorChanger</c> driven by part state). Emissive: every surface that carries an emissive mask, except the excluded renderer (or only the included one);
+    /// base colour (an unlit tint such as <c>_TintColor</c>): the surfaces of the included renderer, drawn added like the glow plane of plan 448. A renderer is a mesh whose own name or whose parent
+    /// object's name is the module's renderer name.
+    /// </summary>
+    private void CaptureColour(Node3D clone, PartGlow.Channel channel, Dictionary<(MeshInstance3D, int), Slot> bySurface)
+    {
+        var colour = channel.Colour!;
+        var target = channel.Targets[0];
+        bool Named(MeshInstance3D instance, string name) =>
+            string.Equals(instance.Name, name, StringComparison.OrdinalIgnoreCase) || (instance.GetParent() is { } parent && string.Equals(parent.Name, name, StringComparison.OrdinalIgnoreCase));
+        var any = false;
+        void Visit(Node node)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (child is MeshInstance3D { Mesh: { } mesh } instance
+                    && (colour.IncludedRenderer is null || Named(instance, colour.IncludedRenderer))
+                    && (colour.ExcludedRenderer is null || !Named(instance, colour.ExcludedRenderer)))
+                {
+                    for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+                    {
+                        if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is not StandardMaterial3D source)
+                            continue;
+                        if (!colour.DrivesBaseColor && (!source.EmissionEnabled || source.EmissionTexture is null))
+                            continue;
+                        any = true;
+                        if (!bySurface.TryGetValue((instance, surface), out var slot))
+                        {
+                            var copy = (StandardMaterial3D)source.Duplicate();
+                            if (colour.DrivesBaseColor)
+                            {
+                                copy.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                                copy.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                                copy.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                                copy.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                                copy.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+                                copy.AlbedoColor = new Color(0, 0, 0);
+                            }
+                            instance.SetSurfaceOverrideMaterial(surface, copy);
+                            slot = new Slot { Material = copy, Mesh = instance, Surface = surface, BaseColor = colour.DrivesBaseColor };
+                            bySurface[(instance, surface)] = slot;
+                            _slots.Add(slot);
+                        }
+                        slot.Sources.Add((channel, target));
+                    }
+                }
+                Visit(child);
+            }
+        }
+        Visit(clone);
+        if (!any)
+            UnmaskedTargets++;
+    }
+
     private static bool IsBellName(string name) =>
         name.Contains("nozzle", StringComparison.OrdinalIgnoreCase) || name.Contains("bell", StringComparison.OrdinalIgnoreCase);
 
@@ -314,7 +374,7 @@ public sealed class PartGlowNodes
         foreach (var slot in _motionSlots)
         {
             // The clip of the mode that is not running leaves the model as the running mode's clip posed it (the engine's own weight is zero).
-            if (!PartGlow.ModeMatches(slot.Channel.EngineMode, inputs.SecondaryMode))
+            if (slot.Channel.Spec.Kind != GlowDriverKind.EngineMode && !PartGlow.ModeMatches(slot.Channel.EngineMode, inputs.SecondaryMode))
                 continue;
             var position = slot.Channel.Position;
             if (Math.Abs(position - slot.AppliedPosition) < 1e-6)

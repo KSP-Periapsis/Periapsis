@@ -28,8 +28,38 @@ public static class ModuleBehaviourRegistry
         var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
         foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new ScanSatModuleDefinition(), new ScanExperimentModuleDefinition() })
             map[definition.Name] = definition;
+        // Plan 1403: the state-driven animation and colour modules.
+        foreach (var definition in StateDriverModules.All)
+            map[definition.Name] = definition;
         return map;
     }
+
+    // Plan 1403: the state drivers and the engine hold of a definition, read once per definition.
+    private static readonly ConditionalWeakTable<PartDefinition, IReadOnlyList<GlowDriverSpec>> GlowDrivers = new();
+    private static readonly ConditionalWeakTable<PartDefinition, double?[]> EngineHolds = new();
+
+    /// <summary>Plan 1403: the state-driven animations and colours the part's registered modules add (see <see cref="ModuleBehaviourDefinition.GlowDrivers"/>); empty when none. Shared list.</summary>
+    public static IReadOnlyList<GlowDriverSpec> GlowDriversOf(PartDefinition part) => GlowDrivers.GetValue(part, p =>
+    {
+        List<GlowDriverSpec>? list = null;
+        var table = _byName;
+        foreach (var child in p.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition))
+                foreach (var spec in definition.GlowDrivers(child, p.SourceNode))
+                    (list ??= new List<GlowDriverSpec>()).Add(spec);
+        return list is null ? Array.Empty<GlowDriverSpec>() : list;
+    });
+
+    /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
+    public static double? EngineHoldOf(PartDefinition part) => EngineHolds.GetValue(part, p =>
+    {
+        double? hold = null;
+        var table = _byName;
+        foreach (var child in p.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.EngineHoldPosition(child) is { } h)
+                hold = hold is null ? h : Math.Max(hold.Value, h);
+        return new[] { hold };
+    })[0];
 
     /// <summary>Adds or replaces the definition of a module name. Definitions registered after part definitions were built apply to definitions built afterwards.</summary>
     public static void Register(ModuleBehaviourDefinition definition)

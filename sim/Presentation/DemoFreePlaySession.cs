@@ -4359,7 +4359,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ServoParts.HasServos || ServoParts.HasRotors ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null,
             ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null,
             LeftWheelSnapshot,
-            _debrisBurning.Count > 0 ? burnIndex => BurningEnginesOfVessel(burnIndex) : null);
+            _debrisBurning.Count > 0 ? burnIndex => BurningEnginesOfVessel(burnIndex) : null,
+            _moduleStates.Count > 0 ? ModuleStatesOfVessel : null);
     }
 
     /// <summary>
@@ -5678,6 +5679,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // steps get here (landed or flying); rails, warp and frozen steps return earlier and gather nothing.
         inventory = StepIntakes(assemblyParts, inventory, phys, body, atmosphere);
         StepJetFlameout(assemblyParts, entry);
+        StepModuleStates(assemblyParts, entry, deltaTime); // plan 1403
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.intakes", ref lap);
         inventoryBefore = inventory;
         var stepStartMassKg = inventory.TotalMassKg;
@@ -5690,7 +5692,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null;
         if (_thruster is not null && _partCatalogueByName is not null && assemblyParts.Count > 0)
         {
-            var activated = entry.ActivatedPartIds;
+            var activated = WithoutHeldEngines(entry.ActivatedPartIds);
             if (activated is { Count: > 0 })
             {
                 // The groups are what the physics flies, so they must carry the limiter too (plan 077
@@ -5958,6 +5960,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 369: a flamed-out jet burns nothing, so its flame, shimmer, trail and sound stop with it.
         if (_jetFlamedOut.Count > 0)
             burning.ExceptWith(_jetFlamedOut);
+        if (_engineHeld.Count > 0)
+            burning.ExceptWith(_engineHeld); // plan 1403
         _burningEnginePartIds = burning;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.burning-set", ref lap);
 
@@ -6591,7 +6595,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var primary = World.Vessels[PrimaryVesselIndex];
         var asmParts = primary.AssemblyParts;
-        var activated = primary.ActivatedPartIds;
+        var activated = WithoutHeldEngines(primary.ActivatedPartIds);
 
         if (asmParts is null || asmParts.Count == 0 || activated is null || activated.Count == 0)
         {

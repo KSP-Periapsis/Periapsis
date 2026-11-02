@@ -94,8 +94,10 @@ public readonly struct RenderPartSnapshot
         double rockRadiusMetres = 0.0,
         bool shroudHidden = false,
         bool cradleReleased = false,
-        bool cradleOnly = false)
+        bool cradleOnly = false,
+        double moduleState = 0.0)
     {
+        ModuleState = moduleState;
         CradleReleased = cradleReleased;
         CradleOnly = cradleOnly;
         ShroudHidden = shroudHidden;
@@ -213,6 +215,12 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>Plan 357: a dual-mode engine runs its secondary mode (closed-cycle on the RAPIER); false for the primary mode and for a part with one mode.</summary>
     public bool EngineSecondaryMode { get; }
+
+    /// <summary>
+    /// Plan 1403: the part's module-state animation position 0..1 as the sim integrated it (a deployable engine's shroud clip: 0 closed, 1 open; the engines fire from the module's wait position).
+    /// 0 for a part with no such module. A head passes it to <c>GlowInputs.ModuleState</c>.
+    /// </summary>
+    public double ModuleState { get; }
 
     /// <summary>
     /// This part's parachute state (plan 054), or null when the part has no chute or the vessel
