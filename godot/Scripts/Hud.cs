@@ -91,6 +91,9 @@ public partial class Hud : CanvasLayer
 
     /// <summary>Plan 1391: the alarm clock window the rail's Alarms button opens (flight and map).</summary>
     public AlarmClockWindow? AlarmClock { get; private set; }
+
+    /// <summary>Plan 1404: the big scan map the rail's Scan map tool opens (flight and map view); centred on the screen, not in the tool panel column.</summary>
+    public ScanMapWindow? ScanMap { get; private set; }
     /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
     public Label? ForceNote { get; private set; }
 
@@ -327,6 +330,8 @@ public partial class Hud : CanvasLayer
         root.AddChild(Inbox);
         AlarmClock = new AlarmClockWindow(_session, index => _session.SwitchControlTo(index));
         root.AddChild(AlarmClock);
+        ScanMap = new ScanMapWindow(_session);
+        root.AddChild(ScanMap);
         if (_session.ContractsActive)
         {
             Waypoints = new FlightWaypointMarkers(_session);
@@ -351,6 +356,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(Inbox, id);
             else if (id == ToolRail.AlarmsId)
                 TogglePanel(AlarmClock, id);
+            else if (id == ToolRail.ScanMapId)
+                TogglePanel(ScanMap, id);
             else if (id == ToolRail.CrewId)
                 ToggleCrew();
             else if (id == ToolRail.ResourcesId)
@@ -494,6 +501,9 @@ public partial class Hud : CanvasLayer
                 break;
             case AlarmClockWindow alarms:
                 alarms.Refresh();
+                break;
+            case ScanMapWindow scan:
+                scan.Refresh(true);
                 break;
             case ContractsWindow contracts:
                 contracts.Refresh();
@@ -701,6 +711,7 @@ public partial class Hud : CanvasLayer
         // Plan 485: the flight shows no career bar (funds, science and reputation are the space centre's, the tracking station's and the editor's); it is never polled, so it stays hidden.
         Windows?.Tick(deltaSeconds);
         TickScienceDialog(deltaSeconds);
+        ScanMap?.Tick(deltaSeconds);
         if (Transfer is { Visible: true })
             Transfer.Refresh(deltaSeconds);
         Manoeuvre?.Tick(deltaSeconds);

@@ -37,6 +37,14 @@ public sealed class ScanCoverage
         return true;
     }
 
+    /// <summary>A copy that no later <see cref="Mark"/> changes (plan 1404: the big map's worker thread reads a snapshot while the session keeps scanning).</summary>
+    public ScanCoverage Clone()
+    {
+        var copy = new ScanCoverage { Count = Count };
+        Array.Copy(_words, copy._words, _words.Length);
+        return copy;
+    }
+
     /// <summary>The cell index of a longitude in degrees (any range, wrapped).</summary>
     public static int XOf(double longitudeDegrees)
     {

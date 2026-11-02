@@ -192,6 +192,15 @@ public sealed partial class MapCheck
                 break;
             case 0 when SurveyOnly:
                 break;
+            case 0 when ScanMapOnly && t >= 1.0 - 1e-9:
+                // Plan 1404: the big scan map alone.
+                _step = 250;
+                break;
+            case 0 when ScanMapOnly:
+                break;
+            case >= 250 and < 260:
+                ScanMapDrive(t);
+                break;
             case 0 when TargetingOnly:
                 break;
             case 0 when StartViewOnly && t >= 1.0 - 1e-9:

@@ -105,6 +105,7 @@ public sealed partial class TrackingStationController : Node
     {
         AddChild(_view);
         _view.BindAlarms(_session); // plan 1391
+        _view.BindScanMap(_session); // plan 1404
         _view.Visible = false;
         _view.BackRequested += () => BackRequested?.Invoke();
         _view.RowPressed += key => Select(key);

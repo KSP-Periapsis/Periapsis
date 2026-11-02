@@ -33,6 +33,9 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the overlays tool (plan 689): the map's overlay switches, one registration each.</summary>
     public const string OverlaysId = "overlays";
 
+    /// <summary>The id of the scan map tool (plan 1404).</summary>
+    public const string ScanMapId = "scanmap";
+
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
@@ -55,6 +58,7 @@ public sealed partial class ToolRail : VBoxContainer
         new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
         new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
         new(OverlaysId, "Overlays", ToolIcons.Overlays, "Overlays: what the map draws over the bodies and the network (resource abundance, communication links); a new overlay is listed here", true),
+        new(ScanMapId, "Scan map", ToolIcons.ScanMap, "Scan map: what the scanners have covered of a body, per layer (altimetry, slope, biome, resource), with the vessels and the ground track", true),
         new(AlarmsId, "Alarms", ToolIcons.Alarm, "Alarm clock: alarms for a time, a manoeuvre node, a sphere-of-influence change or an apsis of any vessel; the warp stops at one", true),
         new(MessagesId, "Messages", ToolIcons.Message, "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones", true),
     };

@@ -724,7 +724,36 @@ public sealed partial class TrackingStationView : CanvasLayer
     public void ShowNotice(string text) => _notice.Show(text, seconds: HubView.HubNoticeSeconds);
 
     /// <summary>Counts time for the notice.</summary>
-    public void Tick(double deltaSeconds) => _notice.Tick(deltaSeconds);
+    public void Tick(double deltaSeconds)
+    {
+        _notice.Tick(deltaSeconds);
+        ScanMap?.Tick(deltaSeconds);
+    }
+
+    /// <summary>Plan 1404: the big scan map window (null until <see cref="BindScanMap"/>).</summary>
+    public ScanMapWindow? ScanMap { get; private set; }
+
+    /// <summary>Plan 1404: the top bar's Scan map button (null until <see cref="BindScanMap"/>).</summary>
+    public Button? ScanMapButton { get; private set; }
+
+    /// <summary>Plan 1404: adds the big scan map to the station (a button in the top bar opens the window, like the alarm clock's). Call once, after the view is in the tree.</summary>
+    public void BindScanMap(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+    {
+        if (ScanMap is not null)
+            return;
+        ScanMap = new ScanMapWindow(session);
+        _root.AddChild(ScanMap);
+        var button = UiKit.ActionButton("Scan map", "Scan map: what the scanners have covered of a body, per layer, with the vessels and the ground track");
+        button.Name = "ScanMapButton";
+        button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        button.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        button.Pressed += () => ScanMap.Visible = !ScanMap.Visible;
+        ScanMap.VisibilityChanged += () => UiKit.SetButtonLook(button, ScanMap.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        ScanMapButton = button;
+        _topRow.AddChild(button);
+        _topRow.MoveChild(button, _back.GetIndex());
+        Place();
+    }
 
     /// <summary>Writes the counts into the filter buttons and selects <paramref name="filter"/>.</summary>
     public void SetFilter(TrackingFilter filter, int[] counts)
