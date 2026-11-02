@@ -83,6 +83,7 @@ public sealed partial class DemoFreePlaySession
             return new LocationValue(v.Body, lat * 180.0 / System.Math.PI, lon * 180.0 / System.Math.PI);
         };
         world.BiomesOf = _ => System.Array.Empty<BiomeValue>();
+        world.CityLocation = (body, city) => CityPlace(body, city) is { } p ? new LocationValue(body, p.Latitude, p.Longitude) : null;
         world.FacilityLevel = name => Facilities is { Leveled: true } levels ? levels.LevelOf(name) : FacilityBuildings.MaxLevel;
         world.TechResearched = name => !TechEnabled || (Tech?.Has(name) ?? true);
         world.Funds = FundsActive ? Funds?.Balance ?? 0.0 : 0.0;

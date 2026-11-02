@@ -42,7 +42,7 @@ public sealed record ContractArea(string Body, string Biome, ContractAreaSituati
         var discs = new List<ContractAreaDisc>();
         foreach (var p in contract.Parameters)
         {
-            if (p.Kind != ParameterKind.SurveyPoint || p.State != ParameterState.Incomplete || p.Latitude is null || p.Longitude is null)
+            if (p.Kind is not (ParameterKind.SurveyPoint or ParameterKind.Configured) || p.State != ParameterState.Incomplete || p.Latitude is null || p.Longitude is null)
                 continue;
             var body = string.IsNullOrEmpty(p.Body) ? contract.Body : p.Body;
             if (string.IsNullOrEmpty(body) || (surveyBody is not null && !string.Equals(surveyBody, body, StringComparison.Ordinal)))

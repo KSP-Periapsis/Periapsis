@@ -21,7 +21,7 @@ public sealed record ConfigValueResult(ConfigContractNode Node, ConfigEntry Entr
 /// Values of a <c>DATA</c> node are converted to the node's <c>type</c>; contract keys the stock machinery reads (<c>rewardFunds</c>, <c>targetBody</c>, ...) to theirs (<see cref="ConfigTypeRegistry.ContractKeyTypes"/>).
 /// This class does not run the contract: parameters, requirements and behaviours get their bodies in follow-ups.
 /// </summary>
-public sealed class ConfigContractEvaluator : IRefResolver
+public sealed partial class ConfigContractEvaluator : IRefResolver
 {
     private readonly ConfigScopeIndex _index;
     private readonly Dictionary<(ConfigContractNode, string), object?> _memo = new();

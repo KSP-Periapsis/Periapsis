@@ -221,9 +221,11 @@ public static class ConfigContractMaker
         }
         if (Inherited(evaluator, type, set, "deadline") is { } deadline && ExprValues.ToDouble(deadline) > 0.0)
             contract.DeadlineSeconds = ExprValues.ToDouble(deadline);
-        var data = new ConfigContractData { TypeName = type.Name, Values = evaluator.ExportMemo(), Groups = GroupNames(type, set) };
+        _ = evaluator.AllWaypoints(); // plan 1415: the generated places are made now and kept with the other values
+        var data = new ConfigContractData { TypeName = type.Name, Groups = GroupNames(type, set) };
         contract.Config = data;
         ConfigRows.Build(contract, data, type, evaluator, world);
+        data.Values = evaluator.ExportMemo(); // after the rows: they read values too
         return contract;
     }
 }

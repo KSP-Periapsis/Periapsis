@@ -27,8 +27,35 @@ public static class ConfigParameterRules
         "HasAntenna" => HasAntenna(run, n, v),
         "Docking" => Docking(run, n, v),
         "Rendezvous" => Rendezvous(run, n, v),
+        "VisitWaypoint" => VisitWaypoint(run, n, v),
         _ => false,
     };
+
+    /// <summary>
+    /// Plan 1415 (<c>VisitWaypoint-Parameter</c> wiki, [P]): the vessel is within <c>distance</c> of waypoint number <c>index</c> (default 0) of the contract's generators; the default is 500 m for a waypoint on the ground and 5 m for one
+    /// in the air. The page does not say how the distance is taken, so [H]: the straight line (ground distance and height difference) unless <c>horizontalDistance</c> is given, which bounds the ground distance alone (and
+    /// <c>distance</c>, when also given, bounds the line).
+    /// </summary>
+    private static bool VisitWaypoint(ConfigRun run, ConfigContractNode n, VesselObservation v)
+    {
+        var all = run.Eval.AllWaypoints();
+        var index = (int)run.Number(n, "index", 0.0);
+        if (index < 0 || index >= all.Count)
+            return false;
+        var wp = all[index];
+        if (!string.Equals(v.Body, wp.Body, StringComparison.Ordinal) || run.World.VesselLocation?.Invoke(v) is not { } place || run.World.Body(wp.Body) is not { } body)
+            return false;
+        var ground = System.Math.Max(0.0, run.World.TerrainHeight?.Invoke(wp.Body, wp.Latitude, wp.Longitude) ?? 0.0);
+        var onGround = wp.Altitude - ground < 1.0;
+        var horizontal = ConfigContractEvaluator.GroundDistance(place.Latitude, place.Longitude, wp.Latitude, wp.Longitude, body.Radius);
+        var line = System.Math.Sqrt(horizontal * horizontal + (v.AltitudeMetres - wp.Altitude) * (v.AltitudeMetres - wp.Altitude));
+        var hasHorizontal = n.Has("horizontalDistance");
+        if (hasHorizontal && horizontal > run.Number(n, "horizontalDistance", 0.0))
+            return false;
+        if (n.Has("distance") || !hasHorizontal)
+            return line <= run.Number(n, "distance", onGround ? 500.0 : 5.0);
+        return true;
+    }
 
     /// <summary>The vessel situations a <c>situation</c> key lists (<c>LANDED</c>, <c>SUB_ORBITAL</c>, ...).</summary>
     public static IReadOnlyList<ContractSituation> Situations(ConfigRun run, ConfigContractNode n)

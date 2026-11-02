@@ -323,11 +323,11 @@ CONTRACT_TYPE
     [Fact]
     public void A_type_without_a_runtime_body_is_listed_and_never_offered()
     {
-        const string text = "CONTRACT_TYPE\n{\n name = Wp\n title = t\n PARAMETER\n {\n  name = V\n  type = VisitWaypoint\n }\n}\n";
+        const string text = "CONTRACT_TYPE\n{\n name = Wp\n title = t\n PARAMETER\n {\n  name = V\n  type = ReachSpecificOrbit\n }\n}\n";
         var f = Fixture(text);
         Assert.Null(Offered(f, "Wp"));
         Assert.False(ConfigContractMaker.IsPlayable(Load(text).Types[0], Load(text), out var reason));
-        Assert.Contains("VisitWaypoint", reason);
+        Assert.Contains("ReachSpecificOrbit", reason);
     }
 
     [Fact]

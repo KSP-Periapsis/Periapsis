@@ -82,8 +82,41 @@ public class ConfigContractCorpusTests
         _output.WriteLine("pending: " + string.Join(", ", pending.Select(p => p.Type.Kind + " " + p.Type.Name)));
     }
 
-    /// <summary>The playable count the registry gives after plan 1405 (plan 1399 left 43 on the nine packs, 42 with SCANsat; plan 1394 estimated 55 to 60 for the people slice).</summary>
-    private const int PlayableAfterPeopleAndScan = 55;
+    /// <summary>The playable count the registry gives after plan 1415 (plan 1405 left 62 of 105; the waypoint types added 7).</summary>
+    private const int PlayableAfterPeopleAndScan = 69;
+
+    /// <summary>
+    /// Plan 1415: every <c>pqsCity</c> a pack names resolves to a placed surface object of the install (facilities included), and the longitudes of the packs' fixed waypoints are in the convention of those
+    /// objects: the Duna anomaly the AnomalySurveyor pack places at 17.06 and 274.54 is the install's "Face".
+    /// </summary>
+    [InstallFact]
+    public void The_pqs_cities_the_packs_name_are_placed_objects_and_waypoint_longitudes_share_their_convention()
+    {
+        if (Read() is not { } set)
+            return;
+        var records = Periapsis.Data.Scene.SurfaceObjectCatalogue.ReadInstall(Periapsis.Data.Tests.KspCorpus.InstallRootRequired);
+        Assert.NotNull(records);
+        var bodies = Periapsis.Data.Scene.StockBodyConfigGenerator.BodyIdByName.Select(kv => new Periapsis.Sim.Bodies.BodyRecord(kv.Value, 1e10, 1e9, null, 600_000) { Name = kv.Key }).ToList();
+        var places = Periapsis.Sim.Scanning.AnomalyCatalogue.FromInstall(records, bodies, null, includeFacilities: true);
+        var wanted = new List<string>();
+        void Visit(ConfigContractNode n)
+        {
+            if (n.NodeName == "PQS_CITY" && n.Value("pqsCity") is { } city)
+                wanted.Add(city);
+            foreach (var c in n.Children)
+                Visit(c);
+        }
+        foreach (var t in set.Types)
+            Visit(t.Root);
+        Assert.NotEmpty(wanted);
+        var missing = wanted.Distinct().Where(w => !places.All.Any(p => p.Name == w)).ToList();
+        _output.WriteLine($"{wanted.Distinct().Count()} distinct pqsCity names; missing: " + string.Join(", ", missing));
+        Assert.Empty(missing);
+        var face = places.All.First(p => p.BodyName == "Duna" && p.Name.Contains("Face", System.StringComparison.OrdinalIgnoreCase));
+        _output.WriteLine($"{face.Name}: {face.LatitudeDegrees}, {face.GeodeticLongitudeDegrees}");
+        Assert.InRange(face.LatitudeDegrees, 16.0, 18.0);
+        Assert.InRange(ConfigContractEvaluator.WrapLongitude(face.GeodeticLongitudeDegrees), ConfigContractEvaluator.WrapLongitude(274.54) - 2.0, ConfigContractEvaluator.WrapLongitude(274.54) + 2.0);
+    }
 
     [InstallFact]
     public void Evaluating_a_contract_twice_with_the_same_seed_gives_the_same_values()

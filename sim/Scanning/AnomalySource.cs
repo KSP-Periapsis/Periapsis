@@ -67,14 +67,15 @@ public sealed class AnomalyCatalogue
     /// <param name="records">The placed surface objects.</param>
     /// <param name="bodies">The world's bodies (radius for the place).</param>
     /// <param name="ground">The natural ground height of a body (by id), or null to stand on the datum.</param>
-    public static AnomalyCatalogue FromInstall(IReadOnlyList<SurfaceObjectRecord>? records, IReadOnlyList<BodyRecord> bodies, Func<int, SurfaceObjectFrames.GroundHeight?>? ground = null)
+    /// <param name="includeFacilities">Plan 1415: keep the space centres, airfield, pads and dishes too (the named places a contract waypoint can stand at).</param>
+    public static AnomalyCatalogue FromInstall(IReadOnlyList<SurfaceObjectRecord>? records, IReadOnlyList<BodyRecord> bodies, Func<int, SurfaceObjectFrames.GroundHeight?>? ground = null, bool includeFacilities = false)
     {
         if (records is null)
             return Empty;
         var list = new List<SurfaceAnomaly>();
         foreach (var record in records)
         {
-            if (record.IsPrefabRoot || IsFacility(record))
+            if (record.IsPrefabRoot || (!includeFacilities && IsFacility(record)))
                 continue;
             var body = bodies.FirstOrDefault(b => b.Id == record.BodyId);
             if (body is not { EquatorialRadius: { } radius } || body.Name is not { Length: > 0 } bodyName)

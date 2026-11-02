@@ -210,7 +210,7 @@ public static partial class ExprLibrary
         MUnsupported<OrbitValue>("Period", "the orbital period is not in the vessel observation");
 
         // nodes of the contract named in a reference (BehaviourParser: SpawnKerbal.Kerbals(), WaypointGenerator.Waypoints())
-        M<NodeRefValue>("Waypoints", 0, 0, (c, n, a) => L(c.World.NodeOutputs?.Invoke(n.Name, "Waypoints") ?? System.Array.Empty<object>()));
+        M<NodeRefValue>("Waypoints", 0, 0, (c, n, a) => L(c.Refs is ConfigContractEvaluator evaluator ? evaluator.WaypointsOf(n.Name) : System.Array.Empty<object>()));
         M<NodeRefValue>("Kerbals", 0, 0, (c, n, a) => L(c.World.NodeOutputs?.Invoke(n.Name, "Kerbals") ?? System.Array.Empty<object>()));
     }
 }

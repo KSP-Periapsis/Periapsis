@@ -39,6 +39,33 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    private AnomalyCatalogue? _places;
+
+    /// <summary>Plan 1415: every named placed surface object of the install, facilities included (a contract waypoint's <c>pqsCity</c>).</summary>
+    private AnomalyCatalogue NamedPlaces
+    {
+        get
+        {
+            if (_places is not null)
+                return _places;
+            IReadOnlyList<SurfaceObjectRecord>? records = null;
+            try
+            {
+                records = SurfaceObjectReader?.Invoke();
+            }
+            catch (Exception)
+            {
+                // unreadable scene file: no named places
+            }
+            var sampler = ElevationSampler;
+            return _places = AnomalyCatalogue.FromInstall(records, World.Bodies, id => SurfaceSites.NaturalGround(sampler, id), includeFacilities: true);
+        }
+    }
+
+    /// <summary>Plan 1415: where the named place of a body stands (geodetic degrees), or null.</summary>
+    public (double Latitude, double Longitude)? CityPlace(string bodyName, string city) =>
+        NamedPlaces.OfBody(bodyName).FirstOrDefault(a => string.Equals(a.Name, city, StringComparison.Ordinal)) is { } found ? (found.LatitudeDegrees, found.GeodeticLongitudeDegrees) : null;
+
     /// <summary>Replaces the catalogue (a test).</summary>
     public void SetAnomalies(AnomalyCatalogue catalogue) => _anomalies = catalogue ?? AnomalyCatalogue.Empty;
 

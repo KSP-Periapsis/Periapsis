@@ -138,7 +138,7 @@ CONTRACT_TYPE
     }
 
     [Fact]
-    public void A_pqs_city_location_has_no_position_source_yet()
+    public void A_pqs_city_the_game_does_not_know_makes_the_contract_unmakeable()
     {
         const string text = "CONTRACT_TYPE\n{\n name = City\n title = t\n targetBody = Moon\n REQUIREMENT\n {\n  name = R\n  type = SCANsatLocationCoverage\n  pqsCity = Monolith00\n }\n PARAMETER\n {\n  name = P\n  type = ReturnHome\n }\n}\n";
         var rig = new Rig(text);

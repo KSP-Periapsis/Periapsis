@@ -30,14 +30,23 @@ public static class ConfigRows
                 {
                     var path = evaluator.PathOf(child);
                     var optional = Flag(evaluator, child, "optional");
-                    contract.Parameters.Add(new ContractParameter
+                    var row = new ContractParameter
                     {
                         Id = contract.Parameters.Count + 1,
                         Kind = ParameterKind.Configured,
                         State = ParameterState.Incomplete,
                         TitleKey = ConfigContractMaker.Mark(new string(' ', depth * 2) + title + (optional ? " (optional)" : "")),
                         NodePath = path,
-                    });
+                    };
+                    if (WaypointOf(evaluator, child) is { } wp)
+                    {
+                        // plan 1415: the place is on the row, so the map and the tracking station draw it like a survey waypoint (ContractArea)
+                        row.Body = wp.Body;
+                        row.Latitude = wp.Latitude;
+                        row.Longitude = wp.Longitude;
+                        row.RangeMetres = Num(evaluator, child, "horizontalDistance", Num(evaluator, child, "distance", 500.0));
+                    }
+                    contract.Parameters.Add(row);
                     data.Rows.Add(path);
                 }
                 if (!Flag(evaluator, child, "hideChildren"))
@@ -45,6 +54,16 @@ public static class ConfigRows
             }
         }
         Visit(type.Root, 0);
+    }
+
+    /// <summary>The waypoint a <c>VisitWaypoint</c> node stands for (its <c>index</c> into the contract's generated waypoints), or null.</summary>
+    private static WaypointValue? WaypointOf(ConfigContractEvaluator evaluator, ConfigContractNode node)
+    {
+        if (node.Type != "VisitWaypoint")
+            return null;
+        var all = evaluator.AllWaypoints();
+        var index = (int)Num(evaluator, node, "index", 0.0);
+        return index >= 0 && index < all.Count ? all[index] : null;
     }
 
     private static bool Flag(ConfigContractEvaluator evaluator, ConfigContractNode node, string key) =>
@@ -71,6 +90,7 @@ public static class ConfigRows
             case "Sequence": return "Complete the following in order";
             case "VesselParameterGroup": return "Vessel";
             case "ReturnHome": return "Return home";
+            case "VisitWaypoint": return "Location: " + (WaypointOf(evaluator, n)?.Name ?? "waypoint");
             case "NewVessel": return "Launch a new vessel";
             case "PlantFlag": return "Plant a flag";
             case "VesselDestroyed": return "Destroy the vessel";

@@ -91,6 +91,9 @@ public sealed class ConfigWorld
     /// <summary>The biome at a place; null when the game cannot say.</summary>
     public Func<LocationValue, BiomeValue?>? BiomeAt { get; set; }
 
+    /// <summary>Plan 1415: where a named place of a body (a <c>PQSCity</c>: <c>KSC</c>, <c>RockArch00</c>) stands (body, name), geodetic degrees; null when the game has none by that name.</summary>
+    public Func<string, string, LocationValue?>? CityLocation { get; set; }
+
     /// <summary>What a named node of the contract generated (<c>Waypoints</c>, <c>Kerbals</c>); follow-ups C and D fill it. Empty here.</summary>
     public Func<string, string, IReadOnlyList<object>>? NodeOutputs { get; set; }
 
@@ -255,6 +258,7 @@ public sealed class ConfigWorld
             AntennaPower = (v, kind) => 5e6,
             VesselLocation = v => new LocationValue(v.Body, 1.5, 20.5),
             BiomeAt = l => new BiomeValue(l.Body, "Highlands", "Highlands"),
+            CityLocation = (body, city) => new LocationValue(body, 5.0, 40.0),
             Random = new Random(seed),
         };
     }

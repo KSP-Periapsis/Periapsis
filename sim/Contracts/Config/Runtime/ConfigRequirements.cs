@@ -147,11 +147,17 @@ public static class ConfigRequirements
             case "SCANsatLocationCoverage":
             {
                 // plan 1405 [P, SCANsatLocationCoverage-Requirement]: the place has been scanned; no default scan type is documented, the anomaly scan is the one the packs' titles name [H]
-                if (node.Has("pqsCity"))
-                    throw new ExprException("a pqsCity has no position source yet (follow-up D)");
                 var scanType = Text(node, evaluator, "scanType");
                 var bits = scanType.Length == 0 ? Periapsis.Data.Parts.Modules.ScanTypes.Anomaly : ExprLibrary.ScanBitsOf(scanType);
-                return world.ScanLocationCovered?.Invoke(BodyOf(node, evaluator, contractBody), bits, Num(node, evaluator, "latitude", 0.0), Num(node, evaluator, "longitude", 0.0)) ?? false;
+                var targetBody = BodyOf(node, evaluator, contractBody);
+                if (node.Has("pqsCity"))
+                {
+                    // plan 1415: a named place stands where the game's surface object of that name does
+                    var city = Text(node, evaluator, "pqsCity");
+                    var place = world.CityLocation?.Invoke(targetBody, city) ?? throw new ExprException($"no place called '{city}' on {targetBody}");
+                    return world.ScanLocationCovered?.Invoke(targetBody, bits, place.Latitude, place.Longitude) ?? false;
+                }
+                return world.ScanLocationCovered?.Invoke(targetBody, bits, Num(node, evaluator, "latitude", 0.0), Num(node, evaluator, "longitude", 0.0)) ?? false;
             }
             case "AtLeast":
                 return node.Of(ConfigNodeKind.Requirement).Count(c => Met(c, evaluator, book, contractBody, home)) >= Num(node, evaluator, "count", 1.0);
