@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using Periapsis.Data.Parts;
+using System.Linq;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.World;
 
@@ -263,6 +265,22 @@ public sealed partial class DemoFreePlaySession
     private static bool IsDeployedState(WorldVessel entry, string partInstanceId) =>
         entry.DeployStates is { } states && states.TryGetValue(partInstanceId, out var s) && s.Phase == DeployPhase.Extended;
 
+    /// <summary>The level of the highest-level engineer aboard a vessel (any seat, command seats included), or null with none (plan 1383).</summary>
+    private int? BestEngineerLevel(WorldVessel entry)
+    {
+        int? best = null;
+        if (entry.Crew is not { } aboard)
+            return null;
+        foreach (var name in aboard.Values.SelectMany(n => n))
+            if (Roster.Find(name) is { Role: CrewRole.Engineer } engineer)
+            {
+                var level = ExperienceOf(engineer).Level;
+                if (best is null || level > best)
+                    best = level;
+            }
+        return best;
+    }
+
     /// <summary>The running surface drills of a vessel: switched on, deployed, landed; with the abundance where it sits.</summary>
     private IReadOnlyList<HarvesterRun> RunningHarvesters(WorldVessel entry, bool landed)
     {
@@ -270,6 +288,7 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<HarvesterRun>();
         var runs = new List<HarvesterRun>();
         var byName = HarvesterEntriesByPartName;
+        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1383
         foreach (var part in parts)
         {
             if (part.PartName is not { } name || !byName.TryGetValue(name, out var modules)
@@ -278,7 +297,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var module in modules)
             {
                 if (states.TryGetValue(ConverterKey.Harvester(part.PartInstanceId, module.ModuleIndex), out var on) && on)
-                    runs.Add(new HarvesterRun(part.PartInstanceId, module, AbundanceAt(entry, module.ResourceName)));
+                    runs.Add(new HarvesterRun(part.PartInstanceId, module, AbundanceAt(entry, module.ResourceName), 1.0, engineer));
             }
         }
         return runs;
@@ -434,6 +453,7 @@ public sealed partial class DemoFreePlaySession
             if (string.Equals(input.ResourceName, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
                 ec += input.Ratio;
         var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
-        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * thermal, f * ec, module.HarvestThreshold);
+        var load = thermal * DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1383: T * m
+        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * load, f * ec * load, module.HarvestThreshold);
     }
 }

@@ -482,7 +482,7 @@ public class ElectricChargePartTwo394Tests
     }
 
     [Fact]
-    public void The_efficiency_multiplies_what_a_drill_makes_and_not_what_it_takes()
+    public void The_efficiency_multiplies_what_a_drill_makes_and_the_charge_it_takes()
     {
         var entry = Assert.Single(ResourceHarvesterData.ReadPart(PartCatalogue.FromText(PartsText).ByName["demo_drill"]));
         var inv = new ResourceInventory(1000, new[]
@@ -492,7 +492,7 @@ public class ElectricChargePartTwo394Tests
         });
         var cold = ResourceConverterSystem.Step(inv, Array.Empty<ConverterRun>(), 1.0, new[] { new HarvesterRun("d", entry, 0.08, 0.25) });
         Assert.Equal(0.3 * 0.08 * 0.25, cold.Inventory.Tanks.Single(t => t.Definition.Name == "Ore").Amount, 9);
-        Assert.Equal(3.0, cold.ElectricChargeUsed, 9);
+        Assert.Equal(3.0 * 0.25, cold.ElectricChargeUsed, 9); // plan 1383 [P]: the charge scales with T * m too (the plan 394 reading kept it at 3.0)
     }
 
     // ── Core heat: in a flight ────────────────────────────────────────────────────
@@ -516,7 +516,8 @@ public class ElectricChargePartTwo394Tests
         Run(s, 1.0);
         var firstSecondOre = Amount(s, "Ore") - ore0;
         Assert.True(firstSecondOre > 0, "the drill digs a little while cold");
-        Assert.True(firstSecondOre < 0.25 * 0.3 * 0.08, $"cold drill dug {firstSecondOre}, expected under a quarter of 0.024/s");
+        const double m = DrillEngineer.NoEngineer; // no engineer aboard (plan 1383)
+        Assert.True(firstSecondOre < 0.25 * 0.3 * 0.08 * m, $"cold drill dug {firstSecondOre}, expected under a quarter of 0.024 x m /s");
 
         // Fifteen minutes of running with a radiator: the core is at its goal and held there, the drill near full rate.
         Run(s, 900.0, dt: 0.5);
@@ -527,7 +528,7 @@ public class ElectricChargePartTwo394Tests
         var ore1 = Amount(s, "Ore");
         Run(s, 10.0);
         var rate = (Amount(s, "Ore") - ore1) / 10.0;
-        Assert.InRange(rate, 0.85 * 0.3 * 0.08, 0.3 * 0.08 + 1e-9); // up to 0.024 units/s, docs/25 §2 and the 8 % abundance
+        Assert.InRange(rate, 0.85 * 0.3 * 0.08 * m, 0.3 * 0.08 * m + 1e-9); // up to 0.024 x m units/s, docs/25 §2 and the 8 % abundance
     }
 
     [Fact]

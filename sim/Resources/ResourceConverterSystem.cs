@@ -12,9 +12,10 @@ public readonly record struct ConverterRun(string PartInstanceId, ResourceConver
 
 /// <summary>
 /// One running surface drill (plan 208): which part, what it digs and the abundance where the vessel sits. <paramref name="Efficiency"/>
-/// is its core's thermal efficiency now (plan 394), which scales the ore it digs and not the charge it takes.
+/// is its core's thermal efficiency T now (plan 394). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard (<see cref="DrillEngineer"/>, plan 1383);
+/// the ore dug and the charge taken both scale with T * m (the earlier reading, plan 394, scaled the ore by T only and left the charge fixed).
 /// </summary>
-public readonly record struct HarvesterRun(string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance, double Efficiency = 1.0);
+public readonly record struct HarvesterRun(string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance, double Efficiency = 1.0, double EngineerMultiplier = 1.0);
 
 /// <summary>
 /// Result of one converter step: the inventory after the inputs were burned and the outputs stored, each converter's output
@@ -43,7 +44,7 @@ public readonly record struct ConverterStepResult(
 /// (<see cref="ResourceFlowModeParser"/>): stage-priority order for <c>STAGE_PRIORITY_FLOW</c>, which reaches any tank
 /// aboard, as the existing drain does.</item>
 /// <item>A drill (<see cref="HarvesterRun"/>) makes <c>Efficiency × abundance</c> units per second of its resource at
-/// <c>f</c> = 1, takes its charge input at <c>Ratio</c> scaled by the same <c>f</c>, and is limited by the charge
+/// <c>f</c> = 1 (times the engineer multiplier, plan 1383), takes its charge input at <c>Ratio x T x m</c> scaled by the same <c>f</c>, and is limited by the charge
 /// available and by the room in the vessel's tanks of that resource (to their full capacity: the config names no
 /// <c>FillAmount</c>). Below its <c>HarvestThreshold</c>, or at abundance 0, it makes nothing [H].</item>
 /// <item>Plan 394 [H]: a module's thermal efficiency (its core's temperature through its <c>ThermalEfficiency</c> curve) multiplies what it
@@ -157,7 +158,9 @@ public static class ResourceConverterSystem
             {
                 var entry = run.Entry;
                 var key = ConverterKey.Harvester(run.PartInstanceId, entry.ModuleIndex);
-                var rate = entry.Efficiency * run.Abundance * run.Efficiency;
+                // Plan 1383 [P] (wiki 'Drill-O-Matic' Mining Excavator): ore = B * c * T * m, and the charge taken scales with T * m too.
+                var load = run.Efficiency * run.EngineerMultiplier;
+                var rate = entry.Efficiency * run.Abundance * load;
                 if (run.Abundance <= ElectricalSystem.Epsilon || run.Abundance < entry.HarvestThreshold || rate <= 0)
                 {
                     Record(run.PartInstanceId, key, 0.0);
@@ -166,7 +169,7 @@ public static class ResourceConverterSystem
 
                 var f = System.Math.Min(1.0, Room(inv, entry.ResourceName, 1.0) / (rate * deltaTime));
                 foreach (var input in entry.Inputs)
-                    f = System.Math.Min(f, InputAvailable(inv, input, pool) / (input.Ratio * deltaTime));
+                    f = System.Math.Min(f, InputAvailable(inv, input, pool) / (input.Ratio * load * deltaTime));
 
                 f = System.Math.Clamp(f, 0.0, 1.0);
                 if (f <= ElectricalSystem.Epsilon)
@@ -177,7 +180,7 @@ public static class ResourceConverterSystem
 
                 foreach (var input in entry.Inputs)
                 {
-                    var units = input.Ratio * deltaTime * f;
+                    var units = input.Ratio * load * deltaTime * f;
                     if (IsCharge(input.ResourceName))
                     {
                         pool -= units;

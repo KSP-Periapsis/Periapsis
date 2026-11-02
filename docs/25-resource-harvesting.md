@@ -225,7 +225,7 @@ Each stock drill carries one `ModuleAsteroidDrill` and one `ModuleCometDrill` (�
 
 Ratios `[C]`: radial to mini is 5 on the rock drills' `PowerConsumption` (1.5 : 0.3) and `Efficiency` (5 : 1), on the surface harvester's `Efficiency` (1.5 : 0.3, §2) and on its `ElectricCharge` `Ratio` (15 : 3, §2). `ImpactRange` is not in that ratio (1.5 to 5 on the rock drills, 1.08 to 5.42 on the harvester). No rock-drill module carries `HarvestThreshold`; only the mini harvester does (§2, re-read 2026-11-02). `ModuleCoreHeat` values (`CoreTempGoal` 500, `CoreShutdownTemp` 1000, `MaxCoolant` 50 and 100) were re-read and are already in §2 and §12.1.
 
-What the configs do not give for a rock drill, `[C]`: a rate per unit time. `PowerConsumption` is named as a charge rate, but nothing names an ore rate. The unsettled points are in the §10 note.
+What the configs do not give for a rock drill, `[C]`: a rate per unit time. `PowerConsumption` is named as a charge rate, but nothing names an ore rate. *(2026-11-02, plan 1383: the community wiki gives it, `[P]`: `Efficiency` is the base rate in ore per second, 5.0 for the radial drill on an asteroid, and `PowerConsumption` 1.5 EC/s is a flat charge rate; §10.1.)* The remaining unsettled points are in the §10 note.
 
 ## 7. Saved keys in stock `.craft` files
 
@@ -273,12 +273,34 @@ curve (§2, §4.2) whose maximum is 1. The reader is `CoreHeatData` and the curv
 What the install does not give, chosen here `[H]` (a reading of a running drill's core temperature against time would replace them):
 
 1. (Plan 394's two time constants, 20 s and 60 s, were replaced by a heat balance in plan 687: §12.7.)
-2. Efficiency = the module's curve (Hermite, automatic tangents, clamped to 0..1) at the core temperature. It scales what a module
-   **makes** and not what it takes, so a cold ore processor draws its full charge and ore for a fraction of the fuel.
+2. Efficiency T = the module's curve (Hermite, automatic tangents, clamped to 0..1) at the core temperature. It scales what a module
+   **makes**, so a cold ore processor draws its full charge and ore for a fraction of the fuel. *(Corrected 2026-11-02, plan 1383: for a
+   surface **drill** the earlier reading, that T scales the ore only and the charge stays fixed, was a guess made when no source gave the
+   rate. The wiki page on the drill gives ore = B x c x T x m and charge = config charge x T x m `[P]`, so a cold drill takes less charge
+   too. Processors are not covered by that page and keep the earlier reading `[H]`.)* **m**, the best engineer aboard, is in §10.1.
 3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
 4. Plan 687 now models the core-to-part flow (`CoreToPartRatio`), `TemperatureModifier`, `MaxCoolant`, radiators and the saved core
    (§12.7). Still not modelled: `HeatRadiantMultiplier`, `CoreTempGoalAdjustment`. Full key, radiator and saved-state census, and what the
    data does not give: §12.
+
+### 10.1 Drill rate from the community wiki (2026-11-02, plan 1383) `[P]`
+
+Source (secondary, owner-opened; not shipped data): https://wiki.kerbalspaceprogram.com/wiki/%27Drill-O-Matic%27_Mining_Excavator. This
+settles points (a) and (b) of the note below as `[P]`, not `[C]`; Q-25-coreheat's rate reading would promote it.
+
+- Ore per second = **B x c x T x m**. B is the base rate: the radial drill 1.5 ore/s on a planet or moon and 5.0 ore/s on an asteroid, i.e. the
+  surface harvester's `Efficiency` (1.5) and the rock drill's `Efficiency` (5), so the config's `Efficiency` is B in ore per second. The mini
+  drill uses its own config values. c is the local ore concentration (0..1), T the thermal efficiency of §10 (100 % at the 500 K optimum), m
+  the engineer multiplier.
+- **m** is the level of the highest-level engineer aboard (one engineer only counts; a seat in an external command seat counts): none 5 %,
+  level 0 25 %, 1 45 %, 2 65 %, 3 85 %, 4 105 %, 5 125 %. Code: `DrillEngineer.Multiplier`.
+- The drill window shows B x c as "Ore rate" and T x m as "X% load".
+- Planetary charge = config charge x T x m (radial: 15 EC/s x T x m, 0.75 with no engineer to 18.75 with a level 5 at T = 1). Asteroid mode
+  takes a flat 1.5 EC/s (the rock drill's `PowerConsumption`) while there is room for ore. Code: both done for the planetary drill; the asteroid drill already took 1.5 and is not
+  scaled by T x m yet (the wiki's T x m on rock ore is not applied).
+- Heat produced also scales with m, and the drill needs 100 kW of cooling and shuts down at 1000 K (the `CoreShutdownTemp` already read).
+  **Not applied in code yet**: the heat the drill makes is unscaled by m (a flight with no engineer, m = 5 %, would then heat at 5 %, which
+  needs the heat balance of §12.7 re-fitted first).
 
 **Note, 2026-11-02: the drill rate per unit time is not in the data `[C]`** (confirmed by the rock-drill census of §6.2: no key gives ore per second, and `Efficiency` is unitless). Unsettled `[H]`: (a) ore per second, and whether `Efficiency` is that rate in ore units; (b) whether `ThermalEfficiency` multiplies the rate, or only the heat (its name says efficiency, and no key says what it multiplies); (c) whether `massThreshold` on the rock (`41-space-objects.md` §3.3, `mass` x (1 - ore share) on 3 of 4 saved rocks) stops the drill, and whether it is the same quantity as the surface harvester's `HarvestThreshold`; (d) the heat units (the modifier and the balance are read as watts and kW, §12.7). Owner drill test pending.
 

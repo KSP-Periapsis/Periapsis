@@ -573,9 +573,11 @@ public class Harvesting208Tests
         var pool = Pool(s);
         Run(s, 1.0);
 
-        Assert.Equal(ore + 0.024, Amount(s, "Ore"), 6);
-        Assert.Equal(pool - MiniDrillCharge, Pool(s), 4);
-        Assert.Equal(MiniDrillCharge, s.LastEcDrawRate, 6); // the draw lands in the electrical step's own accounting
+        // Plan 1383 [P]: these craft carry no engineer, so m = 5 % (DrillEngineer.NoEngineer) scales both the ore and the charge.
+        const double m = DrillEngineer.NoEngineer;
+        Assert.Equal(ore + 0.024 * m, Amount(s, "Ore"), 6);
+        Assert.Equal(pool - MiniDrillCharge * m, Pool(s), 4);
+        Assert.Equal(MiniDrillCharge * m, s.LastEcDrawRate, 6); // the draw lands in the electrical step's own accounting
 
         var status = s.GetDrillStatus(P, Drill)!.Value;
         Assert.True(status.On);
@@ -583,8 +585,8 @@ public class Harvesting208Tests
         Assert.True(status.Landed);
         Assert.Equal(StockAbundance, status.Abundance, 9);
         Assert.Equal(1.0, status.Fraction, 6);
-        Assert.Equal(0.024, status.OrePerSecond, 6);
-        Assert.Equal(MiniDrillCharge, status.EcPerSecond, 6);
+        Assert.Equal(0.024 * m, status.OrePerSecond, 6);
+        Assert.Equal(MiniDrillCharge * m, status.EcPerSecond, 6);
         Assert.Null(s.GetDrillStatus(P, Isru));
 
         Assert.Null(s.ExecuteAction(P, Drill, DemoFreePlaySession.ActionToggleDrill));
@@ -654,7 +656,7 @@ public class Harvesting208Tests
         s.World.SetLastEcAdvanceUt(P, s.World.UniversalTime - 100.0);
         s.OnVesselSwitched();
         // 100 s of the landed vessel at 0.3 x 0.08 ore/s.
-        Assert.Equal(ore + 100 * 0.024, Amount(s, "Ore"), 2);
+        Assert.Equal(ore + 100 * 0.024 * DrillEngineer.NoEngineer, Amount(s, "Ore"), 2); // no engineer aboard: m = 5 % (plan 1383)
     }
 
     // ── A processor in the session ────────────────────────────────────────────────
@@ -817,7 +819,7 @@ public class Harvesting208Tests
         var rich = Session(Craft(), abundance: ResourceAbundanceTable.Create("Ore", (3, 3)));
         DeployAndStart(rich);
         Run(rich, 1.0);
-        Assert.Equal(MiniDrillEfficiency * 0.03, Amount(rich, "Ore"), 6);
+        Assert.Equal(MiniDrillEfficiency * 0.03 * DrillEngineer.NoEngineer, Amount(rich, "Ore"), 6); // no engineer aboard: m = 5 % (plan 1383)
     }
 
     [Fact]
