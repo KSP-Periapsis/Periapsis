@@ -278,6 +278,9 @@ What the install does not give, chosen here `[H]` (a reading of a running drill'
    surface **drill** the earlier reading, that T scales the ore only and the charge stays fixed, was a guess made when no source gave the
    rate. The wiki page on the drill gives ore = B x c x T x m and charge = config charge x T x m `[P]`, so a cold drill takes less charge
    too. Processors are not covered by that page and keep the earlier reading `[H]`.)* **m**, the best engineer aboard, is in §10.1.
+   *(Corrected again 2026-11-02, plan 1386: the Convert-O-Tron 250 wiki page says an ore converter's effective rate, T x m, "affects energy, ore
+   consumption, and fuel production" `[P]`, so a processor's inputs scale by T x m as well as its outputs. The reading above, outputs by T only, was
+   a guess made with no source; it is replaced, §10.2.)*
 3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
 4. Plan 687 now models the core-to-part flow (`CoreToPartRatio`), `TemperatureModifier`, `MaxCoolant`, radiators and the saved core
    (§12.7). Still not modelled: `HeatRadiantMultiplier`, `CoreTempGoalAdjustment`. Full key, radiator and saved-state census, and what the
@@ -309,9 +312,23 @@ settles points (a) and (b) of the note below as `[P]`, not `[C]`; Q-25-coreheat'
   rock drill never entered `ApplyCoreHeat`) is replaced: rock ore = B x c x T x m, the rock drill heats the same core as the surface harvester and uses
   the same `ThermalEfficiency` curve, charge unchanged (flat 1.5 EC/s radial, 0.3 mini).
 - Heat made scales with m (`CoreHeatModel.ModuleHeatKw` takes a load: 1 per running converter, m per running drill module, planetary or rock). Converters keep
-  1: the wiki page does not cover ore processors `[H]` (`UseSpecialistHeatBonus` / `SpecialistHeatFactor = 0.1` are on those modules too, §12.3; nothing here uses them).
+  1 (plan 1386 relabels this `[P]`, was `[H]`: the converter wiki page says heat is "produced at a fixed rate of 200 kW per running conversion, regardless of engineer
+  staffing"; `UseSpecialistHeatBonus` / `SpecialistHeatFactor = 0.1` are on those modules too, §12.3; nothing here uses them).
   Effect on the §12.7 balance below.
 - The mini drill goes through the same path with its own config values (B 1 on rock, 0.3 on a surface; charge 0.3), no special case.
+
+### 10.2 The engineer on ore converters (plan 1386, 2026-11-02) `[P]`
+
+Source: https://wiki.kerbalspaceprogram.com/wiki/Convert-O-Tron_250 (owner-opened; the wiki blocks automated fetches). With no crew the nominal load of each recipe is
+5 % of the listed rate; the highest-level engineer aboard sets it by the same table as the drill (§10.1: level 0 25 % up to level 5 125 %); one engineer serves
+any number of converters. The effective rate (T x m) multiplies **every** input and output of the recipe: electric charge, ore, and the fuel made.
+`ResourceConverterSystem.Step` takes `load = ConverterRun.Efficiency x ConverterRun.EngineerMultiplier` for both sides; the session gives m
+(`DrillEngineer.Multiplier`) to a module that has a `ThermalEfficiency` curve (the ore processors) and 1 to the fuel cells, which no engineer works.
+Check, large converter, three Lf+Ox recipes, level 5, T = 1: 3 x 30 x 1.25 = 112.5 EC/s, 3 x 0.45 x 1.25 = 1.6875 LF/s, 3 x 0.55 x 1.25 = 2.0625 Ox/s
+(`ConverterEngineerTests`). A module with load 0 (T = 0) takes and makes nothing (the earlier reading still drew its full charge and ore).
+Heat does **not** scale with m for a converter: the wiki gives 200 kW per running conversion whatever the staffing (the config's `MaxCoolant` 200, goal 1000 K
+and shutdown 4000 K for the large converter are the install's values, §12.1), and the core load stays 1 per running conversion. The part window's
+rates are T x m times the listed ones.
 
 **Note, 2026-11-02: the drill rate per unit time is not in the data `[C]`** (confirmed by the rock-drill census of §6.2: no key gives ore per second, and `Efficiency` is unitless). Unsettled `[H]`: (a) ore per second, and whether `Efficiency` is that rate in ore units; (b) whether `ThermalEfficiency` multiplies the rate, or only the heat (its name says efficiency, and no key says what it multiplies); (c) whether `massThreshold` on the rock (`41-space-objects.md` §3.3, `mass` x (1 - ore share) on 3 of 4 saved rocks) stops the drill, and whether it is the same quantity as the surface harvester's `HarvestThreshold`; (d) the heat units (the modifier and the balance are read as watts and kW, §12.7). Owner drill test pending.
 

@@ -241,6 +241,7 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<ConverterRun>();
         var runs = new List<ConverterRun>();
         var byName = ConverterEntriesByPartName;
+        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1386: an ore converter's recipe scales by T * m
         foreach (var part in parts)
         {
             if (part.PartName is { } name && byName.TryGetValue(name, out var modules))
@@ -248,7 +249,7 @@ public sealed partial class DemoFreePlaySession
                 foreach (var module in modules)
                 {
                     if (states.TryGetValue(ConverterKey.Converter(part.PartInstanceId, module.ModuleIndex), out var on) && on)
-                        runs.Add(new ConverterRun(part.PartInstanceId, module));
+                        runs.Add(new ConverterRun(part.PartInstanceId, module, 1.0, module.ThermalEfficiency is null ? 1.0 : engineer)); // a fuel cell (no thermal curve) has no engineer bonus
                 }
             }
         }
@@ -405,13 +406,15 @@ public sealed partial class DemoFreePlaySession
             var key = ConverterKey.Converter(partInstanceId, module.ModuleIndex);
             var on = IsConverterOn(vesselIndex, partInstanceId, module.ModuleIndex);
             var f = on && vesselIndex == PrimaryVesselIndex && _lastModuleFractions.TryGetValue(key, out var last) ? last : 0.0;
+            // Plan 1386: inputs and outputs both run at T * m (m only for an ore converter).
+            var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
+            var load = thermal * (module.ThermalEfficiency is null ? 1.0 : DrillEngineer.Multiplier(BestEngineerLevel(entry)));
             var inputs = new List<ConversionRate>(module.Inputs.Count);
             foreach (var input in module.Inputs)
-                inputs.Add(new ConversionRate(input.ResourceName, f * input.Ratio));
+                inputs.Add(new ConversionRate(input.ResourceName, f * input.Ratio * load));
             var outputs = new List<ConversionRate>(module.Outputs.Count);
-            var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
             foreach (var output in module.Outputs)
-                outputs.Add(new ConversionRate(output.ResourceName, f * output.Ratio * thermal));
+                outputs.Add(new ConversionRate(output.ResourceName, f * output.Ratio * load));
             list.Add(new ConversionStatus(module.ModuleIndex, ConverterDisplayName(module), on, f, inputs, outputs));
         }
         return list;

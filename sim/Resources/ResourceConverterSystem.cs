@@ -6,9 +6,11 @@ namespace Periapsis.Sim.Resources;
 
 /// <summary>
 /// One running converter module: which part it is on and what it does (the module index is on the entry). <paramref name="Efficiency"/>
-/// is the thermal efficiency of its core now (plan 394, <see cref="CoreHeatModel"/>): it scales what the module makes, never what it takes.
+/// is the thermal efficiency T of its core now (plan 394, <see cref="CoreHeatModel"/>). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard
+/// (<see cref="DrillEngineer"/>), 1 for a converter no engineer works (a fuel cell). Plan 1386 [P]: every input and output of the recipe scales by T * m
+/// (wiki: the effective rate "affects energy, ore consumption, and fuel production"); the earlier reading scaled only the outputs, by T.
 /// </summary>
-public readonly record struct ConverterRun(string PartInstanceId, ResourceConverterEntry Entry, double Efficiency = 1.0);
+public readonly record struct ConverterRun(string PartInstanceId, ResourceConverterEntry Entry, double Efficiency = 1.0, double EngineerMultiplier = 1.0);
 
 /// <summary>
 /// One running surface drill (plan 208): which part, what it digs and the abundance where the vessel sits. <paramref name="Efficiency"/>
@@ -121,20 +123,26 @@ public static class ResourceConverterSystem
         {
             var entry = run.Entry;
             var f = 1.0;
+            var load = run.Efficiency * run.EngineerMultiplier; // plan 1386: T * m on inputs and outputs alike
+            if (load <= ElectricalSystem.Epsilon)
+            {
+                Record(run.PartInstanceId, ConverterKey.Converter(run.PartInstanceId, entry.ModuleIndex), 0.0);
+                continue;
+            }
 
             foreach (var input in entry.Inputs)
-                f = System.Math.Min(f, InputAvailable(inv, input, pool) / (input.Ratio * deltaTime));
+                f = System.Math.Min(f, InputAvailable(inv, input, pool) / (input.Ratio * load * deltaTime));
 
             foreach (var output in entry.Outputs)
             {
                 if (IsCharge(output.ResourceName))
                 {
                     var room = System.Math.Max(0.0, entry.FillAmount * capacity - pool);
-                    f = System.Math.Min(f, room / (output.Ratio * deltaTime));
+                    f = System.Math.Min(f, room / (output.Ratio * load * deltaTime));
                 }
                 else if (!output.DumpExcess)
                 {
-                    f = System.Math.Min(f, Room(inv, output.ResourceName, entry.FillAmount) / (output.Ratio * deltaTime));
+                    f = System.Math.Min(f, Room(inv, output.ResourceName, entry.FillAmount) / (output.Ratio * load * deltaTime));
                 }
             }
 
@@ -148,7 +156,7 @@ public static class ResourceConverterSystem
 
             foreach (var input in entry.Inputs)
             {
-                var units = input.Ratio * deltaTime * f;
+                var units = input.Ratio * load * deltaTime * f;
                 if (IsCharge(input.ResourceName))
                 {
                     pool -= units;
@@ -162,7 +170,7 @@ public static class ResourceConverterSystem
             }
             foreach (var output in entry.Outputs)
             {
-                var units = output.Ratio * deltaTime * f * run.Efficiency;
+                var units = output.Ratio * deltaTime * f * load;
                 if (IsCharge(output.ResourceName))
                 {
                     made += units;
