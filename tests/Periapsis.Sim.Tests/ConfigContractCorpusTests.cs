@@ -82,8 +82,8 @@ public class ConfigContractCorpusTests
         _output.WriteLine("pending: " + string.Join(", ", pending.Select(p => p.Type.Kind + " " + p.Type.Name)));
     }
 
-    /// <summary>The playable count the registry gives after plan 1415 (plan 1405 left 62 of 105; the waypoint types added 7).</summary>
-    private const int PlayableAfterPeopleAndScan = 69;
+    /// <summary>The playable count the registry gives with SCANsat after plan 1420 (plan 1405 left 62 of 105; waypoints 69, dialogs 84, CollectScience 97).</summary>
+    private const int PlayableAfterPeopleAndScan = 97;
 
     /// <summary>
     /// Plan 1415: every <c>pqsCity</c> a pack names resolves to a placed surface object of the install (facilities included), and the longitudes of the packs' fixed waypoints are in the convention of those

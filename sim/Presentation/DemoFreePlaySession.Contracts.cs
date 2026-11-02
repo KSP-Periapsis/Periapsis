@@ -5,6 +5,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Contracts;
+using Periapsis.Sim.Contracts.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Crew;
@@ -808,6 +809,16 @@ public sealed partial class DemoFreePlaySession
     private void OnScienceForContracts(ScienceEvent ev)
     {
         // Plan 426: an experiment that ran is a survey waypoint's moment (where the vessel is, now).
+        if (ContractsActive && !string.IsNullOrEmpty(ev.SubjectId) && !string.IsNullOrEmpty(ev.BodyName) && ev.Kind != ScienceEventKind.LabProcessed)
+        {
+            var way = ev.Kind switch
+            {
+                ScienceEventKind.Collected => ConfigScienceWay.Collected,
+                ScienceEventKind.Transmitted => ConfigScienceWay.Transmitted,
+                _ => ConfigScienceWay.Recovered,
+            };
+            Contracts!.OnScienceResult(new ConfigScienceResult(way, ev.SubjectId, ev.ExperimentId, ev.BodyName, ev.Situation, ev.Factor), World.UniversalTime);
+        }
         if (ContractsActive && ev.Kind == ScienceEventKind.Collected && !string.IsNullOrEmpty(ev.ExperimentId))
             Contracts!.OnExperiment(ev.ExperimentId, ContractObservationByName(ev.VesselName), World.UniversalTime);
         if (!ContractsActive || ev.Kind is not (ScienceEventKind.Transmitted or ScienceEventKind.Recovered or ScienceEventKind.LabRecovered))

@@ -300,6 +300,21 @@ public sealed partial class ContractEngine
         }
     }
 
+    /// <summary>Plan 1420: a science result (an experiment ran, or its data was transmitted or recovered) is counted by the <c>CollectScience</c> parameters of the active configured contracts.</summary>
+    public void OnScienceResult(ConfigScienceResult result, double ut)
+    {
+        if (ConfigSet is not { } set || ConfigWorldNow(ut) is not { } world)
+            return;
+        var changed = false;
+        foreach (var c in _book.ActiveContracts.Where(c => c.Config is not null).ToList())
+        {
+            if (c.Config is { } data && set.Find(data.TypeName) is { } type)
+                changed |= new ConfigRun(c, data, type, set, world, _book, ut, Home).RecordScience(result);
+        }
+        if (changed)
+            _save?.Invoke();
+    }
+
     /// <summary>Two vessels docked (<paramref name="keyA"/> and <paramref name="keyB"/> are their keys): the docking and rendezvous facts, and a <c>Docking</c> parameter of every active configured contract.</summary>
     public void OnVesselsDocked(string keyA, string keyB, double ut)
     {

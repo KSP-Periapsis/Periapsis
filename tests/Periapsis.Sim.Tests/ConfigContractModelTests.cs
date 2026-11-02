@@ -274,10 +274,10 @@ CONTRACT_TYPE
         Assert.Equal(11, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Behaviour));
         // plan 1399: 19 parameter types (slice 1); plan 1405: HasPassengers, RecoverKerbal (slice 4) and SCANsatCoverage (slice 7); every requirement type; the Expression behaviour and the four people behaviours
         // plan 1415 adds VisitWaypoint (slice 3) and the WaypointGenerator behaviour
-        Assert.Equal(23, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
+        Assert.Equal(24, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented));
         Assert.Equal(26, ConfigTypeRegistry.All.Count(t => t.Kind == ConfigNodeKind.Requirement && t.Implemented));
         // plan 1417 adds the DialogBox behaviour
         Assert.Equal(new[] { "AwardExperience", "ChangeKerbalType", "DialogBox", "Expression", "RemoveKerbal", "SpawnPassengers", "WaypointGenerator" }, ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Behaviour && t.Implemented).Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal));
-        Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Contains(t.Slice, new[] { 1, 3, 4, 7 }));
+        Assert.All(ConfigTypeRegistry.All.Where(t => t.Kind == ConfigNodeKind.Parameter && t.Implemented), t => Assert.Contains(t.Slice, new[] { 1, 3, 4, 5, 7 }));
     }
 }

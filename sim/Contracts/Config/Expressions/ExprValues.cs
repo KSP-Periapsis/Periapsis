@@ -18,7 +18,7 @@ public static class ExprValues
         ["Gender"] = new[] { "Male", "Female" },
         ["KerbalType"] = new[] { "Crew", "Applicant", "Tourist", "Unowned" },
         ["ExperimentSituations"] = new[] { "SrfLanded", "SrfSplashed", "FlyingLow", "FlyingHigh", "InSpaceLow", "InSpaceHigh" },
-        ["ScienceRecoveryMethod"] = new[] { "Recovery", "Transmit", "RecoverOrTransmit", "None" },
+        ["ScienceRecoveryMethod"] = new[] { "None", "Recover", "Transmit", "RecoverOrTransmit", "Ideal" },
         ["PartCategories"] = new[] { "Pods", "Propulsion", "Control", "Structural", "Aero", "Utility", "Science", "Coupling", "Payload", "Ground", "Thermal", "Electrical", "Communication", "Cargo", "Robotics" },
         ["ProgressItem"] = new[] { "REACHED", "ORBITED", "LANDED", "ESCAPED", "RETURNED_FROM" },
     };

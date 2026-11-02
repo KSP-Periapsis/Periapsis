@@ -93,6 +93,7 @@ public static class ConfigRows
             case "VisitWaypoint": return "Location: " + (WaypointOf(evaluator, n)?.Name ?? "waypoint");
             case "NewVessel": return "Launch a new vessel";
             case "PlantFlag": return "Plant a flag";
+            case "CollectScience": return "Collect science" + (Str(evaluator, n, "subject") is { Length: > 0 } sub ? ": " + sub : Str(evaluator, n, "experiment") is { Length: > 0 } exp ? ": " + exp : "");
             case "VesselDestroyed": return "Destroy the vessel";
             case "Docking": return "Dock with " + (Str(evaluator, n, "vessel") is { Length: > 0 } d ? d : "another vessel");
             case "Rendezvous": return "Rendezvous within " + Metres(Num(evaluator, n, "distance", 2000.0)) + (Str(evaluator, n, "vessel") is { Length: > 0 } r ? " of " + r : " of another vessel");
