@@ -187,6 +187,23 @@ public class Science405LabTests
     }
 
     [Fact]
+    public void Lab_rate_examples_decay_and_home_pad_data()
+    {
+        // [P] wiki: 750 data, one level-1 scientist: 750 x 0.135 % x 5 = 5.063 science a day; level 0 counts; two scientists sum.
+        Assert.Equal(5.0625, 750 * ScienceLabRules.DailyFraction(1) * ScienceLabRules.SciencePerData, 4);
+        Assert.True(ScienceLabRules.DailyFraction(0) > 0.0);
+        Assert.Equal(ScienceLabRules.DailyFraction(2) + ScienceLabRules.DailyFraction(3),
+            ScienceLabRules.DataUsed(1.0, new[] { 2, 3 }, 1.0) * ScienceLabRules.DaySeconds, 6);
+        // Decay: over one day the data left is the exponential, so the second day uses less than the first.
+        var day1 = ScienceLabRules.DataUsed(750, new[] { 1 }, ScienceLabRules.DaySeconds);
+        var day2 = ScienceLabRules.DataUsed(750 - day1, new[] { 1 }, ScienceLabRules.DaySeconds);
+        Assert.True(day2 < day1);
+        Assert.Equal(750 * (1.0 - System.Math.Exp(-ScienceLabRules.DailyFraction(1))), day1, 9);
+        // 6 science landed on the home pad: 6 x 1.1 x 1.25 x 0.1 = 0.825, rounded up to 1.
+        Assert.Equal(1.0, ScienceLabRules.DataFor(6, true, true, true));
+    }
+
+    [Fact]
     public void The_lab_rules_match_the_wiki_examples()
     {
         // [P] https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2: 100 science at the Moon's surface gives 138 data, in its orbit 125.
