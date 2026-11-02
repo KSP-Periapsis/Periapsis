@@ -752,8 +752,10 @@ public sealed partial class DemoFreePlaySession
         var state = ScienceStateOf(vesselIndex, partId);
         var pending = state.Stored.Count(d => IsPendingResearch(state, d));
         var running = state.Lab?.Running ?? false;
-        return "Lab: " + (running ? "researching" : "idle") + ", " + pending.ToString(CultureInfo.InvariantCulture) + " to research, "
-            + (state.Lab?.StoredScience ?? 0.0).ToString("0.#", CultureInfo.InvariantCulture) + " / " + converter.ScienceCap.ToString("0", CultureInfo.InvariantCulture) + " science stored";
+        var pendingData = state.Stored.Where(d => IsPendingResearch(state, d)).Sum(d => d.Amount * (1.0 - d.LabBoost));
+        var rate = ScienceLabRules.SciencePerDay(pendingData, ScientistLevelsIn(World.Vessels[vesselIndex], partId));
+        var reason = running ? null : LabCannotRun(vesselIndex, partId, lab);
+        return ScienceLabRules.StatusText(running, pending, state.Stored.Sum(d => d.Amount), lab.DataStorage, state.Lab?.StoredScience ?? 0.0, converter.ScienceCap, rate, reason);
     }
 
     private void TickLabs(double dt)

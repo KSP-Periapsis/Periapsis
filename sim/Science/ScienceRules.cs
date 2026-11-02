@@ -185,6 +185,26 @@ public static class ScienceLabRules
     /// <summary>Science stored for <paramref name="data"/> used up: <see cref="SciencePerData"/> per unit.</summary>
     public static double ScienceFor(double data) => System.Math.Max(0.0, data) * SciencePerData;
 
+    /// <summary>Science per day the lab makes now from <paramref name="dataLeft"/> (what <see cref="DataUsed"/> gives over one day, times <see cref="SciencePerData"/>).</summary>
+    public static double SciencePerDay(double dataLeft, IEnumerable<int> scientistLevels) => ScienceFor(DataUsed(dataLeft, scientistLevels, DaySeconds));
+
+    /// <summary>"held / cap" with whole numbers or one decimal (plan 1408): the lab's data and science limits as the original's lab panel shows them.</summary>
+    public static string HeldOfCap(double held, double cap) =>
+        held.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " / " + cap.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The lab's status row (plan 1408): state, data held of its storage, science stored of its cap, the rate, and the reason when it is not researching.</summary>
+    public static string StatusText(bool running, int pending, double dataHeld, double dataCap, double science, double scienceCap, double sciencePerDay, string? stopReason)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var text = "Lab: " + (running ? "researching" : "idle") + ", " + pending.ToString(inv) + " to research, data " + HeldOfCap(dataHeld, dataCap)
+            + " Mits, science " + HeldOfCap(science, scienceCap);
+        if (running)
+            text += ", " + sciencePerDay.ToString("0.##", inv) + " science/day";
+        else if (stopReason is not null)
+            text += ", stopped: " + stopReason;
+        return text;
+    }
+
     /// <summary>The whole science points a lab can send of <paramref name="stored"/> (<c>[P]</c>, the wiki URL above: whole points only, at least 1).</summary>
     public static double TransmittableScience(double stored) => System.Math.Floor(System.Math.Max(0.0, stored) + 1e-9);
 }

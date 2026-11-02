@@ -1078,7 +1078,8 @@ public sealed partial class DemoFreePlaySession
             footer = state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
                 + state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
             if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
-                footer += " of " + lab.DataStorage.ToString("0", CultureInfo.InvariantCulture);
+                footer = state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
+                    + ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), lab.DataStorage) + " Mits";
         }
         var title = request.Mode == ScienceDialogMode.Result && entries.Count == 1 ? entries[0].Title : "Science data";
         return new ScienceDialogModel(title, partTitle, entries, footer);
@@ -1262,7 +1263,10 @@ public sealed partial class DemoFreePlaySession
         }
         if (ContainerModulesOf(part.PartName).Count > 0)
             lines.Add(new KeyValuePair<string, string>("ScienceStored",
-                "Stored data: " + state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, " + state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture) + " Mits"));
+                "Stored data: " + state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
+                + (TryLabOf(part.PartName, out var labCap, out _) && labCap.DataStorage > 0
+                    ? ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), labCap.DataStorage)
+                    : state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture)) + " Mits"));
         if (TransmissionStatusText(vesselIndex, partId) is { } xmit)
             lines.Add(new KeyValuePair<string, string>("ScienceTransmit", xmit));
         if (LabStatusText(vesselIndex, partId) is { } lab)
