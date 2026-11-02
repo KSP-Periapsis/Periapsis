@@ -6198,6 +6198,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (!DockingMagnet.TryBestPair(
                     portsA, attA, primary.Position, portsB, attB, other.Position,
                     out var fromAtoB, out var dist))
+            {
+                _undockHoldIndices.Remove(index); // clear of the pull range: the hold is over (plan 1407)
+                continue;
+            }
+            if (_undockHoldIndices.Contains(index))
                 continue;
 
             var force = DockingMagnet.AttractiveForceOnA(fromAtoB, dist);

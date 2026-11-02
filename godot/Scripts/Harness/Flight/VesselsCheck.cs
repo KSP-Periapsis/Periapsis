@@ -316,10 +316,15 @@ public sealed partial class VesselsCheck
         foreach (var part in parts.Where(p => p.PartName.Contains("dockingPort", StringComparison.OrdinalIgnoreCase)))
         {
             undockResult = Session.ExecuteAction(0, part.PartInstanceId, DemoFreePlaySession.ActionUndockHere);
+            _log("[1407] undock at " + part.PartInstanceId + " " + part.PartName + " -> " + (undockResult ?? "ok") + ", vessels " + Session.VesselCount);
             if (undockResult is null)
                 break;
         }
-        yield return 10;
+        for (var f = 0; f < 10; f++)
+        {
+            yield return 1;
+            _log("[1407] frame " + f + " vessels " + Session.VesselCount);
+        }
         Press(Hud.Rail.ButtonFor(Ui.ToolRail.VesselsId));
         yield return 5;
         var other = _boot.OtherVessels?.NodesFor(1);

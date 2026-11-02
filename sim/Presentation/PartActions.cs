@@ -1289,8 +1289,17 @@ public sealed partial class DemoFreePlaySession
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         if (entry.DockedNames is { } docked && docked.TryGetValue(cutId, out var recorded))
             names[cutId] = recorded;
-        return SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false, pieceNameByCutPartId: names);
+        var before = World.Vessels.Count;
+        var error = SplitAtParts(vesselIndex, new[] { cutId }, withEjection: false, pieceNameByCutPartId: names);
+        // Plan 1407: the halves start with their ports face to face, inside the magnet's capture range, so without a hold the
+        // next step pulled them back together and the undock looked like it did nothing. The hold ends when the ports clear the pull range.
+        if (error is null && World.Vessels.Count > before)
+            _undockHoldIndices.UnionWith(Enumerable.Range(before, World.Vessels.Count - before));
+        return error;
     }
+
+    /// <summary>Plan 1407: vessels that just undocked from the primary; the docking magnet leaves them alone until they are out of its range.</summary>
+    private readonly HashSet<int> _undockHoldIndices = new();
 
     /// <summary>Plan 1380: a part that has a command module (a pod or a probe core).</summary>
     private bool IsCommandPartName(string? partName) =>
