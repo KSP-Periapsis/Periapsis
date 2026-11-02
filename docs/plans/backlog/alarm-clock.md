@@ -8,6 +8,9 @@
 `title`, `description`, `ut`, `vesselId`, `triggered`, `actioned`, `eventOffset`, `marginEntry`, `maneuverUT`, `maneuverStartBurnUT`,
 `useBurnTimeMargin`. A census of the `type` values and each type's own keys is the plan's first step.
 
+**Required (owner, 2026-11-02):** an SOI change alarm (fires before the vessel leaves or enters a sphere of influence on its predicted path) and
+manual alarms (the player sets a time, a title and optionally a vessel).
+
 **Scope for the plan:** alarm types (raw time, manoeuvre node with margin and burn-time margin, and what else the census shows: SOI change,
 apoapsis/periapsis, transfer window as the original offers); warp drops out before an alarm (the safety multiplier); the alarm sound; the alarm list
 window on the tool rail (AGENTS.md: new toggles go in the right-hand menu) in flight, map and the tracking station; saving in our save as the
