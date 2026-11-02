@@ -62,7 +62,13 @@ public interface IModuleStepContext
 
     /// <summary>Plan 1398: the saved value of this module's numeric setting <paramref name="key"/> on the part, or null when the part never set it (the module node's own default then stands).</summary>
     double? Setting(string key) => null;
+
+    /// <summary>Plan 1402: where the vessel is for a scanner (body, altitude, sunlit, the body's coverage of a scan-type set); null when the session gives none (a test, a landed vessel, no body).</summary>
+    ScanReadout? Scan => null;
 }
+
+/// <summary>Plan 1402: what a scanner's part-window readout needs of the vessel's place: the body's name, the altitude above the surface (metres), whether the ground below is sunlit, and the body's coverage (percent, 0 to 100) of a set of scan-type bits.</summary>
+public sealed record ScanReadout(string BodyName, double Altitude, bool Sunlit, Func<int, double> CoveragePercent);
 
 /// <summary>
 /// The behaviour of one plugin <c>MODULE</c> node of one part (plan 1395), built from the node's keys by a <see cref="ModuleBehaviourDefinition"/>. Immutable: all state lives in the vessel

@@ -55,8 +55,9 @@ public sealed partial class DemoFreePlaySession
         private readonly IReadOnlyList<Periapsis.Data.Config.ConfigNode>? _kept;
 
         public ModuleContext(ResourceInventory inventory, IReadOnlyDictionary<string, bool>? flags, string partInstanceId, string module, double deltaTime, double pool,
-            IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules = null)
+            IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules = null, ScanReadout? scan = null)
         {
+            Scan = scan;
             _kept = keptModules;
             _inventory = inventory;
             _flags = flags;
@@ -69,6 +70,7 @@ public sealed partial class DemoFreePlaySession
         public double DeltaTime { get; }
         public string PartInstanceId { get; }
         public double PoolCharge => _pool;
+        public ScanReadout? Scan { get; }
 
         public double Amount(string resource)
         {
@@ -210,7 +212,8 @@ public sealed partial class DemoFreePlaySession
                     kept = p.KeptModules;
                     break;
                 }
-        return new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept);
+        return new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept,
+            moduleName is ScanSatModuleDefinition.ModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex) ? ScanReadoutOf(vesselIndex, entry) : null);
     }
 
     /// <summary>
@@ -290,6 +293,8 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         if (FindBehaviour(entry, partInstanceId, moduleName) is not { } behaviour || ContextFor(vesselIndex, partInstanceId, moduleName) is not { } context)
             return "no such module";
+        if (string.Equals(moduleName, ScanExperimentModuleDefinition.ModuleName, StringComparison.Ordinal) && actionId == ScanExperimentModuleDefinition.ActionCollect)
+            return CollectScanScience(vesselIndex, partInstanceId); // plan 1402: the science goes into the part's store
         foreach (var setting in behaviour.InvokeSetting(actionId, context))
             if (ApplyModuleSetting(vesselIndex, partInstanceId, moduleName, setting) is { } why)
                 return why;

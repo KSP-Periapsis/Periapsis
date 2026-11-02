@@ -97,9 +97,9 @@ Stock `ModuleOrbitalSurveyor` (SurveyScanner) and `ModuleResourceScanner` (Orbit
 
 | # | Plan | Value | Size |
 |---|---|---|---|
-| S1 | **Coverage model in sim** (`ScanCoverage` + `ScannerSpec` registry + the swath/altitude/light rule + save node + rail-step ground track), no parts yet; unit tests on fov/altitude/inclination gaps | the base for all; testable alone | M |
+| S1 (done, plan 1402) | **Coverage model in sim** (`ScanCoverage` + `ScannerSpec` registry + the swath/altitude/light rule + save node + rail-step ground track), no parts yet; unit tests on fov/altitude/inclination gaps | the base for all; testable alone | M |
 | S2 | **`SCANsatCoverage()` hook** in plan 1396's library (answers from S1 for the 8 blocked CC contracts; the `coverage` percent and the `scanType` names AltimetryLoRes, AltimetryHiRes, Biome, ResourceLoRes, ResourceHiRes, VisualHiRes (from the 3 contract files) map to bit sets) | early slice: unblocks 8 of 102 contracts and SCANsat's own 3 types; value only with S3 | S |
-| S3 | **`SCANsat` module through the registry** (20 parts' keys, EC draw, light, deploy animation, per-body background rule, part window row "scanning / out of range / no light / no power"), `SCANexperiment` completing an experiment from coverage | the 20 parts work; needs S1 | M |
+| S3 (done, plan 1402; deploy-animation gate and per-body background setting not built) | **`SCANsat` module through the registry** (20 parts' keys, EC draw, light, deploy animation, per-body background rule, part window row "scanning / out of range / no light / no power"), `SCANexperiment` completing an experiment from coverage | the 20 parts work; needs S1 | M |
 | S4 | **Big map window** (altimetry from terrain height raster, biome, slope; coverage greying; projections; hover readout) | the visible reward ("very fun") | L |
 | S5 | **Overlay row** on the 3D map (terrain/biome/resource in scanned area; replaces stock resource overlay when on) and the stock-survey bridge (685 survey = full coverage) | consistency | M |
 | S6 | **Anomaly source** (monument positions from the install; detection by scan type) | also needed by AnomalySurveyor (plan 1394) | M |
@@ -115,5 +115,7 @@ Recommended order: **S1, S2, S3 (together make the parts and the 8 contracts wor
 Three SCANsat contracts (`SCAN_Trivial`, `SCAN_Significant`, `SCAN_Exceptional`, all `group = ScanSatOfficial`, topic Science) use `SCANsatCoverage` as PARAMETER (type `SCANsatCoverage`, keys `targetBody`, `coverage` 75/85/95 percent, `scanType`) and as REQUIREMENT (`minCoverage`, `maxCoverage` 70/..., `scanType`); `scanType` is one of the six names `AltimetryLoRes`, `Biome`, `AltimetryHiRes`, `ResourceLoRes`, `ResourceHiRes`, `VisualHiRes`; a `PartUnlocked` requirement names the part for that type. Rewards: 40 to 60 k (trivial), 50 to 70 k (significant), 60 to 80 k (exceptional) funds, reputation 1 for trivial. So the hook has two shapes: the CC expression `SCANsatCoverage(...)` on a body (plan 1396) and a `SCANsatCoverage` parameter/requirement type (plan 1394's later slice "G"). Both read `ScanCoverage.Percent(body, typeSet)`.
 
 ## 8. Open questions (SRC)
+
+**Settled by plan 1402** (published source, `[P]`): grid 360 x 180 one-degree cells, the marking box, the bit mapping (bit 2 = VisualLoRes, bit 4 = Anomaly, bit 7 = ResourceLoRes; the table in 1.1 guessed otherwise), the warp bisection, the save encoding. See `1402-scan-coverage.md` section 1. What stays open below is S4 and later.
 
 Grid resolution and marking rule; the exact bit-to-scan mapping for bits 2, 4, 7; the save format (we may keep our own, as we did for `SURVEY`); what "Time Warp Resolution" does; how the narrow-band hi-def mode ties to the resource coverage; the altimetry/slope derivation. All answerable from the published source and wiki pages above, not from the DLL.

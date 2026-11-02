@@ -56,6 +56,7 @@ public sealed partial class DemoFreePlaySession
     public void LoadResourceScenario(ConfigNode node)
     {
         World.ResourceScenario = node;
+        _scanStore = null; // plan 1402: the scan coverage is read again from the loaded scenario
         _abundanceCache.Clear();
     }
 

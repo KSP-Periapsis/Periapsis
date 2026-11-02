@@ -1581,6 +1581,9 @@ public sealed partial class DemoFreePlaySession
         // so the saved EC state reflects the full time elapsed.
         CatchUpAllVesselsEc(World.UniversalTime);
 
+        // Plan 1402: the scan coverage is brought up to now and written into the scenario.
+        SaveScanCoverage();
+
         // Plan 121: the panels' tracking angles go onto the world record with the rest.
         SyncPanelAnglesToWorld();
         // Plan 687: the cores' thermal energy goes onto the world records the same way.
@@ -3643,6 +3646,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 076 Block E: initialise per-vessel EC tracking on first Step.
         InitialiseEcCatchUp();
+
+        // Plan 1402: scanners cover the ground below (every vessel, stepped by angle so the warp rate does not matter).
+        StepScanning();
 
         // Plan 076 Block E: during warp, periodically catch up unfocused vessels' EC.
         // This runs the EC integrator for non-primary vessels so their batteries reflect
