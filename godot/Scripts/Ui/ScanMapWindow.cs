@@ -277,6 +277,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
             }
         }
         _canvas.Markers = _session.ScanMapVessels(body);
+        _canvas.Anomalies = _session.ScanMapAnomalies(body);
         _canvas.Track = _session.ScanGroundTrack(DemoFreePlaySession.PrimaryVesselIndex);
         _coverage.Text = CoverageLine(body);
         _status.Text = _bases.ContainsKey(body) ? (ground0(body) ? "" : "This body has no surface data for this layer.") : "Reading the ground...";
@@ -321,6 +322,9 @@ public sealed partial class ScanMapCanvas : Control
     public IReadOnlyList<ScanMapMarker> Markers { get; set; } = Array.Empty<ScanMapMarker>();
 
     public IReadOnlyList<(double Latitude, double Longitude)> Track { get; set; } = Array.Empty<(double, double)>();
+
+    /// <summary>The anomalies the scans revealed: a "?" for a known one, its name for a detailed one (plan 1406).</summary>
+    public IReadOnlyList<ScanMapAnomaly> Anomalies { get; set; } = Array.Empty<ScanMapAnomaly>();
 
     public ScanMapCanvas()
     {
@@ -442,6 +446,13 @@ public sealed partial class ScanMapCanvas : Control
             }
             if (segment.Count > 1)
                 DrawPolyline(segment.ToArray(), new Color(1f, 0.85f, 0.25f, 0.95f), 2f, true);
+        }
+        foreach (var anomaly in Anomalies)
+        {
+            var p = Project(anomaly.LatitudeDegrees, anomaly.LongitudeDegrees);
+            var ring = UiTheme.Px(5f);
+            DrawArc(p, ring, 0f, Mathf.Tau, 16, new Color(1f, 0.9f, 0.3f), 2f, true);
+            DrawString(font, p + new Vector2(ring + 3f, 4f), anomaly.Detailed ? anomaly.Name : "?", HorizontalAlignment.Left, -1, fontSize, new Color(1f, 0.9f, 0.3f));
         }
         foreach (var marker in Markers)
         {

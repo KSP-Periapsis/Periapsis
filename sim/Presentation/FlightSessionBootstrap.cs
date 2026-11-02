@@ -341,6 +341,8 @@ public static class FlightSessionBootstrap
         session.RunwayMarkers = request.RunwayMarkers;
         // Commnet step 02: the install's ground stations, read on first use (the scene file is large).
         session.GroundStationReader = () => Periapsis.Data.Scene.GroundStationCatalogue.ReadInstall(root);
+        // Plan 1406: the install's anomalies (the placed surface objects), read on first use.
+        session.SurfaceObjectReader = () => Periapsis.Data.Scene.SurfaceObjectCatalogue.ReadInstall(root);
         return new FlightSessionBootstrapResult(
             session,
             stockBodies,
