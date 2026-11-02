@@ -210,7 +210,9 @@ def main():
                             v = kn.get(k)
                             if v is None:
                                 continue
-                            exts = assets.get(v.lower())
+                            # a clip may be written with its .wav/.ogg extension (doc 29 SS3.2); the index is extension-less
+                            stem = re.sub(r"\.(wav|ogg)$", "", v, flags=re.I)
+                            exts = assets.get(stem.lower())
                             if exts:
                                 st = "GameData:" + ",".join(sorted(exts))
                                 if v.lower() in assets and v not in [a for a in []]:

@@ -1,6 +1,6 @@
 # Space objects — asteroids and comets
 
-**Status:** draft 1 (2026-10-27). What the shipped data says about asteroids and comets: the two part definitions,
+**Status:** draft 2 (2026-11-02; draft 1 2026-10-27; corrections in §3.2, §3.3, new §3.5). What the shipped data says about asteroids and comets: the two part definitions,
 the comet generation table, the spawn/discovery scenario nodes, the saved vessel form, the size classes, and the
 player-facing modules (grabbing unit, asteroid/comet drill, samples, contracts). **Boundaries, stated plainly:**
 (a) **no comet vessel is saved anywhere in the corpus** (0 of 269 space-object vessels), so the saved form of a comet
@@ -230,7 +230,7 @@ computed from fixed elements). No pair in the corpus shows a state change (e.g. 
 | Key | Distribution (of 269) |
 |---|---|
 | `state` | `1` 257, `29` 3, `-1` 9 |
-| `lastObservedTime` | a UT; `0` exactly when `state = -1` |
+| `lastObservedTime` | a UT; `0` on 10 of 269 sightings: 9 with `state = -1`, 1 with `state = 1` (corrected 2026-11-02, below) |
 | `lifetime` | finite (98,196 – 1,708,272 s) 231; `Infinity` 38 |
 | `refTime` | `1728000` whenever `lifetime` is finite (231/231); `Infinity` otherwise (38/38) |
 | `size` | 0..8, all nine occur (by sighting: 0:41, 1:16, 2:51, 3:40, 4:60, 5:11, 6:18, 7:23, 8:9; by distinct object: 18, 10, 44, 24, 35, 2, 3, 4, 2) |
@@ -249,10 +249,14 @@ Relations:
   state (§3.3), i.e. they have been loaded in flight. Which bit is "tracked", "visual range", "orbit known", "size
   known" etc. is **not in the data** — see Q-ast-spawn.
 
+**Correction (2026-11-02): "`lastObservedTime` is `0` exactly when `state = -1`" is refuted.** `lastObservedTime` is `0` on 10 sightings: 9 with `state = -1`, and one bare sighting with `state = 1` (`Ast. HSJ-227` in `scenarios/Mun Rover.sfs`, no module node). The earlier reasoning looked at the sightings that carry modules, which happen to be the `-1` ones, and did not test the bare sightings against the rule. `[C]`.
+
+**`state` census, 2026-11-02 `[C]`.** By sighting: `1` on 257, `-1` on 9, `29` on 3. The same object can carry different states in different saves (`Ast. HSJ-227` is `1` in six sightings and `29` in one). **`state = -1` coincides with modules: 9 of 9** `-1` sightings carry the three modules. They are 3 distinct objects (`Ast. JXB-307` in 7 sightings, `Ast. UFH-220` and `GNR-022` once each), each with `lifetime` `Infinity` and `lastObservedTime` 0. The tenth module sighting (`Ast. HSJ-227`, `scenarios/Transmissions.sfs`) is `state` 29. Grabbing and drilling cannot be told apart in the data (a rock that has been drilled was also grabbed, and no save holds a rock before and after either). So `-1` as the "disturbed" marker that contracts require (§6.4) is **`[H]`**, the best candidate, pending the owner's save-diff test.
+
 ### 3.3 Part module state — only for asteroids that have been loaded [C]
 
-260 of 269 asteroids carry **no `MODULE` node at all** and `mass = 150` (the cfg value) — an object never loaded in
-flight is just a name, orbit, `DISCOVERY` and a stub part. The other **10** sightings (**5** distinct objects) carry
+**259** of 269 sightings carry **no `MODULE` node at all** (the earlier figure of 260 was not recounted; 259 is the census's count of `mass` 150 on `PotatoRoid` `PART`s, and 259 + 10 = 269) and `mass = 150` (the cfg value) — an object never loaded in
+flight is just a name, orbit, `DISCOVERY` and a stub part. The other **10** sightings (**4** distinct objects) carry
 all three modules:
 
 | Object (save) | `size` | `prefabBaseURL` | `mass` = `currentMass` | `massThreshold` | threshold / mass | `displayAbundance` |
@@ -262,7 +266,7 @@ all three modules:
 | `Ast. UFH-220` (`ARM_Asteroid2`) | 2 | `Procedural/PA_B` | 30.884 | 4.3238 | 0.140 | 0.86 (`abundance` 1) |
 | `Ast. HSJ-227` (`Transmissions`) | 4 | `Procedural/PA_E` | 1192.37 | 155.008 | 0.130 | 0.87 (`abundance` 1) |
 
-(The fifth object is the training-save `GNR-022` earlier sighting without modules.) Keys:
+**Correction (2026-11-02).** An earlier draft said five objects carry modules, and named a "fifth" as an earlier `GNR-022` sighting without modules. The count is four. That bare `GNR-022` sighting (`training/I_Asteroid1.sfs`, `state` 29) is one of the four objects' sightings, not a fifth object. Keys:
 `ModuleAsteroid`: `seed`, `AsteroidName`, `prefabBaseURL`, plus standard `isEnabled`/`stagingEnabled`/`EVENTS`/
 `ACTIONS`/`UPGRADESAPPLIED`; `ModuleAsteroidInfo`: `currentMass`, `massThreshold`; `ModuleAsteroidResource`:
 `abundance`, `displayAbundance` (one legacy save has `resourceName = Matter`, `FlowMode` empty instead).
@@ -296,6 +300,11 @@ them near the home body (an encounter trajectory); the 12 home-referenced ones a
 one captured (`Hard-`) asteroid, including one hyperbolic (ECC 1.058, negative SMA).
 
 ---
+
+### 3.5 Candidate markers in the saved rock (2026-11-02)
+
+- **`PART.connected` `[C]` values.** `connected = True` on the rock's one `PART` in 4 sightings: `training/C_Orbit101.sfs` (`Ast. HSJ-227`, `Ast. FXD-164`), `training/I_Asteroid1.sfs` and `training/J_Asteroid2.sfs` (`Ast. GNR-022`). Three of the four carry no modules and have a non-zero `lastObservedTime`, so the flag does not follow the disturbed state of §3.2 or the module state of §3.3. The rest of the 269 sightings carry no `connected` key. `[P]` for the meaning: a current attachment of the part at save time, not a history. A rock is a one-part vessel, so the flag can only say whether that part is attached.
+- **`ModuleGrappleNode` `dockUId` `[C]` values.** In `training/J_Asteroid2.sfs` the grappling device's `dockUId` is `1920673597`, equal to the `uid` of the rock's `PART` in that save. The same `uid` is the rock's in `scenarios/ARM_Asteroid1.sfs` and `training/I_Asteroid1.sfs`, and `scenarios/ARM_Asteroid2.sfs` has `dockUId = 0`. `[P]` for the meaning: the `uid` is a constant of the scenario's template, shared by several scenario rocks, so it is not an identity of one object. Owner save-diff test pending: grab a rock, save, and see whether the device's `dockUId` changes to that rock's live `uid`.
 
 ## 4. Size classes summary
 

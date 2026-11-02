@@ -1,0 +1,65 @@
+FILES 220 of 220
+STAT PART blocks 9474
+STAT files 220
+STAT files with exactly one indeg-0 part 220
+STAT first PART NOT the link root 7
+STAT first PART is the unique link root 213
+STAT indeg0 count == 1 220
+STAT max link depth (files) 30
+STAT trees reach all parts from indeg-0 root 220
+ROOT_POS {('pos', 41): 2, ('root_is_decoupler', False): 6, ('pos', 2): 2, ('pos', 62): 1, ('pos', 18): 1, ('root_is_decoupler', True): 1, ('pos', 1): 1}
+MISMATCH_COUNT 7
+MIS ('GameData\\SquadExpansion\\MakingHistory\\Missions\\Acapello 13\\Ships\\VAB\\Apollo 11.craft', 'Part', 'Part', 41, 158)
+MIS ('GameData\\SquadExpansion\\MakingHistory\\Ships\\VAB\\Acapello.craft', 'Part', 'Part', 41, 158)
+MIS ('GameData\\Squad\\Contracts\\PrebuiltCraft\\RoverContract\\Contract Rover 10a.craft', 'Part', 'Part', 2, 47)
+MIS ('GameData\\Squad\\Contracts\\PrebuiltCraft\\RoverContract\\Contract Rover 10b.craft', 'Part', 'Part', 2, 43)
+MIS ('GameData\\Squad\\Missions\\ESA-Rosetta\\Ships\\VAB\\Ariane5-Rosetta.craft', 'Part', 'Part', 62, 112)
+MIS ('Ships\\SPH\\Prospector Rover.craft', 'Part', 'Part', 18, 19)
+MIS ('saves\\Hard-\\Ships\\VAB\\4 tourist orbit.craft', 'Part', 'Part', 1, 26)
+ANOMALIES 0
+STAGINGENABLED {'True': 28829, 'False': 663}
+SE_BY_MOD top [('ModuleCargoPart', {'True': 3664}), ('ModulePartVariants', {'True': 2854, 'False': 1}), ('ModuleTestSubject', {'True': 1966, 'False': 9}), ('HotSpotModule', {'True': 1345}), ('ModuleLiftingSurface', {'True': 666, 'False': 1}), ('ModuleDeployableSolarPanel', {'True': 637}), ('ModuleSurfaceFX', {'True': 636}), ('ModuleGimbal', {'True': 597}), ('ModuleJettison', {'True': 522, 'False': 38}), ('ModuleScienceExperiment', {'True': 551}), ('ModuleDragModifier', {'True': 548}), ('ModuleControlSurface', {'True': 522}), ('CModuleLinkedMesh', {'True': 521}), ('FXModuleAnimateThrottle', {'True': 508}), ('ModuleDataTransmitter', {'True': 492}), ('FXModuleLookAtConstraint', {'True': 483}), ('ModuleRCSFX', {'False': 473}), ('ModuleEngines', {'True': 471}), ('ModuleEnginesFX', {'True': 466}), ('CModuleStrut', {'True': 456}), ('ModuleToggleCrossfeed', {'True': 438, 'False': 8}), ('ModuleAlternator', {'True': 432}), ('ModuleWheelBase', {'True': 415}), ('ModuleWheelSuspension', {'True': 415}), ('ModuleWheelDamage', {'True': 415})]
+ENGINE_DIR 728 / 737
+DSTG_EDGE_DELTA [9254, 9204]
+DEPTH istg d0 n=220 vals [(-1, 194), (0, 25), (3, 1)]
+DEPTH istg d1 n=1259 vals [(-1, 1004), (0, 210), (1, 36), (2, 6), (3, 1), (9, 2)]
+DEPTH istg d2 n=1192 vals [(-1, 927), (0, 180), (1, 56), (2, 26), (5, 1), (9, 2)]
+DEPTH istg d3 n=1199 vals [(-1, 784), (0, 206), (1, 136), (2, 58), (3, 6), (4, 3), (5, 6)]
+DEPTH istg d4 n=884 vals [(-1, 491), (0, 190), (1, 145), (2, 27), (3, 20), (4, 11)]
+DEPTH istg d5 n=816 vals [(-1, 299), (0, 194), (1, 156), (2, 66), (3, 87), (4, 11), (5, 3)]
+DEPTH istg d>=6 n=3904 vals [(-1, 589), (0, 237), (1, 331), (2, 758), (3, 807), (4, 388), (5, 387), (6, 144), (7, 140), (8, 37), (10, 64), (11, 22)]
+DEPTH dstg d0 n=220 vals [(0, 218), (1, 1), (7, 1)]
+DEPTH dstg d1 n=1259 vals [(0, 1181), (1, 75), (2, 2), (8, 1)]
+DEPTH dstg d2 n=1192 vals [(0, 1062), (1, 63), (2, 50), (3, 16), (8, 1)]
+DEPTH dstg d3 n=1199 vals [(0, 898), (1, 64), (2, 166), (3, 3), (4, 58), (5, 2), (8, 6), (9, 2)]
+DEPTH dstg d4 n=884 vals [(0, 561), (1, 52), (2, 179), (3, 34), (4, 50), (5, 4), (6, 2), (10, 2)]
+DEPTH dstg d5 n=816 vals [(0, 327), (1, 11), (2, 255), (3, 50), (4, 102), (5, 7), (6, 60), (10, 4)]
+DEPTH dstg d>=6 n=3904 vals [(0, 683), (1, 19), (2, 341), (3, 88), (4, 769), (5, 99), (6, 949), (7, 97), (8, 481), (9, 90), (10, 79), (11, 5), (12, 102), (13, 4)]
+DEPTH sidx d0 n=220 vals [(-1, 208), (0, 11), (1, 1)]
+DEPTH sidx d1 n=1259 vals [(-1, 1111), (0, 104), (1, 32), (2, 2), (3, 1), (8, 1), (9, 1), (13, 1), (17, 2), (19, 1), (20, 1), (47, 1), (48, 1)]
+DEPTH sidx d2 n=1192 vals [(-1, 1073), (0, 71), (1, 29), (2, 7), (3, 4), (4, 3), (5, 3), (10, 2)]
+DEPTH sidx d3 n=1199 vals [(-1, 1029), (0, 102), (1, 12), (2, 2), (3, 1), (4, 1), (5, 3), (6, 1), (7, 1), (8, 1), (10, 2), (14, 8), (16, 2), (23, 2)]
+DEPTH sidx d4 n=884 vals [(-1, 737), (0, 82), (1, 31), (2, 6), (3, 1), (4, 1), (5, 1), (6, 2), (7, 3), (8, 1), (9, 2), (10, 2), (11, 4), (12, 1)]
+DEPTH sidx d5 n=816 vals [(-1, 674), (0, 96), (1, 29), (2, 5), (3, 2), (4, 2), (5, 2), (20, 2), (23, 4)]
+DEPTH sidx d>=6 n=3904 vals [(-1, 2712), (0, 627), (1, 305), (2, 127), (3, 77), (4, 18), (5, 7), (6, 4), (7, 3), (8, 2), (16, 2), (17, 2), (31, 2), (32, 2)]
+DEPTH sqor d0 n=220 vals [(-1, 210), (0, 8), (2, 2)]
+DEPTH sqor d1 n=1259 vals [(-1, 1122), (0, 88), (1, 37), (2, 10), (9, 2)]
+DEPTH sqor d2 n=1192 vals [(-1, 1088), (0, 58), (1, 30), (2, 11), (3, 2), (4, 1), (9, 2)]
+DEPTH sqor d3 n=1199 vals [(-1, 1078), (0, 71), (1, 26), (2, 13), (3, 8), (4, 3)]
+DEPTH sqor d4 n=884 vals [(-1, 753), (0, 36), (1, 36), (2, 34), (3, 16), (4, 9)]
+DEPTH sqor d5 n=816 vals [(-1, 678), (0, 40), (1, 24), (2, 43), (3, 23), (4, 5), (5, 3)]
+DEPTH sqor d>=6 n=3904 vals [(-1, 2716), (0, 46), (1, 56), (2, 206), (3, 241), (4, 238), (5, 194), (6, 75), (7, 73), (8, 27), (9, 2), (10, 8), (11, 22)]
+DEPTH sepI d0 n=220 vals [(-1, 202), (0, 17), (2, 1)]
+DEPTH sepI d1 n=1259 vals [(-1, 1128), (0, 107), (1, 17), (2, 7)]
+DEPTH sepI d2 n=1192 vals [(-1, 993), (0, 133), (1, 39), (2, 27)]
+DEPTH sepI d3 n=1199 vals [(-1, 832), (0, 170), (1, 127), (2, 62), (3, 6), (4, 2)]
+DEPTH sepI d4 n=884 vals [(-1, 494), (0, 211), (1, 145), (2, 14), (3, 17), (4, 3)]
+DEPTH sepI d5 n=816 vals [(-1, 264), (0, 242), (1, 154), (2, 70), (3, 80), (4, 5), (5, 1)]
+DEPTH sepI d>=6 n=3904 vals [(-1, 382), (0, 405), (1, 584), (2, 769), (3, 850), (4, 256), (5, 251), (6, 206), (7, 108), (8, 11), (10, 70), (11, 12)]
+DEPTH attm d0 n=220 vals [(0, 220)]
+DEPTH attm d1 n=1259 vals [(0, 349), (1, 910)]
+DEPTH attm d2 n=1192 vals [(0, 337), (1, 855)]
+DEPTH attm d3 n=1199 vals [(0, 320), (1, 879)]
+DEPTH attm d4 n=884 vals [(0, 251), (1, 633)]
+DEPTH attm d5 n=816 vals [(0, 265), (1, 551)]
+DEPTH attm d>=6 n=3904 vals [(0, 1725), (1, 2179)]

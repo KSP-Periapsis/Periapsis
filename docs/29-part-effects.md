@@ -204,6 +204,23 @@ before stem lookup. The bare names resolve as `AudioClip` `m_Name` (class 83, `0
 `sound_click_tick`). A bare name never carries a path in the corpus, so the `GameData` file is not reachable by the
 path rule; which copy the original plays is §8 Q5. Every bare name resolves in the player files regardless.
 
+> **Correction (2026-11-02, `analysis-tools/audioref.py`).** The paragraph above counted four collisions. That was
+> the count of *config-referenced* names, reached from the config side, and it never listed the loose side. A full
+> cross-reference of the 187 embedded `AudioClip` records against the 86 loose `GameData` audio files finds
+> **16 names that exist both ways** (`audioref.py <GameData> --audiores <audiores list>`, the lines marked "also embedded"):
+> the four above, plus twelve named by no config (among them `sound_click_latch`, `sound_click_tock`,
+> `sound_tab_extend`, `sound_ambience_nature`, `sound_explosion_debris1`). Of the 16, **4** are config-referenced
+> (`sound_rocket_mini`, `sound_rocket_spurts`, `sound_decoupler_fire`, `sound_click_tick`), so the §8 Q5 question stays
+> open for those four and is moot for the rest. Reasoning that failed: a collision count taken from one side of a
+> join misses the names only the other side holds.
+>
+> Also (2026-11-02): the config-referenced bare names resolve to **15 distinct embedded names over 16 records**
+> (`sound_vent_large` is named by two records), because the legacy `sound_<clip>` keys of §4 name embedded clips too.
+> The `effectscensus.py` §E count that reported the `.wav`-suffixed form as `not-in-GameData` was a stem-lookup bug
+> (the suffix was not stripped); fixed 2026-11-02. Its output now matches the table above: 126 clip references to
+> `GameData` files and 97 to embedded clips. `analysis-tools/effectscensus-output.txt` predates that fix and still shows
+> the old split (110 / 113).
+
 ### 3.3 `prefabName` → root `GameObject` in `resources.assets` **[C]**
 
 `prefabName` (38 occurrences, 6 distinct) is a **bare object name** with no path; **0 of 6** exist as any file in
@@ -386,6 +403,26 @@ dotnet run --project analysis-tools/muprobe -c Release -- <GameData>/Squad/FX wa
    name them; the EVA and fireworks groups have no naming key at all. Either consumers use fixed default names or some
    other module binds them. *Settles by:* observation (does an engine without `engageEffectName` still play `engage` on
    ignition?) — data cannot.
+   > **Partly answered by data, 2026-11-02 (`analysis-tools/audioref.py`, `analysis-tools/effectscensus.py` §G–§H).**
+   > - **[C] The 104 unnamed groups reproduce:** `effectscensus.py` §H gives 107 named + 104 unnamed = 211 groups.
+   > - **[C] No config names a clip for the EVA jetpack, footsteps or docking.** The jetpack part config
+   >   (`Squad/Parts/Cargo/Jetpack/Jetpack.cfg`) has no `EFFECTS`, audio or `fx_` key. The EVA module keys carry no sound
+   >   key. The 13 configs that contain a `ModuleDockingNode` have 0 `sound`/`clip`/`EFFECTS` keys. The only sound keys on
+   >   EVA parts are `sound_click_tick = placementNotAllowed` and `sound_welding_attachment = weldingLaser`. These checks
+   >   were grep over the configs; `audioref.py` does not test these keys.
+   > - **[C] Clip inventory.** Config: **66** distinct `clip`/`sound_` names over **435** references. Embedded: **187**
+   >   `AudioClip` records, **185** distinct names; **16** records (15 names) are config-referenced and **170** names
+   >   (171 records) are named by no config. Loose: **86** files (85 `.wav`, 1 `.ogg`); **55** referenced by basename,
+   >   **31** not.
+   > - **[P] No footstep clip by name.** 0 of 185 embedded and 0 of 86 loose names contain `step`, `foot` or `walk`. A
+   >   clip named otherwise is not excluded by this.
+   > - **[H] Candidates, unverified in play:** jetpack thrust loop `THRUSTER Weak (loop mono)` (`sharedassets9`, PCM16 mono
+   >   44.1 kHz, 1.465 s), `WHOOSH Quick (mono)` (0.279 s) and `WHOOSH Short 02 (mono)` (0.248 s) (`sharedassets6`); docking
+   >   latch `sound_click_latch` (embedded PCM16 stereo 48 kHz, 0.100 s; the loose `.wav` has the same length); undock
+   >   `sound_release_quick` (Vorbis mono 11 kHz, 6.165 s); `sound_click_engage` (2.142 s); collar motor `sound_servomotor`
+   >   (loose only, mono 44.1 kHz, 2.271 s).
+   > - **Which clip plays when** (jetpack start, loop and stop; footsteps; docking contact and latch) is not settled by
+   >   any config. It needs an in-game recording (`11`), and is pending.
 3. **Curve interpolation.** Linear vs. Hermite with inferred tangents (`01` §6). All keyframes are 2-field. *Settles by:*
    observation of a 3+-point curve at intermediate inputs, or a design decision (the difference is small on 2-point
    curves, which are 164 of 246).

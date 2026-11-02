@@ -1,6 +1,6 @@
 # Simulation Core — Requirements and Contracts (Phase 2)
 
-**Status:** requirements skeleton for Phase 2 (§3 of `00-project-plan.md`), revised twice.
+**Status:** requirements skeleton for Phase 2 (§3 of `00-project-plan.md`), revised through rev. 6 (2026-11-02, see §7).
 §3.1–§3.2 contracts include confirmed save-orbit angle units and a closed search for the stock
 body catalogue location. §3.3–§3.5 remain data-contract level, with one exception: the
 drag-cube payload layout is now corpus-validated against independent mesh geometry (§1.5.1),
@@ -944,7 +944,12 @@ From the config container (`01`) and `PartDatabase.cfg`:
 | `maxThrust`, `heatProduction` | engine output and waste heat | pairs on engine modules |
 | attachment `node_stack_*` / `node_attach` | position, direction, size class | joint anchors; size-class rule still behavioural (`01` §9) |
 
-**Abstract part aero sample API:**
+**Crash tolerance and wheel suspension (shipped-data census, 2026-11-02; denominator 565 top-level `PART` nodes in GameData).**
+
+- `crashTolerance` is present on 558 / 565 parts; values 4–325, median 11.5, mode 12 (107 parts). Its correlation with part mass is r = 0.30 (0.10 on a log scale), so it is not a per-mass energy threshold **[P]**. The changelog tests impact speed against it, which makes its unit metres per second **[P]**. *Owner in-game test pending: impact speed at which a part of known `crashTolerance` breaks.*
+- Wheel suspension: 14 `ModuleWheelSuspension` parts. `springRatio` 16–144; `damperRatio` 0.3–7.0, with 6 of 14 above 1, so it is not a standard dimensionless damping ratio **[H]**. `maximumLoad` 3–90 correlates with mass (log-log r = 0.91), but load ÷ mass spans 48–533. **Negative result [C]:** the plan 068 formula `k = springRatio × maxLoad / travel / 18` is not supported. `springRatio × maximumLoad / travel` varies 77× across the 14 parts, and `springRatio` is uncorrelated with `maximumLoad` (r = −0.17) and with mass (r = −0.12). *Owner in-game test pending: suspension stiffness on a wheel of known `springRatio`.*
+
+**Abstract part aero sample API:****Abstract part aero sample API:**
 
 ```
 sample_drag_cube(cube, v_dir_part_frame, mach, density) → {F_drag, τ_drag}
@@ -1107,6 +1112,17 @@ normalised drag coefficient is therefore consistent with every line the geometry
 **Both trailing fields are per-face, not per-axis [C].** Within a pair they agree only 246 of 435
 times (second slot) and 280 of 435 times (third slot). Six faces are genuinely six.
 
+#### Sign census, 2026-11-02 (default cubes in `PartDatabase.cfg`)
+
+These results bear on Q5a. None of them settles it.
+
+- **Area slot** is equal across the pair on 310 / 310 parts symmetric about Y and on 309 / 310 about X **[C]**. Equal areas hold for any convex silhouette, so this cannot say which member is `+`.
+- **Coefficient slot** is equal across ±X on 295 / 310 such parts; the 15 that differ are cones and flat parts **[C]**.
+- **Nose cone:** the default cube gives +X coefficient 0.041 and −X coefficient 0.536, although the part is mirror-symmetric about X. An unexplained data fact **[C as a reading of the file]**; its cause is not established.
+- **±Y:** length differs across the pair on 217 round parts, split 107 / 110 between the two directions; coefficient differs on 95 / 87. There is no global convention for which Y face is `+` **[C]**. The centre offset agrees with one candidate sign reading on about 65% of parts **[H]**.
+
+*Owner in-game test pending: nose cone drag with flow from each end (the Q5a procedure).*
+
 #### Result 3 — what is *not* established
 
 **The third slot is not the axis's own depth. Refuted [C as a negative].** The published `[P]`
@@ -1254,7 +1270,7 @@ coefficients are a rough match, and nothing here claims the original's numbers f
 | `Ore` | 0.010 | `ALL_VESSEL` | `PUMP` | 1000 |
 | `Ablator` | 0.001 | `NO_FLOW` | `NONE` | 400 |
 
-#### `flowMode` vocabulary observed on parts + definitions **[C]**
+#### `flowMode` vocabulary observed on parts + definitions **[C]** (counts superseded 2026-11-02, see the correction below)
 
 | Token | Occurrences (part+definition survey) |
 |---|---|
@@ -1263,6 +1279,13 @@ coefficients are a rough match, and nothing here claims the original's numbers f
 | `NO_FLOW` | 3 |
 | `ALL_VESSEL` | 2 |
 | `STACK_PRIORITY_SEARCH` | 2 |
+
+**Correction, 2026-11-02.** The counts above are not tank or part-definition data. Tanks carry no `flowMode`. The tokens occur in two places only:
+
+- the per-resource definitions in `ResourcesGeneric.cfg`: `LiquidFuel` and `Oxidizer` `STACK_PRIORITY_SEARCH`; `MonoPropellant`, `XenonGas`, `ElectricCharge` `STAGE_PRIORITY_FLOW`; `SolidFuel`, `EVA Propellant`, `Ablator` `NO_FLOW`; `IntakeAir`, `Ore` `ALL_VESSEL`;
+- `resourceFlowMode` / `FlowMode` overrides on 20 parts: jets and rapier engines (`STAGE_STACK_FLOW_BALANCE` for `LiquidFuel`), and RCS and some converters (`STAGE_PRIORITY_FLOW`).
+
+The original counts (37 / 11 / 3 / 2 / 2) reproduce only if a saved game file is counted: 34 of the 37 `STAGE_PRIORITY_FLOW` occurrences come from saves. Save files are neither part nor definition data, so they were the wrong population for this table. `Both` in craft files is a UI state, not a flow mode. Reachability for each mode remains **[H]**. *Owner in-game test pending: which mode a tank, a jet and an RCS block actually draw from.*
 
 **Semantic requirement (what, not algorithm source):** each mode is a pure function
 
@@ -1539,6 +1562,7 @@ Findings, with labels:
 5. **Meaning of `maxTemp`** — "the part is destroyed above this temperature, in kelvin" — **[P]**
    (§2.7 item 5 is a config-comment statement; the unit is not written anywhere). Observation queued:
    `Periapsis/docs/observations/QUEUE.md`, "Part temperature at failure".
+6. **Value range, unit and comment form (census, 2026-11-02; denominator 565 `PART` nodes).** `maxTemp` is present on 556 / 565, values 800–3300, 19 distinct, most common 2000 (313). 427 lines carry a trailing `//` comment; 424 of them parse as `A // = B` under `01` §2.2, and 3 do not. The earlier 421 (§2.7 table, literal `// = N` form) and this 424 use different rules; the three-line difference is not itemised here **[H]**. `B` is not a unit conversion of `A`, so its meaning is unknown **[H]**. **Unit kelvin [P]:** `basicFin.cfg` line 30 reads `maxTemp = 934 // Aluminum melting point`, and 933 K is aluminium's melting point (660 °C). This is one comment matched to one constant, not a proof. Behaviour above `maxTemp` is not in the data **[H]**. *Owner in-game test pending: the temperature at which a part is destroyed, against its `maxTemp`.*
 
 `Physics.cfg` thermal scalars (values **[C]**): `machTemperatureScalar = 21`,
 `machTemperatureVelocityExponent = 0.75`, `thermalMaxIntegrationWarp = 100`,
@@ -1675,7 +1699,7 @@ Each item states what would settle it.
 | Q3 | Exact `REF` map for all stock bodies | **Partial [C]** for 0,1,2,3,6,8,13,16 via scenarios; remaining bodies unmapped | full patched-conic tree | Q1 dump or more scenario/ craft coverage |
 | Q4 | `flowMode` reachability algorithms | open | resource system | observation matrix; independent design allowed if bit-identity not required |
 | Q5 | Drag-cube face order / axis map inside the 24 floats | **Mostly closed [C], §1.5.1.** Arity 24; grouping into six `(area, coefficient, length)` triples; faces in opposite pairs; triples ordered ±X, ±Y, ±Z on an unpermuted axis map (every alternative permutation 0 of 96 on axis-asymmetric parts); fields 18–23 = bounds centre then extent (145 of 155, residual 1 of 155 once stale cache entries are separated out) | — | — |
-| Q5a | Which member of each face pair is the `+` face | open. The centroid-skew probe reaches 64.3% of 98 informative records — refuted as a rule (§1.5.1) | signed per-face aero sampling | a rasterised silhouette/first-hit probe per axis direction, **or** observation: apply flow along +X and −X to an axially asymmetric part and compare drag |
+| Q5a | Which member of each face pair is the `+` face | open. The centroid-skew probe reaches 64.3% of 98 informative records — refuted as a rule (§1.5.1). 2026-11-02 sign census: no global ±Y convention, and the coefficient is equal across ±X on 295 / 310 parts, so it does not settle the sign either (§1.5.1) | signed per-face aero sampling | a rasterised silhouette/first-hit probe per axis direction, **or** observation: apply flow along +X and −X to an axially asymmetric part and compare drag |
 | Q5b | What the third slot of a face triple measures | open. It is a length, scales with the part, is direction-dependent, and is **not** bounded by that axis's extent (710 of 870 — refuted, §1.5.1) | exact \(C_D\) assembly | observation with the `DRAG_TIP` / `DRAG_SURFACE` / `DRAG_TAIL` curves (§1.4.2) held fixed |
 | Q5c | Why 9 of 155 clean `PartDatabase.cfg` entries are off by a uniform scale factor | open. Stale-cache hypothesis **[H]**; no `.cfg` scale key accounts for the factors (0.600 … 2.150) | trust level of the shipped table | compare against a cube recomputed in-engine, or an older install's `PartDatabase.cfg` |
 | Q6 | Co-rotating vs inertial atmosphere velocity | open | reentry accuracy | observation |
@@ -1812,6 +1836,9 @@ is meaningless there; the correct handling is *not running*, not scaling.
 | rev.5 | §1.4.5 added; part-module node shape made explicit (`MODULE { name = <type> }`) | Three readers written during 021b/021d matched `ConfigNode.Name` against the module type and so resolved **0 parts corpus-wide** while their tests passed — the tests asserted only on what was found, never on the denominator. The shape had never been written down here because nothing had needed to parse a part module before |
 | rev.5 | §1.4.5 reaction-wheel and RCS units recorded as kN·m / kN | Both were initially consumed as N·m / N, understating rotational authority by 1000×. Confirmed against `advSasModuleLarge` (`PitchTorque = 30` = 30 kN·m, matching the stock UI) |
 | rev.4 | §1.5.1 two `PartDatabase.cfg` malformations documented (orphaned `DRAG_CUBE` for `SP-10C`; missing brace before `MpoProbe`) | The 787/787 arity figure was already recorded, but *how* a loader reaches it — recovering from two genuine file defects rather than a clean per-`PART` walk — was not; found when the implementation phase's naive walk landed on 783 |
+| rev.6 | §1.6 flowMode counts (37 / 11 / 3 / 2 / 2) corrected: they include saved game files; the tokens are definitions and part overrides, not tank data | The survey's population was not partitioned by file kind, so save files were counted with part and definition files, and the table was labelled as part and definition data without checking that. The counts reproduce only with a save file included |
+| rev.6 | §1.5 plan 068 wheel-suspension formula `k = springRatio × maxLoad / travel / 18` recorded as not supported (negative result) | The reason the formula was adopted is not recorded in the sources consulted. The census of the 14 `ModuleWheelSuspension` parts shows `springRatio × maximumLoad / travel` varies 77×, and `springRatio` is uncorrelated with load or mass |
+| rev.6 | §2.7 item 6: `maxTemp` unit given as kelvin **[P]**, from one comment; the 421 and 424 counts reconciled as different parse rules | Item 5 left the unit open; the shipped comments had not been matched against known constants. The §2.7 table counts only the literal `// = N` form, so the comment count depends on the rule used |
 
 When a claim here is overturned, amend in place with the reason the earlier reasoning failed
 (`04` §5).

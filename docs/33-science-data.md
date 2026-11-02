@@ -1,6 +1,6 @@
 # Science data: experiment definitions, per-body blocks, situations and subjects
 
-**Status:** draft 2 (2026-10-20): sections 1 to 8 plan 404 (career step 04), sections 9 to 13 plan 405 (career step 05).
+**Status:** draft 3 (2026-11-02; section 11.2 added; draft 2 was 2026-10-20): sections 1 to 8 plan 404 (career step 04), sections 9 to 13 plan 405 (career step 05).
 **Derived from:** `GameData/Squad/Resources/ScienceDefs.cfg` (18 `EXPERIMENT_DEFINITION` blocks), the `CelestialBody` objects of `KSP_x64_Data/sharedassets9.assets` (17 bodies; container and object walk as `14` section 7 and `15`), the `ModuleScienceExperiment` blocks of `GameData/Squad/Parts` (28 part files) and `GameData/Squad/Localization/dictionary.cfg` for the titles.
 **Deliberately not consulted:** the game's code. The six situation names and the file's own header comment (the six bits) come from `ScienceDefs.cfg` itself and the step doc; no assembly was read. (To check that the per-body block could carry the names the step doc uses, a byte search of the managed assembly for six field-name strings was run once and returned only which files contain them; it was not used to locate or label anything, and nothing was read from it.) The per-body block was found by blind byte-pattern analysis of the shipped bytes (`05`'s method).
 **Expansions:** out of scope. `SquadExpansion/Serenity/Resources/ScienceDefs.cfg` holds 38 more definitions (deployed-experiment and surface-feature kinds); they are not read.
@@ -199,6 +199,49 @@ The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboa
 **Bonuses `[H]`.** `SurfaceBonus = 0.1` (presumably while landed), `ContextBonus = 0.25` (by name: data from the body the lab is at), `homeworldMultiplier = 0.1` (by name: a reduction at the home world). The data says neither what each multiplies nor whether they add or multiply. No text, no comment.
 
 **Not in the data, stated plainly:** the rate formula and its time base; whether the rate depends on data still unprocessed (the "Time w/ <<2>> Data" string suggests the time depends on the amount held `[H]`); how bonuses combine; what triggers the 10/s draw; what data enters the lab worth (full Mits or reduced by earlier returns); the saved form. All go to `Q-33-lab` (`observations/QUEUE.md`).
+
+### 11.2 Shipped lab values, saved state and the conflicting models (2026-11-02)
+
+**Shipped values `[C]`.** Read from `GameData/Squad/Parts/Science/LargeCrewedLab/largeCrewedLab.cfg`, the only config with either module (§11.1). Checked against the file on this date.
+
+| Node and key | Value | Shipped comment |
+|---|---|---|
+| `ModuleScienceLab` `dataStorage` | 750 | none |
+| `crewsRequired` | 1 | none |
+| `SurfaceBonus` / `ContextBonus` / `homeworldMultiplier` | 0.1 / 0.25 / 0.1 | none |
+| `RESOURCE_PROCESS` `ElectricCharge` `amount` | 10 | none |
+| `ModuleScienceConverter` `dataProcessingMultiplier` | 0.5 | "Multiplier to data processing rate and therefore science rate" |
+| `scientistBonus` | 0.25 | "Bonus per scientist star - need at least one! So 0.25x - 2.5x" |
+| `researchTime` | 7 | "Larger = slower.  Exponential!" |
+| `scienceMultiplier` | 5 | "How much science does data turn into?" |
+| `scienceCap` | 500 | "How much science can we store before having to transmit?" |
+| `powerRequirement` | 5 | "EC/Sec to research" |
+
+The UI string `#autoLOC_6001025` is "<<1>> sci/day" `[C]` (text only; which day is `[H]`, §11.1).
+
+**Saved state `[C]`, a negative result.** 0 of 75 saves hold a vessel part named `Large_Crewed_Lab` (no `name = Large_Crewed_Lab` line anywhere). 10 of 75 name it only in the `partNames` of contract `PartRequestParameter` nodes (14 mentions). 0 of 220 craft carry it. The original's saved lab keys, stored data and processed science cannot be censused from the install, and no pair of saves gives a rate.
+
+**Three models, not one.** This document carries three incompatible descriptions of the lab's rate. None is chosen here.
+
+1. **The body of §11 (plan 686, owner decision 2026-10-27):** `dataProcessingMultiplier` x (`scientistBonus` x sum of scientist stars) / `researchTime` Mits a second, with `researchTime` used linearly. A level-0 scientist contributes nothing. §11.1 notes that the shipped comment ("Exponential!") contradicts the linear `researchTime`.
+2. **Plan 788:** 15 EC a second while researching (`powerRequirement` 5 plus `RESOURCE_PROCESS` 10). Marked wrong by plan 791.
+3. **Plan 791 (2026-10-31, `[P]`, wiki source):** a daily share of the data held, 0.108 % + 0.027 % x (summed scientist level) per day (levels 0 to 5 give 0.108 to 0.243 %; scientists add), level 0 counts, 5 science per data unit, a flat 5 EC a second with `RESOURCE_PROCESS` 10 not applied. The day is taken as six hours `[H]`.
+
+Models 1 and 3 conflict on level 0 (nothing versus a share) and differ in form (a per-second rate scaled by `researchTime` versus a per-day share of held data). The `QUEUE` step that tests 10 against 5 EC a second conflicts with plan 791, which says the 10 is not drawn. `observations/QUEUE.md` is not edited here.
+
+**Owner test, pending.** Nothing below is a result. Each row records the lab's own science-per-day readout, the charge drawn per second, and the data held before and after.
+
+| Row | Setup | What it separates |
+|---|---|---|
+| R0 | lab with charge and data, no scientist aboard | whether research runs at all (the shipped string "Research stopped, no scientists present!" says it does not) |
+| R1a / R1b / R1c | one scientist at level 0, at level 1, at level 5 | whether level 0 counts (models 1 and 3 disagree); the scale of the level |
+| R2 | two scientists at level 1 | sum of stars (model 1) against added shares (model 3) |
+| R3 | two scientists at level 5 | the same comparison at the top of the scale |
+| R4 | the R1b crew, data held at half the storage, then full | whether the rate depends on the data held (the string "Time w/ <<2>> Data") |
+| R5 | the R1b crew, real time against a one-day warp | whether the day is six hours or 24 hours, and whether the rate is per day |
+| R6 | the R1b crew, the charge draw read while researching | 5 against 10 against 15 EC a second |
+
+Until R0 to R6 are run, the lab's rate is `[P]` only where models 1 and 3 agree (more scientists give more science). §11's built model is kept as written and is not the reading to build on.
 
 ## 12. Result texts, values and the save form
 

@@ -105,27 +105,27 @@ D. curves (keys repeated or numeric pairs)
   points per curve: [(2, 164), (3, 42), (4, 38), (5, 2)]
   first-field order: {'strict': 246}  curves with duplicate x: 0
 E. asset references
-  ('clip', 'GameData')           110
-  ('clip', 'not-in-GameData')    113
+  ('clip', 'GameData')           126
+  ('clip', 'not-in-GameData')    97
   ('modelName', 'GameData')      30
   ('prefabName', 'not-in-GameData') 38
-  distinct values: {('clip', 'not-in-GameData'): 19, ('prefabName', 'not-in-GameData'): 6, ('modelName', 'GameData'): 15, ('clip', 'GameData'): 39}
-  extension of resolved targets: {('modelName', 'GameData:.mu'): 15, ('clip', 'GameData:.wav'): 39}
+  distinct values: {('clip', 'not-in-GameData'): 10, ('prefabName', 'not-in-GameData'): 6, ('modelName', 'GameData'): 15, ('clip', 'GameData'): 48}
+  extension of resolved targets: {('modelName', 'GameData:.mu'): 15, ('clip', 'GameData:.wav'): 48}
     AUDIO                    clip       Squad/Sounds/elev_start                            GameData:.wav            14
     AUDIO                    clip       Squad/Sounds/elev_stop                             GameData:.wav            14
-    AUDIO                    clip       Squad/Sounds/fireworks_explosion_2.wav             not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/fireworks_explosion_3.wav             not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/fireworks_explosion_4.wav             not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/fireworks_launch_boom.wav             not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/fireworks_whistle.wav                 not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_2.wav             GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_3.wav             GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_4.wav             GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/fireworks_launch_boom.wav             GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/fireworks_whistle.wav                 GameData:.wav            2
     AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_01                     GameData:.wav            8
     AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_04                     GameData:.wav            8
     AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_05                     GameData:.wav            8
     AUDIO                    clip       Squad/Sounds/ksp1_golf_swing_normal                GameData:.wav            8
-    AUDIO                    clip       Squad/Sounds/ksp1_ground_anchor_v2_1.wav           not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/ksp1_strunts_disconnect_v3_pitched2.wav not-in-GameData          2
-    AUDIO                    clip       Squad/Sounds/repairKit_repair1.wav                 not-in-GameData          1
-    AUDIO                    clip       Squad/Sounds/repairKit_repair2.wav                 not-in-GameData          1
+    AUDIO                    clip       Squad/Sounds/ksp1_ground_anchor_v2_1.wav           GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/ksp1_strunts_disconnect_v3_pitched2.wav GameData:.wav            2
+    AUDIO                    clip       Squad/Sounds/repairKit_repair1.wav                 GameData:.wav            1
+    AUDIO                    clip       Squad/Sounds/repairKit_repair2.wav                 GameData:.wav            1
     AUDIO                    clip       Squad/Sounds/sound_rocket_mini                     GameData:.wav            2
     AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_end  GameData:.wav            1
     AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_motor_00 GameData:.wav            2
@@ -341,24 +341,24 @@ H. engine/RCS module set vs declaration style:
     named by a module key or legacy value    107
     engage                                   18
     flameout                                 13
-    bananaTwo                                8
-    bananaOne                                8
     bananaThree                              8
     golf                                     8
+    bananaOne                                8
+    bananaTwo                                8
     running                                  5
     disengage                                5
-    extending                                3
-    unpacking                                3
-    packing                                  3
-    scanning                                 3
     retracting                               3
+    scanning                                 3
+    unpacking                                3
+    extending                                3
+    packing                                  3
     Disconnect                               2
     Thrust                                   2
     Explosion1                               2
-    Whistle                                  2
-    Thump                                    2
     Explosion2                               2
     Explosion0                               2
+    Thump                                    2
+    Whistle                                  2
     repair1                                  1
     repair2                                  1
   fx_ value field counts: {7: 158, 8: 4}

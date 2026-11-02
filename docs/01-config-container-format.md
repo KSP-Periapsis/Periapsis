@@ -1,6 +1,6 @@
 # Configuration Container Format
 
-**Status:** draft 7 — lexical and structural layers complete, vocabulary census complete, semantics partial;
+**Status:** draft 8 — lexical and structural layers complete, vocabulary census complete, semantics partial;
 **read path validated** across `.cfg` / `.craft` / `.sfs` / `.loadmeta`; **write path specified** in §12;
 reader tolerances for authored mistakes expanded in §10.2–§10.3 after a clean-room implementer trial
 (`clean-room-implement/GAPS.md` G1–G5). Consumer-level completeness of every `SCENARIO` subtree is not claimed.
@@ -25,6 +25,8 @@ through a plane at the root part's own coordinate on a per-craft axis (not throu
 first), and `Radial` groups rotate `pos`/`rot` by an exact `k·360/N` about a per-group axis. `rot`'s exact
 transform under `Mirror`/2-way-`Radial` is left with a fully-characterised but uninterpreted 180° residual
 (`[H]` for cause, `[C]` for the residual's shape).
+**Draft 8 amends §12.6.2** (the six per-part staging fields) from a corpus re-study on 2026-11-02. Corrections are recorded in place at §12.6.2.3, §12.6.2.5, §12.6.2.6, §12.6.2.7, §12.6.2.9 and §12.6.2.10. The `link` tree has exactly one parentless part in all 220 files, so the derivation root is the `link` root, not the first `PART` (the first `PART` fails in 7 files). The `stagingEnabled` claim of §12.6.2.7 was too broad: 663 of 29,492 `MODULE` blocks are `False`. The `dstg` edge count depends on the orientation of the tree (9,204 of 9,254 rooted at the link root, 9,193 rooted at the first `PART`), so the 9,193 figure needs re-check. Engine direction is re-measured at 728 of 737. Discriminating hand-edited variants (root R1–R3, cache C0–C4, order S1, `stagingEnabled` E1–E3) and an owner procedure are prepared; their in-game results are pending, so behavioural claims stay `[H]` or `[P]`. The draft-8 figures come from `analysis-tools/craftstaging/` (`corpus_stats.py` and the three `verify_*.py`, each taking the corpus path as its argument; output in `corpus_stats_out.txt`).
+
 **Derived from:** the shipped data files only — `GameData/**/*.cfg` (753 files), `**/*.craft` (220),
 `saves/**/*.sfs` (75), `.loadmeta` files under the install, plus stock `Ships/**/*.craft` and
 `saves/scenarios/*.sfs` formatting censuses for §12. Steam build 03190. Draft 4 also incorporates
@@ -1142,6 +1144,8 @@ connectivity already specified in §3.4 / §7.1 / §12.6:
   explicitly** (unlike `.sfs`'s `VESSEL/root`), and "first `PART`" is the best available proxy — see
   §12.6.2.10.
 
+**Correction (draft 8): the root is the `link` root, not the first `PART`.** The draft-6 text above treated the first `PART` as the root and called it "the best available proxy". The earlier pass asked whether the first `PART` was the parentless node, found that in 213 of 220 files, and stopped. It did not first check whether a parentless node exists in every file. It does: inverting `link` leaves exactly one parentless part in **220 of 220** files (9,474 `PART` blocks), with no multi-parent part, no cycle, and every part reachable from it. **[C structural]** The falsification test (indegree-0 count per file, then reachability from that node) was run on the whole corpus. The first `PART` is that root in **213 of 220** files. The seven exceptions, with the root's index in file order, are: `Ships/SPH/Prospector Rover.craft` (18 of 19; the only stock exception); `GameData/SquadExpansion/MakingHistory/Ships/VAB/Acapello.craft` and `.../Missions/Acapello 13/Ships/VAB/Apollo 11.craft` (41 of 158 each); `GameData/Squad/Contracts/PrebuiltCraft/RoverContract/Contract Rover 10a.craft` (2 of 47) and `10b.craft` (2 of 43); `GameData/Squad/Missions/ESA-Rosetta/Ships/VAB/Ariane5-Rosetta.craft` (62 of 112); and `saves/Hard-/Ships/VAB/4 tourist orbit.craft` (1 of 26). In `Prospector Rover.craft` the link root is a decoupler whose stored `dstg` is `1`, while all 18 other parts store `0`, which is what a writer that roots the staging tree at the link root would produce. **[P]** The first-`PART` figures elsewhere in this section (58 of 59 stock, 209 of 220 for the base case) are superseded by the link-root figures in §12.6.2.6. The absolute `dstg` counts in §12.6.2.6 were measured on the first-`PART` root and have not been re-measured. Which part the game itself treats as root is not established by the file and remains **[H]** behaviourally (§12.6.2.10, item 1).
+
 ##### 12.6.2.4 `attm` — attach mode. Not a staging field at all **[C]**
 
 `attm` is binary (**1** on 6,007 parts, **0** on 3,467) and records **how the part is attached to its
@@ -1202,6 +1206,8 @@ non-functional stock craft. The two exceptions are the same authored craft twice
 clamps, which must release at the first activation, sit at `max` in **144 of 192** cases and at `max − 1`
 in the other **48** — never lower.
 
+**Re-measured (draft 8). [P]** Over the wider engine set `ModuleEngines`, `ModuleEnginesFX` and `MultiModeEngine`, with ancestors taken from the link-root tree, `istg(engine) >= istg(nearest ancestor decoupler)` holds for **728 of 737** engines that have a decoupler ancestor. The draft-6 figure of 730 of 732 used a narrower engine set; that filter is not recorded in draft 6, so the difference is not attributed here. The direction conclusion stands on the wider count, but the counterexample count is now 9 and their distribution across craft has not been examined. The reasoning below is unchanged, and the `[P]` label stays because it still rests on stock craft being functional.
+
 This is held at `[P]` and not `[C]` because it rests on stock craft being *functional*, which is a
 behavioural premise, not a byte fact. Promoting it to `[C]` needs the observation queued as
 `Q-01-stage-order`.
@@ -1261,6 +1267,17 @@ a radial booster in `Ships/VAB/M2X Stork.craft` and `Ships/VAB/M3X Transtar.craf
 each). Each parachute carries the `dstg` of the *decoupler* rather than of the booster it is attached to,
 i.e. one less than its parent — see §12.6.2.8.
 
+**Re-check (draft 8): the edge count depends on orientation.** Re-running the edge rule with the same `link` edges oriented by the link-root tree gives **9,204 of 9,254** (99.46%), not 9,193. Oriented from the first `PART` instead, the same undirected edges give 9,193, which reproduces the draft-6 figure exactly. The two orientations differ only on the path between the first `PART` and the link root, which is non-empty in the 7 files of §12.6.2.3. Both numbers are reported. The 9,193 figure needs re-check against the link root, and the scoring script should fix its root before either number is treated as settled. Link-root split, by (parent is a decoupler, child is a decoupler), with the expected delta from the rule:
+
+| Edge class | Expected delta | Link-root count |
+|---|---|---|
+| neither endpoint a decoupler | 0 | 7,906 of 7,926 |
+| child only | +1 | 473 of 475 |
+| parent only | +1 | 778 of 806 |
+| both | +2 | 47 of 47 |
+
+Only the total was verified for the first-`PART` orientation; the draft-6 per-class split (7,896/7,916, 469/476, 783/815, 45/47) was not recomputed. The base case `dstg(root) = [root is a decoupler]` holds in **212 of 220** files with the link root (draft 6's 209 is the first-`PART` figure). **[C, count]**
+
 ##### 12.6.2.7 `sqor` and `sidx` — the stage's action list **[P]**
 
 These two are the staging **UI/ordering** pair, and they are not interchangeable.
@@ -1294,6 +1311,8 @@ evidence. Modules that look staging-related but are **not** discriminating, give
 **Reaction wheels, solar panels, antennas, lights, and science experiments do not earn a stage entry**,
 even though every one of them carries `stagingEnabled = True` in its `MODULE` block. Whatever
 `stagingEnabled` gates, it is not this.
+
+**Correction (draft 8): `stagingEnabled = True` is not universal among non-earning modules.** The sentence above holds only for the modules it names. The earlier pass checked those modules and generalised to "modules that earn no stage entry carry `stagingEnabled = True`", without a census of `MODULE` blocks cross-tabulated by `stagingEnabled`. That census, over all **29,492** `MODULE` blocks in the 220 files, finds **663 `False`** (28,829 `True`). `False` counts, with totals: `ModuleRCSFX` 473 of 473; `ModuleDockingNode` 75 of 79; `ModuleDecouple` 53 of 281; `ModuleJettison` 38 of 560; `ModuleTestSubject` 9 of 1,975; `ModuleToggleCrossfeed` 8 of 446; `ModuleAnchoredDecoupler` 2 of 215; and one each in `ModuleAblator`, `ModuleColorChanger`, `ModuleLiftingSurface`, `ModuleDynamicNodes` and `ModulePartVariants`. Blocks that are `True` throughout include engines (`ModuleEngines` 471, `ModuleEnginesFX` 466, `MultiModeEngine` 19), launch clamps (`LaunchClamp` 192), parachutes (`ModuleParachute` 153), reaction wheels, lights, solar panels, data transmitters and science experiments. **[C, census]** The flag is therefore not a switch for "earns a stage entry" in either direction: it is `False` on all RCS blocks, which never earn one, and on some decouplers, which do. Of the 53 `False` `ModuleDecouple` blocks, **24** sit on parts with `sqor >= 0`. Either the flag is stale on those parts (compare §12.6.2.8) or it is not the gate for `sqor` on decouplers. Undetermined. **[P]**
 
 **`sidx` is a per-stage index over the symmetry groups that act in that stage.** Restricted to the parts
 that actually have a stage entry (`sqor >= 0`):
@@ -1394,6 +1413,8 @@ authored data contains mistakes, and the format is defined by what must load.
 | `sqor` | **Derive on write**: `istg` if the part carries a stage-action module and `istg >= 0`, else `-1`. |
 | `sidx` | **Derive on write**: number the symmetry groups acting in each stage `0..k`. Any consistent order is acceptable — the corpus does not fix one, and the value is a display ordering. |
 
+**Root for every derivation above is the `link` root (draft 8, §12.6.2.3), not the first `PART`.** The first-`PART` rule fails in 7 of 220 files. When a writer or reader needs a root, it should take the unique parentless part of the `link` tree.
+
 On read, prefer recomputing `dstg` / `sepI` / `sqor` / `sidx` over trusting the stored values, and treat a
 mismatch as a diagnostic about the source file rather than an error: **on the wider corpus the stored
 values are wrong on 3–8% of parts** and the recomputed ones are self-consistent. Where a save `PART`
@@ -1406,6 +1427,10 @@ tree: `dstg`, `sepI`, `sqor`, and `sidx` are all functions of the tree plus modu
 UI cannot be built from a flat part list.
 
 ##### 12.6.2.10 What this still does not establish
+
+*Draft 8 amendments to items 1 and 3 below.* **Item 1:** the derivations are now well defined, because the `link` tree has a unique parentless part in 220 of 220 files. What remains open is only which part the game treats as root. Prospector Rover's stored values are **[P]** evidence that writers root at the link root. Settling the behaviour is `Q-01-craft-root`, and the discriminating variants R1–R3 are prepared for it. **Item 3:** `stagingEnabled` is `True` on most non-earning modules but `False` on all 473 `ModuleRCSFX` blocks and on some decouplers that do earn a stage entry (§12.6.2.7 correction). It is therefore not the gate for `sqor` in any simple form. Still open; the variants E1–E3 are prepared for it, and in-game results are pending.
+
+
 
 1. **Which part is the root.** `.craft` records no equivalent of `.sfs`'s `VESSEL/root`. "First `PART` in
    the file" satisfies the `dstg` root condition in 209 of 220 files but is a proxy, not a stated rule,

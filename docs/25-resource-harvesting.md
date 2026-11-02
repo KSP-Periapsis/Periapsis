@@ -1,6 +1,6 @@
 # Resource Harvesting Data — surface drills, ore processors, animation groups, where `Ore` is found
 
-**Status:** draft 1 (2026-10-13, plan 208 M1). Census only: this document states what the shipped configs say. The
+**Status:** draft 2 (2026-11-02; draft 1 2026-10-13, plan 208 M1; §6.2 and the §10 note added 2026-11-02). Census only: this document states what the shipped configs say. The
 behaviour rules a simulation needs (how a distribution becomes an abundance, when a drill works, how heat bites) are
 decided in plan 208 and are `[H]` there until a reference reading agrees; they are not specified here.
 **Derived from:** the bytes of the shipped part configs under `GameData/Squad/Parts` (**358** parts, none under a
@@ -210,6 +210,23 @@ Parts with an `Ore` `RESOURCE` node (3 of 358) `[C]`:
 
 No other part stores `Ore`; the two processors and the two drills have no `RESOURCE` node.
 
+### 6.2 Rock drill modules: `ModuleAsteroidDrill` and `ModuleCometDrill` (2026-11-02)
+
+Each stock drill carries one `ModuleAsteroidDrill` and one `ModuleCometDrill` (§2 lists them). Values `[C]` from `MiniDrill.cfg` and `RadialDrill.cfg`; the asteroid and comet modules of a part have the same values for every key below.
+
+| Key | `MiniDrill` | `RadialDrill` |
+|---|---|---|
+| `DirectAttach` | `false` | `false` |
+| `PowerConsumption` | 0.3 | 1.5 |
+| `Efficiency` | 1 | 5 |
+| `ImpactRange` | 1.5 | 5 |
+| `TemperatureModifier` | 0→10000, 250→5000, 500→2500, 750→250, 1000→0 | 0→10000, 250→7500, 500→5000, 750→500, 1000→0 |
+| `ThermalEfficiency` | 0→0.1, 250→0.1, 500→1, 750→0.1, 1000→0 | same |
+
+Ratios `[C]`: radial to mini is 5 on the rock drills' `PowerConsumption` (1.5 : 0.3) and `Efficiency` (5 : 1), on the surface harvester's `Efficiency` (1.5 : 0.3, §2) and on its `ElectricCharge` `Ratio` (15 : 3, §2). `ImpactRange` is not in that ratio (1.5 to 5 on the rock drills, 1.08 to 5.42 on the harvester). No rock-drill module carries `HarvestThreshold`; only the mini harvester does (§2, re-read 2026-11-02). `ModuleCoreHeat` values (`CoreTempGoal` 500, `CoreShutdownTemp` 1000, `MaxCoolant` 50 and 100) were re-read and are already in §2 and §12.1.
+
+What the configs do not give for a rock drill, `[C]`: a rate per unit time. `PowerConsumption` is named as a charge rate, but nothing names an ore rate. The unsettled points are in the §10 note.
+
 ## 7. Saved keys in stock `.craft` files
 
 59 of 59 craft parsed; counts are module blocks `[C]`.
@@ -262,6 +279,8 @@ What the install does not give, chosen here `[H]` (a reading of a running drill'
 4. Plan 687 now models the core-to-part flow (`CoreToPartRatio`), `TemperatureModifier`, `MaxCoolant`, radiators and the saved core
    (§12.7). Still not modelled: `HeatRadiantMultiplier`, `CoreTempGoalAdjustment`. Full key, radiator and saved-state census, and what the
    data does not give: §12.
+
+**Note, 2026-11-02: the drill rate per unit time is not in the data `[C]`** (confirmed by the rock-drill census of §6.2: no key gives ore per second, and `Efficiency` is unitless). Unsettled `[H]`: (a) ore per second, and whether `Efficiency` is that rate in ore units; (b) whether `ThermalEfficiency` multiplies the rate, or only the heat (its name says efficiency, and no key says what it multiplies); (c) whether `massThreshold` on the rock (`41-space-objects.md` §3.3, `mass` x (1 - ore share) on 3 of 4 saved rocks) stops the drill, and whether it is the same quantity as the surface harvester's `HarvestThreshold`; (d) the heat units (the modifier and the balance are read as watts and kW, §12.7). Owner drill test pending.
 
 ## 11. From distribution to abundance at a position (2026-10-27, Q-25-abundance)
 
