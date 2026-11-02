@@ -14,6 +14,10 @@ At the start of a rails-only step the unpacked neighbours go back to their recor
 
 `tests/Periapsis.Sim.Tests/TargetAfterWarpTests.cs` (4): the readout against the neighbour's untouched two-body orbit at every warp step and after returning to 1x (100x and 10,000x), the drawn pose of the neighbour, and the closest approach after a warp. Before the fix the two readout cases failed (22,428 m and 1,400,289 m against 32 m and 2,697 m).
 
+## Outcome: the owner's save (checked 2026-11-02, a copy of the quicksave)
+
+The quicksave (UT 1085494.6, lander and station about the small moon, 160.6 and 159.5 km SMA, 26 m apart, 0.92 m/s) was resumed through `FlightSessionBootstrap` + `FlightResume.Apply`, the lander controlled, the station targeted, then 1x, 10x, 100x, 1000x and back to 1x. At every step the true separation (both stored orbits propagated two-body), the target readout, the HUD distance and the drawn neighbour distance agreed to 0.1 m (28.2 to 622.9 m over 674 s; relative speed 0.92 to 0.82 m/s). The same run with the station moved to 300 m ahead of the lander and closing at 3 m/s (the owner's description) agreed the same way (294.0 m at 2 s, 89.7 m after 100x, 516.6 m after 1000x), and its closest approach read 0.0 m in 97.8 s at the start (300 m / 3 m/s), counting down correctly through the warp. Nothing disagreed, so no code change. "5 m in 2 s" is not a separate defect: the approach search reads the two stored orbits, which were never stale, so it was right while the readout (frozen neighbour pose) was the wrong number.
+
 ## Not covered
 
 A vessel on rails (outside the bubble) was never affected. Docking-port targets read the same state and are fixed by the same change.
