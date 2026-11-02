@@ -20,6 +20,8 @@ switch (args[1])
     case "facility-gap": FacilityGap(root); break;
     case "mod-census": ModCensus.Run(root); break;
     case "b9-census": B9Census.Run(root); break;
+    case "contract-census": ContractCensus.Run(root, args.Length > 2 ? args[2] : null); break;
+    case "contract-rank": ContractRank.Run(args[2]); break;
     default: Console.Error.WriteLine("unknown mode " + args[1]); return 2;
 }
 return 0;
