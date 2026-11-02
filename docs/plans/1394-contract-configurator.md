@@ -37,7 +37,7 @@ finds more files than nodes, because patch lines `@CONTRACT_TYPE[...]` match too
 
 Counts are contracts, not nodes; a group's features count for each member contract (a group's `DATA` and `REQUIREMENT` apply to all of them). Full tables with per-pack splits: run the instrument.
 
-**PARAMETER (25 types):** VesselParameterGroup 55, HasCrew 53, ReachState 39, All 37, VisitWaypoint 26, VesselIsType 23, RecoverKerbal 17, Orbit 16, ReturnHome 16, HasPassengers 14,
+**PARAMETER (26 types; plan 1396 corrected 25):** VesselParameterGroup 55, HasCrew 53, ReachState 39, All 37, VisitWaypoint 26, VesselIsType 23, RecoverKerbal 17, Orbit 16, ReturnHome 16, HasPassengers 14,
 CollectScience 13, NewVessel 10, PartValidation 10, HasAntenna 8, Docking 7, Any 6, HasCrewCapacity 6, Duration 5, ReachSpecificOrbit 5, Sequence 5, HasResource 2, Rendezvous 2, VesselDestroyed 2,
 Monolith 1 (the AnomalySurveyor plugin), PerformOrbitalSurvey 1, PlantFlag 1. Notable keys: `completeInSequence`, `disableOnStateChange`, `hideChildren`, `optional`, `define`/`defineList` (VesselParameterGroup binds a vessel to a name).
 
@@ -133,7 +133,7 @@ Whole packs reached: GrandTours, CommNetRelays and ExplorationPlus with 1+2 (Exp
 
 | # | Plan | Size | Unlocks (cumulative) |
 |---|---|---|---|
-| A | **Data model, validator and expression language** (no gameplay): parse all 102 types, evaluate every DATA, reward, title and requirement against a fake world, report unsupported names. Includes slice 2's data store. | large | the measure for everything after; 0 playable |
+| A | **Data model, validator and expression language** (no gameplay): parse all 102 types, evaluate every DATA, reward, title and requirement against a fake world, report unsupported names. Includes slice 2's data store. **Done: plan 1396** (102 of 102 read, 94 ready, 8 blocked only by `SCANsatCoverage`, 0 playable; the corpus has 26 parameter types, not 25). | large | the measure for everything after; 0 playable |
 | B | **Runtime tree, base parameters, requirements, registration** (ReachState, Orbit, HasCrew, VesselParameterGroup, All/Any/Sequence, ReturnHome, NewVessel, VesselIsType, Duration, PartValidation, HasResource, Docking, Rendezvous, the progress requirements, Expression behaviour, Mission Control rows, save/revert) | large | **38** |
 | C | **Kerbals and passengers** (HasPassengers, SpawnPassengers, SpawnKerbal, RemoveKerbal, ChangeKerbalType, AwardExperience, RecoverKerbal, NewKerbal functions) | medium | +17 = 55 (Tourism, KSS) |
 | D | **Waypoints and generated orbits** (VisitWaypoint, WaypointGenerator and its three random forms, PQS_CITY, OrbitGenerator, ReachSpecificOrbit, `Location`/`Waypoint` types) | medium | +15 = 70 (UnmannedContracts, KSS, Tourism rest) |
