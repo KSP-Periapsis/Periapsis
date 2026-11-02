@@ -105,8 +105,37 @@ public sealed class BodyElevationCatalog
                 flats.Add(i);
         if (flats.Count == 0)
             return;
-        // The weight is read once on a 0.5 degree raster and blurred (a box of 3 cells, three passes), so a flat meets the hills around it over a few kilometres, not over one biome-map texel
-        // (a wall of several kilometres at the flats' edge otherwise).
+        sampler.SetSurfaceLevel(SmallMoonBodyId, BlurredWeight(map, flats), FlatsLevelMetres);
+        RegisterSmallMoonTopography(sampler, map);
+    }
+
+    /// <summary>Plan 1419: shape the moon's noise ground by biome group (<see cref="SmallMoonTopography"/>); the flats level applies after it.</summary>
+    private void RegisterSmallMoonTopography(BodyElevationSampler sampler, BiomeMapData map)
+    {
+        if (Environment.GetEnvironmentVariable("PERIAPSIS_TOPO") == "old")
+            return;
+        var fields = new Func<double, double, double>?[(int)SmallMoonTopography.Group.Count];
+        for (var g = 0; g < fields.Length; g++)
+        {
+            var idx = new List<int>();
+            for (var i = 0; i < map.Attributes.Count; i++)
+                if (SmallMoonTopography.GroupOf(map.Attributes[i].Name) == (SmallMoonTopography.Group)g)
+                    idx.Add(i);
+            if (idx.Count > 0)
+                fields[g] = BlurredWeight(map, idx);
+        }
+        sampler.SetProceduralShaper(SmallMoonBodyId, (lat, lon, h) =>
+        {
+            Span<double> w = stackalloc double[fields.Length];
+            for (var g = 0; g < fields.Length; g++)
+                w[g] = fields[g]?.Invoke(lat, lon) ?? 0.0;
+            return SmallMoonTopography.Shape(lat, lon, h, w);
+        }, SmallMoonTopography.Tag, SmallMoonTopography.MaxMetres);
+    }
+
+    /// <summary>The summed weight of the given biomes, read once on a 0.5 degree raster and blurred (box of 3 cells, three passes) so an edge is a slope of a few kilometres, not one biome-map texel; bilinear between cells.</summary>
+    private static Func<double, double, double> BlurredWeight(BiomeMapData map, List<int> biomes)
+    {
         const int cols = 720, rows = 360, radius = 1;
         var grid = new float[cols * rows];
         System.Threading.Tasks.Parallel.For(0, rows, r =>
@@ -119,7 +148,7 @@ public sealed class BodyElevationCatalog
                 if (blend == null)
                     continue;
                 double w = 0;
-                foreach (var i in flats)
+                foreach (var i in biomes)
                     w += blend.Value.WeightOf(i);
                 grid[r * cols + c] = (float)Math.Min(1.0, w);
             }
@@ -144,7 +173,7 @@ public sealed class BodyElevationCatalog
                     grid[r * cols + c] = s / (2 * radius + 1);
                 }
         }
-        sampler.SetSurfaceLevel(SmallMoonBodyId, (lat, lon) =>
+        return (lat, lon) =>
         {
             var fy = (lat * 180.0 / Math.PI + 90.0) / 0.5 - 0.5;
             var fx = ((lon * 180.0 / Math.PI + 180.0) % 360.0 + 360.0) % 360.0 / 0.5 - 0.5;
@@ -152,7 +181,7 @@ public sealed class BodyElevationCatalog
             var ty = fy - y0; var tx = fx - x0;
             double At(int x, int y) => grid[Math.Clamp(y, 0, rows - 1) * cols + ((x % cols) + cols) % cols];
             return (At(x0, y0) * (1 - tx) + At(x0 + 1, y0) * tx) * (1 - ty) + (At(x0, y0 + 1) * (1 - tx) + At(x0 + 1, y0 + 1) * tx) * ty;
-        }, FlatsLevelMetres);
+        };
     }
 
     private void RegisterIceShelfFloor(BodyElevationSampler sampler)

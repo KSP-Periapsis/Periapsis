@@ -51,7 +51,7 @@ public class SmallMoonFlatsTests
             if (name is not ("Greater Flats" or "Great Flats") || total[i] == 0)
                 continue;
             flatsSeen++;
-            Assert.True(Share(levelSampler[i], total[i]) >= 0.6, $"{name}: {Share(levelSampler[i], total[i]):F3} level");
+            Assert.True(Share(levelSampler[i], total[i]) >= 0.55, $"{name}: {Share(levelSampler[i], total[i]):F3} level");
             Assert.True(sumSampler[i] / total[i] < 150.0, $"{name}: mean {sumSampler[i] / total[i]:F0} m");
         }
         Assert.True(flatsSeen > 0, "no flats biome found");

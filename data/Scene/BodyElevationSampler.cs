@@ -107,6 +107,16 @@ public sealed class BodyElevationSampler
         return w <= 0 ? height : height + (f.LevelMetres - height) * w;
     }
     private readonly Dictionary<int, ProceduralBodyTerrain> _procedural = new();
+    private readonly Dictionary<int, (Func<double, double, double, double> Shape, string Tag, double MaxMetres)> _shapers = new();
+
+    /// <summary>Plan 1419: reshape a map-less body's procedural height (lat, lon, noise height to height) before the level floor and decals; the tag goes into the terrain cache fingerprint.</summary>
+    public void SetProceduralShaper(int bodyId, Func<double, double, double, double> shape, string tag, double maxMetres) => _shapers[bodyId] = (shape, tag, maxMetres);
+
+    private double ProceduralHeight(int bodyId, ProceduralBodyTerrain t, double lat, double lon)
+    {
+        var h = t.ElevationMetres(lat, lon);
+        return _shapers.TryGetValue(bodyId, out var s) ? s.Shape(lat, lon, h) : h;
+    }
 
     /// <summary>
     /// Plan 347: give a body that has no stored height map (ids 4, 7, 9, 15, 16) its terrain, from the procedural
@@ -125,7 +135,7 @@ public sealed class BodyElevationSampler
     /// (0 for a body with a stored map, whose terrain a head already handles within its radius, and for a body with neither).
     /// </summary>
     public double MaximumProceduralElevationMetres(int bodyId) =>
-        _procedural.TryGetValue(bodyId, out var t) && !BodyMapNames.ContainsKey(bodyId) ? Math.Max(0.0, t.MaximumPossibleMetres()) : 0.0;
+        _procedural.TryGetValue(bodyId, out var t) && !BodyMapNames.ContainsKey(bodyId) ? Math.Max(0.0, _shapers.TryGetValue(bodyId, out var sh) ? Math.Max(t.MaximumPossibleMetres(), sh.MaxMetres) : t.MaximumPossibleMetres()) : 0.0;
 
     /// <summary>
     /// True when the body's datum sphere is a surface craft meet before the ground below it: every body except those whose terrain is procedural
@@ -298,6 +308,8 @@ public sealed class BodyElevationSampler
                 w.Write(SeaLevelCorrection(binding));
             }
         }
+        if (_shapers.TryGetValue(bodyId, out var shaper))
+            w.Write(shaper.Tag);
         if (_floors.TryGetValue(bodyId, out var floor))
         {
             w.Write(floor.Level ? "surface-level-1411" : "surface-floor-763");
@@ -583,7 +595,7 @@ public sealed class BodyElevationSampler
         {
             // Plan 347: the procedural terrain of a map-less body (decals still apply).
             return _procedural.TryGetValue(bodyId, out var procedural)
-                ? ApplyDecals(bodyId, latitudeRadians, longitudeRadians, ApplySurfaceFloor(bodyId, latitudeRadians, longitudeRadians, procedural.ElevationMetres(latitudeRadians, longitudeRadians)))
+                ? ApplyDecals(bodyId, latitudeRadians, longitudeRadians, ApplySurfaceFloor(bodyId, latitudeRadians, longitudeRadians, ProceduralHeight(bodyId, procedural, latitudeRadians, longitudeRadians)))
                 : 0;
         }
 
