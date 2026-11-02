@@ -11,7 +11,7 @@ Plan 1387 found four defects of the config layer on the Near Future copy, none s
    stock part (`ModuleSystemHeat`, `ModuleSystemHeatColorAnimator`, `ModuleSystemHeatRadiator`, `ModuleAntennaFeed`, `ModuleDataTransmitterFeedeable`; ~30 parts) became known,
    so the pack's own parts using it were not listed inert.
 2. **`it-it.cfg` (F1b).** The file indents with no-break spaces (U+00A0). Our parser skipped only space and tab, so the brace line read as a nameless node.
-3. **`ja.cfg` (F1b).** A patch closes an inner node with a line holding `]` (typo for `}`); every later brace is one level off and the file ends inside a node.
+3. **`ja.cfg` (F1b), not fixed (owner, 2026-11-02: a mod typo is not ours to accommodate).** A patch closes an inner node with a line holding `]` (typo for `}`); every later brace is one level off and the file ends inside a node.
 4. **Comma name lists (F1c).** `@PART[a,b,*]` was read as one name.
 
 ## Decisions
@@ -20,8 +20,10 @@ Plan 1387 found four defects of the config layer on the Near Future copy, none s
   (`StockModuleNames`); `PartCatalogue.FromDatabase` hands them to `ModuleSupport.Build`. Parts with no stock-folder source file (tests, catalogues built from text) still count by
   their own modules. The unsupported list now also covers stock parts (a patched-in plugin module on a stock part is inert and listed).
 - **Whitespace.** Blanks in the config reader are any Unicode whitespace except line breaks, as the original trims a line with the platform string trim `[P]`.
-- **`]`.** A line holding only `]` inside a node closes it as `}` does `[H]`. An unclosed node at end of file stays an error (a truncated file must not load; existing test
-  `Index_MalformedFilesSkipped`).
+- **`]`.** ~~A line holding only `]` inside a node closes it as `}` does `[H]`.~~ **Owner correction, 2026-11-02:** "don't fix for typos, that is not up to us". The tolerance
+  (`IsStrayBracketClose`) and its test case were removed, because it accommodated a mod's typo on an unsourced hypothesis. `ja.cfg` fails to parse again and is reported, as in plan 1387
+  (mod `.cfg` 868 of 870, not 870 of 870). The no-break-space and comma-list fixes stay (documented original behaviour `[P]`). An unclosed node at end of file stays an error (existing test
+  `Index_MalformedFilesSkipped`). Plan 1390's pack typo `stacksSymmetry` is only ignored as any unknown key is, with no special case in code; left as is.
 - **Comma name lists.** `,` separates alternatives like `|`. Source: ModuleManager `NodeMatcher` (MIT), https://github.com/sarbian/ModuleManager , `namePatterns = name.Split(',', '|')` `[P]`.
   Applied to the name pattern and to `:HAS` node-name brackets.
 
@@ -29,7 +31,7 @@ Plan 1387 found four defects of the config layer on the Near Future copy, none s
 
 | Item | Before (plan 1387) | After |
 |---|---|---|
-| mod `.cfg` parsed | 868 of 870 | **870 of 870** |
+| mod `.cfg` parsed | 868 of 870 | ~~870 of 870~~ 869 of 870 after the 2026-11-02 correction (`it-it.cfg` fixed; `ja.cfg` stays failed, reported) |
 | patch statements | 604 | 605 (a statement of a file that failed before) |
 | zero-match statements | 42 | **41** (the `NFPropulsionTweakPatch` comma list now matches) |
 | stock corpus parse anomalies | 0 | 0 (stock tests unchanged) |

@@ -97,7 +97,7 @@ public static class ConfigParser
                 if (IsEof)
                     return;
 
-                if (Peek() == '}' || (!atFileScope && IsStrayBracketClose()))
+                if (Peek() == '}')
                 {
                     if (atFileScope)
                     {
@@ -227,13 +227,13 @@ public static class ConfigParser
                 return new ConfigNode(name, children);
             }
 
-            if (Peek() != '}' && !IsStrayBracketClose())
+            if (Peek() != '}')
             {
                 Error($"Expected '}}' to close node '{name}', found '{PeekSnippet()}'.");
                 return new ConfigNode(name, children);
             }
 
-            Advance(); // '}' (or the ']' that stands for it)
+            Advance(); // '}'
             return new ConfigNode(name, children);
         }
 
@@ -338,21 +338,6 @@ public static class ConfigParser
             {
                 Advance();
             }
-        }
-
-        /// <summary>
-        /// Plan 1388: a line holding only <c>]</c> inside a node closes it as <c>}</c> does. <c>NearFutureLaunchVehicles/Localization/ja.cfg</c> ships a patch whose inner node ends with
-        /// <c>]</c>; read strictly, every later brace is one level off and the file ends inside a node. Hypothesis [H]: the original's line reader treats it as the close, as the
-        /// pack's author evidently saw the patch work; only a lone <c>]</c> counts, so a truncated file still fails.
-        /// </summary>
-        private bool IsStrayBracketClose()
-        {
-            if (Peek() != ']')
-                return false;
-            for (var i = _pos + 1; i < _text.Length && _text[i] != '\n' && _text[i] != '\r'; i++)
-                if (!IsBlank(_text[i]))
-                    return false;
-            return true;
         }
 
         private bool IsEof => _pos >= _text.Length;

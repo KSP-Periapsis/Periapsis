@@ -147,7 +147,7 @@ Design principle (owner, 2026-11-02): generic first. A named plugin module is im
 
 | # | Plan | Value here | Other mods it unlocks (`[H]` unless noted; CKAN dependents would settle) | Size |
 |---|---|---|---|---|
-| F0, F1 | **Done by plan 1388** (known-set from the unpatched stock trees, `it-it.cfg` no-break spaces, `ja.cfg` stray `]`, comma name lists; mod `.cfg` 870 of 870 parse; F0 numbers in plan 1388). Original rows follow. | | | |
+| F0, F1 | **Done by plan 1388** (known-set from the unpatched stock trees, `it-it.cfg` no-break spaces, comma name lists; mod `.cfg` 869 of 870 parse, `ja.cfg` (a stray `]` typo) stays failed and reported by owner decision 2026-11-02, see plan 1388; F0 numbers in plan 1388). Original rows follow. | | | |
 | F0 flight half, CTT | **Done by plan 1392.** NF-only crafts flown on the pad (pod + NFLV tank + NFLV engine; pod + NFEX tank + engine; ion probe): thrust, flow and mass equal the configs (within 0.2 to 1.5 %); the 52 vs 49 B9 counts are `ModuleB9*` against `ModuleB9PartSwitch` (3 RCS parts with `ModuleB9DisableTransform`). Community Tech Tree: 145 nodes / 177 links (stock 63 / 81), 0 reader problems, 0 of 907 parts with an unresolved `TechRequired`, R&D screen shows 144 technologies; no code change needed. | | | |
 | F0 | Run `editor-part-mods` and `ModParts629Tests` on this copy; fix what breaks | confirms the 281 A parts | any pack | S |
 | F1 | `ModuleSupport` known-set from the unpatched stock trees; list `ModuleSystemHeat*`, `ModuleAntennaFeed*`; config reader tolerance for the 2 localisation files; comma name lists in the applier (SRC check) | corrects 30 parts' status | every pack that patches plugin modules onto stock parts (ReStock+, Kerbal Atomics-style) | S |

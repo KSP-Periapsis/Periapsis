@@ -42,9 +42,9 @@ public sealed class ModConfigTolerance
     }
 
     [Fact]
-    public void No_break_space_indentation_and_an_unclosed_node_parse()
+    public void No_break_space_indentation_parses()
     {
-        var text = "Localization\n{\n  it-it\n  {\n    #LOC_x = y\n  }\n}\n@PART[p]\n{\n  @NODE\n  {\n    @name = n\n  ]\n!MODULE[M] {}\n}\n";
+        var text = "Localization\n{\n  it-it\n  {\n    #LOC_x = y\n  }\n}\n";
         var result = ConfigParser.Parse(text);
         Assert.True(result.Success);
         Assert.NotNull(result.File);
