@@ -3778,6 +3778,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         if (railsOnly)
         {
+            // Plan 1412: a neighbour that was in the physics bubble goes back to its rails record (written back every physics step, so current) for the warp. Its physics
+            // state is not stepped on rails: kept, it froze at the pre-warp pose while the world moved on, and the target readout, closest approach and everything else
+            // that prefers the live state read a vessel left behind kilometres away. It unpacks again from its record when physics resumes and it is within range.
+            if (_unpacked.Count > 0)
+            {
+                foreach (var key in new List<int>(_unpacked.Keys))
+                {
+                    if (!_rolling.Contains(key))
+                        _unpacked.Remove(key);
+                }
+            }
             // Plan 070 §F: on rails temperatures relax toward ambient and nothing is destroyed.
             RelaxThermalOnRails(deltaTime, PrimaryAtmosphere());
             // Nothing burns on rails, so the engines are at their target when physics resumes (plan 092).
