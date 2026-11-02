@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.Sim.Alarms;
+
+/// <summary>The words of the alarm clock, and the reading of the times a player types, shared by both heads.</summary>
+public static class AlarmTexts
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>"Event in 1m 00s (Year 1, Day 3 ...)": the line of a message for an alarm that fires ahead of its event.</summary>
+    public static string EventIn(double offsetSeconds, string dateText) =>
+        "Event in " + HudText.FormatSpan(offsetSeconds) + ", " + dateText;
+
+    /// <summary>The description a manoeuvre alarm carries: the node's delta-v parts.</summary>
+    public static string ManeuverDescription(double prograde, double normal, double radial) =>
+        string.Format(Inv, "Manoeuvre alarm. Delta-v: prograde {0:F1} m/s, normal {1:F1} m/s, radial {2:F1} m/s.", prograde, normal, radial);
+
+    /// <summary>
+    /// The seconds a typed time stands for: a plain number is seconds; <c>5m</c>, <c>1h 30m</c>, <c>2d</c>, <c>90s</c> and sums of those (d = 86400 s, h = 3600 s, m = 60 s) are read too.
+    /// Null for text that is neither (or negative).
+    /// </summary>
+    public static double? ParseSpan(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var trimmed = text.Trim();
+        if (double.TryParse(trimmed, NumberStyles.Float, Inv, out var plain))
+            return double.IsFinite(plain) && plain >= 0.0 ? plain : null;
+        double total = 0.0;
+        var any = false;
+        var i = 0;
+        while (i < trimmed.Length)
+        {
+            if (char.IsWhiteSpace(trimmed[i]) || trimmed[i] == ',')
+            {
+                i++;
+                continue;
+            }
+            var start = i;
+            while (i < trimmed.Length && (char.IsDigit(trimmed[i]) || trimmed[i] == '.'))
+                i++;
+            if (i == start || i >= trimmed.Length || !double.TryParse(trimmed.AsSpan(start, i - start), NumberStyles.Float, Inv, out var value))
+                return null;
+            var unit = char.ToLowerInvariant(trimmed[i++]);
+            var factor = unit switch { 'd' => 86400.0, 'h' => 3600.0, 'm' => 60.0, 's' => 1.0, _ => 0.0 };
+            if (factor == 0.0)
+                return null;
+            total += value * factor;
+            any = true;
+        }
+        return any ? total : null;
+    }
+
+    /// <summary>A span written so that <see cref="ParseSpan"/> reads it back (whole seconds as "1h 30m 05s").</summary>
+    public static string FormatEditable(double seconds)
+    {
+        if (seconds < 0.0)
+            seconds = 0.0;
+        var total = (long)System.Math.Round(seconds);
+        var d = total / 86400;
+        var h = total % 86400 / 3600;
+        var m = total % 3600 / 60;
+        var s = total % 60;
+        var parts = new List<string>();
+        if (d > 0)
+            parts.Add(d.ToString(Inv) + "d");
+        if (h > 0)
+            parts.Add(h.ToString(Inv) + "h");
+        if (m > 0)
+            parts.Add(m.ToString(Inv) + "m");
+        if (s > 0 || parts.Count == 0)
+            parts.Add(s.ToString(Inv) + "s");
+        return string.Join(" ", parts);
+    }
+
+    /// <summary>The countdown of an alarm: "in 4m 05s", "now" when its time has come, or "fired" once it has.</summary>
+    public static string Countdown(Alarm alarm, double now) =>
+        alarm.Triggered ? "fired" : alarm.Ut <= now ? "now" : "in " + HudText.FormatSpan(alarm.Ut - now);
+}

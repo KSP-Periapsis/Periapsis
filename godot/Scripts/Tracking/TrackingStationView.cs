@@ -96,6 +96,48 @@ public sealed partial class TrackingStationView : CanvasLayer
     private string _lineSignature = "";
     private string? _selectedKey;
     private Control _root = null!;
+    private readonly HBoxContainer _topRow;
+    private Button? _alarmsButton;
+
+    /// <summary>Plan 1391: the alarm clock window (null until <see cref="BindAlarms"/>).</summary>
+    public AlarmClockWindow? AlarmClock { get; private set; }
+
+    /// <summary>Plan 1391: the top bar's Alarms button (null until <see cref="BindAlarms"/>).</summary>
+    public Button? AlarmsButton => _alarmsButton;
+
+    /// <summary>Plan 1391: adds the alarm clock to the station (the station has no tool rail: a button in the top bar opens the window). Call once, after the view is in the tree.</summary>
+    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+    {
+        if (AlarmClock is not null)
+            return;
+        AlarmClock = new AlarmClockWindow(session, index => session.SwitchControlTo(index));
+        _root.AddChild(AlarmClock);
+        AlarmClock.Resized += Place;
+        _alarmsButton = UiKit.ActionButton("Alarms", "Alarm clock: alarms for a time, a manoeuvre node, a sphere-of-influence change or an apsis of any vessel; the warp stops at one");
+        _alarmsButton.Name = "AlarmsButton";
+        _alarmsButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        _alarmsButton.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        _alarmsButton.Pressed += () =>
+        {
+            AlarmClock.Visible = !AlarmClock.Visible;
+            UiKit.SetButtonLook(_alarmsButton, AlarmClock.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+            Place();
+        };
+        AlarmClock.VisibilityChanged += () => UiKit.SetButtonLook(_alarmsButton, AlarmClock.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        _topRow.AddChild(_alarmsButton);
+        _topRow.MoveChild(_alarmsButton, _back.GetIndex());
+        Place();
+    }
+
+    /// <summary>Plan 1391: opens the alarm clock window (an alarm fired); no change when it is open or not bound.</summary>
+    public void ShowAlarmClock()
+    {
+        if (AlarmClock is { Visible: false })
+        {
+            AlarmClock.Visible = true;
+            Place();
+        }
+    }
 
     public TrackingStationView()
     {
@@ -103,6 +145,7 @@ public sealed partial class TrackingStationView : CanvasLayer
 
         // Top bar.
         var topRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _topRow = topRow;
         topRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
         topRow.AddChild(UiKit.Text("TRACKING STATION", UiTheme.FontHeading));
         _clock = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
@@ -967,6 +1010,12 @@ public sealed partial class TrackingStationView : CanvasLayer
             Overlays.Size = new Vector2(infoWidth, Overlays.GetCombinedMinimumSize().Y);
             Overlays.Position = new Vector2(size.X - margin - infoWidth, margin);
             columnTop = (float)(margin + Overlays.Size.Y + gap);
+        }
+        // Plan 1391: the alarm clock window, left of the right-hand column (unless the player moved it).
+        if (AlarmClock is { Visible: true, Moved: false } alarmWindow)
+        {
+            alarmWindow.Size = new Vector2(alarmWindow.Size.X, 0);
+            alarmWindow.Position = new Vector2(size.X - margin - infoWidth - gap - alarmWindow.Size.X, margin);
         }
         _infoScroll.CustomMinimumSize = Vector2.Zero;
         _infoPanel.Size = new Vector2(infoWidth, 0);

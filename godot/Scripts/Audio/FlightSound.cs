@@ -469,6 +469,35 @@ public sealed partial class FlightSound : Node
         PlayShot(_director.UiClick());
     }
 
+    /// <summary>Plan 1391: how many times an alarm sound was started (each repeat counts; harness).</summary>
+    public int AlarmSoundsStarted { get; private set; }
+
+    /// <summary>
+    /// Plan 1391: plays the alarm clock's sound (<c>Squad/Alarms/Sounds/&lt;name&gt;</c>, the original's <c>Classic</c> by default) <paramref name="repeats"/> times, one after the other
+    /// (a repeat starts when the clip ends), at the interface volume.
+    /// </summary>
+    public void PlayAlarm(string soundName, int repeats)
+    {
+        _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
+        var clip = Periapsis.Sim.Alarms.AlarmClock.SoundFolder + soundName;
+        var shot = _director.AlarmShot(clip);
+        var length = StreamFor(clip, loop: false)?.GetLength() ?? 1.0;
+        for (var i = 0; i < Math.Max(1, repeats); i++)
+        {
+            if (i == 0)
+            {
+                AlarmSoundsStarted++;
+                PlayShot(shot);
+                continue;
+            }
+            GetTree().CreateTimer(i * (length + 0.2)).Timeout += () =>
+            {
+                AlarmSoundsStarted++;
+                PlayShot(shot);
+            };
+        }
+    }
+
     private void ApplyLoops(SoundFrame sound)
     {
         var listed = new HashSet<string>(StringComparer.Ordinal);

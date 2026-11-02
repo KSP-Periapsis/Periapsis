@@ -701,6 +701,9 @@ public partial class Boot : Node3D
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
+            // Plan 1391: the alarm clock is kept in the game's folder as well (alarms.cfg).
+            AlarmStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
+            _session.UseAlarmClock(AlarmStore.Clock);
             // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
             CareerFiles.Close();
             ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
@@ -1248,6 +1251,10 @@ public partial class Boot : Node3D
             {
                 using (PerfLog.Begin("session-step"))
                     _session.Step(delta * warp, warp);
+                // Plan 1391: an alarm that fired (any vessel) kills the warp, sounds and is shown.
+                if (_session.TakeWarpKillRequest())
+                    _input.RequestWarp(1.0);
+                HandleFiredAlarms();
                 // Plan 310: the interval autosave counts real play time (not warped), into the active game only.
                 _quick?.Tick(delta);
             }

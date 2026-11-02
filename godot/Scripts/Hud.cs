@@ -89,6 +89,8 @@ public partial class Hud : CanvasLayer
     /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
     public MessagesWindow? Inbox { get; private set; }
 
+    /// <summary>Plan 1391: the alarm clock window the rail's Alarms button opens (flight and map).</summary>
+    public AlarmClockWindow? AlarmClock { get; private set; }
     /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
     public Label? ForceNote { get; private set; }
 
@@ -323,6 +325,8 @@ public partial class Hud : CanvasLayer
         root.MoveChild(TargetMarker, 0); // under every panel
         Inbox = new MessagesWindow(_session.Messages);
         root.AddChild(Inbox);
+        AlarmClock = new AlarmClockWindow(_session, index => _session.SwitchControlTo(index));
+        root.AddChild(AlarmClock);
         if (_session.ContractsActive)
         {
             Waypoints = new FlightWaypointMarkers(_session);
@@ -345,6 +349,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(Transfer, id);
             else if (id == ToolRail.MessagesId)
                 TogglePanel(Inbox, id);
+            else if (id == ToolRail.AlarmsId)
+                TogglePanel(AlarmClock, id);
             else if (id == ToolRail.CrewId)
                 ToggleCrew();
             else if (id == ToolRail.ResourcesId)
@@ -412,6 +418,7 @@ public partial class Hud : CanvasLayer
         Vessels.Resized += Place;
         Transfer.Resized += Place;
         Inbox.Resized += Place;
+        AlarmClock.Resized += Place;
         if (ContractTracker is not null)
             ContractTracker.Resized += Place;
         Heat.Resized += Place;
@@ -485,10 +492,20 @@ public partial class Hud : CanvasLayer
             case MessagesWindow inbox:
                 inbox.Refresh();
                 break;
+            case AlarmClockWindow alarms:
+                alarms.Refresh();
+                break;
             case ContractsWindow contracts:
                 contracts.Refresh();
                 break;
         }
+    }
+
+    /// <summary>Plan 1391: opens the alarm clock window (an alarm fired); no change when it is open.</summary>
+    public void ShowAlarmClock()
+    {
+        if (AlarmClock is { Visible: false })
+            TogglePanel(AlarmClock, ToolRail.AlarmsId);
     }
 
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
@@ -503,8 +520,8 @@ public partial class Hud : CanvasLayer
 
     /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>
     private Control[] ToolPanels() => ContractTracker is null
-        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays! }
-        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, ContractTracker };
+        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock! }
+        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock!, ContractTracker };
 
     /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
     private static void SetPlace(Control panel, Vector2 position)

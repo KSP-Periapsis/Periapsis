@@ -3568,6 +3568,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TickStrategies();
             TickCommNet();
             TickSpaceObjects(); // plan 688
+            TickAlarms(); // plan 1391
         }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
@@ -5353,6 +5354,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private double ClampWarpRateCore(double requestedRate)
     {
+        // Plan 1391: the rate falls as an alarm nears (the original's warp safety multiplier) and is 1x by the alarm, so the warp stops at it.
+        requestedRate = Alarms.LimitWarpRate(requestedRate, World.UniversalTime);
+
         // Plan 384: a warp to a chosen time (the map path menu): the rate falls as the time nears so the step never passes it, and the warp
         // ends WarpStopLeadSeconds before. Everything below (the node stop, the space-boundary rule) still applies to what is left.
         if (WarpTargetUt is double warpTarget)

@@ -104,6 +104,7 @@ public sealed partial class TrackingStationController : Node
     public override void _Ready()
     {
         AddChild(_view);
+        _view.BindAlarms(_session); // plan 1391
         _view.Visible = false;
         _view.BackRequested += () => BackRequested?.Invoke();
         _view.RowPressed += key => Select(key);

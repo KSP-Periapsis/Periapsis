@@ -55,7 +55,7 @@ public sealed class GameFolder
     /// <summary>Plan 850: an autosave written within this many seconds of the previous one replaces it without shifting the older ones (a Save then an autosave must not push a good point out).</summary>
     public const double AutosaveRotateMinSeconds = 1.0;
 
-    private static readonly string[] PointExtensions = { ".sfs", ".meta.json", ".camera.cfg", CareerSnapshotExtension, MessagesSnapshotExtension, ThumbnailExtension };
+    private static readonly string[] PointExtensions = { ".sfs", ".meta.json", ".camera.cfg", CareerSnapshotExtension, MessagesSnapshotExtension, AlarmsSnapshotExtension, ThumbnailExtension };
 
     /// <summary>
     /// Plan 850: keeps the last three autosaves. Moves <c>autosave-1</c> to <c>autosave-2</c> (the oldest is dropped) and <c>persistent</c> to <c>autosave-1</c>, every companion file of a
@@ -442,6 +442,7 @@ public sealed class GameFolder
         // Plan 814: the career state and the message log are per game, not per save point; a copy of each goes beside the save point so a load puts them back as they were.
         CopyIfExists(Path.Combine(gameDir, Periapsis.Sim.Career.CareerStore.FileName), Path.Combine(gameDir, name + CareerSnapshotExtension));
         CopyIfExists(Path.Combine(gameDir, MessagesFileName), Path.Combine(gameDir, name + MessagesSnapshotExtension));
+        CopyIfExists(Path.Combine(gameDir, AlarmsFileName), Path.Combine(gameDir, name + AlarmsSnapshotExtension)); // plan 1391
 
         // Plan 649: the picture of the previous save under this name shows another moment; the head writes the new one after this call.
         var oldThumb = SavePointThumbnailPath(slug, name);
@@ -462,6 +463,9 @@ public sealed class GameFolder
 
     /// <summary>Plan 814: the extension of a save point's copy of <c>messages.cfg</c>.</summary>
     public const string MessagesSnapshotExtension = ".messages.snap";
+
+    /// <summary>Plan 1391: the extension of a save point's copy of <c>alarms.cfg</c>.</summary>
+    public const string AlarmsSnapshotExtension = ".alarms.snap";
 
     private static void CopyIfExists(string from, string to)
     {
@@ -489,6 +493,9 @@ public sealed class GameFolder
         var messages = Path.Combine(gameDir, name + MessagesSnapshotExtension);
         if (File.Exists(messages))
             File.Copy(messages, Path.Combine(gameDir, MessagesFileName), overwrite: true);
+        var alarms = Path.Combine(gameDir, name + AlarmsSnapshotExtension);
+        if (File.Exists(alarms))
+            File.Copy(alarms, Path.Combine(gameDir, AlarmsFileName), overwrite: true);
         return restored;
     }
 
@@ -587,6 +594,35 @@ public sealed class GameFolder
     /// <summary>The file a game keeps its messages in.</summary>
     public const string MessagesFileName = "messages.cfg";
 
+    /// <summary>Plan 1391: the game's alarm clock (<c>alarms.cfg</c>, the original's <c>AlarmClockScenario</c> node; per game, with a copy beside each save point); an empty clock when the game or the file is missing.</summary>
+    public Periapsis.Sim.Alarms.AlarmClock ReadAlarms(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return new Periapsis.Sim.Alarms.AlarmClock();
+        var path = Path.Combine(GameDirectoryPath(slug!), AlarmsFileName);
+        try
+        {
+            return Periapsis.Sim.Alarms.AlarmClock.Parse(File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        catch (IOException)
+        {
+            return new Periapsis.Sim.Alarms.AlarmClock();
+        }
+    }
+
+    /// <summary>Plan 1391: writes a game's alarm clock. False when the game's folder does not exist.</summary>
+    public bool WriteAlarms(string slug, Periapsis.Sim.Alarms.AlarmClock clock)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        WriteAtomic(Path.Combine(dir, AlarmsFileName), clock.ToCfg());
+        return true;
+    }
+
+    /// <summary>The file a game keeps its alarm clock in.</summary>
+    public const string AlarmsFileName = "alarms.cfg";
+
     /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
     public void DeleteSavePoint(string slug, string name)
     {
@@ -603,6 +639,8 @@ public sealed class GameFolder
         if (File.Exists(careerSnap)) File.Delete(careerSnap);
         var messagesSnap = Path.Combine(gameDir, name + MessagesSnapshotExtension);
         if (File.Exists(messagesSnap)) File.Delete(messagesSnap);
+        var alarmsSnap = Path.Combine(gameDir, name + AlarmsSnapshotExtension);
+        if (File.Exists(alarmsSnap)) File.Delete(alarmsSnap);
         var thumb = Path.Combine(gameDir, name + ThumbnailExtension);
         if (File.Exists(thumb)) File.Delete(thumb);
     }

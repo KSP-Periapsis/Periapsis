@@ -36,6 +36,9 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
+    /// <summary>The id of the alarm clock tool (plan 1391).</summary>
+    public const string AlarmsId = "alarms";
+
     /// <summary>Plan 422: the contract tracker's tool; present only in a career game (<see cref="ToolRail"/>'s <c>contracts</c> argument), so <see cref="ToolIds"/> does not list it.</summary>
     public const string ContractsId = "contracts";
 
@@ -52,6 +55,7 @@ public sealed partial class ToolRail : VBoxContainer
         new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
         new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
         new(OverlaysId, "Overlays", ToolIcons.Overlays, "Overlays: what the map draws over the bodies and the network (resource abundance, communication links); a new overlay is listed here", true),
+        new(AlarmsId, "Alarms", ToolIcons.Alarm, "Alarm clock: alarms for a time, a manoeuvre node, a sphere-of-influence change or an apsis of any vessel; the warp stops at one", true),
         new(MessagesId, "Messages", ToolIcons.Message, "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones", true),
     };
 

@@ -14,7 +14,7 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
-        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science",
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash";
 
@@ -38,6 +38,8 @@ public static class ToolIcons
         [Message] = Head + "<rect x='8' y='14' width='48' height='36' rx='5'/><path d='M8 20l24 18 24-18'/></svg>",
         [Info] = Head + "<circle cx='32' cy='32' r='24'/><path d='M32 28v16'/><circle cx='32' cy='19' r='2.5' fill='white'/></svg>",
         [Contract] = Head + "<path d='M16 8h24l10 10v38H16z'/><path d='M40 8v10h10M24 32h18M24 42h18'/></svg>",
+        // Plan 1391: the alarm clock (a clock with two bells).
+        [Alarm] = Head + "<circle cx='32' cy='35' r='20'/><path d='M32 22v14l9 6M8 18 18 8M56 18 46 8'/></svg>",
         [Science] = Head + "<path d='M26 8h12M28 8v18L12 52a4 4 0 0 0 4 6h32a4 4 0 0 0 4-6L36 26V8'/><path d='M20 42h24'/></svg>",
         [CentreOfMass] = Head + "<circle cx='32' cy='32' r='18'/><path d='M32 14v36M14 32h36'/><path d='M32 32m-18 0a18 18 0 0 1 18-18v18z' fill='white'/></svg>",
         [CentreOfThrust] = Head + "<path d='M32 6v34M20 20l12-14 12 14'/><path d='M20 48c4 4 8 6 12 10 4-4 8-6 12-10' stroke-width='4'/><circle cx='32' cy='44' r='3' fill='white'/></svg>",

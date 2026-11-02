@@ -13,7 +13,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`crew-iva-portraits`](crew-iva-portraits.md) | The crewed part's interior, what remains after plan 403 (rooms, seats and the first-person view are done; live props, window cameras, the room's own lighting, slim-suit rigs remain) |
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Engines and joint load on a moving link at their own points (plan 449 loads a joint with the whole vessel's specific force only; the link's air velocity is done, plan 682; owner chose to leave the load side) |
-| [`alarm-clock`](alarm-clock.md) | The original's built-in alarm clock (owner, 2026-11-02: stock, not the mod); next free slot |
 | [`language-support`](language-support.md) | Game, mod and our own UI text in the player's language (owner, 2026-11-02); take it when the rest of the queue is empty |
 | [`mod-support-queue`](mod-support-queue.md) | Mod support after plan 1387, in the owner's order (2026-11-02): Community Tech Tree check, then Contract Configurator investigation, then SCANsat (last) |
 

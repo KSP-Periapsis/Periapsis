@@ -1134,8 +1134,25 @@ public partial class Boot
     {
         var session = _session!;
         double seconds = 0.0;
+        // Plan 1391: the warp falls as an alarm nears (the space centre and the station keep their own rate, which the session does not clamp each frame).
+        var closing = false;
+        if (_hubWarp > 1.0)
+        {
+            var limited = Math.Max(1.0, session.AlarmLimitedRate(_hubWarp));
+            // The warp ran down to 1x ahead of an alarm; the space centre's clock stands still at 1x, so the last seconds pass in one step that ends on the alarm.
+            if (limited <= 1.0 + 1e-9 && session.Alarms.NextPendingUt(session.UniversalTime) is double due)
+            {
+                seconds = Math.Max(due - session.UniversalTime, 0.0) + 1e-3;
+                closing = true;
+            }
+            _hubWarp = limited;
+        }
         double rate = Math.Max(_hubWarp, TimeWarp.PhysicsMaxRate + 1.0);
-        if (_hubSkipTargetUt is double target)
+        if (closing)
+        {
+            // seconds set above
+        }
+        else if (_hubSkipTargetUt is double target)
         {
             var remaining = target - session.UniversalTime;
             if (remaining <= 0.01)
@@ -1149,6 +1166,7 @@ public partial class Boot
         }
         if (seconds > 0.0)
         {
+            seconds = session.AlarmLimitedStep(seconds);
             session.Frozen = false;
             try
             {
@@ -1158,6 +1176,12 @@ public partial class Boot
             {
                 session.Frozen = true;
             }
+            if (session.TakeWarpKillRequest())
+            {
+                _hubWarp = 1.0;
+                _hubSkipTargetUt = null;
+            }
+            HandleFiredAlarms();
         }
         _hubRefusedAge += delta;
         if (_hubRefusedRate is not null && _hubRefusedAge >= UiTheme.WarpRefusedShownSeconds)
