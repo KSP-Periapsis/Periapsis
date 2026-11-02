@@ -163,7 +163,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
             _resources.Clear();
             _resources.AddRange(held);
             if (!_resources.Contains(_resource))
-                _resource = _resources[0];
+                _resource = _resources.Contains(ResourceTransfer.Combined) ? ResourceTransfer.Combined : _resources[0]; // owner, 2026-11-02: LF + Ox by default
             foreach (var child in _choiceHost.GetChildren())
                 child.QueueFree();
             if (_resources.Count > 1)
