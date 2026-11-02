@@ -497,8 +497,12 @@ public class ElectricChargePartTwo394Tests
 
     // ── Core heat: in a flight ────────────────────────────────────────────────────
 
+    /// <summary>The engineer level the heat tests fly with: m = 1.05, the nearest the wiki's table gets to the unscaled heat these tests were fitted on (plan 1385).</summary>
+    private const int HeatTestEngineerLevel = 4;
+
     private static void DeployAndStart(DemoFreePlaySession s)
     {
+        s.EngineerLevelOverride = HeatTestEngineerLevel;
         Assert.Null(s.ExecuteAction(P, Drill, DemoFreePlaySession.ActionDeployDrill));
         Run(s, DemoFreePlaySession.DrillTransitionSeconds + 0.5);
         Assert.Null(s.ExecuteAction(P, Drill, DemoFreePlaySession.ActionToggleDrill));
@@ -516,7 +520,7 @@ public class ElectricChargePartTwo394Tests
         Run(s, 1.0);
         var firstSecondOre = Amount(s, "Ore") - ore0;
         Assert.True(firstSecondOre > 0, "the drill digs a little while cold");
-        const double m = DrillEngineer.NoEngineer; // no engineer aboard (plan 1383)
+        var m = DrillEngineer.Multiplier(HeatTestEngineerLevel); // plan 1385: heat scales with m, so these flights carry an engineer
         Assert.True(firstSecondOre < 0.25 * 0.3 * 0.08 * m, $"cold drill dug {firstSecondOre}, expected under a quarter of 0.024 x m /s");
 
         // Fifteen minutes of running with a radiator: the core is at its goal and held there, the drill near full rate.

@@ -15,7 +15,29 @@ public readonly record struct ConverterRun(string PartInstanceId, ResourceConver
 /// is its core's thermal efficiency T now (plan 394). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard (<see cref="DrillEngineer"/>, plan 1383);
 /// the ore dug and the charge taken both scale with T * m (the earlier reading, plan 394, scaled the ore by T only and left the charge fixed).
 /// </summary>
-public readonly record struct HarvesterRun(string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance, double Efficiency = 1.0, double EngineerMultiplier = 1.0);
+/// <remarks>
+/// Plan 1385: the same run is an asteroid or comet drill. <paramref name="Abundance"/> is then the rock's ore share c, <paramref name="Key"/> is the drill's
+/// <see cref="ConverterKey.AsteroidDrill"/>, <paramref name="FlatCharge"/> is true (the charge is the config's flat rate while there is room, wiki) and
+/// <paramref name="Source"/> is the ore the rock still holds. Everything else (B x c x T x m, the room limit, the charge limit) is the one computation.
+/// </remarks>
+public readonly record struct HarvesterRun(
+    string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance, double Efficiency = 1.0, double EngineerMultiplier = 1.0,
+    string? Key = null, bool FlatCharge = false, HarvestSource? Source = null);
+
+/// <summary>An exhaustible source of ore shared by the drills that dig it (a held rock): its id and the units it still holds.</summary>
+public readonly record struct HarvestSource(string Id, double Units);
+
+/// <summary>What stopped a drill below full output in a step.</summary>
+public enum HarvestLimit
+{
+    None,
+    Source,
+    Room,
+    Charge,
+}
+
+/// <summary>What one drill did in a step: the ore units it made and what limited it, when anything did.</summary>
+public readonly record struct HarvestOutcome(double Units, HarvestLimit Limit);
 
 /// <summary>
 /// Result of one converter step: the inventory after the inputs were burned and the outputs stored, each converter's output
@@ -28,7 +50,8 @@ public readonly record struct ConverterStepResult(
     IReadOnlyDictionary<string, double> Fractions,
     double ElectricChargeMade,
     double ElectricChargeUsed = 0.0,
-    IReadOnlyDictionary<string, double>? ModuleFractions = null);
+    IReadOnlyDictionary<string, double>? ModuleFractions = null,
+    IReadOnlyDictionary<string, HarvestOutcome>? Harvests = null);
 
 /// <summary>
 /// Pure step of the resource converters (fuel cells, plan 195; ore processors and surface drills, plan 208). Rules:
@@ -82,6 +105,8 @@ public static class ResourceConverterSystem
         var capacity = inventory.PoolElectricChargeCapacity;
         var fractions = new Dictionary<string, double>(StringComparer.Ordinal);
         var moduleFractions = new Dictionary<string, double>(StringComparer.Ordinal);
+        var harvests = new Dictionary<string, HarvestOutcome>(StringComparer.Ordinal);
+        var sourceUnits = new Dictionary<string, double>(StringComparer.Ordinal);
         var made = 0.0;
         var used = 0.0;
         var inv = inventory;
@@ -157,30 +182,54 @@ public static class ResourceConverterSystem
             foreach (var run in harvesters)
             {
                 var entry = run.Entry;
-                var key = ConverterKey.Harvester(run.PartInstanceId, entry.ModuleIndex);
-                // Plan 1383 [P] (wiki 'Drill-O-Matic' Mining Excavator): ore = B * c * T * m, and the charge taken scales with T * m too.
+                var key = run.Key ?? ConverterKey.Harvester(run.PartInstanceId, entry.ModuleIndex);
+                // Plan 1383 [P] (wiki 'Drill-O-Matic' Mining Excavator): ore = B * c * T * m, and a planetary drill's charge scales with T * m too.
+                // Plan 1385: a rock drill goes through this same code; its charge is the config's flat rate (chargeScale 1).
                 var load = run.Efficiency * run.EngineerMultiplier;
+                var chargeScale = run.FlatCharge ? 1.0 : load;
                 var rate = entry.Efficiency * run.Abundance * load;
                 if (run.Abundance <= ElectricalSystem.Epsilon || run.Abundance < entry.HarvestThreshold || rate <= 0)
                 {
                     Record(run.PartInstanceId, key, 0.0);
+                    harvests[key] = new HarvestOutcome(0.0, HarvestLimit.None);
                     continue;
                 }
 
-                var f = System.Math.Min(1.0, Room(inv, entry.ResourceName, 1.0) / (rate * deltaTime));
+                var f = 1.0;
+                var limit = HarvestLimit.None;
+                void Cap(double allowed, HarvestLimit why)
+                {
+                    if (allowed < f)
+                    {
+                        f = allowed;
+                        limit = why;
+                    }
+                }
+                double sourceLeft = 0.0;
+                if (run.Source is { } src)
+                {
+                    sourceLeft = sourceUnits.TryGetValue(src.Id, out var left) ? left : src.Units;
+                    Cap(sourceLeft / (rate * deltaTime), HarvestLimit.Source);
+                }
+                Cap(Room(inv, entry.ResourceName, 1.0) / (rate * deltaTime), HarvestLimit.Room);
                 foreach (var input in entry.Inputs)
-                    f = System.Math.Min(f, InputAvailable(inv, input, pool) / (input.Ratio * load * deltaTime));
+                    Cap(InputAvailable(inv, input, pool) / (input.Ratio * chargeScale * deltaTime), HarvestLimit.Charge);
 
                 f = System.Math.Clamp(f, 0.0, 1.0);
                 if (f <= ElectricalSystem.Epsilon)
                 {
                     Record(run.PartInstanceId, key, 0.0);
+                    harvests[key] = new HarvestOutcome(0.0, limit);
                     continue;
                 }
+                var dug = rate * deltaTime * f;
+                harvests[key] = new HarvestOutcome(dug, f < 1.0 - 1e-12 ? limit : HarvestLimit.None);
+                if (run.Source is { } source)
+                    sourceUnits[source.Id] = System.Math.Max(0.0, sourceLeft - dug);
 
                 foreach (var input in entry.Inputs)
                 {
-                    var units = input.Ratio * load * deltaTime * f;
+                    var units = input.Ratio * chargeScale * deltaTime * f;
                     if (IsCharge(input.ResourceName))
                     {
                         pool -= units;
@@ -191,12 +240,12 @@ public static class ResourceConverterSystem
                         inv = inv.Drain(input.ResourceName, units, ResourceFlowModeParser.Parse(input.FlowModeToken)).Inventory;
                     }
                 }
-                inv = Store(inv, entry.ResourceName, rate * deltaTime * f, 1.0);
+                inv = Store(inv, entry.ResourceName, dug, 1.0);
                 Record(run.PartInstanceId, key, f);
             }
         }
 
-        return new ConverterStepResult(inv, fractions, made, used, moduleFractions);
+        return new ConverterStepResult(inv, fractions, made, used, moduleFractions, harvests);
     }
 
     private static bool IsCharge(string resourceName) =>

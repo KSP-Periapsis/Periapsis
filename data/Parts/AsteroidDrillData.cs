@@ -15,7 +15,10 @@ namespace Periapsis.Data.Parts;
 /// <param name="PowerConsumption">The <c>PowerConsumption</c> (0.3 and 1.5): electric charge units per second at full output [H: the unit is not stated].</param>
 /// <param name="ImpactRangeMetres">The <c>ImpactRange</c> (1.5 and 5 m): how far from the drill's impact transform the rock may be.</param>
 /// <param name="DirectAttach">The <c>DirectAttach</c> flag (false on both): when false, the rock only has to be part of the same vessel [P].</param>
-public sealed record AsteroidDrillEntry(double Efficiency, double PowerConsumption, double ImpactRangeMetres, bool DirectAttach);
+/// <param name="ThermalEfficiency">Plan 1385: the module's <c>ThermalEfficiency</c> curve (the same one as the part's surface harvester), or null.</param>
+public sealed record AsteroidDrillEntry(
+    double Efficiency, double PowerConsumption, double ImpactRangeMetres, bool DirectAttach,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
 
 /// <summary>Reads <c>ModuleAsteroidDrill</c> from part definitions (docs/41 §6.2).</summary>
 public static class AsteroidDrillData
@@ -40,7 +43,8 @@ public static class AsteroidDrillData
             TryDouble(node, "ImpactRange", out var range);
             var direct = node.GetValues("DirectAttach");
             return new AsteroidDrillEntry(efficiency, System.Math.Max(0.0, power), System.Math.Max(0.0, range),
-                direct.Count > 0 && string.Equals(direct[0].Trim(), "true", StringComparison.OrdinalIgnoreCase));
+                direct.Count > 0 && string.Equals(direct[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
+                ResourceConverterData.ReadThermalEfficiency(node));
         }
         return null;
     }

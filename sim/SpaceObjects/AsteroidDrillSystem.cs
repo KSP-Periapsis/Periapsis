@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Resources;
 
@@ -16,9 +17,10 @@ namespace Periapsis.Sim.SpaceObjects;
 public readonly record struct AsteroidDrillResult(ResourceInventory Inventory, double RockMassTonnes, double Fraction, double OreUnits, double ChargeUnits, string? Stop);
 
 /// <summary>
-/// Plan 697 (docs/41 §3.3 and §6.2): digging ore out of a held asteroid. The drill makes <c>Efficiency x</c> <see cref="SpaceObjectRules.DrillUnitsPerSecondPerEfficiency"/>
-/// <c>x</c> the rock's ore share units of ore a second [H], takes <c>PowerConsumption</c> units of charge a second at full output [H], stores the ore in the vessel's ore tanks,
-/// and the rock loses the ore's mass: the mass falls from <c>currentMass</c> toward <c>massThreshold</c> and the drill stops there [P]. Pure: the caller commits the new mass to the part.
+/// Plan 1385 (supersedes the separate system of plan 697): digging ore out of a held asteroid is the same drill as the planetary one. This class is only the
+/// <b>source adapter</b>: it turns a drill module and a held rock into a <see cref="HarvesterRun"/> (B = the module's <c>Efficiency</c>, c = the rock's ore share, the charge
+/// flat, the ore the rock still holds as the source) that <see cref="ResourceConverterSystem"/> steps with the same rate (B x c x T x m), room and charge rules as a surface
+/// drill, and then books the result against the rock: its mass falls toward <c>massThreshold</c> by the ore's mass [P]. Pure: the caller commits the new mass to the part.
 /// </summary>
 public static class AsteroidDrillSystem
 {
@@ -37,69 +39,67 @@ public static class AsteroidDrillSystem
     /// <summary>Why a drill made nothing: the vessel has no ore tank (the density of the ore, and so what the rock loses, is unknown).</summary>
     public const string NoOreTank = "no ore tank";
 
+    /// <summary>The ore density in kg per unit of the vessel's ore tanks, or 0 when it has none.</summary>
+    public static double OreDensityKgPerUnit(ResourceInventory inventory)
+    {
+        foreach (var tank in inventory.Tanks)
+            if (string.Equals(tank.Definition.Name, OreName, StringComparison.Ordinal))
+                return tank.Definition.DensityKgPerUnit;
+        return 0.0;
+    }
+
     /// <summary>
-    /// One step of <paramref name="drill"/> on <paramref name="rock"/> over <paramref name="deltaTime"/> seconds. <paramref name="pool"/> is the electric charge the drill may take
-    /// (the caller shares one pool between every module that draws; the step returns what it took).
+    /// The run of <paramref name="drill"/> on <paramref name="rock"/>: the module as a harvester entry (B and the flat charge from its config) with the rock as source.
+    /// Null when the vessel has no ore tank (<see cref="NoOreTank"/>).
     /// </summary>
-    public static AsteroidDrillResult Step(ResourceInventory inventory, HeldRock rock, AsteroidDrillEntry drill, double deltaTime, double pool)
+    public static HarvesterRun? ToRun(
+        string partInstanceId, string rockId, ResourceInventory inventory, HeldRock rock, AsteroidDrillEntry drill, double thermal, double engineer)
+    {
+        var density = OreDensityKgPerUnit(inventory);
+        if (density <= 0)
+            return null;
+        var inputs = drill.PowerConsumption > 0
+            ? new[] { new ConverterFlow(ResourceDefinition.ElectricCharge.Name, drill.PowerConsumption, null, false) }
+            : Array.Empty<ConverterFlow>();
+        var entry = new ResourceHarvesterEntry(0, OreName, 0, drill.Efficiency, 0.0, inputs, true, drill.ThermalEfficiency);
+        var oreUnits = System.Math.Max(0.0, rock.OreTonnes * 1000.0 / density);
+        return new HarvesterRun(partInstanceId, entry, rock.DisplayAbundance, thermal, engineer,
+            ConverterKey.AsteroidDrill(partInstanceId), true, new HarvestSource(rockId, oreUnits));
+    }
+
+    /// <summary>The text of what limited a drill (null for none).</summary>
+    public static string? StopText(HarvestLimit limit) => limit switch
+    {
+        HarvestLimit.Source => RockExhausted,
+        HarvestLimit.Room => TanksFull,
+        HarvestLimit.Charge => NoCharge,
+        _ => null,
+    };
+
+    /// <summary>Books the ore a step dug against the rock: its mass falls by the ore's mass (not below the threshold) and the vessel's dry mass with it.</summary>
+    public static (ResourceInventory Inventory, double RockMassTonnes) TakeFromRock(ResourceInventory inventory, HeldRock rock, double oreUnits)
+    {
+        var takenTonnes = oreUnits * OreDensityKgPerUnit(inventory) / 1000.0;
+        var mass = System.Math.Max(rock.MassThresholdTonnes, rock.CurrentMassTonnes - takenTonnes);
+        return (inventory.WithDryMassKg(System.Math.Max(0.0, inventory.DryMassKg - (rock.CurrentMassTonnes - mass) * 1000.0)), mass);
+    }
+
+    /// <summary>
+    /// One step of <paramref name="drill"/> on <paramref name="rock"/> over <paramref name="deltaTime"/> seconds with the electric charge the inventory holds, through the shared
+    /// harvester step. <paramref name="thermal"/> is T and <paramref name="engineer"/> is m (1 each when the caller does not model them).
+    /// </summary>
+    public static AsteroidDrillResult Step(
+        ResourceInventory inventory, HeldRock rock, AsteroidDrillEntry drill, double deltaTime, double thermal = 1.0, double engineer = 1.0)
     {
         if (deltaTime <= 0)
             return new AsteroidDrillResult(inventory, rock.CurrentMassTonnes, 0.0, 0.0, 0.0, null);
-
-        var oreTank = -1;
-        var room = 0.0;
-        for (var i = 0; i < inventory.Tanks.Count; i++)
-        {
-            var tank = inventory.Tanks[i];
-            if (!string.Equals(tank.Definition.Name, OreName, StringComparison.Ordinal))
-                continue;
-            if (oreTank < 0)
-                oreTank = i;
-            room += System.Math.Max(0.0, tank.MaxAmount - tank.Amount);
-        }
-        if (oreTank < 0 || inventory.Tanks[oreTank].Definition.DensityKgPerUnit <= 0)
+        if (ToRun("drill", "rock", inventory, rock, drill, thermal, engineer) is not { } run)
             return new AsteroidDrillResult(inventory, rock.CurrentMassTonnes, 0.0, 0.0, 0.0, NoOreTank);
-        var density = inventory.Tanks[oreTank].Definition.DensityKgPerUnit; // kg per unit
 
-        var rate = drill.Efficiency * SpaceObjectRules.DrillUnitsPerSecondPerEfficiency * rock.DisplayAbundance; // units per second at full output
-        var oreLeftUnits = rock.OreTonnes * 1000.0 / density;
-        if (oreLeftUnits <= 1e-12 || rate <= 0)
-            return new AsteroidDrillResult(inventory, rock.CurrentMassTonnes, 0.0, 0.0, 0.0, RockExhausted);
-
-        var f = 1.0;
-        string? stop = null;
-        void Limit(double allowed, string why)
-        {
-            if (allowed < f)
-            {
-                f = allowed;
-                stop = why;
-            }
-        }
-        Limit(oreLeftUnits / (rate * deltaTime), RockExhausted);
-        Limit(room / (rate * deltaTime), TanksFull);
-        if (drill.PowerConsumption > 0)
-            Limit(System.Math.Max(0.0, pool) / (drill.PowerConsumption * deltaTime), NoCharge);
-        f = System.Math.Clamp(f, 0.0, 1.0);
-        if (f <= 1e-12)
-            return new AsteroidDrillResult(inventory, rock.CurrentMassTonnes, 0.0, 0.0, 0.0, stop);
-
-        var units = rate * deltaTime * f;
-        var tanks = new System.Collections.Generic.List<ResourceTank>(inventory.Tanks);
-        var remaining = units;
-        for (var i = 0; i < tanks.Count && remaining > 0; i++)
-        {
-            if (!string.Equals(tanks[i].Definition.Name, OreName, StringComparison.Ordinal))
-                continue;
-            var add = System.Math.Min(System.Math.Max(0.0, tanks[i].MaxAmount - tanks[i].Amount), remaining);
-            if (add <= 0)
-                continue;
-            tanks[i] = tanks[i].WithAmount(tanks[i].Amount + add);
-            remaining -= add;
-        }
-        var takenTonnes = units * density / 1000.0;
-        var mass = System.Math.Max(rock.MassThresholdTonnes, rock.CurrentMassTonnes - takenTonnes);
-        var result = inventory.WithTanks(tanks).WithDryMassKg(System.Math.Max(0.0, inventory.DryMassKg - (rock.CurrentMassTonnes - mass) * 1000.0));
-        return new AsteroidDrillResult(result, mass, f, units, drill.PowerConsumption * deltaTime * f, f < 1.0 - 1e-12 ? stop : null);
+        var result = ResourceConverterSystem.Step(inventory, Array.Empty<ConverterRun>(), deltaTime, new[] { run });
+        var outcome = result.Harvests is { } h && h.TryGetValue(run.Key!, out var o) ? o : default;
+        var fraction = result.ModuleFractions is { } mf && mf.TryGetValue(run.Key!, out var f) ? f : 0.0;
+        var (inv, mass) = TakeFromRock(result.Inventory, rock, outcome.Units);
+        return new AsteroidDrillResult(inv, mass, fraction, outcome.Units, result.ElectricChargeUsed, StopText(outcome.Limit));
     }
 }

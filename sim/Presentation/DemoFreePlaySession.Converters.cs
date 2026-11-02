@@ -265,9 +265,14 @@ public sealed partial class DemoFreePlaySession
     private static bool IsDeployedState(WorldVessel entry, string partInstanceId) =>
         entry.DeployStates is { } states && states.TryGetValue(partInstanceId, out var s) && s.Phase == DeployPhase.Extended;
 
+    /// <summary>Test and harness seam (plan 1385): when set, every vessel counts as carrying an engineer of this level, so a drill's m (and heat) does not depend on the roster.</summary>
+    public int? EngineerLevelOverride { get; set; }
+
     /// <summary>The level of the highest-level engineer aboard a vessel (any seat, command seats included), or null with none (plan 1383).</summary>
     private int? BestEngineerLevel(WorldVessel entry)
     {
+        if (EngineerLevelOverride is { } forced)
+            return forced;
         int? best = null;
         if (entry.Crew is not { } aboard)
             return null;
@@ -314,24 +319,23 @@ public sealed partial class DemoFreePlaySession
     {
         var runs = RunningConverters(entry);
         var harvesters = RunningHarvesters(entry, landed);
-        ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters, announce: recordReadout, powered: !recordReadout || !IsOutOfPower); // plans 394, 687
-        // Plan 697: an asteroid drill digs the rock the craft holds (the primary only; its ore and the rock's mass go through the same inventory).
+        // Plans 697, 1385: an asteroid drill is the same drill as the surface one, digging the rock the craft holds (the primary only). Its run joins the list the
+        // heat and the step see, so T, m, the charge and the room limit are the shared ones; only the ore's source (the rock's mass) is its own.
+        IReadOnlyList<HarvesterRun> rockRuns = Array.Empty<HarvesterRun>();
+        string? rockId = null;
+        Periapsis.Sim.SpaceObjects.HeldRock? heldRock = null;
         if (recordReadout && deltaTime > 0 && entry.ConverterStates is { Count: > 0 })
         {
-            var rock = StepAsteroidDrills(entry, inventory, deltaTime);
-            if (rock.ChargeUnits > 0 || !ReferenceEquals(rock.Inventory, inventory))
+            rockRuns = AsteroidDrillRuns(entry, inventory, out rockId, out heldRock);
+            if (rockRuns.Count > 0)
             {
-                inventory = rock.Inventory;
-                if (runs.Count == 0 && harvesters.Count == 0)
-                    return (inventory, 0.0, rock.ChargeUnits / deltaTime);
-                var rest = ResourceConverterSystem.Step(inventory, runs, deltaTime, harvesters);
-                _lastConverterFractions = new Dictionary<string, double>(rest.Fractions, StringComparer.Ordinal);
-                _lastModuleFractions = rest.ModuleFractions is { } rmf
-                    ? new Dictionary<string, double>(rmf, StringComparer.Ordinal)
-                    : new Dictionary<string, double>(StringComparer.Ordinal);
-                return (rest.Inventory, rest.ElectricChargeMade / deltaTime, (rest.ElectricChargeUsed + rock.ChargeUnits) / deltaTime);
+                var all = new List<HarvesterRun>(harvesters.Count + rockRuns.Count);
+                all.AddRange(harvesters);
+                all.AddRange(rockRuns);
+                harvesters = all;
             }
         }
+        ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters, announce: recordReadout, powered: !recordReadout || !IsOutOfPower); // plans 394, 687
         if ((runs.Count == 0 && harvesters.Count == 0) || deltaTime <= 0)
         {
             if (recordReadout && (_lastConverterFractions.Count > 0 || _lastModuleFractions.Count > 0))
@@ -349,7 +353,10 @@ public sealed partial class DemoFreePlaySession
                 ? new Dictionary<string, double>(mf, StringComparer.Ordinal)
                 : new Dictionary<string, double>(StringComparer.Ordinal);
         }
-        return (result.Inventory, result.ElectricChargeMade / deltaTime, result.ElectricChargeUsed / deltaTime);
+        var after = rockId is not null && heldRock is not null
+            ? FinishAsteroidDrills(result, rockRuns, rockId, heldRock, deltaTime)
+            : result.Inventory;
+        return (after, result.ElectricChargeMade / deltaTime, result.ElectricChargeUsed / deltaTime);
     }
 
     /// <summary>

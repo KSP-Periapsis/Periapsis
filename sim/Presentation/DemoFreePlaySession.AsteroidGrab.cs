@@ -305,14 +305,15 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Steps the primary vessel's switched-on asteroid drills (called by <see cref="StepConverters"/>): ore into the ore tanks, the rock's mass out of the inventory. The new mass of the rock is
+    /// The primary vessel's switched-on asteroid drills as harvester runs on the held rock (called by <see cref="StepConverters"/>, plan 1385), with the rock's part id and state. The new mass of the rock is
     /// kept in <see cref="_pendingRockMassTonnes"/> and written to its part at the next <see cref="RefreshLiveMass"/>, so the part list is not replaced inside an electrical step.
-    /// Returns the inventory after the step and the charge taken, in units.
     /// </summary>
-    private (ResourceInventory Inventory, double ChargeUnits) StepAsteroidDrills(WorldVessel entry, ResourceInventory inventory, double deltaTime)
+    private IReadOnlyList<HarvesterRun> AsteroidDrillRuns(WorldVessel entry, ResourceInventory inventory, out string? rockId, out HeldRock? heldRock)
     {
+        rockId = null;
+        heldRock = null;
         if (entry.ConverterStates is not { Count: > 0 } states || entry.AssemblyParts is not { } parts || _partCatalogueByName is null)
-            return (inventory, 0.0);
+            return Array.Empty<HarvesterRun>();
         List<(string Id, AsteroidDrillEntry Drill)>? running = null;
         foreach (var p in parts)
         {
@@ -322,32 +323,50 @@ public sealed partial class DemoFreePlaySession
                 (running ??= new List<(string, AsteroidDrillEntry)>()).Add((p.PartInstanceId, drill));
         }
         if (running is null)
-            return (inventory, 0.0);
+            return Array.Empty<HarvesterRun>();
         var rockPart = HeldAsteroid.FindRock(parts);
         if (rockPart is not { } rp || !HeldAsteroid.TryRead(rp, out var rock))
         {
             _lastAsteroidDrill = new AsteroidDrillStatus(true, true, false, 0.0, 0.0, "no asteroid detected"); // the original's text
-            return (inventory, 0.0);
+            return Array.Empty<HarvesterRun>();
         }
         if (_pendingRockMassTonnes.TryGetValue(rp.PartInstanceId, out var pendingMass))
             rock = rock with { CurrentMassTonnes = pendingMass };
 
-        var pool = inventory.PoolElectricCharge;
-        var inv = inventory;
-        var charge = 0.0;
-        var last = new AsteroidDrillStatus(true, true, true, 0.0, 0.0, null);
+        // Plan 1385: the rock drill is the surface drill's run with the rock as its source; the step, the heat and T x m are the shared ones.
+        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry));
+        var runs = new List<HarvesterRun>(running.Count);
         foreach (var (id, drill) in running)
+            if (AsteroidDrillSystem.ToRun(id, rp.PartInstanceId, inventory, rock, drill, 1.0, engineer) is { } run)
+                runs.Add(run);
+        if (runs.Count == 0)
         {
-            var step = AsteroidDrillSystem.Step(inv, rock, drill, deltaTime, pool);
-            inv = step.Inventory;
-            rock = rock with { CurrentMassTonnes = step.RockMassTonnes };
-            pool -= step.ChargeUnits;
-            charge += step.ChargeUnits;
-            last = new AsteroidDrillStatus(true, true, true, step.Fraction, deltaTime > 0 ? step.OreUnits / deltaTime : 0.0, step.Stop);
+            _lastAsteroidDrill = new AsteroidDrillStatus(true, true, true, 0.0, 0.0, AsteroidDrillSystem.NoOreTank);
+            return Array.Empty<HarvesterRun>();
         }
-        _pendingRockMassTonnes[rp.PartInstanceId] = rock.CurrentMassTonnes;
+        rockId = rp.PartInstanceId;
+        heldRock = rock;
+        _lastAsteroidDrill = new AsteroidDrillStatus(true, true, true, 0.0, 0.0, null);
+        return runs;
+    }
+
+    /// <summary>Books what the shared step dug on the rock: its mass and the vessel's dry mass fall, the status readout follows the last drill (<see cref="AsteroidDrillRuns"/>).</summary>
+    private ResourceInventory FinishAsteroidDrills(ConverterStepResult result, IReadOnlyList<HarvesterRun> asteroidRuns, string rockId, HeldRock rock, double deltaTime)
+    {
+        var inv = result.Inventory;
+        var last = new AsteroidDrillStatus(true, true, true, 0.0, 0.0, null);
+        var dug = 0.0;
+        foreach (var run in asteroidRuns)
+        {
+            var outcome = result.Harvests is { } h && h.TryGetValue(run.Key!, out var o) ? o : default;
+            var fraction = result.ModuleFractions is { } mf && mf.TryGetValue(run.Key!, out var f) ? f : 0.0;
+            dug += outcome.Units;
+            last = new AsteroidDrillStatus(true, true, true, fraction, deltaTime > 0 ? outcome.Units / deltaTime : 0.0, AsteroidDrillSystem.StopText(outcome.Limit));
+        }
+        var booked = AsteroidDrillSystem.TakeFromRock(inv, rock, dug);
+        _pendingRockMassTonnes[rockId] = booked.RockMassTonnes;
         _lastAsteroidDrill = last;
-        return (inv, charge);
+        return booked.Inventory;
     }
 
     /// <summary>Writes the rock mass the drills took to the primary vessel's rock part (new part list, the centre of mass follows). True when the list changed.</summary>

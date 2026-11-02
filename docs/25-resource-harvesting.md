@@ -225,7 +225,7 @@ Each stock drill carries one `ModuleAsteroidDrill` and one `ModuleCometDrill` (�
 
 Ratios `[C]`: radial to mini is 5 on the rock drills' `PowerConsumption` (1.5 : 0.3) and `Efficiency` (5 : 1), on the surface harvester's `Efficiency` (1.5 : 0.3, §2) and on its `ElectricCharge` `Ratio` (15 : 3, §2). `ImpactRange` is not in that ratio (1.5 to 5 on the rock drills, 1.08 to 5.42 on the harvester). No rock-drill module carries `HarvestThreshold`; only the mini harvester does (§2, re-read 2026-11-02). `ModuleCoreHeat` values (`CoreTempGoal` 500, `CoreShutdownTemp` 1000, `MaxCoolant` 50 and 100) were re-read and are already in §2 and §12.1.
 
-What the configs do not give for a rock drill, `[C]`: a rate per unit time. `PowerConsumption` is named as a charge rate, but nothing names an ore rate. *(2026-11-02, plan 1383: the community wiki gives it, `[P]`: `Efficiency` is the base rate in ore per second, 5.0 for the radial drill on an asteroid, and `PowerConsumption` 1.5 EC/s is a flat charge rate; §10.1.)* The remaining unsettled points are in the §10 note.
+What the configs do not give for a rock drill, `[C]`: a rate per unit time. `PowerConsumption` is named as a charge rate, but nothing names an ore rate. *(2026-11-02, plan 1383: the community wiki gives it, `[P]`: `Efficiency` is the base rate in ore per second, 5.0 for the radial drill on an asteroid, and `PowerConsumption` 1.5 EC/s is a flat charge rate; §10.1. Plan 1385 the same day: the rock drill's ore is B x c x T x m like the surface drill's and its heat is the core's, both through the one shared harvester step; plan 1383 had left it at B x c with no T, m or heat.)* The remaining unsettled points are in the §10 note.
 
 ## 7. Saved keys in stock `.craft` files
 
@@ -296,11 +296,22 @@ settles points (a) and (b) of the note below as `[P]`, not `[C]`; Q-25-coreheat'
   level 0 25 %, 1 45 %, 2 65 %, 3 85 %, 4 105 %, 5 125 %. Code: `DrillEngineer.Multiplier`.
 - The drill window shows B x c as "Ore rate" and T x m as "X% load".
 - Planetary charge = config charge x T x m (radial: 15 EC/s x T x m, 0.75 with no engineer to 18.75 with a level 5 at T = 1). Asteroid mode
-  takes a flat 1.5 EC/s (the rock drill's `PowerConsumption`) while there is room for ore. Code: both done for the planetary drill; the asteroid drill already took 1.5 and is not
-  scaled by T x m yet (the wiki's T x m on rock ore is not applied).
-- Heat produced also scales with m, and the drill needs 100 kW of cooling and shuts down at 1000 K (the `CoreShutdownTemp` already read).
-  **Not applied in code yet**: the heat the drill makes is unscaled by m (a flight with no engineer, m = 5 %, would then heat at 5 %, which
-  needs the heat balance of §12.7 re-fitted first).
+  takes a flat 1.5 EC/s (the rock drill's `PowerConsumption`) while there is room for ore.
+- Heat produced also scales with m, and the drill needs 100 kW of cooling and shuts down at 1000 K. The config says the same: `CoreTempGoal` 500,
+  `CoreShutdownTemp` 1000, `MaxCoolant` 100 on `RadialDrill` (§12.1), so the 500 K optimum, the 1000 K shutdown and the 100 kW cooling cap are the
+  install's `[C]` values and agree with the owner's reading of the wiki. (The wiki page itself could not be fetched by the agent that did plan 1385, behind a bot
+  check; these three were checked against the config only, the m-scaling of heat is the owner's quote `[P]`.)
+- **Plan 1385 (2026-11-02): one drill path.** The rock drill is the same part, the same module family and the same computation as the planetary one, not a second
+  system. `ResourceConverterSystem`'s harvester step does B x c x T x m, the room limit and the charge limit for both; a rock drill is a `HarvesterRun` whose B is
+  `ModuleAsteroidDrill.Efficiency` (5 / 1), c the rock's ore share, charge flat (`FlatCharge`), and whose ore comes from the rock (`HarvestSource`: the
+  units above `massThreshold`, shared by every drill on that rock). `AsteroidDrillSystem` keeps only the adapter (`ToRun`) and the rock's book-keeping
+  (`TakeFromRock`: mass falls toward the threshold, dry mass with it). The earlier reading (rock ore = B x c, no T, no m, and no core heat for a rock drill: the
+  rock drill never entered `ApplyCoreHeat`) is replaced: rock ore = B x c x T x m, the rock drill heats the same core as the surface harvester and uses
+  the same `ThermalEfficiency` curve, charge unchanged (flat 1.5 EC/s radial, 0.3 mini).
+- Heat made scales with m (`CoreHeatModel.ModuleHeatKw` takes a load: 1 per running converter, m per running drill module, planetary or rock). Converters keep
+  1: the wiki page does not cover ore processors `[H]` (`UseSpecialistHeatBonus` / `SpecialistHeatFactor = 0.1` are on those modules too, §12.3; nothing here uses them).
+  Effect on the §12.7 balance below.
+- The mini drill goes through the same path with its own config values (B 1 on rock, 0.3 on a surface; charge 0.3), no special case.
 
 **Note, 2026-11-02: the drill rate per unit time is not in the data `[C]`** (confirmed by the rock-drill census of §6.2: no key gives ore per second, and `Efficiency` is unitless). Unsettled `[H]`: (a) ore per second, and whether `Efficiency` is that rate in ore units; (b) whether `ThermalEfficiency` multiplies the rate, or only the heat (its name says efficiency, and no key says what it multiplies); (c) whether `massThreshold` on the rock (`41-space-objects.md` §3.3, `mass` x (1 - ore share) on 3 of 4 saved rocks) stops the drill, and whether it is the same quantity as the surface harvester's `HarvestThreshold`; (d) the heat units (the modifier and the balance are read as watts and kW, §12.7). Owner drill test pending.
 
@@ -606,6 +617,13 @@ Every key and curve of §12.1 to §12.3 is read from the install (`CoreHeatData`
    730 K (efficiency below 0.2). Shutdown at `CoreShutdownTemp` ends the module until the core is below it, with `Core Overheating - shutting down`; the
    install's curves go to 0 heat at the shutdown temperature of a drill, so only an externally heated core (or the mini processor, whose modifier stays
    at 2500 up to 2000 K) reaches it.
+5a. *(Plan 1385, 2026-11-02 [P]/[H].)* Item 5's numbers were fitted with every running module weighing 1. A drill's heat now weighs m (best engineer aboard,
+   none 0.05, level 4 1.05, level 5 1.25), so the fit above stands for m = 1 only. The core's goal, shutdown and `MaxCoolant` are unchanged; the heat the
+   modifier curve gives is multiplied. Consequences, measured in `DrillEngineerTests` (a mini-drill core, no radiator, 6000 s): the core settles in order
+   with no engineer < m = 1 < level 5, and with **no engineer** (m = 0.05) it settles between 400 and 500 K, well under the 730 K of m = 1, so a drill
+   flown without an engineer neither overheats nor needs a radiator but digs at 5 % x T. With a level 5 engineer (m = 1.25) the heat at the goal is 1.25 times the curve's (a mini drill 3.1 kW instead of 2.5), so it needs more cooling. The one engineer level whose weight is nearest 1 is level 4 (1.05); the
+   flight tests of §10 fly at that level (`DemoFreePlaySession.EngineerLevelOverride`). Nothing was re-fitted: no constant of `CoreHeatModel` changed,
+   and no reading exists to fit against (Q-25-coreheat), so the unchanged constants stay `[H]`.
 6. Saved as `PERIAPSIS_CORE_ENERGY` (part id = kJ), the original's `CoreThermalEnergy`; an original save's RTG value (about 15848) reads as 248 K.
 7. Not modelled: the heat that leaves the core does not warm the part's own temperature (under 1 kW), `CoreTempGoalAdjustment`,
    `MaxCalculationWarp`, `HeatRadiantMultiplier`, `radiatorCoolingFactor`, `radiatorHeatingFactor`, `DefaultShutoffTemp`.

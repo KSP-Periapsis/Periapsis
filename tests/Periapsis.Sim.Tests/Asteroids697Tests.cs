@@ -309,7 +309,7 @@ public class Asteroids697Tests
         var rock = HeldAsteroid.Hold(LoadedRock(2.0), 0.0); // 2 t, ore share 0.85, threshold 0.3 t
         var drill = new AsteroidDrillEntry(1.0, 0.3, 1.5, false);
         var inv = InventoryWithOre(2000.0, 0.0, 1000.0, 100.0);
-        var step = AsteroidDrillSystem.Step(inv, rock, drill, 10.0, 100.0);
+        var step = AsteroidDrillSystem.Step(inv, rock, drill, 10.0);
 
         Assert.Equal(1.0, step.Fraction);
         Assert.Null(step.Stop);
@@ -330,14 +330,14 @@ public class Asteroids697Tests
         var total = 0.0;
         for (var i = 0; i < 400; i++)
         {
-            var step = AsteroidDrillSystem.Step(inv, rock, drill, 1.0, 1000.0);
+            var step = AsteroidDrillSystem.Step(inv, rock, drill, 1.0);
             inv = step.Inventory;
             rock = rock with { CurrentMassTonnes = step.RockMassTonnes };
             total += step.OreUnits;
         }
         Assert.Equal(170.0, total, 6);
         Assert.Equal(held.MassThresholdTonnes, rock.CurrentMassTonnes, 9);
-        var last = AsteroidDrillSystem.Step(inv, rock, drill, 1.0, 1000.0);
+        var last = AsteroidDrillSystem.Step(inv, rock, drill, 1.0);
         Assert.Equal(0.0, last.Fraction);
         Assert.Equal(AsteroidDrillSystem.RockExhausted, last.Stop);
     }
@@ -347,16 +347,16 @@ public class Asteroids697Tests
     {
         var rock = HeldAsteroid.Hold(LoadedRock(2.0), 0.0);
         var drill = new AsteroidDrillEntry(1.0, 0.3, 1.5, false);
-        var noCharge = AsteroidDrillSystem.Step(InventoryWithOre(2000, 0, 1000, 0.0), rock, drill, 10.0, 0.0);
+        var noCharge = AsteroidDrillSystem.Step(InventoryWithOre(2000, 0, 1000, 0.0), rock, drill, 10.0);
         Assert.Equal(0.0, noCharge.Fraction);
         Assert.Equal(AsteroidDrillSystem.NoCharge, noCharge.Stop);
-        var halfCharge = AsteroidDrillSystem.Step(InventoryWithOre(2000, 0, 1000, 1.5), rock, drill, 10.0, 1.5); // 1.5 of the 3 units a step needs
+        var halfCharge = AsteroidDrillSystem.Step(InventoryWithOre(2000, 0, 1000, 1.5), rock, drill, 10.0); // 1.5 of the 3 units a step needs
         Assert.Equal(0.5, halfCharge.Fraction, 9);
         Assert.Equal(4.25, halfCharge.OreUnits, 9);
-        var full = AsteroidDrillSystem.Step(InventoryWithOre(2000, 99, 100, 100), rock, drill, 10.0, 100.0); // room for one unit
+        var full = AsteroidDrillSystem.Step(InventoryWithOre(2000, 99, 100, 100), rock, drill, 10.0); // room for one unit
         Assert.Equal(1.0, full.OreUnits, 9);
         Assert.Equal(AsteroidDrillSystem.TanksFull, full.Stop);
-        var none = AsteroidDrillSystem.Step(new ResourceInventory(2000, Array.Empty<ResourceTank>(), 0), rock, drill, 10.0, 100.0);
+        var none = AsteroidDrillSystem.Step(new ResourceInventory(2000, Array.Empty<ResourceTank>(), 0), rock, drill, 10.0);
         Assert.Equal(AsteroidDrillSystem.NoOreTank, none.Stop);
     }
 
@@ -574,7 +574,7 @@ public class Asteroids697Tests
 
         Run(s, 250); // 5 s
 
-        Assert.InRange(Ore(s), 4.2, 4.3);  // Efficiency 1 x ore share 0.85 x 5 s = 4.25 units (a step is 0.02 s)
+        Assert.InRange(Ore(s), 0.208, 0.217);  // Efficiency 1 x ore share 0.85 x m 0.05 (no engineer aboard, plan 1385) x 5 s = 0.2125 units (a step is 0.02 s)
         var mass = Assert.Single(s.HeldAsteroidsOf(P)).Rock.MassTonnes;
         Assert.Equal(2.0 - Ore(s) * 0.01, mass, 4); // 10 kg a unit out of the rock
         Assert.Equal(before, s.PrimaryInventory!.TotalMassKg, 3);
@@ -585,7 +585,7 @@ public class Asteroids697Tests
         Assert.Equal(mass * 1000.0, heldPart.MassKg!.Value, 1);
         var status = s.GetAsteroidDrillStatus(P, drillPart)!.Value;
         Assert.True(status.On && status.HoldsRock);
-        Assert.InRange(status.OrePerSecond, 0.84, 0.86);
+        Assert.InRange(status.OrePerSecond, 0.0420, 0.0430);
         Assert.Contains("running", PartWindowModel.AsteroidDrillText(status));
     }
 
@@ -594,18 +594,18 @@ public class Asteroids697Tests
     {
         var s = CreateSession("1");
         var drillPart = DrillId(s);
-        // 0.2 t with an ore share of 0.85: 0.17 t of ore above the 0.03 t threshold = 17 units, 20 s of digging.
-        AddRock(s, 0, closing: 0.3, given: LoadedRock(0.2));
+        // 0.02 t with an ore share of 0.85: 0.017 t of ore above the 0.003 t threshold = 1.7 units, 40 s of digging at m 0.05 (no engineer aboard, plan 1385).
+        AddRock(s, 0, closing: 0.3, given: LoadedRock(0.02));
         Run(s, 60);
         Assert.Equal(1, s.GrappleLatchCount);
         Assert.Null(s.SetAsteroidDrill(P, drillPart, true));
 
-        Run(s, 1500); // 30 s
+        Run(s, 3000); // 60 s
 
-        Assert.Equal(17.0, Ore(s), 3);
+        Assert.Equal(1.7, Ore(s), 3);
         var info = Assert.Single(s.HeldAsteroidsOf(P)).Rock;
-        Assert.Equal(0.03, info.MassTonnes, 6);
-        Assert.Equal(0.03, info.ThresholdTonnes, 9);
+        Assert.Equal(0.003, info.MassTonnes, 6);
+        Assert.Equal(0.003, info.ThresholdTonnes, 9);
         Assert.Equal(0.0, info.OreTonnes, 6);
         var status = s.GetAsteroidDrillStatus(P, drillPart)!.Value;
         Assert.Equal(0.0, status.OrePerSecond);

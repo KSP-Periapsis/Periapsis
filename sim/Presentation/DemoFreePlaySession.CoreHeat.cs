@@ -190,14 +190,15 @@ public sealed partial class DemoFreePlaySession
                 return;
         }
 
-        Dictionary<string, int>? running = null;
+        // The heat load of a core: 1 per running converter, and m (the best engineer aboard) per running drill module, planetary or rock (plan 1385 [P]).
+        Dictionary<string, double>? running = null;
         if (anyRunning)
         {
-            running = new Dictionary<string, int>(StringComparer.Ordinal);
+            running = new Dictionary<string, double>(StringComparer.Ordinal);
             foreach (var r in runs)
-                running[r.PartInstanceId] = running.TryGetValue(r.PartInstanceId, out var n) ? n + 1 : 1;
+                running[r.PartInstanceId] = running.TryGetValue(r.PartInstanceId, out var n) ? n + 1.0 : 1.0;
             foreach (var h in harvesters)
-                running[h.PartInstanceId] = running.TryGetValue(h.PartInstanceId, out var n) ? n + 1 : 1;
+                running[h.PartInstanceId] = running.TryGetValue(h.PartInstanceId, out var n) ? n + h.EngineerMultiplier : h.EngineerMultiplier;
         }
 
         List<string>? settled = null;
@@ -205,24 +206,24 @@ public sealed partial class DemoFreePlaySession
         {
             var id = core.Id;
             var spec = core.Spec;
-            var modules = running is not null && running.TryGetValue(id, out var count) ? count : 0;
+            var modules = running is not null && running.TryGetValue(id, out var count) ? count : 0.0;
             var passive = spec.PassiveEnergy is not null;
             var hasState = _coreKelvin.TryGetValue(id, out var kelvin);
-            if (modules == 0 && !hasState && !passive)
+            if (modules <= 0 && !hasState && !passive)
                 continue;
             var partK = PartKelvin(entry, id);
             if (!hasState)
                 kelvin = partK;
             // A core past its shutdown temperature runs nothing, so it cools.
             if (kelvin >= spec.ShutdownKelvin)
-                modules = 0;
+                modules = 0.0;
             var offers = OffersFor(entry, layout, core, powered);
             kelvin = CoreHeatModel.Step(spec, kelvin, partK, modules, offers, deltaTime);
             if (announce)
                 _coreFlows[id] = (
                     CoreHeatModel.ModuleHeatKw(spec, kelvin, modules) + CoreHeatModel.PassiveHeatKw(spec, kelvin),
                     CoreHeatModel.RadiatorCoolingKw(spec, kelvin, partK, modules > 0, offers));
-            if (modules == 0 && !passive && SysMath.Abs(kelvin - partK) < CoreHeatModel.SettledKelvin)
+            if (modules <= 0 && !passive && SysMath.Abs(kelvin - partK) < CoreHeatModel.SettledKelvin)
                 (settled ??= new List<string>()).Add(id);
             else
                 _coreKelvin[id] = kelvin;

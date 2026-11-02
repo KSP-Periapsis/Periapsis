@@ -78,8 +78,11 @@ public static class CoreHeatModel
     /// <summary>The core temperature a saved <c>CoreThermalEnergy</c> stands for.</summary>
     public static double KelvinOfSavedEnergy(CoreHeatSpec spec, double energyKj) => energyKj / PartHeatCapacityKjPerK(spec);
 
-    /// <summary>The heat the running modules of a part make at a core temperature, kW.</summary>
-    public static double ModuleHeatKw(CoreHeatSpec spec, double coreKelvin, int runningModules) =>
+    /// <summary>
+    /// The heat the running modules of a part make at a core temperature, kW. <paramref name="runningModules"/> is the sum of the running modules' loads: 1 for a
+    /// converter, and the engineer multiplier m for a drill (plan 1385 [P], wiki: "heat production also scales up with the engineer bonus multiplier").
+    /// </summary>
+    public static double ModuleHeatKw(CoreHeatSpec spec, double coreKelvin, double runningModules) =>
         runningModules <= 0 ? 0.0 : runningModules * System.Math.Max(Evaluate(spec.TemperatureModifier, coreKelvin), 0.0) * KilowattsPerConfigUnit;
 
     /// <summary>The passive heat of a core (the RTG's decay heat), kW.</summary>
@@ -109,7 +112,7 @@ public static class CoreHeatModel
     }
 
     /// <summary>The net heat into the core, kW.</summary>
-    public static double NetKw(CoreHeatSpec spec, double coreKelvin, double partKelvin, int runningModules, IReadOnlyList<RadiatorOffer>? offers) =>
+    public static double NetKw(CoreHeatSpec spec, double coreKelvin, double partKelvin, double runningModules, IReadOnlyList<RadiatorOffer>? offers) =>
         ModuleHeatKw(spec, coreKelvin, runningModules) + PassiveHeatKw(spec, coreKelvin)
         - FlowToPartKw(spec, coreKelvin, partKelvin)
         - RadiatorCoolingKw(spec, coreKelvin, partKelvin, runningModules > 0, offers);
@@ -119,7 +122,7 @@ public static class CoreHeatModel
     /// step over the capacity), so a long warp step cannot overshoot, and the result stays at or above 0 K.
     /// </summary>
     public static double Step(
-        CoreHeatSpec spec, double coreKelvin, double partKelvin, int runningModules, IReadOnlyList<RadiatorOffer>? offers, double deltaTime)
+        CoreHeatSpec spec, double coreKelvin, double partKelvin, double runningModules, IReadOnlyList<RadiatorOffer>? offers, double deltaTime)
     {
         if (deltaTime <= 0)
             return coreKelvin;
