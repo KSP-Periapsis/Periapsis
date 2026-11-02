@@ -18,6 +18,7 @@ switch (args[1])
     case "drag-cube-labels": DragCubeLabels(root); break;
     case "spawn-markers": SpawnMarkers(root); break;
     case "facility-gap": FacilityGap(root); break;
+    case "mod-census": ModCensus.Run(root); break;
     default: Console.Error.WriteLine("unknown mode " + args[1]); return 2;
 }
 return 0;
