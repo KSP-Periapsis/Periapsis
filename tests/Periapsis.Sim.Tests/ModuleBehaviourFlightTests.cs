@@ -108,6 +108,40 @@ public class ModuleBehaviourFlightTests
         Assert.Equal(0.0, retracted, 9);
     }
 
+    /// <summary>Plan 1397: a curved panel gives the mean of the clamped sun cosines over the forwards of its model's panel transforms: less seen edge-on than face-on, never more than its config rate.</summary>
+    [InstallFact]
+    public void A_curved_panel_averages_the_sun_cosine_over_its_model_transforms()
+    {
+        var root = Root();
+        if (root == null)
+            return;
+        var catalogue = Load(root);
+        foreach (var name in CurvedParts)
+        {
+            var def = catalogue.ByName[name];
+            Assert.True(SolarPanelData.TryRead(def, out var plain));
+            var fan = CurvedSolarPanelFan.Resolve(def, root);
+            Assert.NotNull(fan);
+            var entry = plain with { PanelForwards = fan };
+            var part = new CraftAssemblyPart("panel_1", def.Name, new Pose(Vec3.Zero, Quat.Identity), MassKg: 178.0);
+            var inventory = new ResourceInventory(1.0, new[] { ResourceTank.Create(ResourceDefinition.ElectricCharge, 0, 1000) });
+            var snapshot = ElectricalSystem.BuildSnapshot(new List<CraftAssemblyPart> { part }, inventory, new Dictionary<string, SolarPanelEntry> { [def.Name] = entry },
+                new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(), new Dictionary<string, ReactionWheelEcEntry>());
+            var bodies = new List<BodyRecord> { new(0, Mu: 1.0, SphereOfInfluenceRadius: 1e9, ParentId: null) { Name = "Sun" } };
+            var world = new World.World(bodies, new Dictionary<int, Vec3> { [0] = new Vec3(0, 0, 1e10) });
+            double Made(Vec3 sun) => ElectricalSystem.StepPool(snapshot, inventory, sun, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0,
+                new Dictionary<string, DeployState> { ["panel_1"] = new DeployState(DeployPhase.Extended, 1.0) }, shadowFactorOverride: 1.0, distanceScaleOverride: 1.0).TotalGeneration;
+            var dirs = new[] { Vec3.UnitX, new Vec3(-1, 0, 0), Vec3.UnitY, new Vec3(0, -1, 0), Vec3.UnitZ, new Vec3(0, 0, -1) };
+            var made = dirs.Select(Made).ToArray();
+            _out.WriteLine($"{name}: {fan!.Count} transforms, rate {entry.GenerationRate}, fan forwards {string.Join(" ", fan.Select(f => $"({f.X:F2},{f.Y:F2},{f.Z:F2})"))}; made along +X -X +Y -Y +Z -Z: {string.Join(" ", made.Select(m => m.ToString("F3")))}");
+            Assert.All(made, m => Assert.InRange(m, 0.0, entry.GenerationRate + 1e-9));
+            // A curved array is never fully lit from every side: the best side gives less than the rate or equals it only for a single transform; the worst gives less than the best.
+            Assert.True(made.Max() > made.Min());
+            if (fan.Count > 1)
+                Assert.True(made.Max() < entry.GenerationRate - 1e-6, "a fan of several transforms never faces the sun with all of them");
+        }
+    }
+
     private static AttachmentNode Node(PartDefinition part, string key)
     {
         foreach (var n in part.GetAttachmentNodes())
@@ -153,8 +187,16 @@ public class ModuleBehaviourFlightTests
             session.Step(dt);
         Assert.Equal(full, Stored(), 3);
 
+        // Plan 1397: the part window shows the capacitor's fields and actions, and the action runs by its part-window id; it is also an assignable catalogue action.
+        var window = PartWindowModel.Build(session, session.GetPartInfo(DemoFreePlaySession.PrimaryVesselIndex, id)!.Value);
+        _out.WriteLine("window info: " + string.Join(" | ", window.Info.Select(r => r.Text)) + "; actions: " + string.Join(" | ", window.Actions.Select(a => a.Label)));
+        Assert.Contains(window.Info, r => r.Text.StartsWith("Stored charge: 32000", StringComparison.Ordinal));
+        Assert.Contains(window.Actions, a => a.Id == "Module:DischargeCapacitor:Discharge" && a.Enabled);
+        var catalogued = ActionCatalogue.For(cap).Where(a => a.Kind == PartActionKind.ModuleBehaviour).Select(a => a.Key.Action).ToList();
+        Assert.Equal(new[] { "Discharge", "EnableCharging", "DisableCharging", "ToggleCharging" }, catalogued);
+
         // Discharge for one second: 3200 per second of StoredCharge leave the store.
-        Assert.Null(session.InvokeModuleAction(DemoFreePlaySession.PrimaryVesselIndex, id, "DischargeCapacitor", "Discharge"));
+        Assert.Null(session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, id, "Module:DischargeCapacitor:Discharge"));
         var start = Stored();
         for (var i = 0; i < 60; i++)
             session.Step(dt);

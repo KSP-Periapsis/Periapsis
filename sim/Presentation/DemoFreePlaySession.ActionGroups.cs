@@ -350,6 +350,7 @@ public sealed partial class DemoFreePlaySession
         PartActionKind.KalLoopPingPong => new[] { ActionKalLoopPingPong },
         PartActionKind.KalSpeedZero => new[] { ActionKalSpeedZero },
         PartActionKind.KalSpeedFull => new[] { ActionKalSpeedFull },
+        PartActionKind.ModuleBehaviour => new[] { ActionModulePrefix + a.Key.Module + ":" + a.Key.Action },
         _ => Array.Empty<string>(),
     };
 

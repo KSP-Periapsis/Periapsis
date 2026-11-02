@@ -493,6 +493,8 @@ public sealed partial class DemoFreePlaySession
             actions.Add(runTest);
         // Plan 1390: a part switch whose module says switchInFlight offers each other subtype.
         AddB9SwitchActions(actions, part, isControlled);
+        // Plan 1397: the actions of the registered plugin modules of this part.
+        AddModuleActions(actions, vesselIndex, partInstanceId, isControlled);
 
         // Plan 581: what needs the craft itself under control (staging, engines, lights, converters, ...) says so plainly to a person outside.
         if (evaOutside)
@@ -612,6 +614,10 @@ public sealed partial class DemoFreePlaySession
 
         if (string.Equals(actionId, ActionRunTest, StringComparison.Ordinal))
             return RunContractTest(vesselIndex, partInstanceId);
+
+        // Plan 1397: an action of a registered plugin module.
+        if (actionId.StartsWith(ActionModulePrefix, StringComparison.Ordinal))
+            return ExecuteModuleAction(vesselIndex, partInstanceId, actionId);
 
         // Servos (plan 432): lock, motor, target steps, direction
         if (IsServoActionId(actionId))

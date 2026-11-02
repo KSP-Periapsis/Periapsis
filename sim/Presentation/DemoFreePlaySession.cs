@@ -3014,6 +3014,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             // Electrical joins: solar panels, batteries, and EC consumers, keyed by part name.
             solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
+            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
+                solarPanelsByPartName = Data.Parts.CurvedSolarPanelFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
             generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);

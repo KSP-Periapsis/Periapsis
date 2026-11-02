@@ -118,8 +118,46 @@ public sealed class PartWindowCheck
 
     // ---- the script ------------------------------------------------------------------------------------------------------------
 
+    /// <summary>Plan 1397: <c>PERIAPSIS_PARTWINDOW_PART=&lt;part name&gt;</c> (with <c>-craft</c>) runs only this: the window of the first part of that name opens, is checked against the model and is photographed.</summary>
+    public const string SinglePartVariable = "PERIAPSIS_PARTWINDOW_PART";
+
+    private void BuildSinglePartScript(string partName)
+    {
+        var id = "";
+        _script.Add(("open the part window", () =>
+        {
+            id = FirstPart(partName, exact: true);
+            if (id.Length == 0)
+            {
+                Check("find the part", false, partName + " is not on the vessel");
+                return 0;
+            }
+            _hud.Windows!.Open(0, id, new Vector2(300, 120));
+            return 4;
+        }));
+        _script.Add(("check and shoot", () =>
+        {
+            var window = _hud.Windows!.Find(0, id);
+            if (window is null)
+            {
+                Check("the window opens", false, "no window");
+                return 0;
+            }
+            var model = PartWindowModel.Build(_session, _session.GetPartInfo(0, id)!.Value);
+            Check("the info lines are the model's", window.InfoLines.Select(l => l.Value).SequenceEqual(model.Info.Select(i => i.Text)), string.Join(" | ", window.InfoLines.Select(l => l.Value)));
+            Check("the buttons are the model's", window.ButtonIds.SequenceEqual(model.Actions.Select(a => a.Id)), string.Join(",", window.ButtonIds));
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-module.png"));
+            return 1;
+        }));
+    }
+
     private void BuildScript()
     {
+        if (System.Environment.GetEnvironmentVariable(SinglePartVariable) is { Length: > 0 } single)
+        {
+            BuildSinglePartScript(single);
+            return;
+        }
         _script.Add(("find parts", () =>
         {
             _engineId = FirstPart("liquidEngine2", exact: true);

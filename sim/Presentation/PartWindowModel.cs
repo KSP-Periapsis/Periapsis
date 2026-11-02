@@ -440,6 +440,11 @@ public sealed partial class PartWindowModel
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));
 
+        // Plan 1397: the readouts of every registered plugin module of the part (the actions come with GetAvailableActions below).
+        foreach (var (_, fields, _) in session.GetModuleStatuses(vi, pid))
+            foreach (var field in fields)
+                m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value));
+
         // Plan 432: a servo's joint, its target and what it draws.
         if (session.GetServoInfo(vi, pid) is { } servoInfo)
             m.Info.Add(new PartWindowInfoRow("Servo", DemoFreePlaySession.ServoLineText(servoInfo)));

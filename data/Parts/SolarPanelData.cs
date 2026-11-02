@@ -167,4 +167,6 @@ public readonly record struct SolarPanelEntry(
     /// <summary>True when the panel tracks the sun (deployable panels default to true).</summary>
     bool IsTracking,
     /// <summary>True when the panel has a retractable stow state.</summary>
-    bool IsRetractable);
+    bool IsRetractable,
+    /// <summary>Plan 1397: forwards of a curved panel's transforms in the model frame (<see cref="CurvedSolarPanelFan"/>); the output is the mean of the sun cosines over them. Null for every other panel.</summary>
+    IReadOnlyList<(double X, double Y, double Z)>? PanelForwards = null);

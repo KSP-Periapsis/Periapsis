@@ -30,7 +30,11 @@ public readonly record struct EcVariableGenerator(
     /// <summary>Tracking (pivot) axis in the vessel body frame; zero for fixed panels.</summary>
     Vec3 TrackingAxisBodyFrame = default,
     /// <summary>True when the panel deploys and generates only while extended (plan 072c).</summary>
-    bool IsDeployable = false);
+    bool IsDeployable = false,
+    /// <summary>Plan 1397: a curved panel's transform forwards in the part's model frame (null for other panels).</summary>
+    Vec3[]? FanLocal = null,
+    /// <summary>Plan 1397: <see cref="FanLocal"/> in the vessel body frame; the output is the mean over them of the clamped sun cosine.</summary>
+    Vec3[]? FanBodyFrame = null);
 
 /// <summary>
 /// Engine alternator in the EC pool snapshot (plan 076 Block F).
@@ -149,6 +153,17 @@ public sealed class EcPoolSnapshot
         VariableConsumers = variableConsumers;
     }
 
+    /// <summary>Plan 1397: a fan's directions in the body frame, by the rule a fixed panel's facing takes (mirrored, not turned).</summary>
+    private static Vec3[]? FanToBody(Vec3[]? fanLocal, Quat rotation)
+    {
+        if (fanLocal is null)
+            return null;
+        var body = new Vec3[fanLocal.Length];
+        for (var i = 0; i < body.Length; i++)
+            body[i] = CraftAssembly.Mirror(rotation.Rotate(fanLocal[i])).Normalized;
+        return body;
+    }
+
     /// <summary>
     /// Plan 474: this snapshot for the same parts with other poses. Only a solar panel reads a pose (its facing and pivot axes), so only the panels among <paramref name="posesChanged"/> (indices into
     /// <paramref name="parts"/>) get new axes, by the rule <see cref="Build"/> uses; everything else is shared. Returns this snapshot when no panel moved.
@@ -182,7 +197,7 @@ public sealed class EcPoolSnapshot
             var trackingAxisBody = gen.IsTracking
                 ? CraftAssembly.PartAxisToBody(rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;
-            generators.Add(gen with { NormalBodyFrame = facingBody, TrackingAxisBodyFrame = trackingAxisBody });
+            generators.Add(gen with { NormalBodyFrame = facingBody, TrackingAxisBodyFrame = trackingAxisBody, FanBodyFrame = FanToBody(gen.FanLocal, rotation) });
         }
         if (generators is null)
             return this;
@@ -357,6 +372,13 @@ public sealed class EcPoolSnapshot
             var trackingAxisBody = solar.IsTracking
                 ? CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;
+            Vec3[]? fanLocal = null;
+            if (!solar.IsTracking && solar.PanelForwards is { Count: > 0 } forwards)
+            {
+                fanLocal = new Vec3[forwards.Count];
+                for (var f = 0; f < fanLocal.Length; f++)
+                    fanLocal[f] = new Vec3(forwards[f].X, forwards[f].Y, forwards[f].Z);
+            }
             variableGenerators.Add(new EcVariableGenerator(
                 part.PartInstanceId,
                 part.PartName,
@@ -365,7 +387,9 @@ public sealed class EcPoolSnapshot
                 facingAxisLocal,
                 facingBody,
                 trackingAxisBody,
-                solar.IsDeployable));
+                solar.IsDeployable,
+                fanLocal,
+                FanToBody(fanLocal, part.LocalPose.Rotation)));
         }
 
         // 5. Variable consumers (reaction wheels).

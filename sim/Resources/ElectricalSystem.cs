@@ -555,8 +555,17 @@ public static class ElectricalSystem
                 normalBodyFrame = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, angle).Rotate(normalBodyFrame);
             }
 
-            // Cosine attenuation: cos(normal, sun), clamped to [0, 1].
-            var cos = Vec3.Dot(normalBodyFrame, sunDirectionBodyFrame);
+            // Cosine attenuation: cos(normal, sun), clamped to [0, 1]. Plan 1397: a curved panel gives the mean of that over its transforms.
+            double cos;
+            if (gen.FanBodyFrame is { Length: > 0 } fan)
+            {
+                var sum = 0.0;
+                for (var k = 0; k < fan.Length; k++)
+                    sum += System.Math.Max(0.0, Vec3.Dot(fan[k], sunDirectionBodyFrame));
+                cos = sum / fan.Length;
+            }
+            else
+                cos = Vec3.Dot(normalBodyFrame, sunDirectionBodyFrame);
             if (cos <= Epsilon)
                 continue;
 

@@ -198,6 +198,25 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    /// <summary>Plan 1397: the part-window action id of a registered module's action: <c>Module:&lt;module name&gt;:&lt;action id&gt;</c>.</summary>
+    public const string ActionModulePrefix = "Module:";
+
+    private void AddModuleActions(List<PartAction> actions, int vesselIndex, string partInstanceId, bool isControlled)
+    {
+        foreach (var (module, _, moduleActions) in GetModuleStatuses(vesselIndex, partInstanceId))
+            foreach (var a in moduleActions)
+                actions.Add(new PartAction(ActionModulePrefix + module + ":" + a.Id, a.Label, isControlled, isControlled ? null : "not controlled"));
+    }
+
+    private string? ExecuteModuleAction(int vesselIndex, string partInstanceId, string actionId)
+    {
+        var rest = actionId.Substring(ActionModulePrefix.Length);
+        var colon = rest.LastIndexOf(':');
+        if (colon <= 0 || colon == rest.Length - 1)
+            return "unknown module action";
+        return InvokeModuleAction(vesselIndex, partInstanceId, rest.Substring(0, colon), rest.Substring(colon + 1));
+    }
+
     /// <summary>The registered plugin modules of a part with their part-window readouts and actions (plan 1395); empty for a part that has none.</summary>
     public IReadOnlyList<(string Module, IReadOnlyList<ModuleField> Fields, IReadOnlyList<ModuleAction> Actions)> GetModuleStatuses(int vesselIndex, string partInstanceId)
     {

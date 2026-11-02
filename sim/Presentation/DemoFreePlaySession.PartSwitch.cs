@@ -86,7 +86,8 @@ public sealed partial class DemoFreePlaySession
                 if (part.KeptModules is null || part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def) || B9PartSwitch.ChoicesOf(part.KeptModules) is null)
                     continue;
                 if (SolarPanelData.TryRead(part.BoundDefinition(def), out var entry))
-                    (extra ??= new Dictionary<string, SolarPanelEntry>(baseMap, StringComparer.Ordinal))[part.BoundName] = entry;
+                    (extra ??= new Dictionary<string, SolarPanelEntry>(baseMap, StringComparer.Ordinal))[part.BoundName] =
+                        baseMap.TryGetValue(part.PartName, out var plain) && plain.PanelForwards is not null ? entry with { PanelForwards = plain.PanelForwards } : entry;
             }
             return extra ?? baseMap;
         });

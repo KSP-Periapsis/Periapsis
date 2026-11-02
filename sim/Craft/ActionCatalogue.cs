@@ -94,6 +94,8 @@ public enum PartActionKind
     KalSpeedZero,
     /// <summary>plan 459: play speed full (<c>SequencePlaySpeedFullAction</c>).</summary>
     KalSpeedFull,
+    /// <summary>Plan 1397: an action of a registered plugin module behaviour (<c>ModuleBehaviourRegistry</c>); the key's module and action name it.</summary>
+    ModuleBehaviour,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
@@ -147,6 +149,13 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("ShutdownAction"), "Shutdown engine", PartActionKind.EngineShutdown, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("OnAction"), "Toggle engine", PartActionKind.EngineToggle, DefaultOf(ActionGroupFlags.None)));
                 }
+                continue;
+            }
+            // Plan 1397: a registered plugin module offers its behaviour's actions, assignable like a stock module's. The module's ordinal is part of the key as for every module.
+            if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.TryGet(name, out var registered) && registered.Create(module) is { } behaviour)
+            {
+                foreach (var moduleAction in behaviour.Actions)
+                    list.Add(new CatalogueAction(K(moduleAction.Id), moduleAction.Label, PartActionKind.ModuleBehaviour, DefaultOf(ActionGroupFlags.None)));
                 continue;
             }
             switch (name)
