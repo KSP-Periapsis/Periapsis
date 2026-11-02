@@ -103,6 +103,7 @@ public sealed partial class MapCheck
     }
 
     private readonly Dictionary<string, object?> _so = new();
+    private readonly Dictionary<string, object?> _si = new();
 
     /// <summary>Plan 1414: every sampled texel of the overlay on the sphere is clear exactly where the session says the cell is not scanned (the sphere layout: row 0 south, u the elevation longitude).</summary>
     private void ScanOverlayTexelCheck(int bodyId, string body, int bits, string name)
@@ -369,6 +370,62 @@ public sealed partial class MapCheck
                 break;
             }
             case 263:
+            {
+                // Plan 1416: the scan instruments window from the rail.
+                _si["railToolListed"] = Hud?.Rail?.ButtonFor(ToolRail.ScanInstrumentsId) is not null;
+                if (Hud?.Rail?.ButtonFor(ToolRail.ScanInstrumentsId) is not { } button)
+                {
+                    Fail("no scan instruments tool in the rail");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+                _nextAt = t + 1.0;
+                _step = 264;
+                break;
+            }
+            case 264:
+            {
+                var panel = Hud!.ScanInstruments!;
+                _si["visible"] = panel.Visible;
+                var r = _session.ScanInstrumentsOf();
+                if (!panel.Visible || r is null)
+                {
+                    Fail("the scan instruments window is not open or the session reads nothing");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                foreach (var (key, _) in ScanInstrumentsPanel.Rows)
+                    _si[key] = panel.ValueOf(key);
+                var name = r.Body;
+                var covered = (int bit) => _session.ScanIsScanned(name, bit, r.LatitudeDegrees, ScanMapBase.ElevationLongitudeOf(r.LongitudeDegrees));
+                _si["altHiCovered"] = covered(ScanBits.AltimetryHiRes);
+                _si["biomeCovered"] = covered(ScanBits.Biome);
+                _si["resourceCovered"] = covered(ScanBits.ResourceLoRes) || covered(ScanBits.ResourceHiRes);
+                _si["terrainMetres"] = r.TerrainMetres;
+                _si["slopeDegrees"] = r.SlopeDegrees;
+                _si["biomeName"] = r.Biome;
+                _si["resourceCount"] = r.Resources.Count;
+                // Each row is shown exactly where its scan covers the cell under the vessel.
+                if (panel.ValueOf("body") != name)
+                    Fail("the body row reads " + panel.ValueOf("body") + ", not " + name);
+                if ((r.TerrainMetres is not null) != (covered(ScanBits.AltimetryLoRes) || covered(ScanBits.AltimetryHiRes)))
+                    Fail("terrain is shown where its scan does not cover, or the reverse");
+                if ((r.SlopeDegrees is not null) != covered(ScanBits.AltimetryHiRes) && r.TerrainMetres is not null)
+                    Fail("slope is shown where the high-resolution altimetry does not cover, or the reverse");
+                if ((r.Biome is not null) != (covered(ScanBits.Biome) && _session.Biomes?.HasMap(Home().Id) == true))
+                    Fail("biome is shown where its scan does not cover, or the reverse");
+                if ((panel.ValueOf("terrain") == "not scanned") != (r.TerrainMetres is null))
+                    Fail("the terrain row does not match the readout");
+                _saveShot(System.IO.Path.Combine(_outDir, "scaninstruments.png"));
+                _report["scanInstruments"] = _si;
+                _nextAt = t + 0.3;
+                _step = 265;
+                break;
+            }
+            case 265:
             {
                 _done = true;
                 _finish();
