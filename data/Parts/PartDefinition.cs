@@ -219,6 +219,7 @@ public sealed class PartDefinition
         {
             self = (PartDefinition)MemberwiseClone();
             self._boundCache = null;
+            self._settingCache = null;
             self.NodeSetIndex = sets.Clamp(setIndex);
             self._attachmentNodes = null;
         }
@@ -245,6 +246,7 @@ public sealed class PartDefinition
         {
             var copy = (PartDefinition)MemberwiseClone();
             copy._boundCache = null;
+            copy._settingCache = null;
             copy.ApplyB9(choices);
             result = copy;
         }
@@ -256,7 +258,33 @@ public sealed class PartDefinition
     /// or nodes that hold no choice.
     /// </summary>
     public PartDefinition WithSavedB9(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules) =>
-        _b9 is null && DynamicNodesData.ReadPart(this) is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules));
+        (_b9 is null && DynamicNodesData.ReadPart(this) is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules))).WithModuleSettings(keptModules);
+
+    private System.Collections.Concurrent.ConcurrentDictionary<string, PartDefinition>? _settingCache;
+
+    /// <summary>
+    /// Plan 1398: a copy whose engine modules are tuned to the numeric module settings the part saved in <paramref name="keptModules"/> (<see cref="Periapsis.Data.Parts.Modules.ModuleEngineTuning"/>); this
+    /// instance when the part saved none. One instance per distinct setting, so every cache keyed by a definition sees the same object back.
+    /// </summary>
+    public PartDefinition WithModuleSettings(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules)
+    {
+        if (keptModules is null || keptModules.Count == 0 || Periapsis.Data.Parts.Modules.ModuleEngineTuning.ReadSettings(SourceNode, keptModules) is not { } settings)
+            return this;
+        var cache = _settingCache ??= new System.Collections.Concurrent.ConcurrentDictionary<string, PartDefinition>(StringComparer.Ordinal);
+        var key = Periapsis.Data.Parts.Modules.ModuleEngineTuning.KeyOf(settings);
+        if (cache.TryGetValue(key, out var cached))
+            return cached;
+        var tuned = Periapsis.Data.Parts.Modules.ModuleEngineTuning.Tune(SourceNode, settings);
+        PartDefinition result = this;
+        if (!ReferenceEquals(tuned, SourceNode))
+        {
+            result = (PartDefinition)MemberwiseClone();
+            result._boundCache = null;
+            result._settingCache = null;
+            result.SourceNode = tuned;
+        }
+        return cache.GetOrAdd(key, result);
+    }
 
     /// <summary>
     /// Plan 753: the index of the <c>ModuleDynamicNodes</c> set this definition is bound to (0, the first set, by default; see <see cref="DynamicNodesData"/>). It decides which of the part's config
@@ -281,6 +309,7 @@ public sealed class PartDefinition
             return this;
         var copy = (PartDefinition)MemberwiseClone();
         copy._boundCache = null;
+        copy._settingCache = null;
         copy.NodeSetIndex = sets.Clamp(index);
         copy._attachmentNodes = null;
         return copy;
@@ -336,6 +365,7 @@ public sealed class PartDefinition
             return this;
         var copy = (PartDefinition)MemberwiseClone();
         copy._boundCache = null;
+        copy._settingCache = null;
         copy.VariantName =string.IsNullOrWhiteSpace(savedName) ? null : savedName.Trim();
         copy._attachmentNodes = null; // the bound variant moves nodes of its own
         return copy;

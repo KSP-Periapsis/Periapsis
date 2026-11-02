@@ -291,7 +291,8 @@ public static class DemoEngineModule
                 TryGetDouble(child, "flowMultCap", out var flowCap) ? flowCap : null,
                 ReadBool(child, "throttleLocked"),
                 !(child.GetValues("allowShutdown") is { Count: > 0 } allowVals
-                    && string.Equals(allowVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase))));
+                    && string.Equals(allowVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase)),
+                TryGetDouble(child, Periapsis.Data.Parts.Modules.ModuleEngineTuning.EcRateKey, out var ecFull) && ecFull > 0 ? ecFull : null));
             if (firstOnly)
                 break;
         }
@@ -350,7 +351,7 @@ public static class DemoEngineModule
                 vacuumIspSeconds: spec.VacuumIspSeconds,
                 seaLevelIspSeconds: spec.SeaLevelIspSeconds)
             {
-                ElectricChargePerKg = ElectricChargePerKg(spec.Propellants, resourceDensities),
+                ElectricChargePerKg = ElectricChargePerKg(spec, resourceDensities),
                 IspMassFlowFraction = ispShare,
                 IgnoredForIspNames = IgnoredPropellantNames(spec.Propellants),
             };
@@ -432,6 +433,17 @@ public static class DemoEngineModule
     }
 
     /// <summary>
+    /// Plan 1398: <see cref="ElectricChargePerKg(IReadOnlyList{PropellantEntry}, IReadOnlyDictionary{string, double}?)"/> of an engine spec, or, when a module setting tuned the engine to a given draw
+    /// at full flow (<see cref="StockEngineSpec.EcRateAtFull"/>), that draw over the full mass flow <c>F / (Isp * g0)</c>: <c>EC * Isp * g0 / F</c> per kilogram, whatever the densities.
+    /// </summary>
+    public static double ElectricChargePerKg(StockEngineSpec spec, IReadOnlyDictionary<string, double>? resourceDensities)
+    {
+        if (spec.EcRateAtFull is { } rate && spec.MaxThrustNewtons > 0 && spec.VacuumIspSeconds > 0)
+            return rate * spec.VacuumIspSeconds * SimpleThruster.StandardGravity / spec.MaxThrustNewtons;
+        return ElectricChargePerKg(spec.Propellants, resourceDensities);
+    }
+
+    /// <summary>
     /// Electric charge units drawn per kilogram of propellant mass (plan 082). Propellant ratios are per
     /// unit of resource, so resource <i>i</i> is drawn at <c>ṁ · ratio_i / Σ(ratio_j · density_j)</c> units
     /// per second; for electric charge that is <c>ratio_EC / Σ(ratio · density)</c> per kilogram. Zero
@@ -485,7 +497,7 @@ public static class DemoEngineModule
             return 0;
         if (spec.VacuumIspSeconds <= 0 || spec.MaxThrustNewtons <= 0)
             return 0;
-        var perKg = ElectricChargePerKg(spec.Propellants, resourceDensities);
+        var perKg = ElectricChargePerKg(spec, resourceDensities);
         if (perKg <= 0)
             return 0;
         return spec.MaxThrustNewtons / (spec.VacuumIspSeconds * SimpleThruster.StandardGravity) * perKg;

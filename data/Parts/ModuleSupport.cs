@@ -162,7 +162,7 @@ public sealed class ModuleSupport
                 continue;
             var name = values[0].Trim();
             // Plan 753: the node-set choice (ModuleDynamicNodes) is read, and a part keeps its module node so a save writes it back.
-            if (!_unsupportedNames.Contains(name) && !(includeImplemented && (B9PartSwitch.ImplementedModules.Contains(name) || name == DynamicNodesData.ModuleName)))
+            if (!_unsupportedNames.Contains(name) && !(includeImplemented && (B9PartSwitch.ImplementedModules.Contains(name) || name == DynamicNodesData.ModuleName || Modules.ModuleEngineTuning.KeepsNode(name))))
                 continue;
             (kept ??= new List<ConfigNode>()).Add(node);
         }

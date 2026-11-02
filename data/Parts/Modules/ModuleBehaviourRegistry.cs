@@ -26,7 +26,7 @@ public static class ModuleBehaviourRegistry
     private static Dictionary<string, ModuleBehaviourDefinition> BuiltIn()
     {
         var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
-        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour() })
+        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour() })
             map[definition.Name] = definition;
         return map;
     }

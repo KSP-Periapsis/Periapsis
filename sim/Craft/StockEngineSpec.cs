@@ -51,8 +51,10 @@ public sealed record StockEngineSpec(
     double? DecelerationRate = null,
     double? FlowMultCap = null,
     bool ThrottleLocked = false,
-    bool AllowShutdown = true)
+    bool AllowShutdown = true,
+    double? EcRateAtFull = null)
 {
+    // Plan 1398: a module's setting tunes the engine (ModuleEngineTuning): the key says how much electric charge a second the engine draws at full flow, whatever the propellant ratios say.
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;
 }

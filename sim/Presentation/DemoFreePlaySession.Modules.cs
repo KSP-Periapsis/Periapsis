@@ -52,8 +52,12 @@ public sealed partial class DemoFreePlaySession
         private readonly string _module;
         private readonly double _pool;
 
-        public ModuleContext(ResourceInventory inventory, IReadOnlyDictionary<string, bool>? flags, string partInstanceId, string module, double deltaTime, double pool)
+        private readonly IReadOnlyList<Periapsis.Data.Config.ConfigNode>? _kept;
+
+        public ModuleContext(ResourceInventory inventory, IReadOnlyDictionary<string, bool>? flags, string partInstanceId, string module, double deltaTime, double pool,
+            IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules = null)
         {
+            _kept = keptModules;
             _inventory = inventory;
             _flags = flags;
             PartInstanceId = partInstanceId;
@@ -82,6 +86,21 @@ public sealed partial class DemoFreePlaySession
                 if (string.Equals(t.OwnerPartInstanceId, PartInstanceId, StringComparison.Ordinal) && string.Equals(t.Definition.Name, resource, StringComparison.Ordinal))
                     sum += t.MaxAmount;
             return sum;
+        }
+
+        public double? Setting(string key)
+        {
+            if (_kept is null)
+                return null;
+            foreach (var node in _kept)
+            {
+                var names = node.GetValues("name");
+                var values = node.GetValues(key);
+                if (names.Count > 0 && string.Equals(names[0].Trim(), _module, StringComparison.Ordinal) && values.Count > 0
+                    && double.TryParse(values[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                    return v;
+            }
+            return null;
         }
 
         public bool Flag(string flag) =>
@@ -183,7 +202,36 @@ public sealed partial class DemoFreePlaySession
         var inventory = vesselIndex == PrimaryVesselIndex ? PrimaryInventory : entry.Inventory;
         if (inventory is null)
             return null;
-        return new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory));
+        IReadOnlyList<Periapsis.Data.Config.ConfigNode>? kept = null;
+        if (entry.AssemblyParts is { } parts)
+            foreach (var p in parts)
+                if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                {
+                    kept = p.KeptModules;
+                    break;
+                }
+        return new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept);
+    }
+
+    /// <summary>
+    /// Plan 1398: writes a module's numeric setting into the part's saved module node (the part is replaced, as a part switch is), so the part's bound definition tunes its engine modules
+    /// (<see cref="ModuleEngineTuning"/>) and the thrusters are rebuilt. Controlled vessel only. Returns null when it ran, else why not.
+    /// </summary>
+    private string? ApplyModuleSetting(int vesselIndex, string partInstanceId, string moduleName, SettingChange change)
+    {
+        if (vesselIndex != PrimaryVesselIndex)
+            return "settings only on controlled vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } old)
+            return "no vessel parts";
+        var fresh = new List<CraftAssemblyPart>(old.Count);
+        foreach (var p in old)
+            fresh.Add(string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal)
+                ? p with { KeptModules = ModuleEngineTuning.WithSetting(p.KeptModules, moduleName, change.Key, change.Value) }
+                : p);
+        CommitFreshPrimaryParts(old, fresh);
+        RecomputeThrusterFromActivated();
+        return null;
     }
 
     private IModuleBehaviour? FindBehaviour(WorldVessel entry, string partInstanceId, string moduleName)
@@ -242,6 +290,9 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         if (FindBehaviour(entry, partInstanceId, moduleName) is not { } behaviour || ContextFor(vesselIndex, partInstanceId, moduleName) is not { } context)
             return "no such module";
+        foreach (var setting in behaviour.InvokeSetting(actionId, context))
+            if (ApplyModuleSetting(vesselIndex, partInstanceId, moduleName, setting) is { } why)
+                return why;
         var changes = behaviour.Invoke(actionId, context);
         if (changes.Count == 0)
             return null;

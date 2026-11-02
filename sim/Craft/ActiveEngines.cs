@@ -137,7 +137,7 @@ public static class ActiveEngines
                 totalIspFlow += ispMdot;
                 vacIspFlowSum += stockSpec.VacuumIspSeconds * ispMdot;
                 slIspFlowSum += stockSpec.SeaLevelIspSeconds * ispMdot;
-                ecFlowSum += mdot * DemoEngineModule.ElectricChargePerKg(stockSpec.Propellants, resourceDensities);
+                ecFlowSum += mdot * DemoEngineModule.ElectricChargePerKg(stockSpec, resourceDensities);
 
                 var isJet = (stockSpec.UseVelCurve && stockSpec.VelCurve is not null)
                             || (stockSpec.UseAtmCurve && stockSpec.AtmCurve is not null);

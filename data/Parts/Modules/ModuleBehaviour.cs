@@ -27,6 +27,16 @@ public readonly record struct ModuleField(string Name, string Label, string Valu
 /// <summary>One action of a module (plan 1395): a stable id and the label the part window shows.</summary>
 public readonly record struct ModuleAction(string Id, string Label);
 
+/// <summary>A change of a numeric setting of a module (plan 1398): <paramref name="Key"/> is the module node's setting key, <paramref name="Value"/> the new value. The vessel keeps it in the part's saved module node.</summary>
+public readonly record struct SettingChange(string Key, double Value);
+
+/// <summary>
+/// How a module's setting changes one engine module of its part (plan 1398): <paramref name="EngineIndex"/> counts the part's <c>ModuleEngines</c>/<c>ModuleEnginesFX</c> nodes in file order (a multi-mode engine's modes).
+/// A null number leaves the engine's own value. <paramref name="AtmosphereKeys"/> replaces the whole <c>atmosphereCurve</c> (time, Isp); when null only the vacuum key is replaced by <paramref name="VacuumIsp"/>.
+/// <paramref name="EcRateAtFull"/> is the electric charge per second at full flow (the stock engine path then draws EC in proportion to the flow).
+/// </summary>
+public readonly record struct EngineTuning(int EngineIndex, double? MaxThrustKn, double? VacuumIsp, double? EcRateAtFull, IReadOnlyList<(double Time, double Isp)>? AtmosphereKeys = null);
+
 /// <summary>
 /// What a module behaviour may read of the vessel it sits on (plan 1395). Implemented by the session; plain numbers only, so a behaviour is testable without an engine.
 /// </summary>
@@ -49,6 +59,9 @@ public interface IModuleStepContext
 
     /// <summary>The value of this module's switch <paramref name="flag"/> (false when never set).</summary>
     bool Flag(string flag);
+
+    /// <summary>Plan 1398: the saved value of this module's numeric setting <paramref name="key"/> on the part, or null when the part never set it (the module node's own default then stands).</summary>
+    double? Setting(string key) => null;
 }
 
 /// <summary>
@@ -71,6 +84,9 @@ public interface IModuleBehaviour
 
     /// <summary>Runs an action; returns the switch changes it makes (empty when it does nothing).</summary>
     IReadOnlyList<FlagChange> Invoke(string actionId, IModuleStepContext context);
+
+    /// <summary>Plan 1398: the numeric setting changes an action makes (empty by default). The session writes them into the part's saved module node and rebuilds what depends on the part.</summary>
+    IReadOnlyList<SettingChange> InvokeSetting(string actionId, IModuleStepContext context) => Array.Empty<SettingChange>();
 }
 
 /// <summary>
@@ -91,4 +107,19 @@ public abstract class ModuleBehaviourDefinition
 
     /// <summary>The stepped behaviour of <paramref name="module"/>, or null when the module has none of its own.</summary>
     public virtual IModuleBehaviour? Create(ConfigNode module) => null;
+
+    /// <summary>
+    /// Plan 1398: the key of the module's numeric player setting (a slider position, 0 to 100), or null when the module has none. A module with a setting changes how the part's engine modules
+    /// are tuned (<see cref="EngineTunings"/>) and keeps its saved value in the part's kept module node.
+    /// </summary>
+    public virtual string? SettingKey => null;
+
+    /// <summary>The setting's default when the part never saved one (the module node's own key).</summary>
+    public virtual double DefaultSetting(ConfigNode module) => 0.0;
+
+    /// <summary>The smallest, largest and step of the setting.</summary>
+    public virtual (double Min, double Max, double Step) SettingRange => (0.0, 100.0, 10.0);
+
+    /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
+    public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }
