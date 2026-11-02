@@ -21,7 +21,18 @@ public static class DockingMagnet
 
     public readonly record struct Port(Vec3 BodyPosition, Vec3 BodyOut, string? PartInstanceId = null);
 
-    public static IReadOnlyList<Port> PortsOn(IReadOnlyList<CraftAssemblyPart>? parts)
+    /// <summary>A docking port's node in the part's own frame (plan 1410): where the mating face stands (metres from the part origin) and the unit axis it faces out along. See <c>DockingNodeData</c>.</summary>
+    public readonly record struct DockNode(Vec3 Position, Vec3 Axis)
+    {
+        /// <summary>The node of a part that has none on record: its origin, facing along the part's +Y (the stack axis; what every port was assumed to be before plan 1410).</summary>
+        public static readonly DockNode Default = new(Vec3.Zero, Vec3.UnitY);
+    }
+
+    /// <summary>
+    /// The docking ports of <paramref name="parts"/>, each at its docking node (plan 1410): <paramref name="nodeOf"/> gives the node in the part's own frame by part name (null or a missing name:
+    /// <see cref="DockNode.Default"/>), carried to the assembly frame with the part's flip (plan 638) and pose. Two docked ports meet node to node, not origin to origin.
+    /// </summary>
+    public static IReadOnlyList<Port> PortsOn(IReadOnlyList<CraftAssemblyPart>? parts, Func<string, DockNode?>? nodeOf = null)
     {
         if (parts is null || parts.Count == 0)
             return Array.Empty<Port>();
@@ -32,10 +43,11 @@ public static class DockingMagnet
         {
             if (!IsDockingPort(part.PartName))
                 continue;
-            var assemblyArm = part.LocalPose.Position - com;
-            var bodyPos = CraftAssembly.AssemblyToBodyPosition(assemblyArm);
             // Stock stack node_stack_top is +Y in part space; identity rot → assembly +Y → body +Z.
-            var assemblyOut = part.LocalPose.Rotation.Rotate(Vec3.UnitY);
+            var node = nodeOf?.Invoke(part.PartName) ?? DockNode.Default;
+            var assemblyArm = part.LocalPose.Position - com + part.LocalPose.Rotation.Rotate(part.Flipped(node.Position));
+            var bodyPos = CraftAssembly.AssemblyToBodyPosition(assemblyArm);
+            var assemblyOut = part.LocalPose.Rotation.Rotate(part.Flipped(node.Axis));
             var bodyOut = CraftAssembly.AssemblyToBodyPosition(assemblyOut);
             if (bodyOut.SqrMagnitude < 1e-18)
                 bodyOut = Vec3.UnitZ;
@@ -159,7 +171,8 @@ public static class DockingMagnet
         out string? hostPortId,
         out string? targetPortId,
         string? grappleHostPartId = null,
-        string? grappleTargetPartId = null)
+        string? grappleTargetPartId = null,
+        Func<string, DockNode?>? nodeOf = null) // plan 1410: each docking port's node in its part's frame (PortsOn); the snap joins node to node
     {
         hostPortId = null;
         targetPortId = null;
@@ -179,8 +192,8 @@ public static class DockingMagnet
         var portA = default(Port);
         var portB = default(Port);
         var snap = !grapple && TryBestPair(
-            PortsOn(host), hostAttitude, hostWorldCom,
-            PortsOn(target), targetAttitude, targetWorldCom,
+            PortsOn(host, nodeOf), hostAttitude, hostWorldCom,
+            PortsOn(target, nodeOf), targetAttitude, targetWorldCom,
             out _, out _, out portA, out portB,
             maxRange: 50.0);
         if (grapple)

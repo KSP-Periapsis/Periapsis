@@ -36,7 +36,7 @@ public sealed partial class DemoFreePlaySession
         var parts = World.Vessels[vesselIndex].AssemblyParts;
         if (!ReferenceEquals(parts, _portCacheParts))
         {
-            _portCache = DockingMagnet.PortsOn(parts);
+            _portCache = DockingMagnet.PortsOn(parts, World.DockNodeOf);
             _portCacheParts = parts;
         }
         if (_portCache is null)
@@ -90,7 +90,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (TargetPortGeometry() is not { } target || World.Vessels.Count <= PrimaryVesselIndex)
             return null;
-        var own = DockingMagnet.PortsOn(World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var own = DockingMagnet.PortsOn(World.Vessels[PrimaryVesselIndex].AssemblyParts, World.DockNodeOf);
         if (own.Count == 0)
             return null;
         var axis = EffectiveAttitude.Rotate(own[0].BodyOut);

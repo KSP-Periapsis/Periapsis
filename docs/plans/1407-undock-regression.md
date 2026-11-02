@@ -18,5 +18,5 @@ Cause: the split leaves the halves with their ports face to face (distance about
 
 ## Tests
 
-- `UndockStockPorts1407Tests`: every stock docking port has an undock impulse (install tier).
+- `DockingPortSeatingTests` (was `UndockStockPorts1407Tests`; renamed by plan 1410): every stock docking port has an undock impulse (install tier).
 - `-harness docking` now logs the vessel count for 10 frames after the undock; its `undocked` step passes (2 vessels, 4.8 m apart) where it failed before.

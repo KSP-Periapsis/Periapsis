@@ -1074,6 +1074,12 @@ public sealed class World
     }
 
     /// <summary>
+    /// Plan 1410: a docking port's node in the part's own frame, by part name (<c>DockingNodeData</c>; null: every port's origin and +Y). The session sets it from the part catalogue,
+    /// so <see cref="TryDock"/> seats the two ports node to node instead of origin to origin.
+    /// </summary>
+    public Func<string, DockingMagnet.DockNode?>? DockNodeOf { get; set; }
+
+    /// <summary>
     /// Dock capture (bookkeeping): if proximity allows, merge inventories onto A, remove B,
     /// rebase B's parts into A's assembly at the facing ports (so the target stays visible
     /// as attached geometry), and keep A's velocity. Origin shifts to the combined CoM.
@@ -1121,7 +1127,8 @@ public sealed class World
             a.AssemblyParts, attA, stateA.Position,
             b.AssemblyParts, attB, stateB.Position,
             out var joinedHostPort, out var joinedTargetPort,
-            grappleHostPartId, grappleTargetPartId); // plan 606: a grapple names the two parts it joins
+            grappleHostPartId, grappleTargetPartId, // plan 606: a grapple names the two parts it joins
+            DockNodeOf);
 
         // Plan 094: the merge renames a target part whose id the host already uses ("#dock"). Everything the
         // target keeps per part id must follow the rename, or its tanks name host parts as their owners and a

@@ -844,6 +844,16 @@ public sealed partial class DemoFreePlaySession
         _resourceDensities = resourceDensities;
         _rcsResolutionFailure = rcsResolutionFailure;
 
+        // Plan 1410: a docked pair meets node to node, so the world needs where each docking port's node stands (config stack node, else the model's node transform).
+        if (partCatalogueByName is { Count: > 0 })
+        {
+            var dockNodes = Data.Parts.DockingNodeData.BuildByPartName(partCatalogueByName.Values, System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable));
+            if (dockNodes.Count > 0)
+                World.DockNodeOf = name => dockNodes.TryGetValue(name, out var n)
+                    ? new DockingMagnet.DockNode(new Vec3(n.Position.X, n.Position.Y, n.Position.Z), new Vec3(n.Axis.X, n.Axis.Y, n.Axis.Z))
+                    : null;
+        }
+
         // Plan 062: build crash-tolerance and dry-mass lookups from the catalogue.
         if (_partCatalogueByName is not null)
         {
@@ -4853,9 +4863,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// facing (each port's axis must be within 60 degrees of the line to the other: <c>MinForwardDot</c>).
     /// A craft with no docking port falls back to pointing the nose (body +Z) along the direction.
     /// </summary>
-    internal static Quat PortFacingAttitude(IReadOnlyList<CraftAssemblyPart>? parts, Vec3 direction, Vec3 up)
+    internal Quat PortFacingAttitude(IReadOnlyList<CraftAssemblyPart>? parts, Vec3 direction, Vec3 up)
     {
-        var ports = DockingMagnet.PortsOn(parts);
+        var ports = DockingMagnet.PortsOn(parts, World.DockNodeOf); // plan 1410: an inline port faces sideways, not along the part's +Y
         if (ports.Count == 0)
             return FlightControls.LookRotation(direction, up);
         var dir = direction.Normalized;
@@ -6183,7 +6193,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return;
 
         var attA = EffectiveAttitude;
-        var portsA = DockingMagnet.PortsOn(World.Vessels[PrimaryVesselIndex].AssemblyParts);
+        var portsA = DockingMagnet.PortsOn(World.Vessels[PrimaryVesselIndex].AssemblyParts, World.DockNodeOf);
         if (portsA.Count == 0)
             return;
 
@@ -6192,7 +6202,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             var other = _unpacked[index];
             var attB = World.Vessels[index].Attitude ?? attA;
-            var portsB = DockingMagnet.PortsOn(World.Vessels[index].AssemblyParts);
+            var portsB = DockingMagnet.PortsOn(World.Vessels[index].AssemblyParts, World.DockNodeOf);
             if (portsB.Count == 0)
                 continue;
             if (!DockingMagnet.TryBestPair(
@@ -6279,8 +6289,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         HashSet<string>? skipA = null;
         HashSet<string>? skipB = null;
         if (DockingMagnet.TryBestPair(
-                DockingMagnet.PortsOn(partsA), attitudeA, a.Position,
-                DockingMagnet.PortsOn(partsB), attitudeB, b.Position,
+                DockingMagnet.PortsOn(partsA, World.DockNodeOf), attitudeA, a.Position,
+                DockingMagnet.PortsOn(partsB, World.DockNodeOf), attitudeB, b.Position,
                 out _, out _, out var portA, out var portB))
         {
             skipA = PortAndParentIds(partsA, portA.PartInstanceId);

@@ -309,6 +309,9 @@ public sealed partial class VesselsCheck
         _boot.FlightCamera.Distance = 40.0;
         yield return 3;
         Shot("docking-docked.png");
+        _boot.FlightCamera.Distance = 9.0; // plan 1410: close enough to see the two port faces meet
+        yield return 3;
+        Shot("docking-docked-close.png");
 
         // Undock at the first docked port, through the session's part action (the path the part window takes).
         string? undockResult = "no docked port";
