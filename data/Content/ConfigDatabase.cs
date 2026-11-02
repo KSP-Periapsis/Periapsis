@@ -161,8 +161,30 @@ public sealed class ConfigDatabase
             });
         }
         // Plan 660: the patch statements run on the parsed trees before anything reads them (docs/40 §10).
+        // Plan 1388: the module names the stock folders declare are taken before any patch runs, so a plugin module a mod patches onto a stock part is not counted as stock.
+        var stockModules = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+            if (file.Parsed && IsStockPath(file.RelativePath))
+                CollectModuleNames(file.File!.Nodes, stockModules);
         var report = applyPatches && files.Count > 0 ? PatchApplier.Apply(files, root) : PatchReport.Empty;
-        return new ConfigDatabase(root, files, report);
+        return new ConfigDatabase(root, files, report) { StockModuleNames = stockModules };
+    }
+
+    /// <summary>Plan 1388: the <c>MODULE</c> names the stock folders (<c>Squad/</c>, <c>SquadExpansion/</c>) declare on their parts in the unpatched files.</summary>
+    public IReadOnlySet<string> StockModuleNames { get; private init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    private static bool IsStockPath(string relativePath) =>
+        relativePath.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) || relativePath.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase);
+
+    private static void CollectModuleNames(IEnumerable<ConfigNode> nodes, HashSet<string> names)
+    {
+        foreach (var node in nodes)
+        {
+            if (string.Equals(node.Name, "PART", StringComparison.Ordinal))
+                foreach (var name in Periapsis.Data.Parts.ModuleSupport.ModuleNamesOf(node))
+                    names.Add(name);
+            CollectModuleNames(node.Nodes, names);
+        }
     }
 
     /// <summary>

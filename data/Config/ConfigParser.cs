@@ -97,7 +97,7 @@ public static class ConfigParser
                 if (IsEof)
                     return;
 
-                if (Peek() == '}')
+                if (Peek() == '}' || (!atFileScope && IsStrayBracketClose()))
                 {
                     if (atFileScope)
                     {
@@ -227,13 +227,13 @@ public static class ConfigParser
                 return new ConfigNode(name, children);
             }
 
-            if (Peek() != '}')
+            if (Peek() != '}' && !IsStrayBracketClose())
             {
                 Error($"Expected '}}' to close node '{name}', found '{PeekSnippet()}'.");
                 return new ConfigNode(name, children);
             }
 
-            Advance(); // '}'
+            Advance(); // '}' (or the ']' that stands for it)
             return new ConfigNode(name, children);
         }
 
@@ -275,7 +275,7 @@ public static class ConfigParser
             while (!IsEof)
             {
                 var c = Peek();
-                if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+                if (c == '\r' || c == '\n' || IsBlank(c))
                 {
                     Advance();
                     continue;
@@ -301,12 +301,18 @@ public static class ConfigParser
             while (!IsEof)
             {
                 var c = Peek();
-                if (c == ' ' || c == '\t')
+                if (IsBlank(c))
                     Advance();
                 else
                     break;
             }
         }
+
+        /// <summary>
+        /// Plan 1388: a blank is any Unicode whitespace but a line break, not only space and tab. The original reads a line and trims it with the platform's string trim,
+        /// which removes a no-break space (U+00A0) too; <c>NearFutureSolar/Localization/it-it.cfg</c> indents with them and the brace line was read as a nameless node.
+        /// </summary>
+        private static bool IsBlank(char c) => c == ' ' || c == '\t' || (c != '\r' && c != '\n' && char.IsWhiteSpace(c));
 
         private void SkipToEndOfLine()
         {
@@ -332,6 +338,21 @@ public static class ConfigParser
             {
                 Advance();
             }
+        }
+
+        /// <summary>
+        /// Plan 1388: a line holding only <c>]</c> inside a node closes it as <c>}</c> does. <c>NearFutureLaunchVehicles/Localization/ja.cfg</c> ships a patch whose inner node ends with
+        /// <c>]</c>; read strictly, every later brace is one level off and the file ends inside a node. Hypothesis [H]: the original's line reader treats it as the close, as the
+        /// pack's author evidently saw the patch work; only a lone <c>]</c> counts, so a truncated file still fails.
+        /// </summary>
+        private bool IsStrayBracketClose()
+        {
+            if (Peek() != ']')
+                return false;
+            for (var i = _pos + 1; i < _text.Length && _text[i] != '\n' && _text[i] != '\r'; i++)
+                if (!IsBlank(_text[i]))
+                    return false;
+            return true;
         }
 
         private bool IsEof => _pos >= _text.Length;

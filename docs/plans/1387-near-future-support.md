@@ -147,6 +147,7 @@ Design principle (owner, 2026-11-02): generic first. A named plugin module is im
 
 | # | Plan | Value here | Other mods it unlocks (`[H]` unless noted; CKAN dependents would settle) | Size |
 |---|---|---|---|---|
+| F0, F1 | **Done by plan 1388** (known-set from the unpatched stock trees, `it-it.cfg` no-break spaces, `ja.cfg` stray `]`, comma name lists; mod `.cfg` 870 of 870 parse; F0 numbers in plan 1388). Original rows follow. | | | |
 | F0 | Run `editor-part-mods` and `ModParts629Tests` on this copy; fix what breaks | confirms the 281 A parts | any pack | S |
 | F1 | `ModuleSupport` known-set from the unpatched stock trees; list `ModuleSystemHeat*`, `ModuleAntennaFeed*`; config reader tolerance for the 2 localisation files; comma name lists in the applier (SRC check) | corrects 30 parts' status | every pack that patches plugin modules onto stock parts (ReStock+, Kerbal Atomics-style) | S |
 | F2 | **Done in plan 1389**: not a material layout; the tag-31 emitter is 294 bytes (not 298), the tail is the ordinary material table (`docs/02` 8.8.4). 111 of 111 read; emitter decoded (`MuParticleEmitter`). **Still open:** drawing model-embedded emitters in the head | 70 parts' plumes, RCS puffs | every pack with legacy `MODEL_MULTI_PARTICLE` effects (most classic engine packs) | drawing: M |

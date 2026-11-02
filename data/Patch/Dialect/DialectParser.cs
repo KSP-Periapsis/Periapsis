@@ -249,7 +249,8 @@ public static class DialectParser
         var negated = text.StartsWith('!');
         if (negated)
             text = text[1..];
-        var alts = text.Split('|').Select(a => a.Trim()).ToList();
+        // Plan 1388: ',' separates alternatives as '|' does (ModuleManager's NodeMatcher, MIT, github.com/sarbian/ModuleManager: namePatterns = name.Split(',', '|')) [P].
+        var alts = text.Split(',', '|').Select(a => a.Trim()).ToList();
         var wild = alts.Any(a => a.IndexOfAny(new[] { '*', '?' }) >= 0);
         if (negated)
             owner.Constructs.Add(DialectConstruct.NameNegated);

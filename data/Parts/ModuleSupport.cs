@@ -74,21 +74,25 @@ public sealed class ModuleSupport
     }
 
     /// <summary>Builds the table from a part list: the stock parts' module names are known, any other part's remaining names are unsupported.</summary>
-    public static ModuleSupport Build(IEnumerable<PartDefinition> parts)
+    public static ModuleSupport Build(IEnumerable<PartDefinition> parts, IEnumerable<string>? unpatchedStockModules = null)
     {
         // Plan 673: the plugin modules this project reimplements from their configs (phase 7) count as known whichever folder declares them.
         var known = new HashSet<string>(B9PartSwitch.ImplementedModules, StringComparer.Ordinal);
         var list = parts as IReadOnlyList<PartDefinition> ?? parts.ToList();
+        // Plan 1388: when the unpatched stock trees' names are given they are the stock set: a plugin module a mod patches onto a stock part must not count as stock.
+        // Stock parts of no stock folder (no source file) still count by their own modules.
+        if (unpatchedStockModules is not null)
+            foreach (var name in unpatchedStockModules)
+                known.Add(name);
         foreach (var part in list)
-            if (!IsModPart(part))
+            if (!IsModPart(part) && (unpatchedStockModules is null || !(part.SourceNode.SourceFile is { } f && f.IndexOf('/') > 0)))
                 foreach (var name in ModuleNamesOf(part))
                     known.Add(name);
 
         var byModule = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var part in list)
         {
-            if (!IsModPart(part))
-                continue;
+            // Plan 1388: every part counts, a stock part too (a mod's patch may have put a plugin module on it); a stock part's own modules are all known.
             foreach (var name in ModuleNamesOf(part))
             {
                 if (known.Contains(name))

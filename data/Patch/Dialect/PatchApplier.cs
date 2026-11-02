@@ -379,7 +379,7 @@ public static class PatchApplier
                         if (c.Bracket is not null)
                         {
                             var n = NameOf(child);
-                            if (n is null || !NameMatchesText(c.Bracket.Split('|').Select(a => a.Trim()).ToList(), n))
+                            if (n is null || !NameMatchesText(c.Bracket.Split(',', '|').Select(a => a.Trim()).ToList(), n))
                                 continue;
                         }
                         if (c.Nested is not null && !HasMatches(child, c.Nested))

@@ -46,6 +46,15 @@ public sealed class PartCatalogue
     /// so its mass, cost and resources are the switcher's.
     /// </summary>
     public PartCatalogue(IReadOnlyList<PartDefinition> parts, IReadOnlyCollection<PartDefinition>? deprecatedParts, IReadOnlyDictionary<string, B9TankType>? b9TankTypes)
+        : this(parts, deprecatedParts, b9TankTypes, null)
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="unpatchedStockModules"/> (plan 1388) are the module names the stock folders declare before any patch ran
+    /// (<see cref="Periapsis.Data.Content.ConfigDatabase.StockModuleNames"/>); null reads them from the stock parts as they are (a catalogue built without a database).
+    /// </summary>
+    public PartCatalogue(IReadOnlyList<PartDefinition> parts, IReadOnlyCollection<PartDefinition>? deprecatedParts, IReadOnlyDictionary<string, B9TankType>? b9TankTypes, IEnumerable<string>? unpatchedStockModules)
     {
         Guard.ThrowIfNull(parts);
         var deprecatedSet = new HashSet<PartDefinition>();
@@ -82,7 +91,7 @@ public sealed class PartCatalogue
             p.BindB9(B9TankTypes);
 
         // Plan 663: the modules this build leaves inert, per part (the stock parts' module names are the implemented ones).
-        var support = ModuleSupport.Build(unique);
+        var support = ModuleSupport.Build(unique, unpatchedStockModules);
         foreach (var p in unique)
             p.UnsupportedModules = support.UnsupportedOf(p);
         Modules = support;
@@ -177,7 +186,7 @@ public sealed class PartCatalogue
             }
         }
 
-        return (new PartCatalogue(parts, deprecated, B9PartSwitch.ReadTankTypes(tankNodes)), errors);
+        return (new PartCatalogue(parts, deprecated, B9PartSwitch.ReadTankTypes(tankNodes), database.StockModuleNames), errors);
     }
 
     private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, string? configDirectory)
