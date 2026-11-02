@@ -138,7 +138,7 @@ public sealed class NavballCheck
     {
         var drawn = _hud.Readouts!.Data;
         var expected = new FlightReadouts.DataTexts(
-            HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.AttitudeLine(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
+            HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
         // Plan 327: a marker's whole icon stays inside the ball's rim at every angle from the view axis (0 to 89 degrees), and shrinks toward the rim.
         var half = UiTheme.MarkerSize * 0.5f;
         var rimOk = true;
@@ -168,7 +168,7 @@ public sealed class NavballCheck
         return (ok, new Dictionary<string, object?>
         {
             ["rimFitOk"] = rimOk, ["rimSamples(deg,scale,edge)"] = rimSamples,
-            ["apoapsis"] = drawn.Apoapsis, ["periapsis"] = drawn.Periapsis, ["twr"] = drawn.Twr, ["attitude"] = drawn.Attitude, ["totalDeltaV"] = drawn.TotalDeltaV,
+            ["apoapsis"] = drawn.Apoapsis, ["periapsis"] = drawn.Periapsis, ["twr"] = drawn.Twr,["totalDeltaV"] = drawn.TotalDeltaV,
             ["snapshotApoapsisMetres"] = snapshot.ApoapsisAltitudeMetres, ["snapshotPeriapsisMetres"] = snapshot.PeriapsisAltitudeMetres, ["snapshotEscaping"] = snapshot.Escaping,
             ["snapshotTwr"] = snapshot.ThrustToWeightRatio, ["snapshotPitch"] = snapshot.PitchDegrees, ["snapshotRoll"] = snapshot.RollDegrees, ["match"] = ok,
         });

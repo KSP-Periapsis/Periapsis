@@ -403,7 +403,7 @@ public sealed partial class CameraInputCheck
         var snapshot = session.BuildFlightHudSnapshot()!.Value;
         var data = hud.Readouts!.Data;
         var expected = new FlightReadouts.DataTexts(
-            HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.AttitudeLine(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
+            HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
         var panel = hud.Readouts.DataPanel;
         var rect = new Rect2(panel.GlobalPosition, panel.Size);
         var inside = flight.GetViewport().GetVisibleRect().Encloses(rect);
@@ -426,7 +426,7 @@ public sealed partial class CameraInputCheck
         }
         _keys[afterStaging ? "readoutsAfterStaging" : "readouts"] = new Dictionary<string, object?>
         {
-            ["apoapsis"] = data.Apoapsis, ["periapsis"] = data.Periapsis, ["twr"] = data.Twr, ["attitude"] = data.Attitude, ["totalDeltaV"] = data.TotalDeltaV,
+            ["apoapsis"] = data.Apoapsis, ["periapsis"] = data.Periapsis, ["twr"] = data.Twr,["totalDeltaV"] = data.TotalDeltaV,
             ["snapshotApoapsisMetres"] = snapshot.ApoapsisAltitudeMetres, ["snapshotPeriapsisMetres"] = snapshot.PeriapsisAltitudeMetres, ["snapshotTwr"] = snapshot.ThrustToWeightRatio,
             ["snapshotHeading"] = snapshot.HeadingDegrees, ["snapshotPitch"] = snapshot.PitchDegrees, ["snapshotRoll"] = snapshot.RollDegrees, ["snapshotTotalDeltaV"] = snapshot.CraftTotalDeltaV,
             ["panelRect"] = new[] { rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y }, ["panelInsideViewport"] = inside, ["fuelRow"] = fuelRow, ["cards"] = fuelLog,

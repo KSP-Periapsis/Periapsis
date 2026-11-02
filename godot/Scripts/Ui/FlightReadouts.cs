@@ -45,11 +45,8 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _apoapsis;
     private readonly Label _periapsis;
     private readonly Label _twr;
-    private readonly Label _attitude;
     private readonly Label _totalDeltaV;
     private readonly Label _coordinates;
-    private readonly Label _aboveTerrain;
-    private readonly Label _biome;
     private readonly Control[] _coordinateRows;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
@@ -81,36 +78,25 @@ public sealed partial class FlightReadouts : Control
         var (apRow, ap) = UiKit.Row("APOAPSIS", "—");
         var (peRow, pe) = UiKit.Row("PERIAPSIS", "0 m");
         var (twrRow, twr) = UiKit.Row("THRUST / WEIGHT", "0.00");
-        var (attRow, att) = UiKit.Row("ATTITUDE", "h 0°  p 0°  r 0°");
+        // Owner, 2026-11-02: no attitude, height-over-terrain or biome rows (the navball has the height, the situation line the biome).
         var (dvRow, dv) = UiKit.Row("DELTA-V (VAC)", "—");
         var (posRow, pos) = UiKit.Row("LAT / LON", "0.000  0.000");
-        var (terrainRow, terrain) = UiKit.Row("ABOVE TERRAIN", "0.0 m");
-        var (biomeRow, biome) = UiKit.Row("BIOME", "\u2014");
         _coordinates = pos;
-        _aboveTerrain = terrain;
-        _biome = biome;
-        _coordinateRows = new Control[] { posRow, terrainRow, biomeRow };
-        biomeRow.Name = "BiomeRow";
+        _coordinateRows = new Control[] { posRow };
         posRow.Name = "CoordinatesRow";
-        terrainRow.Name = "AboveTerrainRow";
         _apoapsis = ap;
         _periapsis = pe;
         _twr = twr;
-        _attitude = att;
         _totalDeltaV = dv;
         apRow.Name = "ApoapsisRow";
         peRow.Name = "PeriapsisRow";
         twrRow.Name = "TwrRow";
-        attRow.Name = "AttitudeRow";
         dvRow.Name = "DeltaVRow";
         data.AddChild(apRow);
         data.AddChild(peRow);
         data.AddChild(twrRow);
-        data.AddChild(attRow);
         data.AddChild(dvRow);
         data.AddChild(posRow);
-        data.AddChild(terrainRow);
-        data.AddChild(biomeRow);
         data.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
         _dataPanel = UiKit.Panel(data);
         _dataPanel.Name = "DataPanel";
@@ -201,20 +187,17 @@ public sealed partial class FlightReadouts : Control
         _dataPanel.ResetSize();
     }
 
-    /// <summary>The coordinates and height-over-terrain texts as drawn (plan 337).</summary>
-    public (string Coordinates, string AboveTerrain, bool Visible) CoordinateTexts => (_coordinates.Text, _aboveTerrain.Text, _coordinateRows[0].Visible);
-
-    /// <summary>The biome row's text as drawn (plan 343).</summary>
-    public string BiomeText => _biome.Text;
+    /// <summary>The coordinates text as drawn (plan 337).</summary>
+    public (string Coordinates, bool Visible) CoordinateTexts => (_coordinates.Text, _coordinateRows[0].Visible);
 
     /// <summary>The orbit, thrust and attitude panel (the harness reads its place and size).</summary>
     public Control DataPanel => _dataPanel;
 
     /// <summary>What the data rows show now (the harness compares it with the snapshot's own texts).</summary>
-    public readonly record struct DataTexts(string Apoapsis, string Periapsis, string Twr, string Attitude, string TotalDeltaV);
+    public readonly record struct DataTexts(string Apoapsis, string Periapsis, string Twr, string TotalDeltaV);
 
     /// <summary>The data rows' texts as drawn.</summary>
-    public DataTexts Data => new(_apoapsis.Text, _periapsis.Text, _twr.Text, _attitude.Text, _totalDeltaV.Text);
+    public DataTexts Data => new(_apoapsis.Text, _periapsis.Text, _twr.Text, _totalDeltaV.Text);
 
     /// <summary>Puts the panels where they go for the viewport's size (the first frame, and again when it changes).</summary>
     public void PlacePanels()
@@ -295,11 +278,8 @@ public sealed partial class FlightReadouts : Control
         Put(_apoapsis, HudText.ApoapsisValue(snapshot));
         Put(_periapsis, HudText.PeriapsisValue(snapshot));
         Put(_twr, HudText.TwrValue(snapshot));
-        Put(_attitude, HudText.AttitudeLine(snapshot));
         Put(_totalDeltaV, HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
         Put(_coordinates, HudText.CoordinatesValue(snapshot));
-        Put(_aboveTerrain, HudText.AboveTerrainValue(snapshot));
-        Put(_biome, HudText.BiomeValue(snapshot));
 
         foreach (var (mode, button) in _buttons)
         {
