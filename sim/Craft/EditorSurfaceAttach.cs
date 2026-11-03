@@ -38,6 +38,18 @@ public static class EditorSurfaceAttach
     /// <summary>How far above the snapped point the re-probe starts, in metres.</summary>
     public const double ReprobeLiftMetres = 5.0;
 
+    /// <summary>
+    /// Plan 1430: the open lattice parts (girder segments and adapter, the octagonal and cubic octagonal struts) whose drawn mesh is bars with gaps, so a surface-pick ray goes through
+    /// to whatever is behind. A named list because the share of the box a mesh covers is only known in the head, and the install's set of such parts is small and fixed. [H] our choice (owner, 2026-11-03).
+    /// </summary>
+    public static readonly IReadOnlySet<string> OpenLatticeParts = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "trussPiece1x", "trussPiece3x", "trussAdapter", "strutOcto", "strutCube",
+    };
+
+    /// <summary>Plan 1430 (and 1280): true when the surface pick tests this part against the box round its meshes as well as against the meshes: a decoupler or clamp (mesh open where the player aims) or an open lattice part.</summary>
+    public static bool UsesBoxPick(string partName, bool isDecouplerOrClamp) => isDecouplerOrClamp || OpenLatticeParts.Contains(partName);
+
     /// <summary>Plan 1280: the first hit of a ray (origin <paramref name="o"/>, direction <paramref name="d"/>, a part's own frame) on the box of centre <paramref name="c"/> and full size <paramref name="s"/>: distance and the face's outward normal. A ray that starts inside misses.</summary>
     public static bool RayBox(Vec3 o, Vec3 d, Vec3 c, Vec3 s, out double t, out Vec3 normal)
     {

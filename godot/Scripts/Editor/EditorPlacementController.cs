@@ -689,7 +689,8 @@ public sealed partial class EditorPlacementController : Node
         for (var i = 0; i < entries.Count; i++)
         {
             if (!take(i) || i == index || _scene.HolderAt(i) is not { } holder
-                || _models.Definition(entries[i].PartName) is not { } def || !Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(def)
+                || _models.Definition(entries[i].PartName) is not { } def
+                || !EditorSurfaceAttach.UsesBoxPick(entries[i].PartName, Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(def))
                 || EditorPartModels.MeshBoundsLocal(holder) is not { } box)
                 continue;
             var pose = entries[i].AssemblyPose;

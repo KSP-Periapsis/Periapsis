@@ -188,6 +188,38 @@ public sealed partial class EditorCheck
             sheet.SavePng(Path.Combine(_outDir, "editor-attach-contact-sheet.png"));
         });
 
+        // 5. Plan 1430: a radial part aimed at an open lattice girder attaches to it (box pick); at a tank it attaches to the tank (mesh pick).
+        foreach (var rootPart in new[] { "trussPiece1x", "strutOcto", "strutCube", "fuelTank" })
+        {
+            var rootName = rootPart;
+            Do(() =>
+            {
+                Editor.Placement.Cancel();
+                Editor.Clear();
+                Editor.Scene.Camera.ClearFreeView();
+                Editor.FrameDraft();
+            });
+            Wait(0.4);
+            Do(() =>
+            {
+                PickFromCatalogue(rootName);
+                Check(Editor.Draft.Entries.Count == 1, rootName + " goes on as the root");
+            });
+            Do(() => PickFromCatalogue("RCSBlock_v2"));
+            Do(() => Aim(Entry(0).AssemblyPose.TransformPoint(Vec3.Zero), Front));
+            Add(() => _stepSeconds > 0.4);
+            Do(() => ClickAim());
+            Add(() => _stepSeconds > 0.4);
+            Do(() =>
+            {
+                var placed = Editor.Draft.Entries.Count == 2;
+                Check(placed, rootName + ": the radial part must be placed: " + Editor.Draft.Entries.Count);
+                var onRoot = placed && Entry(1).ParentEntryId == Entry(0).EntryId;
+                _report["girderAttach-" + rootName] = onRoot;
+                Check(onRoot, rootName + ": the radial part must attach to the part aimed at");
+            });
+        }
+
         AddControlSurfaceAttach();
     }
 
