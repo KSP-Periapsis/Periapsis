@@ -27,6 +27,28 @@ public class SurfacePickBox1430Tests
     public void A_decoupler_still_uses_the_box_pick() => Assert.True(EditorSurfaceAttach.UsesBoxPick("radialDecoupler1-2", true));
 
     [Fact]
+    public void The_box_face_beats_a_drawn_hit_on_another_part_when_nearer()
+    {
+        Assert.True(EditorSurfaceAttach.BoxFaceBeatsDrawnHit(5.0, 5.01, false));
+        Assert.False(EditorSurfaceAttach.BoxFaceBeatsDrawnHit(5.0, 4.99, false));
+        Assert.True(EditorSurfaceAttach.BoxFaceBeatsDrawnHit(5.0, double.PositiveInfinity, true));
+    }
+
+    [Fact]
+    public void A_far_strut_of_the_same_part_loses_to_the_near_box_face()
+    {
+        // The decoupler seen across: box face at 6.0 m, a strut of the far side at 7.9 m.
+        Assert.True(EditorSurfaceAttach.BoxFaceBeatsDrawnHit(6.0, 7.9, true));
+    }
+
+    [Theory]
+    [InlineData(6.0, 6.02)]
+    [InlineData(6.0, 6.0)]
+    [InlineData(6.0, 6.09)]
+    public void A_near_strut_of_the_same_part_keeps_its_own_surface(double box, double strut) =>
+        Assert.False(EditorSurfaceAttach.BoxFaceBeatsDrawnHit(box, strut, true));
+
+    [Fact]
     public void A_ray_aimed_at_the_gap_of_a_girder_hits_its_box_face()
     {
         // A 1.25 x 1.25 x 1.25 girder at the origin, a ray along -Z through the middle: front face at z = 0.625.

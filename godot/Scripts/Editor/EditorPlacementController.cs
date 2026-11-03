@@ -688,7 +688,7 @@ public sealed partial class EditorPlacementController : Node
         var rayD = frames.DirectionToAssembly(direction).Normalized;
         for (var i = 0; i < entries.Count; i++)
         {
-            if (!take(i) || i == index || _scene.HolderAt(i) is not { } holder
+            if (!take(i) || _scene.HolderAt(i) is not { } holder
                 || _models.Definition(entries[i].PartName) is not { } def
                 || !EditorSurfaceAttach.UsesBoxPick(entries[i].PartName, Periapsis.Sim.Presentation.PartStagingEligibility.IsDecouplerOrClamp(def))
                 || EditorPartModels.MeshBoundsLocal(holder) is not { } box)
@@ -697,7 +697,8 @@ public sealed partial class EditorPlacementController : Node
             var inv = pose.Inverse;
             var o = inv.TransformPoint(rayO);
             var d = inv.Rotation.Rotate(rayD);
-            if (!EditorSurfaceAttach.RayBox(o, d, box.Centre, box.Size, out var t, out var localNormal) || t >= best)
+            // Plan 1434: the drawn hit may be on this very part (a strut of its far side seen through a gap of its near side); the box face then wins when it is clearly nearer.
+            if (!EditorSurfaceAttach.RayBox(o, d, box.Centre, box.Size, out var t, out var localNormal) || !EditorSurfaceAttach.BoxFaceBeatsDrawnHit(t, best, i == index))
                 continue;
             best = t;
             index = i;
@@ -791,6 +792,9 @@ public sealed partial class EditorPlacementController : Node
             var originGodot = frames.ToGodot(origin);
             var directionGodot = frames.DirectionToGodot(direction);
             var drawnHit = _rays.TryCast(parentMeshes, originGodot, directionGodot, out var p, out var m, out var n) && m is not null;
+            // Plan 1434: the cursor ray's own probe must not reach past the surface the pick chose to a strut of the part's far side (the pick took the box face in front of it).
+            if (drawnHit && (origin - rayOrigin).SqrMagnitude < 1e-12 && (frames.ToAssembly(p) - rayOrigin).Magnitude > (hit.Point - rayOrigin).Magnitude + EditorSurfaceAttach.BoxFaceMarginMetres)
+                drawnHit = false;
             if (colliders.Count > 0 && _rays.TryCast(colliders, originGodot, directionGodot, out var cp, out _, out var cn)
                 && (!drawnHit || ColliderHitCounts((cp - p).Length())))
             {

@@ -60,6 +60,17 @@ public static class EditorSurfaceAttach
     /// <summary>Plan 1430 (and 1280): true when the surface pick tests this part against the box round its meshes as well as against the meshes: a decoupler or clamp (mesh open where the player aims) or an open lattice part.</summary>
     public static bool UsesBoxPick(string partName, bool isDecouplerOrClamp) => isDecouplerOrClamp || OpenLatticeParts.Contains(partName);
 
+    /// <summary>Plan 1434: how much nearer (metres) the box face of a box-picked part must be than a drawn hit on that same part for the box face to win. A strut's own surface lies a few centimetres inside the box face; a strut of the far side lies a part's width behind it.</summary>
+    public const double BoxFaceMarginMetres = 0.1;
+
+    /// <summary>
+    /// Plan 1434: whether a ray's hit on a box-picked part's box (<paramref name="boxDistance"/>) is the surface aimed at, given the nearest drawn hit so far (<paramref name="bestDistance"/>, infinity when none).
+    /// On another part's drawn hit the box wins when it is nearer; on the same part's own drawn hit (<paramref name="drawnHitIsThisPart"/>) it wins only when it is nearer by <see cref="BoxFaceMarginMetres"/>, so aiming
+    /// at a near strut keeps the strut's surface and aiming through a gap at a strut of the far side lies on the near box face instead.
+    /// </summary>
+    public static bool BoxFaceBeatsDrawnHit(double boxDistance, double bestDistance, bool drawnHitIsThisPart) =>
+        boxDistance < (drawnHitIsThisPart ? bestDistance - BoxFaceMarginMetres : bestDistance);
+
     /// <summary>Plan 1280: the first hit of a ray (origin <paramref name="o"/>, direction <paramref name="d"/>, a part's own frame) on the box of centre <paramref name="c"/> and full size <paramref name="s"/>: distance and the face's outward normal. A ray that starts inside misses.</summary>
     public static bool RayBox(Vec3 o, Vec3 d, Vec3 c, Vec3 s, out double t, out Vec3 normal)
     {
