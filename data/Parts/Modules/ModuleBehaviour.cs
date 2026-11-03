@@ -65,6 +65,15 @@ public interface IModuleStepContext
 
     /// <summary>Plan 1402: where the vessel is for a scanner (body, altitude, sunlit, the body's coverage of a scan-type set); null when the session gives none (a test, a landed vessel, no body).</summary>
     ScanReadout? Scan => null;
+
+    /// <summary>Plan 1431: what the vessel's heat loops did for this part in the last step (null before the first step or when the session has no loops).</summary>
+    Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout? Heat => null;
+
+    /// <summary>Plan 1431: the state the heat devices keep between steps (a sink's stored heat), shared by the session; null in a test that gives none.</summary>
+    IDictionary<string, double>? HeatState => null;
+
+    /// <summary>Plan 1431: the part's <c>maxTemp</c> in K (0 when unknown): the loop through it overheats above it.</summary>
+    double PartMaxTemperature => 0.0;
 }
 
 /// <summary>Plan 1402: what a scanner's part-window readout needs of the vessel's place: the body's name, the altitude above the surface (metres), whether the ground below is sunlit, and the body's coverage (percent, 0 to 100) of a set of scan-type bits.</summary>
