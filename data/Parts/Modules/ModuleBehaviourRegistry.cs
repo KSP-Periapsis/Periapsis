@@ -97,6 +97,22 @@ public static class ModuleBehaviourRegistry
     /// <summary>The definition of a module name, or false when the module is not supported.</summary>
     public static bool TryGet(string moduleName, out ModuleBehaviourDefinition definition) => _byName.TryGetValue(moduleName, out definition!);
 
+    /// <summary>Removes the definition of a module name (a test that registered a stand-in cleans up with it; a built-in name goes back to its built-in definition).</summary>
+    public static void Unregister(string moduleName)
+    {
+        lock (Gate)
+        {
+            var copy = new Dictionary<string, ModuleBehaviourDefinition>(_byName, StringComparer.Ordinal);
+            copy.Remove(moduleName);
+            if (BuiltIn().TryGetValue(moduleName, out var builtIn))
+                copy[moduleName] = builtIn;
+            _byName = copy;
+        }
+    }
+
+    /// <summary>The built-in module names, in ordinal order: what the generated modding reference lists, whatever a mod or a test has registered since.</summary>
+    public static IReadOnlyList<string> BuiltInNames => BuiltIn().Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
+
     /// <summary>The module names that have behaviour, in ordinal order.</summary>
     public static IReadOnlyList<string> Names => _byName.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
 

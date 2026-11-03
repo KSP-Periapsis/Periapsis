@@ -399,7 +399,7 @@ public class ScanCoverageFlightTests
         }
         finally
         {
-            ModuleBehaviourRegistry.Register(new RemovedScannerDefinition());
+            ModuleBehaviourRegistry.Unregister("OtherModScanner");
         }
     }
 
@@ -411,11 +411,4 @@ public class ScanCoverageFlightTests
             new(ScanTypes.VisualHiRes, double.Parse(module.GetValues("width")[0], System.Globalization.CultureInfo.InvariantCulture), 0, 1e6, 1e5, false, "Other", 0);
     }
 
-    // A later registration of the same name with no spec (the registry has no unregister; the test leaves the name inert).
-    private sealed class RemovedScannerDefinition : ScannerModuleDefinition
-    {
-        public override string Name => "OtherModScanner";
-
-        public override ScannerSpec? ReadSpec(Periapsis.Data.Config.ConfigNode module) => null;
-    }
 }

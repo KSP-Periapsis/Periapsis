@@ -80,7 +80,7 @@ public static class ModdingSurfaceDoc
         var sb = new StringBuilder();
         sb.AppendLine("| What | Count |");
         sb.AppendLine("|---|---|");
-        sb.AppendLine($"| Plugin modules with a behaviour (module registry) | {ModuleBehaviourRegistry.Names.Count} |");
+        sb.AppendLine($"| Plugin modules with a behaviour (module registry) | {ModuleBehaviourRegistry.BuiltInNames.Count} |");
         sb.AppendLine($"| Part-switch modules accepted | {B9PartSwitch.ImplementedModules.Count} |");
         foreach (var (kind, label) in new[] { (ConfigNodeKind.Parameter, "parameter"), (ConfigNodeKind.Requirement, "requirement"), (ConfigNodeKind.Behaviour, "behaviour") })
         {
@@ -99,14 +99,15 @@ public static class ModdingSurfaceDoc
         var sb = new StringBuilder();
         sb.AppendLine("| Module name | Pack | Behaviour | Config keys read |");
         sb.AppendLine("|---|---|---|---|");
-        foreach (var name in ModuleBehaviourRegistry.Names)
+        var builtIn = ModuleBehaviourRegistry.BuiltInNames;
+        foreach (var name in builtIn)
         {
             if (!ModuleNotes.TryGetValue(name, out var note))
                 throw new InvalidOperationException($"module '{name}' is in the registry but has no note in ModdingSurfaceDoc.ModuleNotes");
             sb.AppendLine($"| `{name}` | {Cell(note.Pack)} | {Cell(note.Behaviour)} | {Cell(note.Keys)} |");
         }
         foreach (var name in ModuleNotes.Keys)
-            if (!ModuleBehaviourRegistry.TryGet(name, out _))
+            if (!builtIn.Contains(name))
                 throw new InvalidOperationException($"ModdingSurfaceDoc.ModuleNotes has '{name}', which is not in the registry");
         return sb.ToString();
     }
