@@ -118,54 +118,6 @@ public static class VesselsToolModel
     }
 }
 
-/// <summary>The Docking tool's lines (plan 077 in Unity, shared since plan 286).</summary>
-public static class DockingToolModel
-{
-    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-
-    /// <summary>"no target" when nothing is targeted, else "target: vessel 1  40 m  0.8 m/s" (the distance and closing speed when the HUD has them).</summary>
-    public static string TargetLine(int? targetIndex, double? distanceMetres, double? relativeSpeedMetresPerSecond)
-    {
-        if (targetIndex is not int target)
-            return "no target";
-        return "target: vessel " + target
-            + (distanceMetres.HasValue ? "  " + FlightToolText.Distance(distanceMetres.Value) : "")
-            + (relativeSpeedMetresPerSecond.HasValue ? "  " + relativeSpeedMetresPerSecond.Value.ToString("F1", Inv) + " m/s" : "");
-    }
-
-    /// <summary>The rail badge: the distance to the target, or empty without one.</summary>
-    public static string Badge(int? targetIndex, double? distanceMetres) =>
-        targetIndex is null || !distanceMetres.HasValue ? "" : FlightToolText.Distance(distanceMetres.Value);
-
-    /// <summary>
-    /// The target line for a session now. Plan 416: a body target reads "target: Moon (body)  12.1 km  1.2 m/s" and the dock button has nothing to dock with; a vessel target is as before
-    /// (named by index, the Docking tool's own words).
-    /// </summary>
-    public static string TargetLine(DemoFreePlaySession session)
-    {
-        if (session.TargetKind == TargetKind.None)
-            return "no target";
-        var hud = session.BuildFlightHudSnapshot();
-        if (session.TargetKind is TargetKind.Body or TargetKind.Waypoint)
-            return "target: " + session.TargetName + (session.TargetKind == TargetKind.Body ? " (body)" : " (waypoint)")
-                + (hud?.TargetDistanceMetres is { } distance ? "  " + FlightToolText.Distance(distance) : "")
-                + (hud?.TargetRelativeSpeedMetresPerSecond is { } speed ? "  " + speed.ToString("F1", Inv) + " m/s" : "");
-        var line = TargetLine(session.TargetVesselIndex, hud?.TargetDistanceMetres, hud?.TargetRelativeSpeedMetresPerSecond);
-        // Plan 1350: a docking port as the target: its name, and how far the two ports are from facing each other.
-        if (session.TargetPortPartId is not null)
-            line += "  port" + (session.TargetPortAlignmentDegrees() is { } alignment ? "  " + alignment.ToString("F0", Inv) + " deg off axis" : "");
-        return line;
-    }
-
-    /// <summary>The rail badge for a session now (the distance to the target of either kind).</summary>
-    public static string Badge(DemoFreePlaySession session) =>
-        !session.HasTarget ? "" : Badge(1, session.BuildFlightHudSnapshot()?.TargetDistanceMetres);
-
-    /// <summary>The last dock refusal, or empty.</summary>
-    public static string FailureLine(DemoFreePlaySession session) =>
-        string.IsNullOrEmpty(session.LastDockFailureReason) ? "" : session.LastDockFailureReason!;
-}
-
 /// <summary>The Transfer tool's lines (plan 077 in Unity, shared since plan 286).</summary>
 public static class TransferToolModel
 {

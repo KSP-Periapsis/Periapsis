@@ -896,11 +896,9 @@ public partial class Boot : Node3D
         if (_sound is not null)
             _sound.CockpitProbe = () => _iva is { Active: true };
         _input.CycleIva = () => _iva.Cycle();
-        // Plan 286: the vessels and docking tools say a refusal in the flight messages; "orbit pair" spawns the docking fixture.
+        // Plan 286: the vessels tool says a refusal in the flight messages.
         if (_hud.Vessels is { } vesselsPanel)
             vesselsPanel.Message = text => _hud.Messages?.Show(text);
-        if (_hud.Docking is { } dockingPanel)
-            dockingPanel.OrbitPair = () => SpawnDockingPair();
         // Plan 285: the crew panel names the go-outside key from the bindings, and says a refusal in the flight messages.
         // Plan 323: the key's cap on the player's own layout (the position's label), not the US name of the position.
         _hud.GoOutsideKeyName = () => _input.Bindings.Label("crew.go_outside");

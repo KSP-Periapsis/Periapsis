@@ -60,7 +60,6 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
         new("resources", h => h.Resources, (h, open) => { if (h.Resources!.Visible != open) h.ToggleResources(); }, new Vector2(-300, 220)),
         new("manoeuvre", h => h.Manoeuvre, (h, open) => h.ShowManoeuvre(open), new Vector2(260, 160)),
         new("transfer", h => h.Transfer, (h, open) => SetPanel(h, h.Transfer, ToolRail.TransferId, open), new Vector2(-180, 260)),
-        new("docking", h => h.Docking, (h, open) => SetPanel(h, h.Docking, ToolRail.DockingId, open), new Vector2(-90, 300)),
         new("crew", h => h.Crew, (h, open) => { if (h.CrewOpen != open) h.ToggleCrew(); }, new Vector2(-400, 330)),
         new("vessels", h => h.Vessels, (h, open) => SetPanel(h, h.Vessels, ToolRail.VesselsId, open), new Vector2(-40, 120)),
     };

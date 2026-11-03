@@ -324,21 +324,16 @@ public sealed partial class VesselsCheck
             ["targetMarkerHidden"] = !backVisible, ["rimArrowAngleRad"] = rimAngle,
         }, !backVisible && rimAngle is not null);
 
-        // The Docking tool: a body is not something to dock with.
-        Press(Hud.Rail!.ButtonFor(Ui.ToolRail.DockingId));
-        yield return 5;
-        var docking = Hud.Docking!;
-        Press(docking.DockButton);
-        yield return 5;
-        Step("dockingTool", new Dictionary<string, object?>
+        // A body is not something to dock with.
+        var dockedWithBody = Session.TryDockWithTarget();
+        Step("dockRefusedForBody", new Dictionary<string, object?>
         {
-            ["target"] = docking.TargetText,
-            ["failure"] = docking.FailureText,
-        }, docking.TargetText.StartsWith("target: " + Session.TargetName + " (body)", StringComparison.Ordinal) && docking.FailureText == "the target is a body, not a vessel");
-        Press(Hud.Rail.ButtonFor(Ui.ToolRail.DockingId));
+            ["docked"] = dockedWithBody,
+            ["failure"] = Session.LastDockFailureReason,
+        }, !dockedWithBody && Session.LastDockFailureReason == "the target is a body, not a vessel");
 
         // The Transfer tool starts from the target and plans to it.
-        Press(Hud.Rail.ButtonFor(Ui.ToolRail.TransferId));
+        Press(Hud.Rail!.ButtonFor(Ui.ToolRail.TransferId));
         yield return 8;
         var transfer = Hud.Transfer!;
         var chosen = transfer.SelectedTarget;

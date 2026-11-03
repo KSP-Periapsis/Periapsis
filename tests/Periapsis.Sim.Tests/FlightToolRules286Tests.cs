@@ -76,17 +76,6 @@ public sealed class FlightToolRules286Tests
     }
 
     [Fact]
-    public void Docking_lines_name_the_target_distance_and_closing_speed()
-    {
-        Assert.Equal("no target", DockingToolModel.TargetLine(null, null, null));
-        Assert.Equal("target: vessel 1", DockingToolModel.TargetLine(1, null, null));
-        Assert.Equal("target: vessel 1  40 m  0.8 m/s", DockingToolModel.TargetLine(1, 40.0, 0.8));
-        Assert.Equal("", DockingToolModel.Badge(null, 40.0));
-        Assert.Equal("40 m", DockingToolModel.Badge(1, 40.0));
-        Assert.Equal("", DockingToolModel.Badge(1, null));
-    }
-
-    [Fact]
     public void Transfer_result_carries_the_wait_the_delta_v_and_the_note()
     {
         Assert.Equal("transfer to Moon\nwait: 2h 10m  Dv: 826.9 m/s\n" + TransferToolModel.ApproximationNote, TransferToolModel.Result("Moon", 7800.0, 826.94));

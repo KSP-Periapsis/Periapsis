@@ -65,9 +65,6 @@ public partial class Hud : CanvasLayer
     /// <summary>The crew panel (plan 285); null until the node is in the tree.</summary>
     public CrewPanel? Crew { get; private set; }
 
-    /// <summary>The docking tool's panel (plan 286); null until the node is in the tree.</summary>
-    public DockingPanel? Docking { get; private set; }
-
     /// <summary>Plan 689: the panel the rail's Overlays tool opens (the map's overlay switches); its <see cref="OverlaysPanel.Source"/> is set by the host.</summary>
     public OverlaysPanel? Overlays { get; private set; }
 
@@ -323,8 +320,6 @@ public partial class Hud : CanvasLayer
         root.AddChild(Resources);
         Crew = new CrewPanel(_session, () => GoOutsideKeyName(), System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), _log, () => _crewMood);
         root.AddChild(Crew);
-        Docking = new DockingPanel(_session);
-        root.AddChild(Docking);
         Overlays = new OverlaysPanel();
         root.AddChild(Overlays);
         Vessels = new VesselsPanel(_session, () => TakeControlKeyName());
@@ -356,8 +351,6 @@ public partial class Hud : CanvasLayer
         {
             if (id == ToolRail.ContractsId)
                 TogglePanel(ContractTracker, id);
-            else if (id == ToolRail.DockingId)
-                TogglePanel(Docking, id);
             else if (id == ToolRail.OverlaysId)
                 TogglePanel(Overlays, id);
             else if (id == ToolRail.VesselsId)
@@ -436,7 +429,6 @@ public partial class Hud : CanvasLayer
         Rail.Resized += Place;
         Resources.Resized += Place;
         Crew.Resized += Place;
-        Docking.Resized += Place;
         Overlays.Resized += Place;
         Vessels.Resized += Place;
         Transfer.Resized += Place;
@@ -500,9 +492,6 @@ public partial class Hud : CanvasLayer
     {
         switch (panel)
         {
-            case DockingPanel docking:
-                docking.Refresh();
-                break;
             case VesselsPanel vessels:
                 vessels.Refresh();
                 break;
@@ -552,8 +541,8 @@ public partial class Hud : CanvasLayer
 
     /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>
     private Control[] ToolPanels() => ContractTracker is null
-        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock! }
-        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock!, ContractTracker };
+        ? new Control[] { Crew!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock! }
+        : new Control[] { Crew!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock!, ContractTracker };
 
     /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
     private static void SetPlace(Control panel, Vector2 position)
@@ -566,7 +555,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Inbox is null || Heat is null || Messages is null || Manoeuvre is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Vessels is null || Transfer is null || Inbox is null || Heat is null || Messages is null || Manoeuvre is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -863,8 +852,6 @@ public partial class Hud : CanvasLayer
             Resources.Refresh(resources, universalTime);
         if (Crew is { Visible: true })
             Crew.Refresh();
-        if (Docking is { Visible: true })
-            Docking.Refresh();
         if (Vessels is { Visible: true })
             Vessels.Refresh();
         if (Overlays is { Visible: true })

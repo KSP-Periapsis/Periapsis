@@ -24,9 +24,6 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the transfer tool (plan 286).</summary>
     public const string TransferId = "transfer";
 
-    /// <summary>The id of the docking tool (plan 286).</summary>
-    public const string DockingId = "docking";
-
     /// <summary>The id of the vessels tool (plan 286).</summary>
     public const string VesselsId = "vessels";
 
@@ -60,7 +57,6 @@ public sealed partial class ToolRail : VBoxContainer
         new(ResourcesId, "Resources", ToolIcons.Resources, "Resources: fuel and charge on board", true),
         new(ManoeuvreId, "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: the plan's nodes and their delta-v (place a node by clicking the orbit in the map, M)", true),
         new(TransferId, "Transfer", ToolIcons.Transfer, "Transfer: plan a transfer to a sibling body (adds the departure burn to the manoeuvre plan)", true),
-        new(DockingId, "Docking", ToolIcons.Docking, "Docking: the target, its distance and closing speed, and dock (Enter); Y cycles the target", true),
         new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
         new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
         new(OverlaysId, "Overlays", ToolIcons.Overlays, "Overlays: what the map draws over the bodies and the network (resource abundance, communication links); a new overlay is listed here", true),

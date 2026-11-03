@@ -13,7 +13,7 @@ public static class ToolIcons
 {
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
-        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
+        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
         Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm", ScanMap = "scan", ScanSmallMap = "scan-small", ScanInstruments = "scan-instruments",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash",
@@ -34,7 +34,6 @@ public static class ToolIcons
         [Resources] = Head + "<path d='M32 6C22 22 14 31 14 42a18 18 0 0 0 36 0C50 31 42 22 32 6z'/></svg>",
         [Manoeuvre] = Head + "<ellipse cx='32' cy='32' rx='26' ry='14' transform='rotate(-25 32 32)'/><circle cx='48' cy='23' r='5' fill='white'/></svg>",
         [Transfer] = Head + "<path d='M8 22h44M42 12l10 10-10 10M56 42H12M22 32 12 42l10 10'/></svg>",
-        [Docking] = Head + "<rect x='8' y='24' width='20' height='16' rx='3'/><rect x='36' y='24' width='20' height='16' rx='3'/><path d='M28 32h8'/></svg>",
         [Crew] = Head + "<circle cx='32' cy='20' r='10'/><path d='M12 54c0-12 9-18 20-18s20 6 20 18'/></svg>",
         // Plan 364: the message tool and the category icons of the message window.
         [Message] = Head + "<rect x='8' y='14' width='48' height='36' rx='5'/><path d='M8 20l24 18 24-18'/></svg>",

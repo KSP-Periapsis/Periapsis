@@ -243,16 +243,6 @@ public sealed partial class VesselsCheck
         }, spawned && Session.VesselCount == 2 && Session.TargetVesselIndex == 1 && _boot.OtherVessels?.Count == 1 && drawn is not null && drawn.PartNodes.Count == perCraft
             && Math.Abs(DrawnDistance(1) - SimDistance(1)) <= DistanceToleranceMetres && DirectionErrorDegrees(1) <= DirectionToleranceDegrees);
 
-        Press(Hud.Rail!.ButtonFor(Ui.ToolRail.DockingId));
-        yield return 5;
-        var panel = Hud.Docking!;
-        Step("dockingTool", new Dictionary<string, object?>
-        {
-            ["open"] = panel.Visible,
-            ["target"] = panel.TargetText,
-            ["failure"] = panel.FailureText,
-        }, panel.Visible && panel.TargetText.StartsWith("target: vessel 1", StringComparison.Ordinal) && panel.TargetText.Contains(" m", StringComparison.Ordinal));
-
         // The camera pulled back to show both.
         _boot.FlightCamera!.Distance = 70.0;
         yield return 3;
@@ -292,9 +282,8 @@ public sealed partial class VesselsCheck
         var before = Session.VesselCount;
         var partsBefore = Enumerable.Range(0, before).Sum(PartCount);
         if (!autoCaptured)
-            Press(panel.DockButton);
+            Session.TryDockWithTarget();
         yield return 10;
-        var dockedPanel = panel.TargetText;
         Step("docked", new Dictionary<string, object?>
         {
             ["vesselsBefore"] = before,
@@ -303,10 +292,9 @@ public sealed partial class VesselsCheck
             ["parts"] = PartCount(0),
             ["othersDrawn"] = _boot.OtherVessels?.Count,
             ["drawnParts"] = _boot.Vessel!.PartNodes.Count,
-            ["target"] = dockedPanel,
-            ["failure"] = panel.FailureText,
+            ["failure"] = Session.LastDockFailureReason,
             ["viewMode"] = Session.EffectiveViewMode.ToString(),
-        }, Session.EffectiveViewMode != FlightViewMode.Docking && Session.VesselCount == 1 && PartCount(0) == partsBefore && _boot.OtherVessels?.Count == 0 && _boot.Vessel!.PartNodes.Count == partsBefore && dockedPanel == "no target");
+        }, Session.EffectiveViewMode != FlightViewMode.Docking && Session.VesselCount == 1 && PartCount(0) == partsBefore && _boot.OtherVessels?.Count == 0 && _boot.Vessel!.PartNodes.Count == partsBefore && !Session.HasTarget);
         _boot.FlightCamera.Distance = 40.0;
         yield return 3;
         Shot("docking-docked.png");
@@ -329,9 +317,9 @@ public sealed partial class VesselsCheck
             yield return 1;
             _log("[1407] frame " + f + " vessels " + Session.VesselCount);
         }
-        Press(Hud.Rail.ButtonFor(Ui.ToolRail.VesselsId));
+        Press(Hud.Rail!.ButtonFor(Ui.ToolRail.VesselsId));
         yield return 5;
-        var other = _boot.OtherVessels?.NodesFor(1);
+        var other =_boot.OtherVessels?.NodesFor(1);
         Step("undocked", new Dictionary<string, object?>
         {
             ["result"] = undockResult ?? "ok",

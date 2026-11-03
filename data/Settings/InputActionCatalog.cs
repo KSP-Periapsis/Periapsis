@@ -228,7 +228,6 @@ public static class InputActionCatalog
         list.Add(Action("flight.toggle_rcs", "Toggle RCS", "R", ControlState.Craft));
         list.Add(Action("flight.toggle_stability_assist", "Toggle stability assist", "T", ControlState.Craft));
         list.Add(Action("flight.cycle_target", "Cycle target", "Y", ControlState.Craft));
-        list.Add(Action("flight.dock_with_target", "Dock with target", "Enter", ControlState.Craft));
         // Plan 072c: toggle all landing legs (gear). G is free in flight context.
         list.Add(Action("flight.gear", "Toggle landing gear", "G", ControlState.Craft));
         // Plan 340: all lights on or off. U is also the EVA flag key; the two run in different control states.

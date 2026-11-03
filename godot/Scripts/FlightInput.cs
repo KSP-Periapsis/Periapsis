@@ -52,7 +52,7 @@ public struct FlightKeyState
     /// Plan 286: the docking and focus keys, pressed this frame: cycle the target (Y) or clear it (Shift+Y), dock with the target (Enter), and focus the camera on the next or
     /// previous vessel ([ and ]) or on the controlled one (0).
     /// </summary>
-    public bool CycleTarget, ClearTarget, DockWithTarget, FocusNext, FocusPrevious, FocusPrimary;
+    public bool CycleTarget, ClearTarget, FocusNext, FocusPrevious, FocusPrimary;
 
     /// <summary>Plan 286: the force-vector overlay's key (F10), pressed this frame.</summary>
     public bool ToggleForceOverlay;
@@ -74,7 +74,7 @@ public struct FlightKeyState
         || CustomGroups != 0 || Abort || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
         || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack || ToggleLamp
         || EvaForward || EvaBack || EvaLeft || EvaRight || EvaYawLeft || EvaYawRight || EvaUp || EvaDown || EvaJump
-        || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
+        || CycleTarget || ClearTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
         || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut || CycleIva;
 }
 
@@ -336,7 +336,6 @@ public sealed class FlightInput
         EvaUp = Held("crew.eva_up"),
         EvaDown = Held("crew.eva_down"),
         EvaJump = Held("crew.eva_jump"),
-        DockWithTarget = Edge("flight.dock_with_target"),
         FocusNext = Edge("camera.cycle_craft_next"),
         FocusPrevious = Edge("camera.cycle_craft_previous"),
         FocusPrimary = Edge("camera.focus_primary_craft"),
@@ -377,8 +376,6 @@ public sealed class FlightInput
             ForceOverlayToggle?.Invoke();
 
         // Plan 286: the dock key, then the focus keys (the focus falls back to the controlled vessel when the vessel it was on is gone: docked, destroyed).
-        if (keys.DockWithTarget)
-            _session.TryDockWithTarget();
         var vesselCount = _session.World.Vessels.Count;
         if (FocusIndex >= vesselCount)
             FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
