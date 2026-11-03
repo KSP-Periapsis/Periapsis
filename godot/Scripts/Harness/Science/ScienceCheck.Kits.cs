@@ -27,6 +27,65 @@ public sealed partial class ScienceCheck
     /// <summary>Gives the harness the count of repair sounds (the kit's clips) the head has started: a repair must start one.</summary>
     public void UseSoundShots(Func<int> shots) => _soundShots = shots;
 
+    private VesselNodes? _vesselNodes;
+    private readonly Dictionary<int, List<(Transform3D Transform, bool Visible)>> _lookBefore = new();
+    private readonly List<int> _brokenIndices = new();
+
+    /// <summary>Plan 1424: the drawn craft, so the check can free its nodes (what a load does) and compare the broken look drawn afterwards.</summary>
+    public void UseVesselNodes(VesselNodes nodes) => _vesselNodes = nodes;
+
+    /// <summary>The transform and visibility of every node under a part's holder: the look the part is drawn with.</summary>
+    private List<(Transform3D Transform, bool Visible)> LookOf(int index)
+    {
+        var look = new List<(Transform3D, bool)>();
+        void Walk(Node n)
+        {
+            if (n is Node3D n3)
+                look.Add((n3.Transform, n3.Visible));
+            foreach (var c in n.GetChildren())
+                Walk(c);
+        }
+        if (_vesselNodes is not null && index < _vesselNodes.PartNodes.Count)
+            Walk(_vesselNodes.PartNodes[index]);
+        return look;
+    }
+
+    private bool LooksAlike(List<(Transform3D Transform, bool Visible)> a, List<(Transform3D Transform, bool Visible)> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Visible == p.Second.Visible && p.First.Transform.IsEqualApprox(p.Second.Transform));
+
+    /// <summary>Plan 1424: steps that run first, while the craft is the drawn vessel: break two gear parts, record how they look, free the drawn nodes (what a load does), compare, and repair them again for the kit script.</summary>
+    private void AddBrokenLookSteps()
+    {
+        _script.Insert(0, ("1424: break and record", () =>
+        {
+            var craft = CraftIndex();
+            var parts = _session.World.Vessels[craft].AssemblyParts!;
+            for (var i = 0; i < parts.Count && _brokenIndices.Count < 2; i++)
+                if (_session.BreakableKindOf(parts[i].PartName) is BreakableKind.Leg or BreakableKind.Wheel && _session.BreakPart(craft, parts[i].PartInstanceId, "harness") is null)
+                    _brokenIndices.Add(i);
+            Check("plan 1424: two gear parts are broken for the look check", _brokenIndices.Count == 2, string.Join(",", _brokenIndices));
+            return 10;
+        }));
+        _script.Insert(1, ("1424: freed", () =>
+        {
+            foreach (var i in _brokenIndices)
+                _lookBefore[i] = LookOf(i);
+            var rest = _brokenIndices.Count > 0 && _vesselNodes is not null;
+            Check("plan 1424: the broken parts are drawn", rest && _lookBefore.Values.All(l => l.Count > 0), string.Join(",", _lookBefore.Select(kv => kv.Key + ":" + kv.Value.Count + ":" + _session.World.Vessels[CraftIndex()].AssemblyParts![kv.Key].PartName
+                + ":held=" + _vesselNodes?.PartPoses[kv.Key]?.BrokenPoseHeld + ":strut=" + (_vesselNodes?.PartPoses[kv.Key]?.Suspension is not null) + ":partVisible=" + _vesselNodes?.PartNodes[kv.Key].Visible)));
+            _vesselNodes?.Clear();
+            return 10;
+        }));
+        _script.Insert(2, ("1424: compare, repair", () =>
+        {
+            var same = _brokenIndices.All(i => LooksAlike(_lookBefore[i], LookOf(i)));
+            Check("plan 1424: after the nodes are rebuilt (a load) each broken part is drawn exactly as before", same, string.Join(",", _brokenIndices.Select(i => i + ":" + _lookBefore[i].Count + "/" + LookOf(i).Count)));
+            var craft = CraftIndex();
+            _session.World.SetBrokenParts(craft, null);
+            return 10;
+        }));
+    }
+
     private int CraftIndex() => Enumerable.Range(0, _session.World.Vessels.Count).First(i => _session.World.Vessels[i].Kind == VesselKind.Craft);
 
     private Button? CrewButton(string name) => _hud.Crew?.EvaButtons.FirstOrDefault(b => b.Name == name);
@@ -49,6 +108,7 @@ public sealed partial class ScienceCheck
     {
         BuildEvaScript();
         _script.RemoveRange(3, _script.Count - 3); // keep: go outside, outside, standing
+        AddBrokenLookSteps();
         _script.Insert(0, ("kits: carry", () =>
         {
             var name = _session.PrimaryCrew.Values.SelectMany(n => n).First();

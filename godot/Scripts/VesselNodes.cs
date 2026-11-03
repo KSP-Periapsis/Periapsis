@@ -1232,8 +1232,7 @@ public sealed class VesselNodes
         // Plan 430: a broken solar panel is not drawn until an engineer repairs it. Plan 440: a broken leg or wheel keeps its mount and shows the broken
         // look (the damaged transform, or a bent strut without its wheel), so it is visibly there to repair.
         var drawsBroken = index < _partPoses.Count && _partPoses[index] is { Wheel: not null };
-        if (drawsBroken)
-            _partPoses[index]!.ApplyBroken(part.Broken);
+        // Plan 1424: the broken look is applied after the deploy pose below (the deploy clip writes the strut's transform and undid the bend on the first frame after a load).
         var hide = part.Broken && !drawsBroken;
         if (index < _partNodes.Count && _partNodes[index].Visible == hide)
             _partNodes[index].Visible = !hide;
@@ -1248,14 +1247,19 @@ public sealed class VesselNodes
 
         PartLaps.Lap(0, ref ppLap);
         // Plan 265: the deploy pose first; the wheel offsets compose onto it (docs/21 section 3.5).
+        var deployWrote = false;
         if (index < _deploys.Count && _deploys[index] is { } deploy)
         {
             Vector3? sunWorld = vessel.CameraLocalSunDirection is { } sun ? GodotFrames.Direction(sun) : null;
             deploy.SimFacingWorld = null;
             if (UseSimFacing && deploy.TracksSun && part.PartInstanceId is { } id && SolarFacingBody?.Invoke(id) is { } facing)
                 deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
+            var fractionBefore = deploy.LastFraction;
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
+            deployWrote = Math.Abs(deploy.LastFraction - fractionBefore) >= 1e-9;
         }
+        if (drawsBroken)
+            _partPoses[index]!.ApplyBroken(part.Broken, deployWrote);
         PartLaps.Lap(1, ref ppLap);
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)
         {

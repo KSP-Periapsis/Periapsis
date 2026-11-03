@@ -294,6 +294,23 @@ public class PartBreakage430Tests
     }
 
     [Fact]
+    public void A_loaded_world_hands_the_head_the_same_broken_flags_as_before_saving()
+    {
+        // Plan 1424: the head draws the broken look from RenderPartSnapshot.Broken, so a load must give the same flags the live world did.
+        var s = CreateSession();
+        Assert.Null(s.BreakPart(P, Leg, "test"));
+        Assert.Null(s.BreakPart(P, Panel, "test"));
+        var before = SimPresentationAdapter.Capture(s.World, primaryVesselIndex: P).Vessels[P].Parts!
+            .Where(p => p.PartInstanceId is not null).ToDictionary(p => p.PartInstanceId!, p => p.Broken);
+        var loaded = SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies);
+        var after = SimPresentationAdapter.Capture(loaded, primaryVesselIndex: P).Vessels[P].Parts!
+            .Where(p => p.PartInstanceId is not null).ToDictionary(p => p.PartInstanceId!, p => p.Broken);
+        Assert.True(before[Leg]);
+        Assert.True(before[Panel]);
+        Assert.Equal(before, after);
+    }
+
+    [Fact]
     public void The_broken_state_is_saved_and_loaded_and_a_craft_with_none_writes_nothing()
     {
         var s = CreateSession();

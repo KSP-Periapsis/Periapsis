@@ -250,9 +250,10 @@ public sealed class PartPoseNodes
     /// (<c>damagedTransformName</c>, the rover wheels) shows it in place of the undamaged one; any other leg or gear keeps its strut, bent
     /// <see cref="BrokenStrutBendDegrees"/> and not compressed, and loses its wheel. Repair restores the rest pose and the visibility.
     /// </summary>
-    public void ApplyBroken(bool broken)
+    /// <param name="forceReapply">Plan 1424: true when the deploy pose just wrote the strut's transform (the first frame after a load, or a deploy change), which undoes the bend.</param>
+    public void ApplyBroken(bool broken, bool forceReapply = false)
     {
-        if (_wheel is null || broken == _brokenApplied)
+        if (_wheel is null || (broken == _brokenApplied && !(forceReapply && broken)))
             return;
         _brokenApplied = broken;
         var damaged = _damaged;
