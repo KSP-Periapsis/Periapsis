@@ -1295,6 +1295,8 @@ public sealed partial class DemoFreePlaySession
         // next step pulled them back together and the undock looked like it did nothing. The hold ends when the ports clear the pull range.
         if (error is null && World.Vessels.Count > before)
             _undockHoldIndices.UnionWith(Enumerable.Range(before, World.Vessels.Count - before));
+        if (error is null)
+            NoteDockingSound(DockingSoundKind.Undock, partInstanceId); // plan 1459
         return error;
     }
 

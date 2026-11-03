@@ -1301,7 +1301,7 @@ public sealed class World
 
         _vessels.Clear();
         _vessels.AddRange(next);
-        return DockResult.Ok();
+        return DockResult.Ok(joinedHostPort);
     }
 
     /// <summary>
@@ -3622,9 +3622,9 @@ public readonly record struct WorldVessel(
     string? ControlPartId = null); // plan 1380: the part the player chose with "Control from here" (the save's ref); null = the first command part. Dropped when that part leaves the vessel. Plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
-public readonly record struct DockResult(bool Success, string? Reason)
+public readonly record struct DockResult(bool Success, string? Reason, string? HostPortId = null)
 {
-    public static DockResult Ok() => new(true, null);
+    public static DockResult Ok(string? hostPortId = null) => new(true, null, hostPortId);
     public static DockResult Fail(string reason) => new(false, reason);
 }
 

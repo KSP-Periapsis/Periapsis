@@ -244,7 +244,7 @@ public class DockNames094Tests
         }
         """;
 
-    private const string SessionParts = """
+    internal const string SessionParts = """
         PART
         {
             name = test.pod
@@ -341,7 +341,7 @@ public class DockNames094Tests
         }
         """;
 
-    private static DemoFreePlaySession NewSessionFixture(out string craftPath, string? craftText = null)
+    internal static DemoFreePlaySession NewSessionFixture(out string craftPath, string? craftText = null)
     {
         var catalogue = PartCatalogue.FromText(SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));

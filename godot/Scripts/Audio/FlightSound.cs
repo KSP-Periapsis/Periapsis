@@ -225,6 +225,10 @@ public sealed partial class FlightSound : Node
             EnqueuePreload(ExplosionRules.BoomClip(ExplosionRules.LargeBoomScale, 0));
             EnqueuePreload(ExplosionRules.BoomClip(0.5, 0));
             EnqueuePreload(ExplosionRules.BoomClip(0.5, 1));
+            // Plan 1459: the docking clips.
+            for (var n = 1; n <= DockingSoundRules.CoupleClipCount; n++)
+                EnqueuePreload(DockingSoundRules.CoupleClip(n));
+            EnqueuePreload(DockingSoundRules.UndockClip);
         }
         if (!_stagingWarmed && _pcm.ContainsKey(SoundRules.StagingClip))
         {
@@ -307,7 +311,40 @@ public sealed partial class FlightSound : Node
         foreach (var shot in sound.Shots)
             PlayShot(shot);
         PlayRepair(session);
+        PlayDockingSounds(session, parts, vessel);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.shots", ref lap);
+    }
+
+    /// <summary>Docking latches heard so far, by kind (harness; plan 1459).</summary>
+    public int DockingSoundsHeard { get; private set; }
+
+    /// <summary>
+    /// Plan 1459: a port that latched plays one of the install's <c>couple1</c> to <c>couple8</c>, one that let go <see cref="DockingSoundRules.UndockClip"/>, at the port when its part is in the
+    /// flown vessel's list (else plain), through the effects bus like the staging clip.
+    /// </summary>
+    private void PlayDockingSounds(DemoFreePlaySession session, IReadOnlyList<RenderPartSnapshot> parts, VesselNodes vessel)
+    {
+        var events = session.TakeDockingSounds();
+        foreach (var e in events)
+        {
+            string? key = null;
+            if (e.PortPartId is { } portId)
+            {
+                for (var i = 0; i < parts.Count && i < vessel.PartNodes.Count; i++)
+                {
+                    if (string.Equals(parts[i].PartInstanceId, portId, StringComparison.Ordinal))
+                    {
+                        key = "dock:" + portId;
+                        _partNodes[key] = vessel.PartNodes[i];
+                        break;
+                    }
+                }
+            }
+            if (_director.DockingShot(e.Kind, key) is not { } shot)
+                continue;
+            DockingSoundsHeard++;
+            PlayShot(shot);
+        }
     }
 
     private int _repairsHeard = -1;

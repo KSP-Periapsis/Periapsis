@@ -216,6 +216,18 @@ public sealed class FlightSoundDirector
         return volume > 0.0 ? new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, null) : null;
     }
 
+    private readonly Random _dockingRandom = new();
+
+    /// <summary>
+    /// Plan 1459: the shot of a docking port latching (one of <c>couple1</c> to <c>couple8</c> at random) or letting go (<see cref="DockingSoundRules.UndockClip"/>), at the effects slider's
+    /// level, played at <paramref name="partKey"/>'s node when the head has one. <paramref name="random"/> is for a seeded pick; null uses the director's own. Null when that level is zero.
+    /// </summary>
+    public SoundShot? DockingShot(DockingSoundKind kind, string? partKey = null, Random? random = null)
+    {
+        var volume = SoundRules.Gain(Mix, SoundCategory.Effects);
+        return volume > 0.0 ? new SoundShot(DockingSoundRules.ClipFor(kind, random ?? _dockingRandom), SoundCategory.Effects, volume, 1.0, partKey) : null;
+    }
+
     /// <summary>Plan 480: the boom of a destroyed piece (<see cref="ExplosionRules.BoomClip"/> at its scale's volume and pitch) at the effects slider's level; null when that is silent.</summary>
     public SoundShot? ExplosionShot(double scale, int variant)
     {

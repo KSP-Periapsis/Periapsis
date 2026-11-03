@@ -294,6 +294,16 @@ public sealed class AudioTests
 
     [Trait("Tier", "Install")]
     [InstallFact]
+    public void DockingClipsOfPlan1459LoadFromTheInstall()
+    {
+        var loader = new InstallAudioLoader(KspCorpus.InstallRootRequired);
+        var names = Enumerable.Range(1, 8).Select(n => "couple" + n).Append("sound_release_quick").ToList();
+        var failed = names.Select(n => (Name: n, Result: loader.Load(n))).Where(x => !x.Result.IsLoaded).Select(x => x.Name + ": " + x.Result.Status + " " + x.Result.Detail).ToList();
+        Assert.True(failed.Count == 0, string.Join("; ", failed));
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
     public void InstallClipsDecodeToTheirDeclaredShape()
     {
         var root = KspCorpus.InstallRootRequired;

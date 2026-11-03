@@ -4965,6 +4965,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return false;
         }
         ContractsDocked(dockedA, dockedB);
+        NoteDockingSound(DockingSoundKind.Latch, result.HostPortId); // plan 1459
 
         TargetVesselIndex = null;
         // Plan 286: with the target gone the docking view (target velocity on the navball) has nothing to show; back to the automatic view.
