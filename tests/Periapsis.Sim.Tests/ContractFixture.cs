@@ -335,6 +335,24 @@ internal sealed class ContractFixture
 
         public void AwardExperience(string name, double points) => Awards.Add((name, points));
 
+        // plan 1441: SpawnVessel
+        public List<ContractVesselSpec> SpawnedVessels { get; } = new();
+
+        public List<string> VesselsRemoved { get; } = new();
+
+        /// <summary>The name of a vessel this host cannot place (null: all can).</summary>
+        public string? FailSpawnOf { get; set; }
+
+        public string? SpawnContractVessel(ContractVesselSpec spec)
+        {
+            if (!Succeeds || spec.Name == FailSpawnOf)
+                return null;
+            SpawnedVessels.Add(spec);
+            return "spawned-" + SpawnedVessels.Count;
+        }
+
+        public void RemoveContractVessel(string vesselKey) => VesselsRemoved.Add(vesselKey);
+
         public List<(string Key, bool Owned)> Ownership { get; } = new();
 
         public void SetVesselOwned(string vesselKey, bool owned) => Ownership.Add((vesselKey, owned));

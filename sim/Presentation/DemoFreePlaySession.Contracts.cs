@@ -938,6 +938,10 @@ public sealed partial class DemoFreePlaySession
         public string? SpawnStrandedCabin(string vesselName, string partName, string person, string body, double altitudeMetres) =>
             _session.SpawnStrandedCabin(vesselName, partName, person, body, altitudeMetres);
 
+        public string? SpawnContractVessel(ContractVesselSpec spec) => _session.SpawnContractVessel(spec);
+
+        public void RemoveContractVessel(string vesselKey) => _session.RemoveContractVessel(vesselKey);
+
         public bool AddTourists(IReadOnlyList<string> names) => _session.AddTourists(names);
 
         public void RemoveTourists(IReadOnlyList<string> names) => _session.RemoveTourists(names);

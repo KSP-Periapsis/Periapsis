@@ -112,6 +112,10 @@ public sealed class ConfigContractData
     [JsonProperty("away", NullValueHandling = NullValueHandling.Ignore)]
     public List<string>? Away { get; set; }
 
+    /// <summary>Plan 1441: the vessels the contract's <c>SpawnVessel</c> behaviours put in the world at the accept; null before.</summary>
+    [JsonProperty("vessels", NullValueHandling = NullValueHandling.Ignore)]
+    public List<ConfigSpawnedVessel>? Vessels { get; set; }
+
     /// <summary>Every name the roster has to keep while the contract is active: the made people and the watched ones.</summary>
     public IEnumerable<string> HeldPeople() => (People?.Select(p => p.Name) ?? Enumerable.Empty<string>()).Concat(Watched ?? Enumerable.Empty<string>());
 

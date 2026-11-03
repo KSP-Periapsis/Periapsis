@@ -149,7 +149,8 @@ public sealed partial class ContractEngine
             return null;
         try
         {
-            return ConfigKerbals.Spawn(new ConfigRun(c, data, type, set, world, _book, ut, Home), Host);
+            var run = new ConfigRun(c, data, type, set, world, _book, ut, Home);
+            return ConfigKerbals.Spawn(run, Host) ?? ConfigVessels.Spawn(run, Host); // plan 1441: and its SpawnVessel craft
         }
         catch (ExprException ex)
         {
@@ -161,7 +162,10 @@ public sealed partial class ContractEngine
     private void ConfigFinishPeople(Contract c, bool success)
     {
         if (c.Config is { } data)
+        {
             ConfigKerbals.Finish(data, Host, success);
+            ConfigVessels.Finish(data, _book, Host); // plan 1441
+        }
     }
 
     /// <summary>Runs the people behaviours (<c>RemoveKerbal</c>, <c>ChangeKerbalType</c>, <c>AwardExperience</c>) of one trigger once.</summary>

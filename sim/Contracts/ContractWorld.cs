@@ -82,6 +82,16 @@ public sealed record ContractBodyInfo(
     string? ParentName = null,
     BodyDifficulty? Difficulty = null);
 
+/// <summary>Plan 1441: the orbit of a vessel a configured contract places (the <c>ORBIT</c> node: <c>SMA</c> m, <c>ECC</c>, <c>INC</c>, <c>LPE</c>, <c>LAN</c> degrees, <c>MNA</c> radians, <c>EPH</c> the epoch in seconds, <c>REF</c> the body's index in the body list).</summary>
+public sealed record ContractVesselOrbit(double SemiMajorAxis, double Eccentricity, double InclinationDegrees, double ArgumentOfPeriapsisDegrees, double LongitudeOfNodeDegrees, double MeanAnomaly, double Epoch, int ReferenceIndex);
+
+/// <summary>
+/// Plan 1441: one vessel a configured contract's <c>SpawnVessel</c> behaviour places: <paramref name="Name"/>, the <paramref name="CraftUrl"/> (relative to <c>GameData</c>), the type, whether it is <paramref name="Owned"/>, and where: on
+/// <paramref name="Orbit"/>, or on the ground at the latitude and longitude (<paramref name="AltitudeMetres"/> null = on the terrain; <paramref name="HeightMetres"/> is added). <paramref name="Body"/> is the body's name when the
+/// contract gave one (it wins over the orbit's <c>REF</c>).
+/// </summary>
+public sealed record ContractVesselSpec(string Name, string CraftUrl, string VesselType, bool Owned, string? Body, ContractVesselOrbit? Orbit, double? Latitude, double? Longitude, double? AltitudeMetres, double HeightMetres);
+
 /// <summary>A part that a test contract can ask for.</summary>
 public sealed record ContractTestPart(string PartName, string Title, TestSubjectModule Module);
 
@@ -223,6 +233,17 @@ public interface IContractHost
 
     /// <summary>Plan 1429: a configured contract's <c>ChangeVesselOwnership</c>: the vessel with key <paramref name="vesselKey"/> becomes owned or unowned. The game keeps no such flag, so the default does nothing.</summary>
     void SetVesselOwned(string vesselKey, bool owned)
+    {
+    }
+
+    /// <summary>
+    /// Plan 1441 (<c>SpawnVessel</c>): puts the craft of <paramref name="spec"/> in the world (on rails, in orbit or on the ground) and returns the new vessel's key (the id a <see cref="VesselObservation"/> carries), or null
+    /// when it cannot (no such craft file, none of its parts known, an unknown body). The default does nothing.
+    /// </summary>
+    string? SpawnContractVessel(ContractVesselSpec spec) => null;
+
+    /// <summary>Plan 1441: takes a vessel <see cref="SpawnContractVessel"/> made out of the world again (its contract is over). The controlled vessel stays.</summary>
+    void RemoveContractVessel(string vesselKey)
     {
     }
 

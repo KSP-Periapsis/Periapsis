@@ -78,14 +78,13 @@ public class ConfigContractCorpusTests
         Assert.Equal(ExpectedTypes, report.Ready);
 
         // plan 1405: slices 1, 2 and 4 (people) and the SCANsat types have runtime bodies; what is still pending is slice 3 (waypoints, orbits), SpawnKerbal and SpawnVessel/ChangeVesselOwnership, DialogBox, CollectScience, PerformOrbitalSurvey and Monolith
-        Assert.InRange(report.Playable, PlayableAfterPeopleAndScan, ExpectedTypes);
+        _output.WriteLine("playable: " + report.Playable + " of " + report.Contracts.Count); // plan 1441: every contract type of the corpus has a runtime body now
+        Assert.Equal(ExpectedTypes, report.Playable);
         var pending = report.PendingTypes();
         Assert.Equal(0, pending.Count(p => p.Type.Kind == ConfigNodeKind.Requirement));
         _output.WriteLine("pending: " + string.Join(", ", pending.Select(p => p.Type.Kind + " " + p.Type.Name)));
     }
 
-    /// <summary>The playable count the registry gives with SCANsat after plan 1429 (plan 1405 left 62 of 105; waypoints 69, dialogs 84, CollectScience 97, orbits, SpawnKerbal and ChangeVesselOwnership 104).</summary>
-    private const int PlayableAfterPeopleAndScan = 104;
 
     /// <summary>
     /// Plan 1415: every <c>pqsCity</c> a pack names resolves to a placed surface object of the install (facilities included), and the longitudes of the packs' fixed waypoints are in the convention of those

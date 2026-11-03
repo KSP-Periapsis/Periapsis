@@ -76,7 +76,7 @@ public static class ConfigTypeRegistry
             t[(kind, name)] = new ConfigTypeInfo(kind, name, slice, implemented, all, subNodes.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal));
         }
         // plan 1405: the people types of slice 4 that have a runtime body, and the SCANsat ones (slice 7)
-        var bodiesBeyondSlice1 = new HashSet<string>(StringComparer.Ordinal) { "HasPassengers", "RecoverKerbal", "SCANsatCoverage", "SpawnPassengers", "RemoveKerbal", "ChangeKerbalType", "AwardExperience", "Expression", "VisitWaypoint", "WaypointGenerator", "DialogBox", "CollectScience", "ReachSpecificOrbit", "OrbitGenerator", "SpawnKerbal", "ChangeVesselOwnership" };
+        var bodiesBeyondSlice1 = new HashSet<string>(StringComparer.Ordinal) { "HasPassengers", "RecoverKerbal", "SCANsatCoverage", "SpawnPassengers", "RemoveKerbal", "ChangeKerbalType", "AwardExperience", "Expression", "VisitWaypoint", "WaypointGenerator", "DialogBox", "CollectScience", "ReachSpecificOrbit", "OrbitGenerator", "SpawnKerbal", "ChangeVesselOwnership", "SpawnVessel", "Monolith" };
         void P(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Parameter, name, slice, keys, subNodes, slice == 1 || bodiesBeyondSlice1.Contains(name));
         void R(string name, string keys, int slice = 2) => Add(ConfigNodeKind.Requirement, name, slice, keys, "", true);
         void B(string name, int slice, string keys, string subNodes = "") => Add(ConfigNodeKind.Behaviour, name, slice, keys, subNodes, bodiesBeyondSlice1.Contains(name));

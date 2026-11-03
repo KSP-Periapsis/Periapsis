@@ -331,6 +331,8 @@ public sealed partial class ConfigRun
             return ScanCoverageParameter(n);
         if (n.Type == "CollectScience")
             return CollectScience(n, st);
+        if (n.Type == "Monolith")
+            return MonolithParameter(st); // plan 1441
         var latch = Flag(n, "disableOnStateChange", _inGroup > 0);
         var key = v?.Key ?? "*";
         if (n.Type is "PlantFlag" or "VesselDestroyed")

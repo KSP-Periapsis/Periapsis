@@ -101,6 +101,7 @@ public static class ConfigRows
                 return $"Reach the orbit around {o.Body}: apoapsis {Metres(o.Apoapsis)}, periapsis {Metres(o.Periapsis)}, inclination {o.Inclination.ToString("0.#", Inv)} degrees";
             }
             case "NewVessel": return "Launch a new vessel";
+            case "Monolith": return "Investigate the monolith"; // the pack's own title [P, plan 1441]
             case "PlantFlag": return "Plant a flag";
             case "CollectScience": return "Collect science" + (Str(evaluator, n, "subject") is { Length: > 0 } sub ? ": " + sub : Str(evaluator, n, "experiment") is { Length: > 0 } exp ? ": " + exp : "");
             case "VesselDestroyed": return "Destroy the vessel";
