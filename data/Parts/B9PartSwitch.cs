@@ -498,7 +498,7 @@ public static class B9PartSwitch
     {
         if (raw is null || !raw.StartsWith('#') || Periapsis.Data.Localization.LocalizationDictionary.Ambient is not { } dictionary)
             return raw;
-        return dictionary.Lookup("en-us", raw.Trim()) is { Length: > 0 } text ? text : raw;
+        return dictionary.Lookup(Periapsis.Data.Localization.LocalizationDictionary.ActiveLanguage, raw.Trim()) is { Length: > 0 } text ? text : raw;
     }
 
     /// <summary>

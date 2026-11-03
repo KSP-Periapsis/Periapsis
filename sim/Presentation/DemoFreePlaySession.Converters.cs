@@ -448,7 +448,7 @@ public sealed partial class DemoFreePlaySession
         var name = module.ConverterName;
         if (string.IsNullOrEmpty(name))
             return "Converter " + (module.ModuleIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        const string Language = PartNameResolver.DefaultLanguage;
+        var Language = PartNameResolver.DefaultLanguage;
         if (Localization is { } loc && Data.Localization.LocalizationDictionary.IsAutoLocReference(name)
             && loc.KeyExists(Language, name))
         {

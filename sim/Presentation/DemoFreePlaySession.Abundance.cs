@@ -129,7 +129,7 @@ public sealed partial class DemoFreePlaySession
     {
         const string Key = "#autoLOC_6001069";
         var percent = (thresholdFraction * 100.0).ToString("0.##", CultureInfo.InvariantCulture);
-        const string Language = PartNameResolver.DefaultLanguage;
+        var Language = PartNameResolver.DefaultLanguage;
         if (Localization is { } loc && loc.KeyExists(Language, Key))
         {
             var text = loc.Resolve(Language, Key);

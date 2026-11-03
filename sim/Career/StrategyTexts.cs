@@ -37,7 +37,7 @@ public static class StrategyTuning
 /// </summary>
 public sealed class StrategyTexts
 {
-    private const string Language = "en-us";
+    private static string Language => LocalizationDictionary.ActiveLanguage;
 
     private readonly LocalizationDictionary? _dictionary;
     private readonly HashSet<string> _missing = new(StringComparer.Ordinal);

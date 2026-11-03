@@ -301,7 +301,7 @@ public static class ContractTextKeys
 /// <summary>Renders the install's contract texts (plan 421): a key and its arguments in, the player's language out; a key the dictionary lacks shows as the key and is listed in <see cref="Missing"/>.</summary>
 public sealed class ContractTexts
 {
-    private const string Language = "en-us";
+    private static string Language => LocalizationDictionary.ActiveLanguage;
 
     private static readonly Regex Possessive = new(@"<<(\d+)\^n>>", RegexOptions.Compiled);
     private static readonly Regex Counted = new(@"<<n:(\d+)>>", RegexOptions.Compiled);

@@ -103,6 +103,7 @@ public partial class BootFlow : Node
         JitTrace.StartIfRequested(); // plan 456
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
+        Periapsis.Data.Localization.LocalizationDictionary.LanguageOverride = ReadArg("-language"); // plan 1461: a check's language; the install's own is the rule
         _settingsPath = ReadArg("-content-settings");
         _savesRoot = SavesLocation.ResolveForCurrentOs(ReadArg("-saves"));
         var harness = ReadArg("-harness");

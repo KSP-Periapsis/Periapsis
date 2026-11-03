@@ -16,7 +16,7 @@ namespace Periapsis.Sim.Career;
 /// </summary>
 public sealed class CareerTexts
 {
-    private const string Language = "en-us";
+    private static string Language => LocalizationDictionary.ActiveLanguage;
 
     private readonly LocalizationDictionary? _dictionary;
     private readonly HashSet<string> _missing = new(StringComparer.Ordinal);

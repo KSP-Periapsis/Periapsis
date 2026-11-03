@@ -129,7 +129,7 @@ public sealed class LocalizationDictionary
     public bool TryLookup(string languageCode, string key, out string value)
     {
         Guard.ThrowIfNull(key);
-        if (_languages.TryGetValue(languageCode, out var map) && map.TryGetValue(key, out var v))
+        if (Find(languageCode, key) is { } v)
         {
             value = v;
             return true;
@@ -143,8 +143,74 @@ public sealed class LocalizationDictionary
     public string? Lookup(string languageCode, string key)
     {
         Guard.ThrowIfNull(key);
+        return Find(languageCode, key);
+    }
+
+    /// <summary>Plan 1461: the language every text is the source of, and the one a missing key falls back to.</summary>
+    public const string SourceLanguage = "en-us";
+
+    private static volatile string _activeLanguage = SourceLanguage;
+    private static volatile string? _languageOverride;
+
+    /// <summary>
+    /// Plan 1461: the language the game and mod text is read in: the install's own (<see cref="DetectInstallLanguage"/>) unless <see cref="LanguageOverride"/> or
+    /// <c>PERIAPSIS_LANGUAGE</c> names another. Every lookup of game or mod text names this, and falls back per key to <see cref="SourceLanguage"/>, then to the raw text.
+    /// </summary>
+    public static string ActiveLanguage
+    {
+        get => _activeLanguage;
+        set => _activeLanguage = string.IsNullOrWhiteSpace(value) ? SourceLanguage : value.Trim().ToLowerInvariant();
+    }
+
+    /// <summary>Plan 1461: a language forced for a check (the harness <c>-language</c> argument); null = none.</summary>
+    public static string? LanguageOverride
+    {
+        get => _languageOverride;
+        set => _languageOverride = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Plan 1461: the language block name of the install's stock <c>GameData/Squad/Localization/dictionary.cfg</c> (the store install holds only the language the player picked),
+    /// or null when that file or block is missing.
+    /// </summary>
+    public static string? DetectInstallLanguage(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        Guard.ThrowIfNull(database);
+        foreach (var file in database.CatalogueFiles)
+        {
+            if (!file.RelativePath.StartsWith("Squad/Localization/", StringComparison.OrdinalIgnoreCase)
+                || !file.RelativePath.EndsWith("dictionary.cfg", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var root in file.File!.Nodes)
+            {
+                if (!string.Equals(root.Name, "Localization", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (var langNode in root.Nodes)
+                    return langNode.Name.ToLowerInvariant();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Plan 1461: sets <see cref="ActiveLanguage"/> from the override, the environment, then the install; returns it.</summary>
+    public static string SelectActiveLanguage(Periapsis.Data.Content.ConfigDatabase database)
+    {
+        var chosen = _languageOverride
+            ?? Environment.GetEnvironmentVariable("PERIAPSIS_LANGUAGE")
+            ?? DetectInstallLanguage(database);
+        ActiveLanguage = chosen ?? SourceLanguage;
+        return ActiveLanguage;
+    }
+
+    /// <summary>Per key: <paramref name="languageCode"/>, then <see cref="SourceLanguage"/>; null when neither holds it.</summary>
+    private string? Find(string languageCode, string key)
+    {
         if (_languages.TryGetValue(languageCode, out var map) && map.TryGetValue(key, out var v))
             return v;
+        if (!string.Equals(languageCode, SourceLanguage, StringComparison.OrdinalIgnoreCase)
+            && _languages.TryGetValue(SourceLanguage, out var source) && source.TryGetValue(key, out var s))
+            return s;
         return null;
     }
 
@@ -217,13 +283,12 @@ public sealed class LocalizationDictionary
         if (!text.StartsWith('#') && !text.StartsWith("autoLOC", StringComparison.OrdinalIgnoreCase))
             return text;
         var key = text.StartsWith('#') ? text : "#" + text;
-        if (_ambient is { } dictionary && IsAutoLocReference(key) && dictionary.KeyExists("en-us", key) && dictionary.Resolve("en-us", key) is { Length: > 0 } resolved)
+        if (_ambient is { } dictionary && IsAutoLocReference(key) && dictionary.KeyExists(ActiveLanguage, key) && dictionary.Resolve(ActiveLanguage, key) is { Length: > 0 } resolved)
             return resolved;
         return null;
     }
 
-    public bool KeyExists(string languageCode, string key) =>
-        _languages.TryGetValue(languageCode, out var map) && map.ContainsKey(key);
+    public bool KeyExists(string languageCode, string key) => Find(languageCode, key) is not null;
 
     /// <summary>True if the string is a stock-style <c>#autoLOC_…</c> reference.</summary>
     public static bool IsAutoLocReference(string value) =>

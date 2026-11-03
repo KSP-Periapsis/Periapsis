@@ -111,7 +111,7 @@ public sealed partial class DemoFreePlaySession
         const string Key = "#autoLOC_6001056";
         var min = (minMetres / 1000.0).ToString("0.##", CultureInfo.InvariantCulture);
         var max = (maxMetres / 1000.0).ToString("0.##", CultureInfo.InvariantCulture);
-        const string Language = PartNameResolver.DefaultLanguage;
+        var Language = PartNameResolver.DefaultLanguage;
         if (Localization is { } loc && loc.KeyExists(Language, Key))
         {
             var text = loc.Resolve(Language, Key);

@@ -206,5 +206,5 @@ public sealed class ExperimentCatalogue
             Flag("requireAtmosphere"), Flag("requireNoAtmosphere"), required, results, unread);
     }
 
-    public const string DefaultLanguage = "en-us";
+    public static string DefaultLanguage => LocalizationDictionary.ActiveLanguage;
 }

@@ -73,7 +73,8 @@ public class LocalizationDictionaryTests
         var dict = LocalizationDictionary.Load(Fixture);
         Assert.Equal("Hello", dict.Lookup("en-us", "#autoLOC_1"));
         Assert.Equal("Bonjour", dict.Lookup("fr-fr", "#autoLOC_1"));
-        Assert.Null(dict.Lookup("fr-fr", "#autoLOC_2")); // not in fr-fr
+        Assert.Equal("Value <<1>> and <<2>>", dict.Lookup("fr-fr", "#autoLOC_2")); // plan 1461: not in fr-fr, so the en-us text
+        Assert.Null(dict.Lookup("fr-fr", "#autoLOC_99")); // in neither
     }
 
     [Fact]

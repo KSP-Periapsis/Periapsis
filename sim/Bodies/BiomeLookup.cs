@@ -22,7 +22,7 @@ public readonly record struct BiomeResult(string Name, string Key, string Displa
 public sealed class BiomeLookup
 {
     /// <summary>The language the display keys are resolved in.</summary>
-    public const string DefaultLanguage = "en-us";
+    public static string DefaultLanguage => LocalizationDictionary.ActiveLanguage;
 
     private readonly BiomeCatalogue _catalogue;
     private readonly Dictionary<(int BodyId, int Attribute), BiomeResult> _results = new();

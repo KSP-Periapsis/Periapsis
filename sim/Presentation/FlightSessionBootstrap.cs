@@ -372,6 +372,7 @@ public static class FlightSessionBootstrap
             if (database.CatalogueFiles.Any(f => f.File!.Nodes.Any(n => string.Equals(n.Name, "Localization", StringComparison.OrdinalIgnoreCase))))
             {
                 var dictionary = LocalizationDictionary.FromDatabase(database);
+                LocalizationDictionary.SelectActiveLanguage(database); // plan 1461
                 LocalizationDictionary.Ambient = dictionary; // plan 485
                 return dictionary;
             }

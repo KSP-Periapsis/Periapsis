@@ -32,7 +32,7 @@ public static class PartNameResolver
     /// The language tag used to resolve stock keys. The shipped dictionary only ships <c>en-us</c>
     /// (01 §4.4 / 10 §5); pass a different tag when a modded dictionary adds one.
     /// </summary>
-    public const string DefaultLanguage = "en-us";
+    public static string DefaultLanguage => LocalizationDictionary.ActiveLanguage;
 
     /// <summary>
     /// Resolve <paramref name="part"/> to its display name per the class rules.
@@ -42,8 +42,9 @@ public static class PartNameResolver
     public static string ResolveDisplayName(
         PartDefinition part,
         LocalizationDictionary? localization = null,
-        string language = DefaultLanguage)
+        string? language = null)
     {
+        language ??= DefaultLanguage;
         if (part is null)
             throw new ArgumentNullException(nameof(part));
 

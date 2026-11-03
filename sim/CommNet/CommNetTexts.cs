@@ -11,7 +11,7 @@ namespace Periapsis.Sim.CommNet;
 /// </summary>
 public sealed class CommNetTexts
 {
-    private const string Language = "en-us";
+    private static string Language => LocalizationDictionary.ActiveLanguage;
 
     /// <summary>"No Signal".</summary>
     public const string NoSignalKey = "#autoLOC_121427";
