@@ -122,4 +122,58 @@ public class MapPlannedApsides331Tests
         Assert.Equal(direct!.Count, viaStates!.Count);
         Assert.Equal(direct[0].Current.Count, viaStates[0].Current.Count);
     }
+
+    private static OrbitalElements Tilted(double a, double e, double inclination) =>
+        new(a, e, inclination, 0.0, 0.0, 0.0, 0.0, HomeId);
+
+    [Fact]
+    public void Plan1427_without_a_target_the_orbit_after_a_node_has_equator_nodes_and_its_inclination()
+    {
+        // Circular equatorial orbit; a normal burn of v*tan(i) turns the plane by i = atan(dv / v) (by hand: v = 2246.14 m/s, dv = 400 -> 10.10 degrees).
+        const double r = 700_000.0;
+        var world = HomeWorld(new RailsVessel(HomeId, Elements(r, 0.0), 0.0));
+        var plan = new ManoeuvrePlan();
+        Assert.True(plan.TryAddNode(1000.0, 0.0, 400.0, 0.0, 0.0, Elements(r, 0.0), out _));
+        var set = new OrbitLines().Sample(world, Query(plan));
+        var an = Assert.Single(set.PlannedMarkers, m => m.Kind == OrbitMarkerKind.AscendingNode);
+        var dn = Assert.Single(set.PlannedMarkers, m => m.Kind == OrbitMarkerKind.DescendingNode);
+        Assert.Equal(0, an.NodeIndex);
+        Assert.Equal("AN 10°", an.Label);
+        Assert.Equal("DN 10°", dn.Label);
+        // On the equator (z = 0), opposite sides of the body.
+        Assert.True(System.Math.Abs(an.Position.Z) < 1.0 && System.Math.Abs(dn.Position.Z) < 1.0);
+        Assert.Equal(-1.0, Vec3.Dot(an.Position.Normalized, dn.Position.Normalized), 6);
+        // The vessel's own equatorial orbit has no nodes.
+        Assert.DoesNotContain(set.Markers, m => m.Kind == OrbitMarkerKind.AscendingNode);
+    }
+
+    [Fact]
+    public void Plan1427_with_a_target_the_nodes_and_inclination_are_those_of_the_orbit_after_the_node_against_the_target()
+    {
+        // The target flies the equatorial plane too; the vessel starts 10 degrees off it. A normal burn that cancels it leaves a planned orbit coplanar with the target (no nodes);
+        // a burn that doubles the tilt shows about 20 degrees against the target, and the nodes are on the line the two planes share.
+        const double r = 700_000.0;
+        var world = HomeWorld(new RailsVessel(HomeId, Tilted(r, 0.0, 10.0 * System.Math.PI / 180.0), 0.0));
+        world.AddVessel(new RailsVessel(HomeId, Elements(r + 50_000.0, 0.0), 0.0));
+        var query = Query(new ManoeuvrePlan());
+        query.TargetVessel = 1;
+
+        var plan = new ManoeuvrePlan();
+        Assert.True(plan.TryAddNode(1000.0, 0.0, 0.0, 0.0, 0.0, world.Vessels[0].Vessel.Elements, out _));
+        query.Plan = plan;
+        var set = new OrbitLines().Sample(world, query);
+        // The relative nodes of the vessel's own orbit are there (10 degrees); a node with no burn adds none of its own.
+        Assert.Contains(set.Markers, m => m.Kind == OrbitMarkerKind.AscendingNode && m.Label == "AN 10°");
+        Assert.DoesNotContain(set.PlannedMarkers, m => m.Kind == OrbitMarkerKind.AscendingNode);
+
+        var tilting = new ManoeuvrePlan();
+        Assert.True(tilting.TryAddNode(1000.0, 0.0, 400.0, 0.0, 0.0, world.Vessels[0].Vessel.Elements, out _));
+        query.Plan = tilting;
+        set = new OrbitLines().Sample(world, query);
+        var planned = Assert.Single(set.PlannedMarkers, m => m.Kind == OrbitMarkerKind.AscendingNode);
+        Assert.Equal(0, planned.NodeIndex);
+        Assert.StartsWith("AN ", planned.Label);
+        Assert.NotEqual("AN 10°", planned.Label);
+        Assert.True(System.Math.Abs(planned.Position.Z) < 1.0, "on the target's (equatorial) plane");
+    }
 }

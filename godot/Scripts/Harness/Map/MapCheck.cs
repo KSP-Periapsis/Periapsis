@@ -395,6 +395,8 @@ public sealed partial class MapCheck
                 break;
             case 241:
                 Markers739Sample(t);
+                break;            case 242 or 243:
+                Nodes1427Sample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();

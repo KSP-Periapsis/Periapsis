@@ -64,6 +64,37 @@ public sealed partial class MapCheck
             Fail("no closest approach between the two near circular orbits");
         _report["markers739"] = rows;
         _saveShot(System.IO.Path.Combine(_outDir, "map-markers739.png"));
+        // Plan 1427: a node that turns the plane; the planned orbit gets its own AN/DN against the target, then (no target) against the equator.
+        var vessel = _session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].Vessel;
+        if (!_session.ManoeuvrePlan.TryAddNode(_session.UniversalTime + 600.0, 0.0, 300.0, 0.0, _session.UniversalTime, vessel.Elements, out var reason))
+            Fail("could not add the node: " + reason);
+        _nextAt = t + 2.0;
+        _step = 242;
+    }
+
+    private void Nodes1427Sample(double t)
+    {
+        if (t < _nextAt - 1e-9)
+            return;
+        var screen = _map.Markers.Screen;
+        var withTarget = _step == 242;
+        var rows = new Dictionary<string, object?>();
+        foreach (var key in new[] { "an0", "dn0" })
+        {
+            var shown = screen.ContainsKey(key);
+            rows[key] = new Dictionary<string, object?> { ["shown"] = shown, ["text"] = _map.Markers.Texts.GetValueOrDefault(key) };
+            if (!shown)
+                Fail((withTarget ? "with a target: " : "without a target: ") + "the planned marker " + key + " is not shown");
+        }
+        _report[withTarget ? "nodes1427Target" : "nodes1427Equator"] = rows;
+        _saveShot(System.IO.Path.Combine(_outDir, withTarget ? "map-nodes1427-target.png" : "map-nodes1427-equator.png"));
+        if (withTarget)
+        {
+            _session.ClearTarget();
+            _nextAt = t + 2.0;
+            _step = 243;
+            return;
+        }
         _done = true;
         _finish();
     }

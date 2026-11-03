@@ -522,7 +522,7 @@ public sealed partial class MapView : Node3D
     }
 
     /// <summary>The marker key of a planned orbit's apsis: "pe3" / "ap3" for node 3 (the vessel's own are "pe" / "ap").</summary>
-    public static string PlannedKey(OrbitMarker marker) => (marker.Kind == OrbitMarkerKind.Periapsis ? "pe" : "ap") + marker.NodeIndex;
+    public static string PlannedKey(OrbitMarker marker) => (marker.Kind switch { OrbitMarkerKind.Periapsis => "pe", OrbitMarkerKind.AscendingNode => "an", OrbitMarkerKind.DescendingNode => "dn", _ => "ap" }) + marker.NodeIndex;
 
     // ---- input ----------------------------------------------------------------------------------------------------------------------
 
@@ -833,9 +833,15 @@ public sealed partial class MapView : Node3D
         // Plan 331: the apsides of each planned orbit (after a manoeuvre node), as the vessel's own, keyed by node.
         foreach (var marker in _set.PlannedMarkers)
         {
-            var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
+            var colour = marker.Kind switch
+            {
+                OrbitMarkerKind.Periapsis => UiTheme.MapPeriapsis,
+                OrbitMarkerKind.AscendingNode => UiTheme.MapRelativeAscending,
+                OrbitMarkerKind.DescendingNode => UiTheme.MapRelativeDescending,
+                _ => UiTheme.MapApoapsis,
+            };
             _markers.Place(PlannedKey(marker), MapPosition(marker.Position), _camera,
-                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true, labelOutline: OpaqueRing(UiTheme.MapVesselOrbit));
+                colour, marker.Label, dot: true, pill: true, labelOutline: OpaqueRing(UiTheme.MapVesselOrbit));
         }
 
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.patches"))

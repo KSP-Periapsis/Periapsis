@@ -1026,7 +1026,7 @@ public sealed class OrbitLines
             }
             set.NodeMarkers.Add(new ManoeuvreNodeMarker(i, i == plan.SelectedIndex, position, direction, dvMagnitude));
             if (dvMagnitude >= UnchangedOrbitDeltaV)
-                AddPlannedApsides(world, i, centre - query.Origin, set);
+                AddPlannedApsides(world, query, i, centre - query.Origin, set);
         }
     }
 
@@ -1047,7 +1047,7 @@ public sealed class OrbitLines
     /// Plan 331: the periapsis and apoapsis of the orbit after node <paramref name="i"/> (its post-burn elements about the body it is then in), as the vessel's own
     /// orbit has them. <paramref name="shift"/> is the attractor's position from the set's origin.
     /// </summary>
-    private void AddPlannedApsides(SimWorld world, int i, Vec3 shift, OrbitLineSet set)
+    private void AddPlannedApsides(SimWorld world, in OrbitLineQuery query, int i, Vec3 shift, OrbitLineSet set)
     {
         if (_ghostStates is not { } states || i + 1 >= states.Count)
             return;
@@ -1069,6 +1069,27 @@ public sealed class OrbitLines
         if (ap is Vec3 apPosition && !AlreadyMarked(set, i - 1, OrbitMarkerKind.Apoapsis, shift + apPosition))
             set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apPosition.Magnitude - radius,
                 MarkerLabel(OrbitMarkerKind.Apoapsis, apPosition.Magnitude - radius), i));
+        AddPlannedNodes(world, query, i, attractor, after, shift, set);
+    }
+
+    /// <summary>The plane normal an orbit's nodes are taken against when there is no target: the equator's (the pole axis).</summary>
+    public static readonly Vec3 EquatorNormal = new(0.0, 0.0, 1.0);
+
+    /// <summary>
+    /// Plan 1427: the ascending and descending nodes of the orbit after node <paramref name="i"/> and its inclination: against the target's orbital plane when there is a target
+    /// (live while the node is dragged, as the planned orbit is), else against the equator.
+    /// </summary>
+    private static void AddPlannedNodes(SimWorld world, in OrbitLineQuery query, int i, BodyRecord attractor, RailsVessel after, Vec3 shift, OrbitLineSet set)
+    {
+        var ut = world.UniversalTime;
+        var normal = TargetPlaneNormal(world, query, query.VesselIndex, after.DominantBodyId, attractor.Mu, ut) ?? EquatorNormal;
+        if (RelativeNodes.Compute(attractor.Mu, after.Elements, normal, ut) is not { } nodes)
+            return;
+        var radius = attractor.EquatorialRadius ?? 0.0;
+        var degrees = nodes.RelativeInclinationRadians * 180.0 / System.Math.PI;
+        var angle = degrees.ToString(degrees < 10.0 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + "°";
+        set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.AscendingNode, shift + nodes.AscendingPosition, nodes.AscendingPosition.Magnitude - radius, "AN " + angle, i));
+        set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.DescendingNode, shift + nodes.DescendingPosition, nodes.DescendingPosition.Magnitude - radius, "DN " + angle, i));
     }
 
     /// <summary>
@@ -1351,15 +1372,7 @@ public sealed class OrbitLines
         if (Find(world.Bodies, vessel.DominantBodyId) is not BodyRecord attractor || attractor.Mu <= 0.0 || !world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var centre))
             return;
         var ut = world.UniversalTime;
-        Vec3 targetNormal;
-        if (query.TargetVessel >= 0 && query.TargetVessel != index && query.TargetVessel < world.Vessels.Count
-            && world.Vessels[query.TargetVessel].Kind != VesselKind.GroundFixture && world.Vessels[query.TargetVessel].LandedBodyFixed is null
-            && world.Vessels[query.TargetVessel].Vessel.DominantBodyId == vessel.DominantBodyId
-            && world.Vessels[query.TargetVessel].Vessel.Elements.Eccentricity < 1.0)
-            targetNormal = RelativeNodes.AngularMomentum(attractor.Mu, world.Vessels[query.TargetVessel].Vessel.Elements, ut);
-        else if (query.TargetBody >= 0 && Find(world.Bodies, query.TargetBody) is BodyRecord moon && moon.ParentId == vessel.DominantBodyId && moon.Ephemeris is BodyEphemeris eph)
-            targetNormal = RelativeNodes.AngularMomentum(attractor.Mu, eph.Elements, ut);
-        else
+        if (TargetPlaneNormal(world, query, index, vessel.DominantBodyId, attractor.Mu, ut) is not Vec3 targetNormal)
             return;
         if (RelativeNodes.Compute(attractor.Mu, vessel.Elements, targetNormal, ut) is not { } nodes)
             return;
@@ -1368,6 +1381,19 @@ public sealed class OrbitLines
         var angle = degrees.ToString(degrees < 10.0 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + "°";
         set.Markers.Add(new OrbitMarker(OrbitMarkerKind.AscendingNode, shift + nodes.AscendingPosition, nodes.AscendingPosition.Magnitude - (attractor.EquatorialRadius ?? 0.0), "AN " + angle, VesselIndex: index));
         set.Markers.Add(new OrbitMarker(OrbitMarkerKind.DescendingNode, shift + nodes.DescendingPosition, nodes.DescendingPosition.Magnitude - (attractor.EquatorialRadius ?? 0.0), "DN " + angle, VesselIndex: index));
+    }
+
+    /// <summary>Plan 739: the normal of the target's orbital plane about body <paramref name="bodyId"/> (a vessel about it, or a moon orbiting it), or null without such a target.</summary>
+    private static Vec3? TargetPlaneNormal(SimWorld world, in OrbitLineQuery query, int index, int bodyId, double mu, double ut)
+    {
+        if (query.TargetVessel >= 0 && query.TargetVessel != index && query.TargetVessel < world.Vessels.Count
+            && world.Vessels[query.TargetVessel].Kind != VesselKind.GroundFixture && world.Vessels[query.TargetVessel].LandedBodyFixed is null
+            && world.Vessels[query.TargetVessel].Vessel.DominantBodyId == bodyId
+            && world.Vessels[query.TargetVessel].Vessel.Elements.Eccentricity < 1.0)
+            return RelativeNodes.AngularMomentum(mu, world.Vessels[query.TargetVessel].Vessel.Elements, ut);
+        if (query.TargetBody >= 0 && Find(world.Bodies, query.TargetBody) is BodyRecord moon && moon.ParentId == bodyId && moon.Ephemeris is BodyEphemeris eph)
+            return RelativeNodes.AngularMomentum(mu, eph.Elements, ut);
+        return null;
     }
 
     private void SampleVessel(SimWorld world, in OrbitLineQuery query, OrbitLodTier tier, int index, OrbitLineSet set, bool landedOrCrashed)
