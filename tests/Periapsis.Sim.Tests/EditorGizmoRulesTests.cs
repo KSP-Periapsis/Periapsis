@@ -187,6 +187,62 @@ public class EditorGizmoRulesTests
         Near(-0.8, eb.AssemblyPose.Position.X);
     }
 
+    // ---- plan 1433: local and absolute axes ----------------------------------------------------------------------------------
+
+    [Fact]
+    public void Local_move_axes_follow_the_part_turn_and_absolute_ones_do_not()
+    {
+        var turn = Quat.FromAxisAngle(Vec3.UnitZ, System.Math.PI / 2); // own X -> world Y, own Y -> world -X
+        Near(new Vec3(0, 1, 0), EditorGizmoRules.MoveAxis(turn, 0, local: true));
+        Near(new Vec3(-1, 0, 0), EditorGizmoRules.MoveAxis(turn, 1, local: true));
+        Near(new Vec3(0, 0, -1), EditorGizmoRules.MoveAxis(turn, 2, local: true)); // the back arrow is own -Z, here still -Z
+        Near(new Vec3(1, 0, 0), EditorGizmoRules.MoveAxis(turn, 0, local: false));
+        Near(new Vec3(0, 0, -1), EditorGizmoRules.MoveAxis(turn, 2, local: false));
+        Near(new Vec3(0, 1, 0), EditorGizmoRules.RingAxis(turn, 0, local: true));
+        Near(new Vec3(1, 0, 0), EditorGizmoRules.RingAxis(turn, 0, local: false));
+        Near(new Vec3(0, 0, 1), EditorGizmoRules.RingAxis(turn, 2, local: false));
+    }
+
+    [Fact]
+    public void A_local_move_drag_slides_a_turned_part_along_its_own_axis()
+    {
+        var draft = new EditorAssemblyDraft();
+        var pod = draft.PlaceRoot("podA");
+        var a = draft.AttachAt(pod, Node(Pod, "node_attach"), "tankA", Node(Tank, "node_attach"), new Pose(new Vec3(0.5, 0, 0), Quat.Identity));
+        var b = draft.AttachAt(pod, Node(Pod, "node_attach"), "tankA", Node(Tank, "node_attach"), new Pose(new Vec3(-0.5, 0, 0), Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI)));
+        draft.FormGroup(new[] { a, b });
+        // b's own X is the world's -X: grabbing at x = -0.5 and dragging to x = -0.8 moves it 0.3 along its own X, to x = -0.8; the twin a mirrors it to +0.8.
+        var drag = EditorGizmoDrag.Begin(draft, b, false, 0, new Vec3(-0.5, 0, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, null, local: true)!;
+        Near(new Vec3(-1, 0, 0), drag.DragAxis);
+        drag.Update(new Vec3(-0.8, 0, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, true);
+        draft.TryGetEntry(a, out var ea);
+        draft.TryGetEntry(b, out var eb);
+        Near(-0.8, eb.AssemblyPose.Position.X);
+        Near(0.8, ea.AssemblyPose.Position.X);
+        Near(0.3, drag.Amount);
+        // The same cursor travel in absolute mode runs along world X: the amount is the signed world distance, -0.3.
+        drag.Cancel();
+        var absolute = EditorGizmoDrag.Begin(draft, b, false, 0, new Vec3(-0.5, 0, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, null, local: false)!;
+        Near(new Vec3(1, 0, 0), absolute.DragAxis);
+        absolute.Update(new Vec3(-0.8, 0, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, true);
+        Near(-0.3, absolute.Amount);
+    }
+
+    [Fact]
+    public void A_local_move_along_a_quarter_turned_axis_goes_up_the_world()
+    {
+        var draft = new EditorAssemblyDraft();
+        var pod = draft.PlaceRoot("podA");
+        var a = draft.AttachAt(pod, Node(Pod, "node_attach"), "tankA", Node(Tank, "node_attach"), new Pose(new Vec3(0.5, 0, 0), Quat.FromAxisAngle(Vec3.UnitZ, System.Math.PI / 2)));
+        // Own X is world Y: dragging the arrow up the screen by 0.2 raises the part 0.2 and leaves X alone.
+        var drag = EditorGizmoDrag.Begin(draft, a, false, 0, new Vec3(0.5, 0, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, null, local: true)!;
+        Near(new Vec3(0, 1, 0), drag.DragAxis);
+        drag.Update(new Vec3(0.5, 0.2, -10), Vec3.UnitZ, Vec3.UnitZ, Vec3.UnitX, true);
+        draft.TryGetEntry(a, out var ea);
+        Near(0.5, ea.AssemblyPose.Position.X);
+        Near(0.2, ea.AssemblyPose.Position.Y);
+    }
+
     [Fact]
     public void A_part_that_is_not_on_the_craft_cannot_be_dragged()
     {

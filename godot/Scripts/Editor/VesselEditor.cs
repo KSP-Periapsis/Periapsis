@@ -1855,6 +1855,8 @@ public sealed partial class VesselEditor : Node
             _draft.ToggleMethod();
         else if (bindings.Matches("editor.toggle_surface_snap", key))
             _draft.ToggleSurfaceSnap();
+        else if (bindings.Matches("editor.toggle_gizmo_axes", key))
+            _draft.ToggleGizmoLocalAxes();
         else
             return;
         _symmetry.Refresh();

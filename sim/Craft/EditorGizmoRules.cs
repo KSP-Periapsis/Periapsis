@@ -7,8 +7,8 @@ namespace Periapsis.Sim.Craft;
 
 /// <summary>
 /// The offset gizmo's rules (plan 276), shared by the Unity and Godot editors; the heads only draw the arrows and rings, pick one and hand the cursor rays over. Everything is in the
-/// <b>assembly frame</b> (docs/23): a head converts its rays and its camera's forward and right into it first. A move drag slides the part along one axis, pinned to the assembly's own axes
-/// (X, Y and -Z: the back arrow reaches toward the viewer) whatever the part's turn; a rotate drag turns it about one of its own current axes about a pivot, in steps of
+/// <b>assembly frame</b> (docs/23): a head converts its rays and its camera's forward and right into it first. A move drag slides the part along one axis, along the part's own axes by default
+/// (plan 1433; the assembly's X, Y and -Z, the back arrow reaching toward the viewer, when the toggle is on absolute); a rotate drag turns it about one of its own current axes about a pivot, in steps of
 /// <see cref="RotationSnapDegrees"/> while snapping is on, and a move is clamped by the draft (<see cref="EditorAssemblyDraft.OffsetLimitMetres"/>). The maths is the Unity gizmo's, moved here
 /// unchanged: a plane through the drag axis that faces the camera, the ray's meeting with it projected onto the axis, and the grab offset subtracted.
 /// </summary>
@@ -25,13 +25,21 @@ public static class EditorGizmoRules
         _ => -Vec3.UnitZ,
     };
 
+    /// <summary>Plan 1433: the drag axis of a move arrow for a part turned by <paramref name="rotation"/>: its own axes (Z the back arrow, own -Z) when <paramref name="local"/>, else <see cref="MoveAxis(int)"/>.</summary>
+    public static Vec3 MoveAxis(Quat rotation, int axis, bool local) => local ? rotation.Rotate(MoveAxis(axis)) : MoveAxis(axis);
+
     /// <summary>The axis a rotate ring turns about (0 X, 1 Y, 2 Z): the part's own axis in the assembly frame.</summary>
-    public static Vec3 RingAxis(Quat rotation, int axis) => rotation.Rotate(axis switch
+    public static Vec3 RingAxis(Quat rotation, int axis) => rotation.Rotate(AssemblyAxis(axis));
+
+    /// <summary>Plan 1433: the ring's axis, the part's own (default) or the assembly's when <paramref name="local"/> is false.</summary>
+    public static Vec3 RingAxis(Quat rotation, int axis, bool local) => local ? RingAxis(rotation, axis) : AssemblyAxis(axis);
+
+    private static Vec3 AssemblyAxis(int axis) => axis switch
     {
         0 => Vec3.UnitX,
         1 => Vec3.UnitY,
         _ => Vec3.UnitZ,
-    });
+    };
 
     /// <summary>The meeting of a ray with a plane through <paramref name="point"/> with the given normal, or null when parallel or behind the origin (the ray must meet it ahead).</summary>
     public static Vec3? RayPlane(Vec3 rayOrigin, Vec3 rayDirection, Vec3 point, Vec3 normal)
@@ -159,7 +167,7 @@ public sealed class EditorGizmoDrag
     /// <see cref="EditorGizmoRules.RotationPivot"/>). Null when the entry is unknown or is not connected to the root (a parked part cannot be moved).
     /// </summary>
     public static EditorGizmoDrag? Begin(
-        EditorAssemblyDraft draft, string entryId, bool rotate, int axis, Vec3 rayOrigin, Vec3 rayDirection, Vec3 cameraForward, Vec3 cameraRight, Vec3? pivotNodeLocal)
+        EditorAssemblyDraft draft, string entryId, bool rotate, int axis, Vec3 rayOrigin, Vec3 rayDirection, Vec3 cameraForward, Vec3 cameraRight, Vec3? pivotNodeLocal, bool local = true)
     {
         if (!draft.TryGetEntry(entryId, out var entry) || !draft.IsConnectedToRoot(entryId))
             return null;
@@ -170,11 +178,11 @@ public sealed class EditorGizmoDrag
         if (rotate)
         {
             var pivot = EditorGizmoRules.RotationPivot(start, pivotNodeLocal);
-            var ringAxis = EditorGizmoRules.RingAxis(start.Rotation, axis);
+            var ringAxis = EditorGizmoRules.RingAxis(start.Rotation, axis, local);
             var vector = EditorGizmoRules.RingVector(rayOrigin, rayDirection, pivot, ringAxis, cameraRight);
             return new EditorGizmoDrag(draft, entryId, true, axis, start, pivot, ringAxis, baseline, 0, vector);
         }
-        var moveAxis = EditorGizmoRules.MoveAxis(axis);
+        var moveAxis = EditorGizmoRules.MoveAxis(start.Rotation, axis, local);
         var grab = EditorGizmoRules.AxisParameter(rayOrigin, rayDirection, start.Position, moveAxis, cameraForward);
         return new EditorGizmoDrag(draft, entryId, false, axis, start, start.Position, moveAxis, baseline, grab, default);
     }

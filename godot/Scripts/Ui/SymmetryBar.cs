@@ -18,6 +18,7 @@ public sealed partial class SymmetryBar : Control
     private HBoxContainer? _method;
     private HBoxContainer? _count;
     private Button? _snap;
+    private Button? _axes;
     private Label? _state;
 
     public SymmetryBar(Func<EditorAssemblyDraft> draft) => _draft = draft;
@@ -65,6 +66,16 @@ public sealed partial class SymmetryBar : Control
             Refresh();
         };
         row.AddChild(_snap);
+        // Plan 1433: the gizmo's local/absolute axes toggle (F), the original's.
+        _axes = new Button { FocusMode = Control.FocusModeEnum.None, Name = "Axes" };
+        _axes.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+        UiKit.WithHotkey(_axes, "editor.toggle_gizmo_axes");
+        _axes.Pressed += () =>
+        {
+            _draft().ToggleGizmoLocalAxes();
+            Refresh();
+        };
+        row.AddChild(_axes);
         _state = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         row.AddChild(_state);
 
@@ -96,9 +107,11 @@ public sealed partial class SymmetryBar : Control
     /// <summary>Brings the buttons and the state line to the draft's tool state.</summary>
     public void Refresh()
     {
-        if (_method is null || _count is null || _snap is null || _state is null)
+        if (_method is null || _count is null || _snap is null || _state is null || _axes is null)
             return;
         var draft = _draft();
+        _axes.Text = draft.GizmoLocalAxes ? "Axes: Local" : "Axes: Absolute";
+        _axes.TooltipText = "Move and Rotate handles follow the part's own axes (Local) or the assembly's (Absolute)";
         UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, ShownCount(draft))));
         // Plan 561: Radial is the plane mirror, so only 1x and 2x exist; the other counts are greyed with the reason.
@@ -128,4 +141,7 @@ public sealed partial class SymmetryBar : Control
 
     /// <summary>The snap button.</summary>
     public Button? SnapButton => _snap;
+
+    /// <summary>The gizmo local/absolute axes button.</summary>
+    public Button? AxesButton => _axes;
 }

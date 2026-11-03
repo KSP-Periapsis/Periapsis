@@ -30,7 +30,7 @@ public class InputActionCatalogTests
         // 84 -> 95: plan 375 added flight.action_group_01..10 and flight.abort.
         // 95 -> 96: plan 395 added crew.eva_lamp (U) and moved crew.plant_flag to G.
         // 96 -> 97: plan 403 added camera.cycle_iva (C).
-        Assert.Equal(97, InputActionCatalog.All.Count);
+        Assert.Equal(98, InputActionCatalog.All.Count);
     }
 
     [Fact]

@@ -317,6 +317,8 @@ public static class InputActionCatalog
         list.Add(Action("editor.symmetry_cycle_count", "Cycle symmetry count", "X"));
         list.Add(Action("editor.symmetry_toggle_method", "Toggle symmetry method", "R"));
         list.Add(Action("editor.toggle_surface_snap", "Toggle surface snap", "C"));
+        // Plan 1433: the original's local/absolute gizmo toggle (F), for the Move and Rotate handles.
+        list.Add(Action("editor.toggle_gizmo_axes", "Toggle gizmo local/absolute axes", "F"));
         // Two of these are the same physical Escape polled twice in PlacementController, split by
         // _state (:234 Idle, :254 Placing). They stay separate actions so the display is honest about
         // both, but both are frozen: see ReasonEscapeProtocol.

@@ -77,7 +77,8 @@ public sealed partial class EditorCheck
             Check(Editor.InteriorReady, "the interior must be ready before the gizmo is used");
         });
 
-        // The Move tool, by input.
+        // The Move tool, by input. These checks read the assembly's X, so they run in absolute mode (plan 1433); the local mode has its own step below.
+        Do(() => Ed.Draft.GizmoLocalAxes = false);
         Do(() => PressTool(1));
         Do(() =>
         {
@@ -100,6 +101,7 @@ public sealed partial class EditorCheck
         Do(() => Restore());
 
         // The Rotate tool, by input.
+        Do(() => Ed.Draft.GizmoLocalAxes = true);
         Do(() => PressTool(2));
         Do(() => Check(Ed.Draft.HangarTool == EditorHangarTool.Rotate, "the Rotate button must set the Rotate tool"));
         Add(() => _stepSeconds > 0.1);
@@ -108,6 +110,18 @@ public sealed partial class EditorCheck
         Add(() => _stepSeconds > 0.1);
         Do(() => Shot("editor-gizmo-rotating.png"));
         Do(FinishRingDrag);
+        Do(() => Restore());
+
+        // Plan 1433: local and absolute axes on a turned sibling.
+        Do(() => PressTool(1));
+        Do(LocalAxesLocal);
+        Add(() => _stepSeconds > 0.1);
+        Do(() => Shot("editor-gizmo-axes-local.png"));
+        Do(LocalAxesLocalDrag);
+        Do(LocalAxesAbsolute);
+        Add(() => _stepSeconds > 0.1);
+        Do(() => Shot("editor-gizmo-axes-absolute.png"));
+        Do(LocalAxesAbsoluteDrag);
         Do(() => Restore());
 
         // Parity with the Unity head.
@@ -285,6 +299,73 @@ public sealed partial class EditorCheck
         Check(siblingError < 1e-9, $"a symmetry sibling must follow by the same local delta, off by {siblingError}");
         Check((sibling.Position - _siblingBefore.Position).Magnitude > 0.01, "the sibling must have moved");
         Shot("editor-gizmo-moved.png");
+    }
+
+    private void CheckArrowAxes(bool local)
+    {
+        var entry = Siblings()[0];
+        var frames = Ed.Scene.Frames;
+        for (var i = 0; i < 3; i++)
+        {
+            var want = frames.DirectionToGodot(EditorGizmoRules.MoveAxis(entry.AssemblyPose.Rotation, i, local)).Normalized();
+            var got = Gz.Handle(false, i).GlobalTransform.Basis.Y.Normalized();
+            Check((want - got).Length() < 1e-4, $"{(local ? "local" : "absolute")}: arrow {i} must point {want}, points {got}");
+        }
+        var turned = Math.Abs(Vec3.Dot(EditorGizmoRules.MoveAxis(entry.AssemblyPose.Rotation, 0, true), Vec3.UnitX)) < 0.999;
+        _report["axesSiblingTurned"] = turned;
+    }
+
+    private void LocalAxesLocal()
+    {
+        Ed.Draft.GizmoLocalAxes = true;
+        Gz.Select(Siblings()[0].EntryId);
+        CheckArrowAxes(true);
+    }
+
+    private void LocalAxesLocalDrag()
+    {
+        // A real move drag on the local X arrow slides the sibling along its own X (the pose rotation's X), nowhere else.
+        var before = Siblings()[0].AssemblyPose;
+        var g = Gz.Handle(false, 0).GlobalTransform;
+        var mid = Ed.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength * 0.5f, 0));
+        var tip = Ed.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength, 0));
+        var now = mid + (tip - mid).Normalized() * 40f;
+        LeftDown(mid);
+        Check(Gz.Dragging && Gz.Drag is { IsRotate: false, Axis: 0 }, "a press on the local X arrow must begin a move drag");
+        LeftMove(now);
+        var axis = EditorGizmoRules.MoveAxis(before.Rotation, 0, true);
+        Check((Gz.Drag!.DragAxis - axis).Magnitude < 1e-9, "the drag line must be the part's own X");
+        LeftUp(now);
+        var moved = Siblings()[0].AssemblyPose.Position - before.Position;
+        var along = Vec3.Dot(moved, axis);
+        var off = (moved - axis * along).Magnitude;
+        _report["axesLocalDragAlong"] = along;
+        _report["axesLocalDragOff"] = off;
+        Check(Math.Abs(along) > 0.01 && off < 1e-9, $"the local drag must move the part {along:F4} m along its own X and nowhere else (off by {off})");
+        Gz.Select(Siblings()[0].EntryId);
+    }
+
+    private void LocalAxesAbsolute()
+    {
+        Restore();
+        Ed.Draft.GizmoLocalAxes = false;
+        Gz.Select(Siblings()[0].EntryId);
+        CheckArrowAxes(false);
+    }
+
+    private void LocalAxesAbsoluteDrag()
+    {
+        var before = Siblings()[0].AssemblyPose;
+        var g = Gz.Handle(false, 0).GlobalTransform;
+        var mid = Ed.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength * 0.5f, 0));
+        var tip = Ed.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength, 0));
+        var now = mid + (tip - mid).Normalized() * 40f;
+        LeftDown(mid);
+        LeftMove(now);
+        LeftUp(now);
+        var moved = Siblings()[0].AssemblyPose.Position - before.Position;
+        Check(Math.Abs(moved.X) > 0.01 && Math.Abs(moved.Y) < 1e-9 && Math.Abs(moved.Z) < 1e-9, $"the absolute drag must move the part along world X only, moved {moved}");
+        Ed.Draft.GizmoLocalAxes = true;
     }
 
     private void EscapeCheck()

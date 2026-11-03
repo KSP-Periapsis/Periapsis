@@ -12,7 +12,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The offset gizmo of the vessel editor (plan 276), the counterpart of the Unity <c>EditorOffsetGizmo</c>: with the Move tool a selected part shows three arrows (red X, green Y, blue
-/// back Z, pinned to the assembly's axes), with Rotate three rings (about the part's own axes). A left press on a handle starts a drag; the part follows the cursor until the button is released
+/// back Z, along the part's own axes, or the assembly's when the local/absolute toggle is off, plan 1433), with Rotate three rings (likewise). A left press on a handle starts a drag; the part follows the cursor until the button is released
 /// (Escape cancels it). This class owns only the handles, the pick and the input: every rule is the shared <see cref="EditorGizmoDrag"/> / <see cref="EditorGizmoRules"/> (axis projection, ring angle and its
 /// snap, the pivot, the offset clamp, the symmetry set following), which work in the assembly frame, so the cursor ray and the camera's axes are converted through <see cref="EditorFrames"/> first.
 /// <para>The handle cluster sits beside the part, not on it: pushed past the part's box along the diagonal away from it, so no arrow starts inside the stack. It is drawn unshaded over everything, in the
@@ -123,7 +123,7 @@ public sealed partial class EditorGizmo : Node3D
             return false;
         var (origin, direction, forward, right) = Rays(cursor);
         Vec3? pivotNode = rotate ? PivotNodeLocal(entry) : null;
-        _drag = EditorGizmoDrag.Begin(draft, _selected, rotate, axis, origin, direction, forward, right, pivotNode);
+        _drag = EditorGizmoDrag.Begin(draft, _selected, rotate, axis, origin, direction, forward, right, pivotNode, draft.GizmoLocalAxes);
         return _drag is not null;
     }
 
@@ -270,8 +270,8 @@ public sealed partial class EditorGizmo : Node3D
         var move = tool == EditorHangarTool.Move;
         for (var i = 0; i < 3; i++)
         {
-            Orient(_arrows[i], frames.DirectionToGodot(EditorGizmoRules.MoveAxis(i)), anchor, scale);
-            Orient(_rings[i], frames.DirectionToGodot(EditorGizmoRules.RingAxis(pose.Rotation, i)), anchor, scale);
+            Orient(_arrows[i], frames.DirectionToGodot(EditorGizmoRules.MoveAxis(pose.Rotation, i, draft.GizmoLocalAxes)), anchor, scale);
+            Orient(_rings[i], frames.DirectionToGodot(EditorGizmoRules.RingAxis(pose.Rotation, i, draft.GizmoLocalAxes)), anchor, scale);
             _arrows[i].Visible = move;
             _rings[i].Visible = !move;
         }

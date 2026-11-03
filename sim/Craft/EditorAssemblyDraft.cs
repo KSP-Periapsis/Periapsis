@@ -154,6 +154,14 @@ public sealed partial class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Plan 1433: true (the default) when the Move and Rotate gizmos work along the selected part's own axes, false for the assembly's axes (the original's local/absolute toggle).
+    /// </summary>
+    public bool GizmoLocalAxes { get; set; } = true;
+
+    /// <summary>Flips <see cref="GizmoLocalAxes"/>.</summary>
+    public void ToggleGizmoLocalAxes() => GizmoLocalAxes = !GizmoLocalAxes;
+
+    /// <summary>
     /// Place (pick-up), Move, Rotate, or Re-root (plan 393: a click makes the part the root, <see cref="ReRoot"/>).
     /// </summary>
     public EditorHangarTool HangarTool
