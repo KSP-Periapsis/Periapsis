@@ -27,6 +27,9 @@ public enum GlowDriverKind
 
     /// <summary>Plan 1403: the clip is at its start while the part's engine runs in the mode named by <see cref="GlowDriverSpec.EngineName"/> and at its end in the other mode (a multi-state engine's reverser or nozzle animation).</summary>
     EngineMode,
+
+    /// <summary>Plan 1440: the position is a scalar the sim works out per colour animator (<see cref="GlowDriverSpec.ScalarId"/>): a heat loop's temperature over the radiator's range, or a resource's fill. Not lagged by the head.</summary>
+    Scalar,
 }
 
 /// <summary>
@@ -45,7 +48,7 @@ public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteC
 /// <param name="ResponseSpeed">The config's <c>responseSpeed</c> (0 for a heat animation, which has none).</param>
 /// <param name="EngineName">The config's <c>engineName</c> (plan 501): the engine mode the module follows (a turbojet's <c>Dry</c> and <c>Wet</c> modes each have their own nozzle clip and the heat clip is the <c>Wet</c> one), or null for every mode.</param>
 /// <param name="PlaysByPosition">False when the module says <c>affectTime = false</c> (the turbofan's fan spin: the config sets a speed, not a position); such a clip is not played by position (plan 501).</param>
-public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true, ColourDriver? Colour = null);
+public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true, ColourDriver? Colour = null, string? ScalarId = null);
 
 /// <summary>
 /// The glow-driving animation modules of a part, read from its config (plan 295). Stock engines declare their emissive glow as animations on the

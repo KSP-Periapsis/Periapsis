@@ -26,6 +26,12 @@ public sealed class World
     private readonly Dictionary<int, Vec3>? _bodyVelocities;
     private readonly bool _hasBodyEphemerides;
 
+    /// <summary>Plan 1440: the <c>name</c> of the MODULE node a saved part keeps the heat state of its modules in.</summary>
+    public const string PartStateModuleName = "PeriapsisHeatState";
+
+    /// <summary>Plan 1440: the session's hook that gives the saved state of a part's heat modules (name/value pairs by part instance id), or null for none. Set by the session that owns this world.</summary>
+    public Func<string, IReadOnlyList<ConfigPair>?>? PartStateWriter { get; set; }
+
     public World(
         IReadOnlyList<BodyRecord> bodies,
         IReadOnlyDictionary<int, Vec3> bodyPositionsInertial,
@@ -3222,7 +3228,15 @@ public sealed class World
         // Plan 663: the modules of the part this build does not implement, as the craft or save had them (their config and their state, unread).
         if (part.KeptModules is { } keptModules)
             foreach (var module in keptModules)
-                kids.Add(module);
+                if (!(module.GetValues("name") is { Count: > 0 } moduleNames && string.Equals(moduleNames[0].Trim(), PartStateModuleName, StringComparison.Ordinal)))
+                    kids.Add(module);
+        // Plan 1440: the part's heat state (loop temperatures, sink heat, reactor core) goes into one MODULE node of the session's making; the session reads it back when the part is first stepped.
+        if (PartStateWriter?.Invoke(part.PartInstanceId) is { Count: > 0 } heatState)
+        {
+            var stateKids = new List<ConfigElement> { new ConfigPair("name", PartStateModuleName) };
+            stateKids.AddRange(heatState);
+            kids.Add(new ConfigNode("MODULE", stateKids));
+        }
 
         return new ConfigNode("PART", kids);
     }

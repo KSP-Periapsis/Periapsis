@@ -216,6 +216,24 @@ public sealed partial class DemoFreePlaySession
                 ids.Add(parts[ws.Over[k]].PartInstanceId);
             ApplyOverheat(ids, body);
         }
+        ApplyLoopOverheat(body);
+    }
+
+    /// <summary>Plan 1440: parts whose heat loop stayed above their limit are destroyed by the same rule as a part above its own temperature limit.</summary>
+    private void ApplyLoopOverheat(BodyRecord body)
+    {
+        if (_loopOverheated is not { Count: > 0 } burnt)
+            return;
+        var ids = new List<string>(burnt.Count);
+        if (World.Vessels[PrimaryVesselIndex].AssemblyParts is { } now)
+            foreach (var id in burnt)
+                if (now.Any(p => string.Equals(p.PartInstanceId, id, StringComparison.Ordinal)))
+                    ids.Add(id);
+        burnt.Clear();
+        foreach (var id in ids)
+            _heatSimulation.State.Remove(Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation.StateKey(id, "overheatSeconds"));
+        if (ids.Count > 0)
+            ApplyOverheat(ids, body);
     }
 
     /// <summary>Everything one thermal step reads, built from the current state (plan 129 split it out so the budget can be read). The arrays are the workspace's, valid until the next build into it.</summary>

@@ -25,11 +25,15 @@ public sealed class HeatPartReadout
 }
 
 /// <summary>The outcome of one heat step of a vessel (plan 1431).</summary>
-public sealed record HeatStepResult(IReadOnlyList<HeatLoopResult> Loops, IReadOnlyDictionary<string, HeatPartReadout> Parts, double EcDrawRate);
+/// <param name="Loops">One result per loop.</param>
+/// <param name="Parts">What the loops did per part, for the part window.</param>
+/// <param name="EcDrawRate">Electric charge per second the devices need.</param>
+/// <param name="DestroyedParts">Plan 1440: the parts whose loop has stayed above their <c>maxTemp</c> for <see cref="HeatSimulation.OverheatDestroySeconds"/> (the session applies its stock overheat destruction to them).</param>
+public sealed record HeatStepResult(IReadOnlyList<HeatLoopResult> Loops, IReadOnlyDictionary<string, HeatPartReadout> Parts, double EcDrawRate, IReadOnlyList<string>? DestroyedParts = null);
 
 /// <summary>
 /// Keeps the loop temperatures between steps and runs <see cref="HeatLoopModel"/> (plan 1431). One per session; keys carry the part id, so a vessel that is staged or docked keeps the
-/// temperatures of the parts it still has (a loop's temperature is the mean of its members' last value). Not saved: a loaded vessel starts at <see cref="InitialTemperature"/> <b>[H]</b>.
+/// temperatures of the parts it still has (a loop's temperature is the mean of its members' last value). Saved with the part (plan 1440: <see cref="Export"/>, <see cref="Import"/>); a loop with no history starts at <see cref="InitialTemperature"/> <b>[H]</b>.
 /// </summary>
 public sealed class HeatSimulation
 {
@@ -43,6 +47,42 @@ public sealed class HeatSimulation
 
     /// <summary>The key of a part's value in <see cref="State"/>.</summary>
     public static string StateKey(string partId, string key) => partId + "|" + key;
+
+    /// <summary>Plan 1440 <b>[H]</b>: how long a part's loop may stay above the part's <c>maxTemp</c> before the part is destroyed by the stock overheat rule, seconds. The mod itself damages only reactor cores; a loop has no thermal mass of the part, so the time is the project's.</summary>
+    public const double OverheatDestroySeconds = 5.0;
+
+    /// <summary>The key of a loop member's remembered temperature in the saved form (<c>member@loop</c>).</summary>
+    private const string MemberPrefix = "member@";
+
+    /// <summary>
+    /// Plan 1440: everything this simulation keeps for one part (device state, reactor core, sink heat, loop temperatures of its heat modules) as name/value pairs, for the save.
+    /// Empty when it keeps nothing for the part.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, double>> Export(string partId)
+    {
+        var prefix = partId + "|";
+        List<KeyValuePair<string, double>>? list = null;
+        foreach (var (key, value) in State)
+            if (key.StartsWith(prefix, StringComparison.Ordinal))
+                (list ??= new()).Add(new KeyValuePair<string, double>(key.Substring(prefix.Length), value));
+        var memberPrefix = partId + "#";
+        foreach (var (key, value) in _memberTemperatures)
+            if (key.StartsWith(memberPrefix, StringComparison.Ordinal))
+                (list ??= new()).Add(new KeyValuePair<string, double>(MemberPrefix + key.Substring(memberPrefix.Length), value));
+        return list is null ? Array.Empty<KeyValuePair<string, double>>() : list;
+    }
+
+    /// <summary>Plan 1440: the reverse of <see cref="Export"/>: puts a saved part's state back (a loaded vessel keeps its loop temperatures, its sink heat and its reactor core).</summary>
+    public void Import(string partId, IEnumerable<KeyValuePair<string, double>> pairs)
+    {
+        foreach (var (key, value) in pairs)
+        {
+            if (key.StartsWith(MemberPrefix, StringComparison.Ordinal))
+                _memberTemperatures[partId + "#" + key.Substring(MemberPrefix.Length)] = value;
+            else
+                State[StateKey(partId, key)] = value;
+        }
+    }
 
     /// <summary>Runs one step. Members and devices are the vessel's, from the part window's modules.</summary>
     public HeatStepResult Step(IReadOnlyList<HeatMember> members, IReadOnlyList<HeatDevice> devices, double dt, double environmentTemperature)
@@ -89,10 +129,37 @@ public sealed class HeatSimulation
             d.Publish(readout.Values);
             ec += d.EcDrawRate;
         }
-        return new HeatStepResult(loops, parts, ec);
+
+        // Plan 1440: a part whose loop stays above its maxTemp is destroyed (the stock overheat rule) once it has been so for OverheatDestroySeconds; a cooler loop forgives at the same rate.
+        List<string>? destroyed = null;
+        foreach (var m in members)
+        {
+            if (m.MaxTemperature <= 0.0)
+                continue;
+            var key = StateKey(m.PartId, "overheatSeconds");
+            State.TryGetValue(key, out var over);
+            over = byLoop[m.Loop].Temperature > m.MaxTemperature ? over + dt : Math.Max(0.0, over - dt);
+            if (over > 0.0)
+                State[key] = over;
+            else
+                State.Remove(key);
+            if (over >= OverheatDestroySeconds && (destroyed is null || !destroyed.Contains(m.PartId)))
+                (destroyed ??= new()).Add(m.PartId);
+        }
+        return new HeatStepResult(loops, parts, ec, destroyed);
     }
 
     private static string MemberKey(HeatMember m) => m.PartId + "#" + m.Loop.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>Plan 1440: the goal of a colour animator's scalar (by its <c>moduleID</c>) and how fast it moves there, per second (0 or less: at once).</summary>
+public readonly record struct ScalarGoal(string Id, double Goal, double RatePerSecond);
+
+/// <summary>Plan 1440: a module that drives a colour animator of its part (a radiator by its loop's temperature, a resource animator by a tank's fill). Implemented by behaviours; the session moves the scalars and the heads read them.</summary>
+public interface IScalarModule
+{
+    /// <summary>The scalar goals of this module this step.</summary>
+    IReadOnlyList<ScalarGoal> Scalars(IModuleStepContext context);
 }
 
 /// <summary>A part's heat module in the vessel's heat step (plan 1431): implemented by the behaviours that sit in a loop or act on one.</summary>

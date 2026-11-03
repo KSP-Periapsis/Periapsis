@@ -19,8 +19,9 @@ public readonly record struct GlowColor(float R, float G, float B);
 /// <param name="HeatRatio">Part temperature over its limit (kelvin over limit, as the heat tint reads it).</param>
 /// <param name="LightLevel">A light's brightness 0..1, already faded (plan 373); drives a <see cref="GlowDriverKind.LightSwitch"/> clip.</param>
 /// <param name="SecondaryMode">The part runs its secondary engine mode (plan 501); a clip that names an engine (<c>engineName</c>) follows its own mode only.</param>
+/// <param name="Scalars">Plan 1440: the part's module scalars by colour-animator id (a loop temperature or a resource level the sim worked out); drives a <see cref="GlowDriverKind.Scalar"/> channel.</param>
 /// <param name="ModuleState">Plan 1403: the part's module state position 0..1 as the sim integrated it (<c>RenderPartSnapshot.ModuleState</c>); drives a <see cref="GlowDriverKind.ModuleState"/> clip.</param>
-public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0, bool SecondaryMode = false, double ModuleState = 0.0);
+public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0, bool SecondaryMode = false, double ModuleState = 0.0, IReadOnlyDictionary<string, double>? Scalars = null);
 
 /// <summary>
 /// The runtime emissive glow of one part (plan 295): the animations its config declares (<see cref="PartGlowData"/>), each played at a position
@@ -413,19 +414,23 @@ public sealed class PartGlow
         GlowDriverKind.LightSwitch => SysMath.Clamp(inputs.LightLevel, 0.0, 1.0),
         GlowDriverKind.ModuleState => SysMath.Clamp(inputs.ModuleState, 0.0, 1.0),
         GlowDriverKind.EngineMode => inputs.SecondaryMode ? 1.0 : 0.0,
+        GlowDriverKind.Scalar => 0.0, // TargetOf reads it: it needs the driver's scalar id
         _ => HeatPosition(inputs.HeatRatio),
     };
 
     // Plan 1403: the target of one channel. A mode clip is at its start in the mode named at time zero (engineMode: 0 primary, 1 secondary) and at its end in the other.
-    private static double TargetOf(GlowDriverKind kind, int engineMode, in GlowInputs inputs)
+    private static double TargetOf(GlowDriverKind kind, int engineMode, in GlowInputs inputs, string? scalarId = null)
     {
+        // Plan 1440: a colour animator's position is its module scalar (a loop temperature or a resource level the sim worked out), by animator id.
+        if (kind == GlowDriverKind.Scalar)
+            return scalarId is not null && inputs.Scalars is { } scalars && scalars.TryGetValue(scalarId, out var scalar) ? SysMath.Clamp(scalar, 0.0, 1.0) : 0.0;
         if (kind != GlowDriverKind.EngineMode)
             return TargetPosition(kind, inputs with { EngineRunning = inputs.EngineRunning && ModeMatches(engineMode, inputs.SecondaryMode) });
         var secondary = inputs.SecondaryMode;
         return engineMode == AnyEngineMode ? (secondary ? 1.0 : 0.0) : (secondary == (engineMode == 1) ? 0.0 : 1.0);
     }
 
-    private static bool Unlagged(GlowDriverKind kind) => kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch or GlowDriverKind.ModuleState;
+    private static bool Unlagged(GlowDriverKind kind) => kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch or GlowDriverKind.ModuleState or GlowDriverKind.Scalar;
 
     /// <summary>The heat animation position for a temperature ratio: 0 up to <see cref="GlowDesign.HeatGlowStartRatio"/> (owner design, plan 690), 1 at the limit.</summary>
     public static double HeatPosition(double ratio) =>
@@ -446,7 +451,7 @@ public sealed class PartGlow
         foreach (var channel in _channels)
         {
             // Plan 501: a clip that names an engine follows that engine's mode only (a jet's Wet heat clip does not glow in Dry mode).
-            var target = TargetOf(channel.Spec.Kind, channel.EngineMode, inputs);
+            var target = TargetOf(channel.Spec.Kind, channel.EngineMode, inputs, channel.Spec.ScalarId);
             // A heat animation has no response speed: the temperature is already smooth.
             // Plan 690 (owner design): the lag is the config's, warmed up and cooled down at the design's scales.
             channel.Position = Unlagged(channel.Spec.Kind)
@@ -468,7 +473,7 @@ public sealed class PartGlow
                 motion.Position = phase - SysMath.Floor(phase);
                 continue;
             }
-            var motionTarget = TargetOf(motion.Spec.Kind, motion.EngineMode, inputs);
+            var motionTarget = TargetOf(motion.Spec.Kind, motion.EngineMode, inputs, motion.Spec.ScalarId);
             motion.Position = Unlagged(motion.Spec.Kind) ? motionTarget : Approach(motion.Position, motionTarget, motion.Spec.ResponseSpeed, deltaSeconds);
         }
     }

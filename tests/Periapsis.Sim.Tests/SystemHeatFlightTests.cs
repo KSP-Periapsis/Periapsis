@@ -58,8 +58,10 @@ public class SystemHeatFlightTests
         foreach (var (name, v) in byName)
             _out.WriteLine($"{name}: {v.Instances} modules on {v.Parts} parts, {(ModuleBehaviourRegistry.TryGet(name, out _) ? "behaviour" : "inert")}");
         _out.WriteLine($"SystemHeat-family module instances with a behaviour: {supported} of {total}; parts whose family modules all have one: {partsAllSupported} of {partsWithFamily}");
-        // The loop modules and the animator have a behaviour; the reactor, fuel container, engine, harvester, convector and resource animator are the next plans.
-        Assert.True(supported > 0 && supported < total);
+        // Plan 1431 gave the loop modules and the animator a behaviour (42 of 68); plan 1440 the reactor, the fuel container and the resource animator: every family module of the modded copy has one.
+        Assert.True(supported > 0 && supported <= total);
+        Assert.Equal(total, supported);
+        Assert.Equal(partsWithFamily, partsAllSupported);
         foreach (var name in new[] { "ModuleSystemHeat", "ModuleSystemHeatRadiator", "ModuleSystemHeatExchanger", "ModuleSystemHeatSink", "ModuleSystemHeatConverter", "ModuleSystemHeatColorAnimator" })
             Assert.True(ModuleBehaviourRegistry.TryGet(name, out _), name);
     }

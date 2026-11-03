@@ -1170,6 +1170,7 @@ public partial class Boot : Node3D
         // Plan 373: the part lights that are real lights are chosen by how bright they are from where the camera is, up to the graphics setting.
         _vessel.LightViewpoint = () => _camera?.GlobalPosition;
         _vessel.MaxActiveLights = SettingsOrOpen().Graphics.MaxActiveLights;
+        _vessel.ModuleScalars = () => _session.ModuleScalars.Count > 0 ? _session.ModuleScalars : null; // plan 1440
         _vessel.HeatRatios = () =>
         {
             var thermal = _session.ThermalReadouts;

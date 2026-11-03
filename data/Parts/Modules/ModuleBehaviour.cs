@@ -57,6 +57,9 @@ public interface IModuleStepContext
     /// <summary>Units of electric charge in the vessel's pool right now.</summary>
     double PoolCharge { get; }
 
+    /// <summary>Plan 1440: the capacity of the vessel's electric charge pool (0 when the session gives none): a reactor's automatic throttle follows how much of it is empty.</summary>
+    double PoolCapacity => 0.0;
+
     /// <summary>The value of this module's switch <paramref name="flag"/> (false when never set).</summary>
     bool Flag(string flag);
 

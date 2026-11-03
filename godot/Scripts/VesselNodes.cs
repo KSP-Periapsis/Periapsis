@@ -781,6 +781,11 @@ public sealed class VesselNodes
     /// <summary>The temperature over the limit of each part that has one, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
     public Func<IReadOnlyDictionary<string, double>?>? HeatRatios { get; set; }
 
+    /// <summary>Plan 1440: the colour animators' scalars of each part (a radiator's loop temperature over its range, a tank's fill), by part instance id then animator id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
+    public Func<IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>>?>? ModuleScalars { get; set; }
+
+    private IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>>? _moduleScalars;
+
     /// <summary>Plan 448: the ablator left as a fraction of full of each part that carries ablator, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
     public Func<IReadOnlyDictionary<string, double>?>? AblatorFractions { get; set; }
 
@@ -1063,6 +1068,7 @@ public sealed class VesselNodes
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.root-transform", ref lap);
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
+        _moduleScalars = ModuleScalars?.Invoke();
         _ablatorFractions = ForcedAblatorFraction is null ? AblatorFractions?.Invoke() : null;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.heat-ratios", ref lap);
         _plumeTime += deltaSeconds;
@@ -1300,7 +1306,8 @@ public sealed class VesselNodes
             var running = part.EngineRunning;
             // A solid motor burns at full thrust whatever the throttle says; the others follow it.
             var thrust = !running ? 0.0 : index < _plumes.Count && _plumes[index]?.Style == PlumeStyle.Solid ? 1.0 : ThrottleProvider?.Invoke() ?? 0.0;
-            glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio, SecondaryMode: part.EngineSecondaryMode, ModuleState: part.ModuleState));
+            glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio, SecondaryMode: part.EngineSecondaryMode, ModuleState: part.ModuleState,
+                Scalars: _moduleScalars is not null && part.PartInstanceId is { } scalarId && _moduleScalars.TryGetValue(scalarId, out var scalars) ? scalars : null));
         }
 
         PartLaps.Lap(5, ref ppLap);

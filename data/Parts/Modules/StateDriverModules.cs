@@ -73,13 +73,17 @@ public static class StateDriverModules
         }
     }
 
-    /// <summary><c>ModuleSystemHeatColorAnimator</c>: a colour that follows the temperature of the part's heat loop. The sim has no loop temperature yet (F8), so the part's own heat ratio stands in <b>[H]</b>.</summary>
+    /// <summary>
+    /// <c>ModuleSystemHeatColorAnimator</c> (plan 1440, <b>[P]</b>: published source, <c>ModuleSystemHeatColorAnimator.cs</c>): a colour whose position is a scalar that another module sets by this animator's
+    /// <c>moduleID</c> (a radiator: its loop's temperature over the radiator's range; a resource animator: a tank's fill). The sim works the scalar out (<c>IScalarModule</c>) and the heads read it as
+    /// <see cref="GlowDriverKind.Scalar"/>. The mod's own <c>animRate</c> smoothing of the colour is not applied: the scalar already moves at the radiator's <c>heatAnimationRate</c>.
+    /// </summary>
     private sealed class HeatColorAnimatorDefinition : ModuleBehaviourDefinition
     {
         public override string Name => "ModuleSystemHeatColorAnimator";
 
         public override IReadOnlyList<GlowDriverSpec> GlowDrivers(ConfigNode module, ConfigNode part) =>
-            new[] { new GlowDriverSpec(GlowDriverKind.Heat, string.Empty, 0.0, null, true, ColourOf(module)) };
+            new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, ColourOf(module), Text(module, "moduleID") ?? string.Empty) };
     }
 
     private static string? ClipOf(ConfigNode module) => Text(module, "EngineAnimationName");

@@ -800,6 +800,7 @@ public sealed partial class DemoFreePlaySession
     {
         _evaChuteSpec = evaChuteSpec;
         World = world;
+        world.PartStateWriter = ExportPartState; // plan 1440: heat state saved with the part
         BodiesSource = bodiesSource;
         CraftSource = craftSource;
         _thruster = thruster;

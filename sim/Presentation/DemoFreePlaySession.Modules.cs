@@ -26,6 +26,51 @@ public sealed partial class DemoFreePlaySession
     private readonly Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation _heatSimulation = new();
     private readonly Dictionary<string, Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout> _heatReadouts = new(StringComparer.Ordinal);
 
+    // Plan 1440: parts whose saved heat state was already read back into the simulation (once per part), the colour animators' scalars per part, and the parts a loop has burnt (the stock overheat rule takes them).
+    private readonly Dictionary<string, Periapsis.Data.Config.ConfigNode> _heatImported = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyDictionary<string, double>> _moduleScalars = new(StringComparer.Ordinal);
+    private List<string>? _loopOverheated;
+
+    /// <summary>Plan 1440: the colour animators' scalars (0..1) by part instance id, then by animator <c>moduleID</c>: a radiator's loop temperature over its range, a tank's fill. A head passes a part's dictionary to <c>GlowInputs.Scalars</c>.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> ModuleScalars => _moduleScalars;
+
+    /// <summary>The name of the MODULE node a saved part carries its heat state in (loop temperatures, sink heat, reactor core).</summary>
+    public const string HeatStateModuleName = Periapsis.Sim.World.World.PartStateModuleName;
+
+    /// <summary>Plan 1440: the heat state of a part for the save (<see cref="Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation.Export"/>), as config pairs; null when it has none.</summary>
+    private IReadOnlyList<Periapsis.Data.Config.ConfigPair>? ExportPartState(string partInstanceId)
+    {
+        var pairs = _heatSimulation.Export(partInstanceId);
+        if (pairs.Count == 0)
+            return null;
+        var list = new List<Periapsis.Data.Config.ConfigPair>(pairs.Count);
+        foreach (var (key, value) in pairs)
+            list.Add(new Periapsis.Data.Config.ConfigPair(key, value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        return list;
+    }
+
+    private void ImportPartState(string partInstanceId, IReadOnlyList<Periapsis.Data.Config.ConfigNode>? kept)
+    {
+        if (kept is null)
+            return;
+        foreach (var node in kept)
+        {
+            var names = node.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), HeatStateModuleName, StringComparison.Ordinal))
+                continue;
+            // Each saved state node is read once (by instance): a part whose kept list was rebuilt around the same node (a loop change) keeps what it has, a part loaded from a save brings a new node.
+            if (_heatImported.TryGetValue(partInstanceId, out var seen) && ReferenceEquals(seen, node))
+                continue;
+            _heatImported[partInstanceId] = node;
+            var pairs = new List<KeyValuePair<string, double>>();
+            foreach (var child in node.Children)
+                if (child is Periapsis.Data.Config.ConfigPair p && !string.Equals(p.Key, "name", StringComparison.Ordinal)
+                    && double.TryParse(p.Value.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                    pairs.Add(new KeyValuePair<string, double>(p.Key, v));
+            _heatSimulation.Import(partInstanceId, pairs);
+        }
+    }
+
     // The parts of a part list that carry a stepped module, built once per list instance (the list is replaced, never edited, when the craft changes; plan 394).
     private static readonly ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, IReadOnlyList<ModulePart>> ModulePartTables = new();
 
@@ -49,6 +94,7 @@ public sealed partial class DemoFreePlaySession
                         && double.TryParse(mt[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
                         maxTemp = parsed;
                     (found ??= new List<ModulePart>()).Add(new ModulePart(part.PartInstanceId, behaviours, maxTemp, part.KeptModules));
+                    ImportPartState(part.PartInstanceId, part.KeptModules); // plan 1440: a loaded part's loop temperatures, sink heat and reactor core
                 }
             }
             return found is null ? Array.Empty<ModulePart>() : found;
@@ -73,6 +119,7 @@ public sealed partial class DemoFreePlaySession
             _pool = other._pool;
             _kept = other._kept;
             Scan = other.Scan;
+            PoolCapacity = other.PoolCapacity;
             PartInstanceId = other.PartInstanceId;
             DeltaTime = other.DeltaTime;
         }
@@ -93,6 +140,7 @@ public sealed partial class DemoFreePlaySession
         public Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout? Heat { get; init; }
         public IDictionary<string, double>? HeatState { get; init; }
         public double PartMaxTemperature { get; init; }
+        public double PoolCapacity { get; init; }
         public double DeltaTime { get; }
         public string PartInstanceId { get; }
         public double PoolCharge => _pool;
@@ -135,6 +183,15 @@ public sealed partial class DemoFreePlaySession
             _flags is not null && _flags.TryGetValue(ConverterKey.ModuleFlag(PartInstanceId, _module, flag), out var on) && on;
     }
 
+    private static double PoolCapacityOf(ResourceInventory inventory)
+    {
+        var capacity = 0.0;
+        foreach (var t in inventory.Tanks)
+            if (string.Equals(t.Definition.Name, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal) && t.EcFlowMode == EcFlowMode.PoolOnly)
+                capacity += t.MaxAmount;
+        return capacity;
+    }
+
     private static double PoolChargeOf(ResourceInventory inventory)
     {
         var pool = 0.0;
@@ -161,11 +218,12 @@ public sealed partial class DemoFreePlaySession
         List<(string Key, bool Value)>? flagWrites = null;
         var current = inventory;
         var pool = PoolChargeOf(current);
+        var poolCapacity = PoolCapacityOf(current);
         foreach (var carrier in carriers)
         {
             foreach (var behaviour in carrier.Behaviours)
             {
-                var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature);
+                var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
                 var output = behaviour.Step(context);
                 made += System.Math.Max(0.0, output.EcGenerationRate);
                 taken += System.Math.Max(0.0, output.EcDrawRate);
@@ -185,26 +243,54 @@ public sealed partial class DemoFreePlaySession
                         (flagWrites ??= new List<(string, bool)>()).Add((ConverterKey.ModuleFlag(carrier.PartInstanceId, behaviour.ModuleName, f.Flag), f.Value));
             }
         }
-        taken += StepHeatLoops(entry, carriers, current, deltaTime, pool);
+        taken += StepHeatLoops(entry, carriers, current, deltaTime, pool, poolCapacity, vesselIndex == PrimaryVesselIndex);
+        StepModuleScalars(entry, carriers, current, deltaTime, pool, poolCapacity);
         if (flagWrites is not null)
             WriteModuleFlags(vesselIndex, entry, flagWrites);
         return (current, made, taken);
     }
 
     /// <summary>The context with the heat readout and state of its part (plan 1431).</summary>
-    private ModuleContext HeatContext(ModuleContext context, string partInstanceId, double maxTemperature) => new(context)
+    private ModuleContext HeatContext(ModuleContext context, string partInstanceId, double maxTemperature, double poolCapacity = 0.0) => new(context)
     {
         Heat = _heatReadouts.TryGetValue(partInstanceId, out var readout) ? readout : null,
         HeatState = _heatSimulation.State,
         PartMaxTemperature = maxTemperature,
+        PoolCapacity = poolCapacity,
     };
+
+    /// <summary>Plan 1440: moves the colour animators' scalars (a radiator's loop temperature over its range, a tank's fill) toward the goals the driving modules give.</summary>
+    private void StepModuleScalars(WorldVessel entry, IReadOnlyList<ModulePart> carriers, ResourceInventory inventory, double deltaTime, double pool, double poolCapacity)
+    {
+        foreach (var carrier in carriers)
+            foreach (var behaviour in carrier.Behaviours)
+            {
+                if (behaviour is not Periapsis.Data.Parts.Modules.SystemHeat.IScalarModule driver)
+                    continue;
+                var context = HeatContext(new ModuleContext(inventory, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
+                foreach (var goal in driver.Scalars(context))
+                {
+                    var own = _moduleScalars.TryGetValue(carrier.PartInstanceId, out var existing) && existing is Dictionary<string, double> d ? d : null;
+                    if (own is null)
+                        _moduleScalars[carrier.PartInstanceId] = own = new Dictionary<string, double>(StringComparer.Ordinal);
+                    own.TryGetValue(goal.Id, out var now);
+                    own[goal.Id] = goal.RatePerSecond <= 0 ? goal.Goal : System.Math.Abs(goal.Goal - now) <= goal.RatePerSecond * deltaTime ? goal.Goal : now + System.Math.Sign(goal.Goal - now) * goal.RatePerSecond * deltaTime;
+                }
+            }
+        if (_moduleScalars.Count > carriers.Count + 64)
+        {
+            var live = new HashSet<string>(carriers.Select(c => c.PartInstanceId), StringComparer.Ordinal);
+            foreach (var id in _moduleScalars.Keys.Where(k => !live.Contains(k)).ToList())
+                _moduleScalars.Remove(id);
+        }
+    }
 
     /// <summary>
     /// Plan 1431: the vessel's heat loops for <paramref name="deltaTime"/> seconds. The heat modules of its parts give their coolant (members) and their devices (radiators, sinks, exchangers,
     /// converters); <see cref="Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation"/> steps the loops and the readouts go to <see cref="_heatReadouts"/>. Returns the electric charge per second
     /// the devices took (an exchanger's pumps); 0 and no allocation when the vessel has no heat module.
     /// </summary>
-    private double StepHeatLoops(WorldVessel entry, IReadOnlyList<ModulePart> carriers, ResourceInventory inventory, double deltaTime, double pool)
+    private double StepHeatLoops(WorldVessel entry, IReadOnlyList<ModulePart> carriers, ResourceInventory inventory, double deltaTime, double pool, double poolCapacity, bool primary)
     {
         List<Periapsis.Data.Parts.Modules.SystemHeat.HeatMember>? members = null;
         List<Periapsis.Data.Parts.Modules.SystemHeat.HeatDevice>? devices = null;
@@ -213,7 +299,7 @@ public sealed partial class DemoFreePlaySession
             {
                 if (behaviour is not Periapsis.Data.Parts.Modules.SystemHeat.IHeatModule heat)
                     continue;
-                var context = HeatContext(new ModuleContext(inventory, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature);
+                var context = HeatContext(new ModuleContext(inventory, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
                 if (heat.Member(context) is { } member)
                     (members ??= new()).Add(member);
                 var added = heat.Devices(context);
@@ -225,6 +311,9 @@ public sealed partial class DemoFreePlaySession
         var result = _heatSimulation.Step(members, devices ?? new(), deltaTime, Periapsis.Data.Parts.Modules.SystemHeat.HeatLoopModel.SpaceTemperature);
         foreach (var (partId, readout) in result.Parts)
             _heatReadouts[partId] = readout;
+        // Plan 1440: a part whose loop stayed above its maxTemp is handed to the stock overheat destruction (the thermal step applies it).
+        if (primary && result.DestroyedParts is { Count: > 0 } burnt)
+            (_loopOverheated ??= new List<string>()).AddRange(burnt.Where(id => !_loopOverheated.Contains(id)));
         return result.EcDrawRate;
     }
 
@@ -283,7 +372,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var carrier in ModulePartsOf(all))
                 if (string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
                     maxTemp = carrier.MaxTemperature;
-        return HeatContext(context, partInstanceId, maxTemp);
+        return HeatContext(context, partInstanceId, maxTemp, PoolCapacityOf(inventory));
     }
 
     /// <summary>

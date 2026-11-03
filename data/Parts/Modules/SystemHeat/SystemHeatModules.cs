@@ -138,23 +138,40 @@ public static class SystemHeatModules
     private sealed class RadiatorDefinition : ModuleBehaviourDefinition
     {
         public override string Name => "ModuleSystemHeatRadiator";
-        public override IModuleBehaviour? Create(ConfigNode module) => new Instance(Id(module, "moduleID", "radiator"), Id(module, "systemHeatModuleID", ""), Curve(module, "temperatureCurve"));
+        public override IModuleBehaviour? Create(ConfigNode module) => new Instance(Id(module, "moduleID", "radiator"), Id(module, "systemHeatModuleID", ""), Curve(module, "temperatureCurve"),
+            Id(module, "scalarModuleID", ""), ModuleBehaviourRegistry.Number(module, "draperPoint", 650.0), ModuleBehaviourRegistry.Number(module, "maxTempAnimation", -1.0),
+            ModuleBehaviourRegistry.Number(module, "heatAnimationRate", 0.1));
 
-        private sealed class Instance : Base
+        private sealed class Instance : Base, IScalarModule
         {
-            private readonly string _id, _link;
+            private readonly string _id, _link, _scalarId;
             private readonly HermiteCurve? _curve;
-            private readonly double _curveMax;
+            private readonly double _curveMax, _draper, _maxAnimation, _animationRate;
 
-            public Instance(string id, string link, HermiteCurve? curve)
+            public Instance(string id, string link, HermiteCurve? curve, string scalarId, double draper, double maxAnimation, double animationRate)
             {
                 _id = id;
                 _link = link;
                 _curve = curve;
                 _curveMax = curve is { Keyframes.Count: > 0 } ? curve.Evaluate(curve.Keyframes[curve.Keyframes.Count - 1].Time) : 0.0;
+                _scalarId = scalarId;
+                _draper = draper;
+                _maxAnimation = maxAnimation;
+                _animationRate = animationRate;
             }
 
             public override string ModuleName => "ModuleSystemHeatRadiator";
+
+            // Plan 1440, the published rule: while cooling, the linked colour animator's goal is the loop temperature between the draper point and the animation's top (the part's maxTemp when the
+            // config gives none); switched off it goes to 0. The scalar moves at heatAnimationRate per second.
+            public IReadOnlyList<ScalarGoal> Scalars(IModuleStepContext c)
+            {
+                if (_scalarId.Length == 0)
+                    return Array.Empty<ScalarGoal>();
+                var top = (_maxAnimation > 0 ? _maxAnimation : c.PartMaxTemperature) - _draper;
+                var goal = c.Flag("Cooling") && c.Heat?.Loop(_link) is { } loop && top > 0 ? Math.Clamp((loop.Temperature - _draper) / top, 0.0, 1.0) : 0.0;
+                return new[] { new ScalarGoal(_scalarId, goal, _animationRate) };
+            }
 
             public override IReadOnlyList<HeatDevice> Devices(IModuleStepContext c) =>
                 new HeatDevice[] { new Device(c.PartInstanceId, _link, _id, _curve, c.Flag("Cooling")) };

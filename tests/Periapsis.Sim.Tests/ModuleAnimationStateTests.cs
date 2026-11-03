@@ -121,6 +121,81 @@ public class ModuleAnimationStateTests
         }
     }
 
+    private const string ScalarPartText = """
+        PART
+        {
+            name = test_scalarpart
+            MODULE
+            {
+                name = ModuleSystemHeatColorAnimator
+                moduleID = heat
+                shaderProperty = _EmissiveColor
+                redCurve
+                {
+                    key = 0 0
+                    key = 1 1
+                }
+                greenCurve
+                {
+                    key = 0 0
+                    key = 1 0
+                }
+                blueCurve
+                {
+                    key = 0 0
+                    key = 1 0
+                }
+            }
+            MODULE
+            {
+                name = ModuleSystemHeatColorAnimator
+                moduleID = waste
+                shaderProperty = _TintColor
+                redCurve
+                {
+                    key = 0 1
+                    key = 1 0
+                }
+                greenCurve
+                {
+                    key = 0 0
+                    key = 1 0
+                }
+                blueCurve
+                {
+                    key = 0 0
+                    key = 1 0
+                }
+            }
+        }
+        """;
+
+    [Fact]
+    public void A_colour_animator_follows_its_own_scalar_by_module_id_and_not_the_parts_heat_ratio()
+    {
+        var part = PartCatalogue.FromText(ScalarPartText).ByName["test_scalarpart"];
+        var specs = PartGlowData.Parse(part);
+        Assert.All(specs, s => Assert.Equal(GlowDriverKind.Scalar, s.Kind));
+        Assert.Equal(new[] { "heat", "waste" }, specs.Select(s => s.ScalarId).ToArray());
+        var glow = PartGlow.Create(part, Array.Empty<Periapsis.Data.Model.ModelAnimation>());
+        Assert.NotNull(glow);
+        Assert.Equal(2, glow!.Channels.Count);
+        var heat = glow.Channels[0];
+        var waste = glow.Channels[1];
+        // a hot part ratio alone changes nothing: the position is the scalar
+        glow.Step(0.1, new GlowInputs(false, 0.0, 5.0));
+        Assert.Equal(0.0, heat.Position, 9);
+        var scalars = new Dictionary<string, double> { ["heat"] = 0.4, ["waste"] = 1.0 };
+        glow.Step(0.1, new GlowInputs(false, 0.0, 0.0, Scalars: scalars));
+        Assert.Equal(0.4, heat.Position, 9); // unlagged: the sim already moved it at the radiator's rate
+        Assert.Equal(1.0, waste.Position, 9);
+        Assert.Equal(0.4 * 0.4 * (3.0 - 2.0 * 0.4), heat.ColorOf(heat.Targets[0]).R, 3); // the curves' keys have no tangents: the position goes through a smooth step
+        Assert.Equal(0.0f, waste.ColorOf(waste.Targets[0]).R, 3);
+        scalars["heat"] = 7.0; // out of range: clamped
+        glow.Step(0.1, new GlowInputs(false, 0.0, 0.0, Scalars: scalars));
+        Assert.Equal(1.0, heat.Position, 9);
+    }
+
     [Fact]
     public void A_multi_state_clip_is_at_its_start_in_the_time_zero_mode_and_at_its_end_in_the_other()
     {
