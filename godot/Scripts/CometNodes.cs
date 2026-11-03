@@ -143,7 +143,7 @@ void fragment() {
 
             if (!_effects.TryGetValue(i, out var effect))
             {
-                effect = Make(i);
+                effect = Make(i, comet);
                 _effects[i] = effect;
             }
             var p = GodotFrames.SceneOrigin + position * scale;
@@ -213,7 +213,7 @@ void fragment() {
         }
     }
 
-    private Effect Make(int index)
+    private Effect Make(int index, CometInfo comet)
     {
         _comaShader ??= new Shader { Code = ComaShader };
         _tailShader ??= new Shader { Code = TailShader };
@@ -228,7 +228,8 @@ void fragment() {
         // Colours: the install's dust tail colour is a pale cream and its ion tails are blues (CometDefs.cfg, docs/41 section 2.2); alpha is ours, the install's are for another renderer [H].
         e.ComaMaterial.SetShaderParameter("tint", new Color(0.85f, 0.92f, 1.0f, 1f));
         e.DustMaterial.SetShaderParameter("tint", new Color(0.99f, 0.94f, 0.74f, 1f));
-        e.IonMaterial.SetShaderParameter("tint", new Color(0.04f, 0.29f, 0.87f, 1f));
+        var ion = CometIonColors.For(comet);
+        e.IonMaterial.SetShaderParameter("tint", new Color((float)ion.R, (float)ion.G, (float)ion.B, 1f));
         e.Coma = Node(index, "CometComa", _comaMesh, e.ComaMaterial);
         e.Dust = Node(index, "CometDustTail", _tailMesh, e.DustMaterial);
         e.Ion = Node(index, "CometIonTail", _tailMesh, e.IonMaterial);
