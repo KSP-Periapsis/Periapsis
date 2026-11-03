@@ -186,6 +186,11 @@ public static class StageStack
                 counts.ParachuteCount++;
                 counts.ParachutePartIds.Add(part.PartInstanceId);
             }
+            else if (PartStagingEligibility.IsDeployableSolarPanel(def))
+            {
+                // Plan 1436: a deployable panel the player staged keeps its stage row (staging deploys it).
+                counts.DeployableCount++;
+            }
         }
 
         if (partsByStage.Count == 0)
@@ -196,7 +201,7 @@ public static class StageStack
         foreach (var (stage, counts) in partsByStage.Reverse())
         {
             // Skip stages with no stageable parts
-            if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0)
+            if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0 && counts.DeployableCount == 0)
                 continue;
 
             var lapS = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
@@ -313,6 +318,13 @@ public static class StageStack
             var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState, chuteSafety);
             groups.TryGetValue(key, out var c);
             groups[key] = c + 1;
+        }
+
+        if (counts.DeployableCount > 0)
+        {
+            var key = (StageIconKind.Unknown, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
+            groups.TryGetValue(key, out var c);
+            groups[key] = c + counts.DeployableCount;
         }
 
         if (groups.Count == 0)
@@ -438,6 +450,7 @@ public static class StageStack
         public int DecouplerCount { get; set; }
         public StageIconKind DecouplerKind { get; set; } = StageIconKind.DecouplerStack;
         public int ParachuteCount { get; set; }
+        public int DeployableCount { get; set; }
         public HashSet<string> ParachutePartIds { get; } = new(StringComparer.Ordinal);
     }
 }

@@ -226,6 +226,22 @@ public static class PartStagingEligibility
     }
 
     /// <summary>
+    /// True if <paramref name="part"/> is a solar panel that actually deploys (plan 1436): a <c>ModuleDeployableSolarPanel</c> block with an <c>animationName</c> key.
+    /// The original game gives such a part no stage of its own; Periapsis lets the player put it in one (owner design choice), and staging then deploys it.
+    /// </summary>
+    public static bool IsDeployableSolarPanel(PartDefinition part)
+    {
+        foreach (var node in StageActionModules(part))
+        {
+            if (string.Equals(GetModuleName(node), "ModuleDeployableSolarPanel", StringComparison.Ordinal)
+                && node.GetValues(AnimationNameKey).Count > 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// True if <paramref name="part"/> is an antenna that actually deploys (plan 072c): a
     /// <c>ModuleDeployableAntenna</c> block with an <c>animationName</c> key, the same test
     /// <see cref="IsActionGroupCandidate"/> applies.

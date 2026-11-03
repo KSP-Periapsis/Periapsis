@@ -3717,6 +3717,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     }
                     if (firing is not null)
                         ActivatePartsTogether(PrimaryVesselIndex, firing);
+                    // Plan 1436: a deployable solar panel the player put in this stage opens with it (owner design choice; the original gives such a part no stage).
+                    foreach (var part in asmParts)
+                    {
+                        if (part.Stage == firedStage && IsDeployablePanelName(part.PartName))
+                            SetDeployState(PrimaryVesselIndex, part.PartInstanceId, extending: true);
+                    }
                 }
             }
 

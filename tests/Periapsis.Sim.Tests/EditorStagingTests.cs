@@ -136,6 +136,23 @@ PART { name = panel
     }
 
     [Fact]
+    public void A_stage_holding_only_a_solar_panel_stays_through_syncs_and_is_shown()
+    {
+        var staging = new EditorStaging(Catalogue);
+        var draft = new EditorAssemblyDraft();
+        var pod = draft.PlaceRoot("pod");
+        staging.Sync(draft, force: true);
+        var panel = draft.Attach(pod, Top, "panel", Bottom);
+        var stage = draft.AddStage();
+        EditorStaging.DropPart(draft, panel, stage);
+        staging.Sync(draft, force: true);
+        staging.Sync(draft);
+        Assert.Equal(1, draft.StageCount);
+        Assert.Equal("0:panel u:pod", Layout(draft));
+        Assert.Equal(new[] { "panel" }, staging.FilterShowable(draft.GetStages()[0].Members).Select(m => m.PartName));
+    }
+
+    [Fact]
     public void A_part_the_catalogue_does_not_know_is_kept_and_is_not_dimmed()
     {
         var staging = new EditorStaging(Catalogue);
