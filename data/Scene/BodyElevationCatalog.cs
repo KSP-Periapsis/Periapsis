@@ -67,6 +67,7 @@ public sealed class BodyElevationCatalog
                     }
                     RegisterIceShelfFloor(sampler);
                     RegisterSmallMoonFlats(sampler);
+                    RegisterSmallBodyTopographies(sampler);
                     foreach (var (bodyId, terrain) in ProceduralTerrains)
                         sampler.SetProceduralTerrain(bodyId, terrain);
                     _sampler = sampler;
@@ -133,6 +134,42 @@ public sealed class BodyElevationCatalog
                 w[g] = fields[g]?.Invoke(lat, lon) ?? 0.0;
             return Math.Min(SmallMoonTopography.MaxMetres, SmallMoonTopography.Shape(lat, lon, l, w) + SmallMoonTopography.ResidualScale * (h - l));
         }, SmallMoonTopography.Tag, SmallMoonTopography.MaxMetres);
+    }
+
+    /// <summary>Plan 1428: shape the ground of bodies 4, 9, 15 and 16 by biome group (<see cref="SmallBodyTopography"/>). The rasters are built on the first height query of the body, not at start-up.</summary>
+    private void RegisterSmallBodyTopographies(BodyElevationSampler sampler)
+    {
+        if (Environment.GetEnvironmentVariable("PERIAPSIS_TOPO") == "old" || Biomes == null)
+            return;
+        foreach (var profile in SmallBodyTopography.Profiles)
+        {
+            if (!ProceduralTerrains.TryGetValue(profile.BodyId, out var noise) || !Biomes.TryGetMap(profile.BodyId, out var map))
+                continue;
+            var p = profile;
+            var built = new Lazy<(Func<double, double, double>?[] fields, Func<double, double, double> low)>(() =>
+            {
+                var fields = new Func<double, double, double>?[p.Groups.Length];
+                for (var g = 0; g < fields.Length; g++)
+                {
+                    var idx = new List<int>();
+                    for (var i = 0; i < map.Attributes.Count; i++)
+                        if (SmallBodyTopography.GroupOf(p, map.Attributes[i].Name) == g)
+                            idx.Add(i);
+                    if (idx.Count > 0)
+                        fields[g] = BlurredWeight(map, idx, 6, 4);
+                }
+                return (fields, LowPassNoise(noise));
+            });
+            sampler.SetProceduralShaper(p.BodyId, (lat, lon, h) =>
+            {
+                var (fields, low) = built.Value;
+                var l = low(lat, lon);
+                Span<double> w = stackalloc double[fields.Length];
+                for (var g = 0; g < fields.Length; g++)
+                    w[g] = fields[g]?.Invoke(lat, lon) ?? 0.0;
+                return SmallBodyTopography.Shape(p, lat, lon, l, h - l, w);
+            }, p.Tag, p.MaxMetres);
+        }
     }
 
     /// <summary>Plan 1419b: the noise height read on a 0.25 degree raster (about 260 m) and blurred (box of 3, three passes), bilinear between cells: the broad shape the biome bands are built on; what the noise has finer than that comes back scaled by <see cref="SmallMoonTopography.ResidualScale"/>.</summary>
