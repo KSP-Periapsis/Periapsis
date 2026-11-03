@@ -2,7 +2,6 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using Godot;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
@@ -36,7 +35,6 @@ public sealed partial class NavballView : Control
     private readonly Label _speedValue;
     private readonly Label _speedCaption;
     private readonly Label _verticalValue;
-    private readonly Label _throttleLabel;
     private readonly Label _modeLabel;
     private readonly float _ballPx;
     private readonly float _outerRadiusPx;
@@ -152,10 +150,6 @@ public sealed partial class NavballView : Control
         _verticalBox = verticalBox;
         _verticalValue = verticalValue;
         AddChild(_verticalBox);
-
-        _throttleLabel = UiKit.Text("THROTTLE 0%", UiTheme.FontCaption, UiTheme.TextDim);
-        _throttleLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        AddChild(_throttleLabel);
     }
 
     public override void _Ready() => Layout();
@@ -217,8 +211,6 @@ public sealed partial class NavballView : Control
         _speedBox.Position = new Vector2(_centre.X - _outerRadiusPx - UiTheme.Px(UiTheme.ReadoutOffset) - _speedBox.Size.X, _centre.Y + _outerRadiusPx * UiTheme.ReadoutHeightFraction - _speedBox.Size.Y);
         _verticalBox.ResetSize();
         _verticalBox.Position = new Vector2(_centre.X + _outerRadiusPx + UiTheme.Px(UiTheme.ReadoutOffset), _centre.Y + _outerRadiusPx * UiTheme.ReadoutHeightFraction - _verticalBox.Size.Y);
-        _throttleLabel.ResetSize();
-        _throttleLabel.Position = new Vector2(_centre.X - _throttleLabel.Size.X * 0.5f, _centre.Y + _outerRadiusPx + UiTheme.Px(UiTheme.ThrottleLabelGap));
         QueueRedraw();
     }
 
@@ -303,8 +295,6 @@ public sealed partial class NavballView : Control
         _speedValue.Text = HudText.FormatSpeed(HudText.SpeedForMode(snapshot));
         _verticalValue.Text = HudText.FormatSpeed(snapshot.VerticalSpeedMetresPerSecond);
         _throttle = Math.Clamp(snapshot.Throttle, 0.0, 1.0);
-        // Plan 436: the precise throttle, one decimal (fine low throttle holds values like 7.4 %).
-        _throttleLabel.Text = "THROTTLE " + (Math.Round(_throttle * 1000.0) / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "%";
         _overlay.QueueRedraw();
         QueueRedraw();
     }

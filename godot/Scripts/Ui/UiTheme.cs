@@ -182,7 +182,6 @@ public static class UiTheme
     public const float HeadingPillWidth = 78f;
     public const float ModeChipOffset = 28f;
     public const float ReadoutOffset = 14f;
-    public const float ThrottleLabelGap = 2f;
     public const float ChipHeightFraction = 0.35f; // of the bezel radius, above the centre
     public const float ReadoutHeightFraction = 0.45f; // of the bezel radius, below the centre
     public const float BallGlowGap = 1f;
