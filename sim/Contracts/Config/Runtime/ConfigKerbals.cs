@@ -69,6 +69,37 @@ public static class ConfigKerbals
                 });
             }
         }
+        // plan 1429: SpawnKerbal (a KERBAL node each: a `kerbal` expression, or `name` and `gender`, else a made-up person; `kerbalType` Tourist by default). The wiki puts the person on the ground or in orbit; here
+        // the person joins the roster as an available tourist, like the passengers (no world placement [H]); `addToRoster` has no meaning then
+        foreach (var behaviour in Behaviours(run, "SpawnKerbal"))
+        {
+            foreach (var node in behaviour.Children.Where(c => c.NodeName == "KERBAL"))
+            {
+                var type = RosterType(run.String(node, "kerbalType"));
+                KerbalValue kerbal;
+                if (run.Objects(node, "kerbal").FirstOrDefault() is { } given)
+                    kerbal = AsKerbal(run, given);
+                else
+                {
+                    kerbal = ExprLibrary.NewPerson(run.World, "Pilot");
+                    if (run.String(node, "name") is { Length: > 0 } name)
+                        kerbal = kerbal with { Name = name };
+                    if (run.String(node, "gender") is { Length: > 0 } gender)
+                        kerbal = kerbal with { Gender = gender };
+                }
+                var existing = run.World.Kerbals.Any(k => k.Name == kerbal.Name && k.Type != "Tourist");
+                people.Add(new ConfigPerson
+                {
+                    Name = kerbal.Name,
+                    Trait = type == "Crew" ? (kerbal.Trait is { Length: > 0 } t && t != "Tourist" ? t : "Pilot") : "Tourist",
+                    Female = string.Equals(kerbal.Gender, "Female", StringComparison.OrdinalIgnoreCase),
+                    Type = existing ? "Existing" : type,
+                    By = run.Eval.PathOf(behaviour),
+                    Behaviour = behaviour.Name,
+                    Remove = true,
+                });
+            }
+        }
         var created = people.Where(p => p.Type != "Existing").Select(p => new ContractPerson(p.Name, p.Trait, p.Female, p.Type)).ToList();
         if (created.Count > 0 && (host is null || !host.AddPeople(created)))
             return "The passengers cannot join the roster.";
@@ -96,14 +127,35 @@ public static class ConfigKerbals
     private static bool Fires(ConfigRun run, ConfigContractNode behaviour, string trigger)
     {
         var on = run.String(behaviour, "onState") ?? "CONTRACT_COMPLETED_SUCCESS";
+        // plan 1429: the wiki's names for the end states (CONTRACT_SUCCESS, CONTRACT_FAILED) are the same triggers
+        on = on switch { "CONTRACT_SUCCESS" => "CONTRACT_COMPLETED_SUCCESS", "CONTRACT_FAILED" => "CONTRACT_COMPLETED_FAILURE", _ => on };
         return on == trigger || (on == "CONTRACT_COMPLETED" && trigger == "CONTRACT_COMPLETED_SUCCESS");
     }
 
-    /// <summary><c>RemoveKerbal</c>, <c>ChangeKerbalType</c> and <c>AwardExperience</c> whose <c>onState</c> is <paramref name="trigger"/>.</summary>
+    /// <summary>
+    /// Plan 1429 (<c>ChangeVesselOwnership-Behaviour</c> wiki, [P]): at <c>onState</c> the vessels named by <c>vessel</c> become owned (<c>owned</c>, default true) or unowned. The game has no unowned vessels, so the host
+    /// is told and the default does nothing [H].
+    /// </summary>
+    private static void ChangeOwnership(ConfigRun run, IContractHost host, string trigger)
+    {
+        foreach (var behaviour in Behaviours(run, "ChangeVesselOwnership").Where(b => Fires(run, b, trigger)))
+        {
+            var owned = run.Flag(behaviour, "owned", true);
+            foreach (var item in run.Objects(behaviour, "vessel"))
+            {
+                var key = item is VesselObservation o ? o.Key : run.Book.Defined.TryGetValue(ExprValues.Text(item), out var k) ? k : null;
+                if (key is not null)
+                    host.SetVesselOwned(key, owned);
+            }
+        }
+    }
+
+    /// <summary><c>ChangeVesselOwnership</c>, <c>RemoveKerbal</c>, <c>ChangeKerbalType</c> and <c>AwardExperience</c> whose <c>onState</c> is <paramref name="trigger"/>.</summary>
     public static void Run(ConfigRun run, IContractHost? host, string trigger)
     {
         if (host is null)
             return;
+        ChangeOwnership(run, host, trigger);
         foreach (var behaviour in Behaviours(run, "RemoveKerbal").Where(b => Fires(run, b, trigger)))
             host.RemovePeople(Names(run, behaviour));
         foreach (var behaviour in Behaviours(run, "ChangeKerbalType").Where(b => Fires(run, b, trigger)))

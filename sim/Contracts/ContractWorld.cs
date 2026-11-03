@@ -221,6 +221,11 @@ public interface IContractHost
     {
     }
 
+    /// <summary>Plan 1429: a configured contract's <c>ChangeVesselOwnership</c>: the vessel with key <paramref name="vesselKey"/> becomes owned or unowned. The game keeps no such flag, so the default does nothing.</summary>
+    void SetVesselOwned(string vesselKey, bool owned)
+    {
+    }
+
     /// <summary>Plan 1405: adds experience points to a roster person (the save's <c>extraXP</c>).</summary>
     void AwardExperience(string name, double points)
     {

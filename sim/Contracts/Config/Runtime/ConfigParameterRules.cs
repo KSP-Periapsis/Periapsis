@@ -28,8 +28,29 @@ public static class ConfigParameterRules
         "Docking" => Docking(run, n, v),
         "Rendezvous" => Rendezvous(run, n, v),
         "VisitWaypoint" => VisitWaypoint(run, n, v),
+        "ReachSpecificOrbit" => ReachSpecificOrbit(run, n, v),
         _ => false,
     };
+
+    /// <summary>
+    /// Plan 1429 (<c>ReachSpecificOrbit-Parameter</c> wiki, [P]): the vessel orbits the body of orbit number <c>index</c> (default 0) of the contract's generators, with apoapsis and periapsis (from the body's centre) each within
+    /// <c>deviationWindow</c> (default 3) percent of the target's and the inclination within that many degrees [H].
+    /// </summary>
+    private static bool ReachSpecificOrbit(ConfigRun run, ConfigContractNode n, VesselObservation v)
+    {
+        var all = run.Eval.AllOrbits();
+        var index = (int)run.Number(n, "index", 0.0);
+        if (index < 0 || index >= all.Count)
+            return false;
+        var target = all[index];
+        if (v.Situation != ContractSituation.Orbiting || v.ApoapsisAltitude is not double ap || v.PeriapsisAltitude is not double pe || v.InclinationDegrees is not double inc)
+            return false;
+        if (target.Body is not null && !string.Equals(v.Body, target.Body, StringComparison.Ordinal) || run.World.Body(v.Body) is not { } body)
+            return false;
+        var window = run.Number(n, "deviationWindow", 3.0);
+        bool Near(double actual, double wanted) => System.Math.Abs(actual - wanted) <= wanted * window / 100.0;
+        return Near(ap + body.Radius, target.Apoapsis + body.Radius) && Near(pe + body.Radius, target.Periapsis + body.Radius) && System.Math.Abs(inc - target.Inclination) <= window;
+    }
 
     /// <summary>
     /// Plan 1415 (<c>VisitWaypoint-Parameter</c> wiki, [P]): the vessel is within <c>distance</c> of waypoint number <c>index</c> (default 0) of the contract's generators; the default is 500 m for a waypoint on the ground and 5 m for one

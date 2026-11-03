@@ -111,6 +111,7 @@ public sealed partial class ContractEngine
             return;
         data.Existing = (current ?? World()?.FleetNow ?? System.Array.Empty<VesselObservation>()).Select(v => v.Key).Distinct(StringComparer.Ordinal).ToList();
         Fire(c, "CONTRACT_ACCEPTED", Ut(c));
+        ConfigRunPeople(c, "CONTRACT_ACCEPTED", Ut(c), current); // plan 1429: behaviours with onState = CONTRACT_ACCEPTED
         ConfigShowDialogs(c, "CONTRACT_ACCEPTED", null, Ut(c), current);
     }
 

@@ -57,6 +57,8 @@ public class ConfigContractCorpusTests
             return;
         var report = ConfigContractValidator.Validate(set, ConfigWorld.Fake());
         _output.WriteLine(report.Summary());
+        foreach (var c in report.Contracts.Where(c => !c.Playable))
+            _output.WriteLine("BLOCKED " + c.Contract.Pack + " " + c.Contract.Name + ": " + string.Join(", ", c.Pending.Select(p => p.Name)));
         foreach (var c in report.Contracts.Where(c => c.Playable))
             _output.WriteLine("PLAYABLE " + c.Contract.Pack + " " + c.Contract.Name);
         foreach (var c in report.Contracts)
@@ -82,8 +84,8 @@ public class ConfigContractCorpusTests
         _output.WriteLine("pending: " + string.Join(", ", pending.Select(p => p.Type.Kind + " " + p.Type.Name)));
     }
 
-    /// <summary>The playable count the registry gives with SCANsat after plan 1420 (plan 1405 left 62 of 105; waypoints 69, dialogs 84, CollectScience 97).</summary>
-    private const int PlayableAfterPeopleAndScan = 97;
+    /// <summary>The playable count the registry gives with SCANsat after plan 1429 (plan 1405 left 62 of 105; waypoints 69, dialogs 84, CollectScience 97, orbits, SpawnKerbal and ChangeVesselOwnership 104).</summary>
+    private const int PlayableAfterPeopleAndScan = 104;
 
     /// <summary>
     /// Plan 1415: every <c>pqsCity</c> a pack names resolves to a placed surface object of the install (facilities included), and the longitudes of the packs' fixed waypoints are in the convention of those

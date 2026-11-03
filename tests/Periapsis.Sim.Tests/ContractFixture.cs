@@ -334,5 +334,9 @@ internal sealed class ContractFixture
         public void ChangePerson(string name, string type, string? trait) => PeopleChanged.Add((name, type, trait));
 
         public void AwardExperience(string name, double points) => Awards.Add((name, points));
+
+        public List<(string Key, bool Owned)> Ownership { get; } = new();
+
+        public void SetVesselOwned(string vesselKey, bool owned) => Ownership.Add((vesselKey, owned));
     }
 }

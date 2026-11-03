@@ -91,6 +91,15 @@ public static class ConfigRows
             case "VesselParameterGroup": return "Vessel";
             case "ReturnHome": return "Return home";
             case "VisitWaypoint": return "Location: " + (WaypointOf(evaluator, n)?.Name ?? "waypoint");
+            case "ReachSpecificOrbit":
+            {
+                var all = evaluator.AllOrbits();
+                var index = (int)Num(evaluator, n, "index", 0.0);
+                if (index < 0 || index >= all.Count)
+                    return "Reach the orbit";
+                var o = all[index];
+                return $"Reach the orbit around {o.Body}: apoapsis {Metres(o.Apoapsis)}, periapsis {Metres(o.Periapsis)}, inclination {o.Inclination.ToString("0.#", Inv)} degrees";
+            }
             case "NewVessel": return "Launch a new vessel";
             case "PlantFlag": return "Plant a flag";
             case "CollectScience": return "Collect science" + (Str(evaluator, n, "subject") is { Length: > 0 } sub ? ": " + sub : Str(evaluator, n, "experiment") is { Length: > 0 } exp ? ": " + exp : "");

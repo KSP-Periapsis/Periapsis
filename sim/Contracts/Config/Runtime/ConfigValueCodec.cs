@@ -46,7 +46,7 @@ public static class ConfigValueCodec
             case WaypointValue w2:
                 return new JObject { ["$"] = "waypoint", ["v"] = w2.Name, ["body"] = w2.Body, ["lat"] = w2.Latitude, ["lon"] = w2.Longitude, ["alt"] = w2.Altitude };
             case OrbitValue o:
-                return new JObject { ["$"] = "orbit", ["ap"] = o.Apoapsis, ["pe"] = o.Periapsis, ["inc"] = o.Inclination, ["ecc"] = o.Eccentricity };
+                return new JObject { ["$"] = "orbit", ["ap"] = o.Apoapsis, ["pe"] = o.Periapsis, ["inc"] = o.Inclination, ["ecc"] = o.Eccentricity, ["body"] = o.Body };
             case DurationValue t:
                 return new JObject { ["$"] = "duration", ["v"] = t.Seconds };
             case ResearchSubjectOption s:
@@ -112,7 +112,7 @@ public static class ConfigValueCodec
             case "waypoint":
                 return new WaypointValue(name, (string?)o["body"] ?? "", (double?)o["lat"] ?? 0, (double?)o["lon"] ?? 0, (double?)o["alt"] ?? 0);
             case "orbit":
-                return new OrbitValue((double?)o["ap"] ?? 0, (double?)o["pe"] ?? 0, (double?)o["inc"] ?? 0, (double?)o["ecc"] ?? 0);
+                return new OrbitValue((double?)o["ap"] ?? 0, (double?)o["pe"] ?? 0, (double?)o["inc"] ?? 0, (double?)o["ecc"] ?? 0, (string?)o["body"]);
             case "duration":
                 return new DurationValue((double?)o["v"] ?? 0);
             case "subject":

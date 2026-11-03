@@ -21,7 +21,7 @@ public sealed record BiomeValue(string Body, string Name, string DisplayName, bo
 public sealed record WaypointValue(string Name, string Body, double Latitude, double Longitude, double Altitude);
 
 /// <summary>An orbit: apoapsis and periapsis (metres above the surface), inclination (degrees), eccentricity.</summary>
-public sealed record OrbitValue(double Apoapsis, double Periapsis, double Inclination, double Eccentricity);
+public sealed record OrbitValue(double Apoapsis, double Periapsis, double Inclination, double Eccentricity, string? Body = null);
 
 /// <summary>A length of time in seconds (<c>Duration</c>).</summary>
 public sealed record DurationValue(double Seconds);
