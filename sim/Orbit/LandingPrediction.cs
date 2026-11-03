@@ -246,9 +246,18 @@ public static class LandingPrediction
         // Margin left over the ground by a burn started at each time (decreasing as the start gets later).
         double Margin(double startUt) => BurnEndHeight(body, elements, startUt, spot, AccelerationAt) - spot.ContactRadius;
         var needed = StopMarginMetres;
-        if (Margin(nowUt) < needed)
-            return new SuicideBurnTiming(0.0, Late: true, Insufficient: false, spot.ImpactSpeed, acceleration);
         var above = nowUt;
+        // Plan 1423: a craft that is still climbing has no burn to start yet; the burn belongs to the descent after the top of the path (the spot is on that branch). Braking
+        // against an upward velocity now would only push it down, so "late" there is no verdict: the search starts at the top, and nothing is shown if even that is late.
+        var climbing = RadialSpeed(body, elements, nowUt) > 0.0;
+        if (climbing)
+        {
+            above = TopOfClimb(body, elements, nowUt, spot.UniversalTime);
+            if (Margin(above) < needed)
+                return null;
+        }
+        else if (Margin(nowUt) < needed)
+            return new SuicideBurnTiming(0.0, Late: true, Insufficient: false, spot.ImpactSpeed, acceleration);
         var below = spot.UniversalTime;
         if (Margin(below) >= needed)
             return new SuicideBurnTiming(System.Math.Max(0.0, below - nowUt), Late: false, Insufficient: false, spot.ImpactSpeed, acceleration);
@@ -261,6 +270,48 @@ public static class LandingPrediction
                 below = mid;
         }
         return new SuicideBurnTiming(System.Math.Max(0.0, above - nowUt), Late: false, Insufficient: false, spot.ImpactSpeed, acceleration);
+    }
+
+    /// <summary>The speed along the radius at <paramref name="ut"/> (positive going up); 0 when the state cannot be made.</summary>
+    private static double RadialSpeed(BodyRecord body, OrbitalElements elements, double ut)
+    {
+        try
+        {
+            var s = TwoBody.StateFromElements(body.Mu, elements, ut);
+            var r = s.Position.Magnitude;
+            return r > 0 ? Vec3.Dot(s.Position, s.Velocity) / r : 0.0;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return 0.0;
+        }
+    }
+
+    /// <summary>When the radial speed first turns from up to down between <paramref name="fromUt"/> and <paramref name="toUt"/> (the landing time when it does not).</summary>
+    private static double TopOfClimb(BodyRecord body, OrbitalElements elements, double fromUt, double toUt)
+    {
+        const int Samples = 512;
+        var previous = fromUt;
+        for (var i = 1; i <= Samples; i++)
+        {
+            var t = fromUt + (toUt - fromUt) * i / Samples;
+            if (RadialSpeed(body, elements, t) <= 0.0)
+            {
+                var lo = previous;
+                var hi = t;
+                for (var k = 0; k < 40 && hi - lo > 0.01; k++)
+                {
+                    var mid = 0.5 * (lo + hi);
+                    if (RadialSpeed(body, elements, mid) > 0.0)
+                        lo = mid;
+                    else
+                        hi = mid;
+                }
+                return hi;
+            }
+            previous = t;
+        }
+        return toUt;
     }
 
     /// <summary>The radius the craft is at when a burn started at <paramref name="startUt"/> has stopped it over the ground (or the lowest it reached, when it met the ground first).</summary>

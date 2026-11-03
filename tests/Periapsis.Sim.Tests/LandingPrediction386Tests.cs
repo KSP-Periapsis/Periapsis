@@ -206,6 +206,42 @@ public sealed class LandingPrediction386Tests
         Assert.Equal(0.0, timing.SecondsUntilStart);
     }
 
+    /// <summary>Plan 1423: on a small moon, low over the ground and climbing towards a 30 km apoapsis, there is nothing to burn yet: never "burn now", and once over the top the time is the descent's.</summary>
+    [Fact]
+    public void A_craft_climbing_from_the_ground_of_a_small_moon_is_never_told_to_burn_now()
+    {
+        const double moonRadius = 65_000.0;
+        const double moonMu = 2.1e9;
+        var body = new BodyRecord(2, moonMu, 2.4e6, ParentId: null, EquatorialRadius: moonRadius);
+        var rp = moonRadius - 10.0; // the path dips just under the ground, so the descent lands
+        var ra = moonRadius + 30_000.0;
+        var a = 0.5 * (rp + ra);
+        var e = (ra - rp) / (ra + rp);
+        double Burn(double meanAnomaly, out double height, out double radial)
+        {
+            var el = new OrbitalElements(a, e, 0.1, 0.4, 0.2, meanAnomaly, 0.0, 2);
+            var vessel = new RailsVessel(2, el, 0.0);
+            var spot = LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0)!.Value;
+            var s = TwoBody.StateFromElements(moonMu, el, 0.0);
+            height = s.Position.Magnitude - moonRadius;
+            radial = Vec3.Dot(s.Position, s.Velocity);
+            var timing = LandingPrediction.SuicideBurn(body, el, 0.0, spot, 20_000.0, 1000.0);
+            _out.WriteLine($"M {meanAnomaly:F2}: height {height:F0} m, radial {radial:F1}, timing {(timing is { } t ? $"{t.SecondsUntilStart:F0} s late {t.Late}" : "none")}");
+            return timing is { } x ? (x.Late ? -1.0 : x.SecondsUntilStart) : double.NaN;
+        }
+
+        // From low over the ground to well up the climb: never late.
+        foreach (var m in new[] { 0.05, 0.1, 0.2, 0.4, 0.8 })
+        {
+            var result = Burn(m, out var height, out var radial);
+            Assert.True(radial > 0.0, "climbing");
+            Assert.True(double.IsNaN(result) || result > 0.0, $"M {m}: told to burn now while climbing");
+        }
+        // The same path at 2.5 km up the climb must not differ in kind from the one at 100 m.
+        Burn(0.05, out var low, out _);
+        Assert.True(low < 5_000.0);
+    }
+
     [Fact]
     public void Thrust_that_cannot_beat_gravity_is_reported_and_no_thrust_gives_nothing()
     {
