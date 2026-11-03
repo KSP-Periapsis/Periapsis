@@ -39,6 +39,23 @@ public class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void The_hidden_parts_of_a_game_are_stored_in_its_folder_and_do_not_reach_another_game()
+    {
+        var slug = _folder.CreateGame("Hides");
+        var other = _folder.CreateGame("Shows");
+        Assert.Empty(_folder.ReadHiddenParts(slug));
+        Assert.True(_folder.WriteHiddenParts(slug, new[] { "partB", "partA", "partB" }));
+        Assert.Equal(new[] { "partA", "partB" }, _folder.ReadHiddenParts(slug).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Empty(_folder.ReadHiddenParts(other));
+        Assert.Equal("partA\npartB\n", File.ReadAllText(Path.Combine(_tempRoot, slug, "hidden-parts.txt")));
+        Assert.Empty(_folder.ListSavePoints(slug));
+        Assert.True(_folder.WriteHiddenParts(slug, Array.Empty<string>()));
+        Assert.False(File.Exists(Path.Combine(_tempRoot, slug, "hidden-parts.txt")));
+        Assert.False(_folder.WriteHiddenParts("no-such-game", new[] { "x" }));
+        Assert.Equal(new[] { "a", "b" }, Periapsis.Data.Content.HiddenPartList.Parse("# note\n a \n\nb\r\n").OrderBy(n => n, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void CreateGame_WritesGameJson_AndReturnsUniqueSlug()
     {
         var slug = _folder.CreateGame("My Game");

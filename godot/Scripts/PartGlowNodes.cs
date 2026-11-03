@@ -278,8 +278,35 @@ public sealed class PartGlowNodes
         static bool NodeIs(Node node, string name) =>
             string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase)
             || (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && string.Equals(node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString(), name, StringComparison.OrdinalIgnoreCase));
+        // Plan 1452: one nozzle of an RCS block. The sim's n-th nozzle is the n-th leaf (depth first) below the objects named by the block's thruster transform name; only the meshes in that leaf's
+        // subtree (or the leaf's own mesh) take the colour. A block with fewer nozzles than the driver's index has no such leaf and the driver stays unmatched.
+        Node? anchor = null;
+        if (colour.NodeIndex >= 0 && colour.IncludedRenderer is { } nozzleName)
+        {
+            var leaves = new List<Node>();
+            void Leaves(Node node, bool inside)
+            {
+                var here = inside || NodeIs(node, nozzleName);
+                var kids = node.GetChildren();
+                if (here && kids.Count == 0)
+                    leaves.Add(node);
+                foreach (var child in kids)
+                    Leaves(child, here);
+            }
+            Leaves(clone, false);
+            if (colour.NodeIndex >= leaves.Count)
+                return;
+            anchor = leaves[colour.NodeIndex];
+        }
         bool Named(MeshInstance3D instance, string name)
         {
+            if (anchor is not null)
+            {
+                for (Node? up = instance; up is not null; up = up.GetParent())
+                    if (ReferenceEquals(up, anchor))
+                        return true;
+                return false;
+            }
             if (NodeIs(instance, name) || (instance.GetParent() is { } parent && NodeIs(parent, name)))
                 return true;
             if (!colour.IncludeDescendants)

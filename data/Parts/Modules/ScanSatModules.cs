@@ -67,8 +67,16 @@ public sealed class ScanSatModuleDefinition : ScannerModuleDefinition
     /// <summary>Action ids.</summary>
     public const string ActionStart = "StartScan", ActionStop = "StopScan";
 
+    /// <summary>Plan 1452: the name of the mod's stock-resource scanner module, which its patch adds to the stock survey and orbital scanners with the same keys.</summary>
+    public const string ResourceScannerModuleName = "ModuleSCANresourceScanner";
+
+    private readonly string _name;
+
+    /// <summary>The scanner module under its own name (<see cref="ModuleName"/>), or under <paramref name="moduleName"/> (a module of the mod that has the same keys and rule).</summary>
+    public ScanSatModuleDefinition(string moduleName = ModuleName) => _name = moduleName;
+
     /// <inheritdoc />
-    public override string Name => ModuleName;
+    public override string Name => _name;
 
     /// <inheritdoc />
     public override ScannerSpec? ReadSpec(ConfigNode module)
@@ -86,15 +94,19 @@ public sealed class ScanSatModuleDefinition : ScannerModuleDefinition
     }
 
     /// <inheritdoc />
-    public override IModuleBehaviour? Create(ConfigNode module) => ReadSpec(module) is { } spec ? new Instance(spec) : null;
+    public override IModuleBehaviour? Create(ConfigNode module) => ReadSpec(module) is { } spec ? new Instance(spec, _name) : null;
 
     private sealed class Instance : IModuleBehaviour
     {
         private readonly ScannerSpec _spec;
 
-        public Instance(ScannerSpec spec) => _spec = spec;
+        public Instance(ScannerSpec spec, string name)
+        {
+            _spec = spec;
+            ModuleName = name;
+        }
 
-        public string ModuleName => ScanSatModuleDefinition.ModuleName;
+        public string ModuleName { get; }
 
         public IReadOnlyList<ModuleAction> Actions { get; } = new[]
         {

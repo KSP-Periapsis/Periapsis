@@ -20,6 +20,15 @@ public partial class BootFlow
     private string? _openedByRestart;
     private bool _openGameDone;
 
+    /// <summary>Plan 1452 (harness): the game a restart named with <c>-open-game</c>, and whether this process then asked the start menu to open it.</summary>
+    public string? RestartOpenedSlug { get; private set; }
+
+    /// <summary>Plan 1452 (harness): true once <c>-open-game</c> made the start menu open its game.</summary>
+    public bool RestartOpenRequested { get; private set; }
+
+    /// <summary>Plan 1452 (harness): called when <c>-open-game</c> makes the start menu open its game, just before it does.</summary>
+    public Action? RestartOpenHook { get; set; }
+
     /// <summary>The mod warning or restart question on screen now, or null (harness).</summary>
     public ModChoiceDialog? ModDialogNow => _modDialog is not null && IsInstanceValid(_modDialog) ? _modDialog : null;
 
@@ -30,7 +39,7 @@ public partial class BootFlow
     {
         if (ReadArg(ModRelaunch.ModsArgument) is { } text)
             ModSelection.Loaded = ModSet.ParseArgument(text);
-        _openedByRestart = ReadArg(ModRelaunch.OpenGameArgument);
+        _openedByRestart = RestartOpenedSlug = ReadArg(ModRelaunch.OpenGameArgument);
     }
 
     /// <summary>The mod folders installed (part counts) and the loaded set, read once per install.</summary>
@@ -138,6 +147,8 @@ public partial class BootFlow
         if (_openGameDone || _openedByRestart is not { Length: > 0 } slug || folder.TryGetGame(slug) is null)
             return;
         _openGameDone = true;
+        RestartOpenRequested = true;
+        RestartOpenHook?.Invoke(); // before the game is entered: a game that cannot start must not take the report with it
         var point = ReadArg(ModRelaunch.OpenPointArgument);
         var points = folder.ListSavePoints(slug);
         if (string.IsNullOrEmpty(point) && points.Count > 0)

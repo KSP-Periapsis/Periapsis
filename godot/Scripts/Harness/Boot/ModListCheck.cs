@@ -46,6 +46,13 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         var outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir();
         Directory.CreateDirectory(outDir);
         Directory.CreateDirectory(saves);
+        // Plan 1452: the process a real restart started (the parent set the variable before it started it): the install and the games are already there; it only reports what it came up with.
+        if (System.Environment.GetEnvironmentVariable(RestartChildVariable) == "1")
+        {
+            var child = new ModListCheck { _flow = flow, _outDir = outDir, _saves = saves, _child = true };
+            flow.RestartOpenHook = child.WriteChildReport;
+            return child;
+        }
         var install = Path.Combine(outDir, "modlist-install");
         var gameData = Path.Combine(install, "GameData");
         static string Part(string name) => "PART\n{\n    name = " + name + "\n}\n";
@@ -83,8 +90,61 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             _menu = menu;
     }
 
+    /// <summary>Plan 1452: set to 1 by <c>PERIAPSIS_REAL_RESTART</c> runs just before the restart is really started; the new process reads it and writes <c>harness-modlist-child.json</c>.</summary>
+    public const string RestartChildVariable = "PERIAPSIS_RESTART_CHILD";
+
+    private bool _child;
+    private bool _waitChild;
+    private double _childWait;
+    private string _childFile => Path.Combine(_outDir, "harness-modlist-child.json");
+
+    // The restarted process: it has no steps; after the start menu has had time to act on -open-game it writes what it loaded and quits.
+    private void ChildFrame()
+    {
+        _frames++;
+        // Early on purpose: the start menu has asked for the game by then (the request is a deferred call), and the heavy load of the game itself, minutes on a busy machine, is not what is checked.
+        if (!_flow.RestartOpenRequested)
+            return;
+        WriteChildReport();
+    }
+
+    private void WriteChildReport()
+    {
+        if (_done)
+            return;
+        _done = true;
+        var loaded = _flow.LoadedMods;
+        var report = new Dictionary<string, object?>
+        {
+            ["child"] = true,
+            ["processId"] = System.Environment.ProcessId,
+            ["arguments"] = OS.GetCmdlineArgs(),
+            ["loadedMods"] = loaded.Folders.ToArray(),
+            ["loadedPartsInDatabase"] = ConfigDatabase.ForInstall(_flow.InstallRoot).TopLevel("PART").Count(),
+            ["openGameNamed"] = _flow.RestartOpenedSlug,
+            ["openGameRequested"] = _flow.RestartOpenRequested,
+            ["backgroundWindow"] = BackgroundWindow.Report(),
+        };
+        File.WriteAllText(_childFile, HarnessJson.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print("[Periapsis.Godot] modlist restarted process wrote " + _childFile);
+        _flow.GetTree().Quit(0);
+    }
+
     public override void _Process(double delta)
     {
+        if (_child)
+        {
+            if (!_done)
+                ChildFrame();
+            return;
+        }
+        if (_waitChild)
+        {
+            _childWait += delta;
+            if (File.Exists(_childFile) || _childWait > 90.0)
+                FinishNow();
+            return;
+        }
         if (_done || _menu is null)
             return;
         _frames++;
@@ -213,7 +273,17 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             Check(lines.Any(l => l.StartsWith("NOT IN THIS GAME", StringComparison.Ordinal) && l.Contains("ModBeta") && l.Contains("ModGamma")), "the warning names the loaded mods the game does not use");
             Check(d?.Choice("LoadAnyway") is not null && d.Choice("Restart") is not null && d.Choice("Cancel") is not null, "the warning offers Load anyway, Restart and Cancel");
             Shot("modlist-warning.png");
+            // Plan 1452: PERIAPSIS_REAL_RESTART=1 really starts the new process (background mode, from this run's own arguments); it reports in harness-modlist-child.json.
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_REAL_RESTART") == "1")
+            {
+                GameRelauncher.Stub = false;
+                System.Environment.SetEnvironmentVariable(RestartChildVariable, "1");
+                _realRestart = true;
+                _restartSlug = SlugOf("Wants a gone mod");
+                File.Delete(_childFile);
+            }
             Press(d?.Choice("Restart"));
+            GameRelauncher.Stub = true;
         });
         _steps.Add(() =>
         {
@@ -239,9 +309,41 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         });
     }
 
+    private bool _realRestart;
+    private string? _restartSlug;
+
     private void Finish()
     {
         _done = true;
+        if (_realRestart)
+        {
+            _waitChild = true; // the restarted process reports; wait for it (up to 90 s) before this one quits
+            return;
+        }
+        FinishNow();
+    }
+
+    private void FinishNow()
+    {
+        _waitChild = false;
+        _done = true;
+        if (_realRestart)
+        {
+            var came = File.Exists(_childFile);
+            Check(came, "the really restarted process wrote its report");
+            if (came)
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(_childFile));
+                var root = doc.RootElement;
+                var mods = root.GetProperty("loadedMods").EnumerateArray().Select(e => e.GetString()).ToArray();
+                _report["child"] = JsonSerializer.Deserialize<object>(root.GetRawText());
+                Check(mods.SequenceEqual(new[] { "ModAlpha" }), "the restarted process loaded exactly ModAlpha: " + string.Join(",", mods));
+                Check(root.GetProperty("openGameNamed").GetString() == _restartSlug && root.GetProperty("openGameRequested").GetBoolean(), "the restarted process was told to open the game and asked the start menu to");
+                Check(root.GetProperty("loadedPartsInDatabase").GetInt32() == 2 + 3, "the restarted process read stock (2) and ModAlpha (3) parts only: " + root.GetProperty("loadedPartsInDatabase").GetInt32());
+                var bg = root.GetProperty("backgroundWindow");
+                Check(bg.TryGetProperty("foregroundSamples", out var fg) && fg.GetInt32() == 0, "the restarted process never took the foreground");
+            }
+        }
         _report["restartsRecorded"] = GameRelauncher.Launched.Count;
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;

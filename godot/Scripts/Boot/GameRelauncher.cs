@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Godot;
 
 namespace Periapsis.GodotHead;
@@ -20,7 +21,11 @@ public static class GameRelauncher
     public static List<IReadOnlyList<string>> Launched { get; } = new();
 
     /// <summary>The command line of this process (engine arguments, <c>--</c>, user arguments).</summary>
-    public static IReadOnlyList<string> CurrentArguments() => OS.GetCmdlineArgs();
+    /// <summary>
+    /// The whole command line of this process after the executable: the engine arguments too (<c>--path</c>, <c>--max-fps</c>, <c>--audio-driver</c>, the window flags), which <c>OS.GetCmdlineArgs</c> leaves
+    /// out, and the user arguments (<c>-harness</c>, <c>-background</c>, <c>-saves</c>, <c>-content-settings</c>, <c>-game-settings</c>). A relaunch built from them stays in the background, silent and capped like this run (plan 1452).
+    /// </summary>
+    public static IReadOnlyList<string> CurrentArguments() => System.Environment.GetCommandLineArgs().Skip(1).ToList();
 
     /// <summary>Starts the game with <paramref name="arguments"/>; true when it started (or was only recorded). The caller quits afterwards.</summary>
     public static bool Start(IReadOnlyList<string> arguments)
@@ -34,7 +39,8 @@ public static class GameRelauncher
         try
         {
             var executable = OS.GetExecutablePath();
-            var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = System.IO.Path.GetDirectoryName(executable)! };
+            // This process's own working folder, so a relative --path or save folder in the carried arguments still means the same place.
+            var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = System.IO.Directory.GetCurrentDirectory() };
             foreach (var a in arguments)
                 info.ArgumentList.Add(a);
             using var process = Process.Start(info);

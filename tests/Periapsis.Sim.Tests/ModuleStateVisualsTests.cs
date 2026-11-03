@@ -95,28 +95,107 @@ public class ModuleStateVisualsTests
     public void Rcs_emissive_drives_the_nozzle_meshes_from_the_blocks_thrust_scalar_with_the_alpha_as_a_grey()
     {
         var part = PartCatalogue.FromText(RcsPartText).ByName["test_rcsblock"];
-        var spec = Assert.Single(PartGlowData.Parse(part));
+        var specs = PartGlowData.Parse(part);
+        // Plan 1452: one driver per nozzle (the first nozzle's scalar is the one this test feeds through the part-wide id below, so it checks the first spec's wiring).
+        Assert.Equal(ModuleScalarIds.RcsNozzleCap, specs.Count);
+        for (var n = 0; n < specs.Count; n++)
+        {
+            Assert.Equal(ModuleScalarIds.RcsNozzle(n), specs[n].ScalarId);
+            Assert.Equal(n, specs[n].Colour!.NodeIndex);
+        }
+        var spec = specs[0];
         Assert.Equal(GlowDriverKind.Scalar, spec.Kind);
-        Assert.Equal(ModuleScalarIds.RcsThrust, spec.ScalarId);
         Assert.Equal("_EmissiveColor", spec.Colour!.Property);
         Assert.Equal("thrustVector", spec.Colour.IncludedRenderer);
         Assert.True(spec.Colour.IncludeDescendants);
         Assert.Same(spec.Colour.Red, spec.Colour.Green);
 
         var glow = PartGlow.Create(part, Array.Empty<Periapsis.Data.Model.ModelAnimation>())!;
-        var channel = Assert.Single(glow.Channels);
+        Assert.Equal(ModuleScalarIds.RcsNozzleCap, glow.Channels.Count);
+        var channel = glow.Channels[0];
+        var other = glow.Channels[1];
         glow.Step(0.02, new GlowInputs(false, 0.0, 0.0));
         Assert.Equal(0.0, channel.ColorOf(channel.Targets[0]).R, 6);
-        glow.Step(0.02, new GlowInputs(false, 0.0, 0.0, Scalars: new Dictionary<string, double> { [ModuleScalarIds.RcsThrust] = 0.15 }));
+        glow.Step(0.02, new GlowInputs(false, 0.0, 0.0, Scalars: new Dictionary<string, double> { [ModuleScalarIds.RcsNozzle(0)] = 0.15 }));
         Assert.Equal(0.15, channel.Position, 9);
+        Assert.Equal(0.0, other.Position, 9); // plan 1452: the other nozzle did not fire
         var full = channel.ColorOf(channel.Targets[0]);
         Assert.Equal(1.0f, full.R, 4);
         Assert.Equal(full.R, full.G, 6);
         Assert.Equal(full.R, full.B, 6);
-        glow.Step(0.02, new GlowInputs(false, 0.0, 0.0, Scalars: new Dictionary<string, double> { [ModuleScalarIds.RcsThrust] = 0.075 }));
+        glow.Step(0.02, new GlowInputs(false, 0.0, 0.0, Scalars: new Dictionary<string, double> { [ModuleScalarIds.RcsNozzle(0)] = 0.075 }));
         var half = channel.ColorOf(channel.Targets[0]).R;
         Assert.InRange(half, 0.2f, 0.8f);
         _out.WriteLine($"thrust 0.075 -> {half:F3}, 0.15 -> {full.R:F3}");
+    }
+
+    private const string ColourChangerPartText = """
+        PART
+        {
+            name = test.cabin
+            title = Test cabin
+            category = Pods
+            mass = 1
+            MODULE
+            {
+                name = ModuleAdvancedColorChanger
+                moduleID = windowEmissive
+                shaderProperty = _EmissiveColor
+                animRate = 0.8
+                defaultActionGroup = Light
+                redCurve
+                {
+                    key = 0 0 0 3
+                    key = 1 1
+                }
+            }
+        }
+        """;
+
+    [Fact]
+    public void The_resource_scanner_module_is_a_scanner_with_the_keys_of_the_patch()
+    {
+        var part = PartCatalogue.FromText("""
+            PART
+            {
+                name = test.surveyor
+                title = Test surveyor
+                category = Science
+                mass = 1
+                MODULE
+                {
+                    name = ModuleSCANresourceScanner
+                    sensorType = 128
+                    fov = 3
+                    min_alt = 15000
+                    max_alt = 7500000
+                    best_alt = 500000
+                    scanName = Resource Scan
+                    RESOURCE
+                    {
+                        name = ElectricCharge
+                        rate = 0.5
+                    }
+                }
+            }
+            """).ByName["test_surveyor"];
+        var (module, spec) = Assert.Single(Periapsis.Data.Parts.Modules.ScannerSpecs.Of(part));
+        Assert.Equal("ModuleSCANresourceScanner", module);
+        Assert.Equal(128, spec.TypeBits);
+        Assert.Equal(0.5, spec.EcRate, 9);
+    }
+
+    [Fact]
+    public void The_advanced_colour_changer_is_written_as_the_stock_cabin_light_changer()
+    {
+        var part = PartCatalogue.FromText(ColourChangerPartText).ByName["test_cabin"];
+        var spec = ColorChangerSpec.TryRead(part);
+        Assert.NotNull(spec);
+        Assert.Equal(0.8, spec!.AnimRate, 9);
+        Assert.True(spec.ColourAt(1.0).R > 0.99f);
+        Assert.Equal(0.0f, spec.ColourAt(0.0).R, 4);
+        var actions = Periapsis.Sim.Craft.ActionCatalogue.For(part);
+        Assert.Contains(actions, a => a.Kind == Periapsis.Sim.Craft.PartActionKind.Light);
     }
 
     [Fact]
@@ -299,7 +378,7 @@ public class ModuleStateVisualsTests
         Assert.DoesNotContain("ModuleRCSEmissive", names);
         Assert.DoesNotContain("ModuleAdvancedLookAtConstraint", names);
         var look = catalogue.Parts.Count(p => ModuleBehaviourRegistry.LookConstraintsOf(p).Count > 0);
-        var rcs = catalogue.Parts.Count(p => ModuleBehaviourRegistry.GlowDriversOf(p).Any(d => d.ScalarId == ModuleScalarIds.RcsThrust));
+        var rcs = catalogue.Parts.Count(p => ModuleBehaviourRegistry.GlowDriversOf(p).Any(d => d.ScalarId is { } id && id.StartsWith(ModuleScalarIds.RcsThrust, StringComparison.Ordinal)));
         var partsUnsupported = catalogue.Modules.Unsupported.SelectMany(u => u.Parts).Distinct().Count();
         var mine = new HashSet<string> { "ModuleRCSEmissive", "ModuleAdvancedLookAtConstraint" };
         var regained = catalogue.Parts.Count(p => ModuleSupport.ModuleNamesOf(p).Any(mine.Contains) && catalogue.Modules.UnsupportedOf(p).Count == 0);

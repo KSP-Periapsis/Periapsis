@@ -57,13 +57,24 @@ public sealed partial class DemoFreePlaySession
             return;
         var duty = thrusters is null ? Array.Empty<double>() : RcsPuffRules.CombineDuty(translation, torque, thrusters.Count);
         var largest = new Dictionary<string, double>(StringComparer.Ordinal);
+        // Plan 1452: and each nozzle's own duty (ModuleScalarIds.RcsNozzle), the largest of a nozzle the translation and the torque both fire.
+        var perNozzle = new Dictionary<string, Dictionary<int, double>>(StringComparer.Ordinal);
         if (thrusters is not null)
             for (var i = 0; i < thrusters.Count; i++)
                 if (thrusters[i].PartInstanceId is { } id)
+                {
                     largest[id] = largest.TryGetValue(id, out var d) ? System.Math.Max(d, duty[i]) : duty[i];
+                    if (thrusters[i].NozzleIndex >= 0)
+                    {
+                        if (!perNozzle.TryGetValue(id, out var nozzles))
+                            perNozzle[id] = nozzles = new Dictionary<int, double>();
+                        nozzles[thrusters[i].NozzleIndex] = nozzles.TryGetValue(thrusters[i].NozzleIndex, out var old) ? System.Math.Max(old, duty[i]) : duty[i];
+                    }
+                }
         foreach (var id in _rcsScalarParts)
-            if (!largest.ContainsKey(id) && _moduleScalars.TryGetValue(id, out var old) && old is Dictionary<string, double> own)
-                own.Remove(Periapsis.Data.Parts.ModuleScalarIds.RcsThrust);
+            if (_moduleScalars.TryGetValue(id, out var previous) && previous is Dictionary<string, double> own)
+                foreach (var key in own.Keys.Where(k => k.StartsWith(Periapsis.Data.Parts.ModuleScalarIds.RcsThrust, StringComparison.Ordinal)).ToList())
+                    own.Remove(key);
         _rcsScalarParts.Clear();
         foreach (var (id, value) in largest)
         {
@@ -71,6 +82,9 @@ public sealed partial class DemoFreePlaySession
             if (own is null)
                 _moduleScalars[id] = own = new Dictionary<string, double>(StringComparer.Ordinal);
             own[Periapsis.Data.Parts.ModuleScalarIds.RcsThrust] = value;
+            if (perNozzle.TryGetValue(id, out var nozzleDuty))
+                foreach (var (nozzle, nozzleValue) in nozzleDuty)
+                    own[Periapsis.Data.Parts.ModuleScalarIds.RcsNozzle(nozzle)] = nozzleValue;
             _rcsScalarParts.Add(id);
         }
     }
@@ -429,7 +443,7 @@ public sealed partial class DemoFreePlaySession
                     break;
                 }
         var context = new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept,
-            moduleName is ScanSatModuleDefinition.ModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex) ? ScanReadoutOf(vesselIndex, entry) : null);
+            moduleName is ScanSatModuleDefinition.ModuleName or ScanSatModuleDefinition.ResourceScannerModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex) ? ScanReadoutOf(vesselIndex, entry) : null);
         var maxTemp = 0.0;
         if (entry.AssemblyParts is { } all)
             foreach (var carrier in ModulePartsOf(all))

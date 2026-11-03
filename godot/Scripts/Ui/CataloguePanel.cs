@@ -304,6 +304,8 @@ public sealed partial class CataloguePanel : Control
         }
         if (_showLockedButton is not null)
             _showLockedButton.Visible = false;
+        if (_showHiddenButton is not null)
+            _showHiddenButton.Visible = false;
         if (_count is not null)
         {
             var searching = !string.IsNullOrWhiteSpace(_search);
@@ -402,14 +404,50 @@ public sealed partial class CataloguePanel : Control
     private IReadOnlyList<PartDefinition> ShownPool()
     {
         var availability = _availability?.Invoke();
-        if (availability is null || !availability.Gated || _showLocked)
+        var hidden = _showHidden ? null : HiddenParts?.Invoke();
+        var gate = availability is { Gated: true } && !_showLocked;
+        if (!gate && (hidden is null || hidden.Count == 0))
             return _parts;
         var list = new List<PartDefinition>();
         foreach (var part in _parts)
-            if (availability.IsAvailable(part))
+            if ((!gate || availability!.IsAvailable(part)) && (hidden is null || !hidden.Contains(part.Name)))
                 list.Add(part);
         return list;
     }
+
+    // ---- plan 1452: the parts a game hides from its editor ----------------------------------------------------------------
+
+    /// <summary>The names of the parts this game hides (read on every redraw; null or empty: none). A hidden part is not listed unless "Show hidden parts" is on.</summary>
+    public Func<IReadOnlySet<string>?>? HiddenParts { get; set; }
+
+    /// <summary>Raised with a part and true when a right click asks to hide it from this game, false to show it again.</summary>
+    public event Action<PartDefinition, bool>? HideRequested;
+
+    private Button? _showHiddenButton;
+    private bool _showHidden;
+
+    /// <summary>The "Show hidden parts" toggle (visible only while the game hides a part), or null before the panel is built.</summary>
+    public Button? ShowHiddenButton => _showHiddenButton;
+
+    /// <summary>True while the grid also lists the hidden parts, dimmed.</summary>
+    public bool ShowingHidden => _showHidden;
+
+    /// <summary>Switches the listing of hidden parts.</summary>
+    public void SetShowHidden(bool show)
+    {
+        _showHidden = show;
+        if (_showHiddenButton is not null && _showHiddenButton.ButtonPressed != show)
+            _showHiddenButton.SetPressedNoSignal(show);
+        Rebuild();
+    }
+
+    /// <summary>The names of the tiles dimmed as hidden now (the harness reads it).</summary>
+    public IReadOnlyList<string> HiddenTilesShown => _hiddenShown;
+
+    private readonly List<string> _hiddenShown = new();
+
+    /// <summary>What a right click on a part's tile does: asks to hide it, or to show it again when it is hidden now.</summary>
+    public void ToggleHidden(PartDefinition part) => HideRequested?.Invoke(part, !(HiddenParts?.Invoke()?.Contains(part.Name) ?? false));
 
     private IReadOnlyList<PartDefinition> ShownIn(string category) => PartCatalogueQuery.Filter(ShownPool(), _displayName, null, category);
 
@@ -452,6 +490,12 @@ public sealed partial class CataloguePanel : Control
         _showLockedButton.ToggleMode = true;
         _showLockedButton.Toggled += on => SetShowLocked(on);
         column.AddChild(_showLockedButton);
+        // Plan 1452: a game can hide single parts from its editor (right click on a tile); this toggle lists them again, dimmed, so a right click shows one.
+        _showHiddenButton = UiKit.ActionButton("Show hidden parts", "Also list the parts this game hides from its editor, dimmed; a right click on a tile hides or shows it");
+        _showHiddenButton.Name = "ShowHidden";
+        _showHiddenButton.ToggleMode = true;
+        _showHiddenButton.Toggled += on => SetShowHidden(on);
+        column.AddChild(_showHiddenButton);
         // Plan 412: a row of size chips (the parts' bulkhead profiles); any number on, combined with the category and the search.
         _sizeChips = PartSizeRules.ChipsFor(_parts);
         // Plan 1230: the sort control sits in one row with the size filter: the key (name, mass, cost, size) and an ascending/descending toggle.
@@ -650,6 +694,10 @@ public sealed partial class CataloguePanel : Control
         var gated = availability is { Gated: true };
         if (_showLockedButton is not null)
             _showLockedButton.Visible = gated;
+        var hiddenNow = HiddenParts?.Invoke();
+        if (_showHiddenButton is not null)
+            _showHiddenButton.Visible = hiddenNow is { Count: > 0 };
+        _hiddenShown.Clear();
         var pool = ShownPool();
         var shown = searching
             ? PartCatalogueQuery.Filter(pool, _displayName, _search)
@@ -664,6 +712,11 @@ public sealed partial class CataloguePanel : Control
             var partLock = gated ? availability!.LockOf(part) : null;
             var tile = BuildTile(part, partLock);
             _partButtons[part.Name] = tile;
+            if (hiddenNow?.Contains(part.Name) == true)
+            {
+                _hiddenShown.Add(part.Name);
+                tile.Modulate = new Color(1f, 1f, 1f, 0.4f);
+            }
             if (partLock is not null)
                 _lockedShown.Add(part.Name);
             _grid.AddChild(tile);
@@ -744,6 +797,16 @@ public sealed partial class CataloguePanel : Control
             var words = partLock.Words;
             button.Pressed += () => LockedPartPressed?.Invoke(picked, words);
         }
+        // Plan 1452: a right click hides the part from this game's editor (or shows it again).
+        button.TooltipText += "\nRight click: hide from this game, or show again";
+        button.GuiInput += input =>
+        {
+            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+            {
+                ToggleHidden(picked);
+                button.AcceptEvent();
+            }
+        };
         _tilePictures[part.Name] = picture;
         return button;
     }

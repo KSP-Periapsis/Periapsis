@@ -36,8 +36,9 @@ public enum GlowDriverKind
 /// Plan 1403: a material colour a driver sets (<c>ModuleColorChanger</c>-style): the shader property and three curves of the driver's position 0..1 (the curves' own time axis).
 /// <paramref name="IncludedRenderer"/> restricts it to the renderer of that name (plan 1447, <paramref name="IncludeDescendants"/>: to every mesh below an object of that name), <paramref name="ExcludedRenderer"/> leaves that renderer out (both null: every surface that carries an emissive mask).
 /// </summary>
-public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteCurve? Red, Periapsis.Sim.Curves.HermiteCurve? Green, Periapsis.Sim.Curves.HermiteCurve? Blue, string? IncludedRenderer, string? ExcludedRenderer, bool IncludeDescendants = false)
+public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteCurve? Red, Periapsis.Sim.Curves.HermiteCurve? Green, Periapsis.Sim.Curves.HermiteCurve? Blue, string? IncludedRenderer, string? ExcludedRenderer, bool IncludeDescendants = false, int NodeIndex = -1)
 {
+    /// <summary>Plan 1452: when 0 or more, only the object that is the n-th (depth first, model order) of those named <see cref="IncludedRenderer"/> is coloured (one nozzle of an RCS block); -1 colours every one.</summary>
     /// <summary>True when the property is the surface's base colour (an unlit tint) rather than its emissive colour.</summary>
     public bool DrivesBaseColor => !string.Equals(Property, "_EmissiveColor", StringComparison.Ordinal);
 }
@@ -59,6 +60,12 @@ public static class ModuleScalarIds
 {
     /// <summary>The part's RCS thrust fraction 0..1 (the largest duty of its nozzles); drives <c>ModuleRCSEmissive</c>.</summary>
     public const string RcsThrust = "@rcsThrust";
+
+    /// <summary>Plan 1452: the most nozzles of one RCS block a glow is made for (the shipped blocks have 1 to 4).</summary>
+    public const int RcsNozzleCap = 8;
+
+    /// <summary>Plan 1452: the thrust fraction 0..1 of one nozzle of a part's RCS block (<paramref name="nozzle"/> is the nozzle's index in the model's nozzle order, the order <c>RcsEntry.Directions</c> has).</summary>
+    public static string RcsNozzle(int nozzle) => RcsThrust + "#" + nozzle.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>

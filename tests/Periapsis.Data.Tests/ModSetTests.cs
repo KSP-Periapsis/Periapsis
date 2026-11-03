@@ -96,6 +96,14 @@ public sealed class ModSetTests
         var line = ModRelaunch.Arguments(new[] { "--path", "x", "--", "-saves", "s", "-mods", "Old", "-open-game", "old", "-open-point", "p" }, mods, "new-game", "persistent");
         Assert.Equal(new[] { "--path", "x", "--", "-saves", "s", "-mods", "ModA,ModB", "-open-game", "new-game", "-open-point", "persistent" }, line);
         // No separator yet: it is added; no game: only the mods; an empty set is an empty value.
+        // Plan 1452: a scripted or background run's relaunch keeps every engine and user argument that keeps it hidden, silent, capped and on its temporary folders.
+        var scripted = new[] { "--path", "p", "--audio-driver", "Dummy", "--max-fps", "30", "--", "-harness", "modlist", "-background", "-saves", "s", "-content-settings", "c", "-game-settings", "g", "-out", "o", "-mods", "Old", "-open-game", "old" };
+        var kept = ModRelaunch.Arguments(scripted, mods, "new-game", null).ToList();
+        foreach (var a in new[] { "--path", "--audio-driver", "Dummy", "--max-fps", "30", "-harness", "modlist", "-background", "-saves", "s", "-content-settings", "c", "-game-settings", "g", "-out", "o" })
+            Assert.Contains(a, kept);
+        Assert.Equal(1, kept.Count(a => a == "--"));
+        Assert.Equal(1, kept.Count(a => a == "-mods"));
+        Assert.DoesNotContain("Old", kept);
         var bare = ModRelaunch.Arguments(new[] { "--path", "x" }, new ModSet(Array.Empty<string>()), null, null);
         Assert.Equal(new[] { "--path", "x", "--", "-mods", "" }, bare);
     }

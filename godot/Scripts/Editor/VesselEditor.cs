@@ -194,6 +194,12 @@ public sealed partial class VesselEditor : Node
     /// </summary>
     public Func<Periapsis.Sim.Career.PartAvailability?>? Availability { get; init; }
 
+    /// <summary>Plan 1452: the parts this game hides from the catalogue panel (its <c>hidden-parts.txt</c>); null: none.</summary>
+    public Func<IReadOnlySet<string>?>? HiddenParts { get; init; }
+
+    /// <summary>Plan 1452: stores a part as hidden (true) or shown (false) for this game; the panel redraws after it.</summary>
+    public Action<string, bool>? SetPartHidden { get; init; }
+
     /// <summary>Plan 407: the parts of the draft that are not unlocked, each once, in draft order (none in sandbox).</summary>
     public IReadOnlyList<PartDefinition> LockedPartsInDraft()
     {
@@ -565,6 +571,13 @@ public sealed partial class VesselEditor : Node
         AddChild(_previews);
         _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke(), PartCostLine);
         _cataloguePanel.LockedPartPressed += (part, words) => Note(DisplayName(part) + " is locked. " + words);
+        _cataloguePanel.HiddenParts = () => HiddenParts?.Invoke();
+        _cataloguePanel.HideRequested += (part, hide) =>
+        {
+            SetPartHidden?.Invoke(part.Name, hide);
+            _cataloguePanel.RefreshAvailability();
+            Note(DisplayName(part) + (hide ? " is hidden from this game's editor." : " is shown in this game's editor again."));
+        };
         // Plan 327: with a part in hand, a click on a tile drops (discards) the held part, as a click on the grid's background does; it does not pick the tile's part.
         _cataloguePanel.PartPicked += part =>
         {

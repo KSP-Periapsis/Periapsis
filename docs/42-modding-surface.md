@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 23 |
+| Plugin modules with a behaviour (module registry) | 25 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -47,6 +47,9 @@ A mod is a top-level folder of `GameData/`. `Squad` and `SquadExpansion` are alw
 keeps its own list of enabled mods in `<saves>/<game>/mods.txt` (one folder name per line, `#` lines ignored). A game made before the list existed has none and takes whatever is loaded; the first time it is
 opened it is given the loaded set, so a mod installed later is then reported as "not in this game".
 
+A game can also hide single parts from its editors (plan 1452): `<saves>/<game>/hidden-parts.txt`, one part name per line, `#` lines ignored. A right click on a tile of the editor's part grid hides the part
+(or shows it again); "Show hidden parts" lists the hidden ones dimmed. It only keeps the part out of that game's grid: a craft that has it still loads, and another game is not touched.
+
 - **What a list leaves out.** A boot reads only the enabled folders (`ConfigDatabase.Build(..., mods)`, `ModSelection.Loaded`): parts, resources, tech nodes, experiments, contracts, strategies, traits and
   the localisation dictionary of a disabled folder are not read, and the patch pass runs with the enabled set, so a `:NEEDS[Mod]` patch of a disabled mod does not run (its edits to stock parts are not
   applied). On the modded test copy: no mods 516 parts, every mod 928 parts. Textures and models of a disabled folder stay on disk; nothing asks for them once their parts are gone. A disabled mod that
@@ -82,6 +85,7 @@ never makes a part fail to load.
 |---|---|---|---|
 | `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
+| `ModuleAdvancedColorChanger` | Near Future Spacecraft | Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module | shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes |
 | `ModuleAdvancedLookAtConstraint` | Deployable Engines and Near Future | Model constraint: a transform is aimed at another every frame (the Near Future engines' mount links) | CONSTRAINLOOKFX { rotatorsName, targetName } |
 | `ModuleAntennaFeed` | Near Future Exploration | Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows | FeedTransformName, RayDistance, FeedScale |
 | `ModuleCurvedSolarPanel` | Near Future Solar | Stock equivalent: written as a stock solar panel beside the module | TotalEnergyRate, ResourceName, Deployable, DeployAnimation |
@@ -90,6 +94,7 @@ never makes a part fail to load.
 | `ModuleDeployableReflector` | Near Future Exploration | Deployable antenna part (extend and retract) whose dish colliders give the feed its added range | AddedRange, DishColliderName, animationName |
 | `ModuleMultiStateEngine` | Deployable Engines | State driver: the engine-mode animation | EngineAnimationName, EngineIDAtTimeZero |
 | `ModuleRCSEmissive` | Near Future Propulsion | State driver: the meshes under an RCS block's thruster transforms glow with the block's thrust | redCurve, greenCurve, blueCurve, alphaCurve, shaderColorParameter; thrusterTransformName of the block's RCS module |
+| `ModuleSCANresourceScanner` | SCANsat | Scanner (the same rule as SCANsat) of the mod's patch on the stock survey and orbital scanners; part window, start and stop | sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate) |
 | `ModuleSystemHeat` | SystemHeat | Heat loop member: loop volume and loop id; part window readouts and loop actions | moduleID, volume, currentLoopID |
 | `ModuleSystemHeatColorAnimator` | SystemHeat | State driver: a colour follows a heat scalar | moduleID; shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
 | `ModuleSystemHeatConverter` | SystemHeat | Adds heat to a loop for a resource converter, by efficiency curve | moduleID, systemHeatModuleID, systemPower, systemOutletTemperature, shutdownTemperature, GeneratesHeat; systemEfficiency node |

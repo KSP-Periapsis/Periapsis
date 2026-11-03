@@ -121,8 +121,14 @@ public static class StateDriverModules
                     thrusters = t;
                     break;
                 }
-            var colour = new ColourDriver(Text(module, "shaderColorParameter") ?? "_EmissiveColor", red, green, blue, thrusters, null, true);
-            return new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, colour, ModuleScalarIds.RcsThrust) };
+            var property = Text(module, "shaderColorParameter") ?? "_EmissiveColor";
+            if (thrusters is null)
+                return new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, new ColourDriver(property, red, green, blue, null, null, true), ModuleScalarIds.RcsThrust) };
+            // Plan 1452: one driver per nozzle, so each nozzle glows with its own thrust (the model's n-th nozzle object follows the sim's n-th nozzle); a block with fewer nozzles leaves the rest unmatched.
+            var specs = new GlowDriverSpec[ModuleScalarIds.RcsNozzleCap];
+            for (var n = 0; n < specs.Length; n++)
+                specs[n] = new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, new ColourDriver(property, red, green, blue, thrusters, null, true, n), ModuleScalarIds.RcsNozzle(n));
+            return specs;
         }
     }
 

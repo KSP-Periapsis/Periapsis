@@ -47,6 +47,50 @@ public sealed partial class EditorCheck
             _report["perCategory"] = _categoryReport;
             Shot("editor-catalogue-first.png");
         });
+        // Plan 1452: a game's hidden-parts list keeps a part out of the grid; "Show hidden parts" lists it again, dimmed; a right click asks to hide or show it.
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            catalogue.SelectCategory("FuelTank");
+            var before = catalogue.ListedPartNames.ToList();
+            var victim = before[0];
+            var previous = catalogue.HiddenParts;
+            var hidden = new HashSet<string>(StringComparer.Ordinal) { victim };
+            catalogue.HiddenParts = () => hidden;
+            catalogue.RefreshAvailability();
+            Check(!catalogue.ListedPartNames.Contains(victim) && catalogue.ListedPartNames.Count == before.Count - 1, $"a hidden part is not listed: {catalogue.ListedPartNames.Count} of {before.Count} left");
+            Check(catalogue.ShowHiddenButton is { Visible: true }, "the 'show hidden parts' toggle is visible while a part is hidden");
+            catalogue.SetShowHidden(true);
+            Check(catalogue.ListedPartNames.Contains(victim) && catalogue.HiddenTilesShown.SequenceEqual(new[] { victim }), "with the toggle on the hidden part is listed, dimmed");
+            catalogue.SetShowHidden(false);
+            (string Name, bool Hide)? asked = null;
+            void OnAsk(PartDefinition p, bool h) => asked = (p.Name, h);
+            catalogue.HideRequested += OnAsk;
+            catalogue.ToggleHidden(Editor.PartCatalogue.ListedParts.First(p => p.Name == victim));
+            Check(asked == (victim, false), "a right click on a hidden part asks to show it");
+            catalogue.HiddenParts = () => new HashSet<string>(StringComparer.Ordinal);
+            catalogue.ToggleHidden(Editor.PartCatalogue.ListedParts.First(p => p.Name == victim));
+            Check(asked == (victim, true), "a right click on a shown part asks to hide it");
+            catalogue.RefreshAvailability();
+            asked = null;
+            catalogue.ButtonFor(victim)!.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true });
+            Check(asked == (victim, true), "a real right-click event on the tile asks to hide the part");
+            catalogue.HideRequested -= OnAsk;
+            catalogue.HiddenParts = previous;
+            catalogue.RefreshAvailability();
+            // The editor of this run is the hub's: the real right click went through its handler into the game's hidden-parts.txt.
+            var persisted = previous?.Invoke()?.Contains(victim) == true;
+            _report["hiddenPartsPersisted"] = persisted;
+            if (persisted)
+            {
+                Check(!catalogue.ListedPartNames.Contains(victim) && catalogue.ListedPartNames.Count == before.Count - 1, "the right click hid the part in the game's own list, so the grid dropped it");
+                catalogue.SetShowHidden(true);
+                catalogue.ToggleHidden(Editor.PartCatalogue.ListedParts.First(p => p.Name == victim));
+                catalogue.SetShowHidden(false);
+            }
+            Check(catalogue.ListedPartNames.Count == before.Count, $"the list is whole again once nothing is hidden: {catalogue.ListedPartNames.Count} of {before.Count}");
+            _report["hiddenPartsCheck"] = $"{victim}: {before.Count} listed, {before.Count - 1} with it hidden";
+        });
         // Plan 412: the size chips. A click on a chip narrows the category to parts of that size, two chips show the union, a chip off restores it; they combine with the search.
         Do(() =>
         {

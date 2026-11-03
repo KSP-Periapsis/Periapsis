@@ -437,6 +437,35 @@ public partial class Boot
     /// Opens the vessel editor of a building over the hub: the hub's overlay and facility clicks step aside, the editor's own camera and panels take the screen. The editor
     /// is built the first time a building is opened and keeps its draft while the hub is shown again.
     /// </summary>
+    // Plan 1452: the active game's hidden-parts list (hidden-parts.txt), read once per slug and kept; the editor asks on every redraw.
+    private string? _hiddenPartsSlug;
+    private HashSet<string>? _hiddenPartsCache;
+
+    private IReadOnlySet<string>? HiddenPartsOfActiveGame()
+    {
+        if (ActiveGameSlug is not { } slug)
+            return null;
+        if (_hiddenPartsCache is null || !string.Equals(_hiddenPartsSlug, slug, StringComparison.Ordinal))
+        {
+            _hiddenPartsCache = GameFolderOrOpen().ReadHiddenParts(slug);
+            _hiddenPartsSlug = slug;
+        }
+        return _hiddenPartsCache;
+    }
+
+    private void SetPartHiddenInActiveGame(string partName, bool hidden)
+    {
+        if (ActiveGameSlug is not { } slug || HiddenPartsOfActiveGame() is not { } current)
+            return;
+        var next = new HashSet<string>(current, StringComparer.Ordinal);
+        if (hidden)
+            next.Add(partName);
+        else
+            next.Remove(partName);
+        if (GameFolderOrOpen().WriteHiddenParts(slug, next))
+            _hiddenPartsCache = next;
+    }
+
     public VesselEditor? OpenEditor(CraftFacility facility)
     {
         if (_editor is not null || !_hubActive || _boot?.PartCatalogue is not { } catalogue)
@@ -457,6 +486,8 @@ public partial class Boot
                 SubassembliesDirectory = () => ActiveGameSlug is { } s ? GameFolderOrOpen().SubassembliesPath(s) : null, // plan 751
                 BodyConfigText = _boot?.StockBodiesConfigText,
                 Availability = () => _session?.PartAvailability,
+                HiddenParts = HiddenPartsOfActiveGame, // plan 1452
+                SetPartHidden = SetPartHiddenInActiveGame,
                 FundsSession = () => _session,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
                 ShadowQuality = () => Settings!.Graphics.ShadowQuality, // Settings is opened (??=) before the hub is built

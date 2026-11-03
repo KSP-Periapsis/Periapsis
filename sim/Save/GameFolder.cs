@@ -328,6 +328,19 @@ public sealed class GameFolder
         return true;
     }
 
+    /// <summary>Plan 1452: the parts the game hides from its editors (<c>hidden-parts.txt</c>); empty when it hides none.</summary>
+    public HashSet<string> ReadHiddenParts(string slug) => Periapsis.Data.Content.HiddenPartList.Read(GameDirectoryPath(slug));
+
+    /// <summary>Plan 1452: writes the game's hidden-parts list. False when the game does not exist.</summary>
+    public bool WriteHiddenParts(string slug, IReadOnlyCollection<string> names)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        Periapsis.Data.Content.HiddenPartList.Write(dir, names);
+        return true;
+    }
+
     /// <summary>Plan 344: the game's mode (<see cref="GameInfo.Mode"/>), or <see cref="GameModeRules.Sandbox"/> when there is no slug or no readable game.</summary>
     public string ReadMode(string? slug)
     {

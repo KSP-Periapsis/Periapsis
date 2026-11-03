@@ -26,7 +26,7 @@ public static class ModuleBehaviourRegistry
     private static Dictionary<string, ModuleBehaviourDefinition> BuiltIn()
     {
         var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
-        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new ScanSatModuleDefinition(), new ScanExperimentModuleDefinition() })
+        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new ScanSatModuleDefinition(), new ScanSatModuleDefinition(ScanSatModuleDefinition.ResourceScannerModuleName), new ScanExperimentModuleDefinition(), new AdvancedColorChangerBehaviour() })
             map[definition.Name] = definition;
         // Plan 1431: the heat-loop modules (SystemHeat family).
         foreach (var definition in SystemHeat.SystemHeatModules.All)

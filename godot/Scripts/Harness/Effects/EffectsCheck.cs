@@ -102,6 +102,7 @@ public sealed class EffectsCheck
     private Dictionary<string, object?>? _rcsRightPhase, _rcsUpPhase;
     private int _rcsDirectionMismatches, _rcsSetMismatchFrames, _rcsFramesFiring, _rcsGlowChannels;
     private double _rcsGlowMax;
+    private int _rcsGlowLitMax;
     private int _rcsStrayBeforeOn = -1;
     private int _rcsThrusterCount = -1, _rcsDirectional = -1;
     private HashSet<int>? _rightTranslation, _upTranslation;
@@ -556,13 +557,20 @@ public sealed class EffectsCheck
         {
             if (glowNodes is null)
                 continue;
+            // Plan 1452: one channel per nozzle; the ones with a nozzle object of the model behind them (a surface slot reads them), and how many glow at once.
+            var matched = glowNodes.Slots.SelectMany(s => s.Sources.Select(x => x.Channel)).Where(c => c.Spec.ScalarId?.StartsWith(Periapsis.Data.Parts.ModuleScalarIds.RcsThrust, StringComparison.Ordinal) == true).Distinct().Count();
+            var lit = 0;
             foreach (var channel in glowNodes.Glow.Channels)
             {
-                if (channel.Spec.ScalarId != Periapsis.Data.Parts.ModuleScalarIds.RcsThrust)
+                if (channel.Spec.ScalarId?.StartsWith(Periapsis.Data.Parts.ModuleScalarIds.RcsThrust, StringComparison.Ordinal) != true)
                     continue;
-                _rcsGlowChannels = Math.Max(_rcsGlowChannels, 1);
+                if (channel.Position > 0.01)
+                    lit++;
                 _rcsGlowMax = Math.Max(_rcsGlowMax, channel.Position);
             }
+            if (lit > 0 || matched > 0)
+                _rcsGlowChannels = Math.Max(_rcsGlowChannels, matched);
+            _rcsGlowLitMax = Math.Max(_rcsGlowLitMax, lit);
         }
         if (t < RcsOnAt)
         {
@@ -865,6 +873,7 @@ public sealed class EffectsCheck
             framesWithFiringThrusters = _rcsFramesFiring,
             rcsEmissiveChannels = _rcsGlowChannels,
             rcsEmissiveMaxPosition = _rcsGlowMax,
+            rcsEmissiveMostLitAtOnce = _rcsGlowLitMax,
             setMismatchFrames = _rcsSetMismatchFrames,
             streakDirectionMismatches = _rcsDirectionMismatches,
             puffsAfterRelease = _rcsAfterRelease,
