@@ -245,8 +245,8 @@ public sealed partial class MapView
             if (!_session.SpaceObjectKnown(i))
                 continue; // plan 772: an unknown object the station's level does not detect is not marked
             var selected = i == FocusVesselIndex;
-            if (entry.Kind == VesselKind.Flag && !selected)
-                continue; // flags are not marked in the map
+            if (!selected && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
+                continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the selected one
             var stationName = entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i);
             var near = selected || VesselNameShown(world, i);
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),

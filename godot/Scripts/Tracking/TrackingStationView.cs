@@ -756,7 +756,7 @@ public sealed partial class TrackingStationView : CanvasLayer
     }
 
     /// <summary>Writes the counts into the filter buttons and selects <paramref name="filter"/>.</summary>
-    public void SetFilter(TrackingFilter filter, int[] counts)
+    public void SetFilter(TrackingFilter? filter, int[] counts)
     {
         var labels = FilterLabels(counts);
         var i = 0;
@@ -765,7 +765,7 @@ public sealed partial class TrackingStationView : CanvasLayer
             if (child is Button b && i < labels.Length)
                 b.Text = labels[i++];
         }
-        UiKit.SetSegment(_filters, (int)filter);
+        UiKit.SetSegment(_filters, filter is { } f ? (int)f : -1); // plan 1426: none lit when the Vessels window turned on several kinds
     }
 
     /// <summary>Rebuilds the list from <paramref name="rows"/> (already ordered and filtered); the row with <paramref name="selectedKey"/> is drawn selected.</summary>

@@ -27,7 +27,9 @@ public sealed partial class TrackingStationController : Node
     private readonly CanvasLayer _modalLayer;
     private readonly Func<string, bool> _autosave;
     private readonly TrackingStationView _view = new();
-    private TrackingFilter _filter = TrackingFilter.All;
+    // Plan 1426: the kinds shown are the game's shared set (the flight's Vessels window and both maps read it too), not a field of the station.
+    private static VesselTypeFilter TypeFilter => VesselTypeFilterStore.Filter;
+    private TrackingFilter _filter => TypeFilter.AsTrackingFilter() ?? TrackingFilter.All;
     private string _signature = "";
     private string? _selectedKey;
     private int _focusedBody = -1;
@@ -255,15 +257,15 @@ public sealed partial class TrackingStationController : Node
         _rowsByKey.Clear();
         foreach (var row in _rows)
             _rowsByKey[_keys[row.Index]] = row;
-        _visible = TrackingStationModel.Filter(_rows, _filter);
+        _visible = _rows.Where(TypeFilter.Shows).ToList();
 
-        var signature = TrackingStationModel.Signature(_rows) + "|" + (int)_filter;
+        var signature = TrackingStationModel.Signature(_rows) + "|" + TypeFilter.ToCfg();
         if (force || signature != _signature)
         {
             _signature = signature;
             var views = _visible.Select(row => new TrackingRowView(_keys[row.Index], TrackingStationModel.DisplayName(row), TrackingStationModel.SubtitleText(row),
                 TrackingStationModel.TypeText(row), row.IsControlled)).ToList();
-            _view.SetFilter(_filter, TrackingStationModel.Counts(_rows));
+            _view.SetFilter(TypeFilter.AsTrackingFilter(), TrackingStationModel.Counts(_rows));
             _view.SetRows(views, _selectedKey, _rows.Count == 0 ? TrackingStationModel.EmptyText : TrackingStationModel.EmptyFilterText);
         }
 
@@ -449,7 +451,7 @@ public sealed partial class TrackingStationController : Node
     {
         if (index < 0)
             return false;
-        if (_filter != TrackingFilter.All)
+        if (!TypeFilter.IsAll)
             SetFilter(TrackingFilter.All);
         Refresh(force: true);
         if (!_keys.TryGetValue(index, out var key) || !Select(key))
@@ -603,7 +605,7 @@ public sealed partial class TrackingStationController : Node
         if (!_active || !_keys.TryGetValue(index, out var key) || key == _selectedKey)
             return;
         // A click on a dot of a vessel the filter hides still selects it, by switching the filter to All.
-        if (!_visible.Any(r => r.Index == index) && _filter != TrackingFilter.All)
+        if (!_visible.Any(r => r.Index == index) && !TypeFilter.IsAll)
             SetFilter(TrackingFilter.All);
         Select(key);
     }
@@ -611,7 +613,7 @@ public sealed partial class TrackingStationController : Node
     /// <summary>The filter row's choice: the list is rebuilt under it (the selection stays).</summary>
     public void SetFilter(TrackingFilter filter)
     {
-        _filter = filter;
+        TypeFilter.SetFromTrackingFilter(filter);
         Refresh(force: true);
     }
 

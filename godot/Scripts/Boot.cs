@@ -703,6 +703,8 @@ public partial class Boot : Node3D
             _session.UseMessageLog(MessageStore.Log);
             // Plan 1391: the alarm clock is kept in the game's folder as well (alarms.cfg).
             AlarmStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
+            // Plan 1426: so is the vessel type filter the lists and maps share (vesseltypes.cfg).
+            VesselTypeFilterStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseAlarmClock(AlarmStore.Clock);
             // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
             CareerFiles.Close();

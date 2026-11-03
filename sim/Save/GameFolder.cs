@@ -565,6 +565,28 @@ public sealed class GameFolder
     /// <summary>The file a game keeps its window layout in.</summary>
     public const string WindowLayoutFileName = "windows.cfg";
 
+    /// <summary>Plan 1426: the vessel kinds the lists and maps show (<c>vesseltypes.cfg</c>); every kind when the game or the file is missing.</summary>
+    public Periapsis.Sim.Presentation.VesselTypeFilter ReadVesselTypeFilter(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return new Periapsis.Sim.Presentation.VesselTypeFilter();
+        var path = Path.Combine(GameDirectoryPath(slug!), VesselTypeFilterFileName);
+        return Periapsis.Sim.Presentation.VesselTypeFilter.Parse(File.Exists(path) ? File.ReadAllText(path) : null);
+    }
+
+    /// <summary>Plan 1426: writes a game's vessel type filter. False when the game's folder does not exist.</summary>
+    public bool WriteVesselTypeFilter(string slug, Periapsis.Sim.Presentation.VesselTypeFilter filter)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        WriteAtomic(Path.Combine(dir, VesselTypeFilterFileName), filter.ToCfg());
+        return true;
+    }
+
+    /// <summary>The file a game keeps its vessel type filter in.</summary>
+    public const string VesselTypeFilterFileName = "vesseltypes.cfg";
+
     /// <summary>Plan 364: the game's message log (<c>messages.cfg</c>, per game and not per save point, like the window layout); empty when the game or the file is missing.</summary>
     public MessageLog ReadMessages(string? slug)
     {

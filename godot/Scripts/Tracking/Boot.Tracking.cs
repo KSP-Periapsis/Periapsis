@@ -34,7 +34,8 @@ public partial class Boot
     {
         _session!.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
         _session.Difficulty = GameFolderOrOpen().ReadDifficulty(ActiveGameSlug);
-        _tracking = new TrackingStationController(_session!, _map!, _modalLayer!, reason => _quick is not null && _quick.Autosave(reason));
+        Ui.VesselTypeFilterStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug); // plan 1426: the game's shared type filter
+        _tracking =new TrackingStationController(_session!, _map!, _modalLayer!, reason => _quick is not null && _quick.Autosave(reason));
         AddChild(_tracking);
         _tracking.BackRequested += LeaveTrackingStation;
         _tracking.FlyRequested += FlyFromTrackingStation;

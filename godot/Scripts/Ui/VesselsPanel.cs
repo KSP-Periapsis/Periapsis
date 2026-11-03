@@ -25,6 +25,10 @@ public sealed partial class VesselsPanel : DraggablePanel
     private readonly Func<string>? _takeControlKeyName;
     private readonly Label _keyHint;
     private string _shown = "";
+    private readonly VesselTypeFilterRow _typeRow;
+
+    /// <summary>Plan 1426: the row of kind buttons at the top.</summary>
+    public VesselTypeFilterRow TypeRow => _typeRow;
 
     /// <summary>Where a refusal goes (the flight messages); null drops it.</summary>
     public Action<string>? Message { get; set; }
@@ -43,6 +47,8 @@ public sealed partial class VesselsPanel : DraggablePanel
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(UiKit.Text("VESSELS", UiTheme.FontHeading, UiTheme.Text));
+        _typeRow = new VesselTypeFilterRow(); // plan 1426: the kinds shown, here and on the map (shared with the Tracking Station)
+        column.AddChild(_typeRow);
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         column.AddChild(_header);
@@ -90,8 +96,17 @@ public sealed partial class VesselsPanel : DraggablePanel
     /// <summary>Redraws from the session: the rows when they changed, the distances always.</summary>
     public void Refresh()
     {
-        var rows = _session.VesselList();
-        var signature = VesselsToolModel.Signature(rows);
+        var typeFilter = VesselTypeFilterStore.Filter;
+        _typeRow.Sync();
+        var rows = new List<VesselListEntry>();
+        foreach (var entry in _session.VesselList())
+        {
+            if (typeFilter.Shows(entry))
+                rows.Add(entry); // plan 1426: the controlled vessel is listed whatever the filter says
+            else if (entry.IsControlled)
+                rows.Add(entry);
+        }
+        var signature = VesselsToolModel.Signature(rows) + "|" + typeFilter.ToCfg();
         _header.Text = VesselsToolModel.Header(rows.Count);
         _keyHint.Text = $"[ and ] focus a vessel, {_takeControlKeyName?.Invoke() ?? "P"} takes control of the focused one";
         if (signature != _shown)

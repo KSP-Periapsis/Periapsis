@@ -299,8 +299,8 @@ public sealed partial class MapView
                 continue;
             var debris = VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris;
             var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? "Vessel " + i : entry.Vessel.Name!;
-            if (entry.Kind == VesselKind.Flag && !isTarget)
-                continue; // flags are not marked in the map
+            if (!isTarget && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
+                continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the target
             var near = isTarget || VesselNameShown(world, i);
             _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, near ? name : "",
                 dot: true, pill: false, dotPixels: isTarget ? UiTheme.MapDotSize * 1.4f : null);

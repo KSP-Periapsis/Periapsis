@@ -66,13 +66,16 @@ public static class TrackingStationModel
     public static bool IsDebris(string? name) => DemoFreePlaySession.IsDebrisName(name);
 
     /// <summary>The class of a row, or null for a released clamp (not shown).</summary>
-    public static TrackingClass? ClassOf(VesselListEntry row) => row.Kind switch
+    public static TrackingClass? ClassOf(VesselListEntry row) => ClassOf(row.Kind, row.Name, row.TypeName);
+
+    /// <summary>The class of a vessel by its kind, name and type name (plan 1426: the map's markers read a world vessel, not a list row), or null for a released clamp.</summary>
+    public static TrackingClass? ClassOf(VesselKind kind, string? name, string? typeName) => kind switch
     {
         VesselKind.GroundFixture => null,
         VesselKind.Flag => TrackingClass.Flag,
         VesselKind.Eva => TrackingClass.Crew,
         VesselKind.SpaceObject => TrackingClass.Asteroid,
-        _ => (row.TypeName is not null ? row.TypeName == VesselTypes.Debris : IsDebris(row.Name)) ? TrackingClass.Debris : TrackingClass.Craft,
+        _ => (typeName is not null ? typeName == VesselTypes.Debris : IsDebris(name)) ? TrackingClass.Debris : TrackingClass.Craft,
     };
 
     /// <summary>The type word of a row (plan 344): "probe", "rover", "debris", "crew" for a person, "flag"; a craft the save gave no type reads "ship" (or "debris" by its name).</summary>

@@ -16,7 +16,9 @@ public static class ToolIcons
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
         Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm", ScanMap = "scan", ScanInstruments = "scan-instruments",
         // Plan 573: the vessel editor's toolbar.
-        CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash";
+        CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash",
+        // Plan 1426: the vessel type filter row.
+        TypeCraft = "type-craft", TypeDebris = "type-debris", TypeFlag = "type-flag", TypeAsteroid = "type-asteroid";
 
     private const string Head = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'>";
 
@@ -50,7 +52,11 @@ public static class ToolIcons
         [CentreOfLift] = Head + "<path d='M6 38c10-6 18-20 26-22 8 2 16 16 26 22-8 4-18 4-26 8-8-4-18-4-26-8z'/><circle cx='32' cy='34' r='4' fill='white'/></svg>",
         [Trash] = Head + "<path d='M10 16h44M24 16V8h16v8M16 16l3 40h26l3-40M28 26v22M36 26v22'/></svg>",
         [Overlays] = Head + "<path d='M32 8 6 22l26 14 26-14z'/><path d='M6 34l26 14 26-14M6 44l26 14 26-14'/></svg>",
-        [Vessels] =Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
+        [TypeCraft] = Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><circle cx='32' cy='22' r='4' fill='white'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
+        [TypeDebris] = Head + "<path d='M10 14l16 4-6 14zM38 10l14 10-12 8zM30 40l18 6-10 12zM8 44l12 2-4 10z'/></svg>",
+        [TypeFlag] = Head + "<path d='M16 58V8'/><path d='M16 10h34l-9 11 9 11H16' fill='white'/></svg>",
+        [TypeAsteroid] = Head + "<path d='M18 14l16-6 16 10 6 18-10 16-18 6-16-12-4-16z'/><circle cx='28' cy='28' r='4'/><circle cx='42' cy='42' r='3'/></svg>",
+        [Vessels] =Head +"<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
     };
 
     private static readonly Dictionary<string, ImageTexture?> Cache = new();
