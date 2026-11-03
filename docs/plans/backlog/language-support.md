@@ -15,3 +15,11 @@ one language, `en-us` (the store install ships the language the player picked); 
    literal strings in `godot/Scripts` sizes it.
 
 **Also:** fonts for scripts outside Latin (Japanese, Chinese, Cyrillic) in the UI theme; number and date formats stay invariant in saves.
+
+**Owner decisions, 2026-11-03.**
+- **The language is the install's.** It is the language block name in the install's stock `GameData/Squad/Localization/dictionary.cfg` (the
+  reference install holds only `en-us` and has no `settings.cfg`, so there is no setting to read). Steam downloads only the language the player picked.
+- **Mods follow it.** Read each mod's block for that language, fall back per key to the mod's `en-us`, then to the raw text. The modded test copy
+  has these blocks (mod files with one): `en-us` 25, `zh-cn` 22, `es-es` 19, `ru` 19, `de-de` 18, `fr-fr` 15, `pt-br` 13, `ja` 3, `it-it` 2.
+- **Our own text ships in seven languages:** `en-us`, `zh-cn`, `es-es`, `ru`, `de-de`, `fr-fr`, `pt-br` (the top seven above), as our own files,
+  picked by the same rule and falling back to `en-us`. Chinese and Russian need fonts with those scripts.
