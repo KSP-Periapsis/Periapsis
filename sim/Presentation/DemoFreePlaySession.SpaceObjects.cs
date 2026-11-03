@@ -115,7 +115,37 @@ public sealed partial class DemoFreePlaySession
             : by + " has found " + fresh.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " objects, up to class " + SpaceObjectRules.Letter(fresh.Max(r => r.SizeClass)) + ". Track them from the tracking station to learn more.";
         PostMessage(MessageCategory.General,MessageSeverity.Good, title, detail, toast: true);
         if (telescopes > 0 && ContractsActive)
-            Contracts!.OnObjectsMapped(fresh.Select(r => new Periapsis.Sim.Contracts.MappedObject(r.SizeClass, r.IsComet, r.Orbit.InclinationDegrees, r.Orbit.Eccentricity)).ToList(), World.UniversalTime);
+            Contracts!.OnObjectsMapped(fresh.Select(r => new Periapsis.Sim.Contracts.MappedObject(r.SizeClass, r.IsComet, r.Orbit.InclinationDegrees, r.Orbit.Eccentricity, BodiesNearOrbitOf(r))).ToList(), World.UniversalTime);
+    }
+
+    /// <summary>Plan 1456: the planets (bodies in orbit about the star) whose orbit <paramref name="rock"/> passes near (<see cref="SpaceObjectRules.PassesNear"/>); the survey telescope's "passing near a body".</summary>
+    private List<string> BodiesNearOrbitOf(AsteroidState rock)
+    {
+        var near = new List<string>();
+        if (!TryHomeOrbit(out var starId, out _))
+            return near;
+        foreach (var body in World.Bodies)
+        {
+            if (body.ParentId == starId && body.Ephemeris is { } eph && !string.IsNullOrEmpty(body.Name)
+                && SpaceObjectRules.PassesNear(rock.Orbit.SemiMajorAxis, rock.Orbit.Eccentricity, eph.Elements.SemiMajorAxis))
+                near.Add(body.Name!);
+        }
+        return near;
+    }
+
+    /// <summary>Plan 1456: the planets at least one object the player can find (tracked, or detectable) passes near, for the mapping contracts to name.</summary>
+    private IReadOnlyList<string> ContractObjectBodiesNow()
+    {
+        var names = new List<string>();
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (SpaceObjectAt(i) is not { } rock || !SpaceObjectKnown(i))
+                continue;
+            foreach (var name in BodiesNearOrbitOf(rock))
+                if (!names.Contains(name))
+                    names.Add(name);
+        }
+        return names;
     }
 
     /// <summary>Plan 1120: the comets the player knows of now (tracked, or detectable), for the comet sample contracts.</summary>

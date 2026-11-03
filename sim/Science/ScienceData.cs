@@ -18,6 +18,7 @@ namespace Periapsis.Sim.Science;
 /// <param name="ResultKey">The stored text key (an install <c>#autoLOC_</c> key) of the result text, or empty.</param>
 /// <param name="BodyName">The body the subject is at.</param>
 /// <param name="Situation">The situation of the subject.</param>
+/// <param name="Source">Plan 1456: the name of the object the sample was taken from (an asteroid or a comet), or null; ours [H] (the subject id carries no object, so a contract that names a comet needs it).</param>
 public sealed record ScienceData(
     string SubjectId,
     string ExperimentId,
@@ -27,7 +28,8 @@ public sealed record ScienceData(
     double TransmitScalar,
     string ResultKey,
     string BodyName,
-    ScienceSituation Situation);
+    ScienceSituation Situation,
+    string? Source = null);
 
 /// <summary>What one <c>ModuleScienceExperiment</c> of a part holds (plan 405): deployed, inoperable and the data of its last run.</summary>
 /// <param name="Module">The module's index among the part's experiment modules.</param>
@@ -160,9 +162,10 @@ public static class ScienceStateCodec
 
     private static string Data(ScienceData d) =>
         Esc(d.SubjectId) + "|" + Esc(d.ExperimentId) + "|" + Esc(d.Title) + "|" + Num(d.Amount) + "|" + Num(d.LabBoost) + "|" + Num(d.TransmitScalar) + "|"
-        + Esc(d.ResultKey) + "|" + Esc(d.BodyName) + "|" + Num((int)d.Situation);
+        + Esc(d.ResultKey) + "|" + Esc(d.BodyName) + "|" + Num((int)d.Situation) + (d.Source is { Length: > 0 } source ? "|" + Esc(source) : "");
 
-    // A datum is nine fields starting at f[start]; an experiment record has its datum after four fields, a stored one after one.
+    // A datum is nine fields starting at f[start], a tenth (the source object's name, plan 1456) when it has one; an experiment record has its datum after four fields, a stored one after one. The datum is the last
+    // thing in its record, so the tenth field can only be the source.
     private static ScienceData? ParseData(string[] f, int start)
     {
         if (f.Length < start + 9)
@@ -170,7 +173,7 @@ public static class ScienceStateCodec
         if (!int.TryParse(f[start + 8], NumberStyles.Integer, CultureInfo.InvariantCulture, out var situation))
             return null;
         return new ScienceData(Unesc(f[start]), Unesc(f[start + 1]), Unesc(f[start + 2]), Dbl(f[start + 3]), Dbl(f[start + 4]), Dbl(f[start + 5]),
-            Unesc(f[start + 6]), Unesc(f[start + 7]), (ScienceSituation)situation);
+            Unesc(f[start + 6]), Unesc(f[start + 7]), (ScienceSituation)situation, f.Length > start + 9 && f[start + 9].Length > 0 ? Unesc(f[start + 9]) : null);
     }
 
     private static string Num(double v) => v.ToString("R", CultureInfo.InvariantCulture);

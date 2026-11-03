@@ -562,7 +562,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var d in state.AllData())
             {
                 var value = ScienceExperiments?.Find(d.ExperimentId) is { } def ? ScienceValueEstimate.Recovered(def, ScienceBodies, d.BodyName, d.Situation) : 0.0;
-                var ev = new ScienceEvent(ScienceEventKind.Recovered, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value);
+                var ev = new ScienceEvent(ScienceEventKind.Recovered, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value, 1.0, d.Source);
                 events.Add(ev);
             }
             if (state.Lab is { StoredScience: > 1e-9 } lab)

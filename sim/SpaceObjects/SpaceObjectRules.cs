@@ -41,6 +41,30 @@ public static class SpaceObjectRules
     /// <summary>Semi-major axis as a multiple of the home body's, highest [P] (1.250 observed).</summary>
     public const double SmaRatioMax = 1.25;
 
+    /// <summary>
+    /// Plan 1456 (the survey telescope's "passing near a body", <c>#autoLOC_6002285</c>, and the Sentinel texts' "around" a body): whether an object on a heliocentric orbit passes near the orbit of a body whose
+    /// semi-major axis about the star is <paramref name="bodySemiMajorAxis"/>. The install gives no distance, so the band is the one the spawner draws a body's group from (<see cref="SmaRatioMin"/> to
+    /// <see cref="SmaRatioMax"/> times the body's axis, [P]): the object counts when the distances from the star it sweeps, periapsis to apoapsis (to infinity on an open orbit), meet that band [H].
+    /// Every object the spawner makes about the home body passes near it.
+    /// </summary>
+    public static bool PassesNear(double semiMajorAxis, double eccentricity, double bodySemiMajorAxis)
+    {
+        if (!(bodySemiMajorAxis > 0.0) || !double.IsFinite(semiMajorAxis) || !double.IsFinite(eccentricity) || semiMajorAxis == 0.0)
+            return false;
+        double low, high;
+        if (eccentricity < 1.0)
+        {
+            low = semiMajorAxis * (1.0 - eccentricity);
+            high = semiMajorAxis * (1.0 + eccentricity);
+        }
+        else
+        {
+            low = System.Math.Abs(semiMajorAxis) * (eccentricity - 1.0);
+            high = double.PositiveInfinity;
+        }
+        return low <= SmaRatioMax * bodySemiMajorAxis && high >= SmaRatioMin * bodySemiMajorAxis;
+    }
+
     /// <summary>Eccentricity ceiling [P] (0.200 observed). The draw is squared toward 0 [H]: the median saved value is 0.053, not 0.1.</summary>
     public const double EccentricityMax = 0.2;
 

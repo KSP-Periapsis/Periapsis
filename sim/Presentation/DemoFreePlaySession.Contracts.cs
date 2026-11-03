@@ -502,7 +502,8 @@ public sealed partial class DemoFreePlaySession
             BuildContractObservations,
             ResearchSubjectsAt,
             TerrainHeightPoint,
-            ContractCometsNow);
+            ContractCometsNow,
+            ContractObjectBodiesNow);
     }
 
     /// <summary>Plan 814: the height of the ground above the datum at a point of <paramref name="bodyName"/> (latitude and longitude in degrees, body-fixed), metres; null without terrain data for it.</summary>
@@ -830,7 +831,7 @@ public sealed partial class DemoFreePlaySession
             _ => null,
         };
         if (!string.IsNullOrEmpty(ev.BodyName))
-            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId, ev.ExperimentId, ev.ValueEstimate);
+            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime, ev.SubjectId, ev.ExperimentId, ev.ValueEstimate, ev.Source);
     }
 
     private void ContractsFlagPlanted(string body)

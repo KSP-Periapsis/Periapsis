@@ -144,8 +144,8 @@ public sealed partial class ContractGenerator
     };
 
     /// <summary>
-    /// Plan 1120 (the install's <c>CometSample</c>): a person takes a sample of a comet, transmitted or recovered. Offered for a comet the player knows of; done by a sample of any comet of the same orbit type (the
-    /// science result does not name the comet, <c>[H]</c>). Pay is the install's base times the tier multiplier (1, 1, 2).
+    /// Plan 1120 (the install's <c>CometSample</c>): a person takes a sample of a comet, transmitted or recovered. Offered for a comet the player knows of; done by a sample of that comet (plan 1456: the sample result
+    /// names the object it came from, <c>[H]</c>). Pay is the install's base times the tier multiplier (1, 1, 2).
     /// </summary>
     private Contract? MakeCometSample(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng)
     {
@@ -178,6 +178,7 @@ public sealed partial class ContractGenerator
             Kind = ParameterKind.SampleComet,
             Body = star.Name,
             CometType = comet.Type,
+            CometName = comet.Name,
             TitleKey = ContractTextKeys.CometSampleParameter,
             TitleArgs = new List<string> { comet.Name },
         });
@@ -211,6 +212,10 @@ public sealed partial class ContractGenerator
             else
                 minEccentricity = System.Math.Round(SpaceObjectRules.EccentricityMax * share, 3);
         }
+        // Plan 1456 (the install's "passing near <body> orbit", #autoLOC_6002285): the body the objects pass near. One the game says objects pass near now, drawn last so the other draws stay as they were [H]; the home body otherwise.
+        var passing = world.ObjectBodiesNow;
+        if (passing.Count > 0 && world.Find(rng.Pick(passing)) is { } chosen)
+            home = chosen;
         var around = ContractTextKeys.ScanAround;
         var titleKey = rockClass is not null ? ContractTextKeys.ScanClassTitle
             : minInclination is not null ? ContractTextKeys.ScanInclinationTitle

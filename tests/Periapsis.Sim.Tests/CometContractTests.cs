@@ -134,6 +134,63 @@ public class CometContractTests
         Assert.Equal(ContractState.Completed, offer.State);
     }
 
+    [Fact]
+    public void A_comet_sample_contract_names_its_comet_and_only_a_sample_of_that_comet_completes_it()
+    {
+        var f = new ContractFixture426().WithProgress("Launch", "Space", "Orbit:Home");
+        var world = World(telescope: false, new ContractComet("Comet A", "short"));
+        f.Engine.World = () => world;
+        var offer = Draw(f.Engine.Generator, f.State.Contracts!, world, ContractTypes.CometSample, 20).First();
+        Assert.Equal("Comet A", offer.Parameters.Single().CometName);
+        Active(f, offer);
+        var id = CometRules.SampleExperimentId("short");
+        f.Engine.OnScience("Sun", null, 10.0, "cometSample_short@SunSpace", id, 0.0, "Comet B");
+        Assert.Equal(ContractState.Active, offer.State);
+        f.Engine.OnScience("Sun", null, 11.0, "cometSample_short@SunSpace", id, 0.0, "Comet A");
+        Assert.Equal(ContractState.Completed, offer.State);
+    }
+
+    [Fact]
+    public void A_sample_result_keeps_the_name_of_the_object_it_came_from_through_the_part_state_text()
+    {
+        var data = new Periapsis.Sim.Science.ScienceData("s", "cometSample_short", "Sample", 5.0, 0.0, 1.0, "", "Sun", Periapsis.Sim.Science.ScienceSituation.InSpaceHigh, "Comet|A;1");
+        var plain = data with { Source = null };
+        var text = Periapsis.Sim.Science.ScienceStateCodec.Format(new Periapsis.Sim.Science.PartScienceState(Array.Empty<Periapsis.Sim.Science.ExperimentModuleState>(), new[] { data, plain }, null));
+        var back = Periapsis.Sim.Science.ScienceStateCodec.Parse(text)!;
+        Assert.Equal("Comet|A;1", back.Stored[0].Source);
+        Assert.Null(back.Stored[1].Source);
+    }
+
+    [Fact]
+    public void An_object_passes_near_a_planet_when_its_orbit_sweeps_the_band_the_spawner_draws_that_planets_group_from()
+    {
+        const double home = 1.0e10;
+        Assert.True(SpaceObjectRules.PassesNear(home * 0.997, 0.0, home));
+        Assert.True(SpaceObjectRules.PassesNear(home * 1.25, 0.0, home));
+        Assert.False(SpaceObjectRules.PassesNear(home * 1.3, 0.0, home));
+        Assert.True(SpaceObjectRules.PassesNear(home * 1.25, 0.2, home * 1.5));
+        Assert.False(SpaceObjectRules.PassesNear(home * 1.0, 0.0, home * 2.0));
+        Assert.True(SpaceObjectRules.PassesNear(-home * 3.0, 1.5, home * 2.0)); // an open orbit reaches out
+    }
+
+    [Fact]
+    public void A_mapping_contract_counts_only_objects_that_pass_near_the_body_it_names()
+    {
+        var f = new ContractFixture426().WithProgress("Launch", "Space", "Orbit:Home");
+        var world = World(telescope: true) with { ObjectBodies = () => new[] { "Home" } };
+        f.Engine.World = () => world;
+        var offer = Draw(f.Engine.Generator, f.State.Contracts!, world, ContractTypes.Sentinel, 60).First(c => c.Parameters[0].RockClass is null && c.Parameters[0].MinInclination is null && c.Parameters[0].MinEccentricity is null);
+        var near = offer.Parameters[0].Body!;
+        Assert.Equal("Home", near);
+        Active(f, offer);
+        var count = offer.Parameters[0].Count!.Value;
+        f.Engine.OnObjectsMapped(Enumerable.Repeat(new MappedObject(2, false, 1.0, 0.1, new[] { "Duna" }), count).ToList(), 5.0);
+        Assert.Equal(ContractState.Active, offer.State);
+        Assert.Equal(0, offer.Parameters[0].Mapped);
+        f.Engine.OnObjectsMapped(Enumerable.Repeat(new MappedObject(2, false, 1.0, 0.1, new[] { "Home", "Duna" }), count).ToList(), 6.0);
+        Assert.Equal(ContractState.Completed, offer.State);
+    }
+
     // ---- Sentinel variants --------------------------------------------------------------------------------------------------------------
 
     [Fact]

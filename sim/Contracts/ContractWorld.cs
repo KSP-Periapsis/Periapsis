@@ -108,7 +108,12 @@ public sealed record ResearchSubjectOption(string ExperimentId, string Experimen
 public sealed record ContractComet(string Name, string Type);
 
 /// <summary>Plan 1120: an object a survey telescope has just found: its size class, whether it is a comet, and its orbit's inclination (degrees) and eccentricity.</summary>
-public readonly record struct MappedObject(int SizeClass, bool IsComet, double InclinationDegrees, double Eccentricity);
+/// <param name="SizeClass">The size class.</param>
+/// <param name="IsComet">True for a comet.</param>
+/// <param name="InclinationDegrees">The orbit's inclination.</param>
+/// <param name="Eccentricity">The orbit's eccentricity.</param>
+/// <param name="NearBodies">Plan 1456: the bodies whose orbit it passes near (<c>SpaceObjectRules.PassesNear</c>); null when the game cannot say, and a mapping contract then counts it wherever it names.</param>
+public readonly record struct MappedObject(int SizeClass, bool IsComet, double InclinationDegrees, double Eccentricity, IReadOnlyList<string>? NearBodies = null);
 
 /// <summary>Everything the generator reads from the game (plan 421), built by the session when offers are made.</summary>
 public sealed record ContractWorldInfo(
@@ -129,8 +134,12 @@ public sealed record ContractWorldInfo(
     Func<IReadOnlyList<VesselObservation>>? Fleet = null,
     Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null,
     Func<string, double, double, double?>? TerrainHeightAt = null,
-    Func<IReadOnlyList<ContractComet>>? Comets = null)
+    Func<IReadOnlyList<ContractComet>>? Comets = null,
+    Func<IReadOnlyList<string>>? ObjectBodies = null)
 {
+    /// <summary>Plan 1456: the bodies whose orbit at least one object the player can find passes near right now; empty when the game cannot say (a fixture), and a mapping contract then names the home body.</summary>
+    public IReadOnlyList<string> ObjectBodiesNow => ObjectBodies?.Invoke() ?? System.Array.Empty<string>();
+
     /// <summary>Plan 1120: the comets the player knows of right now (tracked, or detectable); empty when the game cannot say (a fixture), and no comet sample is offered then.</summary>
     public IReadOnlyList<ContractComet> CometsNow => Comets?.Invoke() ?? System.Array.Empty<ContractComet>();
 

@@ -240,7 +240,8 @@ public sealed partial class ContractEngine
                     ? o.IsComet
                     : !o.IsComet && (p.RockClass is not int want || o.SizeClass == want)
                         && (p.MinInclination is not double inc || o.InclinationDegrees > inc)
-                        && (p.MinEccentricity is not double ecc || o.Eccentricity > ecc));
+                        && (p.MinEccentricity is not double ecc || o.Eccentricity > ecc)
+                        && (o.NearBodies is null || p.Body is not { Length: > 0 } near || o.NearBodies.Contains(near, StringComparer.Ordinal)));
                 if (found == 0)
                     continue;
                 p.Mapped += found;
@@ -637,7 +638,7 @@ public sealed partial class ContractEngine
     }
 
     /// <summary>Science from <paramref name="body"/> reached the ledger (transmitted or recovered), taken in <paramref name="scope"/>.</summary>
-    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null, string? experimentId = null, double value = 0.0)
+    public void OnScience(string body, ScienceScope? scope, double ut, string? subjectId = null, string? experimentId = null, double value = 0.0, string? source = null)
     {
         ReachMilestone("Science:" + body, body, ut);
         // Plan 783: field research asks for results of a subject (experiment, body, situation and biome), whatever the scope: the subject id carries all of it.
@@ -664,7 +665,9 @@ public sealed partial class ContractEngine
             foreach (var c in _book.ActiveContracts.ToList())
             {
                 foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.SampleComet && p.State == ParameterState.Incomplete && p.CometType is { } type
-                    && string.Equals(experimentId, Periapsis.Sim.SpaceObjects.CometRules.SampleExperimentId(type), StringComparison.Ordinal)).ToList())
+                    && string.Equals(experimentId, Periapsis.Sim.SpaceObjects.CometRules.SampleExperimentId(type), StringComparison.Ordinal)
+                    // Plan 1456: a contract that names its comet takes a sample of that comet; a result that names none (a save from before) still counts by orbit type.
+                    && (p.CometName is not { Length: > 0 } named || source is not { Length: > 0 } || string.Equals(named, source, StringComparison.Ordinal))).ToList())
                     MarkComplete(c, p, null, ut);
             }
         }

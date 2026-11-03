@@ -242,7 +242,7 @@ public sealed partial class DemoFreePlaySession
     private void RaiseScience(ScienceEventKind kind, string vesselName, string partId, ScienceData d, double value)
     {
         var factor = kind == ScienceEventKind.Transmitted ? System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost)) : 1.0;
-        var ev = new ScienceEvent(kind, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value, factor);
+        var ev = new ScienceEvent(kind, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value, factor, d.Source);
         ScienceLedger.Record(ev);
         ScienceEventRaised?.Invoke(ev);
     }

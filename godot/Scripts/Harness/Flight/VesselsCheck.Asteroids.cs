@@ -56,6 +56,11 @@ public sealed partial class VesselsCheck
             ["nextPassUt"] = Round(Session.SpaceObjectWorkUt, 1),
         }, spawningOn && rocks.Count >= SpaceObjectRules.HomeMinUntracked && rocks.Count <= SpaceObjectRules.HomeMaxUntracked && Session.UntrackedSpaceObjectCount() == rocks.Count && inRange);
 
+        // Plan 1456: what a survey telescope's "passing near a body" asks of an object: every asteroid the spawn pass made passes near the home body (the group it was drawn for) and not near a body twice as far out.
+        var passHome = rocks.Where(r => !r.Rock.IsComet).All(r => SpaceObjectRules.PassesNear(r.Rock.Orbit.SemiMajorAxis, r.Rock.Orbit.Eccentricity, homeSma));
+        var passFar = rocks.Where(r => !r.Rock.IsComet).Any(r => SpaceObjectRules.PassesNear(r.Rock.Orbit.SemiMajorAxis, r.Rock.Orbit.Eccentricity, homeSma * 2.0));
+        Step("passingNear", new Dictionary<string, object?> { ["allNearHome"] = passHome, ["anyNearTwiceAsFar"] = passFar }, passHome && !passFar);
+
         // Nothing is drawn: they are 1.5e11 m from the craft.
         yield return 5;
         var drawnFar = _boot.Asteroids?.Count ?? -1;

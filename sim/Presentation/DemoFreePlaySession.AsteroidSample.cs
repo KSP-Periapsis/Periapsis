@@ -96,14 +96,14 @@ public sealed partial class DemoFreePlaySession
         return ContainerCannotTake(selfVessel, selfPart, data) is { } why ? why : null;
     }
 
-    private ScienceData SampleData(Periapsis.Data.Science.ExperimentDefinition def, ScienceSubject subject)
+    private ScienceData SampleData(Periapsis.Data.Science.ExperimentDefinition def, ScienceSubject subject, string? source = null)
     {
         // The sample is kept like the person's surface sample: the transmit share of that experiment's module on their part when it has one.
         var scalar = 1.0;
         foreach (var m in ExperimentModulesOf(EvaPartName))
             if (string.Equals(m.ExperimentId, SurfaceSampleExperimentId, StringComparison.Ordinal) && m.TransmitScalar is { } s)
                 scalar = s;
-        return new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, scalar, ScienceResultText.Pick(def, subject) ?? "", subject.BodyName, subject.Situation);
+        return new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, scalar, ScienceResultText.Pick(def, subject) ?? "", subject.BodyName, subject.Situation, source);
     }
 
     /// <summary>The science the sample would still bank here (the ledger's preview), or null when none applies (as <see cref="ExperimentScienceRemaining"/>).</summary>
@@ -124,7 +124,7 @@ public sealed partial class DemoFreePlaySession
             return refusal;
         var source = AsteroidSampleSourceNear()!;
         var subject = AsteroidSampleSubject(source.ExperimentId, out var def)!.Value;
-        var data = SampleData(def!, subject);
+        var data = SampleData(def!, subject, source.Name);
         var worth = AsteroidSampleScienceRemaining();
         var selfPart = OwnPersonPartId(out var selfVessel)!;
         AddToContainer(selfVessel, selfPart, data);

@@ -394,6 +394,10 @@ public sealed class ContractParameter
     [JsonProperty("cometType", NullValueHandling = NullValueHandling.Ignore)]
     public string? CometType { get; set; }
 
+    /// <summary>Plan 1456: the name of the comet a <see cref="ParameterKind.SampleComet"/> asks a sample of (the install's text names it); null on a contract made before, which any comet of the type completes.</summary>
+    [JsonProperty("cometName", NullValueHandling = NullValueHandling.Ignore)]
+    public string? CometName { get; set; }
+
     /// <summary>Plan 789: the different experiments a <see cref="ParameterKind.ReturnScience"/> of <see cref="Count"/> results has seen at its place so far (a contract without a count takes any one result).</summary>
     [JsonProperty("results")]
     public List<string> Results { get; set; } = new();

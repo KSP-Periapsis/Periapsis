@@ -36,6 +36,7 @@ public enum ScienceEventKind
 /// <param name="DataMits">The data amount in Mits.</param>
 /// <param name="ValueEstimate">The estimated science value for this kind of event (0 for <see cref="ScienceEventKind.Collected"/>).</param>
 /// <param name="Factor">Plan 406: for a transmission, the transmit scalar plus the lab boost (to at most 1), which the ledger scales the datum's value by; 1 elsewhere.</param>
+/// <param name="Source">Plan 1456: the name of the object the data was taken from (<see cref="ScienceData.Source"/>), or null.</param>
 public sealed record ScienceEvent(
     ScienceEventKind Kind,
     double UniversalTime,
@@ -47,7 +48,8 @@ public sealed record ScienceEvent(
     ScienceSituation Situation,
     double DataMits,
     double ValueEstimate,
-    double Factor = 1.0);
+    double Factor = 1.0,
+    string? Source = null);
 
 /// <summary>Where science events go (plan 405). The real one is <see cref="ScienceLedger"/> (plan 406); <see cref="StubScienceLedger"/> keeps only the events.</summary>
 public interface IScienceLedger
