@@ -159,6 +159,9 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Plan 408: the service level of the craft's assist (the best of the pilot's level and the parts' levels).</summary>
     public int SasServiceLevel { get; init; }
 
+    /// <summary>Plan 1457: the hold modes are limited by <see cref="SasServiceLevel"/> (false in a default snapshot: every mode open).</summary>
+    public bool SasModesLimited { get; init; }
+
     /// <summary>Plan 340: the brake is applied (key held or latched).</summary>
     public bool BrakesOn { get; init; }
 

@@ -400,6 +400,8 @@ public static class HudText
         var active = mode == snapshot.ActiveHoldMode;
         if (!snapshot.SasAvailable)
             return HoldButtonState.Unavailable;
+        if (snapshot.SasModesLimited && !SasModeLevels.Allows(snapshot.SasServiceLevel, mode))
+            return HoldButtonState.Unavailable;  // plan 1457: the craft's service level does not open this mode
         var isTarget = mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget;
         var isDirectional = mode != StabilityHoldMode.Current && (mode < StabilityHoldMode.Target || mode == StabilityHoldMode.Up);
         var reserved = (mode == StabilityHoldMode.Manoeuvre && snapshot.ManoeuvreNodeCount <= 0)

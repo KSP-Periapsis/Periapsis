@@ -299,6 +299,11 @@ public partial class Hud : CanvasLayer
                     Messages?.Show("Stability assist: " + _session.SasRefusal);
                     return;
                 }
+                if (_session.HoldModeRefusal(mode) is { } levelRefusal)
+                {
+                    Messages?.Show(levelRefusal);
+                    return;
+                }
                 _setHoldMode(mode);
                 // Plan 327: choosing a hold mode with the assist off switches it on (nothing would be held otherwise).
                 if (!_session.StabilityAssistEnabled)

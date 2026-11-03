@@ -6,6 +6,7 @@ using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Messages;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.World;
 
@@ -300,14 +301,29 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The service level the craft's assist reaches: the best of the pilot aboard (their level) and the parts' <c>SASServiceLevel</c> (0 to 3). Which advanced modes it opens is an open owner observation.</summary>
     public int SasServiceLevel { get; private set; }
 
+    /// <summary>Plan 1457: the hold modes are limited by <see cref="SasServiceLevel"/>. False when the SAS rule is off, on an EVA kerbal and in a session without part data (every mode is open then).</summary>
+    public bool SasModesLimited { get; private set; }
+
+    /// <summary>Plan 1457: true when the craft's service level opens <paramref name="mode"/> (<see cref="SasModeLevels"/>).</summary>
+    public bool HoldModeAllowed(StabilityHoldMode mode) => !SasModesLimited || SasModeLevels.Allows(SasServiceLevel, mode);
+
+    /// <summary>Plan 1457: the active hold mode falls back to stability assist when the craft can no longer use it (the pilot left, a probe core was staged away).</summary>
+    private void DropUnusableHoldMode()
+    {
+        if (!HoldModeAllowed(_holdMode))
+            StabilityHoldMode = StabilityHoldMode.Current;
+    }
+
     private void RefreshSasAvailability()
     {
         if (!SasRuleEnforced || World.Vessels.Count <= PrimaryVesselIndex || PrimaryKind == VesselKind.Eva || _partCatalogueByName is null)
         {
             SasAvailable = true;
             SasRefusal = null;
+            SasModesLimited = false;
             return;
         }
+        SasModesLimited = true;
         var entry = World.Vessels[PrimaryVesselIndex];
         if (ReferenceEquals(entry.AssemblyParts, _sasKeyParts) && ReferenceEquals(entry.Crew, _sasKeyCrew))
             return;
@@ -343,6 +359,10 @@ public sealed partial class DemoFreePlaySession
         SasServiceLevel = System.Math.Max(0, level);
         SasRefusal = SasAvailable ? null : "no pilot aboard and no SAS part";
     }
+
+    /// <summary>Plan 1457: why a hold mode is refused ("needs service level 2 (a pilot of level 2 or a better probe core)"), or null when it is open.</summary>
+    public string? HoldModeRefusal(StabilityHoldMode mode) =>
+        HoldModeAllowed(mode) ? null : $"{mode} hold needs assist service level {SasModeLevels.RequiredLevel(mode)} (a pilot or probe core of that level); this craft has {SasServiceLevel}";
 
     // ---- hiring -----------------------------------------------------------------------------------------------------------------------
 

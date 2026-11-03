@@ -2707,6 +2707,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             StabilityAssistEnabled = StabilityAssistEnabled,
             SasUnavailable = !SasAvailable,
             SasRefusal = SasRefusal,
+            SasModesLimited = SasModesLimited,
             SasServiceLevel = SasServiceLevel,
             BrakesOn = BrakesApplied,
             ActionGroupsOn = ActionGroupsOn(),
@@ -3572,6 +3573,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         var lapStep = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         RefreshSasAvailability();
+        DropUnusableHoldMode();
         StepCore(deltaTime, warpRate);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.stepcore", ref lapStep);
         // Plan 405: transmissions and labs advance with universal time.
@@ -5135,6 +5137,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         get => _holdMode;
         set
         {
+            if (!HoldModeAllowed(value))
+                return;  // Plan 1457: a mode the craft's service level does not open is refused
             _holdMode = value;
             _holdAttitude = null;  // Clear stored attitude on any mode change
         }

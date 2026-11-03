@@ -102,9 +102,12 @@ public sealed class NavballCheck
                 _padRead = true;
                 _pad = ReadPad(navball, snapshot);
                 navball.SuppressMarkers = false;
-                _done = true;
-                _finish();
+                _sasStage = 1;
+                _sasAt = t;
+                SetPilotExperience(0);
             }
+            if (_padRead)
+                DriveSasLevels(t, snapshot);
             return;
         }
 
@@ -274,6 +277,54 @@ public sealed class NavballCheck
 
     private static double[] Rgb(Color c) => new[] { Math.Round(c.R, 3), Math.Round(c.G, 3), Math.Round(c.B, 3) };
 
+    private int _sasStage;
+    private double _sasAt;
+    private readonly Dictionary<string, object?> _sasLevels = new();
+    private static readonly StabilityHoldMode[] SasProbe =
+    {
+        StabilityHoldMode.Current, StabilityHoldMode.Prograde, StabilityHoldMode.Retrograde, StabilityHoldMode.Normal,
+        StabilityHoldMode.RadialIn, StabilityHoldMode.Target, StabilityHoldMode.Manoeuvre,
+    };
+
+    /// <summary>Plan 1457: the pod's pilot is made a career pilot with the points of level <paramref name="level"/> (0 or 3), and the session reads it again.</summary>
+    private void SetPilotExperience(int level)
+    {
+        _session.GameMode = "Career";
+        var difficulty = Sim.Career.DifficultyPresets.ForMode("Career");
+        difficulty.EnableKerbalExperience = true;
+        _session.Difficulty = difficulty;
+        var name = _session.PrimaryCrew.Values.SelectMany(n => n).First();
+        _session.World.Roster.Update(name, m => m.WithPair("extraXP", level == 0 ? "0" : "16"));
+        _session.World.SetCrew(0, new Dictionary<string, IReadOnlyList<string>>(_session.World.Vessels[0].Crew!));
+    }
+
+    /// <summary>Plan 1457: the hold buttons at pilot level 0 and 3 (states from <see cref="HudText.HoldButton"/>, a picture of each); stage 1 reads level 0, stage 2 level 3.</summary>
+    private void DriveSasLevels(double t, FlightHudSnapshot snapshot)
+    {
+        if (_sasStage is 0 or 3 || t - _sasAt < 0.5)
+            return;
+        var level = _sasStage == 1 ? 0 : 3;
+        var states = SasProbe.ToDictionary(m => m.ToString(), m => HudText.HoldButton(m, snapshot).ToString());
+        var accepted = SasProbe.Where(m => _session.HoldModeAllowed(m)).Select(m => m.ToString()).ToArray();
+        _hud.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(_outDir, $"navball-sas-level{level}.png"));
+        _sasLevels[$"level{level}"] = new Dictionary<string, object?> { ["serviceLevel"] = snapshot.SasServiceLevel, ["buttons"] = states, ["allowed"] = accepted };
+        var prograde = states[nameof(StabilityHoldMode.Prograde)];
+        var normal = states[nameof(StabilityHoldMode.Normal)];
+        Failed |= level == 0
+            ? snapshot.SasServiceLevel != 0 || prograde != "Unavailable" || normal != "Unavailable" || states[nameof(StabilityHoldMode.Current)] == "Unavailable"
+            : snapshot.SasServiceLevel != 3 || prograde == "Unavailable" || normal == "Unavailable";
+        if (_sasStage == 1)
+        {
+            _sasStage = 2;
+            _sasAt = t;
+            SetPilotExperience(3);
+            return;
+        }
+        _sasStage = 3;
+        _done = true;
+        _finish();
+    }
+
     /// <summary>The report object for the JSON.</summary>
     public object Report() => new
     {
@@ -283,5 +334,6 @@ public sealed class NavballCheck
         failed = Failed,
         phases = _phases,
         pad = _pad,
+        sasLevels = _sasLevels,
     };
 }

@@ -100,7 +100,7 @@ public sealed class Harness
     public const double MapMaxSeconds = 80.0;
     /// <summary>Plan 266: the navball scenario's longest run (the orbit holds end it early once settled; see <see cref="NavballCheck"/>), and its pad run.</summary>
     public const double NavballOrbitMaxSeconds = 2.0 * NavballCheck.SettleTimeoutSeconds + 10.0;
-    public const double NavballPadSeconds = 2.0;
+    public const double NavballPadSeconds = 6.0;
     /// <summary>Plan 265: how long each part-animation scenario runs (the deploy one covers a retract and an extend of the gear, and the panels' 5 s).</summary>
     public const double DeploySeconds = 14.0;
     public const double ChuteSeconds = 3.6;
