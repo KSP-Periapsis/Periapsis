@@ -445,6 +445,13 @@ public sealed class PartGlow
         return position + (target - position) * k;
     }
 
+    /// <summary>Plan 1447: a colour animator's smoothing: the position moves toward the target at <paramref name="ratePerSecond"/> units a second, linearly, and stops exactly on it (the published colour changers step the same way).</summary>
+    public static double MoveLinear(double position, double target, double ratePerSecond, double deltaSeconds)
+    {
+        var step = ratePerSecond * deltaSeconds;
+        return SysMath.Abs(target - position) <= step ? target : position + SysMath.Sign(target - position) * step;
+    }
+
     /// <summary>Advances every channel by <paramref name="deltaSeconds"/> under the inputs.</summary>
     public void Step(double deltaSeconds, in GlowInputs inputs)
     {
@@ -454,7 +461,9 @@ public sealed class PartGlow
             var target = TargetOf(channel.Spec.Kind, channel.EngineMode, inputs, channel.Spec.ScalarId);
             // A heat animation has no response speed: the temperature is already smooth.
             // Plan 690 (owner design): the lag is the config's, warmed up and cooled down at the design's scales.
-            channel.Position = Unlagged(channel.Spec.Kind)
+            channel.Position = channel.Spec.Kind == GlowDriverKind.Scalar && channel.Spec.AnimRate > 0.0
+                ? MoveLinear(channel.Position, target, channel.Spec.AnimRate, deltaSeconds) // plan 1447: the colour animator's own animRate
+                : Unlagged(channel.Spec.Kind)
                 ? target
                 : Approach(channel.Position, target, GlowDesign.EffectiveSpeed(channel.Spec.ResponseSpeed, target > channel.Position), deltaSeconds);
         }

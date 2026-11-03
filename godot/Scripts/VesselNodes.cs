@@ -1466,6 +1466,9 @@ public sealed class VesselNodes
                 if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))
                     glowNodes.Glow.Restore(carried);
                 _glows.Add(glowNodes);
+                // Plan 1447: the part's look-at constraints (a node under the model that aims transforms after the head's update; nothing for a part without any).
+                if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0)
+                    PartLookNodes.Capture(clone, def);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.glow", ref lapR);
                 // Plan 378: the fairing's shell from the craft's cross-sections (the model's own catalogue picture is hidden); the panels fly off when it deploys.
                 if (!ReferenceEquals(mask, CaptureMask.All))
@@ -1816,7 +1819,7 @@ public sealed class VesselNodes
         }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FLATTEN_PARTS") == "0")
             return template;
-        if (PartVisibility.ShroudNames(def).Count > 0)
+        if (PartVisibility.ShroudNames(def).Count > 0 || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0)
             return template;
         if (def.Variants is { } variants)
         {

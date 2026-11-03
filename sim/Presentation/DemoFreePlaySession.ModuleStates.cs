@@ -35,6 +35,30 @@ public sealed partial class DemoFreePlaySession
         return rest;
     }
 
+    /// <summary>Plan 1447: the length in seconds of a model animation clip of a part (<c>partName</c>, clip name), or null when the model is not known; the head sets it from the models it has built. A deployable engine's shroud runs that long.</summary>
+    public Func<string, string, double?>? ClipLengthSeconds { get; set; }
+
+    private readonly Dictionary<string, double> _deploySeconds = new(StringComparer.Ordinal);
+
+    // The seconds a full run of the part's deploy clip takes: the clip's length once the head knows it (kept), else the default.
+    private double DeploySecondsOf(string partName, Periapsis.Data.Parts.PartDefinition definition)
+    {
+        if (_deploySeconds.TryGetValue(partName, out var known))
+            return known;
+        foreach (var spec in ModuleBehaviourRegistry.GlowDriversOf(definition))
+        {
+            if (spec.Kind != Periapsis.Data.Parts.GlowDriverKind.ModuleState)
+                continue;
+            if (ClipLengthSeconds?.Invoke(partName, spec.ClipName) is { } length && length > 1e-6)
+            {
+                _deploySeconds[partName] = length;
+                return length;
+            }
+            break;
+        }
+        return ModuleEngineDeploy.Seconds;
+    }
+
     private IReadOnlyDictionary<string, double>? ModuleStatesOfVessel(int vesselIndex) =>
         vesselIndex == PrimaryVesselIndex && _moduleStates.Count > 0 ? _moduleStates : null;
 
@@ -53,7 +77,7 @@ public sealed partial class DemoFreePlaySession
             var on = activated is not null && activated.Contains(part.PartInstanceId);
             // First sight of a part: an engine already running (a loaded flight) is open, the rest closed.
             var was = _moduleStates.TryGetValue(part.PartInstanceId, out var p) ? p : (on ? 1.0 : 0.0);
-            var now = ModuleEngineDeploy.Step(was, on, deltaTime);
+            var now = ModuleEngineDeploy.Step(was, on, deltaTime, DeploySecondsOf(part.PartName, def));
             _moduleStates[part.PartInstanceId] = now;
             var held = on && ModuleEngineDeploy.Holds(now, hold);
             if (held ? _engineHeld.Add(part.PartInstanceId) : _engineHeld.Remove(part.PartInstanceId))

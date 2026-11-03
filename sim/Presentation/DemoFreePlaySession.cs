@@ -6597,7 +6597,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                         rcs.VacuumIspSeconds,
                         rcs.ResourceName,
                         Direction: partRotation.Rotate(new Vec3(dir.X, dir.Y, dir.Z)),
-                        PartName: part.PartName));
+                        PartName: part.PartName,
+                        PartInstanceId: part.PartInstanceId));
                 }
             }
             else

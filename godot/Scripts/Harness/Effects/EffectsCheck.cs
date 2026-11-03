@@ -100,7 +100,8 @@ public sealed class EffectsCheck
     private bool _rcsOnPressed;
     private readonly List<Dictionary<string, object?>> _rcsPhases = new();
     private Dictionary<string, object?>? _rcsRightPhase, _rcsUpPhase;
-    private int _rcsDirectionMismatches, _rcsSetMismatchFrames, _rcsFramesFiring;
+    private int _rcsDirectionMismatches, _rcsSetMismatchFrames, _rcsFramesFiring, _rcsGlowChannels;
+    private double _rcsGlowMax;
     private int _rcsStrayBeforeOn = -1;
     private int _rcsThrusterCount = -1, _rcsDirectional = -1;
     private HashSet<int>? _rightTranslation, _upTranslation;
@@ -550,6 +551,19 @@ public sealed class EffectsCheck
         }
         var firingNow = _rcs.FiringThrusters.ToList();
         var active = _rcs.ActiveThrusters.ToList();
+        // Plan 1447: the RCS emissive (ModuleRCSEmissive) channels: the largest position any of them reached, and how many there are.
+        foreach (var glowNodes in _vessel.Glows)
+        {
+            if (glowNodes is null)
+                continue;
+            foreach (var channel in glowNodes.Glow.Channels)
+            {
+                if (channel.Spec.ScalarId != Periapsis.Data.Parts.ModuleScalarIds.RcsThrust)
+                    continue;
+                _rcsGlowChannels = Math.Max(_rcsGlowChannels, 1);
+                _rcsGlowMax = Math.Max(_rcsGlowMax, channel.Position);
+            }
+        }
         if (t < RcsOnAt)
         {
             _rcsStrayBeforeOn = Math.Max(_rcsStrayBeforeOn, active.Count);
@@ -849,6 +863,8 @@ public sealed class EffectsCheck
             directionalThrusters = _rcsDirectional,
             strayPuffsBeforeRcsOn = _rcsStrayBeforeOn,
             framesWithFiringThrusters = _rcsFramesFiring,
+            rcsEmissiveChannels = _rcsGlowChannels,
+            rcsEmissiveMaxPosition = _rcsGlowMax,
             setMismatchFrames = _rcsSetMismatchFrames,
             streakDirectionMismatches = _rcsDirectionMismatches,
             puffsAfterRelease = _rcsAfterRelease,

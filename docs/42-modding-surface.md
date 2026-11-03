@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 21 |
+| Plugin modules with a behaviour (module registry) | 23 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -61,12 +61,14 @@ never makes a part fail to load.
 |---|---|---|---|
 | `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
+| `ModuleAdvancedLookAtConstraint` | Deployable Engines and Near Future | Model constraint: a transform is aimed at another every frame (the Near Future engines' mount links) | CONSTRAINLOOKFX { rotatorsName, targetName } |
 | `ModuleAntennaFeed` | Near Future Exploration | Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows | FeedTransformName, RayDistance, FeedScale |
 | `ModuleCurvedSolarPanel` | Near Future Solar | Stock equivalent: written as a stock solar panel beside the module | TotalEnergyRate, ResourceName, Deployable, DeployAnimation |
 | `ModuleDataTransmitterFeedeable` | Near Future Exploration | Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable) | the stock transmitter keys |
 | `ModuleDeployableEngine` | Deployable Engines | State driver and engine hold: the engines wait for the deploy animation | EngineAnimationName, WaitForAnimation |
 | `ModuleDeployableReflector` | Near Future Exploration | Deployable antenna part (extend and retract) whose dish colliders give the feed its added range | AddedRange, DishColliderName, animationName |
 | `ModuleMultiStateEngine` | Deployable Engines | State driver: the engine-mode animation | EngineAnimationName, EngineIDAtTimeZero |
+| `ModuleRCSEmissive` | Near Future Propulsion | State driver: the meshes under an RCS block's thruster transforms glow with the block's thrust | redCurve, greenCurve, blueCurve, alphaCurve, shaderColorParameter; thrusterTransformName of the block's RCS module |
 | `ModuleSystemHeat` | SystemHeat | Heat loop member: loop volume and loop id; part window readouts and loop actions | moduleID, volume, currentLoopID |
 | `ModuleSystemHeatColorAnimator` | SystemHeat | State driver: a colour follows a heat scalar | moduleID; shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
 | `ModuleSystemHeatConverter` | SystemHeat | Adds heat to a loop for a resource converter, by efficiency curve | moduleID, systemHeatModuleID, systemPower, systemOutletTemperature, shutdownTemperature, GeneratesHeat; systemEfficiency node |
@@ -451,5 +453,6 @@ Numbers are from the modded copy named in each plan; `[H]` is untested.
 | SCANsat | Scanners, coverage, big and small maps, palettes, CSV and PNG export; the three SCANsat contracts are playable | plans 1400 to 1406, 1443 |
 | Contract Configurator | 105 of 105 contracts of the test copy ready and playable; types in section 5 | plans 1405, 1441 |
 | Engine and RCS effect models (Near Future, classic packs) | Particle emitters inside the effect `.mu` models are drawn: 70 of 928 parts, 77 of 77 models; `PERIAPSIS_MODEL_EMITTERS=off` disables | plans 1389, 1444 |
-| Deployable Engines | Engine hold on the deploy animation and the engine-mode animation | plan 1403 |
+| Deployable Engines | Engine hold on the deploy animation (the shroud runs as long as its model's clip) and the engine-mode animation; the look-at constraints of the Near Future engines' mount links (11 of 11 parts) | plans 1403, 1447 |
+| Near Future Propulsion RCS blocks | `ModuleRCSEmissive`: the nozzle meshes glow with the block's thrust (7 of 7 parts; one value per part, `[H]`) | plan 1447 |
 | ReStock, Firespitter, Kerbal Engineer, visual mods (EVE, Scatterer, Parallax) | `[H]` not installed or tested; ReStock needs the patch semantics of section 3, Firespitter modules are not in the tables, the visual mods are out of scope | plan 1387 §7 |

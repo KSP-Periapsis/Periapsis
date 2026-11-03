@@ -66,7 +66,26 @@ public sealed class RcsPuffNodes
             var list = new List<int>();
             foreach (var puff in _active)
                 list.Add(puff.ThrusterIndex);
+            AddModelEmitting(list);
             return list;
+        }
+    }
+
+    // Plan 1447: a block whose effects name a model of its own draws that model's particles in place of the cone (plan 1444), so it never has a puff; it counts as puffed while an emitter is live.
+    private void AddModelEmitting(List<int> list)
+    {
+        for (var i = 0; i < _models.Length; i++)
+        {
+            if (_models[i] is not { } model)
+                continue;
+            foreach (var emitter in model.Emitters)
+            {
+                if (emitter.Ratio > 0.0)
+                {
+                    list.Add(i);
+                    break;
+                }
+            }
         }
     }
 
@@ -81,6 +100,7 @@ public sealed class RcsPuffNodes
                 if (puff.Age <= 1e-9)
                     list.Add(puff.ThrusterIndex);
             }
+            AddModelEmitting(list);
             return list;
         }
     }

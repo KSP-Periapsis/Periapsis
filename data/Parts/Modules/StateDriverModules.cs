@@ -20,6 +20,7 @@ public static class StateDriverModules
     public static IReadOnlyList<ModuleBehaviourDefinition> All { get; } = new ModuleBehaviourDefinition[]
     {
         new ThrottleEffectsDefinition(), new DeployableEngineDefinition(), new MultiStateEngineDefinition(), new HeatColorAnimatorDefinition(),
+        new RcsEmissiveDefinition(), new LookAtConstraintDefinition(),
     };
 
     private const string ColorChanger = "ModuleColorChanger";
@@ -76,14 +77,72 @@ public static class StateDriverModules
     /// <summary>
     /// <c>ModuleSystemHeatColorAnimator</c> (plan 1440, <b>[P]</b>: published source, <c>ModuleSystemHeatColorAnimator.cs</c>): a colour whose position is a scalar that another module sets by this animator's
     /// <c>moduleID</c> (a radiator: its loop's temperature over the radiator's range; a resource animator: a tank's fill). The sim works the scalar out (<c>IScalarModule</c>) and the heads read it as
-    /// <see cref="GlowDriverKind.Scalar"/>. The mod's own <c>animRate</c> smoothing of the colour is not applied: the scalar already moves at the radiator's <c>heatAnimationRate</c>.
+    /// <see cref="GlowDriverKind.Scalar"/>. The mod's own <c>animRate</c> smoothing (plan 1447) moves the colour linearly toward the scalar in <c>PartGlow</c>.
     /// </summary>
     private sealed class HeatColorAnimatorDefinition : ModuleBehaviourDefinition
     {
         public override string Name => "ModuleSystemHeatColorAnimator";
 
         public override IReadOnlyList<GlowDriverSpec> GlowDrivers(ConfigNode module, ConfigNode part) =>
-            new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, ColourOf(module), Text(module, "moduleID") ?? string.Empty) };
+            new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, ColourOf(module), Text(module, "moduleID") ?? string.Empty, AnimRateOf(module)) };
+    }
+
+    /// <summary>Plan 1447: the colour animator's <c>animRate</c> (position units per second; the published colour changers step linearly at it), 0 when absent or not positive.</summary>
+    private static double AnimRateOf(ConfigNode module) =>
+        double.TryParse(Text(module, "animRate"), NumberStyles.Float, CultureInfo.InvariantCulture, out var r) && r > 0.0 && !double.IsInfinity(r) ? r : 0.0;
+
+    /// <summary>
+    /// <c>ModuleRCSEmissive</c> (plan 1447, <b>[P]</b>: published source, <c>NearFuturePropulsion/Source/RCSEmissive.cs</c>, read as text): for each thruster transform of the part's RCS module the first child
+    /// mesh renderer's material gets a colour from <c>redCurve</c>, <c>greenCurve</c>, <c>blueCurve</c> and <c>alphaCurve</c> evaluated at the thruster's thrust over <c>thrusterPower</c>, every physics step with no
+    /// smoothing. Here the position is the part's RCS thrust fraction (<see cref="ModuleScalarIds.RcsThrust"/>, the largest duty of its nozzles: one value for the part, not one per nozzle, <b>[H]</b>) and the
+    /// colour goes to the meshes under the thruster transforms (<c>thrusterTransformName</c>: an RCS block's nozzle meshes) as their emissive colour (<c>shaderColorParameter</c>, default <c>_EmissiveColor</c>). The shipped blocks give an <c>alphaCurve</c> only; the colour of an all-zero
+    /// RGB with an alpha is whatever the model's shader makes of it, so the alpha is taken as the brightness (a grey) <b>[H]</b>.
+    /// </summary>
+    private sealed class RcsEmissiveDefinition : ModuleBehaviourDefinition
+    {
+        public override string Name => "ModuleRCSEmissive";
+
+        public override IReadOnlyList<GlowDriverSpec> GlowDrivers(ConfigNode module, ConfigNode part)
+        {
+            var red = Curve(module, "redCurve");
+            var green = Curve(module, "greenCurve");
+            var blue = Curve(module, "blueCurve");
+            var alpha = Curve(module, "alphaCurve");
+            if (red is null && green is null && blue is null)
+            {
+                if (alpha is null)
+                    return Array.Empty<GlowDriverSpec>();
+                red = green = blue = alpha;
+            }
+            string? thrusters = null;
+            foreach (var node in part.Nodes)
+                if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal) && Text(node, "name") is "ModuleRCS" or "ModuleRCSFX" && Text(node, "thrusterTransformName") is { } t)
+                {
+                    thrusters = t;
+                    break;
+                }
+            var colour = new ColourDriver(Text(module, "shaderColorParameter") ?? "_EmissiveColor", red, green, blue, thrusters, null, true);
+            return new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, colour, ModuleScalarIds.RcsThrust) };
+        }
+    }
+
+    /// <summary>
+    /// <c>ModuleAdvancedLookAtConstraint</c> (plan 1447, <b>[P]</b>: published source, <c>DeployableEngines/Source/DeployableEngines/ModuleAdvancedLookAtConstraint.cs</c>, read as text): each <c>CONSTRAINLOOKFX</c>
+    /// names a model transform to turn (<c>rotatorsName</c>) and one to aim at (<c>targetName</c>); every frame after the animations the rotator's rotation looks from its position to the target's, with
+    /// the target's up as the up axis. The per-axis blend (<c>axisConstrained</c>, <c>axisScales</c>) is not read: no shipped part sets it.
+    /// </summary>
+    private sealed class LookAtConstraintDefinition : ModuleBehaviourDefinition
+    {
+        public override string Name => "ModuleAdvancedLookAtConstraint";
+
+        public override IReadOnlyList<LookConstraintSpec> LookConstraints(ConfigNode module)
+        {
+            var list = new List<LookConstraintSpec>();
+            foreach (var node in module.Nodes)
+                if (string.Equals(node.Name, "CONSTRAINLOOKFX", StringComparison.Ordinal) && Text(node, "rotatorsName") is { } rotator && Text(node, "targetName") is { } target)
+                    list.Add(new LookConstraintSpec(rotator, target));
+            return list;
+        }
     }
 
     private static string? ClipOf(ConfigNode module) => Text(module, "EngineAnimationName");

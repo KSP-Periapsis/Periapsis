@@ -34,9 +34,9 @@ public enum GlowDriverKind
 
 /// <summary>
 /// Plan 1403: a material colour a driver sets (<c>ModuleColorChanger</c>-style): the shader property and three curves of the driver's position 0..1 (the curves' own time axis).
-/// <paramref name="IncludedRenderer"/> restricts it to the renderer of that name, <paramref name="ExcludedRenderer"/> leaves that renderer out (both null: every surface that carries an emissive mask).
+/// <paramref name="IncludedRenderer"/> restricts it to the renderer of that name (plan 1447, <paramref name="IncludeDescendants"/>: to every mesh below an object of that name), <paramref name="ExcludedRenderer"/> leaves that renderer out (both null: every surface that carries an emissive mask).
 /// </summary>
-public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteCurve? Red, Periapsis.Sim.Curves.HermiteCurve? Green, Periapsis.Sim.Curves.HermiteCurve? Blue, string? IncludedRenderer, string? ExcludedRenderer)
+public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteCurve? Red, Periapsis.Sim.Curves.HermiteCurve? Green, Periapsis.Sim.Curves.HermiteCurve? Blue, string? IncludedRenderer, string? ExcludedRenderer, bool IncludeDescendants = false)
 {
     /// <summary>True when the property is the surface's base colour (an unlit tint) rather than its emissive colour.</summary>
     public bool DrivesBaseColor => !string.Equals(Property, "_EmissiveColor", StringComparison.Ordinal);
@@ -48,7 +48,18 @@ public sealed record ColourDriver(string Property, Periapsis.Sim.Curves.HermiteC
 /// <param name="ResponseSpeed">The config's <c>responseSpeed</c> (0 for a heat animation, which has none).</param>
 /// <param name="EngineName">The config's <c>engineName</c> (plan 501): the engine mode the module follows (a turbojet's <c>Dry</c> and <c>Wet</c> modes each have their own nozzle clip and the heat clip is the <c>Wet</c> one), or null for every mode.</param>
 /// <param name="PlaysByPosition">False when the module says <c>affectTime = false</c> (the turbofan's fan spin: the config sets a speed, not a position); such a clip is not played by position (plan 501).</param>
-public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true, ColourDriver? Colour = null, string? ScalarId = null);
+/// <param name="AnimRate">Plan 1447: a colour animator's own <c>animRate</c> (position units per second, the published colour changers move linearly at it); 0 follows the scalar at once. Read by <see cref="GlowDriverKind.Scalar"/> channels only.</param>
+public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipName, double ResponseSpeed, string? EngineName = null, bool PlaysByPosition = true, ColourDriver? Colour = null, string? ScalarId = null, double AnimRate = 0.0);
+
+/// <summary>Plan 1447: one look-at constraint of a part (<c>ModuleAdvancedLookAtConstraint</c>'s <c>CONSTRAINLOOKFX</c>): the model transform <paramref name="Rotator"/> is turned every frame to aim at the model transform <paramref name="Target"/>.</summary>
+public readonly record struct LookConstraintSpec(string Rotator, string Target);
+
+/// <summary>Plan 1447: the scalar ids the session itself writes into <c>DemoFreePlaySession.ModuleScalars</c> (besides the colour animators' own <c>moduleID</c>s).</summary>
+public static class ModuleScalarIds
+{
+    /// <summary>The part's RCS thrust fraction 0..1 (the largest duty of its nozzles); drives <c>ModuleRCSEmissive</c>.</summary>
+    public const string RcsThrust = "@rcsThrust";
+}
 
 /// <summary>
 /// The glow-driving animation modules of a part, read from its config (plan 295). Stock engines declare their emissive glow as animations on the

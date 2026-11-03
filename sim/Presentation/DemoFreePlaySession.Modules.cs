@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.World;
 
@@ -35,7 +36,44 @@ public sealed partial class DemoFreePlaySession
     private List<string>? _loopOverheated;
 
     /// <summary>Plan 1440: the colour animators' scalars (0..1) by part instance id, then by animator <c>moduleID</c>: a radiator's loop temperature over its range, a tank's fill. A head passes a part's dictionary to <c>GlowInputs.Scalars</c>.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> ModuleScalars => _moduleScalars;
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> ModuleScalars
+    {
+        get
+        {
+            RefreshRcsScalars();
+            return _moduleScalars;
+        }
+    }
+
+    // Plan 1447: the RCS thrust fraction of each part (the largest duty of its nozzles, from the last step's translation and torque duty) as the scalar ModuleScalarIds.RcsThrust, for ModuleRCSEmissive.
+    private readonly HashSet<string> _rcsScalarParts = new(StringComparer.Ordinal);
+
+    private void RefreshRcsScalars()
+    {
+        var thrusters = _lastRcsThrusters;
+        var translation = LastRcsTranslationFiringThrusters;
+        var torque = LastRcsTorqueFiringThrusters;
+        if (thrusters is null && _rcsScalarParts.Count == 0)
+            return;
+        var duty = thrusters is null ? Array.Empty<double>() : RcsPuffRules.CombineDuty(translation, torque, thrusters.Count);
+        var largest = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (thrusters is not null)
+            for (var i = 0; i < thrusters.Count; i++)
+                if (thrusters[i].PartInstanceId is { } id)
+                    largest[id] = largest.TryGetValue(id, out var d) ? System.Math.Max(d, duty[i]) : duty[i];
+        foreach (var id in _rcsScalarParts)
+            if (!largest.ContainsKey(id) && _moduleScalars.TryGetValue(id, out var old) && old is Dictionary<string, double> own)
+                own.Remove(Periapsis.Data.Parts.ModuleScalarIds.RcsThrust);
+        _rcsScalarParts.Clear();
+        foreach (var (id, value) in largest)
+        {
+            var own = _moduleScalars.TryGetValue(id, out var existing) && existing is Dictionary<string, double> d ? d : null;
+            if (own is null)
+                _moduleScalars[id] = own = new Dictionary<string, double>(StringComparer.Ordinal);
+            own[Periapsis.Data.Parts.ModuleScalarIds.RcsThrust] = value;
+            _rcsScalarParts.Add(id);
+        }
+    }
 
     /// <summary>The name of the MODULE node a saved part carries its heat state in (loop temperatures, sink heat, reactor core).</summary>
     public const string HeatStateModuleName = Periapsis.Sim.World.World.PartStateModuleName;

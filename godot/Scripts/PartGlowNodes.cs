@@ -274,8 +274,21 @@ public sealed class PartGlowNodes
     {
         var colour = channel.Colour!;
         var target = channel.Targets[0];
-        bool Named(MeshInstance3D instance, string name) =>
-            string.Equals(instance.Name, name, StringComparison.OrdinalIgnoreCase) || (instance.GetParent() is { } parent && string.Equals(parent.Name, name, StringComparison.OrdinalIgnoreCase));
+        // Plan 1447: a model node is also known by the name it was authored with (Godot renames a second sibling of the same name: the several thruster transforms of an RCS block).
+        static bool NodeIs(Node node, string name) =>
+            string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase)
+            || (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && string.Equals(node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString(), name, StringComparison.OrdinalIgnoreCase));
+        bool Named(MeshInstance3D instance, string name)
+        {
+            if (NodeIs(instance, name) || (instance.GetParent() is { } parent && NodeIs(parent, name)))
+                return true;
+            if (!colour.IncludeDescendants)
+                return false;
+            for (var up = instance.GetParent(); up is not null && !ReferenceEquals(up, clone.GetParent()); up = up.GetParent())
+                if (NodeIs(up, name))
+                    return true;
+            return false;
+        }
         var any = false;
         void Visit(Node node)
         {
@@ -289,12 +302,18 @@ public sealed class PartGlowNodes
                     {
                         if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is not StandardMaterial3D source)
                             continue;
-                        if (!colour.DrivesBaseColor && (!source.EmissionEnabled || source.EmissionTexture is null))
+                        // Plan 1447: a module that names the renderer it colours (an RCS block's nozzle) colours it whole, with or without an emission mask.
+                        if (!colour.DrivesBaseColor && (!source.EmissionEnabled || source.EmissionTexture is null) && colour.IncludedRenderer is null)
                             continue;
                         any = true;
                         if (!bySurface.TryGetValue((instance, surface), out var slot))
                         {
                             var copy = (StandardMaterial3D)source.Duplicate();
+                            if (!colour.DrivesBaseColor && !copy.EmissionEnabled)
+                            {
+                                copy.EmissionEnabled = true;
+                                copy.Emission = new Color(0, 0, 0);
+                            }
                             if (colour.DrivesBaseColor)
                             {
                                 copy.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;

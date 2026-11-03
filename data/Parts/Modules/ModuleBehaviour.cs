@@ -157,6 +157,9 @@ public abstract class ModuleBehaviourDefinition
     /// </summary>
     public virtual double? EngineHoldPosition(ConfigNode module) => null;
 
+    /// <summary>Plan 1447: the look-at constraints this module adds (a transform aimed at another every frame); empty by default.</summary>
+    public virtual IReadOnlyList<LookConstraintSpec> LookConstraints(ConfigNode module) => Array.Empty<LookConstraintSpec>();
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

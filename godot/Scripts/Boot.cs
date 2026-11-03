@@ -1189,6 +1189,16 @@ public partial class Boot : Node3D
         _vessel.LightViewpoint = () => _camera?.GlobalPosition;
         _vessel.MaxActiveLights = SettingsOrOpen().Graphics.MaxActiveLights;
         _vessel.ModuleScalars = () => _session.ModuleScalars.Count > 0 ? _session.ModuleScalars : null; // plan 1440
+        // Plan 1447: a deployable engine's shroud runs as long as its model's clip (the models the head has built).
+        _session.ClipLengthSeconds = (partName, clip) =>
+        {
+            if (_vessel.ModelExtractFor(partName) is not { } model)
+                return null;
+            foreach (var animation in model.Animations)
+                if (animation.FindClip(clip) is { } found)
+                    return found.Duration;
+            return null;
+        };
         _vessel.HeatRatios = () =>
         {
             var thermal = _session.ThermalReadouts;

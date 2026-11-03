@@ -97,10 +97,62 @@ public sealed class GlowCheck
         _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow));
     }
 
+    // Plan 1447: the look-at constraints (ModuleAdvancedLookAtConstraint) of the craft: the largest angle between each rotator's own +Z axis and the direction to its target, and, with
+    // PERIAPSIS_LOOK_WIGGLE=1, how far the rotators turned when the targets were moved sideways at 3 s (they must follow).
+    private int _lookPairs;
+    private double _lookMaxErrorDeg, _lookTurnedDeg = -1, _lookRestTurnDeg;
+    private readonly Dictionary<Node3D, Basis> _lookBefore = new();
+    private static readonly bool LookWiggle = System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_WIGGLE") == "1";
+
+    private static IEnumerable<PartLookNodes> LooksUnder(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is PartLookNodes look)
+                yield return look;
+            foreach (var inner in LooksUnder(child))
+                yield return inner;
+        }
+    }
+
+    private void SampleLooks(double t)
+    {
+        var looks = LooksUnder(_vessel.Root).ToList();
+        if (looks.Count == 0)
+            return;
+        _lookPairs = looks.Sum(l => l.Count);
+        if (t < 2.5)
+            _lookRestTurnDeg = Math.Max(_lookRestTurnDeg, looks.Max(l => l.MaxTurnFromAuthoredDegrees));
+        if (LookWiggle && t >= 2.9 && t < 3.0 && _lookBefore.Count == 0)
+        {
+            foreach (var look in looks)
+                foreach (var (rotator, target) in look.Pairs)
+                    _lookBefore[rotator] = rotator.GlobalBasis;
+        }
+        if (LookWiggle && t >= 3.0)
+        {
+            foreach (var look in looks)
+                foreach (var (_, target) in look.Pairs)
+                    target.Position += new Vector3(0.4f * (float)Math.Sin(t), 0f, 0f) * 0.02f;
+        }
+        var f = GodotFrames.ModelBasis;
+        foreach (var look in looks)
+            foreach (var (rotator, target) in look.Pairs)
+            {
+                var axis = (rotator.GlobalBasis * (f * new Vector3(0, 0, 1))).Normalized();
+                var wanted = (target.GlobalPosition - rotator.GlobalPosition).Normalized();
+                var err = Mathf.RadToDeg(axis.AngleTo(wanted));
+                _lookMaxErrorDeg = Math.Max(_lookMaxErrorDeg, err);
+                if (_lookBefore.TryGetValue(rotator, out var before) && t >= 3.5)
+                    _lookTurnedDeg = Math.Max(_lookTurnedDeg, Mathf.RadToDeg((before.Inverse() * rotator.GlobalBasis).GetRotationQuaternion().GetAngle()));
+            }
+    }
+
     public void Sample(double t, RenderFrameSnapshot frame)
     {
         if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
             return;
+        SampleLooks(t);
         var dt = Harness.FixedStepSeconds;
         var throttle = _session.CurrentControls.Throttle;
         var heat = _vessel.HeatRatios?.Invoke();
@@ -393,6 +445,10 @@ public sealed class GlowCheck
             maxPositionError = maxPosition,
             maxEmissionError = maxEmission,
             maxClosedFormError = maxClosed,
+            lookConstraints = _lookPairs,
+            lookMaxAimErrorDegrees = _lookMaxErrorDeg,
+            lookRestTurnFromAuthoredDegrees = _lookRestTurnDeg,
+            lookRotatorTurnedDegrees = _lookTurnedDeg,
             brightestAtFull = fullBrightest,
             brightestAtHalf = halfBrightest,
             brightestAfterCutoff = cutoffBrightest,
