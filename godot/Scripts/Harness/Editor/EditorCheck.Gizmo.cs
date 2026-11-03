@@ -146,7 +146,7 @@ public sealed partial class EditorCheck
         Do(() => Shot("editor-gizmo-windows.png"));
 
         // The interiors.
-        Do(() => InteriorChecks("Vab", Ed));
+        // Plan 1455: the Unity numbers below are the first tier's rooms; a game with no career now builds the top tier (plan 546/550), so the measured rooms are built at tier 1 on purpose.
         Do(() => Shot("editor-gizmo-vab-interior.png"));
         Do(() =>
         {
@@ -157,9 +157,11 @@ public sealed partial class EditorCheck
         Add(() => _stepSeconds > 0.2);
         Do(() => Shot("editor-gizmo-vab-craft.png"));
         Do(() => Flight!.CloseEditor());
+        Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, "1"));
         OpenAndWait(CraftFacility.Sph);
         AddSphStack();
         Do(() => InteriorChecks("Sph", Editor));
+        Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, null));
         Add(() => _stepSeconds > 0.3);
         Do(() => Shot("editor-gizmo-sph-interior.png"));
         Do(() => Flight!.CloseEditor());
@@ -670,7 +672,10 @@ public sealed partial class EditorCheck
         var lowestTarget = camera.Target.Y;
         _report[building + "CameraLimits"] = new[] { nearest, farthest, lowestTarget, highest };
         Check(Math.Abs(farthest - frame.MaxDistance) < 1e-9 && Math.Abs(nearest - frame.MinDistance) < 1e-9, $"{building}: the camera's distance is held to {frame.MinDistance}..{frame.MaxDistance}");
-        Check(Math.Abs(highest - frame.MaxOrbitY) < 1e-9 && Math.Abs(lowestTarget - frame.MinOrbitY) < 1e-9, $"{building}: the orbit target is held to {frame.MinOrbitY}..{frame.MaxOrbitY} m");
+        // Plan 1455: since plans 556/559 the target is also kept TargetMargin inside the building's shell, so the lowest height is the frame's minimum plus at most that margin (the floor's
+        // shell bounds); the highest is still the frame's maximum (the roof is higher).
+        Check(Math.Abs(highest - frame.MaxOrbitY) < 1e-9 && lowestTarget >= frame.MinOrbitY - 1e-9 && lowestTarget <= frame.MinOrbitY + EditorCamera.TargetMargin + 1e-9,
+            $"{building}: the orbit target is held to {frame.MinOrbitY}..{frame.MaxOrbitY} m (the low end up to {EditorCamera.TargetMargin} m inside the shell), got {lowestTarget:F3}..{highest:F3}");
         camera.Distance = frame.Distance;
         camera.Target = new Vector3(0, frame.OrbitCentreY, 0);
     }

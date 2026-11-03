@@ -379,6 +379,13 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
 
         if (_gizmoMode)
         {
+            // Plan 1455: the Unity editor's numbers are the first tier's rooms, so the assembly building's interior is measured at tier 1 first (empty draft), then the game's own tier is used.
+            Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, "1"));
+            OpenAndWait(CraftFacility.Vab);
+            Do(() => InteriorChecks("Vab", Editor));
+            Do(() => Flight!.CloseEditor());
+            Do(() => Flight!.ForgetEditors());
+            Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, null));
             OpenAndWait(CraftFacility.Vab);
             AddBuild();
             AddGizmoScript();
