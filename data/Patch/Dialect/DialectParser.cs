@@ -105,6 +105,13 @@ public static class DialectParser
         else if (item.Op == DialectOp.Add)
         {
             item.Name = namePart;
+            // Plan 1442: an insert may carry an index, 'key,1 = v' (in front of the second 'key').
+            var comma = namePart.LastIndexOf(',');
+            if (comma > 0 && int.TryParse(namePart[(comma + 1)..].Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var at))
+            {
+                item.Name = namePart[..comma].Trim();
+                item.Index = at;
+            }
         }
         else
         {
@@ -146,18 +153,29 @@ public static class DialectParser
         var rest = header;
         if (rest.StartsWith('#'))
         {
-            // '#': copy a node from another location (public syntax page: '#/NESTED/TARGET {}'); not applied before phase 5 decides.
+            // '#': copy a node from another location (public syntax page: '#/NESTED/TARGET {}', relative to the node being edited; '#@TYPE[name]/...' from a top-level node). Plan 1442 applies it.
             node.Constructs.Add(DialectConstruct.HashNode);
-            node.Issues.Add(new DialectIssue(DialectConstruct.HashNode, header, node.Line));
-            rest = rest[1..];
+            node.IsHashCopy = true;
+            rest = rest[1..].TrimStart();
+            if (rest.StartsWith('@'))
+            {
+                node.HashAbsolute = true;
+                rest = rest[1..].TrimStart();
+            }
+            else if (rest.StartsWith('/'))
+            {
+                rest = rest[1..].TrimStart();
+            }
         }
         node.Op = DialectOp.Add;
-        if (rest.Length > 0 && NodeOperators.IndexOf(rest[0]) >= 0)
+        if (!node.IsHashCopy && rest.Length > 0 && NodeOperators.IndexOf(rest[0]) >= 0)
         {
             node.Op = OpOf(rest[0]);
             rest = rest[1..].TrimStart();
         }
         node.Constructs.Add(NodeOpConstruct(node.Op));
+        if (node.Op == DialectOp.Rename)
+            node.Issues.Add(new DialectIssue(DialectConstruct.Rename, header, node.Line));
 
         var steps = SplitTop(rest, '/');
         if (rest.Length == 0 || steps.Any(s => s.Trim().Length == 0))
@@ -182,10 +200,7 @@ public static class DialectParser
             node.Path.Add(ParseSelector(parts[0].Trim(), has, node));
         }
         if (steps.Count > 1)
-        {
             node.Constructs.Add(DialectConstruct.NodePath);
-            node.Issues.Add(new DialectIssue(DialectConstruct.NodePath, header, node.Line));
-        }
         if (topLevel && node.Pass == DialectPass.Default)
             node.Constructs.Add(DialectConstruct.PassDefault);
     }
@@ -457,10 +472,7 @@ public static class DialectParser
         if (isValue && compare == DialectHasCompare.Wildcard)
             owner.Constructs.Add(DialectConstruct.HasValueWildcard);
         if (isValue && compare is DialectHasCompare.Greater or DialectHasCompare.Less)
-        {
             owner.Constructs.Add(DialectConstruct.HasCompare);
-            owner.Issues.Add(new DialectIssue(DialectConstruct.HasCompare, text, owner.Line));
-        }
         return new DialectHasClause(kind.Value, name, bracket, compare, nested);
     }
 

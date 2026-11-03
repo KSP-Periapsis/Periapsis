@@ -125,14 +125,10 @@ public static class DialectConstructInfo
     /// </summary>
     public static bool IsSupported(DialectConstruct construct) => construct switch
     {
-        DialectConstruct.HasCompare => false,
-        DialectConstruct.NodePath => false,
-        DialectConstruct.HashNode => false,
         DialectConstruct.UnknownDirective => false,
         DialectConstruct.Malformed => false,
         DialectConstruct.NameNegated => false,
         DialectConstruct.ArithPower => false,
-        DialectConstruct.Rename => false,
         _ => true,
     };
 }
@@ -312,6 +308,12 @@ public abstract class DialectItem
 public sealed class DialectNode : DialectItem
 {
     public string Header { get; internal set; } = "";
+
+    /// <summary>True for a <c>#path { }</c> node: copy the node the path names into the node being edited (plan 1442).</summary>
+    public bool IsHashCopy { get; internal set; }
+
+    /// <summary>For a hash copy: the path starts at a top-level node (<c>#@TYPE[name]/...</c>) instead of at the node being edited (<c>#/A/B</c>).</summary>
+    public bool HashAbsolute { get; internal set; }
 
     /// <summary>One selector per <c>/</c> step; the last one is the node the operator acts on.</summary>
     public List<DialectSelector> Path { get; } = new();

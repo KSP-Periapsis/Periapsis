@@ -396,7 +396,7 @@ public static class PatchApplier
                     {
                         if (!string.Equals(pair.Key, c.Name, StringComparison.Ordinal))
                             continue;
-                        if (c.Compare == DialectHasCompare.Exists || (c.Bracket is not null && Wildcard(c.Bracket.Trim(), pair.Value)))
+                        if (c.Compare == DialectHasCompare.Exists || (c.Bracket is not null && NumericOrWildcard(c, pair.Value)))
                         {
                             found = true;
                             break;
@@ -405,6 +405,38 @@ public static class PatchApplier
                     return c.Kind == DialectHasKind.Value ? found : !found;
                 }
             }
+        }
+
+        /// <summary>A <c>#key[value]</c> test: <c>&gt;n</c> / <c>&lt;n</c> compare as numbers (plan 1442; a value that is not a number never matches), else equality with <c>*</c>/<c>?</c> wildcards.</summary>
+        private static bool NumericOrWildcard(DialectHasClause c, string value)
+        {
+            if (c.Compare is DialectHasCompare.Greater or DialectHasCompare.Less)
+            {
+                if (!double.TryParse(c.Bracket!.Trim()[1..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var limit) ||
+                    !double.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var actual))
+                    return false;
+                return c.Compare == DialectHasCompare.Greater ? actual > limit : actual < limit;
+            }
+            return Wildcard(c.Bracket!.Trim(), value);
+        }
+
+        /// <summary>
+        /// Plan 1442: an insert with an index (<c>MODULE,0 { }</c>, <c>key,1 = v</c>) goes in front of the Nth element of the same type or key (zero based, negative counts from the end,
+        /// past the end appends), not at the end of the body.
+        /// </summary>
+        private static void InsertAmong(ConfigNode parent, ConfigElement element, int index, Func<ConfigElement, bool> same)
+        {
+            var positions = new List<int>();
+            for (var i = 0; i < parent.Children.Count; i++)
+                if (same(parent.Children[i]))
+                    positions.Add(i);
+            var k = index < 0 ? positions.Count + index : index;
+            if (k < 0)
+                k = 0;
+            if (k >= positions.Count)
+                parent.Children.Add(element);
+            else
+                parent.Children.Insert(positions[k], element);
         }
 
         private static List<T> Pick<T>(List<T> matches, DialectSelector sel, bool allByDefault)
@@ -465,6 +497,11 @@ public static class PatchApplier
                 _report.StatementsSkipped++;
                 return;
             }
+            if (n.Path.Count > 1)
+            {
+                RunTopPath(s);
+                return;
+            }
             var sel = n.Target;
             var type = sel.Type;
             var matches = Entries(type)
@@ -522,6 +559,47 @@ public static class PatchApplier
                 if (_report.ZeroMatchList.Count < 500)
                     _report.ZeroMatchList.Add($"{s.File.RelativePath}:{n.Line} {n.Header}");
             }
+        }
+
+        /// <summary>
+        /// A top-level statement whose header is a path (<c>@PART[a]/MODULE[b]/RESOURCE[c]</c>, plan 1442): the first step picks top-level nodes, each further step the
+        /// first matching child (<c>,*</c> all, <c>,N</c> the Nth), and the statement's operator acts on the last step inside the node the earlier steps reached.
+        /// </summary>
+        private void RunTopPath(Stmt s)
+        {
+            var n = s.Node;
+            var first = n.Path[0];
+            var parents = Pick(Entries(first.Type)
+                .Where(e => !e.Removed && NameMatches(first.Name, e.Node) && (first.Has is null || HasMatches(e.Node, first.Has)))
+                .ToList(), first, allByDefault: true).Select(e => e.Node).ToList();
+            for (var i = 1; i < n.Path.Count - 1 && parents.Count > 0; i++)
+            {
+                var step = n.Path[i];
+                var next = new List<ConfigNode>();
+                foreach (var p in parents)
+                    next.AddRange(Pick(ChildMatches(p, step), step, allByDefault: false));
+                parents = next;
+            }
+            _report.Executed++;
+            Bump(PassName(n));
+            foreach (var p in parents)
+                ApplyStep(p, n, n.Path[^1]);
+            _report.NodesChanged += parents.Count;
+            if (parents.Count == 0)
+            {
+                _report.ZeroMatch++;
+                if (_report.ZeroMatchList.Count < 500)
+                    _report.ZeroMatchList.Add($"{s.File.RelativePath}:{n.Line} {n.Header}");
+            }
+        }
+
+        private static List<ConfigNode> ChildMatches(ConfigNode parent, DialectSelector sel)
+        {
+            var list = new List<ConfigNode>();
+            foreach (var child in parent.Nodes)
+                if (string.Equals(child.Name.Trim(), sel.Type, StringComparison.Ordinal) && NameMatches(sel.Name, child) && (sel.Has is null || HasMatches(child, sel.Has)))
+                    list.Add(child);
+            return list;
         }
 
         private void CreateTop(Stmt s, string type)
@@ -676,20 +754,77 @@ public static class PatchApplier
 
         private void ApplyChild(ConfigNode target, DialectNode c)
         {
-            var sel = c.Target;
+            if (c.IsHashCopy)
+            {
+                ApplyHashCopy(target, c);
+                return;
+            }
+            if (c.Path.Count > 1)
+            {
+                // A path step inside a body (plan 1442): walk the first matching child of every step but the last, then act there.
+                var current = new List<ConfigNode> { target };
+                for (var i = 0; i < c.Path.Count - 1 && current.Count > 0; i++)
+                {
+                    var next = new List<ConfigNode>();
+                    foreach (var p in current)
+                        next.AddRange(Pick(ChildMatches(p, c.Path[i]), c.Path[i], allByDefault: false));
+                    current = next;
+                }
+                foreach (var p in current)
+                    ApplyStep(p, c, c.Path[^1]);
+                return;
+            }
+            ApplyStep(target, c, c.Target);
+        }
+
+        /// <summary>
+        /// <c>#path { }</c> (plan 1442): a deep copy of the node the path names is appended to <paramref name="target"/>, then the body edits the copy. <c>#@TYPE[name]/A/B</c> starts at
+        /// the first matching top-level node, <c>#/A/B</c> at <paramref name="target"/>; the copy keeps the name of the last step's node.
+        /// </summary>
+        private void ApplyHashCopy(ConfigNode target, DialectNode c)
+        {
+            List<ConfigNode> current;
+            var steps = 0;
+            if (c.HashAbsolute)
+            {
+                var first = c.Path[0];
+                var hits = Entries(first.Type).Where(e => !e.Removed && NameMatches(first.Name, e.Node) && (first.Has is null || HasMatches(e.Node, first.Has))).Select(e => e.Node).ToList();
+                current = Pick(hits, first, allByDefault: false);
+                steps = 1;
+            }
+            else
+            {
+                current = new List<ConfigNode> { target };
+            }
+            for (var i = steps; i < c.Path.Count && current.Count > 0; i++)
+                current = Pick(ChildMatches(current[0], c.Path[i]), c.Path[i], allByDefault: false);
+            if (current.Count == 0)
+            {
+                NotApplied(c, "HashSourceMissing", c.Header);
+                return;
+            }
+            var copy = CloneDeep(current[0], target.SourceFile ?? "");
+            ApplyBody(copy, c.Children);
+            target.Add(copy);
+        }
+
+        /// <summary>Applies the operator of node statement <paramref name="c"/> to the nodes <paramref name="sel"/> picks inside <paramref name="target"/>.</summary>
+        private void ApplyStep(ConfigNode target, DialectNode c, DialectSelector sel)
+        {
             var matches = new List<ConfigNode>();
             if (c.Op != DialectOp.Add)
-            {
-                foreach (var child in target.Nodes)
-                    if (string.Equals(child.Name.Trim(), sel.Type, StringComparison.Ordinal) && NameMatches(sel.Name, child) && (sel.Has is null || HasMatches(child, sel.Has)))
-                        matches.Add(child);
-                matches = Pick(matches, sel, allByDefault: false);
-            }
+                matches = Pick(ChildMatches(target, sel), sel, allByDefault: false);
             switch (c.Op)
             {
                 case DialectOp.Add:
-                    target.Add(Create(sel.Type, c, target.SourceFile ?? "", withName: false));
+                {
+                    var created = Create(sel.Type, c, target.SourceFile ?? "", withName: false);
+                    if (sel.Index is int at)
+                        InsertAmong(target, created, at, n => n is ConfigNode cn && string.Equals(cn.Name.Trim(), sel.Type, StringComparison.Ordinal));
+                    else
+                        target.Add(created);
                     break;
+                }
                 case DialectOp.Edit:
                     foreach (var m in matches)
                         ApplyBody(m, c.Children);
@@ -729,10 +864,12 @@ public static class PatchApplier
         private void ApplyValue(ConfigNode t, DialectValue v)
         {
             var op = v.Op;
+            var copy = false;
             if (op is DialectOp.CopyPlus or DialectOp.CopyDollar)
             {
-                NotApplied(v, "ValueCopy", v.RawKey + " = " + v.Value);
-                return;
+                // Plan 1442: a value copy behaves as an edit but writes the result as a new pair at the end of the body (the original stays).
+                copy = true;
+                op = DialectOp.Edit;
             }
             var value = v.Value;
             if (v.References.Count > 0 && op is not (DialectOp.DeleteBang or DialectOp.DeleteMinus))
@@ -745,11 +882,26 @@ public static class PatchApplier
                 }
                 value = resolved;
             }
+            if (op == DialectOp.Rename)
+            {
+                // '|_ = New' renames the node that holds it; not allowed on a top-level node.
+                if (_chain.Count < 2)
+                {
+                    NotApplied(v, "RenameTopLevel", v.RawKey + " = " + v.Value);
+                    return;
+                }
+                t.Name = value.Trim();
+                return;
+            }
             if (op == DialectOp.Add)
             {
                 if (v.Assign == DialectAssign.Set)
                 {
-                    t.Add(new ConfigPair(v.Name, value) { Line = v.Line });
+                    var created = new ConfigPair(v.Name, value) { Line = v.Line };
+                    if (v.Index is int at)
+                        InsertAmong(t, created, at, e => e is ConfigPair p && p.Key == v.Name);
+                    else
+                        t.Add(created);
                     return;
                 }
                 op = DialectOp.Edit;
@@ -795,6 +947,7 @@ public static class PatchApplier
                     t.Children.RemoveAt(i);
                 return;
             }
+            var added = new List<ConfigPair>();
             foreach (var i in picked)
             {
                 var pair = (ConfigPair)t.Children[i];
@@ -804,8 +957,13 @@ public static class PatchApplier
                     NotApplied(v, why!, v.RawKey + " = " + v.Value + " (on '" + pair.Value + "')");
                     continue;
                 }
-                t.Children[i] = new ConfigPair(pair.Key, next) { Line = pair.Line };
+                if (copy)
+                    added.Add(new ConfigPair(pair.Key, next) { Line = v.Line });
+                else
+                    t.Children[i] = new ConfigPair(pair.Key, next) { Line = pair.Line };
             }
+            foreach (var a in added)
+                t.Add(a);
         }
 
         private static string? Compute(string old, DialectValue v, string value, out string? why)

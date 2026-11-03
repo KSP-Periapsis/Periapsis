@@ -237,17 +237,85 @@ public sealed class PatchApply660Tests : IDisposable
         var a = Part(db, "a");
         Assert.Equal("5", Val(a, "mass"));
         Assert.Equal("100", Val(a, "cost"));
-        Assert.Null(Val(a, "x"));
+        // Plan 1442: the path (line 6) and the numeric :HAS (line 10) are applied now.
+        Assert.Equal("1", Val(a, "x"));
+        Assert.Equal("1", Val(a.Nodes.First(n => Val(n, "name") == "M1"), "v"));
         Assert.Null(Val(Part(db, "b"), "y"));
         Assert.Equal("9", Val(Part(db, "b"), "mass"));
         var skips = db.PatchReport.Skips;
         Assert.Contains(skips, s => s.Reason == "Unsupported:ArithPower" && s.File == "Mod/q.cfg" && s.Line == 4);
-        Assert.Contains(skips, s => s.Reason == "Unsupported:NodePath" && s.Line == 6);
-        Assert.Contains(skips, s => s.Reason == "Unsupported:HasCompare" && s.Line == 10);
         Assert.Contains(skips, s => s.Reason == "Unsupported:NameNegated" && s.Line == 14);
-        Assert.Equal(4, skips.Count);
+        Assert.Equal(2, skips.Count);
         Assert.Equal(0, db.PatchReport.UnexplainedSkips);
-        Assert.Equal(3, db.PatchReport.StatementsSkipped);
+        Assert.Equal(1, db.PatchReport.StatementsSkipped);
+    }
+
+    [Fact]
+    public void Rename_a_nested_node_and_refuse_a_top_level_one()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n @MODULE[M1]\n {\n  |_ = Renamed\n }\n}\n@PART[b]\n{\n |_ = Nope\n}\n"));
+        Assert.Equal(new[] { "Renamed", "MODULE", "RESOURCE" }, Part(db, "a").Nodes.Select(n => n.Name).ToArray());
+        Assert.Equal("M1", Val(Part(db, "a").Nodes.First(), "name"));
+        Assert.Contains(db.PatchReport.Skips, s => s.Reason == "NotApplied:RenameTopLevel");
+    }
+
+    [Fact]
+    public void Value_copy_appends_the_edited_value_and_keeps_the_original()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n +mass *= 2\n $k,1 += 10\n}\n"));
+        Assert.Equal(new[] { "2", "4" }, Vals(Part(db, "a"), "mass"));
+        Assert.Equal(new[] { "1", "2", "3", "12" }, Vals(Part(db, "a"), "k"));
+    }
+
+    [Fact]
+    public void Hash_node_copy_relative_and_absolute()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n #/MODULE[M2]\n {\n  @v = 60\n }\n}\n@PART[b]\n{\n #@PART[a]/MODULE[M1] { }\n #@PART[zzz]/MODULE[M1] { }\n}\n"));
+        var mods = Part(db, "a").Nodes.Where(n => n.Name == "MODULE").ToList();
+        Assert.Equal(3, mods.Count);
+        Assert.Equal("M2", Val(mods[2], "name"));
+        Assert.Equal("60", Val(mods[2], "v"));
+        Assert.Equal("6", Val(mods[1], "v"));
+        var b = Part(db, "b").Nodes.Single(n => n.Name == "MODULE");
+        Assert.Equal("M1", Val(b, "name"));
+        Assert.Contains(db.PatchReport.Skips, s => s.Reason == "NotApplied:HashSourceMissing");
+    }
+
+    [Fact]
+    public void Path_headers_edit_delete_and_create_in_the_node_the_path_reaches()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]/MODULE[M2]\n{\n @v = 60\n}\n!PART[a]/RESOURCE[R1] { }\n@PART[b]/MODULE[Nothing] { @v = 1 }\n@PART[a]\n{\n @MODULE[M1]/SUB[x]\n {\n  @q = 1\n }\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("60", Val(a.Nodes.First(n => Val(n, "name") == "M2"), "v"));
+        Assert.DoesNotContain(a.Nodes, n => n.Name == "RESOURCE");
+        Assert.Empty(db.PatchReport.Skips);
+    }
+
+    [Fact]
+    public void Numeric_has_compares_and_comma_lists()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[*]:HAS[#mass[>3]]\n{\n gt = 1\n}\n@PART[*]:HAS[#mass[<3]]\n{\n lt = 1\n}\n@PART[*]:HAS[~mass[>3]]\n{\n notgt = 1\n}\n@PART[*]:HAS[#mass[>1],#cost[100]]\n{\n both = 1\n}\n@PART[*]:HAS[#mass[>abc]]\n{\n bad = 1\n}\n"));
+        Assert.Null(Val(Part(db, "a"), "gt"));
+        Assert.Equal("1", Val(Part(db, "b"), "gt"));
+        Assert.Equal("1", Val(Part(db, "a"), "lt"));
+        Assert.Null(Val(Part(db, "b"), "lt"));
+        Assert.Equal("1", Val(Part(db, "a"), "notgt"));
+        Assert.Null(Val(Part(db, "b"), "notgt"));
+        Assert.Equal("1", Val(Part(db, "a"), "both"));
+        Assert.Null(Val(Part(db, "b"), "both"));
+        Assert.Null(Val(Part(db, "a"), "bad"));
+    }
+
+    [Fact]
+    public void Insert_with_an_index_goes_in_front_of_that_element()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[a]\n{\n MODULE,0\n {\n  name = M0\n }\n k,1 = ins\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("M0", Val(a.Nodes.First(), "name"));
+        Assert.Equal(new[] { "1", "ins", "2", "3" }, Vals(a, "k"));
     }
 
     [Fact]

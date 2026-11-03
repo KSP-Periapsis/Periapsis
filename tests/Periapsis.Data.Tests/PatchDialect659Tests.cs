@@ -111,13 +111,13 @@ public sealed class PatchDialect659Tests
     }
 
     [Fact]
-    public void Path_across_levels_is_parsed_and_unsupported()
+    public void Path_across_levels_is_parsed_and_supported()
     {
         var node = One("@PART[a]/MODULE[M]\n{\n @k = 1\n}\n");
         Assert.Equal(2, node.Path.Count);
         Assert.Equal("MODULE", node.Target.Type);
         Assert.Contains(DialectConstruct.NodePath, node.Constructs);
-        Assert.Contains(node.Issues, i => i.Construct == DialectConstruct.NodePath);
+        Assert.Empty(node.Issues);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class PatchDialect659Tests
         Assert.Contains(DialectConstruct.HasNested, node.Constructs);
         Assert.Contains(DialectConstruct.HasValueWildcard, node.Constructs);
         Assert.Contains(DialectConstruct.HasCompare, node.Constructs);
-        Assert.Contains(node.Issues, i => i.Construct == DialectConstruct.HasCompare);
+        Assert.Empty(node.Issues);
     }
 
     [Fact]
@@ -276,7 +276,9 @@ public sealed class PatchDialect659Tests
         var node = One("@PART[a]\n{\n #@X[y]/MODULE[z] { }\n}\n");
         var hash = Assert.IsType<DialectNode>(Assert.Single(node.Children));
         Assert.Contains(DialectConstruct.HashNode, hash.Constructs);
-        Assert.False(DialectConstructInfo.IsSupported(DialectConstruct.HashNode));
+        Assert.True(DialectConstructInfo.IsSupported(DialectConstruct.HashNode));
+        Assert.True(hash.IsHashCopy && hash.HashAbsolute);
+        Assert.Empty(hash.Issues);
     }
 
     [Fact]

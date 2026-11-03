@@ -66,8 +66,15 @@ and its issues (construct, text, line). It never throws; text it cannot read is 
 
 Supported (phase 5 applies them): all operators `@ + $ - ! % &` and plain insert on nodes and values, exact, wildcard and alternative names, `,N` and
 `,*`, `:HAS` clauses of the four kinds with equality or wildcard and nested `:HAS`, `:NEEDS`, all passes, `* / + - ^=`, `key,N`, `key[N]`, and (plan 660) `#$...$` references.
-Unsupported (read, reported, patch skipped): numeric `:HAS` compares, a path across levels, `#` node copy, `|` rename, `!=`,
-negated names, unknown directives, malformed text.
+Unsupported (read, reported, patch skipped): `!=`, negated names, unknown directives, malformed text.
+
+**Plan 1442 closed the earlier gaps** (public syntax page, read 2026-11-03 `[P]`): numeric `:HAS` compares `#key[>n]`/`[<n]` (and `~`; invariant doubles, a non-number never
+matches), a path across levels (`@PART[a]/MODULE[b] { }` at top level or `@MODULE[M]/SUB[x]` in a body: each step takes the first match, `,*` all, `,N` the Nth; the operator acts on the last
+step inside the node reached), `#` node copy (`#@TYPE[name]/A/B { }` from a top-level node, `#/A/B { }` relative to the node being edited; appended, body edits the copy; missing source is
+`NotApplied:HashSourceMissing`), `|_ = New` rename (nested nodes only; top level is `NotApplied:RenameTopLevel`), value copy `+k` / `$k` (an edit whose result is appended as a new pair, the original
+stays), and an indexed insert (`MODULE,0 { }`, `k,1 = v`: in front of the Nth of that type or key, past the end appends). `,` lists were closed in plan 1388. Pass and file ordering is unchanged
+(the oracle of §11 still applies). Limit: `..` in a `#$..$` reference inside a path body counts from the last node reached, not the path's start. Modded Near Future copy: the pack uses none
+of these constructs (653 of 653 statements supported before and after; 317 run, 336 gated off, 0 skipped, identical), so they are held by unit tests per operator.
 
 ## 9. Corpus census (plan 659)
 

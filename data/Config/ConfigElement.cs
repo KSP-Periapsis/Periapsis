@@ -40,7 +40,8 @@ public sealed class ConfigNode : ConfigElement
         Children = children is null ? new List<ConfigElement>() : new List<ConfigElement>(children);
     }
 
-    public string Name { get; }
+    /// <summary>The node's name. Settable for the patch applier's rename (<c>|_ = New</c>, plan 1442); nothing else changes it.</summary>
+    public string Name { get; set; }
     public List<ConfigElement> Children { get; }
 
     /// <summary>
