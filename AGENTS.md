@@ -263,6 +263,7 @@ framerate when it did not need to.
     or `cd` into the main checkout. Copy `godot/.nuget-local` into the worktree. The hook `.claude/hooks/guard-main-checkout.ps1`
     refuses Edit/Write/NotebookEdit on any path inside the main checkout (the owner can set `PERIAPSIS_ALLOW_MAIN_EDITS=1` to
     lift it for a session); `.claude/hooks/guard-shell.ps1` refuses in-place patch commands, recursive deletes and any perl (it fails closed on an unreadable payload; tests: `.claude/hooks/guard-shell.tests.ps1`, plan 778).
+  - **At most 3 subagents run at once** (owner, 2026-11-03): `.claude/hooks/guard-agent-count.ps1` denies a 4th `Agent` launch until one stops (state in the temp folder, entries expire after 3 hours, `PERIAPSIS_ALLOW_AGENTS=<n>` raises the limit; tests: `.claude/hooks/guard-agent-count.tests.ps1`). Queue the work instead.
   - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
     files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
     Build `sim/` for every target (net8.0 only) and `godot/` before pushing.
