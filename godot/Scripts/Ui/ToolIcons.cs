@@ -14,7 +14,7 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
-        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm", ScanMap = "scan", ScanInstruments = "scan-instruments",
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm", ScanMap = "scan", ScanSmallMap = "scan-small", ScanInstruments = "scan-instruments",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash",
         // Plan 1426: the vessel type filter row.
@@ -44,6 +44,8 @@ public static class ToolIcons
         [Alarm] = Head + "<circle cx='32' cy='35' r='20'/><path d='M32 22v14l9 6M8 18 18 8M56 18 46 8'/></svg>",
         // Plan 1404: the scan map (a framed world map with a grid).
         [ScanMap] = Head + "<rect x='6' y='12' width='52' height='40' rx='4'/><path d='M6 32h52M32 12v40M19 12v40M45 12v40'/></svg>",
+        // Plan 1443: the small scan map (a small framed map with one grid line each way).
+        [ScanSmallMap] = Head + "<rect x='14' y='20' width='36' height='24' rx='3'/><path d='M14 32h36M32 20v24'/></svg>",
         // Plan 1416: the scan instruments (a gauge with a needle).
         [ScanInstruments] = Head + "<path d='M8 46a24 24 0 0 1 48 0'/><path d='M32 46 44 28'/><circle cx='32' cy='46' r='3' fill='white'/><path d='M12 54h40'/></svg>",
         [Science] = Head + "<path d='M26 8h12M28 8v18L12 52a4 4 0 0 0 4 6h32a4 4 0 0 0 4-6L36 26V8'/><path d='M20 42h24'/></svg>",

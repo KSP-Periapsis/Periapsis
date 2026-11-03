@@ -97,6 +97,9 @@ public partial class Hud : CanvasLayer
 
     /// <summary>Plan 1416: the scan instruments window the rail's Scan instruments tool opens.</summary>
     public ScanInstrumentsPanel? ScanInstruments { get; private set; }
+
+    /// <summary>Plan 1443: the small scan map.</summary>
+    public ScanSmallMapWindow? ScanSmallMap { get; private set; }
     /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
     public Label? ForceNote { get; private set; }
 
@@ -224,6 +227,7 @@ public partial class Hud : CanvasLayer
     {
         _session = session;
         _installRoot = installRoot;
+        ScanMapStyles.InstallRoot ??= installRoot; // plan 1443: where the scanner mod's colour files are looked for
         _setHoldMode = setHoldMode;
         _log = log;
         _catalog = catalog;
@@ -336,6 +340,8 @@ public partial class Hud : CanvasLayer
         root.AddChild(AlarmClock);
         ScanMap = new ScanMapWindow(_session);
         root.AddChild(ScanMap);
+        ScanSmallMap = new ScanSmallMapWindow(_session);
+        root.AddChild(ScanSmallMap);
         ScanInstruments = new ScanInstrumentsPanel(_session);
         root.AddChild(ScanInstruments);
         if (_session.ContractsActive)
@@ -364,6 +370,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(AlarmClock, id);
             else if (id == ToolRail.ScanMapId)
                 TogglePanel(ScanMap, id);
+            else if (id == ToolRail.ScanSmallMapId)
+                TogglePanel(ScanSmallMap, id);
             else if (id == ToolRail.ScanInstrumentsId)
                 TogglePanel(ScanInstruments, id);
             else if (id == ToolRail.CrewId)
@@ -512,6 +520,9 @@ public partial class Hud : CanvasLayer
                 break;
             case ScanMapWindow scan:
                 scan.Refresh(true);
+                break;
+            case ScanSmallMapWindow small:
+                small.Refresh(true);
                 break;
             case ScanInstrumentsPanel instruments:
                 instruments.Refresh();
@@ -724,6 +735,7 @@ public partial class Hud : CanvasLayer
         TickScienceDialog(deltaSeconds);
         TickCleanConfirm();
         ScanMap?.Tick(deltaSeconds);
+        ScanSmallMap?.Tick(deltaSeconds);
         ScanInstruments?.Tick(deltaSeconds);
         if (Transfer is { Visible: true })
             Transfer.Refresh(deltaSeconds);

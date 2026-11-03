@@ -608,8 +608,11 @@ public partial class Boot : Node3D
         if (KalCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
             craft = System.IO.Path.Combine(roots.InstallRoot, "GameData", "SquadExpansion", "Serenity", "Ships", "SPH", "Kerbodyne Rotodyne.craft");
         _installRoot = roots.InstallRoot;
+        Periapsis.GodotHead.Ui.ScanMapStyles.InstallRoot ??= roots.InstallRoot;
         _savesRoot = Request?.SavesRoot ?? SavesLocation.ResolveForCurrentOs(ReadArg(args, "-saves"));
         var savesFolder = new GameFolder(_savesRoot);
+        // Plan 1443: the scan map's exports go to a ScanExport folder of the game being played (the saves root when no game is named).
+        ScanMapWindow.ExportFolder = () => ActiveGameSlug is { } exportSlug ? System.IO.Path.Combine(GameFolderOrOpen().GameDirectoryPath(exportSlug), "ScanExport") : System.IO.Path.Combine(_savesRoot, "ScanExport");
         var resumePoint = Request?.SavePointName;
         FlightSavePointContent? resumeContent = null;
         if (resumePoint is not null)

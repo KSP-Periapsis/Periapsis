@@ -104,6 +104,56 @@ public sealed partial class MapCheck
 
     private readonly Dictionary<string, object?> _so = new();
     private readonly Dictionary<string, object?> _si = new();
+    private readonly Dictionary<string, object?> _sp = new();
+    private readonly Dictionary<string, object?> _sz = new();
+    private int _smHash;
+
+    private static int ImageHash(Image? image)
+    {
+        if (image is null)
+            return 0;
+        var hash = new HashCode();
+        hash.AddBytes(image.GetData());
+        return hash.ToHashCode();
+    }
+
+    /// <summary>The small map's picture: a sampled texel is lit exactly where the session says one of the scans covers its cell.</summary>
+    private void SmallPixelCheck(Image? image, int bits, string body, string name)
+    {
+        if (image is null)
+        {
+            Fail("the small scan map has no picture for " + name);
+            return;
+        }
+        var (ur, ug, ub) = ScanMapPalette.Unscanned;
+        var wrong = 0;
+        var tested = 0;
+        var lit = 0;
+        for (var y = 3; y < image.GetHeight(); y += 7)
+            for (var x = 5; x < image.GetWidth(); x += 9)
+            {
+                var lat = 90.0 - (y + 0.5) / image.GetHeight() * 180.0;
+                var lon = ScanMapBase.LongitudeOfColumn(x);
+                var elon = ScanMapBase.ElevationLongitudeOf(lon);
+                var scanned = false;
+                foreach (var bit in new[] { ScanBits.AltimetryLoRes, ScanBits.AltimetryHiRes, ScanBits.Biome, ScanBits.ResourceLoRes, ScanBits.ResourceHiRes })
+                    if ((bits & bit) != 0 && _session.ScanIsScanned(body, bit, lat, elon))
+                        scanned = true;
+                var c = image.GetPixel(x, y);
+                var shown = !(c.R8 == ur && c.G8 == ug && c.B8 == ub);
+                tested++;
+                lit += shown ? 1 : 0;
+                if (shown != scanned)
+                    wrong++;
+            }
+        _sp[name + "TexelsTested"] = tested;
+        _sp[name + "TexelsShown"] = lit;
+        _sp[name + "TexelsWrong"] = wrong;
+        if (wrong != 0)
+            Fail(name + ": " + wrong + " of " + tested + " sampled texels disagree with the session's coverage");
+        if (lit == 0)
+            Fail(name + ": nothing is shown although cells are scanned");
+    }
 
     /// <summary>Plan 1414: every sampled texel of the overlay on the sphere is clear exactly where the session says the cell is not scanned (the sphere layout: row 0 south, u the elevation longitude).</summary>
     private void ScanOverlayTexelCheck(int bodyId, string body, int bits, string name)
@@ -168,7 +218,8 @@ public sealed partial class MapCheck
                 foreach (var (label, bits) in new[] { ("altLo", ScanBits.AltimetryLoRes), ("altHi", ScanBits.AltimetryHiRes), ("biome", ScanBits.Biome), ("resLo", ScanBits.ResourceLoRes), ("resHi", ScanBits.ResourceHiRes) })
                     _sm["percent_" + label] = _session.ScanPercent(name, bits);
                 _nextAt = t + 0.5;
-                _step = 251;
+                // PERIAPSIS_SCAN_POLISH_ONLY=1 goes straight to plan 1443's checks (steps 265 on), skipping the big map, overlay and instruments of plans 1404, 1414 and 1416.
+                _step = System.Environment.GetEnvironmentVariable("PERIAPSIS_SCAN_POLISH_ONLY") == "1" ? 265 : 251;
                 break;
             }
             case 251:
@@ -426,6 +477,238 @@ public sealed partial class MapCheck
                 break;
             }
             case 265:
+            {
+                // Plan 1443: the small map from the rail.
+                Hud!.ScanInstruments!.Visible = false;
+                _sp["railToolListed"] = Hud.Rail?.ButtonFor(ToolRail.ScanSmallMapId) is not null;
+                if (Hud.Rail?.ButtonFor(ToolRail.ScanSmallMapId) is not { } button)
+                {
+                    Fail("no small scan map tool in the rail");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+                _nextAt = t + 2.5;
+                _step = 266;
+                break;
+            }
+            case 266:
+            {
+                var small = Hud!.ScanSmallMap!;
+                var body = Home().Name ?? "";
+                _sp["visible"] = small.Visible;
+                _sp["body"] = small.Body;
+                _sp["rebuilds"] = small.RebuildCount;
+                _sp["coverageText"] = small.CoverageText;
+                _sp["markers"] = small.Canvas.Markers.Count;
+                _sp["canvasSize"] = small.Canvas.Size.X.ToString("0", CultureInfo.InvariantCulture) + "x" + small.Canvas.Size.Y.ToString("0", CultureInfo.InvariantCulture);
+                if (!small.Visible || small.Body != body || small.RebuildCount < 1)
+                    Fail("the small scan map is not open on the home body or has no picture: " + small.Body);
+                SmallPixelCheck(small.Canvas.Texture?.GetImage(), ScanBits.AltimetryLoRes | ScanBits.AltimetryHiRes, body, "small altimetry");
+                _saveShot(System.IO.Path.Combine(_outDir, "scansmall.png"));
+                small.ShowLayer(ScanMapLayer.Biome);
+                _nextAt = t + 1.5;
+                _step = 267;
+                break;
+            }
+            case 267:
+            {
+                var small = Hud!.ScanSmallMap!;
+                SmallPixelCheck(small.Canvas.Texture?.GetImage(), ScanBits.Biome, Home().Name ?? "", "small biome");
+                _sp["biomeText"] = small.CoverageText;
+                _report["scanSmallMap"] = _sp;
+                small.Visible = false;
+                // Plan 1443: the big map, zoomed on the vessel.
+                window = Hud.ScanMap!;
+                Hud.Rail!.ButtonFor(ToolRail.ScanMapId)!.EmitSignal(BaseButton.SignalName.Pressed);
+                window.Show(Home().Name ?? "", ScanMapLayer.Altimetry);
+                _nextAt = t + 2.0;
+                _step = 268;
+                break;
+            }
+            case 268:
+            {
+                window = Hud!.ScanMap!;
+                var marker = window.Canvas.Markers.FirstOrDefault(m => m.Primary);
+                _sz["flatTextureW"] = window.Canvas.Texture?.GetWidth();
+                _sz["baseRebuilds"] = window.RebuildCount;
+                _sz["libraryGroups"] = ScanMapStyles.Ready?.Library.GroupNames.Count;
+                _sz["configBodies"] = ScanMapStyles.Ready?.Config.Bodies.Count;
+                window.Canvas.ZoomTo(6f, marker.LatitudeDegrees, marker.LongitudeDegrees);
+                _sz["zoom"] = window.Canvas.Zoom;
+                _smRebuilds = window.DetailRebuildCount;
+                _nextAt = t + 3.0; // the view must rest for one look (0.5 s), then the picture is made on a worker
+                _step = 269;
+                break;
+            }
+            case 269:
+            {
+                window = Hud!.ScanMap!;
+                var body = Home().Name ?? "";
+                _sz["detailRebuilds"] = window.DetailRebuildCount - _smRebuilds;
+                _sz["detailMs"] = window.LastDetailMs;
+                if (window.DetailRebuildCount - _smRebuilds < 1 || window.Canvas.DetailTexture is null)
+                    Fail("no hi-def picture was made for the zoomed view");
+                else
+                {
+                    var region = window.Canvas.DetailRegion!.Value;
+                    _sz["detailRegion"] = region.LonMin.ToString("0.0", CultureInfo.InvariantCulture) + ".." + region.LonMax.ToString("0.0", CultureInfo.InvariantCulture) + " x " + region.LatMin.ToString("0.0", CultureInfo.InvariantCulture) + ".." + region.LatMax.ToString("0.0", CultureInfo.InvariantCulture);
+                    var image = window.Canvas.DetailTexture.GetImage();
+                    _sz["detailSize"] = image.GetWidth() + "x" + image.GetHeight();
+                    _sz["baseSize"] = ScanMapBase.Width + "x" + ScanMapBase.Height;
+                    if (image.GetWidth() <= 0 || image.GetHeight() <= 0)
+                        Fail("the hi-def picture is empty");
+                    var wrong = 0;
+                    var tested = 0;
+                    var lit = 0;
+                    var (ur, ug, ub) = ScanMapPalette.Unscanned;
+                    var dLon = (region.LonMax - region.LonMin) / image.GetWidth();
+                    var dLat = (region.LatMax - region.LatMin) / image.GetHeight();
+                    for (var y = 3; y < image.GetHeight(); y += 7)
+                        for (var x = 5; x < image.GetWidth(); x += 9)
+                        {
+                            var lat = region.LatMax - (y + 0.5) * dLat;
+                            var elon = ScanMapBase.ElevationLongitudeOf(region.LonMin + (x + 0.5) * dLon);
+                            var scanned = _session.ScanIsScanned(body, ScanBits.AltimetryLoRes, lat, elon) || _session.ScanIsScanned(body, ScanBits.AltimetryHiRes, lat, elon);
+                            var c = image.GetPixel(x, y);
+                            var shown = !(c.R8 == ur && c.G8 == ug && c.B8 == ub);
+                            tested++;
+                            lit += shown ? 1 : 0;
+                            if (shown != scanned)
+                                wrong++;
+                        }
+                    _sz["detailTexelsTested"] = tested;
+                    _sz["detailTexelsShown"] = lit;
+                    _sz["detailTexelsWrong"] = wrong;
+                    if (wrong != 0)
+                        Fail("hi-def picture: " + wrong + " of " + tested + " sampled pixels disagree with the session's coverage");
+                }
+                // No further picture while the view stays put.
+                _smRebuilds = window.DetailRebuildCount;
+                _saveShot(System.IO.Path.Combine(_outDir, "scanzoom.png"));
+                _nextAt = t + 2.0;
+                _step = 270;
+                break;
+            }
+            case 270:
+            {
+                window = Hud!.ScanMap!;
+                _sz["idleDetailRebuilds"] = window.DetailRebuildCount - _smRebuilds;
+                if (window.DetailRebuildCount != _smRebuilds)
+                    Fail("the hi-def picture was remade with the view and the coverage unchanged");
+                // The palette: pick a group of the mod's library (RdGy when it has it) and the picture must change, the scanned cells must not.
+                window.Canvas.ResetView();
+                _nextAt = t + 1.2;
+                _step = 271;
+                break;
+            }
+            case 271:
+            {
+                window = Hud!.ScanMap!;
+                _sz["paletteItems"] = window.PaletteChooser.ItemCount;
+                _sz["paletteBefore"] = window.PaletteChoice.Group;
+                _smHash = ImageHash(window.Canvas.Texture?.GetImage());
+                var group = Enumerable.Range(0, window.PaletteChooser.ItemCount).Select(i => window.PaletteChooser.GetItemText(i)).FirstOrDefault(g => g == "RdGy") ?? Enumerable.Range(0, window.PaletteChooser.ItemCount).Select(i => window.PaletteChooser.GetItemText(i)).FirstOrDefault(g => g != "Default");
+                if (group is null)
+                {
+                    _sz["paletteSkipped"] = "the install has no scanner colour files";
+                    _step = 273;
+                    _nextAt = t + 0.1;
+                    break;
+                }
+                window.SetPalette(group, 11, true, false);
+                _sz["paletteAfter"] = window.PaletteChoice.Group + "/" + window.PaletteChoice.Size + (window.PaletteChoice.Reverse ? "/reverse" : "");
+                _nextAt = t + 2.0;
+                _step = 272;
+                break;
+            }
+            case 272:
+            {
+                window = Hud!.ScanMap!;
+                var hash = ImageHash(window.Canvas.Texture?.GetImage());
+                _sz["pictureChangedByPalette"] = hash != _smHash;
+                if (hash == _smHash)
+                    Fail("choosing another palette did not change the picture");
+                ScanMapPixelCheck(window, Home().Name ?? "", ScanMapLayer.Altimetry, "altimetry with the new palette");
+                _saveShot(System.IO.Path.Combine(_outDir, "scanpalette.png"));
+                _nextAt = t + 0.2;
+                _step = 273;
+                break;
+            }
+            case 273:
+            {
+                // Export: a PNG and a CSV into the game's folder; nothing is opened.
+                window = Hud!.ScanMap!;
+                _sz["openedBefore"] = ExternalOpen.Opened.Count;
+                window.StartExport(true);
+                _nextAt = t + 6.0;
+                _step = 274;
+                break;
+            }
+            case 274:
+            {
+                window = Hud!.ScanMap!;
+                _sz["pngPath"] = window.LastExportPath;
+                if (window.LastExportPath is not { } png || !System.IO.File.Exists(png))
+                {
+                    Fail("the PNG export wrote no file: " + window.StatusText);
+                }
+                else
+                {
+                    var image = Image.LoadFromFile(png);
+                    _sz["pngSize"] = image.GetWidth() + "x" + image.GetHeight();
+                    var (ur, ug, ub) = ScanMapPalette.Unscanned;
+                    var lit = 0;
+                    for (var y = 0; y < image.GetHeight(); y += 9)
+                        for (var x = 0; x < image.GetWidth(); x += 9)
+                        {
+                            var c = image.GetPixel(x, y);
+                            lit += c.R8 == ur && c.G8 == ug && c.B8 == ub ? 0 : 1;
+                        }
+                    _sz["pngLitSamples"] = lit;
+                    if (image.GetWidth() != ScanMapWindow.ExportWidth || image.GetHeight() != ScanMapWindow.ExportHeight || lit == 0)
+                        Fail("the exported PNG has the wrong size or shows nothing");
+                    System.IO.File.Copy(png, System.IO.Path.Combine(_outDir, "scanexport.png"), true);
+                }
+                window.StartExport(false);
+                _nextAt = t + 4.0;
+                _step = 275;
+                break;
+            }
+            case 275:
+            {
+                window = Hud!.ScanMap!;
+                _sz["csvPath"] = window.LastExportPath;
+                if (window.LastExportPath is not { } csv || !csv.EndsWith(".csv", StringComparison.Ordinal) || !System.IO.File.Exists(csv))
+                {
+                    Fail("the CSV export wrote no file: " + window.StatusText);
+                }
+                else
+                {
+                    var lines = System.IO.File.ReadAllLines(csv);
+                    _sz["csvRows"] = lines.Length - 1;
+                    _sz["csvHeader"] = lines[0];
+                    var body = Home().Name ?? "";
+                    // A row for every cell any scan covered: at least as many rows as the largest single map has cells.
+                    var scannedCells = new[] { ScanBits.AltimetryLoRes, ScanBits.AltimetryHiRes, ScanBits.Biome, ScanBits.ResourceLoRes, ScanBits.ResourceHiRes }
+                        .Max(bit => _session.ScanMaps.Find(body, bit)?.Count ?? 0);
+                    _sz["csvLargestSingleMap"] = scannedCells;
+                    if (lines.Length - 1 < scannedCells)
+                        Fail("the CSV has fewer rows than the largest scan map has cells");
+                }
+                // Open folder: recorded, never opened.
+                ((Button)window.FindChild("ScanExportOpen", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+                _sz["openedAfter"] = ExternalOpen.Opened.Count;
+                _sz["openedTarget"] = ExternalOpen.Opened.LastOrDefault();
+                if (ExternalOpen.Stub is false || ExternalOpen.Opened.Count != (int)_sz["openedBefore"]! + 1)
+                    Fail("Open folder should only be recorded in a scripted run");
+                _report["scanZoomPalette"] = _sz;
+                _nextAt = t + 0.3;
+                _step = 280;
+                break;
+            }
+            case 280:
             {
                 _done = true;
                 _finish();

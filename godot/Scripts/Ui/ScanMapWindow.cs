@@ -2,8 +2,8 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
@@ -16,13 +16,23 @@ namespace Periapsis.GodotHead.Ui;
 /// The big scan map (plan 1404, S4 of plan 1400; the counterpart of the SCANsat mod's big map): an equirectangular map of a chosen body showing only what the scanners have covered, per layer
 /// (altimetry, slope, biome, one resource), unscanned cells dark, with the coverage per scan type, the vessels, the controlled vessel's ground track, grid lines every 30 degrees, zoom (wheel) and pan (drag).
 /// It reads <see cref="DemoFreePlaySession.ScanMaps"/> and <see cref="DemoFreePlaySession.ScanMapSourcesFor"/> only. The picture is made off the main thread: the ground of a body once
-/// (<see cref="ScanMapBase"/>), then the coloured scanned cells when the coverage, the layer or the body changed, checked twice a second, never per frame; the texture is updated only then.
+/// (<see cref="ScanMapGrounds"/>), then the coloured scanned cells when the coverage, the layer, the palette or the body changed, checked twice a second, never per frame; the texture is updated only then.
 /// A movable window (key <c>scanmap</c>) shared by the flight's tool rail (flight and map view) and the tracking station.
+/// <para>
+/// Plan 1443 (S8): the height palette (the mod's palette groups, size, reverse, discrete; the default for a body from the mod's colour config), a hi-def picture of the zoomed part redrawn at its own resolution once the view has
+/// rested, and the export of the layer as a PNG or the scanned cells as CSV into the game's save folder.
+/// </para>
 /// </summary>
 public sealed partial class ScanMapWindow : DraggablePanel
 {
     /// <summary>Seconds between two looks at what changed. [H] our choice (the brief: 1 to 2 Hz).</summary>
     public const double RefreshSeconds = 0.5;
+
+    /// <summary>Where an export is written (the game's save folder, <c>ScanExport</c>); set by the boot. Null: the user data folder.</summary>
+    public static Func<string?>? ExportFolder { get; set; }
+
+    /// <summary>The size of a PNG export.</summary>
+    public const int ExportWidth = 1440, ExportHeight = 720;
 
     private static readonly (string Label, ScanMapLayer Layer)[] Layers =
     {
@@ -30,32 +40,48 @@ public sealed partial class ScanMapWindow : DraggablePanel
     };
 
     private readonly DemoFreePlaySession _session;
+    private readonly ScanMapGrounds _grounds;
+    private readonly ScanMapPicture _base = new();
+    private readonly ScanMapPicture _detail = new();
     private readonly OptionButton _body;
     private readonly OptionButton _resource;
+    private readonly OptionButton _palette;
+    private readonly OptionButton _paletteSize;
+    private readonly CheckBox _reverse;
+    private readonly CheckBox _discrete;
+    private readonly CheckBox _hiDef;
+    private readonly HBoxContainer _paletteRow;
     private readonly HBoxContainer _layerRow;
     private readonly Label _coverage;
     private readonly Label _status;
     private readonly ScanMapCanvas _canvas;
-    private readonly Dictionary<string, ScanMapBase> _bases = new();
-    private readonly Dictionary<string, Task<ScanMapBase>> _baseJobs = new();
     private readonly List<string> _bodyNames = new();
     private List<string> _resourceNames = new();
-    private Task<byte[]>? _render;
-    private (string Body, ScanMapLayer Layer, string? Resource, long Signature, object Store) _rendering;
-    private (string Body, ScanMapLayer Layer, string? Resource, long Signature, object Store)? _drawn;
-    private ImageTexture? _texture;
     private ScanMapLayer _layer = ScanMapLayer.Altimetry;
     private double _since = RefreshSeconds;
     private string? _chosenBody;
-    private readonly Stopwatch _renderClock = new();
+    private ScanPaletteChoice _choice = ScanPaletteChoice.Builtin;
+    private string? _choiceBody;
+    private bool _paletteListed;
+    private ScanMapStyle? _style;
+    private (string Body, ScanPaletteChoice Choice, bool Ready)? _styleKey;
+    private (float Zoom, Vector2 Centre, Vector2 Size)? _lastView;
+    private (string Body, ScanMapLayer Layer, string? Resource, ScanPaletteChoice Choice, long Signature)? _detailContext;
+    private Task<(string Path, byte[]? Png, string? Csv)>? _export;
+    private bool _settingControls;
 
     /// <summary>The picture was made this many times (texture uploads); the harness reads it.</summary>
-    public int RebuildCount { get; private set; }
+    public int RebuildCount => _base.RebuildCount;
+
+    /// <summary>How many hi-def pictures of the zoomed part were made.</summary>
+    public int DetailRebuildCount => _detail.RebuildCount;
 
     /// <summary>Milliseconds the last picture took on its worker thread, and the last ground build.</summary>
-    public double LastRenderMs { get; private set; }
+    public double LastRenderMs => _base.LastRenderMs;
 
-    public double LastBaseMs { get; private set; }
+    public double LastDetailMs => _detail.LastRenderMs;
+
+    public double LastBaseMs => _grounds.LastBaseMs;
 
     /// <summary>The body shown.</summary>
     public string? Body => _chosenBody;
@@ -63,27 +89,50 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>The layer shown.</summary>
     public ScanMapLayer Layer => _layer;
 
+    /// <summary>The height palette choice in force.</summary>
+    public ScanPaletteChoice PaletteChoice => _choice;
+
     /// <summary>The coverage text under the map as drawn.</summary>
     public string CoverageText => _coverage.Text;
+
+    /// <summary>The status line (what is wrong, or what was exported).</summary>
+    public string StatusText => _status.Text;
+
+    /// <summary>The path of the file the last export wrote, or null.</summary>
+    public string? LastExportPath { get; private set; }
+
+    /// <summary>The files exported so far, oldest first.</summary>
+    public List<string> Exported { get; } = new();
 
     /// <summary>The map canvas (the harness reads its view and the texture).</summary>
     public ScanMapCanvas Canvas => _canvas;
 
     /// <summary>The ground a body's picture is built from, once built.</summary>
-    public ScanMapBase? BaseOf(string body) => _bases.GetValueOrDefault(body);
+    public ScanMapBase? BaseOf(string body) => _grounds.Get(body);
 
-    /// <summary>True while a worker is still making the ground or the picture.</summary>
-    public bool Busy => _render is not null || _baseJobs.Count > 0;
+    /// <summary>True while a worker is still making the ground, a picture or an export.</summary>
+    public bool Busy => _base.Busy || _detail.Busy || _grounds.Busy || _export is not null;
 
     public OptionButton BodyChooser => _body;
 
     public OptionButton ResourceChooser => _resource;
+
+    public OptionButton PaletteChooser => _palette;
+
+    public OptionButton PaletteSizeChooser => _paletteSize;
+
+    public CheckBox ReverseCheck => _reverse;
+
+    public CheckBox DiscreteCheck => _discrete;
+
+    public CheckBox HiDefCheck => _hiDef;
 
     public HBoxContainer LayerRow => _layerRow;
 
     public ScanMapWindow(DemoFreePlaySession session)
     {
         _session = session;
+        _grounds = ScanMapGrounds.For(session);
         MouseFilter = MouseFilterEnum.Stop;
         WindowKey = "scanmap";
         Visible = false;
@@ -107,14 +156,55 @@ public sealed partial class ScanMapWindow : DraggablePanel
         controls.AddChild(_resource);
         column.AddChild(controls);
 
+        // Plan 1443: the height palette (the mod's palette groups), shown for the altimetry layer.
+        _paletteRow = new HBoxContainer { Name = "ScanPaletteRow", MouseFilter = MouseFilterEnum.Ignore };
+        _paletteRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _paletteRow.AddChild(UiKit.Text("Palette", UiTheme.FontCaption, UiTheme.TextDim));
+        _palette = new OptionButton { Name = "ScanPalette", FocusMode = FocusModeEnum.None, TooltipText = "The colours of the height ramp: the built-in one or a palette of the scanner mod's colour files", CustomMinimumSize = new Vector2(UiTheme.Px(130f), 0) };
+        _palette.ItemSelected += _ => PaletteControlsChanged(true);
+        _paletteRow.AddChild(_palette);
+        _paletteSize = new OptionButton { Name = "ScanPaletteSize", FocusMode = FocusModeEnum.None, TooltipText = "How many colours the palette has" };
+        _paletteSize.ItemSelected += _ => PaletteControlsChanged(false);
+        _paletteRow.AddChild(_paletteSize);
+        _reverse = new CheckBox { Name = "ScanReverse", Text = "Reverse", FocusMode = FocusModeEnum.None, TooltipText = "Turn the palette round (high to low)" };
+        _reverse.Toggled += _ => PaletteControlsChanged(false);
+        _paletteRow.AddChild(_reverse);
+        _discrete = new CheckBox { Name = "ScanDiscrete", Text = "Banded", FocusMode = FocusModeEnum.None, TooltipText = "Steps of one colour instead of a blend" };
+        _discrete.Toggled += _ => PaletteControlsChanged(false);
+        _paletteRow.AddChild(_discrete);
+        column.AddChild(_paletteRow);
+
         _canvas = new ScanMapCanvas { Name = "ScanCanvas", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddChild(_canvas);
         _coverage = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         _coverage.Name = "Coverage";
         column.AddChild(_coverage);
+
+        var bottom = new HBoxContainer { Name = "ScanBottom", MouseFilter = MouseFilterEnum.Ignore };
+        bottom.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _hiDef = new CheckBox { Name = "ScanHiDef", Text = "Hi-def zoom", ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = "Redraw the zoomed part at its own resolution once the view has rested" };
+        _hiDef.Toggled += _ => Refresh(true);
+        bottom.AddChild(_hiDef);
+        var png = new Button { Name = "ScanExportPng", Text = "Export PNG", FocusMode = FocusModeEnum.None, TooltipText = "Save the layer as a picture into the game's ScanExport folder" };
+        png.Pressed += () => StartExport(true);
+        bottom.AddChild(png);
+        var csv = new Button { Name = "ScanExportCsv", Text = "Export CSV", FocusMode = FocusModeEnum.None, TooltipText = "Save the scanned cells (height, slope, biome, resources) as a table into the game's ScanExport folder" };
+        csv.Pressed += () => StartExport(false);
+        bottom.AddChild(csv);
+        var open = new Button { Name = "ScanExportOpen", Text = "Open folder", FocusMode = FocusModeEnum.None };
+        open.Pressed += () =>
+        {
+            var folder = ResolveExportFolder();
+            Directory.CreateDirectory(folder);
+            ExternalOpen.Open(folder);
+        };
+        bottom.AddChild(open);
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _status.Name = "Status";
-        column.AddChild(_status);
+        _status.ClipText = true;
+        _status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        bottom.AddChild(_status);
+        column.AddChild(bottom);
         AddChild(column);
         VisibilityChanged += () =>
         {
@@ -131,14 +221,15 @@ public sealed partial class ScanMapWindow : DraggablePanel
     {
         var view = GetViewport().GetVisibleRect().Size;
         var width = Mathf.Clamp(view.X * 0.72f, UiTheme.Px(640f), UiTheme.Px(1500f));
-        var height = width * 0.5f + UiTheme.Px(170f);
-        FitToScreen(new Vector2(width, height), new Vector2(UiTheme.Px(560f), UiTheme.Px(420f)));
+        var height = width * 0.5f + UiTheme.Px(250f);
+        FitToScreen(new Vector2(width, height), new Vector2(UiTheme.Px(560f), UiTheme.Px(470f)));
     }
 
     private void ChooseLayer(ScanMapLayer layer)
     {
         _layer = layer;
         _resource.Visible = layer == ScanMapLayer.Resource;
+        _paletteRow.Visible = layer == ScanMapLayer.Altimetry;
         Refresh(true);
     }
 
@@ -162,6 +253,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
             if (Layers[i].Layer == layer)
                 UiKit.SetSegment(_layerRow, i);
         _resource.Visible = layer == ScanMapLayer.Resource;
+        _paletteRow.Visible = layer == ScanMapLayer.Altimetry;
         Refresh(true);
         if (resource is not null)
         {
@@ -169,6 +261,21 @@ public sealed partial class ScanMapWindow : DraggablePanel
             if (r >= 0)
                 _resource.Select(r);
         }
+    }
+
+    /// <summary>Chooses the height palette as the player's controls would (the harness uses it); an unknown group is ignored.</summary>
+    public void SetPalette(string group, int size, bool reverse, bool discrete)
+    {
+        var index = Enumerable.Range(0, _palette.ItemCount).FirstOrDefault(i => _palette.GetItemText(i) == group, -1);
+        if (index < 0)
+            return;
+        _settingControls = true;
+        _palette.Select(index);
+        FillSizes(group, size);
+        _reverse.ButtonPressed = reverse;
+        _discrete.ButtonPressed = discrete;
+        _settingControls = false;
+        PaletteControlsChanged(false);
     }
 
     private void EnsureBodies()
@@ -200,20 +307,88 @@ public sealed partial class ScanMapWindow : DraggablePanel
 
     private string? SelectedResource => _resource.Visible && _resource.ItemCount > 0 && _resource.Selected >= 0 && _resource.Selected < _resourceNames.Count ? _resourceNames[_resource.Selected] : null;
 
+    private void FillSizes(string group, int preferred)
+    {
+        _paletteSize.Clear();
+        var library = ScanMapStyles.Ready?.Library;
+        if (library is null || group == ScanPaletteLibrary.DefaultName)
+        {
+            _paletteSize.Visible = false;
+            return;
+        }
+        var sizes = library.SizesOf(group);
+        foreach (var s in sizes)
+            _paletteSize.AddItem(s.ToString(CultureInfo.InvariantCulture));
+        _paletteSize.Visible = sizes.Count > 1;
+        var pick = sizes.Count == 0 ? -1 : sizes.Select((s, i) => (s, i)).OrderBy(p => Math.Abs(p.s - preferred)).ThenByDescending(p => p.s).First().i;
+        if (pick >= 0)
+            _paletteSize.Select(pick);
+    }
+
+    private void PaletteControlsChanged(bool groupChanged)
+    {
+        if (_settingControls || _palette.ItemCount == 0)
+            return;
+        var group = _palette.GetItemText(_palette.Selected);
+        if (groupChanged)
+            FillSizes(group, _choice.Size > 0 ? _choice.Size : 7);
+        var size = _paletteSize.Visible && _paletteSize.Selected >= 0 && int.TryParse(_paletteSize.GetItemText(_paletteSize.Selected), out var s) ? s : 0;
+        _choice = new ScanPaletteChoice(group, size, _reverse.ButtonPressed, _discrete.ButtonPressed);
+        Refresh(true);
+    }
+
+    /// <summary>Lists the palettes once the mod's files are read, and takes the body's default choice from the colour config when the body changed.</summary>
+    private void SyncPalette(string body)
+    {
+        if (ScanMapStyles.Ready is not { } styles)
+            return;
+        if (!_paletteListed)
+        {
+            _paletteListed = true;
+            _palette.Clear();
+            _palette.AddItem(ScanPaletteLibrary.DefaultName);
+            foreach (var g in styles.Library.GroupNames)
+                _palette.AddItem(g);
+        }
+        if (_choiceBody == body)
+            return;
+        _choiceBody = body;
+        var wanted = ScanPaletteChoice.For(styles.Config, body);
+        // A palette the library does not have falls back to the built-in one.
+        var index = Enumerable.Range(0, _palette.ItemCount).FirstOrDefault(i => string.Equals(_palette.GetItemText(i), wanted.Group, StringComparison.OrdinalIgnoreCase), -1);
+        if (index < 0)
+            wanted = ScanPaletteChoice.Builtin;
+        _settingControls = true;
+        _palette.Select(Math.Max(0, index));
+        FillSizes(_palette.GetItemText(_palette.Selected), wanted.Size);
+        _reverse.ButtonPressed = wanted.Reverse;
+        _discrete.ButtonPressed = wanted.Discrete;
+        _settingControls = false;
+        var group = _palette.GetItemText(_palette.Selected);
+        var size = _paletteSize.Visible && _paletteSize.Selected >= 0 && int.TryParse(_paletteSize.GetItemText(_paletteSize.Selected), out var parsed) ? parsed : wanted.Size;
+        _choice = new ScanPaletteChoice(group, group == ScanPaletteLibrary.DefaultName ? 0 : size, wanted.Reverse, wanted.Discrete);
+    }
+
+    /// <summary>The style for the body and the choice (null until the mod's files are read).</summary>
+    private ScanMapStyle? StyleFor(string body)
+    {
+        var ready = ScanMapStyles.Ready;
+        var key = (body, _choice, ready is not null);
+        if (_styleKey == key)
+            return _style;
+        _styleKey = key;
+        _style = ready is { } r ? new ScanMapStyle(r.Library, r.Config, _choice, body) : null;
+        return _style;
+    }
+
     /// <summary>Takes in a finished worker's result, starts the next one when something changed, and updates the text and the markers.</summary>
     public void Refresh(bool force)
     {
         _since = 0;
         EnsureBodies();
+        FinishExport();
         if (_chosenBody is not { } body)
             return;
-        // A finished ground build.
-        foreach (var done in _baseJobs.Where(j => j.Value.IsCompleted).ToList())
-        {
-            _baseJobs.Remove(done.Key);
-            if (done.Value.IsCompletedSuccessfully)
-                _bases[done.Key] = done.Value.Result;
-        }
         var sources = _session.ScanMapSourcesFor(body);
         if (sources is null)
             return;
@@ -227,64 +402,56 @@ public sealed partial class ScanMapWindow : DraggablePanel
             if (names.Count > 0)
                 _resource.Select(0);
         }
-        if (!_bases.ContainsKey(body) && !_baseJobs.ContainsKey(body))
-        {
-            var started = Stopwatch.StartNew();
-            _baseJobs[body] = Task.Run(() =>
-            {
-                var built = ScanMapBase.Build(sources);
-                LastBaseMs = started.Elapsed.TotalMilliseconds;
-                return built;
-            });
-        }
+        SyncPalette(body);
+        var style = StyleFor(body);
+        var ground = _grounds.Poll(body, () => sources);
         var store = _session.ScanMaps;
         var resource = SelectedResource;
-        // A finished picture.
-        if (_render is { IsCompleted: true } finished)
+        if (ground is not null)
         {
-            _render = null;
-            if (finished.IsCompletedSuccessfully)
-            {
-                var image = Image.CreateFromData(ScanMapBase.Width, ScanMapBase.Height, false, Image.Format.Rgba8, finished.Result);
-                if (_texture is null)
-                {
-                    _texture = ImageTexture.CreateFromImage(image);
-                    _canvas.Texture = _texture;
-                }
-                else
-                {
-                    _texture.Update(image);
-                }
-                RebuildCount++;
-                _drawn = _rendering;
-            }
-        }
-        var wanted = (body, _layer, resource, ScanMapCoverage.Signature(store, body), (object)store);
-        if (_render is null && _bases.TryGetValue(body, out var ground) && (force || _drawn is not { } d || d != wanted))
-        {
-            if (_drawn is not { } already || already != wanted)
-            {
-                var snapshot = ScanMapCoverage.Snapshot(store, body);
-                var layer = _layer;
-                _rendering = wanted;
-                _render = Task.Run(() =>
-                {
-                    var clock = Stopwatch.StartNew();
-                    var pixels = ScanMapRenderer.Draw(ground, layer, resource, snapshot);
-                    LastRenderMs = clock.Elapsed.TotalMilliseconds;
-                    return pixels;
-                });
-            }
+            if (_base.Poll(ground, sources, store, body, _layer, resource, style, _choice, null, 0, 0))
+                _canvas.Texture = _base.Texture;
+            RefreshDetail(ground, sources, store, body, resource, style);
         }
         _canvas.Markers = _session.ScanMapVessels(body);
         _canvas.Anomalies = _session.ScanMapAnomalies(body);
         _canvas.Track = _session.ScanGroundTrack(DemoFreePlaySession.PrimaryVesselIndex);
         _coverage.Text = CoverageLine(body);
-        _status.Text = _bases.ContainsKey(body) ? (ground0(body) ? "" : "This body has no surface data for this layer.") : "Reading the ground...";
+        if (_export is null && !_status.Text.StartsWith("Saved", StringComparison.Ordinal))
+            _status.Text = ground is not null ? (GroundHas(ground) ? "" : "This body has no surface data for this layer.") : "Reading the ground...";
         _canvas.QueueRedraw();
     }
 
-    private bool ground0(string body) => _bases[body] is var g && _layer switch
+    /// <summary>The zoomed part at its own resolution: asked for only when the view has rested since the last look (twice a second) and the zoom is above 1.5.</summary>
+    private void RefreshDetail(ScanMapBase ground, ScanMapSources sources, ScanCoverageStore store, string body, string? resource, ScanMapStyle? style)
+    {
+        var view = (_canvas.Zoom, _canvas.Centre, _canvas.Size);
+        var rested = _lastView is { } last && last == view;
+        _lastView = view;
+        var context = (body, _layer, resource, _choice, ScanMapCoverage.Signature(store, body));
+        if (!_hiDef.ButtonPressed || _canvas.Zoom < 1.5f)
+        {
+            _canvas.DetailTexture = null;
+            return;
+        }
+        if (rested)
+        {
+            var region = _canvas.VisibleRegion();
+            var width = Math.Clamp((int)_canvas.Size.X, 256, 1400);
+            var height = Math.Clamp((int)Math.Round(width * (region.LatMax - region.LatMin) / Math.Max(1e-6, region.LonMax - region.LonMin)), 64, 1400);
+            if (_detail.Poll(ground, sources, store, body, _layer, resource, style, _choice, region, width, height))
+            {
+                _detailContext = context;
+                _canvas.DetailTexture = _detail.Texture;
+                _canvas.DetailRegion = _detail.Region;
+            }
+        }
+        // A picture of something else (another layer, body, palette or coverage) is not shown until the new one is in.
+        if (_detailContext != context)
+            _canvas.DetailTexture = null;
+    }
+
+    private bool GroundHas(ScanMapBase g) => _layer switch
     {
         ScanMapLayer.Altimetry or ScanMapLayer.Slope => g.Heights is not null,
         ScanMapLayer.Biome => g.Biomes is not null,
@@ -306,6 +473,72 @@ public sealed partial class ScanMapWindow : DraggablePanel
             + "    Biome " + P(ScanBits.Biome)
             + "    Resource lo " + P(ScanBits.ResourceLoRes) + ", hi " + P(ScanBits.ResourceHiRes);
     }
+
+    private static string ResolveExportFolder() => ExportFolder?.Invoke() is { Length: > 0 } folder ? folder : ProjectSettings.GlobalizePath("user://ScanExport");
+
+    /// <summary>
+    /// Starts an export of the body and layer shown: a PNG of the layer over the whole body at <see cref="ExportWidth"/> by <see cref="ExportHeight"/> (the hi-def picture, palette as chosen), or the CSV of the scanned cells.
+    /// The pixels and the text are made on a worker thread; the files are written when it has finished (<see cref="Refresh"/> takes it in). Nothing is opened.
+    /// </summary>
+    public void StartExport(bool png)
+    {
+        if (_export is not null)
+            return;
+        EnsureBodies();
+        if (_chosenBody is not { } body || _grounds.Get(body) is not { } ground || _session.ScanMapSourcesFor(body) is not { } sources)
+        {
+            _status.Text = "Nothing to export yet.";
+            return;
+        }
+        var snapshot = ScanMapCoverage.Snapshot(_session.ScanMaps, body);
+        var layer = _layer;
+        var resource = SelectedResource;
+        var style = StyleFor(body);
+        var layerName = Layers.First(l => l.Layer == layer).Label.ToLowerInvariant() + (layer == ScanMapLayer.Resource && resource is not null ? "-" + resource.ToLowerInvariant() : "");
+        var stem = SafeName(body) + "-" + (png ? layerName : "scanned") + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var names = sources.Resources.Select(r => r.Name).ToList();
+        _status.Text = "Exporting...";
+        _export = Task.Run<(string, byte[]?, string?)>(() => png
+            ? (stem + ".png", ScanMapDetail.DrawRegion(sources, ground, layer, resource, snapshot, style, ScanMapRegion.Whole, ExportWidth, ExportHeight), null)
+            : (stem + ".csv", null, ScanMapDetail.Csv(ground, snapshot, names)));
+    }
+
+    private static string SafeName(string text) => new(text.Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray());
+
+    private void FinishExport()
+    {
+        if (_export is not { IsCompleted: true } done)
+            return;
+        _export = null;
+        if (!done.IsCompletedSuccessfully)
+        {
+            _status.Text = "The export failed.";
+            return;
+        }
+        try
+        {
+            var folder = ResolveExportFolder();
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, done.Result.Path);
+            if (done.Result.Png is { } pixels)
+            {
+                var error = Image.CreateFromData(ExportWidth, ExportHeight, false, Image.Format.Rgba8, pixels).SavePng(path);
+                if (error != Error.Ok)
+                    throw new IOException(error.ToString());
+            }
+            else
+            {
+                File.WriteAllText(path, done.Result.Csv ?? "");
+            }
+            LastExportPath = path;
+            Exported.Add(path);
+            _status.Text = "Saved " + path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _status.Text = "The export could not be saved: " + e.Message;
+        }
+    }
 }
 
 /// <summary>The drawing area of the big scan map: the picture, the grid, the ground track and the vessels, with wheel zoom and drag pan. The picture is a texture handed in; the rest is drawn here per frame (a few lines).</summary>
@@ -317,7 +550,18 @@ public sealed partial class ScanMapCanvas : Control
 
     public Texture2D? Texture { get; set; }
 
+    /// <summary>Plan 1443: the hi-def picture of the zoomed part, drawn over <see cref="Texture"/> at <see cref="DetailRegion"/> (null: none).</summary>
+    public Texture2D? DetailTexture { get; set; }
+
+    public ScanMapRegion? DetailRegion { get; set; }
+
+    /// <summary>Whether the wheel zooms and a drag pans (the small map is a still picture).</summary>
+    public bool Interactive { get; set; } = true;
+
     public float Zoom { get; private set; } = 1f;
+
+    /// <summary>The longitude and latitude in degrees at the middle of the view.</summary>
+    public Vector2 Centre => _centre;
 
     public IReadOnlyList<ScanMapMarker> Markers { get; set; } = Array.Empty<ScanMapMarker>();
 
@@ -351,6 +595,13 @@ public sealed partial class ScanMapCanvas : Control
         return (spanLon, spanLat, new Vector2(_centre.X - spanLon * 0.5f, _centre.Y + spanLat * 0.5f), scale);
     }
 
+    /// <summary>The part of the body the control shows, in degrees (clipped to the body).</summary>
+    public ScanMapRegion VisibleRegion()
+    {
+        var (spanLon, spanLat, origin, _) = View();
+        return new ScanMapRegion(Math.Max(-180.0, origin.X), Math.Min(180.0, origin.X + spanLon), Math.Max(-90.0, origin.Y - spanLat), Math.Min(90.0, origin.Y));
+    }
+
     private Vector2 Project(double latitude, double longitude)
     {
         var (_, _, origin, scale) = View();
@@ -362,6 +613,8 @@ public sealed partial class ScanMapCanvas : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (!Interactive)
+            return;
         switch (@event)
         {
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }:
@@ -394,6 +647,15 @@ public sealed partial class ScanMapCanvas : Control
         QueueRedraw();
     }
 
+    /// <summary>Zooms about a point of the body and puts that point in the middle (the harness frames a region with it).</summary>
+    public void ZoomTo(float zoom, double latitude, double longitude)
+    {
+        Zoom = Mathf.Clamp(zoom, 1f, MaxZoom);
+        _centre = new Vector2((float)longitude, (float)latitude);
+        Clamp();
+        QueueRedraw();
+    }
+
     private void Clamp()
     {
         var (spanLon, spanLat, _, _) = View();
@@ -410,6 +672,8 @@ public sealed partial class ScanMapCanvas : Control
         {
             DrawTextureRect(texture, new Rect2(Project(90, -180), new Vector2(360f * scale, 180f * scale)), false);
         }
+        if (DetailTexture is { } detail && DetailRegion is { } region)
+            DrawTextureRect(detail, new Rect2(Project(region.LatMax, region.LonMin), new Vector2((float)(region.LonMax - region.LonMin) * (float)scale, (float)(region.LatMax - region.LatMin) * (float)scale)), false);
         // The grid: every 30 degrees (the published map's grid is every 30 as well).
         var grid = new Color(1f, 1f, 1f, 0.28f);
         var font = ThemeDB.FallbackFont;

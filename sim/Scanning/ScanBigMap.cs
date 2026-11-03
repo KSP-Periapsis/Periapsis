@@ -297,11 +297,21 @@ public static class ScanMapPalette
 /// <summary>Draws the scanned cells of a body's big map into pixels (plan 1404). Pure and thread-safe: the window calls it from a worker thread.</summary>
 public static class ScanMapRenderer
 {
+    internal static (byte R, byte G, byte B) Tuple(ScanRgb c) => (c.R, c.G, c.B);
+
+    internal static (byte R, byte G, byte B) ResourceColour(ScanMapStyle? style, string resource, double t)
+    {
+        if (style?.Resource(resource, t) is { } own)
+            return Tuple(own);
+        var (r, g, b, _) = AbundanceOverlayMap.Colour(t);
+        return (r, g, b);
+    }
+
     /// <summary>The picture of a layer as RGBA bytes, row 0 first (the north): the ground where the layer's scan covers the cell, the dark unscanned colour elsewhere.</summary>
     public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage) => Draw(ground, layer, resource, coverage, 255);
 
     /// <summary>The same picture with the cells the layer's scan did not cover left clear (alpha 0) when <paramref name="scannedAlpha"/> is below 255, the scanned ones at that alpha (plan 1414: the overlay on the 3D body).</summary>
-    public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage, byte scannedAlpha)
+    public static byte[] Draw(ScanMapBase ground, ScanMapLayer layer, string? resource, ScanMapCoverage coverage, byte scannedAlpha, ScanMapStyle? style = null)
     {
         var w = ScanMapBase.Width;
         var h = ScanMapBase.Height;
@@ -325,7 +335,7 @@ public static class ScanMapRenderer
                 {
                     case ScanMapLayer.Altimetry when ground.Heights is { } heights:
                         if (coverage.AltimetryHiRes?.IsCovered(cx, cy) == true)
-                            colour = ScanMapPalette.Altitude(heights[i], ground.MinHeight, ground.MaxHeight);
+                            colour = style is null ? ScanMapPalette.Altitude(heights[i], ground.MinHeight, ground.MaxHeight) : Tuple(style.Altitude(heights[i], ground.MinHeight, ground.MaxHeight));
                         else if (coverage.AltimetryLoRes?.IsCovered(cx, cy) == true)
                             colour = ScanMapPalette.Grey(heights[i], ground.MinHeight, ground.MaxHeight);
                         break;
@@ -345,8 +355,7 @@ public static class ScanMapRenderer
                         {
                             var span = v.High - v.Low;
                             var t = span <= 1e-12 ? 0.5 : System.Math.Clamp((v.Values[i] - v.Low) / span, 0.0, 1.0);
-                            var (r, g, b, _) = AbundanceOverlayMap.Colour(t);
-                            colour = (r, g, b);
+                            colour = ResourceColour(style, resource!, t);
                         }
                         break;
                 }
