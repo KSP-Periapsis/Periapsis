@@ -1004,7 +1004,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceCollectAll: return CollectAllIntoContainer(vesselIndex, partInstanceId);
             case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
             case ActionScienceLabCollectAll: return LabCollectAll(vesselIndex, partInstanceId);
-            case ActionScienceLabClean: return CleanExperiments(vesselIndex, partInstanceId);
+            case ActionScienceLabClean: return AskOrCleanExperiments(vesselIndex, partInstanceId);
             case ActionScienceLabTransmit: return TransmitLabScience(vesselIndex, partInstanceId);
             case ActionScienceLabLevelUp: return LevelUpCrew(vesselIndex, partInstanceId);
             case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);

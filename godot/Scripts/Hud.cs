@@ -280,6 +280,7 @@ public partial class Hud : CanvasLayer
         var root = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
+        _hudRoot = root;
 
         // Plan 668: the g-blackout cue, a dark veil over the world and under every instrument (the crew's vision going).
         GBlackout = new ColorRect { Name = "GBlackout", Color = new Color(0f, 0f, 0f, 0f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -721,6 +722,7 @@ public partial class Hud : CanvasLayer
         // Plan 485: the flight shows no career bar (funds, science and reputation are the space centre's, the tracking station's and the editor's); it is never polled, so it stays hidden.
         Windows?.Tick(deltaSeconds);
         TickScienceDialog(deltaSeconds);
+        TickCleanConfirm();
         ScanMap?.Tick(deltaSeconds);
         ScanInstruments?.Tick(deltaSeconds);
         if (Transfer is { Visible: true })
@@ -729,6 +731,44 @@ public partial class Hud : CanvasLayer
     }
 
     private double _scienceRefresh;
+    private Control? _hudRoot;
+    private ConfirmDialog? _cleanConfirm;
+
+    /// <summary>Plan 1425: the open "Clean experiments?" question (the harness presses its buttons), or null.</summary>
+    public ConfirmDialog? CleanConfirm => _cleanConfirm;
+
+    /// <summary>Plan 1425: shows the lab's clean question while the session has one pending (it names every experiment that holds data); a Cancel leaves everything as it was.</summary>
+    private void TickCleanConfirm()
+    {
+        if (_cleanConfirm is null)
+        {
+            if (_hudRoot is null || _session.PendingCleanConfirm is not { } request)
+                return;
+            _cleanConfirm = new ConfirmDialog("Clean experiments?", request.Text, "Clean");
+            _cleanConfirm.Confirmed += () =>
+            {
+                CloseCleanConfirm();
+                _session.ConfirmCleanExperiments();
+            };
+            _cleanConfirm.Cancelled += () =>
+            {
+                CloseCleanConfirm();
+                _session.CancelCleanExperiments();
+            };
+            _hudRoot.AddChild(_cleanConfirm);
+        }
+        else if (_session.PendingCleanConfirm is null)
+            CloseCleanConfirm();
+    }
+
+    private void CloseCleanConfirm()
+    {
+        if (_cleanConfirm is null)
+            return;
+        _cleanConfirm.GetParent()?.RemoveChild(_cleanConfirm);
+        _cleanConfirm.QueueFree();
+        _cleanConfirm = null;
+    }
 
     /// <summary>Plan 405: opens the dialog for the session's next waiting request, and keeps an open one current (a transmission ends, data is taken) twice a second.</summary>
     private void TickScienceDialog(double deltaSeconds)

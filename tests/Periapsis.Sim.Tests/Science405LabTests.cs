@@ -306,6 +306,45 @@ public class Science405LabTests
     }
 
     [Fact]
+    public void Clean_experiments_asks_first_when_an_experiment_holds_data_and_Cancel_keeps_it()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var exp = PartId(s, "demo_exp");
+        Crew(s, lab);
+        Put(s, exp, PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, Datum("probe@BodyInSpaceLow", 10))));
+        var rows = s.CleanExperimentsHoldingData(P);
+        var row = Assert.Single(rows);
+        Assert.Equal("Experiment", row.PartTitle);
+        Assert.Contains("10 Mits", row.Value);
+        Assert.Null(s.ExecuteAction(P, lab, DemoFreePlaySession.ActionScienceLabClean));
+        Assert.NotNull(s.PendingCleanConfirm);
+        Assert.Contains("Experiment", s.PendingCleanConfirm!.Text);
+        Assert.NotNull(s.ScienceStateOf(P, exp).Module(0).Data); // nothing cleaned yet
+        s.CancelCleanExperiments();
+        Assert.Null(s.PendingCleanConfirm);
+        Assert.NotNull(s.ScienceStateOf(P, exp).Module(0).Data);
+        Assert.Null(s.ExecuteAction(P, lab, DemoFreePlaySession.ActionScienceLabClean));
+        Assert.Null(s.ConfirmCleanExperiments());
+        Assert.Null(s.ScienceStateOf(P, exp).Module(0).Data);
+        Assert.Null(s.PendingCleanConfirm);
+    }
+
+    [Fact]
+    public void Clean_experiments_cleans_at_once_when_no_experiment_holds_data()
+    {
+        var s = Session();
+        var lab = PartId(s, "demo_lab");
+        var exp = PartId(s, "demo_exp");
+        Crew(s, lab);
+        Put(s, exp, PartScienceState.Empty.WithModule(new ExperimentModuleState(0, true, false, null))); // deployed, no data
+        Assert.Empty(s.CleanExperimentsHoldingData(P));
+        Assert.Null(s.ExecuteAction(P, lab, DemoFreePlaySession.ActionScienceLabClean));
+        Assert.Null(s.PendingCleanConfirm);
+        Assert.False(s.ScienceStateOf(P, exp).Module(0).Deployed);
+    }
+
+    [Fact]
     public void A_lab_sends_its_stored_science_through_an_antenna_and_the_ledger_banks_it()
     {
         var s = Session();

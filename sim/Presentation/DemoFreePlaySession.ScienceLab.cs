@@ -126,6 +126,54 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    // ---- clean experiments asks first (plan 1425) -------------------------------------------------------------------------------------
+
+    /// <summary>The experiments aboard that Clean would reset and that still hold a result: part, experiment and what the result is worth (empty when none holds data).</summary>
+    public IReadOnlyList<CleanWarningRow> CleanExperimentsHoldingData(int vesselIndex)
+    {
+        var rows = new List<CleanWarningRow>();
+        foreach (var (id, k) in CleanableExperiments(vesselIndex))
+        {
+            if (ScienceStateOf(vesselIndex, id).Module(k).Data is not { } d)
+                continue;
+            var title = TryFindPart(World.Vessels[vesselIndex], id, out var p) ? GetPartInfo(vesselIndex, id)?.DisplayName ?? p.PartName ?? id : id;
+            var value = d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
+            var worth = ScienceValueLine(d, ScienceExperiments?.Find(d.ExperimentId));
+            if (worth.Length > 0 && !worth.StartsWith("Sandbox", StringComparison.Ordinal))
+                value += ", " + char.ToLowerInvariant(worth[0]) + worth.Substring(1);
+            rows.Add(new CleanWarningRow(title, d.Title, value));
+        }
+        return rows;
+    }
+
+    private CleanConfirmRequest? _cleanConfirm;
+
+    /// <summary>The question the head should show before the lab cleans, or null.</summary>
+    public CleanConfirmRequest? PendingCleanConfirm => _cleanConfirm;
+
+    /// <summary>The Clean action: cleans at once when no experiment holds data, else asks (the head shows <see cref="PendingCleanConfirm"/>). Null, or why not.</summary>
+    private string? AskOrCleanExperiments(int vesselIndex, string partId)
+    {
+        if (LabCleanRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        var rows = CleanExperimentsHoldingData(vesselIndex);
+        if (rows.Count == 0)
+            return CleanExperiments(vesselIndex, partId);
+        _cleanConfirm = new CleanConfirmRequest(vesselIndex, VesselNameOf(vesselIndex), partId, rows);
+        return null;
+    }
+
+    /// <summary>The player said Clean: runs the pending clean and closes the question. Null, or why not.</summary>
+    public string? ConfirmCleanExperiments()
+    {
+        var request = _cleanConfirm;
+        _cleanConfirm = null;
+        return request is null ? "nothing to confirm" : CleanExperiments(request.VesselIndex, request.LabPartId);
+    }
+
+    /// <summary>The player said Cancel: nothing is cleaned.</summary>
+    public void CancelCleanExperiments() => _cleanConfirm = null;
+
     // ---- collect all into the lab (plan 1290) ----------------------------------------------------------------------------------------
 
     /// <summary>Every result held outside a lab: (part, module or container, data index, data). Experiments first, then containers' stored data, highest index first.</summary>
