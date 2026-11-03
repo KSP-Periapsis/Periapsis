@@ -55,7 +55,10 @@ public partial class UnderwaterView : MeshInstance3D
         DepthMetres = height is { } h && h < 0 ? -h : 0.0;
         var under = DepthMetres > 0;
         if (under != Visible)
+        {
             Visible = under;
+            WaterShader.SetCameraUnder(under);
+        }
         if (under)
             _material.SetShaderParameter("depth_t", (float)Math.Clamp(DepthMetres / DeepDepthMetres, 0.0, 1.0));
     }

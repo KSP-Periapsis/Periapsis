@@ -21,9 +21,27 @@ public static class WaterShader
     /// <summary>The preset's wave level on a water material (plan 345): the octave retirement bias.</summary>
     public static void SetQuality(ShaderMaterial material, float lodBias) => material.SetShaderParameter("lod_bias", lodBias);
 
+    private static bool _globalAdded;
+
+    private static void EnsureGlobal()
+    {
+        if (_globalAdded)
+            return;
+        _globalAdded = true;
+        RenderingServer.GlobalShaderParameterAdd("water_under", RenderingServer.GlobalShaderParameterType.Float, 0f);
+    }
+
+    /// <summary>Plan 1435: whether the camera is under the sea (the surface's back face is drawn as the ceiling only then; above the sea it is discarded).</summary>
+    public static void SetCameraUnder(bool under)
+    {
+        EnsureGlobal();
+        RenderingServer.GlobalShaderParameterSet("water_under", under ? 1f : 0f);
+    }
+
     public static ShaderMaterial CreateMaterial()
     {
         HazeShader.EnsureGlobals();
+        EnsureGlobal();
         return new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code, ResourceName = "TerrainWater" }, ResourceName = "Water" };
     }
 
@@ -38,6 +56,7 @@ uniform float clear_depth = 6.0;
 uniform float deep_depth = 60.0;
 // Plan 345: the quality preset: the footprint multiplier that retires a wave octave (1.5: its cell under one and a half pixels; larger drops the fine waves sooner).
 uniform float lod_bias = 1.5;
+global uniform float water_under;
 " + HazeShader.Chunk + @"
 varying vec3 tile_pos;
 varying vec3 mnormal;
@@ -85,6 +104,9 @@ float waves(vec3 p, float footprint) {
 
 void fragment() {
     // Plan 709: the surface seen from below (the camera under the sea): a bright, mostly opaque ceiling in the water's own colour, no waves or foam.
+    // Plan 1435: the transparent sea writes no depth, so its far side, beyond the horizon of the coarse sphere, is not hidden by the near side; those back faces drew a dark one or two pixel line along
+    // the limb and every distant coast. The ceiling is only for a camera under the sea (UnderwaterView sets the global).
+    if (!FRONT_FACING && water_under < 0.5) { discard; }
     if (!FRONT_FACING) {
         float under_haze = clamp(length(VERTEX) / 60.0, 0.0, 1.0);
         ALBEDO = mix(vec3(0.10, 0.42, 0.48), vec3(0.03, 0.16, 0.24), under_haze);

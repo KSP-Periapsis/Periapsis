@@ -45,7 +45,7 @@ public sealed class TerrainCheck
     private const double RayStartAboveMetres = 3_000.0;
     private const double FloatToleranceMetres = 0.05;
 
-    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Terraces, DiffOn, DiffOff, Done }
+    private enum Phase { SettleWest, ShotWest, Frames, CoastSettle, CoastShot,SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Terraces, DiffOn, DiffOff, Done }
 
     public sealed record PointResult(
         string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
@@ -87,6 +87,8 @@ public sealed class TerrainCheck
     private int _silhouettePixelsRidge;
     private int _lowDrawn;
     private int _lowDeepest;
+    private List<(string Name, Vector3 Eye, Vector3 Target)>? _coastViews;
+    private int _coastIndex;
 
     public TerrainCheck(
         BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir,
@@ -105,7 +107,34 @@ public sealed class TerrainCheck
         _points = ChoosePoints();
     }
 
-    public bool Done => _phase == Phase.Done;
+    /// <summary>
+    /// <c>PERIAPSIS_COAST_VIEWS="name:eastKm,northKm,upKm:lookEastKm,lookNorthKm,lookUpKm;..."</c> (plan 1435): extra pictures <c>coast-&lt;name&gt;.png</c>
+    /// from camera positions given relative to the pad (km east, north, up), taken between the steady frames and the 20 km view.
+    /// </summary>
+    private List<(string Name, Vector3 Eye, Vector3 Target)> CoastViews()
+    {
+        if (_coastViews is not null)
+            return _coastViews;
+        _coastViews = new();
+        var text = System.Environment.GetEnvironmentVariable("PERIAPSIS_COAST_VIEWS");
+        if (string.IsNullOrWhiteSpace(text))
+            return _coastViews;
+        var (up, east) = _padFrame();
+        var north = up.Cross(east);
+        Vector3 At(string s)
+        {
+            var p = s.Split(',').Select(v => (float)double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            return (east * p[0] + north * p[1] + up * p[2]) * 1000f;
+        }
+        foreach (var entry in text.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = entry.Split(':');
+            _coastViews.Add((parts[0], At(parts[1]), At(parts[2])));
+        }
+        return _coastViews;
+    }
+
+    public bool Done =>_phase == Phase.Done;
     public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0 || _shading is { Failed: true } || _terraces is { Failed: true }));
 
     /// <summary>One frame. <paramref name="frameMs"/> is the main-thread time of the frame that just ran.</summary>
@@ -184,11 +213,42 @@ public sealed class TerrainCheck
                 // The first sample is the previous frame's time, which saved the screenshot; leave it out.
                 if (_phaseFrames > 1)
                     _steadyMs.Add(frameMs);
-                if (_steadyMs.Count >= SteadyFrames)
+                if (_steadyMs.Count >= SteadyFrames && CoastViews().Count > 0)
+                {
+                    _coastIndex = 0;
+                    var first = CoastViews()[0];
+                    _camera.SetFreeView(first.Eye, first.Target, _padFrame().Up);
+                    Next(Phase.CoastSettle);
+                }
+                else if (_steadyMs.Count >= SteadyFrames)
                 {
                     var (up, east) = _padFrame();
                     _camera.SetFreeView(up * 20_000.0 + east * 20_000.0, Vector3.Zero, up);
                     Next(Phase.SettleHigh);
+                }
+                break;
+            case Phase.CoastSettle:
+                if (terrain.IsSettled && BakeSettled(terrain) && _phaseFrames >= MinSettleFrames + 20)
+                {
+                    _saveShot(Path.Combine(_outDir, "coast-" + CoastViews()[_coastIndex].Name + ".png"));
+                    Next(Phase.CoastShot);
+                }
+                break;
+            case Phase.CoastShot:
+                if (_phaseFrames >= 3)
+                {
+                    if (++_coastIndex < CoastViews().Count)
+                    {
+                        var view = CoastViews()[_coastIndex];
+                        _camera.SetFreeView(view.Eye, view.Target, _padFrame().Up);
+                        Next(Phase.CoastSettle);
+                    }
+                    else
+                    {
+                        var (up, east) = _padFrame();
+                        _camera.SetFreeView(up * 20_000.0 + east * 20_000.0, Vector3.Zero, up);
+                        Next(Phase.SettleHigh);
+                    }
                 }
                 break;
             case Phase.SettleHigh:
