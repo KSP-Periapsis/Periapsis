@@ -250,7 +250,9 @@ public static class PartStagingEligibility
     {
         foreach (var node in StageActionModules(part))
         {
-            if (string.Equals(GetModuleName(node), "ModuleDeployableAntenna", StringComparison.Ordinal)
+            // Plan 1445: a dish reflector (ModuleDeployableReflector) deploys through the same animation and actions.
+            if ((string.Equals(GetModuleName(node), "ModuleDeployableAntenna", StringComparison.Ordinal)
+                || string.Equals(GetModuleName(node), "ModuleDeployableReflector", StringComparison.Ordinal))
                 && node.GetValues(AnimationNameKey).Count > 0)
                 return true;
         }

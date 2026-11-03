@@ -59,9 +59,10 @@ public sealed partial class DemoFreePlaySession
             return VesselAntennas.Summarise(Array.Empty<VesselAntennaPart>());
         var entry = World.Vessels[vesselIndex];
         var antennaParts = new List<VesselAntennaPart>();
+        var feedHits = AntennaFeedHitsOf(vesselIndex);
         foreach (var part in parts)
         {
-            var modules = TransmitterModulesOf(part.PartName);
+            var modules = WithFeedBonus(TransmitterModulesOf(part.PartName), part.PartInstanceId, feedHits);
             if (modules.Count == 0)
                 continue;
             var deployable = IsAntennaName(part.PartName ?? "");

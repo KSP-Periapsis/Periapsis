@@ -34,6 +34,9 @@ public static class ModuleBehaviourRegistry
         // Plan 1440: the fission modules (reactor, fuel container, resource animator).
         foreach (var definition in SystemHeat.ReactorModules.All)
             map[definition.Name] = definition;
+        // Plan 1445: the antenna feed family (feed, feedable transmitter, deployable reflector).
+        foreach (var definition in AntennaFeedModules.All)
+            map[definition.Name] = definition;
         // Plan 1403: the state-driven animation and colour modules.
         foreach (var definition in StateDriverModules.All)
             map[definition.Name] = definition;
@@ -136,6 +139,6 @@ public static class ModuleBehaviourRegistry
         return values.Count == 0 ? fallback : string.Equals(values[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static string? Text(ConfigNode node, string key) =>
+    public static string? Text(ConfigNode node, string key) =>
         node.GetValues(key) is { Count: > 0 } v && v[0].Trim() is { Length: > 0 } t ? t : null;
 }

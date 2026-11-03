@@ -248,7 +248,7 @@ public static class LadderData
     /// The model file of a part for the readers of this plan family (ladders, hatches, mesh boxes, computed drag cubes). Plan 629: the path the config names when that file exists, else what
     /// <see cref="PartModelPathResolver"/> (the one rule the heads draw with: <c>_v2</c> folders, a single <c>.mu</c> beside a <c>mesh</c> key) finds, so a part a head can draw is a part these readers can read.
     /// </summary>
-    internal static string? ModelPathOf(PartDefinition part, string installRoot)
+    public static string? ModelPathOf(PartDefinition part, string installRoot)
     {
         var named = NamedModelPath(part, installRoot);
         if (named is not null && File.Exists(named))

@@ -24,6 +24,9 @@ public sealed partial class DemoFreePlaySession
 
     // Plan 1431: the heat loops of the session: the loop temperatures and device state kept between steps, and what the last step did per part (for the part window).
     private readonly Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation _heatSimulation = new();
+    // Plan 1445: heat in W a module (a discharging capacitor) gave its own part in the primary vessel's last module step; the thermal step adds it to the part's heat.
+    private Dictionary<string, double>? _moduleHeatWatts;
+
     private readonly Dictionary<string, Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout> _heatReadouts = new(StringComparer.Ordinal);
 
     // Plan 1440: parts whose saved heat state was already read back into the simulation (once per part), the colour animators' scalars per part, and the parts a loop has burnt (the stock overheat rule takes them).
@@ -119,6 +122,8 @@ public sealed partial class DemoFreePlaySession
             _pool = other._pool;
             _kept = other._kept;
             Scan = other.Scan;
+            Feed = other.Feed;
+            IsCatchUp = other.IsCatchUp;
             PoolCapacity = other.PoolCapacity;
             PartInstanceId = other.PartInstanceId;
             DeltaTime = other.DeltaTime;
@@ -145,6 +150,8 @@ public sealed partial class DemoFreePlaySession
         public string PartInstanceId { get; }
         public double PoolCharge => _pool;
         public ScanReadout? Scan { get; }
+        public AntennaFeedReadout? Feed { get; init; }
+        public bool IsCatchUp { get; init; }
 
         public double Amount(string resource)
         {
@@ -205,13 +212,23 @@ public sealed partial class DemoFreePlaySession
     /// Runs the stepped plugin modules of a vessel's parts for <paramref name="deltaTime"/> seconds. Null when the vessel carries none (the common case, no allocation). Otherwise the inventory after
     /// the modules' own-tank changes and the electric charge rates (per second) they make and take for the pool. Switch changes (a capacitor that emptied) are written to the vessel.
     /// </summary>
-    private (ResourceInventory Inventory, double EcRate, double EcDrawRate)? StepModuleBehaviours(int vesselIndex, WorldVessel entry, ResourceInventory inventory, double deltaTime)
+    private (ResourceInventory Inventory, double EcRate, double EcDrawRate)? StepModuleBehaviours(int vesselIndex, WorldVessel entry, ResourceInventory inventory, double deltaTime, bool catchUp = false)
     {
+        Dictionary<string, double>? heatWatts = null; // plan 1445: part heat (W) a module adds this step (a capacitor's discharge)
+        var primary = vesselIndex == PrimaryVesselIndex;
         if (entry.AssemblyParts is not { } parts)
+        {
+            if (primary)
+                _moduleHeatWatts = null;
             return null;
+        }
         var carriers = ModulePartsOf(parts);
         if (carriers.Count == 0)
+        {
+            if (primary)
+                _moduleHeatWatts = null;
             return null;
+        }
 
         double made = 0, taken = 0;
         ResourceTank[]? tanks = null;
@@ -223,8 +240,14 @@ public sealed partial class DemoFreePlaySession
         {
             foreach (var behaviour in carrier.Behaviours)
             {
-                var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept), carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
+                var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept) { IsCatchUp = catchUp }, carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
                 var output = behaviour.Step(context);
+                if (output.InternalHeatKw > 0)
+                {
+                    heatWatts ??= new Dictionary<string, double>(StringComparer.Ordinal);
+                    heatWatts.TryGetValue(carrier.PartInstanceId, out var sofar);
+                    heatWatts[carrier.PartInstanceId] = sofar + output.InternalHeatKw * 1000.0;
+                }
                 made += System.Math.Max(0.0, output.EcGenerationRate);
                 taken += System.Math.Max(0.0, output.EcDrawRate);
                 pool = System.Math.Max(0.0, pool - System.Math.Max(0.0, output.EcDrawRate) * deltaTime);
@@ -243,6 +266,8 @@ public sealed partial class DemoFreePlaySession
                         (flagWrites ??= new List<(string, bool)>()).Add((ConverterKey.ModuleFlag(carrier.PartInstanceId, behaviour.ModuleName, f.Flag), f.Value));
             }
         }
+        if (primary)
+            _moduleHeatWatts = heatWatts;
         taken += StepHeatLoops(entry, carriers, current, deltaTime, pool, poolCapacity, vesselIndex == PrimaryVesselIndex);
         StepModuleScalars(entry, carriers, current, deltaTime, pool, poolCapacity);
         if (flagWrites is not null)
@@ -372,7 +397,10 @@ public sealed partial class DemoFreePlaySession
             foreach (var carrier in ModulePartsOf(all))
                 if (string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
                     maxTemp = carrier.MaxTemperature;
-        return HeatContext(context, partInstanceId, maxTemp, PoolCapacityOf(inventory));
+        var withHeat = HeatContext(context, partInstanceId, maxTemp, PoolCapacityOf(inventory));
+        return moduleName == AntennaFeedModules.FeedModuleName
+            ? new ModuleContext(withHeat) { Heat = withHeat.Heat, HeatState = withHeat.HeatState, PartMaxTemperature = withHeat.PartMaxTemperature, Feed = FeedReadoutOf(vesselIndex, partInstanceId, PartNameOf(entry, partInstanceId)) }
+            : withHeat;
     }
 
     /// <summary>

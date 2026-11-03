@@ -22,7 +22,7 @@ public static class ModdingSurfaceDoc
     private static readonly Dictionary<string, Note> ModuleNotes = new(StringComparer.Ordinal)
     {
         ["ModuleCurvedSolarPanel"] = new("Near Future Solar", "Stock equivalent: written as a stock solar panel beside the module", "TotalEnergyRate, ResourceName, Deployable, DeployAnimation"),
-        ["DischargeCapacitor"] = new("Near Future Electrical", "Stepped: stores charge, discharge action, status readout", "ChargeRate, ChargeRatio, DischargeRate"),
+        ["DischargeCapacitor"] = new("Near Future Electrical", "Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout", "ChargeRate, ChargeRatio, DischargeRate, MaximumCharge"),
         ["VariableISPEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine modules, per mode", "CurThrustSetting, EnergyUsage; VARIABLEISPMODE nodes with an IspThrustCurve node"),
         ["VariablePowerEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine module", "CurPowerSetting, ConstantThrust; PowerCurve and IspCurve nodes"),
         ["SCANsat"] = new("SCANsat", "Scanner: scans the body below whenever on and charged; coverage, part window, start and stop", "sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate)"),
@@ -38,6 +38,9 @@ public static class ModdingSurfaceDoc
         ["FXModuleThrottleEffects"] = new("Deployable Engines and Near Future", "State driver: a colour changer follows throttle or engine state", "fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer"),
         ["ModuleSystemHeatColorAnimator"] = new("SystemHeat", "State driver: a colour follows a heat scalar", "moduleID; shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer"),
         ["ModuleDeployableEngine"] = new("Deployable Engines", "State driver and engine hold: the engines wait for the deploy animation", "EngineAnimationName, WaitForAnimation"),
+        ["ModuleAntennaFeed"] = new("Near Future Exploration", "Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows", "FeedTransformName, RayDistance, FeedScale"),
+        ["ModuleDataTransmitterFeedeable"] = new("Near Future Exploration", "Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable)", "the stock transmitter keys"),
+        ["ModuleDeployableReflector"] = new("Near Future Exploration", "Deployable antenna part (extend and retract) whose dish colliders give the feed its added range", "AddedRange, DishColliderName, animationName"),
         ["ModuleMultiStateEngine"] = new("Deployable Engines", "State driver: the engine-mode animation", "EngineAnimationName, EngineIDAtTimeZero"),
     };
 

@@ -170,9 +170,9 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("DeployAction"), "Deploy parachute", PartActionKind.ParachuteDeploy, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("CutAction"), "Cut parachute", PartActionKind.ParachuteCut, DefaultOf(ActionGroupFlags.None)));
                     break;
-                case "ModuleDeployableSolarPanel" or "ModuleDeployableAntenna" or "ModuleDeployableRadiator"
+                case "ModuleDeployableSolarPanel" or "ModuleDeployableAntenna" or "ModuleDeployableReflector" or "ModuleDeployableRadiator"
                     when ordinal == 0 && string.Equals(deployModule, name, StringComparison.Ordinal):
-                    var noun = name == "ModuleDeployableSolarPanel" ? "panels" : name == "ModuleDeployableAntenna" ? "antenna" : "radiator";
+                    var noun = name == "ModuleDeployableSolarPanel" ? "panels" : name is "ModuleDeployableAntenna" or "ModuleDeployableReflector" ? "antenna" : "radiator";
                     list.Add(new CatalogueAction(K("ExtendPanelsAction"), "Toggle " + noun, PartActionKind.DeployToggle, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("ExtendAction"), "Extend " + noun, PartActionKind.DeployExtend, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("RetractAction"), "Retract " + noun, PartActionKind.DeployRetract, DefaultOf(ActionGroupFlags.None)));

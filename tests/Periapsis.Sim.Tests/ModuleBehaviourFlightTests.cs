@@ -193,7 +193,7 @@ public class ModuleBehaviourFlightTests
         Assert.Contains(window.Info, r => r.Text.StartsWith("Stored charge: 32000", StringComparison.Ordinal));
         Assert.Contains(window.Actions, a => a.Id == "Module:DischargeCapacitor:Discharge" && a.Enabled);
         var catalogued = ActionCatalogue.For(cap).Where(a => a.Kind == PartActionKind.ModuleBehaviour).Select(a => a.Key.Action).ToList();
-        Assert.Equal(new[] { "Discharge", "EnableCharging", "DisableCharging", "ToggleCharging" }, catalogued);
+        Assert.Equal(new[] { "Discharge", "EnableCharging", "DisableCharging", "ToggleCharging", "DischargeRateUp", "DischargeRateDown" }, catalogued); // plan 1445: the slider's two actions
 
         // Discharge for one second: 3200 per second of StoredCharge leave the store.
         Assert.Null(session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, id, "Module:DischargeCapacitor:Discharge"));

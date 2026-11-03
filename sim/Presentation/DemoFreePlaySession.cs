@@ -10381,7 +10381,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
 
             // Plan 195: running fuel cells burn per sub-step, so a long jump stops when the fuel or the room does.
-            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false, IsLandedForHarvest(vesselIndex, entry), vesselIndex);
+            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false, IsLandedForHarvest(vesselIndex, entry), vesselIndex, catchUp: true);
             currentInventory = converters.Inventory;
 
             var result = ElectricalSystem.StepPool(

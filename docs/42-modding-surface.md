@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 18 |
+| Plugin modules with a behaviour (module registry) | 21 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -59,10 +59,13 @@ never makes a part fail to load.
 <!-- BEGIN GENERATED: modules (tools/ModdingDoc, do not edit by hand) -->
 | Module name | Pack | Behaviour | Config keys read |
 |---|---|---|---|
-| `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action, status readout | ChargeRate, ChargeRatio, DischargeRate |
+| `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
+| `ModuleAntennaFeed` | Near Future Exploration | Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows | FeedTransformName, RayDistance, FeedScale |
 | `ModuleCurvedSolarPanel` | Near Future Solar | Stock equivalent: written as a stock solar panel beside the module | TotalEnergyRate, ResourceName, Deployable, DeployAnimation |
+| `ModuleDataTransmitterFeedeable` | Near Future Exploration | Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable) | the stock transmitter keys |
 | `ModuleDeployableEngine` | Deployable Engines | State driver and engine hold: the engines wait for the deploy animation | EngineAnimationName, WaitForAnimation |
+| `ModuleDeployableReflector` | Near Future Exploration | Deployable antenna part (extend and retract) whose dish colliders give the feed its added range | AddedRange, DishColliderName, animationName |
 | `ModuleMultiStateEngine` | Deployable Engines | State driver: the engine-mode animation | EngineAnimationName, EngineIDAtTimeZero |
 | `ModuleSystemHeat` | SystemHeat | Heat loop member: loop volume and loop id; part window readouts and loop actions | moduleID, volume, currentLoopID |
 | `ModuleSystemHeatColorAnimator` | SystemHeat | State driver: a colour follows a heat scalar | moduleID; shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
@@ -444,6 +447,7 @@ Numbers are from the modded copy named in each plan; `[H]` is untested.
 | B9PartSwitch | 188 of 907 parts carry it; 187 of 188 have every subtype key read; 91 of 91 module patches found their module | plan 1390 |
 | Near Future packs (Aeronautics, Construction, Electrical, Exploration, Launch Vehicles, Propulsion, Solar, Spacecraft) | 391 of 391 parts enter the catalogue; modules per section 4.1; `[H]` for any part whose modules are not all in the table | plans 1387, 1431, 1440 |
 | SystemHeat | Loops, radiators, exchangers, sinks, converters, reactors, fuel containers, animators: 68 of 68 module instances have a behaviour, 21 of 21 parts | plans 1431, 1440 |
+| Antenna feeds and discharge capacitors (Near Future Exploration, Electrical) | 52 of 52 feed-family module instances (feed, feedable transmitter, reflector) have a behaviour, 29 of 29 parts leave the unsupported list (82 to 53 parts); a feed facing an extended reflector adds its range (`[P]`, published source); the capacitor has its rate slider, recharge catch-up and heat | plan 1445 |
 | SCANsat | Scanners, coverage, big and small maps, palettes, CSV and PNG export; the three SCANsat contracts are playable | plans 1400 to 1406, 1443 |
 | Contract Configurator | 105 of 105 contracts of the test copy ready and playable; types in section 5 | plans 1405, 1441 |
 | Engine and RCS effect models (Near Future, classic packs) | Particle emitters inside the effect `.mu` models are drawn: 70 of 928 parts, 77 of 77 models; `PERIAPSIS_MODEL_EMITTERS=off` disables | plans 1389, 1444 |

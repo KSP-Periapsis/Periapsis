@@ -548,6 +548,8 @@ public sealed partial class DemoFreePlaySession
             var heat = anyBurning && _burningEnginePartIds.Contains(p.PartInstanceId)
                 ? PartThermalModel.EngineHeat(keys.HeatProduction, _controls.Throttle)
                 : 0;
+            if (_moduleHeatWatts is { } moduleHeat && moduleHeat.TryGetValue(p.PartInstanceId, out var moduleWatts))
+                heat += moduleWatts; // plan 1445: a discharging capacitor's own heat
             ablatorTankIndex[i] = -1;
             double ablatorKg = 0;
             AblatorSpec? ablatorSpec = null;

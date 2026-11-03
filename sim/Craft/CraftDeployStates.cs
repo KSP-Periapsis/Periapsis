@@ -24,6 +24,7 @@ public static class CraftDeployStates
     {
         "ModuleDeployableSolarPanel",
         "ModuleDeployableAntenna",
+        "ModuleDeployableReflector", // plan 1445: a dish reflector deploys like an antenna
         "ModuleDeployableRadiator",
     };
 

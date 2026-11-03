@@ -15,7 +15,8 @@ public readonly record struct ModuleStepOutput(
     double EcGenerationRate = 0.0,
     double EcDrawRate = 0.0,
     IReadOnlyList<ResourceChange>? OwnResourceChanges = null,
-    IReadOnlyList<FlagChange>? FlagChanges = null)
+    IReadOnlyList<FlagChange>? FlagChanges = null,
+    double InternalHeatKw = 0.0)
 {
     /// <summary>A step that does nothing.</summary>
     public static ModuleStepOutput None => default;
@@ -74,6 +75,12 @@ public interface IModuleStepContext
 
     /// <summary>Plan 1431: the state the heat devices keep between steps (a sink's stored heat), shared by the session; null in a test that gives none.</summary>
     IDictionary<string, double>? HeatState => null;
+
+    /// <summary>Plan 1445: true while the session steps a vessel for time it was not simulated (the catch-up of a background vessel): the published capacitor recharges then without drawing charge, when the pool is at least a quarter full.</summary>
+    bool IsCatchUp => false;
+
+    /// <summary>Plan 1445: what an antenna feed part sees in front of it (its reflector and the range it adds); null when the session gives none or the part is no feed.</summary>
+    AntennaFeedReadout? Feed => null;
 
     /// <summary>Plan 1431: the part's <c>maxTemp</c> in K (0 when unknown): the loop through it overheats above it.</summary>
     double PartMaxTemperature => 0.0;
