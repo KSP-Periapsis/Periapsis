@@ -89,7 +89,7 @@ public class PanelEclipseTests
         {
             part = test.solarPanel_1
             pos = 0,0,0
-            rot = 0.7071068,0,0,0.7071068
+            rot = 0,0,0,1
             link = test.battery_2
         }
 

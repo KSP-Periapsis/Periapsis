@@ -160,7 +160,7 @@ public sealed class EcPoolSnapshot
             return null;
         var body = new Vec3[fanLocal.Length];
         for (var i = 0; i < body.Length; i++)
-            body[i] = CraftAssembly.Mirror(rotation.Rotate(fanLocal[i])).Normalized;
+            body[i] = CraftAssembly.PartAxisToBody(rotation, fanLocal[i]).Normalized;
         return body;
     }
 
@@ -191,9 +191,7 @@ public sealed class EcPoolSnapshot
                     generators.Add(VariableGenerators[k]);
             }
             var rotation = parts[index].LocalPose.Rotation;
-            var facingBody = gen.IsTracking
-                ? CraftAssembly.PartAxisToBody(rotation, gen.FacingAxisLocal).Normalized
-                : CraftAssembly.Mirror(rotation.Rotate(gen.FacingAxisLocal)).Normalized;
+            var facingBody = CraftAssembly.PartAxisToBody(rotation, gen.FacingAxisLocal).Normalized;
             var trackingAxisBody = gen.IsTracking
                 ? CraftAssembly.PartAxisToBody(rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;
@@ -364,11 +362,9 @@ public sealed class EcPoolSnapshot
                 : ElectricalSystem.DefaultPanelFacingLocal;
             // Plan 281: the body frame is the craft as built, so a panel's axes are its model axes carried through the part's own rotation and the
             // assembly-to-body map (the same reflection the part positions take). A tracking panel's axes are the model's (the sunPivot's, docs/21 §6.1).
-            // A fixed panel's facing was measured in the older rotation-only frame (no change of basis, only the X mirror the sun used to take): it is
-            // mirrored, not turned, to keep every fixed panel's output where plan 077 measured it.
-            var facingBody = solar.IsTracking
-                ? CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, facingAxisLocal).Normalized
-                : CraftAssembly.Mirror(part.LocalPose.Rotation.Rotate(facingAxisLocal)).Normalized;
+            // Plan 1438: a fixed panel goes through the same map (it used the X mirror alone, so a panel facing out along assembly +Z or -Z was
+            // computed to face along body up or down while it is drawn facing along body -Y or +Y: a stock XL static panel read 9 % in full sun).
+            var facingBody = CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, facingAxisLocal).Normalized;
             var trackingAxisBody = solar.IsTracking
                 ? CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;

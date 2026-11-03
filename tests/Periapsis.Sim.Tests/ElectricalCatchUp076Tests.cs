@@ -154,7 +154,7 @@ public class ElectricalCatchUp076Tests
             new Dictionary<int, Vec3> { [0] = new Vec3(0, 0, 1e10) });
 
         // Panel facing the sun, but shadow override says shadow.
-        var sunDir = Vec3.UnitZ;
+        var sunDir = -Vec3.UnitY; // a fixed panel at identity faces body -Y (plan 1438)
         var tracking = new PanelTrackingState();
 
         var result = ElectricalSystem.StepPool(
@@ -188,7 +188,7 @@ public class ElectricalCatchUp076Tests
             new List<BodyRecord> { new(0, Mu: 1.0, SphereOfInfluenceRadius: 1e9, ParentId: null) { Name = "Sun" } },
             new Dictionary<int, Vec3> { [0] = new Vec3(0, 0, 1e10) });
 
-        var sunDir = Vec3.UnitZ;
+        var sunDir = -Vec3.UnitY; // a fixed panel at identity faces body -Y (plan 1438)
         var tracking = new PanelTrackingState();
 
         // Override distance scale to 0.25 (4x farther → 1/4 generation).

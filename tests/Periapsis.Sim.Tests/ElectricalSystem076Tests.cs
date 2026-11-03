@@ -82,8 +82,8 @@ public class ElectricalSystem076Tests
         var snapshot = ElectricalSystem.BuildSnapshot(assemblyParts, inventory, solarData, genData, cmdData, rwData);
         var trackingState = new PanelTrackingState();
 
-        // Sun directly along panel normal (+Z in body frame: fixed panels face local +Z, identity rotation).
-        var sunDir = Vec3.UnitZ;
+        // Sun directly along panel normal (fixed panels face model +Z; identity rotation: body -Y through the assembly-to-body map, plan 1438).
+        var sunDir = -Vec3.UnitY;
         var world = MakeSimpleWorld(sunId: 0, sunPos: new Vec3(0, 0, 1e10));
         var vesselPos = Vec3.Zero;
 
@@ -474,9 +474,9 @@ public class ElectricalSystem076Tests
         var retracted = new Dictionary<string, DeployState> { ["panel_1"] = new DeployState(DeployPhase.Retracted, 0.0) };
         var extended = new Dictionary<string, DeployState> { ["panel_1"] = new DeployState(DeployPhase.Extended, 1.0) };
 
-        var off = ElectricalSystem.StepPool(snapshot, inv, Vec3.UnitZ, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, retracted);
-        var none = ElectricalSystem.StepPool(snapshot, inv, Vec3.UnitZ, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, null);
-        var on = ElectricalSystem.StepPool(snapshot, inv, Vec3.UnitZ, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, extended);
+        var off = ElectricalSystem.StepPool(snapshot, inv, -Vec3.UnitY, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, retracted);
+        var none = ElectricalSystem.StepPool(snapshot, inv, -Vec3.UnitY, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, null);
+        var on = ElectricalSystem.StepPool(snapshot, inv, -Vec3.UnitY, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, extended);
 
         Assert.Equal(0.0, off.TotalGeneration, 9);
         Assert.Equal(0.0, none.TotalGeneration, 9);
