@@ -25,6 +25,15 @@ public sealed class ModelBuilder
     /// </summary>
     public bool SkipDepthMask { get; set; }
 
+    /// <summary>
+    /// Plan 1454: give a material its <c>_BumpMap</c> as the surface's normal map. Off for parts (the head's choice, docs/27: polish); on for a crewed part's room, where the
+    /// light is close and the panels' relief is what the eye reads. The number of materials that got one is <see cref="NormalMapsApplied"/>.
+    /// </summary>
+    public bool UseNormalMaps { get; set; }
+
+    /// <summary>Materials given a normal map since this builder was made (the interior check reads it).</summary>
+    public int NormalMapsApplied { get; private set; }
+
     public ModelBuilder(TextureCache textures) => _textures = textures;
 
     /// <summary>The texture cache this builder loads from (plan 380: a variant swaps in a texture of its own, from the same cache).</summary>
@@ -220,7 +229,15 @@ public sealed class ModelBuilder
             var reference = model.MainTextureRef(data);
             if (reference is not null)
                 texture = _textures.Get(dir, reference, _textureMap);
-            if (surface.EmissiveColor is { } emissive && TextureRefOf(model, data, PartMaterialRules.EmissiveTextureProperty) is { } emissiveRef
+            if (UseNormalMaps && TextureRefOf(model, data, "_BumpMap") is { } bumpRef
+                && PartAssetResolver.ResolveTexture(dir, bumpRef, _textureMap) is { Success: true, ResolvedPath: { } bumpPath }
+                && _textures.LoadNormal(bumpPath) is { } normalTexture)
+            {
+                material.NormalEnabled = true;
+                material.NormalTexture = normalTexture;
+                NormalMapsApplied++;
+            }
+            if (surface.EmissiveColor is { } emissive &&TextureRefOf(model, data, PartMaterialRules.EmissiveTextureProperty) is { } emissiveRef
                 && _textures.Get(dir, emissiveRef, _textureMap) is { } emissiveTexture)
             {
                 material.EmissionEnabled = true;

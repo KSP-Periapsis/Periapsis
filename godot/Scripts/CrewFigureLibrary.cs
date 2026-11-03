@@ -62,9 +62,10 @@ public static class CrewFigureLibrary
     }
 
     /// <summary>The prefab for a crew member's sex, read on first use; null when the install's player file has none of that name.</summary>
-    public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log, bool cockpit = false)
+    public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log, bool cockpit = false, bool slim = false)
     {
-        var name = cockpit ? (female ? "kerbalFemale" : "kerbalMale") : CrewFigureReader.PrefabNameFor(female);
+        // Plan 1454: the slim-suit in-cockpit rigs are read by the same reader; only the room's figure offers them (the walking figure has its own slim prefabs, not offered).
+        var name = cockpit ? (slim ? (female ? "slimSuitIVAFemale" : "slimSuitIVAMale") : (female ? "kerbalFemale" : "kerbalMale")) : CrewFigureReader.PrefabNameFor(female);
         var key = dataDirectory + "|" + name;
         // One reader at a time (the background prefetch may be mid-read): the second caller finds it done.
         var waiting = PerfLog.Begin("prefab-lock-wait");
@@ -381,9 +382,9 @@ public static class CrewFigureLibrary
     }
 
     /// <summary>Plan 352: a portrait figure (the in-cockpit prefab with its non-legacy clips) for a person, or null when it cannot be read.</summary>
-    public static CrewFigureActor? CreatePortrait(string dataDirectory, bool female, int seed, Action<string> log)
+    public static CrewFigureActor? CreatePortrait(string dataDirectory, bool female, int seed, Action<string> log, bool slim = false)
     {
-        var model = Model(dataDirectory, female, log, cockpit: true);
+        var model = Model(dataDirectory, female, log, cockpit: true, slim: slim);
         if (model is null)
             return null;
         EnsureTextures(dataDirectory, log);

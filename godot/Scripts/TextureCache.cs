@@ -90,6 +90,42 @@ public sealed class TextureCache
         return texture;
     }
 
+    private readonly Dictionary<string, ImageTexture?> _normalByPath = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Plan 1454: loads a normal map. A DDS is Unity's DXT5nm packing (x in alpha, y in green) and is unpacked to the plain vector Godot reads; a PNG, TGA or MBM holds the vector as RGB
+    /// already. Cached apart from the colour copy of the same file.
+    /// </summary>
+    public ImageTexture? LoadNormal(string path)
+    {
+        if (_normalByPath.TryGetValue(path, out var cached))
+            return cached;
+        ImageTexture? texture = null;
+        try
+        {
+            var image = Decode(path);
+            if (image is not null)
+            {
+                if (string.Equals(Path.GetExtension(path), ".dds", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (image.IsCompressed())
+                        image.Decompress();
+                    AsteroidNodes.UnpackNormalMap(image);
+                }
+                else if (image.IsCompressed())
+                    image.Decompress();
+                image.GenerateMipmaps();
+                texture = ImageTexture.CreateFromImage(image);
+            }
+        }
+        catch (Exception ex)
+        {
+            WarnOnce("normal|" + path, $"normal map '{Path.GetFileName(path)}' failed to load ({ex.GetType().Name}: {ex.Message})");
+        }
+        _normalByPath[path] = texture;
+        return texture;
+    }
+
     private static Image? Decode(string path) => DecodeBytes(Path.GetExtension(path), File.ReadAllBytes(path));
 
     /// <summary>

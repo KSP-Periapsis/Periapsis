@@ -234,7 +234,7 @@ public sealed class AsteroidNodes
     }
 
     /// <summary>Unity's DXT5nm keeps a normal's x in the alpha channel and y in green; Godot's normal map is the plain RGB vector. z is rebuilt from the two.</summary>
-    private static void UnpackNormalMap(Image image)
+    internal static void UnpackNormalMap(Image image)
     {
         image.ClearMipmaps(); // plan 697: a decompressed image keeps its mip chain, and SetData below takes the top level only
         image.Convert(Image.Format.Rgba8);

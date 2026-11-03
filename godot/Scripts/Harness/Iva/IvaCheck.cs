@@ -411,13 +411,12 @@ public sealed partial class IvaCheck
     private InteriorNodes? _built;
     private CrewFigureActor? _figure;
     private int _spacesCrewedParts;
-
     private void PlanSpaces()
     {
         _planned = true;
         var gameData = Path.Combine(_installRoot, "GameData");
         var catalogue = Periapsis.Data.Interior.InternalSpaceCatalogue.Load(gameData);
-        var models = new ModelBuilder(new TextureCache(_log)) { SkipDepthMask = true };
+        var models = new ModelBuilder(new TextureCache(_log)) { SkipDepthMask = true, UseNormalMaps = true };
         var templates = new Dictionary<string, Node3D?>(StringComparer.Ordinal);
         // Every crewed part with an interior, once per space (parts that share a space are listed under it).
         var bySpace = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
@@ -506,6 +505,7 @@ public sealed partial class IvaCheck
         entry["propsMissing"] = interior.PropsMissing;
         entry["propsInSpace"] = space.Props.Count;
         entry["lights"] = interior.LightCount;
+        entry["normalMapsTotal"] = models.NormalMapsApplied; // plan 1454: cumulative over the run (the builder is shared)
         // Plan 1110: the gauges and buttons of the room; a press at the centre of every clickable (a ray that starts inside the node's box) must find one and toggle the lamps.
         {
             var gauges = interior.Gauges;
@@ -544,7 +544,7 @@ public sealed partial class IvaCheck
         {
             if (interior.SeatNodes[i] is not { } seatNode)
                 continue;
-            var figure = CrewFigureLibrary.CreatePortrait(Path.Combine(_installRoot, "KSP_x64_Data"), i % 2 == 1, CrewFigureLibrary.SeedFor(spaceName + i), _log);
+            var figure = CrewFigureLibrary.CreatePortrait(Path.Combine(_installRoot, "KSP_x64_Data"), i % 2 == 1, CrewFigureLibrary.SeedFor(spaceName + i), _log, slim: (i + spaceName.Length) % 3 == 0); // plan 1454: a third of the figures wear the slim suit; a rig that cannot be read leaves "no figure could be seated"
             if (figure is null)
                 continue;
             seatNode.AddChild(figure);

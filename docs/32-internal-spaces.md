@@ -103,4 +103,4 @@ Nothing of a room exists until the camera key is pressed, and everything built i
 
 - Instruments and switches that move (the props' modules), the window cameras, the original's lighting and its overlay frame.
 - Other parts' rooms seen from a room, and the room of a craft that is not the controlled one.
-- The slim-suit in-cockpit rigs (`slimSuitIVAMale`, `slimSuitIVAFemale`), which the same reader reads and the roster has no choice for.
+- Plan 1454: the room's materials now carry their normal map (`ModelBuilder.UseNormalMaps`, DXT5nm unpacked; 30 materials over the 23 rooms), and a person whose save says `suit = Slim` `[H]` sits as the slim in-cockpit rig (`slimSuitIVAMale`, `slimSuitIVAFemale`). The slim suit on the walking figure and the crew tiles, and any suit choice in the UI, are not done. The overlay frame is left out by decision (section 6).

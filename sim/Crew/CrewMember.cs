@@ -139,6 +139,12 @@ public sealed record CrewMember(
         NodeOf(Periapsis.Sim.Inventory.RosterInventory.NodeName) is { } node && Periapsis.Sim.Inventory.RosterInventory.IsPersonInventory(node)
             ? Periapsis.Data.Inventory.InventoryModuleState.TryRead(node) : null;
 
+    /// <summary>The save's <c>suit</c> (<c>Default</c> in all 1,866 entries of the reference saves; <c>Slim</c> names the slim-suit figure), <c>Default</c> when the entry has none (plan 1454).</summary>
+    public string SuitName => PairValue("suit") ?? "Default";
+
+    /// <summary>True when the save's <c>suit</c> is <c>Slim</c>: the in-cockpit figure is the slim-suit rig (plan 1454).</summary>
+    public bool IsSlimSuit => string.Equals(SuitName, "Slim", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The preserved pair <paramref name="key"/> read as a number, or null (plan 668: <c>gExperienced</c>).</summary>
     public double? PairNumber(string key) => ReadNumber(key);
 

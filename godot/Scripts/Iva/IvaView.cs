@@ -304,7 +304,7 @@ public sealed partial class IvaView : Node
         var holder = _vessel.PartHolder(seat.PartInstanceId);
         if (space is null || holder is null || _catalogue is null)
             return;
-        _models ??= new ModelBuilder(new TextureCache(_log)) { SkipDepthMask = true };
+        _models ??= new ModelBuilder(new TextureCache(_log)) { SkipDepthMask = true, UseNormalMaps = true };
         var interior = InteriorNodes.Build(space, _catalogue, GameData, _models, _propTemplates, _log);
         holder.AddChild(interior.Root);
         // The part's own model is looked out of, not at: its hull would stand between the eye and the world.
@@ -344,8 +344,9 @@ public sealed partial class IvaView : Node
             return true;
         if (_interior is null || _interior.SeatNodes.Count <= seat.SeatIndex || _interior.SeatNodes[seat.SeatIndex] is not { } node || !GodotObject.IsInstanceValid(node))
             return false;
-        var female = _session.Roster.Find(seat.PersonName)?.Female == true;
-        var actor = CrewFigureLibrary.CreatePortrait(DataDirectory, female, CrewFigureLibrary.SeedFor(seat.PersonName), _log);
+        var member = _session.Roster.Find(seat.PersonName);
+        var female = member?.Female == true;
+        var actor = CrewFigureLibrary.CreatePortrait(DataDirectory, female, CrewFigureLibrary.SeedFor(seat.PersonName), _log, slim: member?.IsSlimSuit == true);
         if (actor is null)
             return false;
         // The figure is built in the model axes with its origin at the seat; the space allows or forbids the crew helmet.
