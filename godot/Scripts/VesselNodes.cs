@@ -1477,7 +1477,7 @@ public sealed class VesselNodes
                     FairingShellNodes.HideIcon(clone);
                 _fairings.Add(FairingShellNodes.Build(holder, def, part.Fairing, part.FairingDeployed, _gameDataDirectory, part.VariantName));
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.fairing", ref lapR);
-                _plumes.Add(mask.Plume ? PlumeNodes.Capture(holder, clone, def, _plumeContainer) : null);
+                _plumes.Add(mask.Plume ? PlumeNodes.Capture(holder, clone, def, _plumeContainer, _gameDataDirectory) : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.plumes", ref lapR);
                 // Plan 350: a part with a flag decal draws the craft's flag (painted in the pose loop, and again when the flag changes).
                 _flagPaints.Add(mask.Flag && FlagLibrary.DecalsOf(def) is { } decal ? new FlagPaint(clone, decal.QuadNames) : null);

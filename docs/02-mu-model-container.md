@@ -1061,6 +1061,8 @@ models have no such curve and store 0.65 .. 0.80.
 
 ### 8.8.4 Tag 31 is a particle emitter, 294 bytes with its tag **[C for size, P for field meanings]** (plan 1389)
 
+> **Plan 1444:** the head draws these emitters for engine and RCS effect entries (`MODEL_MULTI_PARTICLE`) that name a model outside the stock folder, scaled by the entry's `emission` and `speed` curves of the part's power; 77 of 77 distinct models of the test copy hold one.
+
 *Derived from the bytes of 771 modded and 702 stock `.mu` files; field order and sizes follow the community's public description of the
 format (the Blender importer `io_object_mu`, `mu.py`, class `MuParticles`, https://github.com/taniwha/io_object_mu, GPL; read as a
 description of the layout, no code copied) and were checked against the data.* The earlier table said 298. **The 4 extra bytes were the

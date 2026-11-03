@@ -163,6 +163,32 @@ public class MuParticleTailTests
     }
 
     [Fact]
+    public void Extractor_keeps_the_emitter_on_its_object()
+    {
+        // Plan 1444: the head draws the emitters, so the extract carries each one on the object it was authored on (the root here; the child has none).
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, Encoding.ASCII, leaveOpen: true))
+        {
+            Header(w);
+            ObjectStart(w, "root");
+            Emitter(w, 3);
+            w.Write(0u);
+            ObjectStart(w, "child");
+            w.Write(1u);
+            w.Write(1u);
+            Tables(w);
+        }
+
+        var extract = MuMeshExtractor.Extract(ms.ToArray());
+        Assert.NotNull(extract.RootObject);
+        Assert.NotNull(extract.RootObject!.ParticleEmitter);
+        Assert.Equal(3, extract.RootObject.ParticleEmitter!.Count);
+        Assert.Single(extract.RootObject.Children);
+        Assert.Null(extract.RootObject.Children[0].ParticleEmitter);
+        Assert.NotNull(extract.RootObject.WithRotation(new float[] { 0, 0, 0, 1 }).ParticleEmitter);
+    }
+
+    [Fact]
     public void A_long_run_of_closed_siblings_is_not_a_deep_tree()
     {
         // 400 siblings, each a tag-0 child that closes with tag 1, under one root. The reader used to nest each one in the

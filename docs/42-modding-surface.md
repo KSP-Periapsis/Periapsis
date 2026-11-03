@@ -446,5 +446,6 @@ Numbers are from the modded copy named in each plan; `[H]` is untested.
 | SystemHeat | Loops, radiators, exchangers, sinks, converters, reactors, fuel containers, animators: 68 of 68 module instances have a behaviour, 21 of 21 parts | plans 1431, 1440 |
 | SCANsat | Scanners, coverage, big and small maps, palettes, CSV and PNG export; the three SCANsat contracts are playable | plans 1400 to 1406, 1443 |
 | Contract Configurator | 105 of 105 contracts of the test copy ready and playable; types in section 5 | plans 1405, 1441 |
+| Engine and RCS effect models (Near Future, classic packs) | Particle emitters inside the effect `.mu` models are drawn: 70 of 928 parts, 77 of 77 models; `PERIAPSIS_MODEL_EMITTERS=off` disables | plans 1389, 1444 |
 | Deployable Engines | Engine hold on the deploy animation and the engine-mode animation | plan 1403 |
 | ReStock, Firespitter, Kerbal Engineer, visual mods (EVE, Scatterer, Parallax) | `[H]` not installed or tested; ReStock needs the patch semantics of section 3, Firespitter modules are not in the tables, the visual mods are out of scope | plan 1387 §7 |

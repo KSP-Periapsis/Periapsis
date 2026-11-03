@@ -161,16 +161,16 @@ public static class EngineEffects
         _ => null,
     };
 
-    private static string? First(ConfigNode node, string key)
+    internal static string? First(ConfigNode node, string key)
     {
         var values = node.GetValues(key);
         return values.Count > 0 && !string.IsNullOrWhiteSpace(values[0]) ? values[0].Trim() : null;
     }
 
-    private static List<(double, double)> Keys(ConfigNode entry)
+    internal static List<(double, double)> Keys(ConfigNode entry, string key = "emission")
     {
         var keys = new List<(double, double)>();
-        foreach (var raw in entry.GetValues("emission"))
+        foreach (var raw in entry.GetValues(key))
         {
             var parts = raw.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2
@@ -183,7 +183,7 @@ public static class EngineEffects
     }
 
     /// <summary>The engine module of the mode: with a <c>MultiModeEngine</c> the module whose <c>engineID</c> is the primary or secondary id, else the first engine module.</summary>
-    private static ConfigNode? ModeModule(ConfigNode part, bool secondary)
+    internal static ConfigNode? ModeModule(ConfigNode part, bool secondary)
     {
         var modules = new List<ConfigNode>();
         ConfigNode? multi = null;

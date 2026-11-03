@@ -207,7 +207,7 @@ public sealed class PlumeNodes
     /// Builds the plumes of an engine part under <paramref name="container"/>, or returns null when the part is not an engine or the model has
     /// no transform to emit from. <paramref name="holder"/> and <paramref name="clone"/> are the part's nodes (the clone is the model root).
     /// </summary>
-    public static PlumeNodes? Capture(Node3D holder, Node3D clone, PartDefinition definition, Node3D container)
+    public static PlumeNodes? Capture(Node3D holder, Node3D clone, PartDefinition definition, Node3D container, string? gameDataDirectory = null)
     {
         if (!ExhaustRules.HasEngineModule(definition))
             return null;
@@ -294,8 +294,13 @@ public sealed class PlumeNodes
             container.AddChild(tube);
             plumes._plumes.Add(new Plume { Owner = plumes, Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, NozzleOptimisation = optimisation, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
         }
+        // Plan 1444: effect models of the part's own (a modded engine's plume and glow) draw as particles from the emitters inside them.
+        plumes.ModelEmitters = ModelEmitterNodes.ForEngine(clone, definition, gameDataDirectory, nozzles);
         return plumes;
     }
+
+    /// <summary>Plan 1444: the particle emitters of the engine's own effect models (null for every part that names none, the stock ones included).</summary>
+    public ModelEmitterNodes? ModelEmitters { get; private set; }
 
     /// <summary>
     /// Poses and draws every nozzle for this frame. <paramref name="throttle"/> is the part's throttle (0 for an engine that is not burning),
@@ -306,6 +311,7 @@ public sealed class PlumeNodes
     public void Apply(bool firing, double throttle, double ambientPressureAtm, Func<Vector3, Vector3, Vector3?>? groundProbe,
         double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds, bool secondaryMode = false)
     {
+        ModelEmitters?.Apply(throttle, firing, secondaryMode);
         // Plan 618: read from the engine only when a nozzle draws (the exit and direction of the others are worked out when read, RefreshExit).
         Vector3? restDownNow = null;
         // Plan 357: what the engine's effects draw in this mode (a jet draws no flame; the dual-mode engine's two modes differ).
@@ -504,6 +510,7 @@ public sealed class PlumeNodes
     {
         foreach (var plume in _plumes)
             plume.Tube.Visible = false;
+        ModelEmitters?.HideAll();
     }
 
     // ---- nozzles ---------------------------------------------------------------------------------------------
@@ -583,7 +590,7 @@ public sealed class PlumeNodes
     /// <summary>Two thrust transforms closer than this (across the exhaust axis) are in the same bell.</summary>
     private const double SameBellMetres = 0.05;
 
-    private static void CollectByName(Node3D node, string name, List<Node3D> into)
+    internal static void CollectByName(Node3D node, string name, List<Node3D> into)
     {
         if (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() == name)
             into.Add(node);

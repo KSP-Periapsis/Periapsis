@@ -534,8 +534,12 @@ public sealed class EffectsCheck
         if (t >= SmokeEnd - 0.4 && _pendingShot is null && !_shotsTaken.Contains("cloud") && _camera is not null)
             Shot("cloud", 60.0, 5.0);
         else if (t >= 5.9 && _pendingShot is null && !_shotsTaken.Contains("burn") && _camera is not null)
-            Shot("burn", 170.0, 4.0);
+            Shot("burn", SmokeLookDistance > 0.0 ? SmokeLookDistance : 170.0, SmokeLookDistance > 0.0 ? 10.0 : 4.0);
     }
+
+    /// <summary>Plan 1444: <c>PERIAPSIS_SMOKE_LOOK=&lt;metres&gt;</c> takes the smoke scenario's burn picture from that close (the engine's own particles, a modded engine's glow), 170 m by default.</summary>
+    private static readonly double SmokeLookDistance = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_SMOKE_LOOK"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var smokeLook) ? smokeLook : 0.0;
 
     private void SampleRcs(double t)
     {

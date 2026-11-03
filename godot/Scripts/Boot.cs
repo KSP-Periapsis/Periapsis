@@ -1110,6 +1110,21 @@ public partial class Boot : Node3D
         if (harnessScenario is not null && _hud is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_FIT") == "1")
             _hud.Visible = false;
         _rcsPuffs = new RcsPuffNodes();
+        // Plan 1444: an RCS block whose effects name a model of its own (a modded one) draws that model's particles.
+        var rcsCatalogue = _boot.PartCatalogue;
+        var rcsEntries = new Dictionary<string, IReadOnlyList<Periapsis.Sim.Presentation.ModelEmitterEntry>>();
+        _rcsPuffs.GameDataDirectory = _vessel.GameDataDirectory;
+        _rcsPuffs.ModelEntriesOf = name =>
+        {
+            if (!rcsEntries.TryGetValue(name, out var entries))
+            {
+                Periapsis.Data.Parts.PartDefinition? definition = null;
+                rcsCatalogue?.TryGet(name, out definition);
+                entries =Periapsis.Sim.Presentation.ModelEmitterEffects.ForRcs(definition);
+                rcsEntries[name] = entries;
+            }
+            return entries;
+        };
         _rcsPuffs.AttachTo(this);
         _destruction = new DestructionEffects(Log);
         _destruction.AttachTo(this);

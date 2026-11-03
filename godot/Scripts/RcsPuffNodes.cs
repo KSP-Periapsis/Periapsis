@@ -100,9 +100,58 @@ public sealed class RcsPuffNodes
         return null;
     }
 
+    /// <summary>Plan 1444: the emitter entries of a part's RCS effects by part name (<see cref="ModelEmitterEffects.ForRcs"/> of the catalogue's definition); null draws only the cones.</summary>
+    public Func<string, IReadOnlyList<ModelEmitterEntry>>? ModelEntriesOf { get; set; }
+
+    /// <summary>Plan 1444: the install's GameData folder, where an effect model's <c>.mu</c> is.</summary>
+    public string? GameDataDirectory { get; set; }
+
+    private IReadOnlyList<FlightControls.RcsThruster>? _modelThrusters;
+    private ModelEmitterNodes?[] _models = System.Array.Empty<ModelEmitterNodes?>();
+    private readonly List<Node3D> _modelHolders = new();
+
+    /// <summary>
+    /// Plan 1444: the model emitters of each thruster of <paramref name="thrusters"/> (null for a thruster whose part names no effect model of its own, which keeps the cone).
+    /// Rebuilt when the session hands a different thruster list (a rebuilt craft), not per frame.
+    /// </summary>
+    private ModelEmitterNodes?[] ModelsFor(IReadOnlyList<FlightControls.RcsThruster> thrusters)
+    {
+        if (ReferenceEquals(thrusters, _modelThrusters))
+            return _models;
+        FreeModels();
+        _modelThrusters = thrusters;
+        _models = new ModelEmitterNodes?[thrusters.Count];
+        if (ModelEntriesOf is null || GameDataDirectory is null)
+            return _models;
+        for (var i = 0; i < thrusters.Count; i++)
+        {
+            if (thrusters[i].PartName is not { } partName)
+                continue;
+            var entries = ModelEntriesOf(partName);
+            if (entries.Count == 0)
+                continue;
+            var exhaust = GodotFrames.Direction(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
+            var holder = new Node3D { Name = "RcsModelEmitters", Position = GodotFrames.Position(thrusters[i].ComRelativePosition) + exhaust * 0.03f };
+            _container.AddChild(holder);
+            _modelHolders.Add(holder);
+            _models[i] = ModelEmitterNodes.ForRcsThruster(entries, GameDataDirectory, holder, exhaust);
+        }
+        return _models;
+    }
+
+    private void FreeModels()
+    {
+        foreach (var holder in _modelHolders)
+            holder.QueueFree();
+        _modelHolders.Clear();
+        _models = System.Array.Empty<ModelEmitterNodes?>();
+        _modelThrusters = null;
+    }
+
     /// <summary>Removes every live puff (a new flight began, or the hub covers the flight).</summary>
     public void Clear()
     {
+        FreeModels();
         foreach (var puff in _active)
         {
             puff.Node.Visible = false;
@@ -123,6 +172,8 @@ public sealed class RcsPuffNodes
         _container.GlobalTransform = vesselRoot.GlobalTransform;
         if (thrusters is null || thrusters.Count == 0)
         {
+            foreach (var model in _models)
+                model?.Apply(0.0, false, false);
             Age(realDelta);
             return;
         }
@@ -130,8 +181,15 @@ public sealed class RcsPuffNodes
         var duty = RcsPuffRules.CombineDuty(translationDuty, torqueDuty, thrusters.Count);
         if (ForceAll)
             System.Array.Fill(duty, 1.0); // harness look hook: every nozzle at full duty, to see every direction at once
+        var models = ModelsFor(thrusters);
         for (var i = 0; i < thrusters.Count; i++)
         {
+            // Plan 1444: a block whose effects name a model of its own draws that model's particles in place of the cone.
+            if (i < models.Length && models[i] is { } emitters)
+            {
+                emitters.Apply(duty[i], RcsPuffRules.IsFiring(duty[i]), false);
+                continue;
+            }
             if (!RcsPuffRules.IsFiring(duty[i]))
                 continue;
             var puff = FindPuff(i);

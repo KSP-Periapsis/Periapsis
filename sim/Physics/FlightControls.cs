@@ -128,7 +128,8 @@ public readonly record struct FlightControls(
         double ThrustNewtons,
         double VacuumIspSeconds,
         string ResourceName,
-        Vec3 Direction = default);
+        Vec3 Direction = default,
+        string? PartName = null);
 
     /// <summary>
     /// RCS translation force for one step (plan 023c, extended by plan 029): directional thruster

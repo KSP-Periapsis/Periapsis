@@ -221,6 +221,7 @@ public static class MuMeshExtractor
             int[]? rendererMaterials = null;
             Periapsis.Data.Scene.SceneBoxCollider? boxCollider = null;
             LightData? light = null;
+            MuParticleEmitter? emitter = null;
             var goTag = "Untagged";
             uint goLayer = 0;
             List<RawObjectChunk>? rawColliders = null;
@@ -273,6 +274,19 @@ public static class MuMeshExtractor
 
                 // Plan 214 (docs/28): keep the tag-24 string and layer, and the payloads of the small collider chunks
                 // (26-30) that were skipped until now, so a consumer can tell a ladder and read its collider.
+                // Plan 1444: keep the tag-31 particle emitter (docs/02 §8.8.4) on its object.
+                if (tag == 31)
+                {
+                    if (r.Remaining < 4 + MuParticleEmitter.PayloadBytes)
+                    {
+                        error = "tag 31 truncated";
+                        return false;
+                    }
+                    r.ReadUInt32();
+                    emitter = MuParticleEmitter.Read(r);
+                    continue;
+                }
+
                 if (tag == 24)
                 {
                     r.ReadUInt32();
@@ -312,7 +326,10 @@ public static class MuMeshExtractor
                 materialIndices: rendererMaterials,
                 gameObjectTag: goTag,
                 gameObjectLayer: goLayer,
-                rawChunks: rawColliders);
+                rawChunks: rawColliders)
+            {
+                ParticleEmitter = emitter,
+            };
 
             return true;
         }
