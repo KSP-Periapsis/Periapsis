@@ -176,6 +176,84 @@ public sealed class World
         _vessels[index] = entry with { AssemblyParts = parts };
     }
 
+    /// <summary>
+    /// Plan 1460: a part joined or left vessel <paramref name="index"/> by hand (EVA construction). <paramref name="fresh"/> is the new part list; the dry mass changes by
+    /// <paramref name="dryMassDeltaKg"/>; a part that left (<paramref name="removedPartId"/>) takes its tanks and every per-part record with it; a part that came
+    /// (<paramref name="addedPartName"/>) brings <paramref name="addedTanks"/>. The rails origin moves with the centre of mass so the craft does not slide. Returns the centre-of-mass shift
+    /// in the assembly frame (zero when nothing moved), for the caller to shift a held ground point by.
+    /// </summary>
+    public Vec3 ReplaceParts(int index, IReadOnlyList<CraftAssemblyPart> fresh, double dryMassDeltaKg, string? removedPartId = null, string? addedPartName = null,
+        IReadOnlyList<ResourceTank>? addedTanks = null)
+    {
+        Guard.ThrowIfNull(fresh);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var e = _vessels[index];
+        var old = e.AssemblyParts;
+        var inventory = e.Inventory;
+        if (inventory is not null)
+        {
+            var tanks = new List<ResourceTank>(inventory.Tanks.Count);
+            foreach (var t in inventory.Tanks)
+                if (removedPartId is null || !string.Equals(t.OwnerPartInstanceId, removedPartId, StringComparison.Ordinal))
+                    tanks.Add(t);
+            if (addedTanks is not null)
+                tanks.AddRange(addedTanks);
+            inventory = new ResourceInventory(System.Math.Max(inventory.DryMassKg + dryMassDeltaKg, 1e-6), tanks, inventory.CurrentStage);
+        }
+        List<string>? names = null;
+        if (e.PartNames is { } oldNames)
+        {
+            names = new List<string>(oldNames);
+            if (removedPartId is not null && old is not null)
+            {
+                var removedName = old.FirstOrDefault(p => string.Equals(p.PartInstanceId, removedPartId, StringComparison.Ordinal)).PartName;
+                if (removedName is not null)
+                    names.Remove(removedName);
+            }
+            if (addedPartName is not null)
+                names.Add(addedPartName);
+        }
+        var delta = old is { Count: > 0 } ? CraftAssembly.ComputeCom(fresh) - CraftAssembly.ComputeCom(old) : Vec3.Zero;
+        var rails = old is { Count: > 0 } ? ShiftRailsToCombinedCom(e.Vessel, old, fresh, e.Attitude ?? Quat.Identity, FindMu(e.Vessel.DominantBodyId), delta) : e.Vessel;
+        var next = e with { Vessel = rails, Inventory = inventory, PartNames = names, AssemblyParts = fresh };
+        if (removedPartId is not null)
+        {
+            next = next with
+            {
+                ActivatedPartIds = e.ActivatedPartIds is { } act ? new HashSet<string>(act.Where(id => !string.Equals(id, removedPartId, StringComparison.Ordinal)), StringComparer.Ordinal) : null,
+                ParachuteStates = KeepForParts(e.ParachuteStates, fresh),
+                PartTemperatures = KeepForParts(e.PartTemperatures, fresh),
+                PartSkinTemperatures = KeepForParts(e.PartSkinTemperatures, fresh),
+                ThrustLimits = KeepForParts(e.ThrustLimits, fresh),
+                DeployStates = KeepForParts(e.DeployStates, fresh),
+                EngineModes = KeepForParts(e.EngineModes, fresh),
+                EngineAutoSwitch = KeepForParts(e.EngineAutoSwitch, fresh),
+                LightStates = KeepForParts(e.LightStates, fresh),
+                PanelAngles = KeepForParts(e.PanelAngles, fresh),
+                ConverterStates = KeepForConverterParts(e.ConverterStates, fresh),
+                HibernationStates = KeepForParts(e.HibernationStates, fresh),
+                HibernateOnWarp = KeepForParts(e.HibernateOnWarp, fresh),
+                ScienceStates = KeepForParts(e.ScienceStates, fresh),
+                SelectedVariants = KeepForParts(e.SelectedVariants, fresh),
+                WheelSteerEnabled = KeepForParts(e.WheelSteerEnabled, fresh),
+                WheelSteerInvert = KeepForParts(e.WheelSteerInvert, fresh),
+                WheelSteerAutoAdjust = KeepForParts(e.WheelSteerAutoAdjust, fresh),
+                GrappleFreePivot = KeepForParts(e.GrappleFreePivot, fresh),
+                ActionAssignmentsByPart = KeepForParts(e.ActionAssignmentsByPart, fresh),
+                BrokenParts = KeepForParts(e.BrokenParts, fresh),
+                ServoStates = KeepForParts(e.ServoStates, fresh),
+                InventoryStates = KeepForParts(e.InventoryStates, fresh),
+                CoreEnergies = KeepForParts(e.CoreEnergies, fresh),
+                DockedNames = KeepForParts(e.DockedNames, fresh),
+                Crew = KeepForParts(e.Crew, fresh),
+                ControlPartId = KeepControlPart(e.ControlPartId, fresh),
+            };
+        }
+        _vessels[index] = next;
+        return delta;
+    }
+
     /// <summary>Replace the whole record at <paramref name="index"/> (plan 697: a released asteroid piece becomes an asteroid vessel again; a failed grab puts the asteroid's own record back).</summary>
     public void ReplaceEntry(int index, WorldVessel entry)
     {
