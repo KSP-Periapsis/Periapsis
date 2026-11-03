@@ -241,7 +241,6 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<ConverterRun>();
         var runs = new List<ConverterRun>();
         var byName = ConverterEntriesByPartName;
-        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1386: an ore converter's recipe scales by T * m
         foreach (var part in parts)
         {
             if (part.PartName is { } name && byName.TryGetValue(name, out var modules))
@@ -249,7 +248,7 @@ public sealed partial class DemoFreePlaySession
                 foreach (var module in modules)
                 {
                     if (states.TryGetValue(ConverterKey.Converter(part.PartInstanceId, module.ModuleIndex), out var on) && on)
-                        runs.Add(new ConverterRun(part.PartInstanceId, module, 1.0, module.ThermalEfficiency is null ? 1.0 : engineer)); // a fuel cell (no thermal curve) has no engineer bonus
+                        runs.Add(new ConverterRun(part.PartInstanceId, module, 1.0, CrewFactor(entry, module.Specialist))); // plans 1386, 1458: the module's own crew factor (a fuel cell has none)
                 }
             }
         }
@@ -269,8 +268,15 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Test and harness seam (plan 1385): when set, every vessel counts as carrying an engineer of this level, so a drill's m (and heat) does not depend on the roster.</summary>
     public int? EngineerLevelOverride { get; set; }
 
-    /// <summary>The level of the highest-level engineer aboard a vessel (any seat, command seats included), or null with none (plan 1383).</summary>
-    private int? BestEngineerLevel(WorldVessel entry)
+    /// <summary>
+    /// The crew factor of a module (plans 1383, 1386, 1458): 1 for a module with no <see cref="SpecialistBonus"/> (the fuel cells), else the bonus at the best level aboard of a person whose
+    /// trait has the module's <c>ExperienceEffect</c>. With the game's crew experience off everyone counts as top level (<see cref="ExperienceOf(CrewMember)"/>).
+    /// </summary>
+    private double CrewFactor(WorldVessel entry, SpecialistBonus? bonus) =>
+        bonus is null ? 1.0 : bonus.Multiplier(BestSkillLevel(entry, bonus.Effect));
+
+    /// <summary>The level of the highest-level person aboard a vessel (any seat, command seats included) whose trait carries the effect, or null with none. The install's trait file says which trait has it (the engineer, for the converter and drill skills).</summary>
+    private int? BestSkillLevel(WorldVessel entry, string effect)
     {
         if (EngineerLevelOverride is { } forced)
             return forced;
@@ -278,14 +284,20 @@ public sealed partial class DemoFreePlaySession
         if (entry.Crew is not { } aboard)
             return null;
         foreach (var name in aboard.Values.SelectMany(n => n))
-            if (Roster.Find(name) is { Role: CrewRole.Engineer } engineer)
+            if (Roster.Find(name) is { } person && TraitHasEffect(person.Role, effect))
             {
-                var level = ExperienceOf(engineer).Level;
+                var level = ExperienceOf(person).Level;
                 if (best is null || level > best)
                     best = level;
             }
         return best;
     }
+
+    // Without the trait file (a session built with no install) the engineer is taken to carry the converter and drill skills, as Traits.cfg gives them.
+    private bool TraitHasEffect(CrewRole role, string effect) =>
+        CrewTraitCatalogue is { } catalogue
+            ? catalogue.Find(CrewTraits.TraitName(role))?.Find(effect) is not null
+            : role == CrewRole.Engineer;
 
     /// <summary>The running surface drills of a vessel: switched on, deployed, landed; with the abundance where it sits.</summary>
     private IReadOnlyList<HarvesterRun> RunningHarvesters(WorldVessel entry, bool landed)
@@ -294,7 +306,6 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<HarvesterRun>();
         var runs = new List<HarvesterRun>();
         var byName = HarvesterEntriesByPartName;
-        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1383
         foreach (var part in parts)
         {
             if (part.PartName is not { } name || !byName.TryGetValue(name, out var modules)
@@ -303,7 +314,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var module in modules)
             {
                 if (states.TryGetValue(ConverterKey.Harvester(part.PartInstanceId, module.ModuleIndex), out var on) && on)
-                    runs.Add(new HarvesterRun(part.PartInstanceId, module, AbundanceAt(entry, module.ResourceName), 1.0, engineer));
+                    runs.Add(new HarvesterRun(part.PartInstanceId, module, AbundanceAt(entry, module.ResourceName), 1.0, CrewFactor(entry, module.Specialist)));
             }
         }
         return runs;
@@ -419,7 +430,7 @@ public sealed partial class DemoFreePlaySession
             var f = on && vesselIndex == PrimaryVesselIndex && _lastModuleFractions.TryGetValue(key, out var last) ? last : 0.0;
             // Plan 1386: inputs and outputs both run at T * m (m only for an ore converter).
             var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
-            var load = thermal * (module.ThermalEfficiency is null ? 1.0 : DrillEngineer.Multiplier(BestEngineerLevel(entry)));
+            var load = thermal * CrewFactor(entry, module.Specialist);
             var inputs = new List<ConversionRate>(module.Inputs.Count);
             foreach (var input in module.Inputs)
                 inputs.Add(new ConversionRate(input.ResourceName, f * input.Ratio * load));
@@ -474,7 +485,7 @@ public sealed partial class DemoFreePlaySession
             if (string.Equals(input.ResourceName, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
                 ec += input.Ratio;
         var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
-        var load = thermal * DrillEngineer.Multiplier(BestEngineerLevel(entry)); // plan 1383: T * m
+        var load = thermal * CrewFactor(entry, module.Specialist); // plans 1383, 1458: T * m
         return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * load, f * ec * load, module.HarvestThreshold);
     }
 }

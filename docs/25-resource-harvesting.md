@@ -323,7 +323,7 @@ Source: https://wiki.kerbalspaceprogram.com/wiki/Convert-O-Tron_250 (owner-opene
 5 % of the listed rate; the highest-level engineer aboard sets it by the same table as the drill (§10.1: level 0 25 % up to level 5 125 %); one engineer serves
 any number of converters. The effective rate (T x m) multiplies **every** input and output of the recipe: electric charge, ore, and the fuel made.
 `ResourceConverterSystem.Step` takes `load = ConverterRun.Efficiency x ConverterRun.EngineerMultiplier` for both sides; the session gives m
-(`DrillEngineer.Multiplier`) to a module that has a `ThermalEfficiency` curve (the ore processors) and 1 to the fuel cells, which no engineer works.
+(from the module's own keys, plan 1458: `SpecialistBonus`, base `SpecialistBonusBase` 0.05 plus `SpecialistEfficiencyFactor` 0.2 x (level + 1) of the best person aboard whose trait has the module's `ExperienceEffect`, in `Traits.cfg` the engineer's `ConverterSkill` and `DrillSkill`; the fuel cells say `UseSpecialistBonus = false` and get 1).
 Check, large converter, three Lf+Ox recipes, level 5, T = 1: 3 x 30 x 1.25 = 112.5 EC/s, 3 x 0.45 x 1.25 = 1.6875 LF/s, 3 x 0.55 x 1.25 = 2.0625 Ox/s
 (`ConverterEngineerTests`). A module with load 0 (T = 0) takes and makes nothing (the earlier reading still drew its full charge and ore).
 Heat does **not** scale with m for a converter: the wiki gives 200 kW per running conversion whatever the staffing (the config's `MaxCoolant` 200, goal 1000 K

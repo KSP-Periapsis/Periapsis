@@ -29,6 +29,7 @@ public readonly record struct ConverterFlow(
 /// <param name="ConverterName">The module's <c>ConverterName</c> (a localisation tag or plain text), or null.</param>
 /// <param name="AutoShutdown">The module's <c>AutoShutdown</c> flag (true on the ore processors), kept; nothing reads it yet.</param>
 /// <param name="ThermalEfficiency">Plan 394: the module's <c>ThermalEfficiency</c> curve (core temperature in kelvin to an output multiplier), or null when it names none (the fuel cells): then the multiplier is 1.</param>
+/// <param name="Specialist">Plan 1458: the module's crew factor keys, or null when it uses none (<c>UseSpecialistBonus = false</c>, the fuel cells): then there is no crew factor.</param>
 public sealed record ResourceConverterEntry(
     IReadOnlyList<ConverterFlow> Inputs,
     IReadOnlyList<ConverterFlow> Outputs,
@@ -36,7 +37,8 @@ public sealed record ResourceConverterEntry(
     int ModuleIndex = 0,
     string? ConverterName = null,
     bool AutoShutdown = false,
-    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null,
+    SpecialistBonus? Specialist = null);
 
 /// <summary>
 /// Reads <c>ModuleResourceConverter</c> from part definitions (docs/22 §1.3, plan 195 M1 census: 4 of 516 parts).
@@ -164,7 +166,7 @@ public static class ResourceConverterData
             inputs, outputs, fill, moduleIndex,
             convName.Count > 0 && !string.IsNullOrWhiteSpace(convName[0]) ? convName[0].Trim() : null,
             auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
-            ReadThermalEfficiency(module));
+            ReadThermalEfficiency(module), SpecialistBonus.Read(module));
         return true;
     }
 

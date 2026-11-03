@@ -334,10 +334,9 @@ public sealed partial class DemoFreePlaySession
             rock = rock with { CurrentMassTonnes = pendingMass };
 
         // Plan 1385: the rock drill is the surface drill's run with the rock as its source; the step, the heat and T x m are the shared ones.
-        var engineer = DrillEngineer.Multiplier(BestEngineerLevel(entry));
         var runs = new List<HarvesterRun>(running.Count);
         foreach (var (id, drill) in running)
-            if (AsteroidDrillSystem.ToRun(id, rp.PartInstanceId, inventory, rock, drill, 1.0, engineer) is { } run)
+            if (AsteroidDrillSystem.ToRun(id, rp.PartInstanceId, inventory, rock, drill, 1.0, CrewFactor(entry, drill.Specialist)) is { } run)
                 runs.Add(run);
         if (runs.Count == 0)
         {

@@ -204,6 +204,18 @@ public class Science405LabTests
     }
 
     [Fact]
+    public void Each_scientist_level_adds_a_quarter_of_level_zeros_speed_as_the_lab_modules_scientistBonus_says()
+    {
+        // Plan 1458: the install's lab says "scientistBonus = 0.25" per star. The MPL page's table is that (speed 1 + 0.25 x level times the level-0 rate, so 1 to 2.25),
+        // and level 0 works (it counts, 0.108 %). The Scientist page's "5x ... 21x speed" (levels 1 to 5, a 2019 stub) is not the install's number and is not used.
+        for (var level = 0; level <= 5; level++)
+            Assert.Equal(1.0 + 0.25 * level, ScienceLabRules.DailyFraction(level) / ScienceLabRules.DailyFraction(0), 9);
+        // Two scientists work at once and their shares add; a third has no seat (the lab holds two) and is not a rule of this function's.
+        Assert.Equal(ScienceLabRules.DailyFraction(2) + ScienceLabRules.DailyFraction(5),
+            -System.Math.Log(1.0 - ScienceLabRules.DataUsed(1000, new[] { 2, 5 }, ScienceLabRules.DaySeconds) / 1000.0), 9);
+    }
+
+    [Fact]
     public void The_lab_rules_match_the_wiki_examples()
     {
         // [P] https://wiki.kerbalspaceprogram.com/wiki/Mobile_Processing_Lab_MPL-LG-2: 100 science at the Moon's surface gives 138 data, in its orbit 125.

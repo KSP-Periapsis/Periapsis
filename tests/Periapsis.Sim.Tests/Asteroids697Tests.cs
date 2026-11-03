@@ -94,6 +94,10 @@ public class Asteroids697Tests
             MODULE
             {
                 name = ModuleAsteroidDrill
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = DrillSkill
                 DirectAttach = false
                 PowerConsumption = 0.3
                 Efficiency = 1

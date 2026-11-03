@@ -36,6 +36,10 @@ public class Harvesting208Tests
             MODULE
             {
                 name = ModuleResourceHarvester
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = DrillSkill
                 HarvesterType = 0
                 Efficiency = 0.3
                 ResourceName = Ore
@@ -573,8 +577,8 @@ public class Harvesting208Tests
         var pool = Pool(s);
         Run(s, 1.0);
 
-        // Plan 1383 [P]: these craft carry no engineer, so m = 5 % (DrillEngineer.NoEngineer) scales both the ore and the charge.
-        const double m = DrillEngineer.NoEngineer;
+        // Plan 1383 [P]: these craft carry no engineer, so m = 5 % (SpecialistBonus.StockBase) scales both the ore and the charge.
+        const double m = SpecialistBonus.StockBase;
         Assert.Equal(ore + 0.024 * m, Amount(s, "Ore"), 6);
         Assert.Equal(pool - MiniDrillCharge * m, Pool(s), 4);
         Assert.Equal(MiniDrillCharge * m, s.LastEcDrawRate, 6); // the draw lands in the electrical step's own accounting
@@ -656,7 +660,7 @@ public class Harvesting208Tests
         s.World.SetLastEcAdvanceUt(P, s.World.UniversalTime - 100.0);
         s.OnVesselSwitched();
         // 100 s of the landed vessel at 0.3 x 0.08 ore/s.
-        Assert.Equal(ore + 100 * 0.024 * DrillEngineer.NoEngineer, Amount(s, "Ore"), 2); // no engineer aboard: m = 5 % (plan 1383)
+        Assert.Equal(ore + 100 * 0.024 * SpecialistBonus.StockBase, Amount(s, "Ore"), 2); // no engineer aboard: m = 5 % (plan 1383)
     }
 
     // ── A processor in the session ────────────────────────────────────────────────
@@ -819,7 +823,7 @@ public class Harvesting208Tests
         var rich = Session(Craft(), abundance: ResourceAbundanceTable.Create("Ore", (3, 3)));
         DeployAndStart(rich);
         Run(rich, 1.0);
-        Assert.Equal(MiniDrillEfficiency * 0.03 * DrillEngineer.NoEngineer, Amount(rich, "Ore"), 6); // no engineer aboard: m = 5 % (plan 1383)
+        Assert.Equal(MiniDrillEfficiency * 0.03 * SpecialistBonus.StockBase, Amount(rich, "Ore"), 6); // no engineer aboard: m = 5 % (plan 1383)
     }
 
     [Fact]

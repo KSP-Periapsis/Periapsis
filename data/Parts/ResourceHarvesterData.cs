@@ -26,7 +26,8 @@ public sealed record ResourceHarvesterEntry(
     double HarvestThreshold,
     IReadOnlyList<ConverterFlow> Inputs,
     bool AutoShutdown,
-    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null,
+    SpecialistBonus? Specialist = null);
 
 /// <summary>Reads <c>ModuleResourceHarvester</c> from part definitions (docs/25 §2).</summary>
 public static class ResourceHarvesterData
@@ -106,7 +107,7 @@ public static class ResourceHarvesterData
         entry = new ResourceHarvesterEntry(
             index, resource[0].Trim(), type, efficiency, threshold, inputs,
             auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
-            ResourceConverterData.ReadThermalEfficiency(node));
+            ResourceConverterData.ReadThermalEfficiency(node), SpecialistBonus.Read(node));
         return true;
     }
 

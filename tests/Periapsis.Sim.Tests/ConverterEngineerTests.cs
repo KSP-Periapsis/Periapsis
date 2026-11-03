@@ -20,6 +20,10 @@ public class ConverterEngineerTests
             {
                 name = ModuleResourceConverter
                 ConverterName = Lf+Ox
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = ConverterSkill
                 INPUT_RESOURCE
                 {
                     ResourceName = Ore
@@ -84,7 +88,7 @@ public class ConverterEngineerTests
     [Fact]
     public void With_no_crew_the_recipe_runs_at_five_percent()
     {
-        var r = ThreeRecipes(DrillEngineer.Multiplier(null));
+        var r = ThreeRecipes(StockSpecialist.Multiplier(null));
         Assert.Equal(3 * 30 * 0.05, r.ElectricChargeUsed, 9);
         Assert.Equal(3 * 0.45 * 0.05, Amount(r, "LiquidFuel"), 9);
         Assert.Equal(1000 - 3 * 0.5 * 0.05, Amount(r, "Ore"), 9);
@@ -93,7 +97,7 @@ public class ConverterEngineerTests
     [Fact]
     public void A_level_five_engineer_gives_the_wiki_maximum_rate_for_three_recipes()
     {
-        var r = ThreeRecipes(DrillEngineer.Multiplier(5));
+        var r = ThreeRecipes(StockSpecialist.Multiplier(5));
         Assert.Equal(112.5, r.ElectricChargeUsed, 9);
         Assert.Equal(1.6875, Amount(r, "LiquidFuel"), 9);
         Assert.Equal(2.0625, Amount(r, "Oxidizer"), 9);
@@ -138,6 +142,10 @@ public class ConverterEngineerTests
             {
                 name = ModuleResourceConverter
                 ConverterName = Ore
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = ConverterSkill
                 INPUT_RESOURCE
                 {
                     ResourceName = Ore

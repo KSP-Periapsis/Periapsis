@@ -7,14 +7,14 @@ namespace Periapsis.Sim.Resources;
 /// <summary>
 /// One running converter module: which part it is on and what it does (the module index is on the entry). <paramref name="Efficiency"/>
 /// is the thermal efficiency T of its core now (plan 394, <see cref="CoreHeatModel"/>). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard
-/// (<see cref="DrillEngineer"/>), 1 for a converter no engineer works (a fuel cell). Plan 1386 [P]: every input and output of the recipe scales by T * m
+/// (<see cref="Periapsis.Data.Parts.SpecialistBonus"/>, plan 1458), 1 for a module with no crew factor (a fuel cell). Plan 1386 [P]: every input and output of the recipe scales by T * m
 /// (wiki: the effective rate "affects energy, ore consumption, and fuel production"); the earlier reading scaled only the outputs, by T.
 /// </summary>
 public readonly record struct ConverterRun(string PartInstanceId, ResourceConverterEntry Entry, double Efficiency = 1.0, double EngineerMultiplier = 1.0);
 
 /// <summary>
 /// One running surface drill (plan 208): which part, what it digs and the abundance where the vessel sits. <paramref name="Efficiency"/>
-/// is its core's thermal efficiency T now (plan 394). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard (<see cref="DrillEngineer"/>, plan 1383);
+/// is its core's thermal efficiency T now (plan 394). <paramref name="EngineerMultiplier"/> is m, the best engineer aboard (<see cref="Periapsis.Data.Parts.SpecialistBonus"/>, plans 1383, 1458);
 /// the ore dug and the charge taken both scale with T * m (the earlier reading, plan 394, scaled the ore by T only and left the charge fixed).
 /// </summary>
 /// <remarks>

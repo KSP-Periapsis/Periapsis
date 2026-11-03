@@ -171,6 +171,10 @@ public class ElectricChargePartTwo394Tests
             MODULE
             {
                 name = ModuleResourceHarvester
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = DrillSkill
                 HarvesterType = 0
                 Efficiency = 0.3
                 ResourceName = Ore
@@ -520,7 +524,7 @@ public class ElectricChargePartTwo394Tests
         Run(s, 1.0);
         var firstSecondOre = Amount(s, "Ore") - ore0;
         Assert.True(firstSecondOre > 0, "the drill digs a little while cold");
-        var m = DrillEngineer.Multiplier(HeatTestEngineerLevel); // plan 1385: heat scales with m, so these flights carry an engineer
+        var m = StockSpecialist.Multiplier(HeatTestEngineerLevel); // plan 1385: heat scales with m, so these flights carry an engineer
         Assert.True(firstSecondOre < 0.25 * 0.3 * 0.08 * m, $"cold drill dug {firstSecondOre}, expected under a quarter of 0.024 x m /s");
 
         // Fifteen minutes of running with a radiator: the core is at its goal and held there, the drill near full rate.

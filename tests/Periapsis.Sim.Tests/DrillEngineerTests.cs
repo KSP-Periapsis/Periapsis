@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Linq;
+using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.SpaceObjects;
@@ -10,8 +11,36 @@ using Xunit;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>Plan 1383 [P]: the drill's ore and charge scale with T * m, m the best engineer aboard (wiki 'Drill-O-Matic' Mining Excavator).</summary>
+internal static class StockSpecialist
+{
+    private static readonly SpecialistBonus Bonus = new("DrillSkill", SpecialistBonus.StockBase, SpecialistBonus.StockFactor);
+
+    public static double Multiplier(int? level) => Bonus.Multiplier(level);
+}
+
 public class DrillEngineerTests
 {
+    private static ConfigNode Module(string keys) =>
+        ConfigParser.Parse("PART\n{\nMODULE\n{\nname = ModuleResourceConverter\n" + keys + "\n}\n}").File!.Nodes.First().Nodes.First();
+
+    [Fact]
+    public void The_bonus_reads_the_modules_own_keys_and_effect()
+    {
+        var bonus = SpecialistBonus.Read(Module("UseSpecialistBonus = true\nSpecialistBonusBase = 0.1\nSpecialistEfficiencyFactor = 0.5\nExperienceEffect = ConverterSkill"))!;
+        Assert.Equal("ConverterSkill", bonus.Effect);
+        Assert.Equal(0.1, bonus.Multiplier(null), 9);
+        Assert.Equal(0.1 + 0.5 * 3, bonus.Multiplier(2), 9); // base + factor x (level + 1)
+        Assert.Equal(0.1 + 0.5 * 6, bonus.Multiplier(9), 9); // above level 5 takes level 5's
+    }
+
+    [Fact]
+    public void A_module_that_does_not_use_the_bonus_or_names_no_effect_has_no_crew_factor()
+    {
+        Assert.Null(SpecialistBonus.Read(Module("UseSpecialistBonus = false\nSpecialistBonusBase = 0.05\nSpecialistEfficiencyFactor = 0.2\nExperienceEffect = ConverterSkill")));
+        Assert.Null(SpecialistBonus.Read(Module("UseSpecialistBonus = true\nSpecialistBonusBase = 0.05\nSpecialistEfficiencyFactor = 0.2")));
+        Assert.Null(SpecialistBonus.Read(Module("ConverterName = Fuel cell")));
+    }
+
     [Theory]
     [InlineData(null, 0.05)]
     [InlineData(0, 0.25)]
@@ -21,7 +50,7 @@ public class DrillEngineerTests
     [InlineData(4, 1.05)]
     [InlineData(5, 1.25)]
     public void The_multiplier_follows_the_wiki_table(int? level, double expected) =>
-        Assert.Equal(expected, DrillEngineer.Multiplier(level), 9);
+        Assert.Equal(expected, StockSpecialist.Multiplier(level), 9);
 
     private static ResourceHarvesterEntry RadialDrill()
     {
@@ -32,6 +61,10 @@ public class DrillEngineerTests
                 MODULE
                 {
                     name = ModuleResourceHarvester
+                    UseSpecialistBonus = true
+                    SpecialistEfficiencyFactor = 0.2
+                    SpecialistBonusBase = 0.05
+                    ExperienceEffect = DrillSkill
                     HarvesterType = 0
                     Efficiency = 1.5
                     ResourceName = Ore
@@ -81,6 +114,10 @@ public class DrillEngineerTests
             MODULE
             {
                 name = ModuleAsteroidDrill
+                UseSpecialistBonus = true
+                SpecialistEfficiencyFactor = 0.2
+                SpecialistBonusBase = 0.05
+                ExperienceEffect = DrillSkill
                 Efficiency = 5
                 PowerConsumption = 1.5
                 ImpactRange = 5

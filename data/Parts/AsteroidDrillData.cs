@@ -18,7 +18,8 @@ namespace Periapsis.Data.Parts;
 /// <param name="ThermalEfficiency">Plan 1385: the module's <c>ThermalEfficiency</c> curve (the same one as the part's surface harvester), or null.</param>
 public sealed record AsteroidDrillEntry(
     double Efficiency, double PowerConsumption, double ImpactRangeMetres, bool DirectAttach,
-    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null,
+    SpecialistBonus? Specialist = null);
 
 /// <summary>Reads <c>ModuleAsteroidDrill</c> from part definitions (docs/41 §6.2).</summary>
 public static class AsteroidDrillData
@@ -44,7 +45,7 @@ public static class AsteroidDrillData
             var direct = node.GetValues("DirectAttach");
             return new AsteroidDrillEntry(efficiency, System.Math.Max(0.0, power), System.Math.Max(0.0, range),
                 direct.Count > 0 && string.Equals(direct[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
-                ResourceConverterData.ReadThermalEfficiency(node));
+                ResourceConverterData.ReadThermalEfficiency(node), SpecialistBonus.Read(node));
         }
         return null;
     }
