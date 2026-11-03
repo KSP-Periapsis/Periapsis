@@ -620,6 +620,21 @@ public class PartGeometryCollision114Tests
     }
 
     [Fact]
+    public void Session_docking_pair_turned_30_degrees_does_not_latch()
+    {
+        var s = CreateDockingSession(separationMetres: 6.9);
+        var st = PairState(s);
+        Assert.True(s.TryPrimaryPhys(out _, out _));
+        // Turn the primary about an axis across the line by 30 degrees (the faces then miss being opposed by 30 degrees; no torque authority is needed, the attitude is set).
+        var across = System.Math.Abs(st.Line.X) < 0.9 ? Vec3.Cross(st.Line, Vec3.UnitX).Normalized : Vec3.Cross(st.Line, Vec3.UnitY).Normalized;
+        s.SetPrimaryAttitude((Quat.FromAxisAngle(across, 30.0 * System.Math.PI / 180.0) * s.EffectiveAttitude).Normalized);
+        Assert.True(s.NudgePrimary(Vec3.Zero, st.VelocityB + st.Line * 0.3 - st.VelocityA));
+        for (var i = 0; i < 1500; i++)
+            s.Step(0.02);
+        Assert.Equal(2, s.World.Vessels.Count);
+    }
+
+    [Fact]
     public void Session_non_port_part_of_the_other_vessel_placed_into_a_tank_is_pushed_out()
     {
         var s = CreateDockingSession(separationMetres: 40.0);

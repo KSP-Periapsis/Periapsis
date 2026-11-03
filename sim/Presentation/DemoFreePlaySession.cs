@@ -6198,6 +6198,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return skip;
     }
 
+    /// <summary>Plan 1422: the latch limits of the port part with this id (its <c>ModuleDockingNode</c>, absent keys the default).</summary>
+    private DockingMagnet.LatchSpec LatchSpecOf(IReadOnlyList<CraftAssemblyPart>? parts, string? partInstanceId)
+    {
+        if (parts is not null && partInstanceId is not null && _partCatalogueByName is not null)
+            foreach (var p in parts)
+                if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                    return _partCatalogueByName.TryGetValue(p.PartName, out var def) && DockingMagnet.LatchSpec.FromPart(def) is { } s ? s : DockingMagnet.LatchSpec.Default;
+        return DockingMagnet.LatchSpec.Default;
+    }
+
     private void ApplyDockingMagnet(BodyRecord body, double deltaTime)
     {
         if (_flight?.ActivePhysics is not { } primary || _unpacked.Count == 0)
@@ -6218,7 +6228,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 continue;
             if (!DockingMagnet.TryBestPair(
                     portsA, attA, primary.Position, portsB, attB, other.Position,
-                    out var fromAtoB, out var dist))
+                    out var fromAtoB, out var dist, out var latchPortA, out var latchPortB))
             {
                 _undockHoldIndices.Remove(index); // clear of the pull range: the hold is over (plan 1407)
                 continue;
@@ -6226,7 +6236,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (_undockHoldIndices.Contains(index))
                 continue;
 
-            var force = DockingMagnet.AttractiveForceOnA(fromAtoB, dist);
+            // Plan 1422: it latches only when the faces are nearly straight and the closing is slow; otherwise the magnet pulls and nothing latches.
+            // The pull does not speed the pair past 80 % of the latch speed limit (it would otherwise carry a gentle approach over the limit and refuse its own capture).
+            var latchSpec = DockingMagnet.LatchSpec.Stricter(LatchSpecOf(World.Vessels[PrimaryVesselIndex].AssemblyParts, latchPortA.PartInstanceId),
+                LatchSpecOf(World.Vessels[index].AssemblyParts, latchPortB.PartInstanceId));
+            var force = (other.Velocity - primary.Velocity).Magnitude < 0.8 * latchSpec.MaxRelativeSpeed
+                ? DockingMagnet.AttractiveForceOnA(fromAtoB, dist)
+                : Vec3.Zero;
             if (primary.Mass > 0)
                 primary = primary with { Velocity = primary.Velocity + force * (deltaTime / primary.Mass) };
             if (other.Mass > 0)
@@ -6234,7 +6250,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _unpacked[index] = other;
             changedPrimary = true;
 
-            if (dist <= DockingMagnet.CaptureRangeMetres)
+            if (DockingMagnet.CanLatch(latchSpec, dist, attA.Rotate(latchPortA.BodyOut), attB.Rotate(latchPortB.BodyOut), other.Velocity - primary.Velocity))
                 _pendingAutoCaptureIndex = index;
         }
 

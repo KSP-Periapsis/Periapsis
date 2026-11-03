@@ -21,6 +21,59 @@ public static class DockingMagnet
 
     public readonly record struct Port(Vec3 BodyPosition, Vec3 BodyOut, string? PartInstanceId = null);
 
+    /// <summary>
+    /// A docking port's latch limits (plan 1422): read from its <c>ModuleDockingNode</c> keys, <c>captureRange</c>, <c>captureMinFwdDot</c> and <c>captureMaxRvel</c>.
+    /// The stock port files carry none of them and no public source available here gives a default, so absent ones are <see cref="Default"/>: a latch limit of 5 degrees
+    /// (<c>cos 5° = 0.9962</c>, owner's design choice 2026-11-02: "it is a game after all") and 1 m/s, with the capture range the magnet already had. The roll is not checked.
+    /// </summary>
+    public readonly record struct LatchSpec(double CaptureRangeMetres, double MinFacingDot, double MaxRelativeSpeed)
+    {
+        public static readonly LatchSpec Default = new(DockingMagnet.CaptureRangeMetres, System.Math.Cos(5.0 * System.Math.PI / 180.0), 1.0);
+
+        /// <summary>The spec the part's <c>ModuleDockingNode</c> says, absent keys from <see cref="Default"/>; null when the part has none.</summary>
+        public static LatchSpec? FromPart(Periapsis.Data.Parts.PartDefinition def)
+        {
+            foreach (var node in def.SourceNode.Nodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || !string.Equals(names[0].Trim(), "ModuleDockingNode", StringComparison.Ordinal))
+                    continue;
+                return new LatchSpec(
+                    Read(node, "captureRange", Default.CaptureRangeMetres),
+                    Read(node, "captureMinFwdDot", Default.MinFacingDot),
+                    Read(node, "captureMaxRvel", Default.MaxRelativeSpeed));
+            }
+            return null;
+        }
+
+        private static double Read(Periapsis.Data.Config.ConfigNode node, string key, double fallback)
+        {
+            var values = node.GetValues(key);
+            return values.Count > 0
+                && double.TryParse(values[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+                && !double.IsNaN(v) && !double.IsInfinity(v)
+                ? v
+                : fallback;
+        }
+
+        /// <summary>The stricter of two ports' limits (a pair latches only when both would).</summary>
+        public static LatchSpec Stricter(in LatchSpec a, in LatchSpec b) => new(
+            System.Math.Min(a.CaptureRangeMetres, b.CaptureRangeMetres),
+            System.Math.Max(a.MinFacingDot, b.MinFacingDot),
+            System.Math.Min(a.MaxRelativeSpeed, b.MaxRelativeSpeed));
+    }
+
+    /// <summary>
+    /// The latch test (plan 1422): within the capture range, faces aligned (each port's axis against the other's, cosine at least <c>MinFacingDot</c>) and the relative speed under the limit.
+    /// Outside that the magnet still pulls but nothing latches.
+    /// </summary>
+    public static bool CanLatch(in LatchSpec spec, double distance, Vec3 outA, Vec3 outB, Vec3 relativeVelocity) =>
+        distance <= spec.CaptureRangeMetres
+        && Vec3.Dot(outA.Normalized, outB.Normalized * -1.0) >= spec.MinFacingDot
+        && relativeVelocity.Magnitude <= spec.MaxRelativeSpeed;
+
     /// <summary>A docking port's node in the part's own frame (plan 1410): where the mating face stands (metres from the part origin) and the unit axis it faces out along. See <c>DockingNodeData</c>.</summary>
     public readonly record struct DockNode(Vec3 Position, Vec3 Axis)
     {

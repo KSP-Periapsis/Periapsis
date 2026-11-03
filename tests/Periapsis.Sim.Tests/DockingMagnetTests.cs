@@ -48,6 +48,22 @@ public sealed class DockingMagnetTests
     }
 
     [Fact]
+    public void Latch_needs_faces_nearly_straight_and_slow_closing()
+    {
+        var spec = DockingMagnet.LatchSpec.Default;
+        var outA = Vec3.UnitZ;
+        var straight = Vec3.UnitZ * -1.0;
+        Assert.True(DockingMagnet.CanLatch(spec, 0.5, outA, straight, new Vec3(0, 0, -0.3)));
+        var d = 30.0 * System.Math.PI / 180.0;
+        var tilted30 = new Vec3(System.Math.Sin(d), 0, -System.Math.Cos(d));
+        Assert.False(DockingMagnet.CanLatch(spec, 0.5, outA, tilted30, new Vec3(0, 0, -0.3)));
+        var d4 = 4.0 * System.Math.PI / 180.0;
+        Assert.True(DockingMagnet.CanLatch(spec, 0.5, outA, new Vec3(System.Math.Sin(d4), 0, -System.Math.Cos(d4)), Vec3.Zero));
+        Assert.False(DockingMagnet.CanLatch(spec, 0.5, outA, straight, new Vec3(0, 0, -3.0)));
+        Assert.False(DockingMagnet.CanLatch(spec, 1.5, outA, straight, Vec3.Zero));
+    }
+
+    [Fact]
     public void DockingPort_name_matches_stock_jr()
     {
         Assert.True(DockingMagnet.IsDockingPort("dockingPort3"));
