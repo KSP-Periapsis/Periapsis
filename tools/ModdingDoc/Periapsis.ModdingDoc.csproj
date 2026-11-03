@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.ModdingDoc</RootNamespace>
+    <AssemblyName>Periapsis.ModdingDoc</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\data\Periapsis.Data.csproj" />
+    <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -65,6 +65,17 @@ public static partial class ExprLibrary
     /// <summary>The method names, implemented or not, in name order. <c>Where</c> is among them.</summary>
     public static IReadOnlyList<string> MethodNames => MethodDefs.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
 
+    /// <summary>One overload of a global function (<paramref name="Receiver"/> is null) or method (the receiver type's name), for the modding reference (plan 1446).</summary>
+    public sealed record LibraryEntry(string Name, string? Receiver, int MinArgs, int MaxArgs, bool Implemented, string? Reason);
+
+    /// <summary>Every global function overload, in name order (implemented or not).</summary>
+    public static IReadOnlyList<LibraryEntry> GlobalEntries =>
+        GlobalDefs.OrderBy(p => p.Key, StringComparer.Ordinal).SelectMany(p => p.Value).Select(d => new LibraryEntry(d.Name, null, d.Min, d.Max, d.Body is not null, d.Unsupported)).ToList();
+
+    /// <summary>Every method overload with its receiver type, in name order (implemented or not).</summary>
+    public static IReadOnlyList<LibraryEntry> MethodEntries =>
+        MethodDefs.OrderBy(p => p.Key, StringComparer.Ordinal).SelectMany(p => p.Value).Select(d => new LibraryEntry(d.Name, d.Receiver, d.Min, d.Max, d.Body is not null, d.Unsupported)).ToList();
+
     /// <summary>What the library says of a global function name; the reason when it is <see cref="LibrarySupport.Unsupported"/>.</summary>
     public static LibrarySupport GlobalSupport(string name, out string? reason)
     {

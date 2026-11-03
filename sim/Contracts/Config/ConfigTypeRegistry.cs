@@ -62,6 +62,10 @@ public static class ConfigTypeRegistry
     /// <summary>Every known type, in kind then name order.</summary>
     public static IReadOnlyList<ConfigTypeInfo> All => Table.Values.OrderBy(t => t.Kind).ThenBy(t => t.Name, StringComparer.Ordinal).ToList();
 
+    /// <summary>Plan 1446: the keys every node of <paramref name="kind"/> may carry (so a reference can list only what a type adds).</summary>
+    public static IReadOnlySet<string> GenericKeys(ConfigNodeKind kind) =>
+        new HashSet<string>(kind switch { ConfigNodeKind.Parameter => GenericParameterKeys, ConfigNodeKind.Requirement => GenericRequirementKeys, _ => GenericBehaviourKeys }, StringComparer.Ordinal);
+
     public static ConfigTypeInfo? Find(ConfigNodeKind kind, string name) => Table.TryGetValue((kind, name), out var info) ? info : null;
 
     private static Dictionary<(ConfigNodeKind, string), ConfigTypeInfo> Build()
