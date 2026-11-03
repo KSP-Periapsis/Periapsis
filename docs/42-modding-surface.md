@@ -41,6 +41,27 @@ Order of a boot (`12` §1.2, `40` §10):
 
 A mod that needs another mod says so with `:NEEDS[Name]`; "present" means a `GameData` top-level folder of that name (spaces removed, case ignored), a `.dll` of that name, or a `:FOR[Name]` anywhere.
 
+### 2.1 Mod lists per game (plan 1449, 2026-11-03)
+
+A mod is a top-level folder of `GameData/`. `Squad` and `SquadExpansion` are always on, and so is a plugin file that sits directly in `GameData/` (it only counts as present for a `:NEEDS` gate). Each game
+keeps its own list of enabled mods in `<saves>/<game>/mods.txt` (one folder name per line, `#` lines ignored). A game made before the list existed has none and takes whatever is loaded; the first time it is
+opened it is given the loaded set, so a mod installed later is then reported as "not in this game".
+
+- **What a list leaves out.** A boot reads only the enabled folders (`ConfigDatabase.Build(..., mods)`, `ModSelection.Loaded`): parts, resources, tech nodes, experiments, contracts, strategies, traits and
+  the localisation dictionary of a disabled folder are not read, and the patch pass runs with the enabled set, so a `:NEEDS[Mod]` patch of a disabled mod does not run (its edits to stock parts are not
+  applied). On the modded test copy: no mods 516 parts, every mod 928 parts. Textures and models of a disabled folder stay on disk; nothing asks for them once their parts are gone. A disabled mod that
+  another enabled mod needs leaves that mod's parts in place without the module (reported as unsupported, `4.1`).
+- **The mod menu.** The start menu's New Game page has a Mods button (a check box per mod folder with its part count, default: what is loaded); the main menu's Mods page shows the same list and offers a restart with
+  a different selection.
+- **One set per process.** The data of a boot is built once, so a game whose list differs from the loaded set takes a restart (owner, 2026-11-03). The game restarts itself with `-mods A,B -open-game <slug>`
+  (`ModRelaunch`, `GameRelauncher`: no shell, no restart in a scripted run) and opens that game. `-mods ""` loads no mod. A new game made with other mods than the loaded ones asks first (Restart creates the game with its
+  list and restarts; Cancel creates nothing).
+- **The warning on load.** Loading a game (the Load page, Continue, Start this game) compares its list with what is installed and loaded (`ModSetDiff`). When they differ a dialog lists *missing* mods (in the
+  game, not installed), *not loaded* mods (in the game, installed) and *not in this game* mods (loaded, not in the game), with Load anyway, Restart with this game's mods (only when a restart would change
+  what is loaded; a missing mod is left out of the restart) and Cancel. After a restart for that game the dialog is not shown again. Load anyway never rewrites the game's list, so what the game was made with is not lost.
+- **Craft and saves with parts of a missing mod** load as plan 663 says: without the part, with a notice, the rest joined (`623` phase 6).
+- **Not done:** a per-game list of hidden parts in the editor; a mod's own dependency list (a mod that needs another is not switched on with it).
+
 ## 3. Patching
 
 The patch dialect (`@`, `!`, `%`, `&`, `+`, `$`, `-` operators, `:HAS`, `:NEEDS`, `:FOR`, `:BEFORE`, `:AFTER`, `:FIRST`, `:LAST`, `:FINAL`, `#$path$` references, arithmetic and regex values, `key[N]` list

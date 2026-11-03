@@ -125,7 +125,11 @@ public sealed class ConfigDatabase
     }
 
     /// <summary>Reads every <c>*.cfg</c> under <paramref name="root"/> (files parse in parallel; a failing file is recorded and does not stop the rest).</summary>
-    public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories, bool applyPatches = true)
+    /// <param name="root">The folder to read.</param>
+    /// <param name="searchOption">Recursive by default.</param>
+    /// <param name="applyPatches">False leaves the patch statements unapplied.</param>
+    /// <param name="mods">Plan 1449: the mods to read (null: every folder). A file of a mod left out is not read, and its folder is not "present" for the patches' <c>:NEEDS</c> gates.</param>
+    public static ConfigDatabase Build(string root, SearchOption searchOption = SearchOption.AllDirectories, bool applyPatches = true, ModSet? mods = null)
     {
         Guard.ThrowIfNull(root);
         var files = new List<ConfigDbFile>();
@@ -135,7 +139,7 @@ public sealed class ConfigDatabase
             foreach (var path in System.IO.Directory.EnumerateFiles(full, "*.cfg", searchOption))
             {
                 var relative = Path.GetRelativePath(full, path).Replace('\\', '/');
-                if (InPluginDataFolder(relative))
+                if (InPluginDataFolder(relative) || (mods is not null && !mods.IncludesPath(relative)))
                     continue;
                 files.Add(new ConfigDbFile(relative, path));
             }
@@ -166,7 +170,7 @@ public sealed class ConfigDatabase
         foreach (var file in files)
             if (file.Parsed && IsStockPath(file.RelativePath))
                 CollectModuleNames(file.File!.Nodes, stockModules);
-        var report = applyPatches && files.Count > 0 ? PatchApplier.Apply(files, root) : PatchReport.Empty;
+        var report = applyPatches && files.Count > 0 ? PatchApplier.Apply(files, root, mods) : PatchReport.Empty;
         return new ConfigDatabase(root, files, report) { StockModuleNames = stockModules };
     }
 
@@ -189,19 +193,21 @@ public sealed class ConfigDatabase
 
     /// <summary>
     /// The database of <paramref name="installRoot"/>'s <c>GameData</c>, built once and shared; read again when a <c>.cfg</c> file was added, removed or changed since (name, length, time).
-    /// What it holds is read-only: do not edit a node.
+    /// What it holds is read-only: do not edit a node. Plan 1449: read with <see cref="ModSelection.Loaded"/> (or <paramref name="modsOverride"/>), one copy per mod set.
     /// </summary>
-    public static ConfigDatabase ForInstall(string installRoot)
+    public static ConfigDatabase ForInstall(string installRoot, ModSet? modsOverride = null)
     {
         Guard.ThrowIfNull(installRoot);
         var gameData = Path.Combine(installRoot, "GameData");
-        var signature = Signature(gameData);
+        // Plan 1449: the mod set the process loaded (or the one asked for) is part of what was built (null: every folder).
+        var mods = modsOverride ?? ModSelection.Loaded;
+        var signature = Signature(gameData) + "|" + (mods is null ? "*" : mods.ToText());
         lock (Gate)
         {
             if (Cache.TryGetValue(gameData, out var kept) && kept.Signature == signature)
                 return kept.Database;
         }
-        var built = Build(gameData);
+        var built = Build(gameData, mods: mods);
         lock (Gate)
         {
             if (Cache.TryGetValue(gameData, out var other) && other.Signature == signature)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Save;
@@ -63,6 +64,97 @@ public sealed partial class StartMenu : Control
     /// <summary>The difficulty page's scrolling option list (the harness turns its wheel).</summary>
     public ScrollContainer DifficultyScroll => _difficultyScroll;
     private Ui.FlagPicker? _flagPicker;
+
+    // ---- plan 1449: the mods page ------------------------------------------------------------------------------------------------
+    private readonly VBoxContainer _modsPage = new();
+    private readonly ModListPanel _modPanel = new() { Name = "ModList" };
+    private readonly Label _modsNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+    private Button _modsRestart = null!;
+    private Button _modsBack = null!;
+    private Button _modsButton = null!;
+    private bool _modsFromNewGame;
+    private ModSet? _newGameMods;
+
+    /// <summary>Plan 1449: the mods installed (with part counts) and the set this process loaded; null shows no mods page content.</summary>
+    public ModMenuInfo? ModInfo { get; init; }
+
+    /// <summary>Plan 1449: the mods the new game is made with: the loaded set until the player changes it on the mods page.</summary>
+    public ModSet NewGameMods => _newGameMods ?? ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
+
+    /// <summary>Plan 1449: raised when the player asks, on the main menu's mods page, to restart with the ticked mods.</summary>
+    public event Action<ModSet>? RestartWithModsRequested;
+
+    /// <summary>True while the mods page is shown.</summary>
+    public bool ModsPageVisible => _modsPage.Visible;
+
+    /// <summary>The mod list on the mods page (the harness ticks it).</summary>
+    public ModListPanel ModPanel => _modPanel;
+
+    /// <summary>The mods page's restart button (visible when the main menu's page has a selection that differs from the loaded set).</summary>
+    public Button ModsRestartButton => _modsRestart;
+
+    /// <summary>The New Game page's button that opens the mods page.</summary>
+    public Button ModsButton => _modsButton;
+
+    /// <summary>The line under the mods page's list.</summary>
+    public string ModsNoteText => _modsNote.Text;
+
+    /// <summary>Opens the mods page: from the New Game page (<paramref name="fromNewGame"/>: the ticks are the new game's) or from the main menu (the ticks are what a restart would load).</summary>
+    public void OpenMods(bool fromNewGame)
+    {
+        _modsFromNewGame = fromNewGame;
+        var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
+        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : loaded);
+        _modsBack.Text = fromNewGame ? "Done" : "Back";
+        UpdateModsNote();
+        ShowPage(_modsPage);
+    }
+
+    private void UpdateModsNote()
+    {
+        var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
+        var selected = _modPanel.Selected;
+        if (_modsFromNewGame)
+        {
+            _newGameMods = selected;
+            _modsRestart.Visible = false;
+            _modsNote.Text = selected.Equals(loaded)
+                ? "The new game uses the mods that are loaded now."
+                : "The new game needs a restart: the game restarts with these mods when it is created.";
+        }
+        else
+        {
+            _modsRestart.Visible = !selected.Equals(loaded);
+            _modsNote.Text = selected.Equals(loaded)
+                ? "These are the mods loaded now. Each game keeps its own list; the New Game page picks the list of a new game."
+                : "Mods are read when the game starts: pick them here and restart to load them.";
+        }
+        RefreshModsButton();
+    }
+
+    private void RefreshModsButton()
+    {
+        if (_modsButton is null)
+            return;
+        var installed = ModInfo?.Installed.Count ?? 0;
+        _modsButton.Text = $"Mods: {NewGameMods.Folders.Count} of {installed} on";
+    }
+
+    private void BuildMods()
+    {
+        _modsPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _modsPage.AddChild(UiKit.Section("Mods"));
+        _modPanel.SelectionChanged += UpdateModsNote;
+        _modsPage.AddChild(_modPanel);
+        _modsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _modsPage.AddChild(_modsNote);
+        _modsRestart = MenuButton("Restart with these mods", () => RestartWithModsRequested?.Invoke(_modPanel.Selected));
+        _modsRestart.Name = "ModsRestart";
+        _modsPage.AddChild(_modsRestart);
+        _modsBack = MenuButton("Back", () => ShowPage(_modsFromNewGame ? _newPage : _mainPage));
+        _modsBack.Name = "ModsBack";
+        _modsPage.AddChild(_modsBack);
+    }
 
     /// <param name="folder">The saves folder the games live in.</param>
     /// <param name="texts">The install's words for the mode cards and difficulty page (plan 402); without them the page shows the dictionary keys.</param>
@@ -189,11 +281,13 @@ public sealed partial class StartMenu : Control
         BuildMain();
         BuildNew();
         BuildLoad();
+        BuildMods();
         BuildConfirm();
         BuildDifficulty();
         column.AddChild(_mainPage);
         column.AddChild(_newPage);
         column.AddChild(_loadPage);
+        column.AddChild(_modsPage);
         column.AddChild(_confirmPage);
         column.AddChild(_difficultyPage);
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -250,6 +344,9 @@ public sealed partial class StartMenu : Control
 
     /// <summary>Enters a save point (what clicking it in the list does).</summary>
     public void Load(string slug, string point) => ResumeRequested?.Invoke(slug, point);
+
+    /// <summary>Plan 1449: opens a game that has no save point yet, at its space centre (what the Load page's Start this game does).</summary>
+    public void StartUnsaved(string slug) => StartUnsavedRequested?.Invoke(slug);
 
     /// <summary>Sets the agency flag the new game starts with and shows it on the flag button.</summary>
     public void SetNewGameFlag(string url)
@@ -355,6 +452,8 @@ public sealed partial class StartMenu : Control
         _difficulty = DifficultyPresets.Create(DifficultyPresets.NormalName);
         SetNewGameMode(GameModeRules.Sandbox);
         SetNewGameFlag(Periapsis.Data.Scene.FlagCatalogue.DefaultUrl);
+        _newGameMods = null;
+        RefreshModsButton();
         ShowPage(_newPage);
         _newName.GrabFocus();
     }
@@ -435,6 +534,7 @@ public sealed partial class StartMenu : Control
         _mainPage.AddChild(_continue);
         _mainPage.AddChild(MenuButton("New Game", OpenNewGame));
         _mainPage.AddChild(MenuButton("Load Game", OpenLoad));
+        _mainPage.AddChild(MenuButton("Mods", () => OpenMods(false)));
         _mainPage.AddChild(MenuButton("Change install folder", () => ChangeInstallRequested?.Invoke()));
         _mainPage.AddChild(MenuButton("Exit", () => ExitRequested?.Invoke()));
     }
@@ -482,6 +582,10 @@ public sealed partial class StartMenu : Control
         _newPage.AddChild(UiKit.FormRow("Agency flag", _flagButton));
         SetNewGameFlag(NewGameFlag);
         _newPage.AddChild(UiKit.FormRow(_texts.Get(CareerTexts.ModeCaptionKey).TrimEnd(':'), BuildModeCards()));
+        _modsButton = MenuButton("Mods", () => OpenMods(true));
+        _modsButton.Name = "NewGameMods";
+        _newPage.AddChild(UiKit.FormRow("Mods", _modsButton));
+        RefreshModsButton();
         _createButton = MenuButton("Create and launch", () => Proceed(_newName.Text));
         _createButton.Name = "CreateGame";
         _newPage.AddChild(_createButton);
@@ -776,6 +880,7 @@ public sealed partial class StartMenu : Control
         _mainPage.Visible = page == _mainPage;
         _newPage.Visible = page == _newPage;
         _loadPage.Visible = page == _loadPage;
+        _modsPage.Visible = page == _modsPage;
         _confirmPage.Visible = page == _confirmPage;
         _difficultyPage.Visible = page == _difficultyPage;
         if (page == _mainPage)

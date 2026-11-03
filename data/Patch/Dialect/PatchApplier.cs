@@ -16,11 +16,11 @@ namespace Periapsis.Data.Patch.Dialect;
 public static class PatchApplier
 {
     /// <summary>Applies every patch statement of <paramref name="files"/> (path order) with the mods of <paramref name="gameDataRoot"/> present.</summary>
-    public static PatchReport Apply(IReadOnlyList<ConfigDbFile> files, string gameDataRoot)
+    public static PatchReport Apply(IReadOnlyList<ConfigDbFile> files, string gameDataRoot, Periapsis.Data.Content.ModSet? mods = null)
     {
         Guard.ThrowIfNull(files);
         Guard.ThrowIfNull(gameDataRoot);
-        return new Run(files, gameDataRoot).Execute();
+        return new Run(files, gameDataRoot, mods).Execute();
     }
 
     private sealed class Entry
@@ -65,10 +65,13 @@ public static class PatchApplier
         private bool _modsRead;
         private ConfigDbFile _stmtFile = null!;
 
-        public Run(IReadOnlyList<ConfigDbFile> files, string root)
+        private readonly Periapsis.Data.Content.ModSet? _mods;
+
+        public Run(IReadOnlyList<ConfigDbFile> files, string root, Periapsis.Data.Content.ModSet? mods)
         {
             _files = files;
             _root = root;
+            _mods = mods;
         }
 
         public PatchReport Execute()
@@ -156,6 +159,9 @@ public static class PatchApplier
                     foreach (var dir in Directory.EnumerateDirectories(_root))
                     {
                         var folder = new DirectoryInfo(dir).Name;
+                        // Plan 1449: a folder the game left off is not present for a :NEEDS gate, so a patch of it does not run.
+                        if (_mods is not null && !_mods.Includes(folder))
+                            continue;
                         Add(folder);
                         // The stock folders hold thousands of model and texture files and no plugin; do not walk them.
                         if (string.Equals(folder, "Squad", StringComparison.OrdinalIgnoreCase) || string.Equals(folder, "SquadExpansion", StringComparison.OrdinalIgnoreCase))
@@ -187,7 +193,7 @@ public static class PatchApplier
             var t = term.Trim();
             if (t.Contains('/', StringComparison.Ordinal))
             {
-                if (Directory.Exists(Path.Combine(_root, t)))
+                if (Directory.Exists(Path.Combine(_root, t)) && (_mods is null || _mods.IncludesPath(t)))
                     return true;
                 if (_urls.Count == 0)
                     foreach (var f in _files)

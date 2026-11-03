@@ -26,6 +26,19 @@ public class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void The_mod_list_of_a_game_is_stored_in_its_folder()
+    {
+        var slug = _folder.CreateGame("Modded");
+        Assert.Null(_folder.ReadMods(slug));
+        Assert.True(_folder.WriteMods(slug, new Periapsis.Data.Content.ModSet(new[] { "ModB", "ModA" })));
+        Assert.Equal(new[] { "ModA", "ModB" }, _folder.ReadMods(slug)!.Folders);
+        Assert.True(File.Exists(Path.Combine(_tempRoot, slug, "mods.txt")));
+        Assert.False(_folder.WriteMods("no-such-game", new Periapsis.Data.Content.ModSet(Array.Empty<string>())));
+        // The list is not a save point.
+        Assert.Empty(_folder.ListSavePoints(slug));
+    }
+
+    [Fact]
     public void CreateGame_WritesGameJson_AndReturnsUniqueSlug()
     {
         var slug = _folder.CreateGame("My Game");

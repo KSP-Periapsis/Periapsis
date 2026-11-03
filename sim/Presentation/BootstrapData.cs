@@ -263,6 +263,8 @@ public sealed class BootstrapData
             if (database.PatchReport.Skips.Count > 20)
                 warnings.Add($"[Periapsis] Patch skipped: {database.PatchReport.Skips.Count - 20} more");
             // Plan 624: what each GameData folder holds (parts, patch files, plugin DLLs; read as text, nothing loaded).
+            // Plan 1449: the mods this process read (the rest of the folders below are left out of every catalogue and patch).
+            infos.Add("[Periapsis] Mods loaded: " + (Periapsis.Data.Content.ModSelection.Loaded?.ToString() ?? "every installed mod"));
             foreach (var folder in Periapsis.Data.Content.ModFolderReport.Scan(gameData))
                 infos.Add(Periapsis.Data.Content.ModFolderReport.Describe(folder));
             // Plan 663: the part modules this build does not implement stay inert; each is listed once with the parts that declare it.

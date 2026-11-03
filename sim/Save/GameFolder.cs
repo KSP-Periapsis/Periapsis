@@ -315,6 +315,19 @@ public sealed class GameFolder
         }
     }
 
+    /// <summary>Plan 1449: the mods the game was made with (<c>mods.txt</c>), or null when it has no list (a game from before the list existed, or one never opened since).</summary>
+    public Periapsis.Data.Content.ModSet? ReadMods(string slug) => Periapsis.Data.Content.ModSet.Read(GameDirectoryPath(slug));
+
+    /// <summary>Plan 1449: writes the game's mod list. False when the game does not exist.</summary>
+    public bool WriteMods(string slug, Periapsis.Data.Content.ModSet mods)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        mods.Write(dir);
+        return true;
+    }
+
     /// <summary>Plan 344: the game's mode (<see cref="GameInfo.Mode"/>), or <see cref="GameModeRules.Sandbox"/> when there is no slug or no readable game.</summary>
     public string ReadMode(string? slug)
     {

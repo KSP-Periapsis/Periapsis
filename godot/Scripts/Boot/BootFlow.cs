@@ -88,6 +88,8 @@ public partial class BootFlow : Node
         GD.Print($"[Periapsis.Godot] version {BuildInfo.Display} | {OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()} | Godot {Engine.GetVersionInfo()["string"]}");
         // A scripted run opens no folder and no browser: the target is only logged.
         ExternalOpen.Stub = ReadArg("-harness") is not null;
+        GameRelauncher.Stub = ReadArg("-harness") is not null; // plan 1449: a scripted run never restarts the game
+        ApplyModsArgument(); // plan 1449: the mod set of this run, before anything reads GameData
         // Plan 367: -perf-log <file> (or PERIAPSIS_PERF_LOG) writes every frame over 50 ms with what the main thread did in it.
         if ((ReadArg("-perf-log") ?? System.Environment.GetEnvironmentVariable("PERIAPSIS_PERF_LOG")) is { Length: > 0 } perfPath)
         {
@@ -205,6 +207,7 @@ public partial class BootFlow : Node
             return;
         }
         _installRoot = InstallValidator.Validate(settings.InstallPath).InstallRoot ?? settings.InstallPath!;
+        _modInfo = null; // plan 1449: the install may have changed
         // Plan 350: the New Game page shows flag images, so the library knows the install before the first flight.
         FlagLibrary.Configure(System.IO.Path.Combine(_installRoot, "GameData"), SavesLocation.UserFlagsFolder(_savesRoot), message => GD.Print(message));
         ShowMenu(null);
@@ -334,6 +337,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, RevertDropCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, LoadListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, MissionControlCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ConfigContractsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -438,6 +442,8 @@ public partial class BootFlow : Node
             return CareerUiCheck.Create(this, _args);
         if (string.Equals(harness, LoadListCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return LoadListCheck.Create(this, _args);
+        if (string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return ModListCheck.Create(this, _args);
         if (string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return ModesCheck.Create(this, _args);
         if (string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -550,9 +556,13 @@ public partial class BootFlow : Node
         var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Directory.Exists(Path.Combine(_installRoot, "KSP_x64_Data")));
         if (scene)
             AddBackdrop();
-        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene };
+        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo() };
+        menu.RestartWithModsRequested += mods => RestartWith(mods, null, null);
         menu.NewGameRequested += (name, overwrite) =>
         {
+            // Plan 1449: a game made with other mods than the loaded ones needs a restart; it is created only when the player agrees.
+            if (AskRestartForNewGame(menu, folder, name, overwrite))
+                return;
             // Plan 310: the menu asked and the player agreed; the old game of that name goes first (only that folder).
             if (overwrite && folder.DeleteGameByName(name))
                 GD.Print($"[Periapsis.Godot] overwriting: the game '{name}' was deleted");
@@ -564,6 +574,7 @@ public partial class BootFlow : Node
                 created.Info.Flag = menu.NewGameFlag;
                 folder.WriteGameInfo(slug, created.Info);
             }
+            folder.WriteMods(slug, menu.NewGameMods); // plan 1449: the game's own mod list
             folder.TouchLastPlayed(slug);
             GD.Print($"[Periapsis.Godot] new game '{name}' created, slug {slug}");
             // Plan 273: a new game starts at the space-centre hub, where a craft is picked and launched.
@@ -589,16 +600,20 @@ public partial class BootFlow : Node
         menu.StartUnsavedRequested += slug =>
         {
             // Plan 328: a game folder with no save (made before the hub saved on entry) opens as a new game at the hub, which then writes its save.
-            folder.TouchLastPlayed(slug);
-            GD.Print($"[Periapsis.Godot] starting the unsaved game {slug}");
-            StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, null, SpaceCentre: true));
+            GuardGameMods(menu, folder, slug, null, () =>
+            {
+                folder.TouchLastPlayed(slug);
+                GD.Print($"[Periapsis.Godot] starting the unsaved game {slug}");
+                StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, null, SpaceCentre: true));
+            });
         };
         menu.ResumeRequested += (slug, point) =>
-        {
-            folder.TouchLastPlayed(slug);
-            GD.Print($"[Periapsis.Godot] loading {slug}/{point}");
-            StartFlight(new BootRequest(_installRoot, _savesRoot, slug, point, null));
-        };
+            GuardGameMods(menu, folder, slug, point, () =>
+            {
+                folder.TouchLastPlayed(slug);
+                GD.Print($"[Periapsis.Godot] loading {slug}/{point}");
+                StartFlight(new BootRequest(_installRoot, _savesRoot, slug, point, null));
+            });
         menu.ChangeInstallRequested += () => ShowPicker(_installRoot);
         menu.ExitRequested += () => GetTree().Quit();
         _layer.AddChild(menu);
@@ -609,6 +624,9 @@ public partial class BootFlow : Node
             Callable.From(() => menu.ShowMessage(message, true)).CallDeferred();
         _updates?.OnMenuShown(menu);
         _check?.OnScreen(menu);
+        // Plan 1449: after a restart for a game's mods the start menu opens that game by itself.
+        if (_openedByRestart is not null && message is null)
+            OpenGameFromArguments(menu, folder);
     }
 
     private Updates.UpdateService? _updates;

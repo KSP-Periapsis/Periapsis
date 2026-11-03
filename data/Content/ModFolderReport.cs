@@ -46,6 +46,22 @@ public static class ModFolderReport
         return list;
     }
 
+    /// <summary>Plan 1449: the mod folders of <paramref name="gameData"/> only (the stock folders hold thousands of files and are not read), in name order; does not change <see cref="Last"/>.</summary>
+    public static IReadOnlyList<ModFolderInfo> ScanMods(string gameData)
+    {
+        if (!Directory.Exists(gameData))
+            return Array.Empty<ModFolderInfo>();
+        return Directory.EnumerateDirectories(gameData)
+            .Where(d => !IsStockFolder(new DirectoryInfo(d).Name))
+            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+            .Select(ScanFolder)
+            .ToList();
+    }
+
+    /// <summary>Plan 1449: the entries of a scan a player can switch off: the mod folders (not the stock ones, not a plugin file that sits directly in <c>GameData</c>).</summary>
+    public static IReadOnlyList<ModFolderInfo> ModsOf(IEnumerable<ModFolderInfo> scan) =>
+        scan.Where(i => !i.IsStock && !i.Folder.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).ToList();
+
     /// <summary>One report line per folder, for the boot log.</summary>
     public static string Describe(ModFolderInfo info) =>
         $"[Periapsis] GameData folder {info.Folder} ({(info.IsStock ? "stock" : "mod")}): {info.PartCount} parts, {info.PatchFileCount} patch files, {info.DllCount} dlls ({info.CfgFileCount} cfg files)";
