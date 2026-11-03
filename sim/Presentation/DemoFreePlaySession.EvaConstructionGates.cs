@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Inventory;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Units;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 1460, EVA construction as the person experiences it: the mode, who may build, how far they reach, how much they may lift, and placing a part from an inventory onto a craft or taking one off
+/// into it. The rules are the public wiki's "EVA Construction Mode" page (version 1.11), not the install's: the install has no key for any of them, so each number is <c>[P]</c> and a public setting.
+/// <list type="bullet">
+/// <item>Only an engineer builds (any level). Another crew member has the inventory window and cannot build.</item>
+/// <item>The reach is about 10 m, to the part worked on and to any container the part comes from.</item>
+/// <item>The limit on a part's mass follows gravity: 60 kg on the home world's surface, more where gravity is weaker (Mun 380 kg, Minmus 1.2 t on the wiki: the limit is 60 kg times 9.81 over the local gravity), and every other person outside within reach adds 60 kg (scaled alike). In space there is no limit.</item>
+/// <item>The root part cannot be moved or removed, and neither can a part that holds another (single parts only).</item>
+/// </list>
+/// Order of the gates (so the refusal a player sees is the first thing to fix): mode, engineer, reach, mass, then the part graph's own rule (<see cref="PartAttach"/>). Nothing changes on a refusal.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>How far the person reaches to build, metres (wiki: about 10 m). <c>[P]</c></summary>
+    public double ConstructionReachMetres { get; set; } = 10.0;
+
+    /// <summary>What a lone engineer may lift on the home world's surface, kilograms (wiki: 60 kg on Kerbin). <c>[P]</c></summary>
+    public double ConstructionLiftKgAtHomeGravity { get; set; } = 60.0;
+
+    /// <summary>The surface gravity the 60 kg is given for, m/s2 (the home world's, 9.81). <c>[P]</c></summary>
+    public const double ConstructionHomeGravity = 9.81;
+
+    /// <summary>True while the person is in construction mode (the crane button).</summary>
+    public bool ConstructionMode { get; private set; }
+
+    /// <summary>Null when the person can build at all: outside, and an engineer. Else why not.</summary>
+    public string? ConstructionRefusal()
+    {
+        if (ActingPerson() is not { } who)
+            return "only a person outside can build";
+        return who.Member.Role == CrewRole.Engineer ? null : "only an engineer can build";
+    }
+
+    /// <summary>Turns construction mode on or off. On is refused with <see cref="ConstructionRefusal"/>; off always works. Leaving the person's EVA (boarding, a switch) ends the mode.</summary>
+    public string? SetConstructionMode(bool on)
+    {
+        if (!on)
+        {
+            ConstructionMode = false;
+            return null;
+        }
+        if (ConstructionRefusal() is { } why)
+            return why;
+        ConstructionMode = true;
+        return null;
+    }
+
+    /// <summary>How many other people outside are within reach of the person: each adds to the limit.</summary>
+    public int ConstructionHelpers()
+    {
+        if (PrimaryKind != VesselKind.Eva || !TryPrimaryPhys(out var phys, out var body))
+            return 0;
+        var n = 0;
+        for (var i = PrimaryVesselIndex + 1; i < World.Vessels.Count; i++)
+        {
+            if (World.Vessels[i].Kind != VesselKind.Eva || PositionOf(i, body) is not { } p)
+                continue;
+            if ((p.Position - phys.Position).Magnitude - 2.0 * EvaMotion.RadiusMetres <= ConstructionReachMetres)
+                n++;
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// The heaviest part the person may handle now, kilograms, or null for no limit (in space). On a surface it is the lift of one engineer plus one for each helper, times the home gravity over the local gravity.
+    /// <paramref name="vesselIndex"/> is the craft worked on (a person hanging on a landed craft's ladder is under gravity too).
+    /// </summary>
+    public double? ConstructionMassLimitKg(int vesselIndex = -1)
+    {
+        if (PrimaryKind != VesselKind.Eva || !TryPrimaryPhys(out var phys, out var body))
+            return null;
+        var underGravity = _evaOnGround || (EvaHeld && vesselIndex > PrimaryVesselIndex && vesselIndex < World.Vessels.Count && IsVesselLanded(vesselIndex));
+        if (!underGravity)
+            return null;
+        var g = body.Mu / System.Math.Max(phys.Position.SqrMagnitude, 1.0);
+        return ConstructionLiftKgAtHomeGravity * (1 + ConstructionHelpers()) * ConstructionHomeGravity / g;
+    }
+
+    private string? ConstructionMassRefusal(double massKg, int vesselIndex)
+    {
+        if (ConstructionMassLimitKg(vesselIndex) is not { } limit || massKg <= limit + 1e-9)
+            return null;
+        return $"too heavy to handle here: {massKg.ToString("0.#", CultureInfo.InvariantCulture)} kg, up to {limit.ToString("0.#", CultureInfo.InvariantCulture)} kg";
+    }
+
+    /// <summary>What a new part of <paramref name="def"/> weighs: its dry mass and what its config fills it with.</summary>
+    private double NewPartMassKg(PartDefinition def)
+    {
+        var kg = MassUnits.PartMassKg(def) ?? 0.0;
+        foreach (var t in TanksOfNewPart(def, ""))
+            kg += t.ContentsMassKg;
+        return kg;
+    }
+
+    /// <summary>The gates every construction step shares: the person builds at all, and the craft worked on is another craft within reach of the part (<paramref name="partId"/>) or, for a placement, of its parent.</summary>
+    private string? ConstructionGate(int vesselIndex, string partId)
+    {
+        if (ConstructionRefusal() is { } who)
+            return who;
+        if (PartGraphTargetRefusal(vesselIndex) is { } bad)
+            return bad;
+        return ReachRefusal(vesselIndex, partId, ConstructionReachMetres);
+    }
+
+    // ---- placing from an inventory ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Null when the item in slot <paramref name="slot"/> of the container <paramref name="holderPart"/> (of vessel <paramref name="holderVessel"/>; the person's own slots are the primary's) can be
+    /// joined with its mating node on <paramref name="parentNodeKey"/> of <paramref name="parentPartId"/> of <paramref name="vesselIndex"/> now, else why not.
+    /// </summary>
+    public string? ConstructionPlaceRefusal(int holderVessel, string holderPart, int slot, int vesselIndex, string parentPartId, string parentNodeKey, Quat? rotation = null) =>
+        PlaceChecks(holderVessel, holderPart, slot, vesselIndex, parentPartId, parentNodeKey, rotation, out _);
+
+    private string? PlaceChecks(int holderVessel, string holderPart, int slot, int vesselIndex, string parentPartId, string parentNodeKey, Quat? rotation, out PartDefinition? def)
+    {
+        def = null;
+        if (ConstructionGate(vesselIndex, parentPartId) is { } gate)
+            return gate;
+        if (ReachTo(holderVessel, holderPart) is { } far)
+            return far;
+        if (HolderOf(holderVessel, holderPart) is not { } holder || holder.Items[slot] is not { } stack)
+            return "nothing there";
+        if (PartDefinitionByName(stack.PartName) is not { } held)
+            return "unknown item";
+        def = held;
+        if (ConstructionMassRefusal(NewPartMassKg(held), vesselIndex) is { } heavy)
+            return heavy;
+        // The graph's own rule: judged on the list as it stands, nothing is changed.
+        var parts = World.Vessels[vesselIndex].AssemblyParts!;
+        if (!TryFindPart(World.Vessels[vesselIndex], parentPartId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
+            return "no such part";
+        return PartAttach.PlanStack(parts, parentPartId, parent.BoundDefinition(parentBase), parentNodeKey, held, rotation ?? Quat.Identity, out _, out _);
+    }
+
+    /// <summary>
+    /// Takes one item out of slot <paramref name="slot"/> of a container within reach (or the person's own) and joins it to the craft at <paramref name="parentNodeKey"/> of <paramref name="parentPartId"/>.
+    /// Returns null and the new part's id, or why not (nothing changes).
+    /// </summary>
+    public string? ConstructionPlaceFromInventory(int holderVessel, string holderPart, int slot, int vesselIndex, string parentPartId, string parentNodeKey, Quat? rotation, out string newPartId)
+    {
+        newPartId = "";
+        if (PlaceChecks(holderVessel, holderPart, slot, vesselIndex, parentPartId, parentNodeKey, rotation, out var def) is { } refusal)
+            return refusal;
+        var holder = HolderOf(holderVessel, holderPart)!;
+        var name = holder.Items[slot]!.PartName;
+        if (AttachPart(vesselIndex, name, parentPartId, parentNodeKey, rotation, out newPartId) is { } failed)
+            return failed;
+        holder.Items.TryRemove(slot, 1, out _);
+        SaveHolder(holderVessel, holderPart, holder);
+        if (holderVessel == PrimaryVesselIndex && !EvaHasItem(EvaJetpackItem))
+            RcsEnabled = false;
+        var title = PartDisplayName(def!);
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " attached", "Attached " + title + ".");
+        return null;
+    }
+
+    // ---- moving a part --------------------------------------------------------------------------------------------------------------
+
+    /// <summary>How many parts have been moved by hand this session (harness).</summary>
+    public int ConstructionMoveCount { get; private set; }
+
+    /// <summary>
+    /// Null when part <paramref name="partId"/> of craft <paramref name="fromVessel"/> can be moved onto <paramref name="newNodeKey"/> of <paramref name="newParentId"/> of craft <paramref name="toVessel"/> now
+    /// (the same craft or another within reach: wiki "on and between active craft"), else why not. The gates are the same as placing, with the part's own graph rule (not the root, holding nothing) and
+    /// the mass limit read on the part as it stands (its contents included). The node the part leaves counts as free: it may go back to where it was.
+    /// </summary>
+    public string? ConstructionMoveRefusal(int fromVessel, string partId, int toVessel, string newParentId, string newNodeKey, Quat? rotation = null) =>
+        MoveChecks(fromVessel, partId, toVessel, newParentId, newNodeKey, rotation, out _, out _, out _);
+
+    private string? MoveChecks(int fromVessel, string partId, int toVessel, string parentId, string nodeKey, Quat? rotation, out CraftAssemblyPart part, out Pose pose, out string childNode)
+    {
+        part = default;
+        pose = default;
+        childNode = "";
+        if (ConstructionGate(fromVessel, partId) is { } gate)
+            return gate;
+        if (ConstructionGate(toVessel, parentId) is { } gateTo)
+            return gateTo;
+        var entry = World.Vessels[fromVessel];
+        if (PartAttach.DetachRefusal(entry.AssemblyParts!, partId) is { } graph)
+            return graph;
+        if (entry.Crew is { } crew && crew.TryGetValue(partId, out var seated) && seated.Count > 0)
+            return "someone is inside it";
+        if (!TryFindPart(entry, partId, out part) || PartDefinitionByName(part.PartName) is not { } held)
+            return "unknown part";
+        if (ConstructionMassRefusal(part.MassKg ?? 0.0, fromVessel) is { } heavy)
+            return heavy;
+        if (string.Equals(parentId, partId, StringComparison.Ordinal) && fromVessel == toVessel)
+            return "it cannot join itself";
+        var detached = PartAttach.Detach(entry.AssemblyParts!, partId, out _)!;
+        var targetParts = fromVessel == toVessel ? detached : World.Vessels[toVessel].AssemblyParts!;
+        if (!TryFindPart(World.Vessels[toVessel], parentId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
+            return "no such part";
+        return PartAttach.PlanStack(targetParts, parentId, parent.BoundDefinition(parentBase), nodeKey, held, rotation ?? part.LocalPose.Rotation, out pose, out childNode);
+    }
+
+    /// <summary>
+    /// Moves part <paramref name="partId"/> of craft <paramref name="fromVessel"/> onto <paramref name="newNodeKey"/> of <paramref name="newParentId"/> of craft <paramref name="toVessel"/>: one step, the part
+    /// leaves one node and joins the other, or nothing changes. Within one craft the part keeps its id and every record kept for it; onto another craft it keeps its contents and gets a new id there (what
+    /// the old craft kept per part, a light's state or a deployed state, stays behind, <c>[H]</c>). Stack nodes only: a surface mount is not offered yet. Returns null, or why not.
+    /// </summary>
+    public string? ConstructionMove(int fromVessel, string partId, int toVessel, string newParentId, string newNodeKey, Quat? rotation, out string movedPartId)
+    {
+        movedPartId = partId;
+        if (MoveChecks(fromVessel, partId, toVessel, newParentId, newNodeKey, rotation, out var part, out var pose, out var childNode) is { } refusal)
+            return refusal;
+        if (fromVessel == toVessel)
+        {
+            var parts = World.Vessels[fromVessel].AssemblyParts!;
+            var detached = PartAttach.Detach(parts, partId, out _)!;
+            var fresh = PartAttach.Attach(detached, part with { LocalPose = pose }, newParentId, newNodeKey, childNode, surface: false);
+            if (fresh is null)
+                return "cannot attach";
+            // Same parts, same masses: only a pose and two links changed, so the dry mass, the tanks and every record stay.
+            CommitPartChange(fromVessel, fresh, 0.0, null, null, null);
+        }
+        else
+        {
+            if (DetachPart(fromVessel, partId, out var removed, out var tanks) is { } failed)
+                return failed;
+            if (JoinPart(toVessel, PartDefinitionByName(removed.PartName)!, removed.PartName, pose, newParentId, newNodeKey, childNode, false, out movedPartId, removed, tanks) is { } lost)
+                return lost;
+        }
+        ConstructionMoveCount++;
+        var title = DisplayNameOfItem(part.PartName);
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " moved", "Moved " + title + ".");
+        return null;
+    }
+
+    // ---- taking a part off into an inventory --------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Null when part <paramref name="partId"/> of craft <paramref name="vesselIndex"/> can be taken off into the person's own slots now, else why not: the gates, the part graph's rule (not the root, holding
+    /// nothing), the part can be carried at all (a storable item, <c>[P]</c>: a part that is not one is moved, not carried), and the slots have room.
+    /// </summary>
+    public string? ConstructionTakeOffRefusal(int vesselIndex, string partId)
+    {
+        if (ConstructionGate(vesselIndex, partId) is { } gate)
+            return gate;
+        var entry = World.Vessels[vesselIndex];
+        if (PartAttach.DetachRefusal(entry.AssemblyParts!, partId) is { } graph)
+            return graph;
+        if (!TryFindPart(entry, partId, out var part))
+            return "no such part";
+        if (ConstructionMassRefusal(part.MassKg ?? 0.0, vesselIndex) is { } heavy)
+            return heavy;
+        if (ItemCatalogue is not { } items || items.Get(part.PartName) is not { IsStorable: true } spec)
+            return "it cannot be carried, only moved";
+        if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
+            return "no inventory to put it in";
+        var probe = EditorInventory.Open(PartDefinitionByName(EvaPartName)!, holder.ToText(), items);
+        var added = probe!.Items.TryAdd(spec);
+        return added.Ok ? null : EditorInventory.RefusalText(added.Refusal);
+    }
+
+    /// <summary>Takes part <paramref name="partId"/> off craft <paramref name="vesselIndex"/> into the first fitting slot of the person's inventory. Null, or why not (nothing changes).</summary>
+    public string? ConstructionTakeOff(int vesselIndex, string partId)
+    {
+        if (ConstructionTakeOffRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        var own = PersonPartId()!;
+        var holder = HolderOf(PrimaryVesselIndex, own)!;
+        TryFindPart(World.Vessels[vesselIndex], partId, out var part);
+        var title = DisplayNameOfItem(part.PartName);
+        if (DetachPart(vesselIndex, partId, out var removed, out _) is { } failed)
+            return failed;
+        holder.Items.TryAdd(ItemCatalogue!.Get(removed.PartName)!.Value);
+        SaveHolder(PrimaryVesselIndex, own, holder);
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " removed", "Took " + title + " off and put it in the pack.");
+        return null;
+    }
+}

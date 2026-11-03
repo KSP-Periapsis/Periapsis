@@ -95,16 +95,21 @@ public sealed partial class DemoFreePlaySession
         return why ?? JoinPart(vesselIndex, held, partName, pose, parentPartId, "node_attach", childNode, surface: true, out newPartId);
     }
 
-    private string? JoinPart(int vesselIndex, PartDefinition held, string partName, Pose pose, string parentPartId, string parentNodeKey, string childNode, bool surface, out string newPartId)
+    private string? JoinPart(int vesselIndex, PartDefinition held, string partName, Pose pose, string parentPartId, string parentNodeKey, string childNode, bool surface, out string newPartId,
+        CraftAssemblyPart? carried = null, IReadOnlyList<ResourceTank>? carriedTanks = null)
     {
         var parts = World.Vessels[vesselIndex].AssemblyParts!;
         newPartId = NewPartInstanceId(parts, partName);
         var dryKg = MassUnits.PartMassKg(held) ?? 0.0;
-        var tanks = TanksOfNewPart(held, newPartId);
+        // A part that comes from another craft brings its own contents (the tanks it owned, re-owned under its new id) and its own settings; a new one is full as its config says.
+        var ownerId = newPartId;
+        var tanks = carriedTanks is null ? TanksOfNewPart(held, ownerId) : carriedTanks.Select(t => t with { OwnerPartInstanceId = ownerId }).ToList();
         var massKg = dryKg;
         foreach (var t in tanks)
             massKg += t.ContentsMassKg;
-        var child = new CraftAssemblyPart(newPartId, partName, pose, massKg, CoMOffset: CraftAssemblyPart.CoMOffsetOf(held));
+        var child = carried is { } c
+            ? c with { PartInstanceId = newPartId, LocalPose = pose, MassKg = massKg }
+            : new CraftAssemblyPart(newPartId, partName, pose, massKg, CoMOffset: CraftAssemblyPart.CoMOffsetOf(held));
         var fresh = PartAttach.Attach(parts, child, parentPartId, parentNodeKey, childNode, surface);
         if (fresh is null)
             return "cannot attach";

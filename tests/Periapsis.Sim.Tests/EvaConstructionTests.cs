@@ -9,6 +9,7 @@ using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.World;
+using SimWorld = Periapsis.Sim.World.World;
 using Xunit;
 
 namespace Periapsis.Sim.Tests;
@@ -58,6 +59,12 @@ public class EvaConstructionTests
             attachRules = 1,0,1,1,0
             MODULE { name = ModuleCargoPart
                 packedVolume = 10 } }
+        PART { name = test.plain
+            title = Test Plain
+            mass = 0.01
+            rescaleFactor = 1
+            node_stack_bottom = 0,-0.1,0,0,-1,0,0
+            attachRules = 1,0,1,1,0 }
         PART { name = kerbalEVA
             mass = 0.094
             MODULE { name = ModuleInventoryPart
@@ -76,6 +83,7 @@ public class EvaConstructionTests
             part = test.pod_1
             pos = 0,0,0
             rot = 0,0,0,1
+            link = test.tank_2
             attN = bottom,test.tank_2
         }
         PART
@@ -289,6 +297,233 @@ public class EvaConstructionTests
         var comAfter = Com(s.World.Vessels[craft].AssemblyParts!);
         Assert.True((comAfter - comBefore).Magnitude > 0.1);
         // Millimetres of slack: the rails record is re-elemented (the round trip through orbital elements at a 600 km radius is good to a fraction of a millimetre).
-        Assert.True((PodInWorld() - before).Magnitude < 2e-3,$"the pod moved {(PodInWorld() - before).Magnitude} m");
+        Assert.True((PodInWorld() - before).Magnitude < 2e-3, $"the pod moved {(PodInWorld() - before).Magnitude} m");
+    }
+
+    // ---- the person's gates and placing from an inventory ------------------------------------------------------------------------
+
+    private static string PersonPart(DemoFreePlaySession s) => s.World.Vessels[P].AssemblyParts![0].PartInstanceId;
+
+    /// <summary>Puts one of an item in the person's slots.</summary>
+    private static void Give(DemoFreePlaySession s, string item, int count = 1)
+    {
+        var person = PersonPart(s);
+        var items = s.ItemCatalogue!;
+        var def = s.PartDefinitionByName(DemoFreePlaySession.EvaPartName)!;
+        string? text = null;
+        s.World.Vessels[P].InventoryStates?.TryGetValue(person, out text);
+        var holder = Periapsis.Sim.Inventory.EditorInventory.Open(def, text, items)!;
+        Assert.True(holder.Items.TryAdd(items.Get(item)!.Value, count).Ok);
+        var next = new Dictionary<string, string>(s.World.Vessels[P].InventoryStates ?? new Dictionary<string, string>()) { [person] = holder.ToText() };
+        s.World.SetInventoryStates(P, next);
+    }
+
+    private static int Carried(DemoFreePlaySession s, string item) => s.CarriedCount(item) ?? 0;
+
+    [Fact]
+    public void An_engineer_places_a_carried_part_on_a_craft_and_the_slot_empties()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        var mass = MassOf(s, craft);
+        Assert.Equal(1, Carried(s, "test.cell"));
+        Assert.Null(s.ConstructionPlaceRefusal(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top"));
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top", null, out var id));
+        Assert.Equal(0, Carried(s, "test.cell"));
+        Assert.Equal(3, s.World.Vessels[craft].AssemblyParts!.Count);
+        Assert.Equal(mass + 30, MassOf(s, craft), 1e-6);
+        Assert.Equal("test.pod_1", s.World.Vessels[craft].AssemblyParts![2].ParentInstanceId);
+        Assert.Equal(id, s.World.Vessels[craft].AssemblyParts![2].PartInstanceId);
+    }
+
+    [Fact]
+    public void Only_an_engineer_builds_and_nothing_changes_for_anyone_else()
+    {
+        var (s, craft) = Outside(CrewRole.Pilot);
+        Give(s, "test.cell");
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        Assert.Equal("only an engineer can build", s.ConstructionRefusal());
+        Assert.Equal("only an engineer can build", s.SetConstructionMode(true));
+        Assert.False(s.ConstructionMode);
+        Assert.Equal("only an engineer can build", s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top", null, out _));
+        Assert.Same(parts, s.World.Vessels[craft].AssemblyParts);
+        Assert.Equal(1, Carried(s, "test.cell"));
+    }
+
+    [Fact]
+    public void An_engineer_can_turn_the_mode_on_and_off()
+    {
+        var (s, _) = Outside();
+        Assert.Null(s.SetConstructionMode(true));
+        Assert.True(s.ConstructionMode);
+        Assert.Null(s.SetConstructionMode(false));
+        Assert.False(s.ConstructionMode);
+    }
+
+    [Fact]
+    public void A_part_beyond_reach_is_refused_with_the_reach_text()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        s.TryPrimaryPhys(out var phys, out _);
+        var far = phys.Position + new Vec3(0, 40, 0);
+        s.SetPrimaryPhysics(phys with { Position = far });
+        Assert.Equal("too far away", s.ConstructionPlaceRefusal(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top"));
+        Assert.Equal(1, Carried(s, "test.cell"));
+    }
+
+    [Fact]
+    public void The_mass_limit_is_sixty_kilograms_on_the_surface_and_a_heavier_part_is_refused_there_and_not_in_space()
+    {
+        var (s, craft) = Outside();
+        Assert.Equal(60.0, s.ConstructionMassLimitKg(craft)!.Value, 0.05);
+        Give(s, "test.heavy");
+        var heavy = s.ConstructionPlaceRefusal(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top");
+        Assert.StartsWith("too heavy to handle here: 400 kg, up to 60", heavy);
+        // The same part in space: no limit (here: nothing under the person's feet, so they are not standing).
+        s.TryPrimaryPhys(out var standing, out var body);
+        var bodyFixed = BodyFixedFrame.FromInertial(standing.Position, body.RotationAngleAt(standing.UniversalTime));
+        s.SetEvaGroundProbeOverride(new PlaneGroundProbe(bodyFixed - bodyFixed.Normalized * 2000.0, bodyFixed.Normalized));
+        Run(s, 0.2);
+        Assert.Null(s.ConstructionMassLimitKg(craft));
+        Assert.Null(s.ConstructionPlaceRefusal(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top"));
+    }
+
+    [Fact]
+    public void A_part_that_cannot_mate_there_is_refused_and_the_slot_and_the_craft_are_untouched()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        // The pod's bottom node is taken by the tank.
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        Assert.Contains("occupied", s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_bottom", null, out _));
+        Assert.Same(parts, s.World.Vessels[craft].AssemblyParts);
+        Assert.Equal(1, Carried(s, "test.cell"));
+    }
+
+    [Fact]
+    public void A_carried_part_taken_off_a_craft_goes_into_the_slots_and_the_count_is_conserved()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top", null, out var id));
+        var total = s.World.Vessels[craft].AssemblyParts!.Count + Carried(s, "test.cell");
+        Assert.Null(s.ConstructionTakeOffRefusal(craft, id));
+        Assert.Null(s.ConstructionTakeOff(craft, id));
+        Assert.Equal(1, Carried(s, "test.cell"));
+        Assert.Equal(2, s.World.Vessels[craft].AssemblyParts!.Count);
+        Assert.Equal(total, s.World.Vessels[craft].AssemblyParts!.Count + Carried(s, "test.cell"));
+    }
+
+    [Fact]
+    public void The_root_a_part_that_holds_another_and_a_part_that_cannot_be_carried_are_refused_for_take_off()
+    {
+        var (s, craft) = Outside();
+        Assert.Equal("the root part cannot be moved", s.ConstructionTakeOff(craft, "test.pod_1"));
+        // The tank is 500 kg: too heavy on the surface, and that gate comes before the next one.
+        Assert.StartsWith("too heavy to handle here", s.ConstructionTakeOff(craft, "test.tank_2"));
+        // A light part that is not a storable item is moved, not carried.
+        Assert.Null(s.AttachPart(craft, "test.plain", "test.pod_1", "node_stack_top", null, out var plain));
+        Assert.Equal("it cannot be carried, only moved", s.ConstructionTakeOff(craft, plain));
+        Assert.Equal(3, s.World.Vessels[craft].AssemblyParts!.Count);
+    }
+
+    [Fact]
+    public void An_attached_part_survives_a_save_and_load_with_its_parent_and_its_links()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top", null, out var id));
+        var loaded = SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies);
+        var parts = loaded.Vessels.First(v => v.Kind == VesselKind.Craft).AssemblyParts!;
+        Assert.Equal(3, parts.Count);
+        var cell = parts.Single(p => p.PartInstanceId == id);
+        Assert.Equal("test.pod_1", cell.ParentInstanceId);
+        Assert.Contains(cell.AttachLinks!, l => l.OtherInstanceId == "test.pod_1");
+        Assert.Contains(parts[0].AttachLinks!, l => l.OtherInstanceId == id && l.NodeKey == "node_stack_top");
+    }
+
+    // ---- moving ----------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_part_moved_to_another_node_keeps_its_id_and_mass_and_frees_the_node_it_left()
+    {
+        var (s, craft) = Outside();
+        Assert.Null(s.AttachPart(craft, "test.plain", "test.pod_1", "node_stack_top", null, out var id));
+        var mass = MassOf(s, craft);
+        var count = s.World.Vessels[craft].AssemblyParts!.Count;
+        Assert.Null(s.ConstructionMoveRefusal(craft, id, craft, "test.tank_2", "node_stack_bottom"));
+        Assert.Null(s.ConstructionMove(craft, id, craft, "test.tank_2", "node_stack_bottom", null, out var moved));
+        Assert.Equal(id, moved);
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        Assert.Equal(count, parts.Count);
+        Assert.Equal(mass, MassOf(s, craft), 1e-9);
+        var part = parts.Single(p => p.PartInstanceId == id);
+        Assert.Equal("test.tank_2", part.ParentInstanceId);
+        Assert.Equal(-2.1, part.LocalPose.Position.Y, 1e-9); // the tank's bottom node is at y = -2, the part's node 0.1 from its centre
+        Assert.DoesNotContain(parts[0].AttachLinks!, l => l.OtherInstanceId == id);
+        Assert.Contains(parts.Single(p => p.PartInstanceId == "test.tank_2").AttachLinks!, l => l.NodeKey == "node_stack_bottom" && l.OtherInstanceId == id);
+        // The node it left is free again, and the part may go back to it.
+        Assert.Null(s.ConstructionMove(craft, id, craft, "test.pod_1", "node_stack_top", null, out _));
+        Assert.Equal(2, s.ConstructionMoveCount);
+    }
+
+    [Fact]
+    public void A_move_the_rules_refuse_changes_nothing()
+    {
+        var (s, craft) = Outside();
+        Assert.Null(s.AttachPart(craft, "test.plain", "test.pod_1", "node_stack_top", null, out var id));
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        // The root; the heavy tank; a node that is taken (the pod's bottom holds the tank); a part that holds another.
+        Assert.Equal("the root part cannot be moved", s.ConstructionMove(craft, "test.pod_1", craft, "test.tank_2", "node_stack_bottom", null, out _));
+        Assert.StartsWith("too heavy", s.ConstructionMove(craft, "test.tank_2", craft, "test.pod_1", "node_stack_top", null, out _));
+        Assert.Contains("occupied", s.ConstructionMove(craft, id, craft, "test.pod_1", "node_stack_bottom", null, out _));
+        Assert.Equal("it cannot join itself", s.ConstructionMove(craft, id, craft, id, "node_stack_bottom", null, out _));
+        Assert.Same(parts, s.World.Vessels[craft].AssemblyParts);
+        Assert.Equal(0, s.ConstructionMoveCount);
+    }
+
+    [Fact]
+    public void Only_an_engineer_in_reach_moves_a_part()
+    {
+        var (s, craft) = Outside(CrewRole.Scientist);
+        Assert.Null(s.AttachPart(craft, "test.plain", "test.pod_1", "node_stack_top", null, out var id));
+        Assert.Equal("only an engineer can build", s.ConstructionMove(craft, id, craft, "test.tank_2", "node_stack_bottom", null, out _));
+        var (e, craftE) = Outside();
+        Assert.Null(e.AttachPart(craftE, "test.plain", "test.pod_1", "node_stack_top", null, out var idE));
+        e.TryPrimaryPhys(out var phys, out _);
+        e.SetPrimaryPhysics(phys with { Position = phys.Position + new Vec3(0, 40, 0) });
+        Assert.Equal("too far away", e.ConstructionMove(craftE, idE, craftE, "test.tank_2", "node_stack_bottom", null, out _));
+    }
+
+    [Fact]
+    public void A_part_moved_onto_another_craft_changes_hands_and_the_total_is_conserved()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Assert.Null(s.PlaceItem(0));
+        var other = s.World.Vessels.Count - 1;
+        Assert.True(s.IsWorldItem(other));
+        Assert.Null(s.AttachPart(craft, "test.plain", "test.pod_1", "node_stack_top", null, out var id));
+        var total = MassOf(s, craft) + MassOf(s, other);
+        var cellId = s.World.Vessels[other].AssemblyParts![0].PartInstanceId;
+        Assert.Null(s.ConstructionMove(craft, id, other, cellId, "node_stack_top", null, out var moved));
+        Assert.Equal(2, s.World.Vessels[craft].AssemblyParts!.Count);
+        Assert.Equal(2, s.World.Vessels[other].AssemblyParts!.Count);
+        Assert.Equal(total, MassOf(s, craft) + MassOf(s, other), 1e-6);
+        Assert.Equal("test.plain", s.World.Vessels[other].AssemblyParts![1].PartName);
+        Assert.Equal(moved, s.World.Vessels[other].AssemblyParts![1].PartInstanceId);
+    }
+
+    [Fact]
+    public void A_full_pack_refuses_the_take_off_and_the_part_stays_on_the_craft()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", "node_stack_top", null, out var id));
+        Give(s, "test.cell", 4); // four slots, each one cell: the volume (10 each of 100) is fine, the slots are full
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        Assert.NotNull(s.ConstructionTakeOffRefusal(craft, id));
+        Assert.Same(parts, s.World.Vessels[craft].AssemblyParts);
     }
 }
