@@ -770,7 +770,7 @@ public static class EditorPlacement
                 && TryGetSurfaceNode(hand.Part.GetAttachmentNodes(), out var surfaceChild)
                 && draft.TryGetEntry(destParentId, out var destEntry)
                 && lookup(destEntry.PartName) is { } destPart
-                && AttachmentCompatibility.AcceptsSurfaceAttachments(destPart.AttachRules))
+                && EditorSurfaceAttach.AcceptsSurfaceMounts(destPart))
             {
                 destChild = surfaceChild;
                 if (TryGetSurfaceNode(destPart.GetAttachmentNodes(), out var surfaceParent))

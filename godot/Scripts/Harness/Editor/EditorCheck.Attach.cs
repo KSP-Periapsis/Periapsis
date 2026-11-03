@@ -189,7 +189,7 @@ public sealed partial class EditorCheck
         });
 
         // 5. Plan 1430: a radial part aimed at an open lattice girder attaches to it (box pick); at a tank it attaches to the tank (mesh pick).
-        foreach (var rootPart in new[] { "trussPiece1x", "strutOcto", "strutCube", "fuelTank" })
+        foreach (var rootPart in new[] { "trussPiece1x", "strutOcto", "strutCube", "fuelTank", "structuralMiniNode", "Size1p5_Strut_Decoupler" })
         {
             var rootName = rootPart;
             Do(() =>

@@ -39,6 +39,16 @@ public static class EditorSurfaceAttach
     public const double ReprobeLiftMetres = 5.0;
 
     /// <summary>
+    /// Plan 1432: parts that accept surface-mounted parts although their config's attach rule position 3 (allowSrfAttach) is 0: the micronode (<c>structuralMiniNode</c>, rules 1,0,1,0,0).
+    /// OWNER DESIGN CHOICE (2026-11-03), improving on the original game, not original behaviour. The install files are untouched; no other part's rules change.
+    /// </summary>
+    public static readonly IReadOnlySet<string> SurfaceAcceptOverrides = new HashSet<string>(StringComparer.Ordinal) { "structuralMiniNode" };
+
+    /// <summary>Plan 1432: whether <paramref name="parent"/> accepts surface mounts: its attach rule position 3, or the owner override <see cref="SurfaceAcceptOverrides"/>.</summary>
+    public static bool AcceptsSurfaceMounts(PartDefinition parent) =>
+        SurfaceAcceptOverrides.Contains(parent.Name) || AttachmentCompatibility.AcceptsSurfaceAttachments(parent.AttachRules);
+
+    /// <summary>
     /// Plan 1430: the open lattice parts (girder segments and adapter, the octagonal and cubic octagonal struts) whose drawn mesh is bars with gaps, so a surface-pick ray goes through
     /// to whatever is behind. A named list because the share of the box a mesh covers is only known in the head, and the install's set of such parts is small and fixed. [H] our choice (owner, 2026-11-03).
     /// </summary>
@@ -109,7 +119,7 @@ public static class EditorSurfaceAttach
             reason = $"{held.Name} has no surface node (node_attach)";
             return false;
         }
-        if (!AttachmentCompatibility.AcceptsSurfaceAttachments(parent.AttachRules))
+        if (!AcceptsSurfaceMounts(parent))
         {
             reason = $"{parent.Name} does not accept surface attachments (attach rules {EditorPlacement.RulesText(parent.AttachRules)})";
             return false;
