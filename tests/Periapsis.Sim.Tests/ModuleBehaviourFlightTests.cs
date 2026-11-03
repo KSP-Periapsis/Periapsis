@@ -95,10 +95,12 @@ public class ModuleBehaviourFlightTests
             new Dictionary<string, CommandModuleEntry>(), new Dictionary<string, ReactionWheelEcEntry>());
         var bodies = new List<BodyRecord> { new(0, Mu: 1.0, SphereOfInfluenceRadius: 1e9, ParentId: null) { Name = "Sun" } };
         var world = new World.World(bodies, new Dictionary<int, Vec3> { [0] = new Vec3(0, 0, 1e10) });
+        // Plan 1448: the drawn face of an unturned fixed panel (plan 1438 routes facing through PartAxisToBody), not body +Z.
+        var sunOnFace = CraftAssembly.PartAxisToBody(Quat.Identity, ElectricalSystem.DefaultPanelFacingLocal).Normalized;
         double Made(DeployPhase phase)
         {
             var states = new Dictionary<string, DeployState> { ["panel_1"] = new DeployState(phase, phase == DeployPhase.Extended ? 1.0 : 0.0) };
-            return ElectricalSystem.StepPool(snapshot, inventory, Vec3.UnitZ, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, states,
+            return ElectricalSystem.StepPool(snapshot, inventory, sunOnFace, new PanelTrackingState(), 1.0, world, Vec3.Zero, 0, states,
                 shadowFactorOverride: 1.0, distanceScaleOverride: 1.0).TotalGeneration;
         }
         var extended = Made(DeployPhase.Extended);
