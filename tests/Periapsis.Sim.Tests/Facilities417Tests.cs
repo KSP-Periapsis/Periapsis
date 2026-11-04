@@ -636,7 +636,12 @@ public class Facilities417Tests : IDisposable
         session.Facilities = levels;
 
         Assert.False(session.PatchedConicsAllowed);
-        Assert.Equal("The map shows only the current orbit: upgrade the Tracking Station (it is at level 1).", session.PatchedConicsNote);
+        // Plan 1482: no standing line; the notice a click on a locked control posts names the buildings, their levels and the level that opens patched conics.
+        var notice = session.MapLockNotice();
+        Assert.NotNull(notice);
+        Assert.Equal("Manoeuvre nodes need Tracking Station and Mission Control at level 2 (now 1 and 1).", notice!.Split('\n')[0]); // the toast shows this first line
+        Assert.True(CareerToasts.Make(Periapsis.Sim.Messages.MessageSeverity.Warning, DemoFreePlaySession.MapLockTitle, notice).Text.EndsWith("(now 1 and 1).", System.StringComparison.Ordinal), "the toast keeps the whole first line");
+        Assert.Contains("Until the Tracking Station reaches level 2, the map shows only the current orbit.", notice);
         Assert.Contains("Tracking Station", session.ManeuverFacilityRefusal());
         Assert.Contains("Mission Control", session.ManeuverFacilityRefusal());
         Assert.False(session.TryAddManoeuvreNodeAtUt(session.UniversalTime + 100.0, out var why));
@@ -647,9 +652,14 @@ public class Facilities417Tests : IDisposable
 
         Assert.Null(levels.TryUpgrade(FacilityBuildings.TrackingStation));
         Assert.False(session.ManeuverFacilityRefusal() is null, "mission control is still short");
+        var shortOnly = session.MapLockNotice();
+        Assert.NotNull(shortOnly);
+        Assert.DoesNotContain("only the current orbit", shortOnly); // the tracking station is at level 2: patched conics are drawn, only the nodes stay locked
         Assert.Null(levels.TryUpgrade(FacilityBuildings.MissionControl));
         Assert.True(session.PatchedConicsAllowed);
-        Assert.Null(session.PatchedConicsNote);
+        Assert.Null(session.MapLockNotice());
+        Assert.Equal("Locked on the map", DemoFreePlaySession.MapLockTitle);
+        Assert.False(string.IsNullOrEmpty(session.HomeBodyName));
         Assert.Null(session.ManeuverFacilityRefusal());
         Assert.True(session.TryAddManoeuvreNodeAtUt(session.UniversalTime + 100.0, out var none), none);
     }

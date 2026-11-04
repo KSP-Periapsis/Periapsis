@@ -742,7 +742,7 @@ public sealed partial class TrackingStationView : CanvasLayer
     {
         if (ScanMap is not null)
             return;
-        ScanMap = new ScanMapWindow(session);
+        ScanMap = new ScanMapWindow(session) { DefaultToHomeBody = true }; // plan 1482: from the station the body list starts on the home body
         _root.AddChild(ScanMap);
         var button = UiKit.ActionButton(Txt.Get("#PERI_tool_scan_map"), Txt.Get("#PERI_ts_scan_map_what_the_scanners_have_cove"));
         button.Name = "ScanMapButton";

@@ -71,16 +71,46 @@ public sealed partial class DemoFreePlaySession
         if (!trackingShort && !controlShort)
             return null;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
-        string Level(string building) => HubFacilityRules.DisplayName(building) + " is at level " + (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(ci);
-        return "Manoeuvre nodes need the " + HubFacilityRules.DisplayName(FacilityBuildings.TrackingStation) + " and the " + HubFacilityRules.DisplayName(FacilityBuildings.MissionControl)
-            + " at level 2: upgrade them (" + Level(FacilityBuildings.TrackingStation) + ", " + Level(FacilityBuildings.MissionControl) + ").";
+        int LevelOfBuilding(string building) => Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel;
+        return Periapsis.Data.Localization.OwnText.Get("#PERI_map_lock_nodes_need", HubFacilityRules.DisplayName(FacilityBuildings.TrackingStation), HubFacilityRules.DisplayName(FacilityBuildings.MissionControl),
+            LevelOfBuilding(FacilityBuildings.TrackingStation).ToString(ci), LevelOfBuilding(FacilityBuildings.MissionControl).ToString(ci));
     }
 
     /// <summary>False when the map shows only the current orbit (the tracking station's level does not draw patched conics yet).</summary>
     public bool PatchedConicsAllowed => LimitsOf(FacilityBuildings.TrackingStation).PatchedConics != false;
 
-    /// <summary>The line the map shows when it draws no patched conics, or null when it draws them.</summary>
-    public string? PatchedConicsNote => PatchedConicsAllowed ? null : NeedsUpgrade(FacilityBuildings.TrackingStation, "The map shows only the current orbit");
+    /// <summary>
+    /// Plan 1482 (owner, 2026-11-04): the notice a click on something the map's buildings lock posts (replaces the standing line under the map), or null when nothing is locked.
+    /// It carries the manoeuvre refusal (with the buildings and their levels) and, when the tracking station does not draw patched conics yet, the level that does.
+    /// </summary>
+    public string? MapLockNotice()
+    {
+        var nodes = ManeuverBuildingsRefusal();
+        if (nodes is null && PatchedConicsAllowed)
+            return null;
+        var text = nodes ?? "";
+        if (!PatchedConicsAllowed)
+        {
+            var needed = LevelAllowing(FacilityBuildings.TrackingStation, limits => limits.PatchedConics != false);
+            var conics = Periapsis.Data.Localization.OwnText.Get("#PERI_map_lock_conics", HubFacilityRules.DisplayName(FacilityBuildings.TrackingStation), needed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            text = text.Length == 0 ? conics : text + "\n" + conics; // the toast shows the first line; the message log keeps both
+        }
+        return text;
+    }
+
+    /// <summary>The title of the map's lock notice.</summary>
+    public static string MapLockTitle => Periapsis.Data.Localization.OwnText.Get("#PERI_map_lock_title");
+
+    /// <summary>The lowest level of <paramref name="building"/> whose limits satisfy <paramref name="allows"/> (the top level when none does, or no table is known).</summary>
+    private int LevelAllowing(string building, System.Func<FacilityLimits, bool> allows)
+    {
+        if (Facilities is { } levels)
+            for (var level = 1; level <= FacilityBuildings.MaxLevel; level++)
+                if (allows(levels.Table.For(building, level)))
+                    return level;
+        return FacilityBuildings.MaxLevel;
+    }
+
 
     /// <summary>Whether actions can be assigned to the basic groups (the vessel assembly building's level); false only when the level says no. The groups' default actions work at every level.</summary>
     public bool ActionGroupsAllowed(CraftFacility facility) => LimitsOf(FacilityLimitRules.EditorBuildingOf(facility)).ActionGroups != false;

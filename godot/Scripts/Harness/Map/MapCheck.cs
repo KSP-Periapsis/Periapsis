@@ -230,6 +230,15 @@ public sealed partial class MapCheck
             case >= 160 and < 170:
                 NodeMenuDrive(t);
                 break;
+            case 0 when LockNoticeOnly && t >= 1.0 - 1e-9:
+                // Plan 1482: the lock notice alone.
+                _step = 300;
+                break;
+            case 0 when LockNoticeOnly:
+                break;
+            case >= 300 and < 310:
+                LockNoticeDrive(t);
+                break;
             case 0 when ContractsOnly && t >= 1.0 - 1e-9:
                 // Plan 426: the contract orbit target alone.
                 _step = 120;
@@ -386,6 +395,9 @@ public sealed partial class MapCheck
                 break;
             case >= 160 and < 170:
                 NodeMenuSample(t);
+                break;
+            case >= 300 and < 310:
+                LockNoticeSample(t);
                 break;
             case >= 200 and < 220:
                 NetworkSample(t);

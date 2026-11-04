@@ -87,6 +87,9 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>The body shown.</summary>
     public string? Body => _chosenBody;
 
+    /// <summary>Plan 1482 (owner): the window opened from the tracking station starts on the home body; opened from flight it starts on the body the vessel is at (the default).</summary>
+    public bool DefaultToHomeBody { get; set; }
+
     /// <summary>The layer shown.</summary>
     public ScanMapLayer Layer => _layer;
 
@@ -290,7 +293,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         foreach (var n in _bodyNames)
             _body.AddItem(n);
         if (_chosenBody is null || !_bodyNames.Contains(_chosenBody))
-            _chosenBody = _session.ScanMapDefaultBody() ?? (_bodyNames.Count > 0 ? _bodyNames[0] : null);
+            _chosenBody = (DefaultToHomeBody && _session.HomeBodyName.Length > 0 && _bodyNames.Contains(_session.HomeBodyName) ? _session.HomeBodyName : null) ?? _session.ScanMapDefaultBody() ?? (_bodyNames.Count > 0 ? _bodyNames[0] : null);
         if (_chosenBody is not null)
             _body.Select(_bodyNames.IndexOf(_chosenBody));
     }

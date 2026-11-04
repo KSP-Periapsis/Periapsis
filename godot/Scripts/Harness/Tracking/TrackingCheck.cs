@@ -261,6 +261,19 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckOpen);
         Do(() => Shot("tracking-open"));
 
+        // C1 (plan 1482): the scan map opened from the station starts on the home body (from flight it keeps the body the vessel is at).
+        DoThenWait(() => Press(T.View.ScanMapButton), 6);
+        WaitSeconds(2.0);
+        Do(() =>
+        {
+            var scan = T.View.ScanMap;
+            var home = S.World.Bodies.First(b => b.Id == S.PadBodyId).Name;
+            _report["scanMapFromStation"] = new Dictionary<string, object?> { ["visible"] = scan?.Visible, ["body"] = scan?.Body, ["home"] = home, ["flightDefault"] = S.ScanMapDefaultBody() };
+            Check(scan is { Visible: true } && scan.Body == home, $"the scan map from the station must start on the home body ({scan?.Body} vs {home})");
+        });
+        Do(() => Shot("tracking-scanmap"));
+        DoThenWait(() => Press(T.View.ScanMapButton), 4);
+
         // C2 (plan 692): the overlay switch in the right-hand column. Hidden until a body is surveyed; then it lists the resource overlay, a press switches the map's sphere.
         Do(CheckOverlaysHidden);
         DoThenWait(() => S.MarkSurveyed(S.World.Bodies.First(b => b.Id == S.PadBodyId).Name ?? "", MapView.AbundanceResource), 12);

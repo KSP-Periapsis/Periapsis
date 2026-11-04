@@ -37,7 +37,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>True when this game uses experience levels: a career game with the option on. Otherwise every person counts as top level.</summary>
     public bool CrewExperienceEnabled => GameModeRules.HasCrewExperienceOption(_gameMode) && _difficulty.EnableKerbalExperience;
 
-    private string HomeBodyName => FindBody(World, PadBodyId).Name ?? "";
+    /// <summary>The name of the home body (the one the launch pad stands on); empty when the world does not name it. Plan 1482: the tracking station's scan map opens on it.</summary>
+    public string HomeBodyName => FindBody(World, PadBodyId).Name ?? "";
 
     // ---- level ------------------------------------------------------------------------------------------------------------------------
 

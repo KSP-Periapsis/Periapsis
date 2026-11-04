@@ -73,7 +73,15 @@ public sealed partial class MapView : Node3D
     private Control _overlay = null!;
     private (PanelContainer Pill, Label Label) _caption;
     private string _captionText = "";
+
+    /// <summary>The text of the caption pill at the map's lower left (the harness reads it).</summary>
+    public string CaptionText => _captionText;
+
     private Vector2 _captionViewport;
+    private float _captionLeft;
+
+    /// <summary>Plan 1482: the right edge, in screen pixels, of what stands at the lower left of the flight screen (the hold-button column); the caption is placed right of it. Null: the fixed offset.</summary>
+    public Func<float>? CaptionLeftEdge { get; set; }
     private StandardMaterial3D _fallbackMaterial = null!;
     private Vec3 _origin;
     private bool _dragging;
@@ -103,6 +111,27 @@ public sealed partial class MapView : Node3D
     public double NodeDragBudgetMs { get; set; } = 3.0;
 
     private double _lastUpdateTicksMs;
+
+    /// <summary>Plan 1482: the shortest time between two lock notices of the map (a click on a locked control repeats it; the toast must not pile up).</summary>
+    public const double LockNoticeDebounceSeconds = 6.0;
+
+    private double _lastLockNoticeSeconds = double.NegativeInfinity;
+
+    /// <summary>Plan 1482: how many lock notices the map has posted (the harness reads it).</summary>
+    public int LockNoticesPosted { get; private set; }
+
+    /// <summary>Plan 1482: posts the notice for a click on a control the buildings lock (null when nothing is locked), at most once per <see cref="LockNoticeDebounceSeconds"/>; true when it was posted.</summary>
+    public bool PostLockNotice()
+    {
+        var body = _session.MapLockNotice() ?? _session.ManeuverFacilityRefusal();
+        var now = Time.GetTicksMsec() / 1000.0;
+        if (body is null || now - _lastLockNoticeSeconds < LockNoticeDebounceSeconds)
+            return false;
+        _lastLockNoticeSeconds = now;
+        LockNoticesPosted++;
+        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, DemoFreePlaySession.MapLockTitle, body, toast: true);
+        return true;
+    }
 
     /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_NODE_DRAG_OLD=1</c> drags a node with the old cadence (a rebuild every 200 ms at full quality, the handle on the lagging planned orbit).</summary>
     public static bool LegacyNodeDrag { get; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_OLD") == "1";
@@ -224,9 +253,9 @@ public sealed partial class MapView : Node3D
             _menu.Close();
             var nodeRefusal = _session.ManeuverFacilityRefusal();
             _pathMenu.OpenAt(position, ut, _session.UniversalTime, nodeRefusal);
-            // Plan 1370: the disabled button showed its reason only as a tooltip; the click says it too.
+            // Plan 1370: the disabled button showed its reason only as a tooltip; the click says it too. Plan 1482: the same notice now says what else the building locks, and once per few seconds.
             if (nodeRefusal is not null)
-                _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, "No manoeuvre node possible", nodeRefusal, toast: true);
+                PostLockNotice();
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
         CreateTargetMenu(); // Plan 416
@@ -890,22 +919,21 @@ public sealed partial class MapView : Node3D
             UpdateLandingCrosses();
 
         var caption = "MAP   " + FocusName(world);
-        // Plan 417: what the tracking station's level leaves out of the map says so, naming the building.
-        if (_session.PatchedConicsNote is { } conicsNote)
-            caption += "   |   " + conicsNote;
-        if (_session.ManeuverFacilityRefusal() is { } nodeNote)
-            caption += "   |   " + nodeNote;
+        // Plan 1482: what the buildings' levels lock is no longer a standing line here; a click on a locked control posts a notice (PostLockNotice), the disabled button has its tooltip.
         // Plan 429: a harness run labels its made-up figures on the map itself (a toast would sit on the network's button).
         if (CaptionSuffix.Length > 0)
             caption += "   |   " + CaptionSuffix;
-        if (caption != _captionText || viewportSize != _captionViewport)
+        // Plan 1482: right of the hold-button column (it is wider and taller than the fixed offset the caption was laid out for, and covered the caption's left end).
+        var left = System.Math.Max(UiTheme.Px(UiTheme.MapCaptionLeft), (CaptionLeftEdge?.Invoke() ?? 0f) + UiTheme.Px(UiTheme.Gap));
+        if (caption != _captionText || viewportSize != _captionViewport || System.Math.Abs(left - _captionLeft) > 0.5f)
         {
             // Plan 331: laid out when the text or the window changes, not every frame.
             _captionText = caption;
             _captionViewport = viewportSize;
+            _captionLeft = left;
             _caption.Label.Text = caption;
             _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
-            _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+            _caption.Pill.Position = new Vector2(left, viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
         }
     }
 
