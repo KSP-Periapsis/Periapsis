@@ -321,7 +321,8 @@ public static class GroundContactDynamics
         ContactElementState[]? hullStates = null,
         IGroundProbe? hullProbe = null,
         IReadOnlyList<IGroundProbe?>? hullProbes = null,
-        double springReferenceAcceleration = 0.0)
+        double springReferenceAcceleration = 0.0,
+        HullPlaneCache? hullPlaneCache = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -369,7 +370,19 @@ public static class GroundContactDynamics
         }
 
         // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
-        var hullPlanes = hullCount > 0 ? CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime, hullProbes) : null;
+        var castLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        HullPlane[]? hullPlanes = null;
+        if (hullCount > 0)
+        {
+            if (hullPlaneCache is not null && hullPlaneCache.TryReuse(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes) is { } reused)
+                hullPlanes = reused;
+            else
+            {
+                hullPlanes = CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime, hullProbes);
+                hullPlaneCache?.Store(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes, hullPlanes);
+            }
+        }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.cast-hull", ref castLap);
         var hullPenetration = hullCount > 0 ? new double[hullCount] : null;
         var peakHullClosing = 0.0;
 
@@ -542,7 +555,82 @@ public static class GroundContactDynamics
     }
 
     /// <summary>A hull point's cached ground plane: a point on it and its unit normal, ground frame.</summary>
-    private readonly record struct HullPlane(bool Valid, Vec3 Point, Vec3 Normal);
+    internal readonly record struct HullPlane(bool Valid, Vec3 Point, Vec3 Normal);
+
+    /// <summary>
+    /// Plan 1481: the hull planes of a craft that is standing still are the planes of the step before (each is a cast against the terrain and the
+    /// site's colliders, 50 to 60 microseconds, and a craft of 30 to 40 hull points made 1.2 to 1.7 ms of every frame of them). A step reuses them while the
+    /// hull points are the same list, the craft has not moved more than <see cref="MaxMoveMetres"/> or turned more than <see cref="MinAttitudeDot"/> since
+    /// they were cast, it is slower than <see cref="MaxSpeed"/> and no point's own probe changed, and casts again at least every
+    /// <see cref="MaxAge"/> steps (the terrain under a craft can refine, a site collider can move).
+    /// </summary>
+    public sealed class HullPlaneCache
+    {
+        /// <summary>Metres the craft may drift from where the planes were cast (a plane is read as tangent over this distance).</summary>
+        public const double MaxMoveMetres = 5e-4;
+        /// <summary>Smallest dot of the quaternions of the cast and the step (1 - 1e-9 is a turn of 6e-5 rad, 0.2 mm at 3 m).</summary>
+        public const double MinAttitudeDot = 1.0 - 1e-9;
+        /// <summary>Fastest the craft's own and its points' speed may be (m/s).</summary>
+        public const double MaxSpeed = 0.02;
+        /// <summary>Most consecutive steps that reuse one cast.</summary>
+        public const int MaxAge = 10;
+
+        private HullPlane[]? _planes;
+        private Vec3 _position;
+        private Quat _attitude;
+        private IReadOnlyList<Vec3>? _points;
+        private IReadOnlyList<IGroundProbe?>? _pointProbes;
+        private int _age;
+
+        /// <summary>Casts made and reused (for the tests and the profile).</summary>
+        public int Casts { get; private set; }
+        /// <summary>Steps that reused a cast.</summary>
+        public int Reuses { get; private set; }
+
+        internal HullPlane[]? TryReuse(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes)
+        {
+            if (_planes is null || _age >= MaxAge || !ReferenceEquals(points, _points) || _planes.Length != points.Count)
+                return null;
+            if (!SameProbes(probe, pointProbes))
+                return null;
+            if ((state.Position - _position).SqrMagnitude > MaxMoveMetres * MaxMoveMetres)
+                return null;
+            if (System.Math.Abs(state.Attitude.X * _attitude.X + state.Attitude.Y * _attitude.Y + state.Attitude.Z * _attitude.Z + state.Attitude.W * _attitude.W) < MinAttitudeDot)
+                return null;
+            if (state.Velocity.Magnitude > MaxSpeed || state.AngularVelocity.Magnitude * 10.0 > MaxSpeed)
+                return null;
+            ++_age;
+            ++Reuses;
+            return _planes;
+        }
+
+        internal void Store(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes, HullPlane[] planes)
+        {
+            _planes = planes;
+            _position = state.Position;
+            _attitude = state.Attitude;
+            _points = points;
+            _pointProbes = pointProbes;
+            _age = 0;
+            ++Casts;
+        }
+
+        private bool SameProbes(IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes)
+        {
+            if (pointProbes is null != _pointProbes is null)
+                return false;
+            if (pointProbes is null)
+                return true;
+            // The probes a session makes are new objects every step; only the ones that look at a site's own surface (non-null) count as a change of what is under the craft,
+            // and those are compared by reference.
+            if (pointProbes.Count != _pointProbes!.Count)
+                return false;
+            for (var i = 0; i < pointProbes.Count; i++)
+                if ((pointProbes[i] is null) != (_pointProbes[i] is null))
+                    return false;
+            return true;
+        }
+    }
 
     /// <summary>
     /// Plan 105: cast one plane per hull point that could reach the ground this outer step. All vectors are in

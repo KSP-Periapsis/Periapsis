@@ -229,6 +229,8 @@ The sim is cheap; **drawing predictions of the sim is what costs frames.** Nearl
 regression in this repo has been orbit sampling, chain propagation, or basis evaluation running at
 framerate when it did not need to.
 
+- **Per-frame CPU cost is a high priority** (owner, 2026-11-04): most players of the original have modest computers. Judge a change in ms per frame against a stock-part baseline, never in fps; per-part work every frame is a bug unless it must run every frame.
+
 - **Throttle to ~20 Hz, and prefer a background thread.** Previews, orbit sampling, chained-state
   evaluation and basis computation do not need framerate — the difference between 60 Hz and 20 Hz is
   imperceptible for an orbit line or a node marker. Only the final display projection

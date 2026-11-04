@@ -527,4 +527,51 @@ public class GroundContactDynamicsTests
         Assert.True(maxPitch < 20, $"tilt {maxPitch:F1} deg");
         Assert.InRange(rig.Height - settled, stepHeight - 0.03, stepHeight + 0.03);
     }
+
+    private const double HullCacheRadius = 6.0e5;
+
+    private static (GroundContactState State, Vec3[] Corners) HullCacheFixture(double heightAbovePlane, double downSpeed)
+    {
+        var corners = new[] { new Vec3(-1, -1, -1), new Vec3(1, -1, -1), new Vec3(-1, -1, 1), new Vec3(1, -1, 1), new Vec3(0, 1, 0) };
+        var state = new GroundContactState(Vec3.UnitY * (HullCacheRadius + 1.0 + heightAbovePlane), Vec3.UnitY * -downSpeed, Quat.Identity, Vec3.Zero);
+        return (state, corners);
+    }
+
+    /// <summary>Plan 1481: the hull casts of a craft standing still are made once and reused for a few steps, and the settled craft ends where the uncached solve ends.</summary>
+    [Fact]
+    public void Resting_hull_reuses_its_casts_and_ends_where_the_uncached_solve_does()
+    {
+        var probe = new PlaneGroundProbe(Vec3.UnitY * HullCacheRadius, Vec3.UnitY);
+        var (stateA, corners) = HullCacheFixture(0.0, 0.0);
+        var stateB = stateA;
+        var statesA = new ContactElementState[corners.Length];
+        var statesB = new ContactElementState[corners.Length];
+        var cache = new GroundContactDynamics.HullPlaneCache();
+        for (var i = 0; i < 400; i++)
+        {
+            stateA = GroundContactDynamics.Step(stateA, 1000, 1000, new Vec3(0, -9.81, 0), Array.Empty<ContactElement>(), Array.Empty<ContactElementState>(), probe,
+                DriveCommand.None, 0.02, default, null, corners, statesA, null, null, 0.0, null).State;
+            stateB = GroundContactDynamics.Step(stateB, 1000, 1000, new Vec3(0, -9.81, 0), Array.Empty<ContactElement>(), Array.Empty<ContactElementState>(), probe,
+                DriveCommand.None, 0.02, default, null, corners, statesB, null, null, 0.0, cache).State;
+        }
+        _output.WriteLine($"casts {cache.Casts}, reuses {cache.Reuses}, uncached y {stateA.Position.Y:F6}, cached y {stateB.Position.Y:F6}");
+        Assert.True(cache.Reuses > 200, $"reuses {cache.Reuses}");
+        Assert.True(cache.Casts < 100, $"casts {cache.Casts}");
+        Assert.True((stateA.Position - stateB.Position).Magnitude < 1e-3, "cached rest position differs");
+    }
+
+    /// <summary>Plan 1481: a falling craft is never served from the cache.</summary>
+    [Fact]
+    public void Moving_hull_casts_every_step()
+    {
+        var probe = new PlaneGroundProbe(Vec3.UnitY * HullCacheRadius, Vec3.UnitY);
+        var (state, corners) = HullCacheFixture(5.0, 3.0);
+        var states = new ContactElementState[corners.Length];
+        var cache = new GroundContactDynamics.HullPlaneCache();
+        for (var i = 0; i < 10; i++)
+            state = GroundContactDynamics.Step(state, 1000, 1000, new Vec3(0, -9.81, 0), Array.Empty<ContactElement>(), Array.Empty<ContactElementState>(), probe,
+                DriveCommand.None, 0.02, default, null, corners, states, null, null, 0.0, cache).State;
+        Assert.Equal(0, cache.Reuses);
+        Assert.Equal(10, cache.Casts);
+    }
 }

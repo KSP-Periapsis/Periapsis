@@ -596,6 +596,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 541: the points of each part's drawn mesh the hull contact rests on (set by <see cref="Create"/> from the part models; null: the part boxes' corners).</summary>
     private IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _partHullPoints;
 
+    /// <summary>Plan 1481: the hull planes of the last ground-contact step, reused while the craft stands still.</summary>
+    private readonly GroundContactDynamics.HullPlaneCache _hullPlaneCache = new();
+
     /// <summary>Wheel module data per part name, from the part catalogue (plan 039c).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.WheelSpec>? _wheelsByPartName;
 
@@ -8400,7 +8403,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
             _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe),
-            preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0);
+            preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0, _hullPlaneCache);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.solve", ref lapGc);
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
