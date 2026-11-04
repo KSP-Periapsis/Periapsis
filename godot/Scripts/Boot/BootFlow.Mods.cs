@@ -50,7 +50,7 @@ public partial class BootFlow
             return _modInfo;
         var gameData = Path.Combine(_installRoot, "GameData");
         var installed = ModFolderReport.ScanMods(gameData);
-        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)));
+        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)), Path.GetFullPath(gameData));
     }
 
     /// <summary>The mod set this process has loaded.</summary>

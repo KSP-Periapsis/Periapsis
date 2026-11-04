@@ -10,7 +10,7 @@ using Periapsis.GodotHead.Ui;
 namespace Periapsis.GodotHead;
 
 /// <summary>Plan 1449: what the start menu's mods page needs: the mod folders installed (with what they hold) and the set this process loaded.</summary>
-public sealed record ModMenuInfo(IReadOnlyList<ModFolderInfo> Installed, ModSet Loaded);
+public sealed record ModMenuInfo(IReadOnlyList<ModFolderInfo> Installed, ModSet Loaded, string GameDataPath = "");
 
 /// <summary>
 /// Plan 1449: the mod list: one check box per mod folder of <c>GameData</c> with its part count, and a line saying the stock folders are always on. Used on the mods page of the start menu

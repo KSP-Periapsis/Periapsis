@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Txt =Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Content;
@@ -136,7 +137,7 @@ public sealed partial class StartMenu : Control
         if (_modsPage.Visible)
         {
             width = UiKit.ViewportShare(view.X, 0.5, width);
-            cap = Math.Max(0.0, UiKit.ViewportShare(view.Y, 0.88, 0.0) - UiTheme.Px(380f));
+            cap = Math.Max(0.0, UiKit.ViewportShare(view.Y, 0.88, 0.0) - UiTheme.Px(380f) - (_helpBody is { Visible: true } ? _helpBody.GetCombinedMinimumSize().Y : 0f));
         }
         _column.CustomMinimumSize = new Vector2(width, 0);
         _modPanel.SetHeightCap((float)cap);
@@ -172,10 +173,85 @@ public sealed partial class StartMenu : Control
         _modsButton.Text = Txt.Get("#PERI_menu_mods_count", NewGameMods.Folders.Count.ToString(), installed.ToString());
     }
 
+    private VBoxContainer? _helpBody;
+    private Button? _helpHeader;
+    private LineEdit? _gameDataField;
+    private Button? _openFolderButton;
+
+    /// <summary>Plan 1474: the folded "How to install a mod" header (the harness opens it).</summary>
+    public Button? ModsHelpHeader => _helpHeader;
+
+    /// <summary>Plan 1474: the help's body, hidden while folded.</summary>
+    public Control? ModsHelpBody => _helpBody;
+
+    /// <summary>Plan 1474: the read-only field showing the GameData folder mods go into (selectable, copyable).</summary>
+    public LineEdit? ModsGameDataField => _gameDataField;
+
+    /// <summary>Plan 1474: the button that shows the GameData folder in the file manager.</summary>
+    public Button? ModsOpenFolderButton => _openFolderButton;
+
+    /// <summary>The lines of the help text (harness).</summary>
+    public IReadOnlyList<string> ModsHelpLines => _helpBody?.GetChildren().OfType<Label>().Select(l => l.Text).ToList() ?? new List<string>();
+
+    /// <summary>
+    /// Plan 1474: how to install a mod, folded by default so the list keeps its room. The folder shown is the one the game reads mods from (the configured install's <c>GameData</c>, <see cref="ModMenuInfo.GameDataPath"/>).
+    /// </summary>
+    private Control BuildModsHelp()
+    {
+        var box = UiKit.CollapsibleSection(Txt.Get("#PERI_menu_mods_help_title"), false, _ => Callable.From(ApplyModsSize).CallDeferred(), out var body, out var header);
+        header.Name = "ModsHelpHeader";
+        _helpHeader = header;
+        _helpBody = body;
+        var lines = new (string Key, bool Dim)[]
+        {
+            ("#PERI_menu_mods_help_step1", false),
+            ("#PERI_menu_mods_help_step2", false),
+            ("#PERI_menu_mods_help_step3", false),
+            ("#PERI_menu_mods_help_patches", true),
+            ("#PERI_menu_mods_help_off", true),
+        };
+        foreach (var (key, dim) in lines)
+        {
+            var line = UiKit.Text(Txt.Get(key), UiTheme.FontCaption, dim ? UiTheme.TextDim : UiTheme.Text);
+            line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            line.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            body.AddChild(line);
+        }
+        var path = ModInfo?.GameDataPath ?? "";
+        var row = new HBoxContainer { Name = "GameDataRow" };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _gameDataField = new LineEdit
+        {
+            Name = "GameDataPath",
+            Text = path,
+            Editable = false,
+            SelectingEnabled = true,
+            TooltipText = Txt.Get("#PERI_menu_mods_help_folder"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)),
+        };
+        _gameDataField.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+        row.AddChild(_gameDataField);
+        _openFolderButton = UiKit.ActionButton(Txt.Get("#PERI_menu_mods_open_folder"), Txt.Get("#PERI_menu_mods_open_folder_tip"));
+        _openFolderButton.Name = "ModsOpenFolder";
+        _openFolderButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _openFolderButton.ClipText = false;
+        _openFolderButton.CustomMinimumSize = new Vector2(UiTheme.Px(220f), _openFolderButton.CustomMinimumSize.Y);
+        _openFolderButton.Pressed += () =>
+        {
+            if (!string.IsNullOrEmpty(path))
+                ExternalOpen.Open(path);
+        };
+        row.AddChild(_openFolderButton);
+        body.AddChild(row);
+        return box;
+    }
+
     private void BuildMods()
     {
         _modsPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _modsPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_mods")));
+        _modsPage.AddChild(BuildModsHelp());
         _modPanel.SelectionChanged += UpdateModsNote;
         _modsPage.AddChild(_modPanel);
         _modsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;

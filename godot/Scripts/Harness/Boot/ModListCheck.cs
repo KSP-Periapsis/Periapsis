@@ -221,13 +221,37 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             _report["modsPageRect"] = new[] { page.Position.X, page.Position.Y, page.End.X, page.End.Y };
             Check(page.Position.Y >= -1 && page.End.Y <= view.Y - UiTheme.Px(20f) + 1, $"the mods page ({page}) stays inside the window and clear of the version strip ({view.Y})");
             if (_filler > 0)
-            {
                 Check(_menu.ColumnMinWidth >= view.X * 0.5f - 1f, "the mods column is at least half the window wide");
-                Shot("modlist-page.png");
+            Shot("modlist-page.png");
+            // Plan 1474: the install help is folded, shows the GameData folder the mods are read from, and its button opens that folder (stubbed here).
+            var expected = Path.GetFullPath(Path.Combine(_flow.InstallRoot, "GameData"));
+            Check(_menu.ModsHelpHeader is not null && _menu.ModsHelpBody is { Visible: false }, "the install help is folded at first");
+            Check(_menu.ModsGameDataField?.Text == expected && _menu.ModsGameDataField is { Editable: false }, "the help shows the GameData folder in a read-only field");
+            var help = _menu.ModsHelpLines;
+            _report["helpLines"] = help.ToArray();
+            Check(help.Count == 5 && help.All(l => l.Length > 10 && !l.StartsWith("#PERI", StringComparison.Ordinal)), "the help has its five text lines, all translated");
+            Check(_menu.ModsOpenFolderButton is not null, "the help has an Open mods folder button");
+            var opened = ExternalOpen.Opened.Count;
+            Press(_menu.ModsHelpHeader);
+            Check(_menu.ModsHelpBody is { Visible: true }, "pressing the header unfolds the help");
+            Press(_menu.ModsOpenFolderButton);
+            Check(ExternalOpen.Stub && ExternalOpen.Opened.Count == opened + 1 && ExternalOpen.Opened[^1] == expected, "the button hands the GameData folder to ExternalOpen (stubbed: nothing opened)");
+        });
+        _steps.Add(() =>
+        {
+            var view = _flow.GetViewport().GetVisibleRect().Size;
+            var page = _menu!.ModsPageBounds;
+            _report["modsPageRectHelpOpen"] = new[] { page.Position.X, page.Position.Y, page.End.X, page.End.Y };
+            _report["listHeightHelpOpen"] = _menu.ModListHeight;
+            Check(page.Position.Y >= -1 && page.End.Y <= view.Y - UiTheme.Px(20f) + 1, $"the mods page with the help open ({page}) stays inside the window and clear of the version strip ({view.Y})");
+            Shot("modlist-page-help.png");
+            if (_filler > 0)
+            {
                 Finish();
                 return;
             }
-            Shot("modlist-page.png");
+            Press(_menu.ModsHelpHeader);
+            Check(_menu.ModsHelpBody is { Visible: false }, "pressing the header again folds the help");
         });
         _steps.Add(() =>
         {
