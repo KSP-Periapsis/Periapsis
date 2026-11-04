@@ -1189,7 +1189,7 @@ public sealed partial class VesselEditor : Node
     /// <summary>The Re-root tool's click (plan 393): the part becomes the root of the craft. The reason is in the status line when it cannot.</summary>
     public bool ReRootOn(string entryId)
     {
-        if (_draft.WhyNotRoot(entryId) is { } reason)
+        if (_draft.WhyNotRoot(entryId, _models.Definition) is { } reason)
         {
             Note(reason);
             return false;
@@ -1202,7 +1202,7 @@ public sealed partial class VesselEditor : Node
         }
         _placement.Cancel();
         CommitHistory();
-        _draft.ReRoot(entryId);
+        _draft.ReRoot(entryId, _models.Definition);
         _crew.Reset(); // the part order changed: the seats are by part index
         _gizmo.ClearSelection();
         _scene.Rebuild(_draft);

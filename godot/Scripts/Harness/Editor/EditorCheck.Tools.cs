@@ -146,7 +146,32 @@ public sealed partial class EditorCheck
         AddToolsReRoot();
         AddToolsUndo();
         AddToolsSaveOver();
+        AddToolsAllowRoot();
         Do(Finish);
+    }
+
+    /// <summary>Plan 1475: a landing gear (attachRules allowRoot 0) picked as the very first part is refused with the status line saying why; a command pod is then taken as usual.</summary>
+    private void AddToolsAllowRoot()
+    {
+        Do(() =>
+        {
+            Editor.Placement.Cancel();
+            Editor.Draft.Clear();
+            Editor.Scene.Rebuild(Editor.Draft);
+            Check(Editor.Models.Definition("GearFixed") is { AllowRoot: false }, "the stock GearFixed must carry allowRoot = 0");
+            PickFromCatalogue("GearFixed");
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 0 && !Editor.Placement.Placing, "a landing gear as the first part must be refused: nothing placed, nothing in hand");
+            var why = Periapsis.Data.Localization.OwnText.Get("#PERI_ed_cannot_be_the_first_part");
+            Check(Editor.TopBar.StatusText.Contains(why, StringComparison.Ordinal), $"the status line must say the gear cannot be the first part: {Editor.TopBar.StatusText}");
+            _tools["allowRoot"] = new { entries = Editor.Draft.Entries.Count, status = Editor.TopBar.StatusText };
+            PickFromCatalogue("Mark1Cockpit");
+        });
+        Wait(0.2);
+        Do(() => Check(Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == "Mark1Cockpit", "a command pod must still go on as the first part"));
     }
 
     private static bool Close(Color a, Color b) => Math.Abs(a.R - b.R) < 0.02f && Math.Abs(a.G - b.G) < 0.02f && Math.Abs(a.B - b.B) < 0.02f;

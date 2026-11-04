@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Craft;
@@ -10,7 +12,7 @@ public sealed partial class EditorAssemblyDraft
     /// Why a part cannot become the root, or null when it can (plan 393): it is not in the draft, it already is the root, it is not connected to the root (a parked part), or it is a fuel
     /// line or strut (a compound part reaches across the craft and cannot carry it).
     /// </summary>
-    public string? WhyNotRoot(string entryId)
+    public string? WhyNotRoot(string entryId, Func<string, PartDefinition?>? definition = null)
     {
         Guard.ThrowIfNullOrWhiteSpace(entryId);
         var index = IndexOf(entryId);
@@ -22,8 +24,13 @@ public sealed partial class EditorAssemblyDraft
             return "That part is not attached to the craft: attach it first.";
         if (_entries[index].LinkTargetEntryId is not null || _entries[index].LinkedMesh is not null)
             return "A fuel line or strut cannot be the root.";
+        if (definition is not null && definition(_entries[index].PartName) is { AllowRoot: false })
+            return WhyNotFirstPart;
         return null;
     }
+
+    /// <summary>Plan 1475: the refusal for a part whose <c>attachRules</c> allowRoot field is 0 (a landing gear) as the first part or the new root; the original game's wording.</summary>
+    public static string WhyNotFirstPart => Periapsis.Data.Localization.OwnText.Get("#PERI_ed_cannot_be_the_first_part");
 
     /// <summary>
     /// Makes <paramref name="newRootId"/> the root of the craft (plan 393, the stock editor's Re-root tool). The tree is re-parented along the path from the old root: each part on it becomes the
@@ -33,9 +40,9 @@ public sealed partial class EditorAssemblyDraft
     /// entries are put in the order a saved file loads them (the root first, then breadth first, children in their old order), parked parts last. False, changing nothing, when
     /// <see cref="WhyNotRoot"/> gives a reason.
     /// </summary>
-    public bool ReRoot(string newRootId)
+    public bool ReRoot(string newRootId, Func<string, PartDefinition?>? definition = null)
     {
-        if (WhyNotRoot(newRootId) is not null)
+        if (WhyNotRoot(newRootId, definition) is not null)
             return false;
 
         // The chain from the old root down to the new one: chain[0] is the root, each next part is a child of the one before.

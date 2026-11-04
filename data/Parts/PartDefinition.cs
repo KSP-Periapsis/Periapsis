@@ -29,6 +29,7 @@ public sealed class PartDefinition
         Title = title;
         Category = category;
         AttachRules = attachRules ?? new bool[5];
+        AllowRoot = ParseAllowRoot(sourceNode is null ? null : FirstOrNull(sourceNode, "attachRules"));
         _rawNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
         SourceNode = Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.Adapt(sourceNode); // plan 1395: stock equivalents of registered plugin modules
         ScaleKey = ReadFactor(sourceNode, "scale", 1.0);
@@ -124,6 +125,26 @@ public sealed class PartDefinition
     /// Missing or malformed <c>attachRules</c> values are treated as <c>false</c> at that position.
     /// </summary>
     public bool[] AttachRules { get; }
+
+    /// <summary>
+    /// Plan 1475: whether the part may be the root (first) part of a vessel: the eighth, optional field of <c>attachRules</c>
+    /// (stack, srfAttach, allowStack, allowSrfAttach, allowCollision, allowDock, allowRotate, allowRoot). True when the key has
+    /// fewer than eight fields (the 565 five-field stock parts). The six stock landing gears write <c>1,1,1,1,1,0,0,0</c>.
+    /// Fields six and seven (allowDock, allowRotate) are not read: nothing in the editor depends on them (plan 1475).
+    /// </summary>
+    public bool AllowRoot { get; }
+
+    /// <summary>Plan 1475: the allowRoot field of a raw <c>attachRules</c> value; true when absent, unreadable or short.</summary>
+    public static bool ParseAllowRoot(string? rawValue)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue))
+            return true;
+        var parts = rawValue.Split(',');
+        if (parts.Length < 8)
+            return true;
+        var field = parts[7].Trim();
+        return !(field == "0" || string.Equals(field, "False", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Plan 148: directory of the <c>.cfg</c> file this PART node came from; null when parsed from text. Legacy

@@ -191,6 +191,11 @@ public sealed partial class EditorPlacementController : Node
         EndFairingBuild(); // plan 485: picking another part finishes the fairing being built
         if (Placing)
             Discard();
+        if (draft.RootEntryId is null && !part.AllowRoot) // plan 1475: attachRules allowRoot = 0 (a landing gear) cannot be the first part
+        {
+            Refused?.Invoke(EditorAssemblyDraft.WhyNotFirstPart);
+            return;
+        }
         if (draft.RootEntryId is null && !EditorCompoundLink.IsCompound(part)) // plan 336: a fuel line or strut needs a part to start on
         {
             draft.PlaceRoot(part.Name);
@@ -225,6 +230,11 @@ public sealed partial class EditorPlacementController : Node
         if (branch.Entries.Count == 0 || _models.Definition(branch.RootPartName) is not { } part)
             return false;
         var root = branch.Entries[0];
+        if (draft.RootEntryId is null && !part.AllowRoot) // plan 1475
+        {
+            Refused?.Invoke(EditorAssemblyDraft.WhyNotFirstPart);
+            return false;
+        }
         if (draft.RootEntryId is null)
         {
             var result = EditorPlacement.Commit(draft, _models.Definition, new EditorInHand(part, branch.Entries), null, new Pose(Vec3.Zero, root.AssemblyPose.Rotation), null, _scene.Frames.Up, PoseOf);
