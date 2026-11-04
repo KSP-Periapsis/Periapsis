@@ -249,13 +249,16 @@ public static class RcsData
         // Plan 148: visit every transform carrying the thruster name (depth-first, hierarchy order, not searching inside
         // a match), each with its own accumulated rotation. Stopping at the first one gave a multi-nozzle block a
         // single direction.
+        return DirectionsFromModel(extract.RootObject, entry.ThrusterTransformName!);
+    }
+
+    /// <summary>The body-frame push direction of every nozzle under the transforms named <paramref name="thrusterName"/> in a model (hierarchy order); null when none is named so. Public so a test can build a model tree (plan 1480).</summary>
+    public static IReadOnlyList<Vec3d>? DirectionsFromModel(ObjectNode root, string thrusterName)
+    {
         var directions = new List<Vec3d>();
         var matched = false;
-        CollectMatchedDirections(extract.RootObject, entry.ThrusterTransformName!, (0, 0, 0, 1), directions, ref matched);
-        if (!matched)
-            return null;
-
-        return directions;
+        CollectMatchedDirections(root, thrusterName, new List<ChainLink>(), directions, ref matched);
+        return matched ? directions : null;
     }
 
     /// <summary>Plan 148: a rooted model path (from a legacy <c>mesh</c> key) is used as-is; otherwise it is under GameData.</summary>
@@ -331,17 +334,42 @@ public static class RcsData
 
     /// <summary>Plan 148: directions for every transform named <paramref name="name"/>; per match, the leaf/children rule applies.</summary>
     private static void CollectMatchedDirections(
-        ObjectNode node, string name, (double x, double y, double z, double w) parentRot, List<Vec3d> directions, ref bool matched)
+        ObjectNode node, string name, List<ChainLink> chain, List<Vec3d> directions, ref bool matched)
     {
-        var rot = MultiplyQuaternions(parentRot, NodeToQuaternion(node));
+        chain.Add(LinkOf(node));
         if (string.Equals(node.Name, name, StringComparison.Ordinal))
         {
             matched = true;
-            CollectDirections(node, rot, directions);
+            CollectDirections(node, chain, directions);
+            chain.RemoveAt(chain.Count - 1);
             return;
         }
         foreach (var child in node.Children)
-            CollectMatchedDirections(child, name, rot, directions, ref matched);
+            CollectMatchedDirections(child, name, chain, directions, ref matched);
+        chain.RemoveAt(chain.Count - 1);
+    }
+
+    /// <summary>One transform of the chain from the model root: its local rotation and its local scale.</summary>
+    private readonly record struct ChainLink((double x, double y, double z, double w) Rotation, Vec3d Scale);
+
+    private static ChainLink LinkOf(ObjectNode node) =>
+        new(NodeToQuaternion(node), new Vec3d(Component(node.Scale, 0, 1), Component(node.Scale, 1, 1), Component(node.Scale, 2, 1)));
+
+    /// <summary>
+    /// Plan 1480: a direction carried up the whole chain, each link scaling then rotating it (the transform's own scale applies in its own axes). Rotations
+    /// alone lost a mirror: a model that repeats a nozzle block under parents scaled by -1 (Near Future's pods: 8 clusters of 3 nozzles, the clusters
+    /// mirrored by a negative scale on one axis) gave every copy of a nozzle the direction of the unmirrored one, so a pod's thrusters all pushed one way
+    /// and a translation fired a diagonal set.
+    /// </summary>
+    private static Vec3d CarryDirection(IReadOnlyList<ChainLink> chain, Vec3d local)
+    {
+        var v = local;
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            var link = chain[i];
+            v = RotateByQuaternion(link.Rotation, new Vec3d(v.X * link.Scale.X, v.Y * link.Scale.Y, v.Z * link.Scale.Z));
+        }
+        return v;
     }
 
     /// <summary>
@@ -353,19 +381,23 @@ public static class RcsData
     /// RCSBlock_v2 and RCSblock_01_small and 4 of 4 on RCSBlock; no other of the six axes exceeds 0 of those. The earlier
     /// code also composed the matched node's rotation twice (once into the parent rotation passed in, once again here).
     /// </summary>
-    private static void CollectDirections(
-        ObjectNode node,
-        (double x, double y, double z, double w) rotation,
-        List<Vec3d> directions)
+    private static void CollectDirections(ObjectNode node, List<ChainLink> chain, List<Vec3d> directions)
     {
         if (node.Children.Count > 0)
         {
             foreach (var child in node.Children)
-                CollectDirections(child, MultiplyQuaternions(rotation, NodeToQuaternion(child)), directions);
+            {
+                chain.Add(LinkOf(child));
+                CollectDirections(child, chain, directions);
+                chain.RemoveAt(chain.Count - 1);
+            }
         }
         else
         {
-            var worldDir = RotateByQuaternion(rotation, new Vec3d(0, -1, 0));
+            var worldDir = CarryDirection(chain, new Vec3d(0, -1, 0));
+            var length = System.Math.Sqrt(worldDir.X * worldDir.X + worldDir.Y * worldDir.Y + worldDir.Z * worldDir.Z);
+            if (length > 1e-12)
+                worldDir = new Vec3d(worldDir.X / length, worldDir.Y / length, worldDir.Z / length);
             directions.Add(ConvertAssemblyToBodyFrame(worldDir));
         }
     }
