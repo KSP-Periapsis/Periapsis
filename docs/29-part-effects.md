@@ -403,6 +403,12 @@ dotnet run --project analysis-tools/muprobe -c Release -- <GameData>/Squad/FX wa
    name them; the EVA and fireworks groups have no naming key at all. Either consumers use fixed default names or some
    other module binds them. *Settles by:* observation (does an engine without `engageEffectName` still play `engage` on
    ignition?) — data cannot.
+   > **Data side closed 2026-11-03 (`observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` §3.4) — negative.** No
+   > serialized record in the 39 player files names a group: `running`, `disengage` and `bananaOne` occur in no player file;
+   > `engage` occurs only inside the clip key `sounds/sound_click_engage`; `flameout` only in the prefab names
+   > `fx_exhaustSparks_flameout[_2]` and one UI string. Part modules are configured from `.cfg`, so no prefab could carry a
+   > default effect name. Also: no `AudioSource` exists on any EVA or docking-port object (85 sources in the corpus, owners
+   > listed in that record). Still observation: `QUEUE.md` Q-29-unnamed-groups and Q-29-clips.
    > **Partly answered by data, 2026-11-02 (`analysis-tools/audioref.py`, `analysis-tools/effectscensus.py` §G–§H).**
    > - **[C] The 104 unnamed groups reproduce:** `effectscensus.py` §H gives 107 named + 104 unnamed = 211 groups.
    > - **[C] No config names a clip for the EVA jetpack, footsteps or docking.** The jetpack part config

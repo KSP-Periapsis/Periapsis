@@ -1,0 +1,171 @@
+clip	codec_channels_hz_length	file:pathId	proposed_event	confidence	evidence
+airspeed	2(PCM16) ch1 22050 1.388s	sharedassets0.assets:2322	flight: airspeed/wind	P	name only; GameDatabase list (key=sounds/airspeed)
+AMBIENCE SCI-FI Large Space Hangar Deep Smooth (loop stereo)	2(PCM16) ch2 44100 10.848s	sharedassets9.assets:2406	ambience (AmbienceControl, level9)	C	AudioSource GO="FX Sound" siblingScripts=AmbienceControl loop=1
+Arcadia	15(VORBIS) ch2 44100 97.541s	sharedassets0.assets:2308	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/arcadia
+Bathed in the Light	15(VORBIS) ch2 44100 166.034s	sharedassets0.assets:2361	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/bathed in the light
+Brittle Rille	15(VORBIS) ch2 44100 229.120s	sharedassets0.assets:2298	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/brittle rille
+BUTTON Spring Press (mono)	2(PCM16) ch1 44100 0.559s	sharedassets6.assets:232	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+couple1	2(PCM16) ch2 48000 1.771s	sharedassets0.assets:2356	docking (couple)	P	name only; GameDatabase list (key=sounds/couple1)
+couple2	2(PCM16) ch2 48000 2.150s	sharedassets0.assets:2377	docking (couple)	P	name only; GameDatabase list (key=sounds/couple2)
+couple3	2(PCM16) ch2 48000 2.048s	sharedassets0.assets:2370	docking (couple)	P	name only; GameDatabase list (key=sounds/couple3)
+couple4	2(PCM16) ch2 44100 1.300s	sharedassets0.assets:2311	docking (couple)	P	name only; GameDatabase list (key=sounds/couple4)
+couple5	2(PCM16) ch2 48000 3.221s	sharedassets0.assets:2348	docking (couple)	P	name only; GameDatabase list (key=sounds/couple5)
+couple6	2(PCM16) ch2 48000 3.680s	sharedassets0.assets:2337	docking (couple)	P	name only; GameDatabase list (key=sounds/couple6)
+couple7	2(PCM16) ch2 48000 2.037s	sharedassets0.assets:2360	docking (couple)	P	name only; GameDatabase list (key=sounds/couple7)
+couple8	2(PCM16) ch2 48000 2.763s	sharedassets0.assets:2375	docking (couple)	P	name only; GameDatabase list (key=sounds/couple8)
+DEMOLISH Wood & Metal Deep (stereo)	2(PCM16) ch2 44100 1.939s	sharedassets9.assets:2439	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+desertsstvsignal	15(VORBIS) ch1 44100 32.940s	sharedassets9.assets:2441	prefab AudioSource	C	AudioSource GO="Audio Source" siblingScripts=AudioMuter loop=1
+Dreamy Flashback	15(VORBIS) ch2 44100 126.589s	sharedassets0.assets:2401	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/dreamy flashback
+editorLoop01	15(VORBIS) ch2 44100 58.265s	sharedassets0.assets:2372	music/editor	P	name only; GameDatabase list (key=sounds/editorloop01)
+EXPLOSION Long Bright Debris Tail (stereo)	2(PCM16) ch2 44100 4.373s	sharedassets9.assets:2396	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Bright with Burning Tail (stereo)	2(PCM16) ch2 44100 5.692s	sharedassets9.assets:2412	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Bright with Fiery Raising Tail (stereo)	2(PCM16) ch2 44100 5.804s	sharedassets9.assets:2427	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Bright with Smooth Tail (stereo)	2(PCM16) ch2 44100 6.095s	sharedassets9.assets:2399	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Dirty with Burning Tail (stereo)	2(PCM16) ch2 44100 4.518s	sharedassets9.assets:2448	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Distant Impact Rumble (stereo)	2(PCM16) ch2 44100 5.692s	sharedassets9.assets:2408	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Distant with Tail (stereo)	2(PCM16) ch2 44100 4.123s	sharedassets9.assets:2415	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Fiery with Tail (stereo)	2(PCM16) ch2 44100 5.024s	sharedassets9.assets:2418	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Impact Explosion (stereo)	2(PCM16) ch2 44100 5.178s	sharedassets9.assets:2445	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Impact with Long Tail (stereo)	2(PCM16) ch2 44100 8.087s	sharedassets9.assets:2414	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Rumbling Tail (stereo)	2(PCM16) ch2 44100 9.047s	sharedassets9.assets:2437	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Two Stage Burning then Smooth Short Tail (stereo)	2(PCM16) ch2 44100 4.156s	sharedassets9.assets:2404	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long Weak Pure Noise (stereo)	2(PCM16) ch2 44100 4.734s	sharedassets9.assets:2443	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Long with Smooth Tail (stereo)	2(PCM16) ch2 44100 8.845s	sharedassets9.assets:2407	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Medium Double Glass Debris (stereo)	2(PCM16) ch2 44100 1.573s	sharedassets9.assets:2416	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Medium Quick with Burning Tail (stereo)	2(PCM16) ch2 44100 2.740s	sharedassets9.assets:2435	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+EXPLOSION Subtle Foof (stereo)	2(PCM16) ch2 44100 1.039s	sharedassets9.assets:2433	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+explosion2	2(PCM16) ch2 44100 8.144s	sharedassets7.assets:272	prefab AudioSource	C	AudioSource GO="Explosion 6" siblingScripts=VolumeController,ParticleScaler,TimedObjectDestructor loop=0; GO="Explosion 2" siblingScripts=VolumeController,ParticleScaler,TimedObjectDestructor loop=0
+explosion3	2(PCM16) ch2 44100 2.249s	sharedassets7.assets:274	prefab AudioSource	C	AudioSource GO="Explosion 1" siblingScripts=VolumeController,TimedObjectDestructor loop=0
+ExplosionGlassDeb EXP024701	2(PCM16) ch2 44100 13.920s	sharedassets9.assets:2449	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionGlassDeb EXP024801	2(PCM16) ch2 44100 8.928s	sharedassets9.assets:2446	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionMetalDeb EXP025101	2(PCM16) ch2 44100 6.223s	sharedassets9.assets:2420	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionMetalDeb EXP025401	2(PCM16) ch2 44100 7.755s	sharedassets9.assets:2426	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionMetalDeb EXP025502	2(PCM16) ch2 44100 8.510s	sharedassets9.assets:2422	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionMetalDeb EXP025601	2(PCM16) ch2 44100 8.975s	sharedassets9.assets:2419	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP020101	2(PCM16) ch2 44100 9.462s	sharedassets9.assets:2401	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP020301	2(PCM16) ch2 44100 5.573s	sharedassets7.assets:275	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP020302	2(PCM16) ch2 44100 4.748s	sharedassets9.assets:2421	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP021101	2(PCM16) ch2 44100 11.262s	sharedassets9.assets:2450	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP021201	2(PCM16) ch2 44100 8.440s	sharedassets9.assets:2434	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP021801	2(PCM16) ch2 44100 7.303s	sharedassets9.assets:2431	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP021901	2(PCM16) ch2 44100 6.235s	sharedassets9.assets:2447	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP022301	2(PCM16) ch2 44100 6.327s	sharedassets9.assets:2423	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP022401	2(PCM16) ch2 44100 8.336s	sharedassets9.assets:2411	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP022402	2(PCM16) ch2 44100 7.732s	sharedassets7.assets:273	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionNoDebris EXP022601	2(PCM16) ch2 44100 6.455s	sharedassets9.assets:2424	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP026801	2(PCM16) ch2 44100 5.933s	sharedassets9.assets:2397	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP026902	2(PCM16) ch2 44100 4.609s	sharedassets9.assets:2400	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP027001	2(PCM16) ch2 44100 7.338s	sharedassets9.assets:2451	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP027002	2(PCM16) ch2 44100 8.696s	sharedassets9.assets:2429	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP027101	2(PCM16) ch2 44100 6.223s	sharedassets9.assets:2409	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionRockDebr EXP027201	2(PCM16) ch2 44100 6.536s	sharedassets9.assets:2444	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionWaterSpl EXP026401	2(PCM16) ch2 44100 10.681s	resources.assets:431	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionWoodDebr EXP026201	2(PCM16) ch2 44100 6.385s	sharedassets9.assets:2413	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+ExplosionWoodDebr EXP026302	2(PCM16) ch2 44100 3.715s	sharedassets9.assets:2432	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 1	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2425	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 2	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2440	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 3	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2438	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 4	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2395	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 5	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2398	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 12 SECONDS 6	15(VORBIS) ch1 44100 12.000s	sharedassets9.assets:2430	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 5 SECONDS 2	15(VORBIS) ch1 44100 5.519s	sharedassets9.assets:2436	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 8 SECONDS 2	15(VORBIS) ch1 44100 8.019s	sharedassets9.assets:2410	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+FLAMES 8 SECONDS 3	15(VORBIS) ch1 44100 8.019s	sharedassets9.assets:2402	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+Frost Waltz	15(VORBIS) ch2 44100 135.445s	sharedassets0.assets:2368	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/frost waltz
+Frost Waltz (Alternate)	15(VORBIS) ch2 44100 136.046s	sharedassets0.assets:2362	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/frost waltz (alternate)
+Frozen Star	15(VORBIS) ch2 48000 221.280s	sharedassets0.assets:2310	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/frozen star
+Groove Grove	15(VORBIS) ch2 44100 205.740s	sharedassets0.assets:2333	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/groove grove
+Impact Lento	15(VORBIS) ch2 44100 210.547s	sharedassets0.assets:2340	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/impact lento
+kbGeneKerman_false_disagreeA_01	2(PCM16) ch2 48000 3.500s	sharedassets0.assets:2336	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_false_disagreeB_04	2(PCM16) ch2 48000 4.125s	sharedassets0.assets:2318	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_false_disagreeC_02	2(PCM16) ch2 48000 4.333s	sharedassets0.assets:2380	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_false_disappointedA_01	2(PCM16) ch2 48000 4.125s	sharedassets0.assets:2364	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_false_disappointedA_03	2(PCM16) ch2 48000 4.125s	sharedassets5.assets:163	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_false_disappointedA_05	2(PCM16) ch2 48000 4.125s	sharedassets5.assets:170	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_idle_sigh_01	2(PCM16) ch2 48000 2.667s	sharedassets0.assets:2319	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_idle_wonder_01	2(PCM16) ch2 48000 3.708s	sharedassets5.assets:168	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_noddingA_01	2(PCM16) ch2 48000 2.042s	sharedassets0.assets:2299	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_noddingA_03	2(PCM16) ch2 48000 2.042s	sharedassets5.assets:169	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_noddingB_01	2(PCM16) ch2 48000 2.667s	sharedassets0.assets:2329	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_noddingB_02	2(PCM16) ch2 48000 2.667s	sharedassets5.assets:162	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_noddingB_03	2(PCM16) ch2 48000 2.667s	sharedassets5.assets:167	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_oneThumbUp_01	2(PCM16) ch2 48000 3.292s	sharedassets0.assets:2339	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_oneThumbUp_02	2(PCM16) ch2 48000 2.875s	sharedassets5.assets:164	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_thumbsUp_02	2(PCM16) ch2 48000 3.292s	sharedassets0.assets:2314	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_thumbsUp_03	2(PCM16) ch2 48000 3.292s	sharedassets5.assets:165	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbGeneKerman_true_thumbsUp_04	2(PCM16) ch2 48000 3.292s	sharedassets5.assets:166	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_disagreeB_03	2(PCM16) ch2 48000 4.125s	sharedassets0.assets:2317	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_disagreeD	2(PCM16) ch2 48000 5.583s	sharedassets0.assets:2376	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_disappointedA_01	2(PCM16) ch2 48000 4.125s	sharedassets0.assets:2355	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_disappointedA_05	2(PCM16) ch2 48000 4.125s	sharedassets0.assets:2325	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_false_sadA	2(PCM16) ch2 48000 3.044s	sharedassets0.assets:2389	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_sigh	2(PCM16) ch2 48000 2.667s	sharedassets0.assets:2309	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_noddingA	2(PCM16) ch2 48000 3.292s	sharedassets0.assets:2359	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_noddingB	2(PCM16) ch2 48000 4.750s	sharedassets0.assets:2312	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_oneThumbUpA_02	2(PCM16) ch2 48000 2.875s	sharedassets0.assets:2371	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_smileA	2(PCM16) ch2 48000 2.626s	sharedassets0.assets:2378	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_smileB	2(PCM16) ch2 48000 2.904s	sharedassets0.assets:2352	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kbWernher_true_thumbsUpA_02	2(PCM16) ch2 48000 3.292s	sharedassets0.assets:2332	crew: instructor/avatar voice	C	KerbalInstructor/MCAvatarController PPtr
+kerb-o-splat	2(PCM16) ch2 44100 1.383s	sharedassets0.assets:2373	prefab AudioSource	C	AudioSource GO="SplatMark" siblingScripts=VolumeController loop=0
+KSP - VAB_SPH_SneakyAdventure	15(VORBIS) ch2 44100 73.378s	sharedassets0.assets:2350	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp - vab_sph_sneakyadventure
+KSP_Administration_Stratejazz	15(VORBIS) ch2 44100 60.379s	sharedassets0.assets:2396	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_administration_stratejazz
+KSP_AstroComplexAmbience	15(VORBIS) ch2 48000 60.012s	resources.assets:433	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_astrocomplexambience
+KSP_AstronautComplexAmbience	15(VORBIS) ch2 48000 60.012s	sharedassets0.assets:2331	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_astronautcomplexambience
+KSP_Construction01	15(VORBIS) ch2 48000 136.000s	sharedassets0.assets:2347	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp_construction01
+KSP_Construction02	15(VORBIS) ch2 48000 212.870s	sharedassets0.assets:2323	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp_construction02
+KSP_Construction03	15(VORBIS) ch2 48000 88.032s	sharedassets0.assets:2345	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp_construction03
+KSP_Credits	15(VORBIS) ch2 48000 126.083s	sharedassets0.assets:2303	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/credits/ksp_credits
+KSP_MainTheme	15(VORBIS) ch2 44100 90.583s	sharedassets0.assets:2326	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/mainmenu/ksp_maintheme
+KSP_MenuAmbience	15(VORBIS) ch2 48000 132.000s	sharedassets0.assets:2330	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/mainmenu/ksp_menuambience
+KSP_MissionControlMusic	15(VORBIS) ch2 48000 60.000s	sharedassets0.assets:2398	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_missioncontrolmusic
+KSP_ResearchAndDevelopment	15(VORBIS) ch2 44100 240.065s	sharedassets0.assets:2382	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_researchanddevelopment
+KSP_SpaceAmbience01	15(VORBIS) ch2 48000 166.000s	sharedassets0.assets:2353	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/ksp_spaceambience01
+KSP_SpaceAmbience02	15(VORBIS) ch2 48000 100.800s	sharedassets0.assets:2391	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/ksp_spaceambience02
+KSP_SpaceAmbience03	15(VORBIS) ch2 48000 158.000s	sharedassets0.assets:2306	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/ksp_spaceambience03
+KSP_SpaceAmbience04	15(VORBIS) ch2 48000 110.040s	sharedassets0.assets:2390	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/ksp_spaceambience04
+KSP_SpaceCenterAmbienceDay	15(VORBIS) ch2 48000 62.186s	sharedassets0.assets:2346	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_spacecenterambienceday
+KSP_SpaceCenterAmbienceNight	15(VORBIS) ch2 48000 89.346s	sharedassets0.assets:2365	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/spacecenter/ksp_spacecenterambiencenight
+KSP_SPHAmbience	15(VORBIS) ch2 48000 91.369s	sharedassets0.assets:2392	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp_sphambience
+KSP_TrackingStation	15(VORBIS) ch2 48000 341.333s	sharedassets0.assets:2320	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/trackingstation/ksp_trackingstation
+KSP_VABAmbience	15(VORBIS) ch2 48000 39.424s	sharedassets0.assets:2315	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/constructionbuildings/ksp_vabambience
+Mus_KSP_MissionBuilder01_Final	15(VORBIS) ch2 44100 96.000s	sharedassets0.assets:2405	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/missionbuilder/mus_ksp_missionbuilder01_final
+Mus_KSP_MissionBuilder02_Final	15(VORBIS) ch2 44100 138.667s	sharedassets0.assets:2342	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/missionbuilder/mus_ksp_missionbuilder02_final
+Mus_KSP_MissionBuilder03_Final	15(VORBIS) ch2 44100 157.709s	sharedassets0.assets:2307	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/missionbuilder/mus_ksp_missionbuilder03_final
+NUCLEAR Burning Air Long Echo Tail (stereo)	2(PCM16) ch2 44100 11.749s	sharedassets9.assets:2417	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+reentry_burn	15(VORBIS) ch1 44100 6.614s	sharedassets0.assets:2402	prefab AudioSource	C	AudioSource GO="airspeedNoise" siblingScripts= loop=1
+shipXplosion	2(PCM16) ch2 48000 8.257s	sharedassets0.assets:2387	destruction	P	name only; GameDatabase list (key=sounds/shipxplosion)
+sound_alarm_beep	15(VORBIS) ch1 11000 0.418s	sharedassets0.assets:2305	UI/alarm	P	name only; GameDatabase list (key=sounds/sound_alarm_beep)
+sound_alarm_intermitent	15(VORBIS) ch1 11000 6.896s	sharedassets0.assets:2351	UI/alarm	P	name only; GameDatabase list (key=sounds/sound_alarm_intermitent)
+sound_ambience_industrial	15(VORBIS) ch1 11000 123.768s	sharedassets0.assets:2341	ambience (AmbienceControl, level9)	C	AudioSource GO="FX Sound" siblingScripts=AmbienceControl loop=0
+sound_ambience_nature	2(PCM16) ch2 44100 9.288s	sharedassets0.assets:2304	ambience	P	name only; GameDatabase list (key=sounds/sound_ambience_nature)
+sound_click_empty	15(VORBIS) ch1 11000 0.470s	sharedassets0.assets:2393	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+sound_click_engage	15(VORBIS) ch1 11000 2.142s	sharedassets0.assets:2399	UI or engine-engage click	H	name only; GameDatabase list (key=sounds/sound_click_engage)
+sound_click_flick	2(PCM16) ch2 48000 0.147s	sharedassets0.assets:2403	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+sound_click_latch	2(PCM16) ch2 48000 0.100s	sharedassets0.assets:2344	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+sound_click_sharp	2(PCM16) ch2 48000 0.444s	sharedassets0.assets:2349	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+sound_click_tock	2(PCM16) ch2 48000 0.296s	sharedassets0.assets:2316	UI	P	name only; GameDatabase list (key=sounds/sound_click_tock)
+sound_delete_bin	2(PCM16) ch1 44100 0.700s	sharedassets0.assets:2338	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+sound_explosion_debris1	2(PCM16) ch2 48000 5.318s	sharedassets0.assets:2397	destruction	P	name only; GameDatabase list (key=sounds/sound_explosion_debris1); FXMonger (flight FX) PPtr
+sound_explosion_debris2	2(PCM16) ch2 48000 5.446s	sharedassets0.assets:2335	destruction	P	name only; GameDatabase list (key=sounds/sound_explosion_debris2); FXMonger (flight FX) PPtr
+sound_explosion_high	15(VORBIS) ch1 11000 7.575s	sharedassets0.assets:2328	destruction	P	name only; GameDatabase list (key=sounds/sound_explosion_high); FXMonger (flight FX) PPtr
+sound_explosion_large	2(PCM16) ch1 48000 8.655s	sharedassets0.assets:2388	destruction	P	name only; GameDatabase list (key=sounds/sound_explosion_large); FXMonger (flight FX) PPtr
+sound_explosion_sharp	15(VORBIS) ch1 11000 5.224s	sharedassets0.assets:2366	destruction	P	name only; GameDatabase list (key=sounds/sound_explosion_sharp); FXMonger (flight FX) PPtr
+sound_release_quick	15(VORBIS) ch1 11000 6.165s	sharedassets0.assets:2354	docking (undock) / release	H	name only; GameDatabase list (key=sounds/sound_release_quick)
+sound_splash_hard	2(PCM16) ch2 11025 3.195s	sharedassets0.assets:2324	splash	P	name only; GameDatabase list (key=sounds/sound_splash_hard); FXMonger (flight FX) PPtr
+sound_splash_heavy	2(PCM16) ch2 44100 4.847s	sharedassets0.assets:2386	prefab AudioSource	C	AudioSource GO="fx_splashdown" siblingScripts=Splashdown loop=0
+sound_splash_soft	2(PCM16) ch2 11025 3.872s	sharedassets0.assets:2300	prefab AudioSource	C	AudioSource GO="fx_waterSurface" siblingScripts=Splashdown loop=0; FXMonger (flight FX) PPtr
+sound_splutter_loop	15(VORBIS) ch1 44100 9.150s	resources.assets:430	ambience (AmbienceControl, level9)	C	AudioSource GO="FX Sound" siblingScripts=AmbienceControl loop=1
+sound_tab_extend	2(PCM16) ch2 44100 0.145s	sharedassets0.assets:2301	UI	P	name only; GameDatabase list (key=sounds/sound_tab_extend)
+sound_tab_retreat	2(PCM16) ch2 44100 0.126s	sharedassets0.assets:2321	UI	P	name only; GameDatabase list (key=sounds/sound_tab_retreat)
+sound_welding_sparking_01	15(VORBIS) ch1 48000 2.645s	sharedassets0.assets:2394	EVA construction (welding)	P	name only; GameDatabase list (key=sounds/weldingsparks/sound_welding_sparking_01)
+sound_welding_sparking_02	15(VORBIS) ch1 48000 2.454s	sharedassets0.assets:2400	EVA construction (welding)	P	name only; GameDatabase list (key=sounds/weldingsparks/sound_welding_sparking_02)
+sound_welding_sparking_03	15(VORBIS) ch1 48000 2.923s	sharedassets0.assets:2363	EVA construction (welding)	P	name only; GameDatabase list (key=sounds/weldingsparks/sound_welding_sparking_03)
+sound_wind_constant	15(VORBIS) ch1 44100 30.741s	sharedassets0.assets:2334	ambience (AmbienceControl, level9)	C	AudioSource GO="FX Sound" siblingScripts=AmbienceControl loop=1
+sound_wind_constant_gusts	2(PCM16) ch2 44100 8.086s	sharedassets0.assets:2383	ambience: wind	P	name only; GameDatabase list (key=sounds/sound_wind_constant_gusts)
+THRUSTER Weak (loop mono)	2(PCM16) ch1 44100 1.465s	sharedassets9.assets:2403	ambience (AmbienceControl, level9)	C	AudioSource GO="FX Sound" siblingScripts=AmbienceControl loop=1
+TIME WARP Stop 06 (mono)	2(PCM16) ch1 44100 2.987s	sharedassets9.assets:2405	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+UnderwaterExploV1 CM046301	2(PCM16) ch2 44100 9.160s	sharedassets9.assets:2428	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+UnderwaterExploV2 CM046401	2(PCM16) ch2 44100 15.987s	sharedassets9.assets:2442	destruction (building/vessel explosion)	C	VFXSequencer/FXMonger PPtr
+WHOOSH Quick (mono)	2(PCM16) ch1 44100 0.279s	sharedassets6.assets:235	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+WHOOSH Short 02 (mono)	2(PCM16) ch1 44100 0.248s	sharedassets6.assets:236	UI (editor / staging)	C	EditorLogic/StageManager/EVAConstructionModeEditor PPtr
+Wizardtorium	15(VORBIS) ch2 44100 207.909s	sharedassets0.assets:2302	music / scene ambience	C	MusicLogic/MenuMusic PPtr; ResourceManager key=music/space/wizardtorium

@@ -239,6 +239,7 @@ static class Program
         if (mode == "animatorscan") { AnimatorScanMode.Run(files, args[2]); return; }
         if (mode == "animcomp") { CrewFigure.RunAnimComp(files, args.Length > 2 ? args[2] : null); return; }
         if (mode == "audioclip") { AudioClipMode.Run(files); return; }
+        if (mode == "audiorefs") { AudioRefs.Run(files); return; }
         if (mode == "audiores") { AudioClipMode.Run2(files, args.Length > 2 && args[2] == "list"); return; }
         if (mode == "audioone") { AudioClipMode.One(files, args[2]); return; }
         if (mode == "audioscan") { AudioClipMode.Scan(files, args[2]); return; }

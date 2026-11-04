@@ -353,6 +353,30 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 
 ---
 
+## Ready — sound (`29`) — **P2** *(2026-11-03)*
+
+Data side done in `OBS-2026-11-03-embedded-audio-clip-bindings.md`; these need listening in the shipped game.
+
+### Q-29-clips — Do EVA jetpack, footsteps and docking make a sound, and which clip?
+
+| | |
+|---|---|
+| **Question** | In the shipped game, does an EVA crew member's jetpack (start, hold, stop), walking/running on grass, rock and a vessel, landing from a jump, and a docking-port latch and undock each play a sound? For each that does, which clip? |
+| **Hypothesis** | Docking latch plays one of `couple1..8` (varies between dockings) [P]; undock plays `sound_release_quick` [H]; jetpack and footsteps either play nothing or reuse an RCS loop (`sound_rocket_mini`/`sound_rocket_spurts`) [H]. No dedicated jetpack/footstep clip exists in the data. |
+| **Falsifier** | A jetpack or footstep sound that matches none of the 185 embedded and 86 loose clips (would mean audio outside the census, contradicting `08` §2); a docking sound that is not one of `couple1..8`. |
+| **Procedure** | 1. Stock install, music volume 0, ambience 0, effects 100. 2. On the pad, EVA a crew member: walk on concrete, then on grass; jump and land; record each with system audio capture. 3. Fly the jetpack in vacuum (orbit) and in atmosphere; record start, sustained thrust and stop. 4. Dock two `dockingPort2` vessels in orbit three times; undock each time; record. 5. Match each recording to a clip by length and spectrum against `assetprobe audiores list` (lengths in the OBS TSV). Record only which clip name and whether it loops — no audio enters the repo. |
+
+### Q-29-unnamed-groups — Do the 104 unnamed `EFFECTS` groups fire? (`29` §8 Q2)
+
+| | |
+|---|---|
+| **Question** | On an engine part whose module names no `engageEffectName`/`flameoutEffectName`/`disengageEffectName`/`runningEffectName` but whose `EFFECTS` has `engage`/`flameout`/`disengage`/`running` groups, do those groups play on ignition, flameout, shutdown and while running? Do the EVA `golf`/`banana*` groups play anywhere? |
+| **Hypothesis** | Yes for the engine groups — consumers fall back to the fixed group names [H]. Data cannot bind them: no serialized record carries a default effect name (OBS §3.4). |
+| **Falsifier** | Ignition of such an engine is silent of its `engage` clip, or flameout (fuel starvation) shows no `flameout` effect. |
+| **Procedure** | 1. List the parts with an unnamed `engage` group (`effectscensus.py`; 18 groups). Pick one liquid engine among them. 2. On the pad: ignite, run 5 s, cut throttle to 0, re-ignite, then drain the tank to flameout. 3. Record audio and note visual effects at each step; compare with an engine whose module *does* name `engageEffectName`. 4. For `golf`/`banana*`: as an EVA crew member on the surface, try the EVA action menu and any idle animations; record whether the loose `ksp1_golf_*`/`ksp1_banana_*` clips are heard. |
+
+---
+
 ## Design decisions (observation optional)
 
 These may be settled without the reference install; observation only needed for *compatibility mode*:
