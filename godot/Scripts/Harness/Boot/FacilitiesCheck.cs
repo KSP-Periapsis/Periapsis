@@ -19,7 +19,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The <c>facilities</c> scenario (plan 417, career step 03): a new Career game, played through the controls. Every building starts at level 1 and the hub draws each at its own level (the
 /// level-1 prefab of each: the picture <c>facilities-hub-L1</c>). The limits are a harness fixture (its own figures, written in the report as such: the wiki's real limits (plan 423) are far above the craft it loads, so the over-limit refusals need figures the craft exceeds), and with
-/// them the assembly building shows its limits line, a launch over the pad's mass is refused with the reason, a placement past the part limit is a hard stop, custom action groups are
+/// them the assembly building shows its limits line, a launch over the pad's mass is refused with the reason, a placement past the part limit is allowed, shows over and is refused only at launch (plan 1483), custom action groups are
 /// refused. A right click on a building opens its info panel; with the funds short the Upgrade button is off and says why; with the price in hand it upgrades, takes exactly the price, saves
 /// the level in <c>career.json</c> and draws that one building at level 2 (<c>facilities-hub-vab2</c>). Every building at level 2 and then at level 3 are drawn again (<c>facilities-hub-L2</c>,
 /// <c>facilities-hub-L3</c>) with the prefab each level chooses and the pad's marker moving the site. Last, everything back at level 1, a craft launched from the runway starts on the
@@ -382,19 +382,29 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             var hubRefusal = Flight.Session.LaunchFacilityRefusalForCraftFile(InstallCraft("VAB", "Science Jr"), CraftFacility.Vab, SpawnSite.Pad);
             _report["hubRefusal"] = hubRefusal;
             Check(hubRefusal is not null && hubRefusal.Contains("mass ", StringComparison.Ordinal), "the hub's launch must refuse the craft over the pad's mass as well");
-            // Hard stop on a placement that makes the craft bigger.
+            // Plan 1483: the part count is built over like the mass: the placement is allowed, the count shows in the danger colour, and only the launch is refused.
             var part = editor.Models.Definition("fuelTankSmall") ?? editor.Models.Definition("fuelTank");
             Check(part is not null, "a tank must be in the catalogue");
             editor.Catalogue.SelectCategory(Periapsis.Data.Parts.PartCatalogueQuery.CategoryOf(part!));
             Check(editor.Catalogue.Pick(part!.Name), "the tank must be pickable");
             var committed = editor.Placement.Commit();
             _report["placementAtLimit"] = committed is null ? "refused" : "placed";
-            Check(committed is null && editor.Draft.Entries.Count == _partsAtStart, $"a placement past the part limit must be refused and leave the craft as it was ({editor.Draft.Entries.Count} parts)");
-            Check(editor.TopBar.StatusText.Contains($"supports {_partsAtStart} parts", StringComparison.Ordinal), $"the refusal must say the limit (read '{editor.TopBar.StatusText}')");
+            Check(committed is not null && editor.Draft.Entries.Count > _partsAtStart, $"a placement past the part limit must be allowed ({editor.Draft.Entries.Count} parts, {_partsAtStart} at the limit)");
             editor.Placement.Cancel();
+            editor.RefreshLimits();
+            var overLine = editor.TopBar.LimitsText;
+            _report["limitsLineOverParts"] = overLine;
+            Check(overLine.Contains($"Parts {editor.Draft.Entries.Count}/{_partsAtStart}", StringComparison.Ordinal) && editor.TopBar.LimitsOver, $"the part count must show over its limit (read '{overLine}')");
+            Check(editor.Launch() is null, "Launch must be refused over the part limit");
+            var partsRefusal = editor.TopBar.StatusText;
+            _report["partsRefusal"] = partsRefusal;
+            Check(partsRefusal.Contains($"Cannot launch: {editor.Draft.Entries.Count} parts: the Vehicle Assembly Building (level 1) supports {_partsAtStart}.", StringComparison.Ordinal), $"the launch refusal must name the part limit (read '{partsRefusal}')");
+            Check(Flight.Session!.VesselCount == 0, "a launch refused for the part count must spawn nothing");
             // Custom action groups are the building's level too.
+            // Plan 806 changed this: the mode opens at level 1 and the panel shows the lock (the groups refuse an assignment: ActionGroupRefusal), it is not refused with a note.
             editor.SetActionGroupsMode(true);
-            Check(!editor.ActionGroupsMode && editor.TopBar.StatusText.Contains("actions to groups needs an upgrade", StringComparison.OrdinalIgnoreCase), $"action groups must be refused at level 1 (read '{editor.TopBar.StatusText}')");
+            Check(editor.ActionGroupsMode, "the action groups mode must open at level 1 (plan 806: the groups show their lock)");
+            editor.SetActionGroupsMode(false);
         });
 
         // C. What the other buildings gate, at level 1.

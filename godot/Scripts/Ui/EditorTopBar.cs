@@ -221,6 +221,39 @@ public sealed partial class EditorTopBar : Control
             _name.Text = name;
     }
 
+    private string _nameOnEnter = "";
+    private bool _nameTyped;
+
+    /// <summary>
+    /// Plan 1483: entering the field with the default name in it clears it; leaving without typing (focus lost, Escape) puts the name back; Enter, or leaving after typing, keeps what was typed.
+    /// Any other name is only selected by the caret, never cleared.
+    /// </summary>
+    private void WireNameField(LineEdit field)
+    {
+        field.FocusEntered += () =>
+        {
+            _nameOnEnter = field.Text;
+            _nameTyped = false;
+            if (Periapsis.Sim.Craft.EditorCraftFiles.ClearsOnClick(field.Text))
+                field.Text = "";
+        };
+        field.TextChanged += _ => _nameTyped = true;
+        field.TextSubmitted += _ =>
+        {
+            _nameTyped = true;
+            field.ReleaseFocus();
+        };
+        field.GuiInput += input =>
+        {
+            if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
+            {
+                field.AcceptEvent();
+                field.ReleaseFocus();
+            }
+        };
+        field.FocusExited += () => field.Text = Periapsis.Sim.Craft.EditorCraftFiles.NameAfterLeaving(_nameOnEnter, field.Text, _nameTyped);
+    }
+
     /// <summary>Sets the status line.</summary>
     public void SetStatus(string text)
     {
@@ -299,6 +332,7 @@ public sealed partial class EditorTopBar : Control
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorNameFieldWidth), 0),
         };
         _name.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        WireNameField(_name);
         row.AddChild(_name);
         _save = Button(Txt.Get("#PERI_ed_save"), Txt.Get("#PERI_ed_save_tip"), () => SaveRequested?.Invoke(ShipName));
         _load = Button(Txt.Get("#PERI_ed_load"), Txt.Get("#PERI_ed_load_tip"), () => LoadRequested?.Invoke());

@@ -146,8 +146,96 @@ public sealed partial class EditorCheck
         AddToolsReRoot();
         AddToolsUndo();
         AddToolsSaveOver();
+        AddToolsNameField();
         AddToolsAllowRoot();
         Do(Finish);
+    }
+
+    /// <summary>
+    /// Plan 1483: the craft name field, through pushed mouse and key events. A click on the default name clears it; Escape or focus lost without typing puts the name back; typing and Enter keeps the new
+    /// name; a click on any other name only places the caret (the text stays) and leaving it changes nothing.
+    /// </summary>
+    private void AddToolsNameField()
+    {
+        void ClickField()
+        {
+            var field = Editor.TopBar.NameField!;
+            FlowCheckInput.Click(View, field.GetGlobalRect().GetCenter());
+        }
+        void PressKey(Godot.Key key, char unicode = '\0')
+        {
+            View.PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Unicode = unicode, Pressed = true });
+            View.PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
+        }
+        var nameState = new Dictionary<string, object?>();
+        Do(() =>
+        {
+            Editor.TopBar.NameField!.ReleaseFocus();
+            Editor.TopBar.SetShipName(EditorCraftFiles.DefaultNewCraftName);
+            ClickField();
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            nameState["afterClickDefault"] = new { field.Text, focus = field.HasFocus() };
+            Check(field.HasFocus() && field.Text.Length == 0, $"a click on the default name must clear it and focus the field (text '{field.Text}', focus {field.HasFocus()})");
+            PressKey(Godot.Key.Escape);
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            nameState["afterEscape"] = new { field.Text, focus = field.HasFocus() };
+            Check(!field.HasFocus() && field.Text == EditorCraftFiles.DefaultNewCraftName, $"Escape without typing must put the default name back (text '{field.Text}')");
+            ClickField();
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            Check(field.HasFocus() && field.Text.Length == 0, "a second click must clear the default name again");
+            field.ReleaseFocus(); // focus lost without typing
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            nameState["afterFocusLost"] = new { field.Text, focus = field.HasFocus() };
+            Check(field.Text == EditorCraftFiles.DefaultNewCraftName, $"focus lost without typing must put the default name back (text '{field.Text}')");
+            ClickField();
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            PressKey(Godot.Key.R, 'R');
+            PressKey(Godot.Key.K, 'k');
+            PressKey(Godot.Key.Enter);
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            nameState["afterTypeEnter"] = new { field.Text, focus = field.HasFocus() };
+            Check(field.Text == "Rk" && !field.HasFocus(), $"typing and Enter must keep the new name (text '{field.Text}', focus {field.HasFocus()})");
+            ClickField(); // another name: the caret only
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            nameState["afterClickOther"] = new { field.Text, focus = field.HasFocus() };
+            Check(field.HasFocus() && field.Text == "Rk", $"a click on any other name must keep it and focus the field (text '{field.Text}')");
+            PressKey(Godot.Key.Escape);
+        });
+        Wait(0.2);
+        Do(() =>
+        {
+            var field = Editor.TopBar.NameField!;
+            Check(!field.HasFocus() && field.Text == "Rk", $"leaving another name without typing must keep it (text '{field.Text}')");
+            nameState["afterEscapeOther"] = new { field.Text, focus = field.HasFocus() };
+            _tools["nameField"] = nameState;
+        });
     }
 
     /// <summary>Plan 1475: a landing gear (attachRules allowRoot 0) picked as the very first part is refused with the status line saying why; a command pod is then taken as usual.</summary>

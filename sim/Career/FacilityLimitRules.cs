@@ -110,20 +110,7 @@ public static class FacilityLimitRules
     /// <summary>The part count the editor building supports, or null for no limit.</summary>
     public static int? PartLimit(FacilityLevels levels, string editorBuilding) => levels.LimitsOf(editorBuilding).MaxParts;
 
-    /// <summary>
-    /// True when a placement that took the craft from <paramref name="before"/> to <paramref name="after"/> parts must be refused: the new count is over the limit and it grew. A craft that is
-    /// already over the limit (loaded from a save, or built when the building was higher) can still be moved about and shrunk; it only cannot get bigger.
-    /// </summary>
-    public static bool RefusesGrowth(FacilityLevels levels, string editorBuilding, int before, int after) =>
-        PartLimit(levels, editorBuilding) is { } max && after > max && after > before;
-
-    /// <summary>The note the editor shows when a placement was refused for the part limit.</summary>
-    public static string PartLimitNote(FacilityLevels levels, string editorBuilding)
-    {
-        var max = PartLimit(levels, editorBuilding);
-        return "The " + HubFacilityRules.DisplayName(editorBuilding) + " (level " + levels.LevelOf(editorBuilding).ToString(CultureInfo.InvariantCulture) + ") supports "
-            + (max?.ToString(CultureInfo.InvariantCulture) ?? "any number of") + " parts. Upgrade it for more.";
-    }
+    // Plan 1483: the part count is not a placement limit. Like the launch mass it can be built over and is refused only at launch (Violations / LaunchRefusal).
 
     // ---- the numbers of a craft -------------------------------------------------------------------------------------------------------
 

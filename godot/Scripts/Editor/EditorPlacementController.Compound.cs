@@ -97,8 +97,6 @@ public sealed partial class EditorPlacementController
         var end = _compoundEnd;
         var normal = _compoundEndNormal;
         var draft = _draft();
-        var beforeState = GrowthGuard is null ? null : draft.CaptureState();
-        var before = draft.Entries.Count;
         var result = EditorPlacement.Commit(
             draft, _models.Definition, new EditorInHand(hand, _subtree, WasRoot: false), start.Candidate, start.Pose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
@@ -106,15 +104,6 @@ public sealed partial class EditorPlacementController
         EditorCompoundLink.LinkLanded(draft, hand, result.LandedRoots, end, normal, targetId, CastSegment, warnings);
         foreach (var warning in warnings)
             GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
-        // Plan 417: a fuel line or strut is a part too, and stops at the building's limit.
-        if (beforeState is not null && GrowthGuard!(before, draft.Entries.Count) is { } refusal)
-        {
-            draft.RestoreState(beforeState);
-            Clear();
-            Changed();
-            Refused?.Invoke(refusal);
-            return null;
-        }
         Clear();
         Changed();
         return result;

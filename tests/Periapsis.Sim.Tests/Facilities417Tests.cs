@@ -455,23 +455,18 @@ public class Facilities417Tests : IDisposable
     }
 
     [Theory]
-    [InlineData(2, 2, 3, true)] // 2 -> 3 parts at a limit of 2: refused
-    [InlineData(2, 3, 3, false)] // already over, same size (a move): allowed
-    [InlineData(2, 5, 4, false)] // shrinking while over: allowed
-    [InlineData(2, 5, 6, true)] // growing while over: refused
-    [InlineData(2, 1, 2, false)] // reaching the limit exactly: allowed
-    public void A_placement_that_makes_the_craft_bigger_than_the_limit_is_the_only_one_refused(int limit, int before, int after, bool refused)
+    [InlineData(1, false)]
+    [InlineData(2, false)] // reaching the limit exactly: launches
+    [InlineData(3, true)] // over it: built freely, refused at launch like the mass
+    [InlineData(40, true)]
+    public void The_part_count_is_refused_at_launch_and_never_at_placement(int parts, bool refused)
     {
         var (levels, _, _) = Career(0);
-        Assert.Equal(limit, FacilityLimitRules.PartLimit(levels, FacilityBuildings.Vab));
-        Assert.Equal(refused, FacilityLimitRules.RefusesGrowth(levels, FacilityBuildings.Vab, before, after));
-    }
-
-    [Fact]
-    public void The_part_limit_note_names_the_building_its_level_and_the_limit()
-    {
-        var (levels, _, _) = Career(0);
-        Assert.Equal("The Vehicle Assembly Building (level 1) supports 2 parts. Upgrade it for more.", FacilityLimitRules.PartLimitNote(levels, FacilityBuildings.Vab));
+        Assert.Equal(2, FacilityLimitRules.PartLimit(levels, FacilityBuildings.Vab));
+        var refusal = FacilityLimitRules.LaunchRefusal(levels, FacilityBuildings.Vab, FacilityBuildings.LaunchPad, new CraftLimitStats(parts, 0.1, null));
+        Assert.Equal(refused, refusal is not null);
+        if (refused)
+            Assert.Contains(parts + " parts: the Vehicle Assembly Building (level 1) supports 2.", refusal);
     }
 
     [Fact]

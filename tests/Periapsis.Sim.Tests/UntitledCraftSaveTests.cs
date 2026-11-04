@@ -21,4 +21,21 @@ public class UntitledCraftSaveTests
     [InlineData("Aeris 4A")]
     [InlineData("Untitled Ship 2")]
     public void Real_names_are_saved(string name) => Assert.False(EditorCraftFiles.IsUntitled(name));
+
+    [Theory]
+    [InlineData("Untitled Space Craft", true)]
+    [InlineData("  untitled space craft ", true)]
+    [InlineData("Untitled Ship", false)] // only the default of a new craft clears (plan 1483)
+    [InlineData("Aeris 4A", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_the_default_name_clears_on_click(string? text, bool clears) => Assert.Equal(clears, EditorCraftFiles.ClearsOnClick(text));
+
+    [Theory]
+    [InlineData("Untitled Space Craft", "", false, "Untitled Space Craft")] // left without typing
+    [InlineData("Untitled Space Craft", "Rocket", true, "Rocket")] // typed and left, or Enter
+    [InlineData("Untitled Space Craft", "  ", true, "Untitled Space Craft")] // typed then emptied
+    [InlineData("Aeris 4A", "Aeris 4A", false, "Aeris 4A")]
+    public void Leaving_the_name_field_keeps_typing_and_restores_otherwise(string previous, string current, bool typed, string expected) =>
+        Assert.Equal(expected, EditorCraftFiles.NameAfterLeaving(previous, current, typed));
 }

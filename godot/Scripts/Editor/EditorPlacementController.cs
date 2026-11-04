@@ -1005,8 +1005,6 @@ public sealed partial class EditorPlacementController : Node
             Changed();
             return new EditorCommitResult(rootId, Array.Empty<string>(), Array.Empty<string>());
         }
-        var beforeState = GrowthGuard is null ? null : draft.CaptureState();
-        var before = draft.Entries.Count + (_restoreOnCancel?.Length ?? 0);
         // Plan 485: a fairing base placed from the catalogue goes straight into its build mode; note the entries it is not to be found among.
         var buildAfter = _fresh && FairingBuild.IsFairingBase(hand);
         var idsBefore = buildAfter ? new HashSet<string>(draft.Entries.Select(e => e.EntryId), StringComparer.Ordinal) : null;
@@ -1017,15 +1015,6 @@ public sealed partial class EditorPlacementController : Node
             EditorSubassembly.ApplyCarried(draft, carried, result.EntryMaps); // plan 751: stages merge, flips and modules ride along
         foreach (var warning in result.Warnings)
             GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
-        // Plan 417: the building's part limit is a hard stop on a placement that makes the craft bigger.
-        if (beforeState is not null && GrowthGuard!(before, draft.Entries.Count) is { } refusal)
-        {
-            draft.RestoreState(beforeState);
-            Clear();
-            Changed();
-            Refused?.Invoke(refusal);
-            return null;
-        }
         Clear();
         Changed();
         if (idsBefore is not null)
@@ -1045,10 +1034,7 @@ public sealed partial class EditorPlacementController : Node
         return result;
     }
 
-    /// <summary>Plan 417: asked after a commit with the part count before and after; a note refuses it (the draft is put back and the part is dropped). Null: no limit.</summary>
-    public Func<int, int, string?>? GrowthGuard { get; set; }
-
-    /// <summary>Plan 417: raised with the note when <see cref="GrowthGuard"/> refused a placement.</summary>
+    /// <summary>Raised with the reason when a placement was refused (the first part must be a command part).</summary>
     public event Action<string>? Refused;
 
     // ---- picking a placed part off the craft ---------------------------------------------------------------------------------

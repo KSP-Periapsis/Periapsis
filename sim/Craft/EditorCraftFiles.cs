@@ -33,6 +33,17 @@ public static class EditorCraftFiles
             || string.Equals(trimmed, "Untitled Space Craft", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Plan 1483: true when a click into the name field clears it: it holds exactly the default name of a new craft (any other name is kept and the click only places the caret).</summary>
+    public static bool ClearsOnClick(string? text) =>
+        text is not null && string.Equals(text.Trim(), DefaultNewCraftName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Plan 1483: the name the field holds after focus leaves it. Typing and keeping something (or Enter) keeps the current text; leaving without typing, or with nothing left in the field,
+    /// puts back the name it had when it was entered.
+    /// </summary>
+    public static string NameAfterLeaving(string previous, string current, bool typed) =>
+        typed && !string.IsNullOrWhiteSpace(current) ? current : previous;
+
     /// <summary>The file a launch writes into the game's editor folder.</summary>
     public const string LaunchFileName = "launch.craft";
 

@@ -546,11 +546,7 @@ public sealed partial class VesselEditor : Node
         AddChild(_scene);
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
-        // Plan 417: the building's part limit stops a placement that makes the craft bigger; a craft already over it (loaded, or built when the building was higher) can still be edited and shrunk.
-        _placement.GrowthGuard = (before, after) =>
-            FundsSession?.Invoke()?.Facilities is { Leveled: true } levels && FacilityLimitRules.RefusesGrowth(levels, EditorBuilding, before, after)
-                ? FacilityLimitRules.PartLimitNote(levels, EditorBuilding)
-                : null;
+        // Plan 1483: the building's part limit, like the pad's mass limit, stops the launch (FacilityLimitRules.Violations), never a placement; the count shows in the danger colour while over.
         _placement.Refused += Note;
         _placement.ReRootClicked += id => ReRootOn(id);
         AddChild(_placement);
