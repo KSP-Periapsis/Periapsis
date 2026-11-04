@@ -152,6 +152,47 @@ public sealed partial class VesselsCheck
         var same = back.Count == asteroidsNow.Count && back.All(b => asteroidsNow.Any(r => r.Rock.Name == b.Name && b.SpaceObjectNode is not null
             && Periapsis.Data.Config.ConfigTreeEquality.Equals(b.SpaceObjectNode, r.Rock.Node)));
         Step("save", new Dictionary<string, object?> { ["written"] = back.Count, ["asteroids"] = asteroidsNow.Count, ["identical"] = same }, same && back.Count > 0);
+
+        // Plan 1465: the survey telescope. Off until started; refused without a generator and an antenna aboard; mapping the home body from an orbit near its band; a telescope at the next planet out gets a spawn group of its own.
+        var outerPlanet = world.Bodies.Where(b => b.ParentId == starId && b.Id != home.Id && b.Ephemeris is { } e && e.Elements.SemiMajorAxis > homeSma).OrderBy(b => b.Ephemeris!.Value.Elements.SemiMajorAxis).First();
+        var outerSma = outerPlanet.Ephemeris!.Value.Elements.SemiMajorAxis;
+        var homeElements = home.Ephemeris!.Value.Elements;
+        int AddScope(double sma, string[] parts, string name)
+        {
+            world.AddVessel(new Periapsis.Sim.Vessel.RailsVessel(starId, homeElements with { SemiMajorAxis = sma }, world.UniversalTime, name: name), null, parts);
+            return world.Vessels.Count - 1;
+        }
+        var bare = AddScope(homeSma * 1.05, new[] { "InfraredTelescope" }, "Bare scope");
+        var bareRefusal = Session.SetSurveyTelescope(bare, true);
+        var full = AddScope(homeSma * 1.05, new[] { "InfraredTelescope", "solarPanelOX10C", "SurfAntenna" }, "Scope");
+        var offLine = Session.SurveyTelescopeLine(full);
+        var startRefusal = Session.SetSurveyTelescope(full, true);
+        var homeLine = Session.SurveyTelescopeLine(full);
+        var countHome = Session.ActiveSurveyTelescopeCount();
+        var far = AddScope(outerSma * 1.05, new[] { "InfraredTelescope", "solarPanelOX10C", "SurfAntenna" }, "Outer scope");
+        var farRefusal = Session.SetSurveyTelescope(far, true);
+        var farInfo = Session.SurveyTelescopeOf(far);
+        var before = Rocks().Count(r => r.Rock.Orbit.SemiMajorAxis >= SpaceObjectRules.SmaRatioMin * outerSma);
+        for (var pass = 0; pass < 12; pass++)
+        {
+            world.SetUniversalTime(world.UniversalTime + 30000.0);
+            Session.RunSpaceObjectPass();
+        }
+        var after = Rocks().Count(r => r.Rock.Orbit.SemiMajorAxis >= SpaceObjectRules.SmaRatioMin * outerSma && r.Rock.Orbit.SemiMajorAxis <= SpaceObjectRules.SmaRatioMax * outerSma + 1.0 && !r.Rock.IsComet);
+        Step("telescope", new Dictionary<string, object?>
+        {
+            ["bareRefusal"] = bareRefusal,
+            ["offLine"] = offLine,
+            ["startRefusal"] = startRefusal,
+            ["homeLine"] = homeLine,
+            ["mappingCount"] = countHome,
+            ["outerBody"] = outerPlanet.Name,
+            ["outerRefusal"] = farRefusal,
+            ["outerMaps"] = farInfo?.BodyName,
+            ["outerGroupBefore"] = before,
+            ["outerGroupAfter"] = after,
+        }, bareRefusal is not null && bareRefusal.Contains("power generator", StringComparison.Ordinal) && offLine == "Off" && startRefusal is null && homeLine == "Mapping " + home.Name
+            && countHome == 1 && farRefusal is null && farInfo?.BodyName == outerPlanet.Name && after > before);
     }
 
     /// <summary>The camera's yaw and pitch for the screenshot (found by looking at it).</summary>

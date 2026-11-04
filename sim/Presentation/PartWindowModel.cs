@@ -436,6 +436,9 @@ public sealed partial class PartWindowModel
         // Plan 685: a survey scanner's state and what a scanner reads here.
         foreach (var scanLine in session.GetScannerLines(vi, pid))
             m.Info.Add(new PartWindowInfoRow(scanLine.Label, scanLine.Text));
+        // Plan 1465: the survey telescope's state (Off, Mapping <body>, Misaligned with <body>, Error and why).
+        if (session.SurveyTelescopeLine(vi) is { } telescopeLine && session.PartCarriesSurveyTelescope(pid, vi))
+            m.Info.Add(new PartWindowInfoRow("Telescope", telescopeLine));
         var hibernation = session.GetHibernationStatus(vi, pid);
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));

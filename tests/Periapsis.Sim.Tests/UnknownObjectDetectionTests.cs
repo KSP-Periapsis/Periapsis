@@ -20,37 +20,13 @@ namespace Periapsis.Sim.Tests;
 /// </summary>
 public class UnknownObjectDetectionTests
 {
-    private const string SentinelPart = """
-        PART
-        {
-            name = demo_sentinel
-            title = Demo Survey Telescope
-            category = Science
-            mass = 0.1
-            MODULE
-            {
-                name = SentinelModule
-            }
-        }
-        """;
-
     private static (DemoFreePlaySession Session, int RockIndex) Fixture(int stationLevel, bool tracked, bool telescope)
     {
-        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + "\n" + SentinelPart);
-        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-session-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var craftPath = Path.Combine(dir, "test-craft.craft");
-        File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);
-        var s = DemoFreePlaySession.Create(bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: TestCraftHelper.TestBodiesText, externalCraftPath: craftPath,
-            externalPartCatalogue: catalogue, externalResourceDensities: densities);
-        var state = CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career"));
-        state.FacilityLevels![FacilityBuildings.TrackingStation] = stationLevel;
-        s.Facilities = new FacilityLevels("Career", state, 3, FacilityPrices.None, null, null, FacilityLimitsTable.Default);
-
+        // Plan 1465: a telescope counts once it is switched on, with a generator and an antenna aboard, on an orbit about the star that passes near a planet's.
+        var s = SurveyTelescopeFixture.Session(stationLevel);
         var elements = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.Elements;
         if (telescope)
-            s.World.AddVessel(new RailsVessel(s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId, elements, s.UniversalTime, name: "Telescope"), null, new[] { "demo_sentinel" });
+            Assert.Null(s.SetSurveyTelescope(SurveyTelescopeFixture.AddTelescope(s, SurveyTelescopeFixture.HomeSma), true));
         var rock = AsteroidGenerator.GenerateAt(772, 1, s.UniversalTime, elements, 3);
         if (tracked)
             rock = rock.WithDiscovery(SpaceObjectRules.StateTracked, s.UniversalTime);

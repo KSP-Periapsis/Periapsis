@@ -486,6 +486,8 @@ public sealed partial class DemoFreePlaySession
         AddKalActions(actions, vesselIndex, partInstanceId, partName, isControlled);
         // Plan 405: experiments, containers and labs (a person outside also reaches the parts of other craft).
         AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
+        // Plan 1465: the survey telescope's own switch (the install's Start and Stop Object Tracking).
+        AddSurveyTelescopeActions(actions, vesselIndex, partName);
         // Plan 408: what a level opens (repacking a used chute).
         AddCrewSkillActions(actions, vesselIndex, partInstanceId);
         // A part an accepted test contract asks for and that is not staged is tested by hand.
@@ -585,6 +587,8 @@ public sealed partial class DemoFreePlaySession
         if (IsTransferActionId(actionId))
             return TransferWindowRefusal(vesselIndex);
         // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
+        if (string.Equals(actionId, ActionSurveyTelescopeToggle, StringComparison.Ordinal))
+            return ExecuteSurveyTelescopeAction(vesselIndex);
         if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);
         if ((string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) || string.Equals(actionId, ActionRepairPart, StringComparison.Ordinal)

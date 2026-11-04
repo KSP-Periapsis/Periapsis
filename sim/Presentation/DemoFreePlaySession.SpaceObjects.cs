@@ -62,26 +62,10 @@ public sealed partial class DemoFreePlaySession
     public bool UnknownObjectsDetectable => LimitsOf(FacilityBuildings.TrackingStation).TrackedObjectClass != 0 || ActiveSurveyTelescopeCount() > 0;
 
     /// <summary>
-    /// Plan 790: how many vessels carry a survey telescope in space (orbiting, escaping or on a sub-orbital path; a vessel on the ground does not survey). Each raises the untracked ceiling
-    /// (<see cref="SpaceObjectRules.PerSurveyTelescopeUntracked"/>) and counts for the mapping contracts.
+    /// Plan 790, 1465: how many vessels have a survey telescope that is on and maps a planet (<see cref="SurveyTelescopeOf"/>: switched on, power and an antenna aboard, on an orbit about the star
+    /// that passes near a planet's). Each raises the untracked ceiling of its planet's group (<see cref="SpaceObjectRules.PerSurveyTelescopeUntracked"/>) and counts for the mapping contracts.
     /// </summary>
-    public int ActiveSurveyTelescopeCount()
-    {
-        if (_partCatalogueByName is null)
-            return 0;
-        var n = 0;
-        for (var i = 0; i < World.Vessels.Count; i++)
-        {
-            var entry = World.Vessels[i];
-            if (entry.Kind == VesselKind.SpaceObject || entry.Kind == VesselKind.GroundFixture || !CarriesSurveyTelescope(entry))
-                continue;
-            var body = FindBody(World, entry.Vessel.DominantBodyId);
-            var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body), IsSplashedVessel(i));
-            if (situation is VesselSituation.Orbiting or VesselSituation.Escaping or VesselSituation.SubOrbital)
-                n++;
-        }
-        return n;
-    }
+    public int ActiveSurveyTelescopeCount() => MappingSurveyTelescopes().Count;
 
     // ---- plan 790: the survey finds unknown objects and says so ------------------------------------------------------------------------
 
@@ -218,6 +202,23 @@ public sealed partial class DemoFreePlaySession
         var untracked = 0;
         var untrackedComets = 0;
         var surveyCeiling = SpaceObjectRules.HomeMaxUntracked;
+        // Plan 1465: a mapping telescope's planet other than the home body has a group of its own (the install's perSentinelSpawnGroupMaxLimit a telescope); one at the home body raises the home group's ceiling.
+        var homeBody = FindBody(World, PadBodyId);
+        var telescopes = MappingSurveyTelescopes();
+        var homeTelescopes = 0;
+        var groups = new List<SpawnGroup>();
+        foreach (var t in telescopes)
+        {
+            if (string.Equals(t.BodyName, homeBody.Name, StringComparison.Ordinal))
+            {
+                homeTelescopes++;
+                continue;
+            }
+            var group = groups.Find(g => string.Equals(g.Body, t.BodyName, StringComparison.Ordinal));
+            if (group is null)
+                groups.Add(group = new SpawnGroup(t.BodyName!, t.BodySemiMajorAxis));
+            group.Ceiling += SpaceObjectRules.PerSurveyTelescopeUntracked;
+        }
         for (var i = World.Vessels.Count - 1; i > PrimaryVesselIndex; i--)
         {
             var entry = World.Vessels[i];
@@ -230,7 +231,14 @@ public sealed partial class DemoFreePlaySession
             }
             if (!a.IsTracked)
             {
-                untracked++;
+                // An object belongs to the home group when it passes near the home body (or near no telescope's planet), else to the first telescope planet it passes near.
+                SpawnGroup? own = null;
+                if (groups.Count > 0 && !(homeBody.Ephemeris is { } homeEph && SpaceObjectRules.PassesNear(a.Orbit.SemiMajorAxis, a.Orbit.Eccentricity, homeEph.Elements.SemiMajorAxis)))
+                    own = groups.Find(g => SpaceObjectRules.PassesNear(a.Orbit.SemiMajorAxis, a.Orbit.Eccentricity, g.SemiMajorAxis));
+                if (own is null)
+                    untracked++;
+                else
+                    own.Untracked++;
                 if (a.IsComet)
                     untrackedComets++;
                 next = System.Math.Min(next, a.ExpiresAt);
@@ -243,10 +251,22 @@ public sealed partial class DemoFreePlaySession
             var scenario = World.ResourceScenario!;
             var spawned = SpaceObjectScenario.ReadSpawnCount(scenario);
             var nextSpawn = SpaceObjectScenario.ReadNextSpawn(scenario);
-            surveyCeiling = SpaceObjectRules.HomeMaxUntracked + ActiveSurveyTelescopeCount() * SpaceObjectRules.PerSurveyTelescopeUntracked;
-            var due = SpaceObjectScenario.SpawnsDue(ut, untracked, nextSpawn, ActiveSurveyTelescopeCount());
-            if (due > 0 || double.IsNaN(nextSpawn))
+            surveyCeiling = SpaceObjectRules.HomeMaxUntracked + telescopes.Count * SpaceObjectRules.PerSurveyTelescopeUntracked;
+            var due = SpaceObjectScenario.SpawnsDue(ut, untracked, nextSpawn, homeTelescopes);
+            // Plan 1465: a group around a telescope's planet gets one object when the spawn time has come and the group is under its ceiling [H].
+            var groupDue = groups.FindAll(g => SurveyTelescopeRules.GroupSpawnDue(ut, g.Untracked, nextSpawn, g.Ceiling));
+            if (due > 0 || groupDue.Count > 0 || double.IsNaN(nextSpawn))
             {
+                foreach (var group in groupDue)
+                {
+                    var rock = AsteroidGenerator.Generate(seed, spawned, ut, starId, group.SemiMajorAxis);
+                    spawned++;
+                    if (!SpaceObjectScenario.IsSafeToSpawn(rock, starId, group.SemiMajorAxis))
+                        continue;
+                    World.AddVessel(AsteroidEntry(rock, ut));
+                    group.Untracked++;
+                    next = System.Math.Min(next, rock.ExpiresAt);
+                }
                 for (var k = 0; k < due; k++)
                 {
                     // Plan 799: a spawn is a comet with the install's chance, which falls as the allowance of comets fills (docs/41 section 2.2).
@@ -266,13 +286,29 @@ public sealed partial class DemoFreePlaySession
                 nextSpawn = ut + SpaceObjectScenario.NextInterval(seed, spawned);
                 SpaceObjectScenario.Write(scenario, nextSpawn, spawned);
             }
-            next = System.Math.Min(next, untracked < surveyCeiling ? nextSpawn : double.PositiveInfinity);
+            var anyRoom = untracked < SpaceObjectRules.HomeMaxUntracked + homeTelescopes * SpaceObjectRules.PerSurveyTelescopeUntracked || groups.Exists(g => g.Untracked < g.Ceiling);
+            next = System.Math.Min(next, anyRoom ? nextSpawn : double.PositiveInfinity);
         }
 
         AnnounceFoundObjects();
 
         // Nothing can change before the nearest of the two; ten minutes of rest is only a safety net (a tracking change wakes the pass at once; a telescope reaching space is seen within it).
         _spaceObjectWorkUt = System.Math.Min(double.IsInfinity(next) ? ut + 600.0 : next, ut + 600.0);
+    }
+
+    /// <summary>Plan 1465: the objects around a telescope's planet in one spawn pass: its name and orbit size, how many untracked objects pass near it and the ceiling the telescopes give it.</summary>
+    private sealed class SpawnGroup
+    {
+        public SpawnGroup(string body, double semiMajorAxis)
+        {
+            Body = body;
+            SemiMajorAxis = semiMajorAxis;
+        }
+
+        public string Body { get; }
+        public double SemiMajorAxis { get; }
+        public int Untracked { get; set; }
+        public int Ceiling { get; set; }
     }
 
     /// <summary>The star's body id and the home body's semi-major axis about it, from the body data; false when the home body has no orbit about a parent.</summary>

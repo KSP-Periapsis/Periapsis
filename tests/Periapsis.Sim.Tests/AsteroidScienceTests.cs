@@ -230,35 +230,8 @@ public class AsteroidScienceTests
         Assert.Equal(1, SpaceObjectScenario.SpawnsDue(due, SpaceObjectRules.HomeMaxUntracked + SpaceObjectRules.PerSurveyTelescopeUntracked, 0.0, surveyTelescopes: 2));
     }
 
-    private const string SentinelPart = """
-        PART
-        {
-            name = demo_sentinel
-            title = Demo Survey Telescope
-            category = Science
-            mass = 0.1
-            MODULE
-            {
-                name = SentinelModule
-            }
-        }
-        """;
-
-    private static DemoFreePlaySession Session()
-    {
-        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + "\n" + SentinelPart);
-        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-session-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var craftPath = Path.Combine(dir, "test-craft.craft");
-        File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);
-        var s = DemoFreePlaySession.Create(bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: TestCraftHelper.TestBodiesText, externalCraftPath: craftPath,
-            externalPartCatalogue: catalogue, externalResourceDensities: densities);
-        var state = CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career"));
-        state.FacilityLevels![FacilityBuildings.TrackingStation] = 1;
-        s.Facilities = new FacilityLevels("Career", state, 3, FacilityPrices.None, null, null, FacilityLimitsTable.Default);
-        return s;
-    }
+    // Plan 1465: a telescope counts once it is switched on, with a generator and an antenna aboard, on an orbit about the star that passes near a planet's (SurveyTelescopeFixture).
+    private static DemoFreePlaySession Session() => SurveyTelescopeFixture.Session();
 
     private static int FoundMessages(DemoFreePlaySession s) => s.Messages.NewestFirst().Count(m => m.Title.Contains("unknown object", StringComparison.OrdinalIgnoreCase));
 
@@ -274,7 +247,9 @@ public class AsteroidScienceTests
         Assert.Equal(0, s.ActiveSurveyTelescopeCount());
         Assert.Equal(0, FoundMessages(s));
 
-        s.World.AddVessel(new RailsVessel(s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId, elements, s.UniversalTime, name: "Telescope"), null, new[] { "demo_sentinel" });
+        var telescope = SurveyTelescopeFixture.AddTelescope(s, SurveyTelescopeFixture.HomeSma);
+        Assert.Equal(0, s.ActiveSurveyTelescopeCount()); // off until switched on
+        Assert.Null(s.SetSurveyTelescope(telescope, true));
         Assert.Equal(1, s.ActiveSurveyTelescopeCount());
         s.RunSpaceObjectPass();
         Assert.Equal(1, FoundMessages(s)); // one message for the two objects
@@ -290,7 +265,7 @@ public class AsteroidScienceTests
     {
         var s = Session();
         var elements = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.Elements;
-        s.World.AddVessel(new RailsVessel(s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId, elements, s.UniversalTime, name: "Telescope"), null, new[] { "demo_sentinel" });
+        Assert.Null(s.SetSurveyTelescope(SurveyTelescopeFixture.AddTelescope(s, SurveyTelescopeFixture.HomeSma), true));
         s.AddSpaceObject(AsteroidGenerator.GenerateAt(786, 1, s.UniversalTime, elements, 3));
         s.RunSpaceObjectPass();
         Assert.Equal(0, FoundMessages(s));

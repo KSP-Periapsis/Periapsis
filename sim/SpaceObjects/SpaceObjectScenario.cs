@@ -40,9 +40,33 @@ public static class SpaceObjectScenario
             node = new ConfigNode(NodeName);
             scenario.Add(node);
         }
-        node.Children.Clear();
+        node.Children.RemoveAll(e => e is not ConfigPair p || p.Key is not TelescopeKey); // the telescopes' switches (plan 1465) stay
         node.Add(new ConfigPair("nextSpawnUt", ConfigWriter.FormatFloat(nextSpawnUt)));
         node.Add(new ConfigPair("spawned", spawned.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The key of a switched-on survey telescope's vessel id (plan 1465; ours [H]); one pair per telescope.</summary>
+    public const string TelescopeKey = "telescopeOn";
+
+    /// <summary>Whether the vessel with this id has its survey telescope switched on.</summary>
+    public static bool IsTelescopeOn(ConfigNode? scenario, string pid)
+    {
+        var node = scenario?.Nodes.FirstOrDefault(n => string.Equals(n.Name, NodeName, StringComparison.Ordinal));
+        return node is not null && node.GetValues(TelescopeKey).Any(v => string.Equals(v.Trim(), pid, StringComparison.Ordinal));
+    }
+
+    /// <summary>Switches a vessel's survey telescope on or off (the node is edited in place).</summary>
+    public static void SetTelescope(ConfigNode scenario, string pid, bool on)
+    {
+        var node = scenario.Nodes.FirstOrDefault(n => string.Equals(n.Name, NodeName, StringComparison.Ordinal));
+        if (node is null)
+        {
+            node = new ConfigNode(NodeName);
+            scenario.Add(node);
+        }
+        node.Children.RemoveAll(e => e is ConfigPair p && p.Key == TelescopeKey && string.Equals(p.Value.Trim(), pid, StringComparison.Ordinal));
+        if (on)
+            node.Add(new ConfigPair(TelescopeKey, pid));
     }
 
     /// <summary>The wait to the next spawn, in seconds [P]: a draw in the band the saved <c>NextSpawnTime</c>s show ahead of the clock (626 to 25,626 s).</summary>
