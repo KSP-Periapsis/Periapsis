@@ -588,7 +588,7 @@ public sealed class EffectsCheck
             var expected = new HashSet<int>();
             for (var i = 0; i < duty.Length; i++)
             {
-                if (RcsPuffRules.IsFiring(duty[i]))
+                if (RcsPuffRules.IsFiring(duty[i]) && _rcs.ShouldDraw(i, duty[i]))
                     expected.Add(i);
             }
             var actual = new HashSet<int>(firingNow);
@@ -671,7 +671,7 @@ public sealed class EffectsCheck
             var firing = new HashSet<int>();
             for (var i = 0; i < duty.Length; i++)
             {
-                if (RcsPuffRules.IsFiring(duty[i]))
+                if (RcsPuffRules.IsFiring(duty[i]) && _rcs.ShouldDraw(i, duty[i]))
                     firing.Add(i);
             }
             _rcsAfterRelease = active.Count;

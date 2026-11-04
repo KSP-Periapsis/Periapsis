@@ -41,6 +41,20 @@ public sealed class ModelEmitterNodes
 
         /// <summary>The live share of the emitter's particles at the last <see cref="Apply"/> (0 off).</summary>
         public double Ratio => LastRatio < 0 ? 0.0 : LastRatio;
+
+        /// <summary>Whether the drawn particle node is emitting right now (harness: the node's own state, not what <c>Apply</c> last asked for).</summary>
+        public bool NodeEmitting => Node.Emitting;
+    }
+
+    /// <summary>True when any emitter would draw at <paramref name="power"/> while <paramref name="firing"/> (the emission curve is zero at low power, so a thruster at a trickle draws nothing; harness).</summary>
+    public bool WouldEmit(double power, bool firing)
+    {
+        foreach (var e in _emitters)
+        {
+            if (e.Mode != -1 && ParticleEmitterMapping.EmissionRatio(e.Entry, power, firing) > 0.0)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>One emitter object of a loaded effect model, as the model stores it (before the entry's own placement).</summary>

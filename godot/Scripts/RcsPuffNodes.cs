@@ -80,7 +80,7 @@ public sealed class RcsPuffNodes
                 continue;
             foreach (var emitter in model.Emitters)
             {
-                if (emitter.Ratio > 0.0)
+                if (emitter.NodeEmitting)
                 {
                     list.Add(i);
                     break;
@@ -88,6 +88,13 @@ public sealed class RcsPuffNodes
             }
         }
     }
+
+    /// <summary>
+    /// Whether thruster <paramref name="index"/> should show something at <paramref name="duty"/> (harness): always for a cone, but a thruster drawn by a model's particles
+    /// draws nothing below its emission curve's start (plan 1478), so a stability assist's trickle does not count as a missing puff.
+    /// </summary>
+    public bool ShouldDraw(int index, double duty) =>
+        index >= _models.Length || _models[index] is not { } model || model.WouldEmit(duty, RcsPuffRules.IsFiring(duty));
 
     /// <summary>Thruster indexes whose puff is at full strength this frame (firing now; harness).</summary>
     public IReadOnlyList<int> FiringThrusters
