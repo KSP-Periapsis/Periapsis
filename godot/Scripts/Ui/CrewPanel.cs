@@ -395,7 +395,8 @@ public sealed partial class CrewPanel : DraggablePanel
                     }
                     made++;
                     var female = _session.Roster.Find(row.Name)?.Female == true;
-                    var tile = new CrewPortraitTile(row.Name, (row.Role.Length == 0 ? "Crew" : row.Role) + (row.Level.Length > 0 ? " " + row.Level : ""), female, _dataDirectory, _mood, _log);
+                    var slim = CrewFigureLibrary.IsSlim(_session.Roster.Find(row.Name));
+                    var tile = new CrewPortraitTile(row.Name, (row.Role.Length == 0 ? "Crew" : row.Role) + (row.Level.Length > 0 ? " " + row.Level : ""), female, _dataDirectory, _mood, _log, slim);
                     tile.Clicked += Select;
                     tile.ContextRequested += OpenContextMenu;
                     _tiles[row.Name] = tile;

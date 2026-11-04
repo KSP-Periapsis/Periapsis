@@ -63,6 +63,12 @@ public static class CrewFigureReader
     /// <summary>The prefab to draw for a crew member's sex.</summary>
     public static string PrefabNameFor(bool female) => female ? FemaleName : MaleName;
 
+    /// <summary>The prefab to draw for a crew member's sex and suit: the slim-suit walking figures when <paramref name="slim"/> (plan 1469).</summary>
+    public static string PrefabNameFor(bool female, bool slim) => slim ? (female ? SlimFemaleName : SlimMaleName) : PrefabNameFor(female);
+
+    public const string SlimMaleName = "kerbalEVA_SlimSuitMale";
+    public const string SlimFemaleName = "kerbalEVA_SlimSuitFemale";
+
     /// <summary>Reads the prefab named <paramref name="rootName"/> from the data folder (<c>KSP_x64_Data</c>), or null when no root node of that name is in the file.</summary>
     public static CrewFigureModel? Read(string dataDirectory, string rootName, bool includeNonLegacy = false)
     {

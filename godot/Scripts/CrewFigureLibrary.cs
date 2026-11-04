@@ -64,8 +64,8 @@ public static class CrewFigureLibrary
     /// <summary>The prefab for a crew member's sex, read on first use; null when the install's player file has none of that name.</summary>
     public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log, bool cockpit = false, bool slim = false)
     {
-        // Plan 1454: the slim-suit in-cockpit rigs are read by the same reader; only the room's figure offers them (the walking figure has its own slim prefabs, not offered).
-        var name = cockpit ? (slim ? (female ? "slimSuitIVAFemale" : "slimSuitIVAMale") : (female ? "kerbalFemale" : "kerbalMale")) : CrewFigureReader.PrefabNameFor(female);
+        // Plan 1454: the slim-suit in-cockpit rigs are read by the same reader. Plan 1469: and the slim walking figures (kerbalEVA_SlimSuit*), for a person outside and for the crew tiles.
+        var name = cockpit ? (slim ? (female ? "slimSuitIVAFemale" : "slimSuitIVAMale") : (female ? "kerbalFemale" : "kerbalMale")) : CrewFigureReader.PrefabNameFor(female, slim);
         var key = dataDirectory + "|" + name;
         // One reader at a time (the background prefetch may be mid-read): the second caller finds it done.
         var waiting = PerfLog.Begin("prefab-lock-wait");
@@ -98,8 +98,9 @@ public static class CrewFigureLibrary
     /// Reads the figure prefabs and decodes the textures their drawn meshes use on a background thread, so the first person to go outside does not stop a frame for seconds (the male suit
     /// texture alone is a 2048 x 2048 block-compressed image decoded in software). Call it once the flight has a crew; it touches no engine object and returns at once.
     /// </summary>
-    public static void Prefetch(string dataDirectory, IEnumerable<bool> females, Action<string> log, bool alsoPortraits = true)
+    public static void Prefetch(string dataDirectory, IEnumerable<bool> females, Action<string> log, bool alsoPortraits = true, bool slim = false)
     {
+        // Plan 1469: a slim request reads one variant only (the room's rig when alsoPortraits, else the walking figure): <paramref name="slim"/> figures are asked for when a slim person needs them.
         var wanted = new HashSet<bool>(females);
         if (wanted.Count == 0)
             return;
@@ -110,9 +111,9 @@ public static class CrewFigureLibrary
         {
             foreach (var female in wanted)
             {
-                foreach (var cockpit in alsoPortraits ? new[] { false, true } : new[] { false })
+                foreach (var cockpit in slim ? new[] { alsoPortraits } : alsoPortraits ? new[] { false, true } : new[] { false })
                 {
-                    if (Requested.Add(KeyOf(dataDirectory, female, cockpit)))
+                    if (Requested.Add(KeyOf(dataDirectory, female, cockpit, slim)))
                         todo.Add((female, cockpit));
                 }
             }
@@ -136,7 +137,7 @@ public static class CrewFigureLibrary
                 using var prefetchScope = PerfLog.Begin("prefetch-all");
                 foreach (var (female, cockpit) in todo)
                 {
-                    var model = Model(dataDirectory, female, log, cockpit);
+                    var model = Model(dataDirectory, female, log, cockpit, slim);
                     if (model is not null)
                     {
                         foreach (var entry in DrawnMaterials(model))
@@ -147,7 +148,7 @@ public static class CrewFigureLibrary
                     }
                     // A prefab the install does not have is also done: waiting for it would be for ever.
                     lock (PrefetchedGate)
-                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit));
+                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit, slim));
                 }
             }
             catch (Exception ex)
@@ -156,7 +157,7 @@ public static class CrewFigureLibrary
                 lock (PrefetchedGate)
                 {
                     foreach (var (female, cockpit) in todo)
-                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit));
+                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit, slim));
                 }
             }
             finally
@@ -171,21 +172,21 @@ public static class CrewFigureLibrary
     /// prefetch is still at it (the crew window shows a placeholder meanwhile). True too when no prefetch is running or pending for it (a person who was not in the crew at load: the
     /// caller then builds, and waits, as it always did).
     /// </summary>
-    public static bool Ready(string dataDirectory, bool female, bool cockpit)
+    public static bool Ready(string dataDirectory, bool female, bool cockpit, bool slim = false)
     {
         lock (PrefetchedGate)
         {
-            if (Prefetched.Contains(KeyOf(dataDirectory, female, cockpit)))
+            if (Prefetched.Contains(KeyOf(dataDirectory, female, cockpit, slim)))
                 return true;
-            if (Requested.Contains(KeyOf(dataDirectory, female, cockpit)))
+            if (Requested.Contains(KeyOf(dataDirectory, female, cockpit, slim)))
                 return false;
         }
         // Plan 367: nobody asked yet (a launch path that did not start the prefetch): start it now and say not yet; the caller shows its placeholder instead of reading on the frame.
-        Prefetch(dataDirectory, new[] { female }, _prefetchLog);
+        Prefetch(dataDirectory, new[] { female }, _prefetchLog, alsoPortraits: cockpit, slim: slim);
         return false;
     }
 
-    private static string KeyOf(string dataDirectory, bool female, bool cockpit) => dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m");
+    private static string KeyOf(string dataDirectory, bool female, bool cockpit, bool slim = false) => dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m") + (slim ? "s" : "");
 
     /// <summary>Plan 367: the eager start of the prefetch (menu, hub, flight); <c>PERIAPSIS_CREW_PREFETCH=off</c> skips it so the on-demand path (a press that finds nothing read) can be measured.</summary>
     public static void PrefetchEarly(string dataDirectory, IEnumerable<bool> females, Action<string> log)
@@ -219,6 +220,13 @@ public static class CrewFigureLibrary
         female = false;
         return false;
     }
+
+    /// <summary>
+    /// Plan 1469: whether a person is drawn in the slim suit: the roster's <c>suit = Slim</c>. <c>PERIAPSIS_CREW_SLIM=1</c> draws every person slim (diagnostic, for pictures: all 1,866 reference
+    /// entries say <c>Default</c>).
+    /// </summary>
+    public static bool IsSlim(Periapsis.Sim.Crew.CrewMember? member) =>
+        System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_SLIM") == "1" || member?.IsSlimSuit == true;
 
     /// <summary>The seed that varies a person's portrait timings, from their name (the tile and the warm-up must agree).</summary>
     public static int SeedFor(string personName)
@@ -348,8 +356,11 @@ public static class CrewFigureLibrary
     }
 
     /// <summary>A new figure for a person, or null when the prefab cannot be read.</summary>
-    public static CrewFigureActor? Create(string dataDirectory, bool female, Action<string> log)
+    public static CrewFigureActor? Create(string dataDirectory, bool female, Action<string> log, bool slim = false)
     {
+        // Plan 1469: the slim-suit walking figure is not pooled or warmed up (a minority of the roster); it is read in the background, then built on the frame that finds it ready.
+        if (slim)
+            return Ready(dataDirectory, female, cockpit: false, slim: true) ? CreateNew(dataDirectory, female, log, slim: true) : null;
         // Plan 362: a figure built ahead (the warm-up) is handed over as it is; the pool refills only when the warm-up runs again.
         if (WalkPool.Remove(female, out var ready) && GodotObject.IsInstanceValid(ready) && ready.GetParent() is null)
         {
@@ -368,9 +379,9 @@ public static class CrewFigureLibrary
         return CreateNew(dataDirectory, female, log);
     }
 
-    private static CrewFigureActor? CreateNew(string dataDirectory, bool female, Action<string> log)
+    private static CrewFigureActor? CreateNew(string dataDirectory, bool female, Action<string> log, bool slim = false)
     {
-        var model = Model(dataDirectory, female, log);
+        var model = Model(dataDirectory, female, log, slim: slim);
         if (model is null)
             return null;
         EnsureTextures(dataDirectory, log);

@@ -46,6 +46,9 @@ public sealed class OtherVesselNodes
     /// <summary>Whether the person a vessel is is a woman (plan 348); set by <see cref="Boot"/>.</summary>
     public Func<int, bool>? CrewFemale { get; set; }
 
+    /// <summary>Whether the person a vessel is wears the slim suit (plan 1469); set by <see cref="Boot"/>.</summary>
+    public Func<int, bool>? CrewSlim { get; set; }
+
     /// <summary>What the person a vessel is is doing (plan 348); set by <see cref="Boot"/>.</summary>
     public Func<int, Periapsis.Sim.Presentation.CrewMotion>? CrewMotion { get; set; }
 
@@ -129,6 +132,7 @@ public sealed class OtherVesselNodes
                 entry.Nodes.ThrottleProvider = () => ThrottleOf?.Invoke(holder.Index) ?? 0.0;
                 entry.Nodes.CrewRole = () => CrewRole?.Invoke(holder.Index);
                 entry.Nodes.CrewFemale = () => CrewFemale?.Invoke(holder.Index) == true;
+                entry.Nodes.CrewSlim = () => CrewSlim?.Invoke(holder.Index) == true;
                 entry.Nodes.CrewMotion = () => CrewMotion?.Invoke(holder.Index) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
                 _entries[capturedKey] = entry;
             }

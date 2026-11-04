@@ -141,14 +141,14 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
         }
     }
 
-    private Control? Portrait(string name, bool female, string level)
+    private Control? Portrait(string name, bool female, string level, bool slim = false)
     {
         if (_dataDirectory is null)
             return null;
         var side = UiTheme.Px(PortraitSide);
-        var tile = new CrewPortraitTile(name, "", female, _dataDirectory, () => CrewMood.Calm, _ => { })
+        var tile = new CrewPortraitTile(name, "", female, _dataDirectory, () => CrewMood.Calm, _ => { }, slim)
         {
-            StaticSnapshot = true, Compact = true, SnapshotKey = name + "|" + (female ? "f" : "m") + "|" + level,
+            StaticSnapshot = true, Compact = true, SnapshotKey = name + "|" + (female ? "f" : "m") + (slim ? "s" : "") + "|" + level,
         };
         tile.CustomMinimumSize = new Vector2(side, side);
         tile.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -172,7 +172,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
         foreach (var row in model.Crew)
         {
             var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass, Name = "Crew_" + row.Name, TooltipText = row.Detail };
-            if (Portrait(row.Name, _session.Roster.Find(row.Name)?.Female == true, row.Stars) is { } crewFace)
+            if (Portrait(row.Name, _session.Roster.Find(row.Name)?.Female == true, row.Stars, CrewFigureLibrary.IsSlim(_session.Roster.Find(row.Name))) is { } crewFace)
                 line.AddChild(crewFace);
             var text = row.Name + "  " + row.Role + "  " + row.Stars + "  " + row.Status;
             var label = UiKit.Text(text, UiTheme.FontBody, row.Status == "Available" ? UiTheme.Text : UiTheme.TextDim);

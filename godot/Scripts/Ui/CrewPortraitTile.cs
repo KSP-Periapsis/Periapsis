@@ -67,6 +67,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
 
     private readonly string _dataDirectory;
     private readonly bool _female;
+    private readonly bool _slim; // plan 1469: the person wears the slim suit (the roster's suit), so the slim in-cockpit rig is the portrait
     private readonly Func<CrewMood> _mood;
     private readonly Action<string> _log;
     // Plan 362: made on first use (the figure's build), not with the tile, so a window opened before its figures are ready costs labels only.
@@ -116,11 +117,12 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     /// <summary>Microseconds the last redraw's figure update took (harness).</summary>
     public ulong LastUpdateMicroseconds { get; private set; }
 
-    public CrewPortraitTile(string personName, string trait, bool female, string dataDirectory, Func<CrewMood> mood, Action<string> log)
+    public CrewPortraitTile(string personName, string trait, bool female, string dataDirectory, Func<CrewMood> mood, Action<string> log, bool slim = false)
     {
         PersonName = personName;
         Trait = trait;
         _female = female;
+        _slim = slim;
         _dataDirectory = dataDirectory;
         _mood = mood;
         _log = log;
@@ -243,7 +245,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         {
             // One build per frame across all tiles: a build is some 80 ms. Plan 362: and none while the figure's prefab and textures are still being read in the background (the empty
             // frame stays as the placeholder, instead of the window stopping for the seconds that takes).
-            if (_failed || _lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
+            if (_failed || _lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true, slim: _slim))
                 return;
             _lastBuildFrame = (long)Engine.GetProcessFrames();
             Build();
@@ -271,7 +273,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
             return;
         if (_snapshotWait < 0)
         {
-            if (_lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
+            if (_lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true, slim: _slim))
                 return;
             _lastBuildFrame = (long)Engine.GetProcessFrames();
             Build();
@@ -304,7 +306,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     {
         if (_figure is not null)
             return true;
-        if (_failed || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
+        if (_failed || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true, slim: _slim))
             return false;
         Build();
         if (_figure is null)
@@ -322,7 +324,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         using var tileScope = PerfLog.Begin("portrait-tile-build");
         var seed = CrewFigureLibrary.SeedFor(PersonName);
         EnsureView();
-        _figure = CrewFigureLibrary.CreatePortrait(_dataDirectory, _female, seed, _log);
+        _figure = CrewFigureLibrary.CreatePortrait(_dataDirectory, _female, seed, _log, _slim);
         if (_figure is null)
         {
             _failed = true;

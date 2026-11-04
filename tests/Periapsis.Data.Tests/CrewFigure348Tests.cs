@@ -77,6 +77,24 @@ public class CrewFigure348Tests
         Assert.Equal("femaleEVA", CrewFigureReader.PrefabNameFor(true));
     }
 
+    /// <summary>Plan 1469: the slim-suit walking figures are the roots the reader names for a slim person, and both read (86 clips, no unreadable slot, the same renderer counts as a figure).</summary>
+    [InstallFact]
+    public void The_slim_suit_walking_figures_are_named_and_read()
+    {
+        var data = KspCorpus.KspDataDirectoryRequired;
+        Assert.Equal("kerbalEVA_SlimSuitMale", CrewFigureReader.PrefabNameFor(false, slim: true));
+        Assert.Equal("kerbalEVA_SlimSuitFemale", CrewFigureReader.PrefabNameFor(true, slim: true));
+        Assert.Equal("maleEVA", CrewFigureReader.PrefabNameFor(false, slim: false));
+        foreach (var female in new[] { false, true })
+        {
+            var figure = CrewFigureReader.Read(data, CrewFigureReader.PrefabNameFor(female, slim: true));
+            Assert.NotNull(figure);
+            Assert.Equal(86, figure!.Clips.Count);
+            Assert.Equal(0, figure.UnreadableSlots);
+            Assert.NotEmpty(SkinnedMeshes(figure));
+        }
+    }
+
     [InstallFact]
     public void A_root_name_the_file_does_not_have_reads_as_null()
     {

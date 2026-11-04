@@ -796,9 +796,10 @@ public partial class Boot : Node3D
         AddChild(_music);
         _vessel.CrewRole = PrimaryCrewRole;
         _vessel.CrewFemale = () => CrewFemaleOf(DemoFreePlaySession.PrimaryVesselIndex);
+        _vessel.CrewSlim = () => CrewSlimOf(DemoFreePlaySession.PrimaryVesselIndex);
         _vessel.CrewMotion = () => _session?.CrewMotionOf(DemoFreePlaySession.PrimaryVesselIndex) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
-        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing, ThrottleOf = i => _session?.OtherVesselThrottle(i) ?? 0.0 };
+        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewSlim = CrewSlimOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing, ThrottleOf = i => _session?.OtherVesselThrottle(i) ?? 0.0 };
         _sound.Others = _others;
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
@@ -1492,6 +1493,19 @@ public partial class Boot : Node3D
                 return _session.Roster.Find(names[0])?.Female == true;
         }
         return false;
+    }
+
+    /// <summary>Plan 1469: whether the person vessel <paramref name="index"/> is wears the slim suit (the roster's <c>suit</c>), for which walking figure is drawn.</summary>
+    private bool CrewSlimOf(int index)
+    {
+        if (_session is null || index < 0 || index >= _session.World.Vessels.Count || _session.World.Vessels[index].Crew is not { } crew)
+            return CrewFigureLibrary.IsSlim(null);
+        foreach (var names in crew.Values)
+        {
+            if (names.Count > 0)
+                return CrewFigureLibrary.IsSlim(_session.Roster.Find(names[0]));
+        }
+        return CrewFigureLibrary.IsSlim(null);
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>

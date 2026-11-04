@@ -702,6 +702,9 @@ public sealed class VesselNodes
     /// <summary>Plan 348: whether the person this vessel is is a woman, for which of the install's two figures is drawn. Set by <see cref="Boot"/>.</summary>
     public Func<bool>? CrewFemale { get; set; }
 
+    /// <summary>Plan 1469: whether the person this vessel is wears the slim suit (the roster's <c>suit = Slim</c>), so the slim walking figure is drawn. Set by <see cref="Boot"/>.</summary>
+    public Func<bool>? CrewSlim { get; set; }
+
     /// <summary>Plan 348: what the person this vessel is is doing, for choosing the figure's animation clip. Set by <see cref="Boot"/>.</summary>
     public Func<Periapsis.Sim.Presentation.CrewMotion>? CrewMotion { get; set; }
 
@@ -956,7 +959,7 @@ public sealed class VesselNodes
             return;
         var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
         if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
-            layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
+            layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m") + (CrewSlim?.Invoke() == true ? "s" : "");
         if (layout == _layout)
             return;
         using var layoutScope = PerfLog.Begin("vessel-layout");
@@ -1678,7 +1681,7 @@ public sealed class VesselNodes
         var dataDirectory = CrewFigureLibrary.DataDirectoryOf(_gameDataDirectory);
         // PERIAPSIS_CREW_STANDIN=1 draws the project-authored stand-in (diagnostic, for before and after pictures).
         var standInOnly = dataDirectory is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_STANDIN") == "1";
-        var actor = standInOnly ? null : CrewFigureLibrary.Create(dataDirectory!, CrewFemale?.Invoke() == true, _log);
+        var actor = standInOnly ? null : CrewFigureLibrary.Create(dataDirectory!, CrewFemale?.Invoke() == true, _log, CrewSlim?.Invoke() == true);
         if (actor is null)
         {
             // Plan 367: the install's figure is not built yet (the warm-up is still at it): the stand-in is drawn now and SwapCrewFigure puts the figure in when it is there.
@@ -1713,7 +1716,7 @@ public sealed class VesselNodes
             _standInWaiting = false;
             return;
         }
-        if (CrewFigureLibrary.Create(dataDirectory, CrewFemale?.Invoke() == true, _log) is not { } actor)
+        if (CrewFigureLibrary.Create(dataDirectory, CrewFemale?.Invoke() == true, _log, CrewSlim?.Invoke() == true) is not { } actor)
             return;
         _standInWaiting = false;
         foreach (var index in _figureParts)
