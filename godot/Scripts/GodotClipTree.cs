@@ -44,6 +44,23 @@ public readonly struct GodotClipTree : IClipTree<Node3D>
         return FindIn(root, name);
     }
 
+    /// <summary>
+    /// Plan 1472: the first model object <b>below</b> <paramref name="root"/> with this name (the root itself never matches). A config that names an object to show or hide (a variant's
+    /// <c>GAMEOBJECTS</c>, a B9 switch's transforms, a jettison name) means a part of the model, not its whole: the ReStock probe cores call their root object like the mesh under it
+    /// (<c>HECS2</c>), and hiding "HECS2" for the gold variant hid the whole part (7 of the 1,428 parts of the modded test copy: five probe cores and two I-beams).
+    /// </summary>
+    public static Node3D? FindBelow(Node3D root, string? name)
+    {
+        if (string.IsNullOrEmpty(name))
+            return null;
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Node3D n && n.HasMeta(ModelBuilder.ModelNodeNameMeta) && FindIn(n, name) is { } hit)
+                return hit;
+        }
+        return null;
+    }
+
     private static Node3D? FindIn(Node3D node, string name)
     {
         if (string.Equals(new GodotClipTree().NameOf(node), name, System.StringComparison.Ordinal))

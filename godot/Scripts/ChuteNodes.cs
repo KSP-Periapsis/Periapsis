@@ -6,6 +6,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
 using ModelClip = Periapsis.Data.Model.AnimationClip;
+using SimQuat = Periapsis.Sim.Math.Quat;
 using SimVec3 = Periapsis.Sim.Math.Vec3;
 
 namespace Periapsis.GodotHead;
@@ -69,16 +70,58 @@ public sealed class ChuteNodes
         // Plan 766: the shroud lines are quads far thinner than a pixel; they are drawn as ribbons the shader keeps a pixel and a half wide, so antialiasing covers them.
         var cords = ChuteCords.Apply(canopy);
         ModelClip? semi = null, full = null;
+        string? semiOwner = null, fullOwner = null;
         if (model is not null)
         {
             foreach (var animation in model.Animations)
             {
-                semi ??= animation.FindClip(spec.SemiDeployedAnimation);
-                full ??= animation.FindClip(spec.FullyDeployedAnimation);
+                if (semi is null && animation.FindClip(spec.SemiDeployedAnimation) is { } s)
+                {
+                    semi = s;
+                    semiOwner = animation.OwnerPath;
+                }
+                if (full is null && animation.FindClip(spec.FullyDeployedAnimation) is { } f)
+                {
+                    full = f;
+                    fullOwner = animation.OwnerPath;
+                }
             }
         }
-        return new ChuteNodes(canopy, GodotClipTree.Find(clone, spec.CapName), spec.CanopyName, semi, full) { CordRibbons = cords };
+        var chute = new ChuteNodes(canopy, GodotClipTree.Find(clone, spec.CapName), spec.CanopyName, semi, full) { CordRibbons = cords };
+        // Plan 1472: a skinned canopy (the ReStock chutes) is deployed by its bones, which the clips move, turn and scale (position, rotation and scale curves under the canopy's root bone),
+        // not by the one scale of the canopy object the stock clips animate. Every object a curve of either clip names, found in this model, is posed from the clip; the clips of the
+        // pack's other chutes share the file and name bones this model does not have, which resolve to nothing.
+        var tree = new GodotClipTree();
+        foreach (var (clip, ownerPath) in new[] { (semi, semiOwner), (full, fullOwner) })
+        {
+            if (clip is null)
+                continue;
+            var anchor = ClipTargets.ResolveOwner(tree, clone, ownerPath);
+            foreach (var curve in clip.Curves)
+            {
+                if (curve.Kind != AnimationCurveKind.Transform || curve.Keys.Count == 0 || chute._bonePaths.Contains(curve.TargetPath))
+                    continue;
+                if (ClipTargets.ResolveCurveTarget(tree, clone, anchor, curve.TargetPath) is not { } node)
+                    continue;
+                chute._bonePaths.Add(curve.TargetPath);
+                var (position, rotation, scale) = GodotFrames.ToModelTrs(node.Transform);
+                var rest = new ClipTransformPose(new SimVec3(position.X, position.Y, position.Z), new SimQuat(rotation.X, rotation.Y, rotation.Z, rotation.W), new SimVec3(scale.X, scale.Y, scale.Z));
+                chute._bones.Add((curve.TargetPath, node, node.Transform, rest));
+            }
+        }
+        if (!chute._bones.Exists(b => b.Node != canopy))
+            chute._bones.Clear(); // the stock chutes (the canopy object's scale alone) keep the single-object scale path
+        foreach (var bone in chute._bones)
+            chute._boneRests[bone.Path] = bone.RestPose;
+        return chute;
     }
+
+    private readonly HashSet<string> _bonePaths = new(System.StringComparer.Ordinal);
+    private readonly List<(string Path, Node3D Node, Transform3D RestTransform, ClipTransformPose RestPose)> _bones = new();
+    private readonly Dictionary<string, ClipTransformPose> _boneRests = new(System.StringComparer.Ordinal);
+
+    /// <summary>How many objects the deploy clips pose besides the canopy's own scale (the harness reads it; 0 for the stock chutes).</summary>
+    public int BoneCount => _bones.Count;
 
     /// <summary>Poses the chute for this frame.</summary>
     /// <param name="state">The part's chute state; null reads as packed.</param>
@@ -106,6 +149,8 @@ public sealed class ChuteNodes
             if (!_atRest)
             {
                 _canopy.Transform = _canopyRest;
+                foreach (var bone in _bones)
+                    bone.Node.Transform = bone.RestTransform;
                 _atRest = true;
             }
             _trail = null;
@@ -115,12 +160,29 @@ public sealed class ChuteNodes
 
         var scale = _canopyRestTrs.Scale;
         var clip = pose.Clip == ChuteCanopyClip.Semi ? _semi : _full;
-        if (clip is not null)
+        var local = GodotFrames.ModelNodeTransform(_canopyRestTrs.Position, _canopyRestTrs.Rotation, scale);
+        if (clip is not null && _bones.Count > 0)
+        {
+            // Plan 1472: the skinned canopy's bones, all from the clip (the canopy's own object keeps the trail turn on top, below).
+            var sampled = ClipPose.SampleAll(clip, clip.Duration * System.Math.Clamp(pose.ClipFraction, 0.0, 1.0), _boneRests, out _);
+            foreach (var bone in _bones)
+            {
+                if (!sampled.TryGetValue(bone.Path, out var p))
+                    continue;
+                var transform = GodotFrames.ModelNodeTransform(new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
+                    new Quaternion(p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W), new Vector3(p.Scale.X, p.Scale.Y, p.Scale.Z));
+                if (bone.Node == _canopy)
+                    local = transform;
+                else
+                    bone.Node.Transform = transform;
+            }
+        }
+        else if (clip is not null)
         {
             var sampled = ChuteCanopyPose.SampleScale(clip, _canopyName, pose.ClipFraction, (scale.X, scale.Y, scale.Z));
             scale = new Vector3(sampled.X, sampled.Y, sampled.Z);
+            local = GodotFrames.ModelNodeTransform(_canopyRestTrs.Position, _canopyRestTrs.Rotation, scale);
         }
-        var local = GodotFrames.ModelNodeTransform(_canopyRestTrs.Position, _canopyRestTrs.Rotation, scale);
         _canopy.Transform = Trailed(local, airflowWorld, airspeed, deltaSeconds);
     }
 

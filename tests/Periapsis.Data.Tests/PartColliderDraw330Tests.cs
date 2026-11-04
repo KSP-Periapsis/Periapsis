@@ -44,8 +44,10 @@ public class PartColliderDraw330Tests
         Assert.False(PartMaterialRules.IsRendered("COL_Toroid", null, new[] { render }, render));
         // A renderer list wins over the name.
         Assert.True(PartMaterialRules.IsRendered("COL_Toroid", new[] { 0 }, new[] { render }, render));
-        // An ordinary object without a list keeps the old behaviour.
-        Assert.True(PartMaterialRules.IsRendered("DrillBody", null, new[] { render }, render));
+        // Plan 1472: an object with no renderer list draws nothing, whatever its name (a mesh filter alone: a gear's helper boxes); a flat mesh list with no object keeps the old rule.
+        Assert.False(PartMaterialRules.IsRendered("DrillBody", null, new[] { render }, render));
+        Assert.False(PartMaterialRules.IsRendered("Cube", null, new[] { render }, render));
+        Assert.True(PartMaterialRules.IsRendered(null, null, new[] { render }, render));
         // The collision mesh itself never.
         Assert.False(PartMaterialRules.IsRendered("Bell", new[] { 0 }, new[] { Mesh(true) }, Mesh(true)));
     }

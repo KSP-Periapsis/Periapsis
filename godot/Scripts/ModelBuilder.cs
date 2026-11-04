@@ -197,7 +197,10 @@ public sealed class ModelBuilder
                     holder.SetMeta(ColliderMeta, true);
                     parent.AddChild(holder);
                 }
-                submeshCursor += md.Submeshes.Count;
+                // Plan 1472: the renderer's material list covers the object's mesh filter, not its collision mesh, so a collision mesh ahead of the drawn one does not use up entries
+                // (the B9 HL cockpit's `Merged Exterior` took the flag's white material for its hull; 63 objects of the modded test copy, 10 of them in the stock install, took another material).
+                if (!md.IsCollision)
+                    submeshCursor += md.Submeshes.Count;
                 continue;
             }
             var mesh = BuildMesh(md, materialIndices, ref submeshCursor, model, dir, materials);

@@ -1773,6 +1773,7 @@ public sealed class VesselNodes
                     // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
                     _models.AddExtraBlocks(built, def, _gameDataDirectory!, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameDataDirectory!), error => LogOnce(partName, $"part '{partName}': {error}"));
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.models-build", ref tplLap);
+                    PartVisibility.HideDepthMasks(built, def); // plan 1472
                     PartLightNodes.PrepareTemplate(built, def, model);
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.lights-prep", ref tplLap);
                     Periapsis.Sim.Diagnostics.FrameProfiler.Add("tpl.count", 0);

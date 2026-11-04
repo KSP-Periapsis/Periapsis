@@ -516,6 +516,7 @@ public static class MuTextureTableReader
                 16 => 2,
                 17 => 3,
                 18 => 4,
+                32 => 1,
                 _ => -1,
             };
             if (comps < 0) return false;
@@ -624,6 +625,7 @@ public static class MuTextureTableReader
                     16 => 2,
                     17 => 3,
                     18 => 4,
+                    32 => 1,
                     _ => -1,
                 };
                 if (comps < 0) return false;

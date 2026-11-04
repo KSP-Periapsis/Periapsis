@@ -316,14 +316,22 @@ public sealed class PartGlowNodes
                     return true;
             return false;
         }
+        // Plan 1472: a colour changer's renderer filter is a comma-separated list (the plural keys); a surface is named when it is any of them.
+        bool NamedAny(MeshInstance3D instance, string names)
+        {
+            foreach (var name in names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (Named(instance, name))
+                    return true;
+            return false;
+        }
         var any = false;
         void Visit(Node node)
         {
             foreach (var child in node.GetChildren())
             {
                 if (child is MeshInstance3D { Mesh: { } mesh } instance
-                    && (colour.IncludedRenderer is null || Named(instance, colour.IncludedRenderer))
-                    && (colour.ExcludedRenderer is null || !Named(instance, colour.ExcludedRenderer)))
+                    && (colour.IncludedRenderer is null || NamedAny(instance, colour.IncludedRenderer))
+                    && (colour.ExcludedRenderer is null || !NamedAny(instance, colour.ExcludedRenderer)))
                 {
                     for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
                     {

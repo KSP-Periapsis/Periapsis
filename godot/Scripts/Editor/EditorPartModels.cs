@@ -93,6 +93,10 @@ public sealed class EditorPartModels
         {
             PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
+            // Plan 1472: the glow of a part at rest (engine off, cold). The models carry the colour a throttle or heat colour changer starts from at full (a ReStock booster's nozzle is authored
+            // white), and the module sets its curve's start (black) when the part starts; flight does it every frame, the editor never ran it.
+            if (_extracts.TryGetValue(partName, out var extract) && PartGlowNodes.Capture(clone, definition, extract) is { } rest)
+                rest.Apply(0.0, new Periapsis.Sim.Presentation.GlowInputs(false, 0.0, 0.0));
             if (definition.B9Modules.Count > 0)
                 _skin.ApplyB9(clone, definition, b9Choices); // plan 679: the B9 subtypes' textures and colours
         }
@@ -290,6 +294,7 @@ public sealed class EditorPartModels
                     // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
                     _builder.AddExtraBlocks(built, def, _gameData, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameData), error => LogOnce(partName, $"editor part '{partName}': {error}"));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
+                    PartVisibility.HideDepthMasks(built, def); // plan 1472
                     PartLightNodes.PrepareTemplate(built, def, model);
                     return built;
                 }

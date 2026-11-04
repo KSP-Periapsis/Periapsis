@@ -91,6 +91,49 @@ public class ModuleStateVisualsTests
         }
         """;
 
+    private const string PluralRenderersPartText = """
+        PART
+        {
+            name = test.plural
+            title = Test plural renderers
+            category = Propulsion
+            mass = 0.1
+            MODULE
+            {
+                name = FXModuleThrottleEffects
+                fxModuleNames = throttleColor
+                dependOnThrottle = true
+            }
+            MODULE
+            {
+                name = ModuleColorChanger
+                moduleID = throttleColor
+                shaderProperty = _TintColor
+                includedRenderers = EngineCoreGlow, EngineCoreGlow2
+                excludedRenderers = ServiceBay
+                redCurve
+                {
+                    key = 0 0
+                    key = 1 1
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Plan 1472: a colour changer's renderer filter under the plural keys (<c>includedRenderers</c>, a comma-separated list; 22 files of the modded copy, the ReStock+ Pug's among them) filters like the
+    /// singular one. Unread, the Pug's throttle glow on <c>EngineCoreGlow</c> coloured every surface and turned its plain shroud into an additive black plane (invisible).
+    /// </summary>
+    [Fact]
+    public void A_colour_changers_plural_renderer_keys_filter_like_the_singular_ones()
+    {
+        var part = PartCatalogue.FromText(PluralRenderersPartText).ByName["test_plural"];
+        var spec = Assert.Single(PartGlowData.Parse(part));
+        Assert.Equal("_TintColor", spec.Colour!.Property);
+        Assert.Equal("EngineCoreGlow,EngineCoreGlow2", spec.Colour.IncludedRenderer);
+        Assert.Equal("ServiceBay", spec.Colour.ExcludedRenderer);
+    }
+
     [Fact]
     public void Rcs_emissive_drives_the_nozzle_meshes_from_the_blocks_thrust_scalar_with_the_alpha_as_a_grey()
     {

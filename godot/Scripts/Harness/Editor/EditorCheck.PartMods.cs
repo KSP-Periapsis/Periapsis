@@ -44,8 +44,76 @@ public sealed partial class EditorCheck
         public List<string> Problems { get; } = new();
     }
 
+    /// <summary>
+    /// <c>-mods-shots a,b,c</c> (plan 1472): the named parts, one after another, each placed as the root of an empty draft in the real editor (<c>a+b</c>: a stack, b snapped under a), the camera
+    /// framed on the last part from two sides and a picture taken of each (<c>editor-part-&lt;name&gt;-a.png</c>, <c>-b.png</c>); the JSON lists each part's visible meshes with their material and
+    /// texture. Failing only when a part is not placed.
+    /// </summary>
+    private void AddPartShotsScript(string names)
+    {
+        var report = new List<object>();
+        _report["partShots"] = report;
+        OpenAndWait(CraftFacility.Vab);
+        foreach (var name in names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            // "a+b+c": a stack, each part snapped under the one before (the picture is of the last one and its neighbour above).
+            var stack = name.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var part = stack[^1];
+            var file = string.Join("+", stack);
+            Do(() =>
+            {
+                Editor.Clear();
+                PickFromCatalogue(stack[0]);
+            });
+            Wait(0.3);
+            for (var i = 1; i < stack.Length; i++)
+            {
+                var index = i;
+                Place("shot " + stack[i], stack[i],
+                    () => NodeWorld(index - 1, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, stack[index], "node_stack_top"), () => Front);
+            }
+            Wait(0.3);
+            Do(() =>
+            {
+                Check(Editor.Draft.Entries.Count == stack.Length, file + ": the stack must be placed, entries=" + Editor.Draft.Entries.Count);
+                var bounds = BoundsOf(stack.Length > 2 ? stack.Length - 2 : stack.Length - 1); // a part with one below it is the one in the picture
+                var size = (bounds.Max - bounds.Min).Magnitude;
+                Aim(Centre(bounds), Az(40), Math.Max(1.0, size * 1.5));
+                FlowCheckInput.Motion(View, new Vector2(40, 600)); // off the part: no hover highlight in the picture
+            });
+            Wait(0.5);
+            Do(() =>
+            {
+                Shot("editor-part-" + file + "-a.png");
+                var bounds = BoundsOf(stack.Length > 2 ? stack.Length - 2 : stack.Length - 1);
+                var size = (bounds.Max - bounds.Min).Magnitude;
+                Aim(Centre(bounds), Az(220), Math.Max(1.0, size * 1.5));
+                FlowCheckInput.Motion(View, new Vector2(40, 600));
+            });
+            Wait(0.5);
+            Do(() =>
+            {
+                var holder = Editor.Models.Instance(part, stack.Length > 1);
+                var meshes = EditorPartModels.Meshes(holder).Select(m => m.Name + "/" + (m.Mesh?.SurfaceGetMaterial(0)?.ResourceName ?? "") + (m.Mesh?.SurfaceGetMaterial(0) is StandardMaterial3D { AlbedoTexture: { } t } ? "/tex" + t.GetWidth() + "x" + t.GetHeight() : "/notex")).ToArray();
+                report.Add(new { part, placeholder = holder.FindChild("placeholder", true, false) is not null, meshes });
+                holder.QueueFree();
+                // The visible meshes of the placed parts that draw through an additive surface override (a colour changer's glow plane): a shroud or hull in this list is drawn as nothing.
+                var additive = Editor.Scene.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                    .Where(m => m.IsVisibleInTree() && m.GetSurfaceOverrideMaterial(0) is BaseMaterial3D { BlendMode: BaseMaterial3D.BlendModeEnum.Add })
+                    .Select(m => m.Name.ToString()).ToArray();
+                report.Add(new { part = file, placedAdditiveMeshes = additive });
+                Shot("editor-part-" + file + "-b.png");
+            });
+        }
+    }
+
     private void AddPartModsScript()
     {
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-shots") is { } shotNames)
+        {
+            AddPartShotsScript(shotNames);
+            return;
+        }
         var parts = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(_installPath)).Catalogue.Parts
             .Where(p => p.SourceNode.SourceFile is { } s && s.IndexOf('/') > 0
                         && !s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase))

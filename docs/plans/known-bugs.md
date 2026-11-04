@@ -34,6 +34,14 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
+### Modded part visuals - [reported]
+
+What plan 1472 did not settle (checked on the owner's CKAN copy, `KSP-modtest`):
+
+- 13 DMagic parts (`dmUSAsert`, `dmUSGoo`, `dmUSMat`, ... `USRPWS`) name a model in `UniversalStorage/Parts/US_1M110_Wedge_ScienceBay`, a folder the copy does not have (the mod is a dependency of that part group); they draw the placeholder cube. Nothing to change in the engine unless the dependency is meant to be optional.
+- The ReStock chute canopies (5 parts) are posed from their deploy clips' bones, checked in the `chute` scenario with forced phases and airflow, not in a real descent: the canopy's trail turn uses the stock chutes' long axis (model +Z), which this skinned model may not share.
+- The Firespitter biplane gear's red hub (`Rim`) and the lit cockpit windows of the Near Future pods at rest in the editor are drawn from the files' own values; neither was compared with the original game, so if either is wrong it is not one of plan 1472's causes.
+
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

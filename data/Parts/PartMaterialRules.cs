@@ -101,6 +101,11 @@ public static class PartMaterialRules
             return false;
         if (mesh.IsSkinned || (nodeIndices is { Count: > 0 }) || mesh.MaterialIndices is { Length: > 0 })
             return true;
+        // Plan 1472: a mesh on an object with no renderer (no material list, tag 8) is a mesh filter alone, which the original draws nothing for. Third-party models keep helper
+        // meshes this way (a landing gear's `Cube` and `Bounds` boxes, the ring of boxes round a service bay: 179 meshes in the modded test copy, none in the stock install, where the
+        // collider-name rule below already hid every one). A flat mesh list with no object (objectName null) has no object to ask and keeps the rule below.
+        if (objectName is not null)
+            return false;
         foreach (var other in objectMeshes)
             if (other.IsCollision || other.IsSkinned)
                 return false;

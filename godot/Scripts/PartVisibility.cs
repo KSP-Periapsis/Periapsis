@@ -96,6 +96,24 @@ public static class PartVisibility
             ancestor.Visible = true;
     }
 
+    /// <summary>
+    /// Plan 1472: hides the depth-mask objects a part names (<see cref="DepthMaskData"/>: the ReStock intakes' placeholder disc, which the pack's module turns into a depth mask that draws no colour).
+    /// Called once on a freshly built template, after its extra <c>MODEL</c> blocks are in. Returns how many were hidden.
+    /// </summary>
+    public static int HideDepthMasks(Node3D clone, PartDefinition definition)
+    {
+        var hidden = 0;
+        foreach (var name in DepthMaskData.MaskTransforms(definition))
+        {
+            if (GodotClipTree.FindBelow(clone, name) is { } mask)
+            {
+                mask.Visible = false;
+                hidden++;
+            }
+        }
+        return hidden;
+    }
+
     /// <summary>How far, metres, a shroud may run past the bottom node before it is cut back (rounding of the model's own numbers).</summary>
     private const double ShroudOverhangToleranceMetres = 0.05;
 
@@ -215,7 +233,7 @@ public static class PartVisibility
         var shrouds = ShroudNames(definition);
         foreach (var name in shrouds)
         {
-            if (GodotClipTree.Find(clone, name) is { } shroud)
+            if (GodotClipTree.FindBelow(clone, name) is { } shroud)
             {
                 shroud.Visible = bottomOccupied && !shroudHidden; // plan 930: the player's Shroud switch hides it too
                 if (bottomOccupied && !shroudHidden)
@@ -226,18 +244,18 @@ public static class PartVisibility
         if (definition.WithB9Choices(b9Choices).B9State is { } b9)
         {
             foreach (var name in b9.HiddenTransforms)
-                if (GodotClipTree.Find(clone, name) is { } hidden)
+                if (GodotClipTree.FindBelow(clone, name) is { } hidden)
                     hidden.Visible = false;
             foreach (var name in b9.ShownTransforms)
-                if (GodotClipTree.Find(clone, name) is { } shown)
+                if (GodotClipTree.FindBelow(clone, name) is { } shown)
                     shown.Visible = true;
         }
         // Plan 753: only the chosen mount layout's mesh of a ModuleDynamicNodes part is drawn (the engine plate carried the mounts of every layout at once).
         var layoutPart = definition.WithB9Choices(b9Choices);
         foreach (var name in DynamicNodesData.HiddenObjects(layoutPart))
-            if (GodotClipTree.Find(clone, name) is { } hiddenMount)
+            if (GodotClipTree.FindBelow(clone, name) is { } hiddenMount)
                 hiddenMount.Visible = false;
-        if (DynamicNodesData.ShownObject(layoutPart) is { } shownMountName && GodotClipTree.Find(clone, shownMountName) is { } shownMount)
+        if (DynamicNodesData.ShownObject(layoutPart) is { } shownMountName && GodotClipTree.FindBelow(clone, shownMountName) is { } shownMount)
             shownMount.Visible = true;
         // Plan 330: a part with variants and no saved selection takes the default variant (before, none was applied and every object of every variant showed together:
         // the Terrier drew its tall and short shrouds, both trusses and the toroid at once, a grey shell round the bell).
@@ -245,7 +263,7 @@ public static class PartVisibility
             return;
         foreach (var pair in PartVariantsData.VisibleObjects(variants, variantName, shrouds))
         {
-            if (GodotClipTree.Find(clone, pair.Key) is { } node)
+            if (GodotClipTree.FindBelow(clone, pair.Key) is { } node)
                 node.Visible = pair.Value;
         }
     }

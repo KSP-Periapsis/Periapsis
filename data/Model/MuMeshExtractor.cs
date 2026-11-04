@@ -585,6 +585,8 @@ public static class MuMeshExtractor
                 16 => 2,
                 17 => 3,
                 18 => 4,
+                // A per-vertex int32 array (all -1) written before the index marker by the newer exporter the ReStock models came from (docs/02 section 8.11); skipped
+                32 => 1,
                 _ => -1,
             };
             if (comps < 0)

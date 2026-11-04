@@ -42,7 +42,21 @@ public static class StateDriverModules
     /// <summary>The colour a colour-changer module node sets (its shader property, curves and renderer filters).</summary>
     internal static ColourDriver ColourOf(ConfigNode module) =>
         new(Text(module, "shaderProperty") ?? "_EmissiveColor", Curve(module, "redCurve"), Curve(module, "greenCurve"), Curve(module, "blueCurve"),
-            Text(module, "includedRenderer"), Text(module, "excludedRenderer"));
+            Renderers(module, "includedRenderer"), Renderers(module, "excludedRenderer"));
+
+    /// <summary>
+    /// Plan 1472: the renderer names a colour changer lists, under the singular key (<c>includedRenderer</c>) or the plural one (<c>includedRenderers</c>: 22 of the modded copy's files, the
+    /// ReStock+ Pug among them), a comma-separated list; trimmed and joined with commas, null when the module names none. Only the singular key was read, so the Pug's throttle glow
+    /// (<c>_TintColor</c> on <c>EngineCoreGlow</c> alone) coloured every surface, and its plain shroud became an additive black plane: invisible.
+    /// </summary>
+    internal static string? Renderers(ConfigNode module, string singularKey)
+    {
+        var raw = new List<string>();
+        foreach (var key in new[] { singularKey, singularKey + "s" })
+            if (Text(module, key) is { } text)
+                raw.AddRange(text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return raw.Count == 0 ? null : string.Join(",", raw);
+    }
 
     private static bool IsTrue(string? value) => value is not null && value.Equals("true", StringComparison.OrdinalIgnoreCase);
 

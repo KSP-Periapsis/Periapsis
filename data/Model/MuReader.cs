@@ -591,6 +591,7 @@ public static class MuReader
                 16 => 2,
                 17 => 3,
                 18 => 4,
+                32 => 1, // a per-vertex int32 array before the index marker (newer exporters; docs/02 section 8.11)
                 _ => -1,
             };
             if (comps < 0)
@@ -804,6 +805,7 @@ public static class MuReader
                     16 => 2,
                     17 => 3,
                     18 => 4,
+                    32 => 1,
                     _ => -1,
                 };
                 if (comps < 0)

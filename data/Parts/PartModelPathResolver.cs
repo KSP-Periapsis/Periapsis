@@ -80,7 +80,7 @@ public static class PartModelPathResolver
         if (!isMesh && partNode.GetValues("model").Count == 0)
             reference = ChooseVariantModel(partNode, gameDataPath) ?? reference;
         if (string.IsNullOrEmpty(reference))
-            return null;
+            return ImplicitModel(configDirectory);
 
         var relative = reference!.Replace('/', Path.DirectorySeparatorChar);
         if (isMesh)
@@ -108,6 +108,22 @@ public static class PartModelPathResolver
         return File.Exists(modelV2)
             ? new PartModelResolution(modelV2, reference, PartModelSource.V2Fallback)
             : new PartModelResolution(model, reference, PartModelSource.Named);
+    }
+
+    /// <summary>
+    /// Plan 1472: a part that names no model at all (no <c>model</c>, <c>MODEL</c> or <c>mesh</c> key: the Firespitter oblong multi-tank) uses the legacy default, a model called
+    /// <c>model</c> beside its config; failing that, the one <c>.mu</c> in that folder (the same fallback as for a <c>mesh</c> key that does not resolve). A folder with none or several
+    /// is no model (the prebuilt figures and the flag).
+    /// </summary>
+    private static PartModelResolution? ImplicitModel(string configDirectory)
+    {
+        if (!Directory.Exists(configDirectory))
+            return null;
+        var named = Path.Combine(configDirectory, "model.mu");
+        if (File.Exists(named))
+            return new PartModelResolution(named, "model", PartModelSource.Named);
+        var single = Directory.GetFiles(configDirectory, "*.mu");
+        return single.Length == 1 ? new PartModelResolution(single[0], "model", PartModelSource.SingleMuFallback) : null;
     }
 
     private static (string? Reference, bool IsMesh) ModelReference(ConfigNode part)

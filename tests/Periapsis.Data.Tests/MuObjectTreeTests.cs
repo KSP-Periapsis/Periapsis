@@ -361,6 +361,41 @@ public class MuObjectTreeTests
 
     private static string Fmt(double[] v) => $"({v[0]:0.####}, {v[1]:0.####}, {v[2]:0.####})";
 
+    /// <summary>
+    /// Plan 1472: the models of one part pack (the ReStock Cheetah) write the per-vertex int32 array of docs/02 section 8.11 (all -1) <b>inside</b> the mesh, between the vertex arrays and the
+    /// index marker, instead of as a chunk after it. The reader stopped there ("unknown sub-tag 32") and the engine drew the placeholder cube. The array is skipped (vertexCount x 4 bytes).
+    /// </summary>
+    [Fact]
+    public void A_per_vertex_int_array_inside_the_mesh_stream_is_skipped()
+    {
+        var bytes = BuildFile(w =>
+        {
+            w.Write(0u); // tag 0: child A
+            WriteObjectHeader(w, "A");
+            w.Write(7u);
+            w.Write(13u);
+            w.Write(3u); // vertices
+            w.Write(1u); // submeshes
+            w.Write(14u);
+            foreach (var f in new[] { 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f })
+                w.Write(f);
+            w.Write(32u);                       // sub-tag 32: one int32 per vertex
+            w.Write(-1); w.Write(-1); w.Write(-1);
+            w.Write(19u);
+            w.Write(3u);
+            w.Write(0u); w.Write(1u); w.Write(2u);
+            w.Write(1u); // close A
+        });
+
+        var extract = MuMeshExtractor.Extract(bytes);
+
+        var mesh = Assert.Single(extract.RootObject!.Children[0].Meshes);
+        Assert.Equal(3, mesh.VertexCount);
+        Assert.Equal(new[] { 0, 1, 2 }, Assert.Single(mesh.Submeshes).Indices);
+        var walk = MuReader.Read(bytes);
+        Assert.True(walk.ByteExact, walk.Error);
+    }
+
     private static byte[] BuildFile(Action<BinaryWriter> writeRootChunks, uint version = 5)
     {
         using var ms = new MemoryStream();
