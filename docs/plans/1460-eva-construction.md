@@ -44,4 +44,4 @@ See the task doc.
 
 ## Not done
 
-Surface mounts through the part window (`AttachPartToSurface` exists and is tested at the rules level only), the editor's gizmo for offset and rotation (a part snaps to the node with the smallest turn from its own rotation), the physics kick the wiki warns about, parts that cannot be handled in space, ground parts, welding. A strut attached in the harness is drawn as the head's stand-in box until its model is built.
+(Plan [1463](1463-eva-construction-followups.md) added the surface mounts through the part window and measured the "stand-in box" note below: the part is drawn with its real model.) The editor's gizmo for offset and rotation (a part snaps to the node with the smallest turn from its own rotation), the physics kick the wiki warns about, parts that cannot be handled in space, ground parts, welding.

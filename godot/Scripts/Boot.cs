@@ -1140,6 +1140,7 @@ public partial class Boot : Node3D
         {
             _scienceCheck = new ScienceCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log, ReadArg(args, "-science-script") ?? "pad");
             _scienceCheck.UseVesselNodes(_vessel!);
+            _scienceCheck.UseOtherNodes(i => _others?.NodesFor(i));
             _scienceCheck.UseSoundShots(() => _sound?.ShotsWithClip("repairKit_repair") ?? 0);
         }
         if (KalCheck.IsScenario(harnessScenario))

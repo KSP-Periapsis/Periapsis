@@ -157,7 +157,17 @@ public sealed partial class DemoFreePlaySession
         var parts = World.Vessels[vesselIndex].AssemblyParts!;
         if (!TryFindPart(World.Vessels[vesselIndex], parentPartId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
             return "no such part";
-        return PartAttach.PlanStack(parts, parentPartId, parent.BoundDefinition(parentBase), parentNodeKey, held, rotation ?? Quat.Identity, out _, out _);
+        return PlanJoin(vesselIndex, parts, parentPartId, parent.BoundDefinition(parentBase), parentNodeKey, held, rotation ?? Quat.Identity, out _, out _);
+    }
+
+    /// <summary>The graph's plan for a part of <paramref name="held"/> onto <paramref name="nodeKey"/> of the parent, a stack node or (<see cref="ConstructionSurfaceKey"/>) the surface facing the person (plan 1463).</summary>
+    private string? PlanJoin(int vesselIndex, IReadOnlyList<CraftAssemblyPart> parts, string parentId, PartDefinition parentDef, string nodeKey, PartDefinition held, Quat rotation, out Pose pose, out string childNode)
+    {
+        if (nodeKey != ConstructionSurfaceKey)
+            return PartAttach.PlanStack(parts, parentId, parentDef, nodeKey, held, rotation, out pose, out childNode);
+        pose = default;
+        childNode = "";
+        return SurfaceHitTowardPerson(vesselIndex, parentId, out var hit) ?? PartAttach.PlanSurface(parts, parentId, parentDef, held, hit, 0.0, out pose, out childNode);
     }
 
     /// <summary>
@@ -219,13 +229,13 @@ public sealed partial class DemoFreePlaySession
         var targetParts = fromVessel == toVessel ? detached : World.Vessels[toVessel].AssemblyParts!;
         if (!TryFindPart(World.Vessels[toVessel], parentId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
             return "no such part";
-        return PartAttach.PlanStack(targetParts, parentId, parent.BoundDefinition(parentBase), nodeKey, held, rotation ?? part.LocalPose.Rotation, out pose, out childNode);
+        return PlanJoin(toVessel, targetParts, parentId, parent.BoundDefinition(parentBase), nodeKey, held, rotation ?? part.LocalPose.Rotation, out pose, out childNode);
     }
 
     /// <summary>
     /// Moves part <paramref name="partId"/> of craft <paramref name="fromVessel"/> onto <paramref name="newNodeKey"/> of <paramref name="newParentId"/> of craft <paramref name="toVessel"/>: one step, the part
     /// leaves one node and joins the other, or nothing changes. Within one craft the part keeps its id and every record kept for it; onto another craft it keeps its contents and gets a new id there (what
-    /// the old craft kept per part, a light's state or a deployed state, stays behind, <c>[H]</c>). Stack nodes only: a surface mount is not offered yet. Returns null, or why not.
+    /// the old craft kept per part, a light's state or a deployed state, stays behind, <c>[H]</c>). A stack node, or <see cref="ConstructionSurfaceKey"/> for the surface facing the person (plan 1463). Returns null, or why not.
     /// </summary>
     public string? ConstructionMove(int fromVessel, string partId, int toVessel, string newParentId, string newNodeKey, Quat? rotation, out string movedPartId)
     {
@@ -236,7 +246,8 @@ public sealed partial class DemoFreePlaySession
         {
             var parts = World.Vessels[fromVessel].AssemblyParts!;
             var detached = PartAttach.Detach(parts, partId, out _)!;
-            var fresh = PartAttach.Attach(detached, part with { LocalPose = pose }, newParentId, newNodeKey, childNode, surface: false);
+            var onSurface = newNodeKey == ConstructionSurfaceKey;
+            var fresh = PartAttach.Attach(detached, part with { LocalPose = pose }, newParentId, onSurface ? "node_attach" : newNodeKey, childNode, onSurface);
             if (fresh is null)
                 return "cannot attach";
             // Same parts, same masses: only a pose and two links changed, so the dry mass, the tanks and every record stay.
@@ -246,7 +257,8 @@ public sealed partial class DemoFreePlaySession
         {
             if (DetachPart(fromVessel, partId, out var removed, out var tanks) is { } failed)
                 return failed;
-            if (JoinPart(toVessel, PartDefinitionByName(removed.PartName)!, removed.PartName, pose, newParentId, newNodeKey, childNode, false, out movedPartId, removed, tanks) is { } lost)
+            var onSurface = newNodeKey == ConstructionSurfaceKey;
+            if (JoinPart(toVessel, PartDefinitionByName(removed.PartName)!, removed.PartName, pose, newParentId, onSurface ? "node_attach" : newNodeKey, childNode, onSurface, out movedPartId, removed, tanks) is { } lost)
                 return lost;
         }
         ConstructionMoveCount++;
@@ -325,7 +337,14 @@ public sealed partial class DemoFreePlaySession
                 var why = ConstructionMoveRefusal(held.Vessel, held.PartId, vesselIndex, partId, node);
                 actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + node, $"Put {heldTitle} here ({NodeLabel(node)})", why is null, why));
             }
-            if (nodes.Count == 0)
+            // Plan 1463: the surface, when the part is one that mounts on a surface and this one accepts it.
+            var surfaceOffered = EditorSurfaceAttach.EvaluateMount(heldDef, parentDef, out _, out _, out _);
+            if (surfaceOffered)
+            {
+                var why = ConstructionMoveRefusal(held.Vessel, held.PartId, vesselIndex, partId, ConstructionSurfaceKey);
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + ConstructionSurfaceKey, $"Put {heldTitle} on the surface", why is null, why));
+            }
+            if (nodes.Count == 0 && !surfaceOffered)
                 actions.Add(new PartAction(ActionConstructPrefix + "moveto:", "No free node here", false, "no free node it could mate with"));
             return;
         }
@@ -346,6 +365,11 @@ public sealed partial class DemoFreePlaySession
             {
                 var why = ConstructionPlaceRefusal(PrimaryVesselIndex, own, slot, vesselIndex, partId, node);
                 actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + node, $"Attach {title} ({NodeLabel(node)})", why is null, why));
+            }
+            if (EditorSurfaceAttach.EvaluateMount(itemDef, parentDef, out _, out _, out _))
+            {
+                var why = ConstructionPlaceRefusal(PrimaryVesselIndex, own, slot, vesselIndex, partId, ConstructionSurfaceKey);
+                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + ConstructionSurfaceKey, $"Attach {title} (on the surface)", why is null, why));
             }
         }
     }

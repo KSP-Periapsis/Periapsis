@@ -6,6 +6,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Units;
 using Periapsis.Sim.World;
@@ -76,8 +77,57 @@ public sealed partial class DemoFreePlaySession
         if (!TryFindPart(World.Vessels[vesselIndex], parentPartId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
             return "no such part";
         var parentDef = parent.BoundDefinition(parentBase);
+        if (parentNodeKey == ConstructionSurfaceKey)
+        {
+            // Plan 1463: the surface mount of the part window: the point on the part facing the person (see SurfaceHitTowardPerson).
+            if (SurfaceHitTowardPerson(vesselIndex, parentPartId, out var facing) is { } noHit)
+                return noHit;
+            return AttachPartToSurface(vesselIndex, partName, parentPartId, facing, 0.0, out newPartId);
+        }
         var why = PartAttach.PlanStack(parts, parentPartId, parentDef, parentNodeKey, held, rotation ?? Quat.Identity, out var pose, out var childNode);
         return why ?? JoinPart(vesselIndex, held, partName, pose, parentPartId, parentNodeKey, childNode, surface: false, out newPartId);
+    }
+
+    /// <summary>The node key a construction action uses for "on the surface" instead of a stack node (plan 1463).</summary>
+    public const string ConstructionSurfaceKey = "surface";
+
+    /// <summary>
+    /// Plan 1463, the surface mount's attach point. The original aims with the cursor; a part window has none, so the point is where a straight line from the person to the part's centre first meets
+    /// the part's box, with the face's outward normal squared to the part's axis (<see cref="EditorSurfaceAttach.SquareNormalToAxis"/>), in the assembly frame. <c>[H]</c> our choice. Null on success.
+    /// </summary>
+    public string? SurfaceHitTowardPerson(int vesselIndex, string partId, out EditorSurfaceHit hit)
+    {
+        hit = default;
+        if (PartGraphTargetRefusal(vesselIndex) is { } bad)
+            return bad;
+        if (!TryPrimaryPhys(out var phys, out var body) || PositionOf(vesselIndex, body) is not { } state)
+            return "no position";
+        var entry = World.Vessels[vesselIndex];
+        var parts = entry.AssemblyParts!;
+        var attitude = entry.Attitude ?? Quat.Identity;
+        var box = VesselCollisionShape.PartBoxes(parts, _partExtentsByPartName, Quat.Identity).FirstOrDefault(b => b.PartInstanceId == partId);
+        if (box.PartInstanceId is null)
+            return "no shape for that part";
+        // The person in the craft's body frame (origin at its centre of mass), then in the box's own axes.
+        var personBody = attitude.Inverse.Rotate(phys.Position - state.Position);
+        var b = box.Box;
+        var rel = personBody - b.Centre;
+        var local = new Vec3(Vec3.Dot(rel, b.AxisX), Vec3.Dot(rel, b.AxisY), Vec3.Dot(rel, b.AxisZ));
+        if (local.Magnitude < 1e-6)
+            return "no side to mount on";
+        var toCentre = (local * -1.0).Normalized;
+        if (!EditorSurfaceAttach.RayBox(local, toCentre, new Vec3(0, 0, 0), b.HalfExtents * 2.0, out var t, out var localNormal))
+            return "no side to mount on";
+        var p = local + toCentre * t;
+        Vec3 ToBody(Vec3 v) => b.AxisX * v.X + b.AxisY * v.Y + b.AxisZ * v.Z;
+        var com = CraftAssembly.ComputeCom(parts);
+        var point = com + CraftAssembly.BodyToAssemblyPosition(b.Centre + ToBody(p));
+        var normal = CraftAssembly.BodyToAssemblyPosition(ToBody(localNormal)).Normalized;
+        if (!TryFindPart(entry, partId, out var parent))
+            return "no such part";
+        normal = EditorSurfaceAttach.SquareNormalToAxis(parent.LocalPose, point, normal);
+        hit = new EditorSurfaceHit(point, normal);
+        return null;
     }
 
     /// <summary>Joins a part of <paramref name="partName"/> to the surface of part <paramref name="parentPartId"/> at <paramref name="hit"/> (the point and normal in the assembly frame), turned <paramref name="rollDegrees"/> about the normal. Null on success.</summary>

@@ -31,7 +31,8 @@ public class EvaConstructionTests
             CrewCapacity = 1
             node_stack_top = 0,0.5,0,0,1,0,1
             node_stack_bottom = 0,-0.5,0,0,-1,0,1
-            attachRules = 1,0,1,1,0 }
+            attachRules = 1,0,1,1,0
+            DRAG_CUBE { cube = Default, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,0, 1,1,1 } }
         PART { name = test.tank
             title = Test Tank
             mass = 0.5
@@ -39,6 +40,7 @@ public class EvaConstructionTests
             node_stack_top = 0,1,0,0,1,0,1
             node_stack_bottom = 0,-1,0,0,-1,0,1
             attachRules = 1,0,1,1,0
+            DRAG_CUBE { cube = Default, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,0, 1,2,1 }
             RESOURCE { name = LiquidFuel
                 amount = 40
                 maxAmount = 40 } }
@@ -65,6 +67,14 @@ public class EvaConstructionTests
             rescaleFactor = 1
             node_stack_bottom = 0,-0.1,0,0,-1,0,0
             attachRules = 1,0,1,1,0 }
+        PART { name = test.patch
+            title = Test Patch
+            mass = 0.02
+            rescaleFactor = 1
+            node_attach = 0,0,0,0,-1,0,0
+            attachRules = 0,1,0,0,0
+            MODULE { name = ModuleCargoPart
+                packedVolume = 10 } }
         PART { name = kerbalEVA
             mass = 0.094
             MODULE { name = ModuleInventoryPart
@@ -583,5 +593,67 @@ public class EvaConstructionTests
         var parts = s.World.Vessels[craft].AssemblyParts!;
         Assert.NotNull(s.ConstructionTakeOffRefusal(craft, id));
         Assert.Same(parts, s.World.Vessels[craft].AssemblyParts);
+    }
+
+    // ---- the surface mount (plan 1463) ------------------------------------------------------------------------------------------
+
+    private const string Surface = DemoFreePlaySession.ConstructionSurfaceKey;
+
+    [Fact]
+    public void A_surface_part_mounts_on_the_side_of_a_part_that_faces_the_person()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.patch");
+        var mass = MassOf(s, craft);
+        Assert.Null(s.SurfaceHitTowardPerson(craft, "test.tank_2", out var hit));
+        Assert.True(System.Math.Abs(hit.Normal.Magnitude - 1.0) < 1e-6, "the normal is a unit vector");
+        Assert.Null(s.ConstructionPlaceRefusal(P, PersonPart(s), 0, craft, "test.tank_2", Surface));
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.tank_2", Surface, null, out var id));
+        var parts = s.World.Vessels[craft].AssemblyParts!;
+        var patch = parts[^1];
+        Assert.Equal(id, patch.PartInstanceId);
+        Assert.Equal("test.tank_2", patch.ParentInstanceId);
+        Assert.Contains(patch.AttachLinks!, l => l.IsSurface && l.OtherInstanceId == "test.tank_2");
+        // It sits on the tank's hull (a box of 1 x 2 x 1 about (0,-1.5,0)): half a metre out sideways, within the tank's length.
+        var tank = parts[1].LocalPose.Position;
+        var rel = patch.LocalPose.Position - tank;
+        Assert.True(System.Math.Max(System.Math.Abs(rel.X), System.Math.Abs(rel.Z)) is > 0.4 and < 0.6 || System.Math.Abs(rel.Y) is > 0.9 and < 1.1, $"offset from the tank's centre {rel.X:0.00},{rel.Y:0.00},{rel.Z:0.00}");
+        Assert.Equal(mass + 20, MassOf(s, craft), 1e-6);
+        Assert.Equal(0, Carried(s, "test.patch"));
+    }
+
+    [Fact]
+    public void The_part_window_offers_the_surface_only_to_a_part_that_can_mount_on_one()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.patch");
+        Give(s, "test.cell");
+        Assert.Null(s.SetConstructionMode(true));
+        var actions = s.GetAvailableActions(craft, "test.tank_2").Where(a => a.ActionId.StartsWith("construct.attach:", StringComparison.Ordinal)).ToList();
+        Assert.Contains(actions, a => a.ActionId == "construct.attach:0:" + Surface && a.Enabled);
+        Assert.DoesNotContain(actions, a => a.ActionId == "construct.attach:1:" + Surface);
+        // The action runs through the part menu.
+        Assert.Null(s.ExecuteAction(craft, "test.tank_2", "construct.attach:0:" + Surface));
+        Assert.Equal(3, s.World.Vessels[craft].AssemblyParts!.Count);
+        // A part with no surface node is refused when asked for directly, and nothing changes.
+        var before = s.World.Vessels[craft].AssemblyParts;
+        Assert.NotNull(s.ConstructionPlaceRefusal(P, PersonPart(s), 1, craft, "test.tank_2", Surface));
+        Assert.Same(before, s.World.Vessels[craft].AssemblyParts);
+    }
+
+    [Fact]
+    public void A_picked_up_part_is_put_down_on_a_surface_and_keeps_its_id_within_the_craft()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.patch");
+        Assert.Null(s.ConstructionPlaceFromInventory(P, PersonPart(s), 0, craft, "test.pod_1", Surface, null, out var id));
+        Assert.Null(s.SetConstructionMode(true));
+        Assert.Null(s.ConstructionPick(craft, id));
+        Assert.Contains(s.GetAvailableActions(craft, "test.tank_2"), a => a.ActionId == "construct.moveto:" + Surface && a.Enabled);
+        Assert.Null(s.ConstructionMove(craft, id, craft, "test.tank_2", Surface, null, out var moved));
+        Assert.Equal(id, moved);
+        var patch = s.World.Vessels[craft].AssemblyParts!.Single(p => p.PartInstanceId == id);
+        Assert.Equal("test.tank_2", patch.ParentInstanceId);
+        Assert.Equal(3, s.World.Vessels[craft].AssemblyParts!.Count);
     }
 }

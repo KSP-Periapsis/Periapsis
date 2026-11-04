@@ -41,6 +41,37 @@ public sealed partial class ScienceCheck
         return null;
     }
 
+    private Func<int, VesselNodes?>? _otherNodes;
+
+    /// <summary>Plan 1463: the drawn nodes of a vessel that is not the controlled one, so the check can read what a built part is drawn as.</summary>
+    public void UseOtherNodes(Func<int, VesselNodes?> nodes) => _otherNodes = nodes;
+
+    /// <summary>What part <paramref name="partId"/> of craft <paramref name="craft"/> is drawn as: how many meshes its holder carries, whether the stand-in box is among them, and the model's size.</summary>
+    private (bool Drawn, bool StandIn, int Meshes, string Names) DrawnAs(int craft, string partId)
+    {
+        var holder = _otherNodes?.Invoke(craft)?.PartHolder(partId);
+        if (holder is null)
+            return (false, false, 0, "no holder");
+        var meshes = 0;
+        var standIn = false;
+        var names = new List<string>();
+        void Walk(Node n)
+        {
+            if (n.Name == "placeholder")
+                standIn = true;
+            if (n is MeshInstance3D)
+                meshes++;
+            if (names.Count < 6)
+                names.Add(n.Name);
+            foreach (var c in n.GetChildren())
+                Walk(c);
+        }
+        Walk(holder);
+        return (true, standIn, meshes, string.Join(",", names));
+    }
+
+    private readonly List<(string Name, string Id)> _allItemIds = new();
+
     private double CraftMass(int craft) => _session.World.Vessels[craft].Inventory?.TotalMassKg ?? 0.0;
 
     private void BuildConstructionScript()
@@ -114,6 +145,8 @@ public sealed partial class ScienceCheck
             Check("the craft has one more part, the strut, on that part", parts.Count == _partsBefore + 1 && parts[^1].PartName == ConstructionItem && parts[^1].ParentInstanceId == _builtOn, $"{_partsBefore} -> {parts.Count}, last {parts[^1].PartName} on {parts[^1].ParentInstanceId}");
             _builtId = parts[^1].PartInstanceId;
             Check("the craft weighs the strut more and the person carries one strut", System.Math.Abs(CraftMass(craft) - _massBefore - 1.0) < 1e-6 && (_session.CarriedCount(ConstructionItem) ?? -1) == 1, $"mass {_massBefore} -> {CraftMass(craft)}, carried {_session.CarriedCount(ConstructionItem)}");
+            var drawn = DrawnAs(craft, _builtId);
+            Check("the attached strut is drawn with its own model, not the stand-in box", drawn.Drawn && !drawn.StandIn && drawn.Meshes > 0, $"drawn {drawn.Drawn}, stand-in {drawn.StandIn}, meshes {drawn.Meshes}, nodes {drawn.Names}");
             Shot("construction-attached");
             // The windows are in front of the part: close them for a clear picture, and open the crew window again after it.
             OpenWindow(craft, _builtOn)?.Hide();
@@ -193,5 +226,70 @@ public sealed partial class ScienceCheck
                 && !_session.GetAvailableActions(_builtItem, _builtOn).Any(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionConstructPrefix, StringComparison.Ordinal)), _session.ConstructionStatusText());
             return 0;
         }));
+        // Plan 1463: the surface mount through the real part window, then every storable part of the install on a surface, each read back as what it is drawn as.
+        _script.Add(("construction: surface, carry and offer", () =>
+        {
+            var craft = CraftIndex();
+            var parts = _session.World.Vessels[craft].AssemblyParts!;
+            var strut = _session.PartDefinitionByName(ConstructionItem)!;
+            _surfaceOn = parts.Where(p => _session.PartDefinitionByName(p.PartName) is { } d && EditorSurfaceAttach.EvaluateMount(strut, p.BoundDefinition(d), out _, out _, out _)).Select(p => p.PartInstanceId).FirstOrDefault() ?? "";
+            Check("the craft has a part that takes a surface mount of a strut", _surfaceOn.Length > 0, _surfaceOn);
+            var person = _session.World.Vessels[0].AssemblyParts![0].PartInstanceId;
+            var holder = EditorInventory.Open(_session.PartDefinitionByName(DemoFreePlaySession.EvaPartName)!, null, _session.ItemCatalogue!)!;
+            for (var i = 0; i < holder.Items.SlotCount; i++)
+                if (holder.Items[i] is { } start)
+                    holder.Items.TryRemove(i, start.Quantity, out _);
+            Check("a strut is put in the pack",holder.Items.TryAdd(_session.ItemCatalogue!.Get(ConstructionItem)!.Value).Ok, "");
+            _session.World.SetInventoryStates(0, new Dictionary<string, string> { [person] = holder.ToText() });
+            Check("construction mode is on again", _session.SetConstructionMode(true) is null, _session.ConstructionStatusText());
+            _partsBefore = parts.Count;
+            _session.PlaceEvaNearPart(craft, _surfaceOn);
+            var id = DemoFreePlaySession.ActionConstructPrefix + "attach:0:" + DemoFreePlaySession.ConstructionSurfaceKey;
+            var button = OpenWindow(craft, _surfaceOn)?.ButtonFor(id);
+            Check("the part's window offers the strut on the surface, enabled", button is { Disabled: false }, $"wanted {id}, buttons [{string.Join(",", OpenWindow(craft, _surfaceOn)?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(button);
+            return 8;
+        }));
+        _script.Add(("construction: surface mounted", () =>
+        {
+            var craft = CraftIndex();
+            var parts = _session.World.Vessels[craft].AssemblyParts!;
+            var added = parts[^1];
+            Check("the strut joined by the surface of that part", parts.Count == _partsBefore + 1 && added.PartName == ConstructionItem && added.ParentInstanceId == _surfaceOn && added.AttachLinks!.Any(l => l.IsSurface), $"{_partsBefore} -> {parts.Count}, last {added.PartName} on {added.ParentInstanceId}");
+            var drawn = DrawnAs(craft, added.PartInstanceId);
+            Check("the surface-mounted strut is drawn with its own model", drawn.Drawn && !drawn.StandIn && drawn.Meshes > 0, $"drawn {drawn.Drawn}, stand-in {drawn.StandIn}, meshes {drawn.Meshes}, nodes {drawn.Names}");
+            // The windows are in front of the part: close them for a clear picture.
+            OpenWindow(craft, _surfaceOn)?.Hide();
+            _hud.Rail!.ButtonFor(ToolRail.CrewId).EmitSignal(BaseButton.SignalName.Pressed);
+            return 6;
+        }));
+        _script.Add(("construction: surface, clear view", () =>
+        {
+            var craft = CraftIndex();
+            var parts = _session.World.Vessels[craft].AssemblyParts!;
+            Shot("construction-surface");
+            // Every other storable part that mounts on a surface, on the same part.
+            var parent = parts.First(p => p.PartInstanceId == _surfaceOn);
+            var parentDef = parent.BoundDefinition(_session.PartDefinitionByName(parent.PartName)!);
+            _allItemIds.Clear();
+            foreach (var def in _session.TechParts!.Parts)
+            {
+                if (_session.ItemCatalogue?.Get(def.Name) is not { IsStorable: true } || !EditorSurfaceAttach.EvaluateMount(def, parentDef, out _, out _, out _))
+                    continue;
+                if (_session.AttachPart(craft, def.Name, _surfaceOn, DemoFreePlaySession.ConstructionSurfaceKey, null, out var newId) is null)
+                    _allItemIds.Add((def.Name, newId));
+            }
+            Check("storable parts of the install joined the craft by the surface", _allItemIds.Count > 0, $"{_allItemIds.Count} joined");
+            return 8;
+        }));
+        _script.Add(("construction: every item's model", () =>
+        {
+            var craft = CraftIndex();
+            var bad = _allItemIds.Where(p => DrawnAs(craft, p.Id) is var d && (!d.Drawn || d.StandIn || d.Meshes == 0)).Select(p => p.Name).ToList();
+            Check("every storable part that joined the craft is drawn with its own model", bad.Count == 0, $"{bad.Count} of {_allItemIds.Count} drawn as the stand-in or not at all: {string.Join(",", bad)}");
+            return 0;
+        }));
     }
+
+    private string _surfaceOn = "";
 }
