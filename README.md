@@ -149,6 +149,7 @@ content/  Small synthetic demo fixtures (no game data)
 
 - `docs/` — the file-format specifications the loaders are written from, plus architecture decisions.
 - `docs/00-project-plan.md` — the standing plan and roadmap.
+- `docs/42-modding-surface.md` and `docs/43-mod-compatibility.md` — what a mod can contain, and which tested mods work and which do not.
 - `docs/plans/` — one plan per feature, numbered.
 - `docs/CONTRIBUTING.md` — how specifications are derived, and the provenance rules that apply.
 
