@@ -138,8 +138,30 @@ public sealed class RcsPuffNodes
     {
         if (ReferenceEquals(thrusters, _modelThrusters))
             return _models;
+        // Plan 1478: the session builds a new thruster list every physics step (the centre of mass moves with the fuel), so the list's identity says nothing about whether the
+        // craft changed. Rebuilding the emitters of every nozzle each frame cost 40 ms a frame on a pod with 24 of them. The nodes are kept while the layout is the same
+        // (same nozzles of the same parts, same exhaust directions); only a nozzle's holder follows the centre of mass.
+        if (SameLayout(thrusters))
+        {
+            _modelThrusters = thrusters;
+            for (var i = 0; i < thrusters.Count; i++)
+            {
+                if (i < _modelHolderOf.Length && _modelHolderOf[i] is { } held)
+                {
+                    var exhaustNow = GodotFrames.Direction(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
+                    var at = GodotFrames.Position(thrusters[i].ComRelativePosition) + exhaustNow * 0.03f;
+                    if ((held.Position - at).LengthSquared() > 1e-10f)
+                        held.Position = at;
+                }
+            }
+            return _models;
+        }
         FreeModels();
         _modelThrusters = thrusters;
+        _modelLayout = new FlightControls.RcsThruster[thrusters.Count];
+        for (var i = 0; i < thrusters.Count; i++)
+            _modelLayout[i] = thrusters[i];
+        _modelHolderOf = new Node3D?[thrusters.Count];
         _models = new ModelEmitterNodes?[thrusters.Count];
         if (ModelEntriesOf is null || GameDataDirectory is null)
             return _models;
@@ -154,13 +176,35 @@ public sealed class RcsPuffNodes
             var holder = new Node3D { Name = "RcsModelEmitters", Position = GodotFrames.Position(thrusters[i].ComRelativePosition) + exhaust * 0.03f };
             _container.AddChild(holder);
             _modelHolders.Add(holder);
-            _models[i] = ModelEmitterNodes.ForRcsThruster(entries, GameDataDirectory, holder, exhaust);
+            _modelHolderOf[i] = holder;
+            _models[i] =ModelEmitterNodes.ForRcsThruster(entries, GameDataDirectory, holder, exhaust);
         }
         return _models;
     }
 
+    private FlightControls.RcsThruster[] _modelLayout = System.Array.Empty<FlightControls.RcsThruster>();
+    private Node3D?[] _modelHolderOf = System.Array.Empty<Node3D?>();
+
+    /// <summary>True when <paramref name="thrusters"/> are the same nozzles as the ones the emitters were built for (position aside: the holders follow it).</summary>
+    private bool SameLayout(IReadOnlyList<FlightControls.RcsThruster> thrusters)
+    {
+        if (_modelThrusters is null || thrusters.Count != _modelLayout.Length)
+            return false;
+        for (var i = 0; i < thrusters.Count; i++)
+        {
+            var a = _modelLayout[i];
+            var b = thrusters[i];
+            if (a.PartName != b.PartName || a.PartInstanceId != b.PartInstanceId || a.NozzleIndex != b.NozzleIndex
+                || System.Math.Abs(a.Direction.X - b.Direction.X) > 1e-9 || System.Math.Abs(a.Direction.Y - b.Direction.Y) > 1e-9 || System.Math.Abs(a.Direction.Z - b.Direction.Z) > 1e-9)
+                return false;
+        }
+        return true;
+    }
+
     private void FreeModels()
     {
+        _modelLayout = System.Array.Empty<FlightControls.RcsThruster>();
+        _modelHolderOf = System.Array.Empty<Node3D?>();
         foreach (var holder in _modelHolders)
             holder.QueueFree();
         _modelHolders.Clear();
