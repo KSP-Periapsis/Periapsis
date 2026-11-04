@@ -22,6 +22,36 @@ public class PartCatalogueQueryTests
         Assert.Equal("FuelTank", PartCatalogueQuery.CategoryOf(Part("c", "Propulsion")));
     }
 
+    [Theory]
+    [InlineData("ModuleEngines")]
+    [InlineData("ModuleEnginesFX")]
+    [InlineData("FSengine")]
+    public void A_Propulsion_part_with_an_engine_module_is_an_engine_not_a_tank(string module)
+    {
+        var engine = PartDefinition.Parse("PART\n{\n name = ion\n category = Propulsion\n MODULE\n {\n  name = " + module + "\n }\n}\n");
+        Assert.Equal("Engine", PartCatalogueQuery.CategoryOf(engine));
+        var tank = PartDefinition.Parse("PART\n{\n name = tank\n category = Propulsion\n MODULE\n {\n  name = ModuleCargoBay\n }\n RESOURCE\n {\n  name = XenonGas\n  maxAmount = 10\n }\n}\n");
+        Assert.Equal("FuelTank", PartCatalogueQuery.CategoryOf(tank));
+    }
+
+    [Theory]
+    [InlineData("2", "Structural")]
+    [InlineData(" 7 ", "FuelTank")]
+    [InlineData("8", "Engine")]
+    [InlineData("11", "Ground")]
+    [InlineData("0", "FuelTank")]
+    [InlineData("99", "Other")]
+    [InlineData("-1", "Other")]
+    public void A_numeric_category_is_the_enum_value_it_stands_for(string declared, string expected) =>
+        Assert.Equal(expected, PartCatalogueQuery.CategoryOf(Part("n", declared)));
+
+    [Fact]
+    public void A_part_whose_config_category_is_odd_stays_where_the_config_puts_it()
+    {
+        var gear = PartDefinition.Parse("PART\n{\n name = g\n category = Utility\n MODULE\n {\n  name = ModuleWheelSuspension\n }\n}\n");
+        Assert.Equal("Utility", PartCatalogueQuery.CategoryOf(gear));
+    }
+
     [Fact]
     public void A_part_with_no_or_an_unknown_category_goes_to_Other()
     {

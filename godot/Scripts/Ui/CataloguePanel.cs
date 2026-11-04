@@ -757,23 +757,27 @@ public sealed partial class CataloguePanel : Control
         stack.AddChild(picture);
         stack.AddChild(label);
         stack.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, UiTheme.PxI(3));
-        var button = new Button
+        var notes = new List<PartInfoCardView.Note>();
+        var button = new PartTile
         {
             Name = part.Name,
             FocusMode = FocusModeEnum.None,
             ClipContents = true,
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTileWidth), UiTheme.Px(UiTheme.EditorTilePreview) + captionHeight + UiTheme.Px(8)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            // Plan 554: the tooltip is the part's info (mass, size, crash tolerance, temperature limits, modules); the lock words follow the title.
-            TooltipText = PartTooltip(part, partLock?.Words),
         };
+        // Plan 554: the tooltip is the part's info (mass, size, crash tolerance, temperature limits, modules); the lock words follow the title.
+        // Plan 1471: drawn as a card (title, mod, rows, notes); TooltipText keeps the same facts as plain text, which is what makes the engine ask for the card.
+        var card = PartInfoLines.Card(part, _displayName(part), _costLine?.Invoke(part));
+        if (partLock?.Words is { Length: > 0 } lockWords)
+            notes.Add(new PartInfoCardView.Note(lockWords, UiTheme.Warning));
         button.AddChild(stack);
         // Plan 486: a part an accepted contract asks to test is a green tile, and its tooltip names the contract.
         if (partLock is null && ContractTest?.Invoke(part) is { Length: > 0 } testLabel)
         {
             UiKit.SetButtonLook(button, UiKit.ButtonLook.Test);
             button.AddThemeStyleboxOverride("pressed", UiKit.ButtonStyle(UiKit.ButtonLook.Test, hover: true));
-            button.TooltipText += "\n" + testLabel;
+            notes.Add(new PartInfoCardView.Note(testLabel, UiTheme.Good));
             button.SetMeta("contractTest", testLabel);
         }
         var picked = part;
@@ -799,7 +803,9 @@ public sealed partial class CataloguePanel : Control
             button.Pressed += () => LockedPartPressed?.Invoke(picked, words);
         }
         // Plan 1452: a right click hides the part from this game's editor (or shows it again).
-        button.TooltipText += "\nRight click: hide from this game, or show again";
+        notes.Add(new PartInfoCardView.Note(Txt.Get("#PERI_pi_hint_hide")));
+        button.TooltipText = PartInfoCardView.PlainText(card, notes);
+        button.TooltipCard = () => PartInfoCardView.Build(card, notes);
         button.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
@@ -833,12 +839,12 @@ public sealed partial class CataloguePanel : Control
     public Func<PartDefinition, bool>? IsStorableItem { get; set; }
 
     /// <summary>Plan 554: the hover text of a tile: the part's info lines (<see cref="PartInfoLines"/>), the lock words after the title, the funds line in place of the plain cost.</summary>
-    private string PartTooltip(PartDefinition part, string? lockWords)
+    /// <summary>Plan 1471: a part tile whose hover is the part's info card (<see cref="PartInfoCardView"/>) in place of the engine's plain text tooltip.</summary>
+    private sealed partial class PartTile : Button
     {
-        var lines = PartInfoLines.For(part, _displayName(part), _costLine?.Invoke(part)).ToList();
-        if (lockWords is not null)
-            lines.Insert(1, lockWords);
-        return string.Join("\n", lines);
+        public Func<Control>? TooltipCard { get; set; }
+
+        public override GodotObject _MakeCustomTooltip(string forText) => TooltipCard?.Invoke() ?? new Control();
     }
 
     private Variant BeginItemDrag(Control tile, PartDefinition part)

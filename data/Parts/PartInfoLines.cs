@@ -2,105 +2,132 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Data.Parts;
+
+/// <summary>One line of a part's info: a label and its value (an empty label makes a plain note that spans the row).</summary>
+public sealed record PartInfoRow(string Label, string Value);
+
+/// <summary>Plan 1471: a part's info as the hover card draws it: the title, where the part comes from, and the rows in order.</summary>
+public sealed record PartInfoCard(string Title, string? Origin, IReadOnlyList<PartInfoRow> Rows);
 
 /// <summary>
 /// Plan 554: the info lines a catalogue tile shows on hover, read from the part's config alone (the editor has no
 /// flight session to ask). Values are the config's own, in the units the original shows: tonnes, kelvin, m/s, kN, s.
+/// Plan 1471: the same facts as label and value rows (<see cref="Card"/>) for the hover card, labels in the interface language.
 /// </summary>
 public static class PartInfoLines
 {
+    private static string T(string key) => Txt.Get(key);
+
     /// <summary>Fallback for a part with no <c>skinMaxTemp</c> key is to print no skin line [H]; the key is not defaulted here.</summary>
     public static IReadOnlyList<string> For(PartDefinition part, string title, string? costText = null)
     {
-        var lines = new List<string> { title };
+        var card = Card(part, title, costText);
+        var lines = new List<string> { card.Title };
+        foreach (var row in card.Rows)
+            lines.Add(row.Label.Length == 0 ? row.Value : row.Label + " " + row.Value);
+        return lines;
+    }
+
+    /// <summary>
+    /// The card of a part. <paramref name="costText"/> replaces the plain cost (the funds line of a career game, written "Cost 500 (dry 316)"); its leading
+    /// "Cost" label is split off so the row reads like the others.
+    /// </summary>
+    public static PartInfoCard Card(PartDefinition part, string title, string? costText = null)
+    {
+        var rows = new List<PartInfoRow>();
         var node = part.SourceNode;
         if (costText is not null)
-            lines.Add(costText);
+        {
+            var label = T("#PERI_pi_cost");
+            rows.Add(costText.StartsWith(label + " ", StringComparison.Ordinal) ? new(label, costText.Substring(label.Length + 1)) : new("", costText));
+        }
         else if (part.Cost is { } cost)
-            lines.Add("Cost " + F(cost, 0));
+            rows.Add(new(T("#PERI_pi_cost"), F(cost, 0)));
         if (part.MassTonnes is { } mass)
-            lines.Add("Mass " + F(mass, 3) + " t");
+            rows.Add(new(T("#PERI_pi_mass"), F(mass, 3) + " t"));
         var size = Size(node);
         if (size is not null)
-            lines.Add("Size " + size);
-        lines.Add("Crash tolerance " + F(PartCrashTolerance.Read(part), 1) + " m/s");
+            rows.Add(new(T("#PERI_pi_size"), size));
+        rows.Add(new(T("#PERI_pi_crash"), F(PartCrashTolerance.Read(part), 1) + " m/s"));
         if (Number(node, "maxTemp") is { } maxTemp)
-            lines.Add("Max temperature " + F(maxTemp, 0) + " K");
+            rows.Add(new(T("#PERI_pi_maxtemp"), F(maxTemp, 0) + " K"));
         if (Number(node, "skinMaxTemp") is { } skin)
-            lines.Add("Skin max temperature " + F(skin, 0) + " K");
+            rows.Add(new(T("#PERI_pi_skin"), F(skin, 0) + " K"));
         if (Number(node, "CrewCapacity") is { } crew and > 0)
-            lines.Add("Crew capacity " + F(crew, 0));
+            rows.Add(new(T("#PERI_pi_crew"), F(crew, 0)));
 
         foreach (var resource in node.Nodes.Where(n => n.Name == "RESOURCE"))
         {
             var name = First(resource, "name");
             if (name is not null && Number(resource, "maxAmount") is { } max)
-                lines.Add(name + " " + F(max, 2) + " units");
+                rows.Add(new(name, Txt.Get("#PERI_pi_units", F(max, 2))));
         }
 
         foreach (var module in node.Nodes.Where(n => n.Name == "MODULE"))
-            AddModule(lines, module);
-        return lines;
+            AddModule(rows, module);
+        var origin = part.Origin == Periapsis.Data.Content.ModOrigin.StockLabel ? T("#PERI_pi_origin_stock") : part.Origin;
+        return new PartInfoCard(title, origin, rows);
     }
 
     /// <summary>The lines as one block of text.</summary>
     public static string Text(PartDefinition part, string title, string? costText = null) => string.Join("\n", For(part, title, costText));
 
-    private static void AddModule(List<string> lines, ConfigNode module)
+    private static void AddModule(List<PartInfoRow> rows, ConfigNode module)
     {
         switch (First(module, "name"))
         {
             case "ModuleEngines":
             case "ModuleEnginesFX":
                 if (Number(module, "maxThrust") is { } thrust)
-                    lines.Add("Thrust " + F(thrust, 1) + " kN");
+                    rows.Add(new(T("#PERI_pi_thrust"), F(thrust, 1) + " kN"));
                 var curve = module.Nodes.FirstOrDefault(n => n.Name == "atmosphereCurve");
                 if (curve is not null)
                 {
                     var asl = CurveAt(curve, 1);
                     var vac = CurveAt(curve, 0);
                     if (vac is not null)
-                        lines.Add("Isp " + F(vac.Value, 0) + " s vacuum" + (asl is null ? "" : ", " + F(asl.Value, 0) + " s sea level"));
+                        rows.Add(new(T("#PERI_pi_isp"), asl is null ? Txt.Get("#PERI_pi_isp_vac", F(vac.Value, 0)) : Txt.Get("#PERI_pi_isp_both", F(vac.Value, 0), F(asl.Value, 0))));
                 }
                 var props = module.Nodes.Where(n => n.Name == "PROPELLANT").Select(p => First(p, "name")).Where(n => n is not null).ToList();
                 if (props.Count > 0)
-                    lines.Add("Burns " + string.Join(", ", props));
+                    rows.Add(new(T("#PERI_pi_burns"), string.Join(", ", props)));
                 break;
             case "ModuleReactionWheel":
                 var torque = Number(module, "PitchTorque");
                 if (torque is not null)
-                    lines.Add("Reaction wheel torque " + F(torque.Value, 1) + " kN m");
+                    rows.Add(new(T("#PERI_pi_rw"), F(torque.Value, 1) + " kN m"));
                 break;
             case "ModuleDeployableSolarPanel":
                 if (Number(module, "chargeRate") is { } rate)
-                    lines.Add("Solar panel " + F(rate, 2) + " EC/s");
+                    rows.Add(new(T("#PERI_pi_solar"), F(rate, 2) + " EC/s"));
                 break;
             case "ModuleDataTransmitter":
                 // The configs carry no gain field; the original shows the rating (antennaPower), the type and the combining.
                 if (First(module, "antennaType") is { } type)
                 {
                     var t = type.ToUpperInvariant();
-                    lines.Add("Antenna type " + (t == "RELAY" ? "Relay" : t == "DIRECT" ? "Direct" : t == "INTERNAL" ? "Internal" : type));
+                    rows.Add(new(T("#PERI_pi_ant_type"), t == "RELAY" ? T("#PERI_pi_relay") : t == "DIRECT" ? T("#PERI_pi_direct") : t == "INTERNAL" ? T("#PERI_pi_internal") : type));
                     if (t == "RELAY")
-                        lines.Add("Can act as a relay");
+                        rows.Add(new("", T("#PERI_pi_can_relay")));
                 }
                 if (Number(module, "antennaPower") is { } rating)
-                    lines.Add("Antenna Rating " + Rating(rating));
+                    rows.Add(new(T("#PERI_pi_ant_rating"), Rating(rating)));
                 if (First(module, "antennaCombinable") is { } comb)
                 {
                     var yes = comb.Equals("true", StringComparison.OrdinalIgnoreCase);
-                    lines.Add("Combinable " + (yes ? "yes" : "no"));
+                    rows.Add(new(T("#PERI_pi_combinable"), yes ? T("#PERI_pi_yes") : T("#PERI_pi_no")));
                     if (yes && Number(module, "antennaCombinableExponent") is { } exp)
-                        lines.Add("Combinable exponent " + F(exp, 2));
+                        rows.Add(new(T("#PERI_pi_comb_exp"), F(exp, 2)));
                 }
                 break;
             case "ModuleGenerator":
             case "ModuleAlternator":
                 foreach (var output in module.Nodes.Where(n => n.Name is "OUTPUT_RESOURCE" or "RESOURCE"))
                     if (First(output, "name") is { } n && Number(output, "rate") is { } r)
-                        lines.Add(First(module, "name") == "ModuleAlternator" ? "Alternator " + F(r, 2) + " " + n + "/s" : "Generates " + F(r, 2) + " " + n + "/s");
+                        rows.Add(new(First(module, "name") == "ModuleAlternator" ? T("#PERI_pi_alternator") : T("#PERI_pi_generates"), F(r, 2) + " " + n + "/s"));
                 break;
         }
     }
@@ -128,7 +155,7 @@ public static class PartInfoLines
         if (profiles is null)
             return null;
         var first = profiles.Split(',')[0].Trim();
-        return first.StartsWith("size", StringComparison.OrdinalIgnoreCase) && first.Length > 4 ? first.Substring(4) : first.Equals("srf", StringComparison.OrdinalIgnoreCase) ? "surface-mounted" : first;
+        return first.StartsWith("size", StringComparison.OrdinalIgnoreCase) && first.Length > 4 ? first.Substring(4) : first.Equals("srf", StringComparison.OrdinalIgnoreCase) ? T("#PERI_pi_surface") : first;
     }
 
     private static string? First(ConfigNode node, string key)

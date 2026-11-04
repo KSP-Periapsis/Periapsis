@@ -18,7 +18,7 @@ public sealed class LocalizationDictionary
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex AutoLocRef = new(
-        @"^#(?:auto)?LOC_\w+$", // plan 1393: a mod's own keys (#LOC_CTT_...) are tags like the stock #autoLOC_ ones
+        @"^#\S+$", // plan 1393: a mod's own keys (#LOC_CTT_...) are tags like the stock #autoLOC_ ones. Plan 1471: any '#' word is a tag (mods name keys #FTP-TPtankCube050-titl, with hyphens and no LOC_)
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private readonly Dictionary<string, Dictionary<string, string>> _languages;

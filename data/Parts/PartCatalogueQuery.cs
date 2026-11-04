@@ -41,6 +41,13 @@ public static class PartCatalogueQuery
         var category = part.Category;
         if (string.IsNullOrEmpty(category))
             return CatchAllCategory;
+        // Plan 1471: a number is the original's PartCategories value (B9 Aerospace HX writes `category = 2`: Structural), read as the name it stands for.
+        if (int.TryParse(category.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number))
+            category = NumericCategories.TryGetValue(number, out var named) ? named : category;
+        // Plan 1471: "Propulsion" is the original's combined filter for engines and tanks, so a part carrying it is listed by what it does: a part with an engine module
+        // is an engine (Near Future's electric engines say Propulsion and were folded into the tanks), any other part is tank-like.
+        if (string.Equals(category, "Propulsion", StringComparison.Ordinal) && HasEngineModule(part))
+            return "Engine";
         if (Aliases.TryGetValue(category, out var aliased))
             category = aliased;
         foreach (var fixedCategory in FixedCategories)
@@ -50,6 +57,19 @@ public static class PartCatalogueQuery
         }
         return CatchAllCategory;
     }
+
+    /// <summary>
+    /// The original's <c>PartCategories</c> enum values by number (order from the public modding documentation, <b>[P]</b>: not checked against the game's own files; the
+    /// only numeric values in the modded test copy are 28 B9 Aerospace HX parts with 2, which a shared Structural reading fits). -1 is "none" and is handled by <see cref="PartDefinition.HiddenFromCatalogue"/>.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<int, string> NumericCategories = new Dictionary<int, string>
+    {
+        [0] = "Propulsion", [1] = "Control", [2] = "Structural", [3] = "Aero", [4] = "Utility", [5] = "Science", [6] = "Pods", [7] = "FuelTank", [8] = "Engine",
+        [9] = "Communication", [10] = "Electrical", [11] = "Ground", [12] = "Thermal", [13] = "Payload", [14] = "Coupling", [15] = "Cargo", [16] = "Robotics",
+    };
+
+    private static bool HasEngineModule(PartDefinition part) =>
+        part.SourceNode.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name") is { Count: > 0 } names && names[0].Trim() is { } m && (m.StartsWith("ModuleEngines", StringComparison.Ordinal) || m == "FSengine"));
 
     /// <summary>Parts grouped by section, each section's parts sorted by display name (ordinal, case-insensitive), then by part name for a tie.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<PartDefinition>> GroupByCategory(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName)

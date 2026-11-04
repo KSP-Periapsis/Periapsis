@@ -71,7 +71,7 @@ public class OwnTextTests
         if (root is null)
             return;
         var wanted = new HashSet<string>();
-        foreach (var dir in new[] { "godot/Scripts", "sim" })
+        foreach (var dir in new[] { "godot/Scripts", "sim", "data" })
         {
             var path = Path.Combine(root, dir);
             if (!Directory.Exists(path))

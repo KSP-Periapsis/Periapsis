@@ -270,6 +270,33 @@ public sealed partial class EditorCheck
         Do(() => FlowCheckInput.Motion(View, Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[4])!.GetGlobalRect().GetCenter() + new Vector2(3, 2)));
         Add(() => _stepSeconds > 2.5);
         Do(() => Shot("editor-catalogue-hover.png"));
+        // Plan 1471: PERIAPSIS_HOVER_PARTS=a,b hovers each named part's tile (searched by its display name) and takes a picture of the card: the mod line, the rows.
+        foreach (var hoverPart in (System.Environment.GetEnvironmentVariable("PERIAPSIS_HOVER_PARTS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var partName = hoverPart;
+            Do(() =>
+            {
+                Editor.Catalogue.ClearSizes();
+                Editor.Catalogue.SetSearch(Editor.DisplayName(_catalogue.TryGet(partName, out var found) ? found : _catalogue.Parts[0]));
+                FlowCheckInput.Motion(View, new Vector2(5, 5));
+            });
+            Add(() => _stepSeconds > 0.5);
+            Do(() =>
+            {
+                var tile = Editor.Catalogue.ButtonFor(partName);
+                _report["hoverSearch_" + partName] = new { found = _catalogue.TryGet(partName, out var dbg), name = dbg is null ? null : Editor.DisplayName(dbg), listed = Editor.Catalogue.ListedPartNames.Take(6).ToArray() };
+                Check(tile is not null,"the searched part must have a tile: " + partName);
+                if (tile is not null)
+                {
+                    _report["hoverCard_" + partName] = tile.TooltipText;
+                    FlowCheckInput.Motion(View, tile.GetGlobalRect().GetCenter());
+                }
+            });
+            Add(() => _stepSeconds > 0.3);
+            Do(() => FlowCheckInput.Motion(View, Editor.Catalogue.ButtonFor(partName)!.GetGlobalRect().GetCenter() + new Vector2(3, 2)));
+            Add(() => _stepSeconds > 2.5);
+            Do(() => Shot("editor-catalogue-hover-" + partName + ".png"));
+        }
         // Plan 327: a long part name wraps to two lines at the tile's own size and ends in an ellipsis; the tile does not grow.
         Do(() => Editor.Catalogue.SetSearch("Advanced Nose"));
         Add(() => _stepSeconds > 0.4);

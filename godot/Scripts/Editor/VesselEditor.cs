@@ -1694,12 +1694,13 @@ public sealed partial class VesselEditor : Node
     }
 
     private PanelContainer? _infoPanel;
-    private Label? _infoLabel;
+    private string? _infoText;
+    private string? _infoPart;
     private string? _infoEntry;
     private double _infoSeconds;
 
     /// <summary>The text of the placed-part info tooltip while it shows, else null (the harness reads it).</summary>
-    public string? PartInfoText => _infoPanel is { Visible: true } ? _infoLabel?.Text : null;
+    public string? PartInfoText => _infoPanel is { Visible: true } ? _infoText : null;
 
     /// <summary>
     /// Plan 554: a part held under the cursor for half a second (nothing in hand, no drag: exactly when the hover outline is on) shows its info lines
@@ -1731,17 +1732,27 @@ public sealed partial class VesselEditor : Node
             return;
         if (_infoPanel is null)
         {
-            _infoLabel = UiKit.Text("", UiTheme.FontBody);
-            _infoPanel = UiKit.Panel(_infoLabel);
+            _infoPanel = UiKit.Panel(new Control());
             _infoPanel.AddThemeStyleboxOverride("panel", UiKit.TooltipStyle());
             _infoPanel.Name = "PartInfoTip";
             _infoPanel.MouseFilter = Control.MouseFilterEnum.Ignore;
             _infoPanel.ZIndex = 100;
             _ui.AddChild(_infoPanel);
         }
-        var text = PartInfoLines.Text(part, DisplayName(part));
-        if (_infoLabel!.Text != text)
-            _infoLabel.Text = text;
+        // Plan 1471: the same card as a catalogue tile's tooltip; rebuilt only when the part under the cursor changed.
+        if (!string.Equals(_infoPart, partName, StringComparison.Ordinal))
+        {
+            _infoPart = partName;
+            var card = PartInfoLines.Card(part, DisplayName(part));
+            foreach (var child in _infoPanel.GetChildren())
+            {
+                _infoPanel.RemoveChild(child);
+                child.QueueFree();
+            }
+            _infoPanel.AddChild(PartInfoCardView.Build(card));
+            _infoText = PartInfoCardView.PlainText(card);
+            _infoPanel.ResetSize();
+        }
         _infoPanel.Visible = true;
         var size = _infoPanel.GetCombinedMinimumSize();
         var screen = GetViewport().GetVisibleRect().Size;

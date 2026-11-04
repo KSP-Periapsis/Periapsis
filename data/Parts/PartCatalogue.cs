@@ -163,6 +163,7 @@ public sealed class PartCatalogue
         var deprecated = new List<PartDefinition>();
         var errors = new List<PartCatalogueFileError>();
         var tankNodes = new List<ConfigNode>();
+        var origins = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var ordered = database.Files.Where(f => !f.IsDeprecated).Concat(database.Files.Where(f => f.IsDeprecated));
         foreach (var file in ordered)
         {
@@ -176,6 +177,9 @@ public sealed class PartCatalogue
                 tankNodes.AddRange(file.File!.Nodes);
                 var before = parts.Count;
                 Collect(file.File!.Nodes, parts, file.Directory);
+                var origin = OriginOf(file, origins); // plan 1471
+                for (var i = before; i < parts.Count; i++)
+                    parts[i].Origin = origin;
                 if (file.IsDeprecated)
                     for (var i = before; i < parts.Count; i++)
                         deprecated.Add(parts[i]);
@@ -187,6 +191,21 @@ public sealed class PartCatalogue
         }
 
         return (new PartCatalogue(parts, deprecated, B9PartSwitch.ReadTankTypes(tankNodes), database.StockModuleNames), errors);
+    }
+
+    /// <summary>Plan 1471: the origin label of the top-level folder a file sits in (looked up once per folder).</summary>
+    private static string? OriginOf(Periapsis.Data.Content.ConfigDbFile file, Dictionary<string, string?> cache)
+    {
+        var folder = Periapsis.Data.Content.ModOrigin.FolderOf(file.RelativePath);
+        if (folder is null)
+            return null;
+        if (!cache.TryGetValue(folder, out var label))
+        {
+            var full = Path.GetFullPath(file.AbsolutePath);
+            var gameData = full.Substring(0, Math.Max(0, full.Length - file.RelativePath.Length));
+            cache[folder] = label = Periapsis.Data.Content.ModOrigin.Label(gameData, folder);
+        }
+        return label;
     }
 
     private static void Collect(IEnumerable<ConfigNode> nodes, List<PartDefinition> list, string? configDirectory)

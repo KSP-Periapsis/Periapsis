@@ -6,6 +6,7 @@ using Xunit;
 namespace Periapsis.Data.Tests;
 
 /// <summary>Plan 554: the hover info lines of an engine, a tank and a pod, from their configs.</summary>
+[Collection("LanguageState")] // plan 1471: the labels are read in the active language
 public class PartInfoLines554Tests
 {
     [Fact]
