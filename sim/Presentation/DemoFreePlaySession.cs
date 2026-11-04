@@ -3842,7 +3842,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // warp a coasting capsule (throttle 0) stayed on the rails path through the air: no drag, no heating, no landing
         // (it flew through a 29.6 km periapsis at 2.2 km/s with its orbit unchanged). StepPowered's AdvancePowered enters
         // physics wherever the density is above zero.
-        else if (_controls.Throttle > 0 || (HasLockedEngineActive() && !AreEnginesStarved) || inPhysics || IsLanded || PrimaryInsideAtmosphere() || RcsFiringDemanded())
+        else if (_controls.Throttle > 0 || ((HasLockedEngineActive() || HoverEngineActive()) && !AreEnginesStarved) || inPhysics || IsLanded || PrimaryInsideAtmosphere() || RcsFiringDemanded())
         {
             StepPowered(deltaTime);
         }
@@ -5587,7 +5587,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private bool IsStandingStill(StateVector state, BodyRecord body)
     {
-        if (!IsLanded || IsCrashed || _controls.Throttle > 0)
+        if (!IsLanded || IsCrashed || _controls.Throttle > 0 || HoverEngineActive()) // plan 1464: a hover hold is a throttle of its own
             return false;
         var surfaceVelocity = body.RotationPeriod is double period
             ? BodyFixedFrame.SurfaceVelocity(state.Position, period)
@@ -7518,7 +7518,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Throttle must be allowed to leave a deck, but a powered descent that
         // has already crossed contact is still a land / crash — otherwise the
         // vessel tunnels through the body while the engine is open.
-        if (_controls.Throttle > 0 && radius >= contact)
+        if ((_controls.Throttle > 0 || HoverEngineActive()) && radius >= contact) // plan 1464: a hover hold lifts off like a throttle
         {
             // One expression for both cases: on the pad, `contact` IS the deck plane (see
             // TryContactRadius), so this is the pad's old
@@ -9666,7 +9666,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
         var seeding = !_engineSpoolSeeded;
-        List<ActiveEngines.ThrusterGroup>? stamped = null;
+        // Plan 1464: engines whose part holds hover follow the vertical-speed hold, not the main throttle.
+        var hover = HoverTargetsOf(assemblyParts, entry);
+        var climbRate = hover is null ? 0.0 : PrimaryClimbRate();        List<ActiveEngines.ThrusterGroup>? stamped = null;
         HashSet<string>? seen = null;
         for (var gi = 0; gi < groups.Count; gi++)
         {
@@ -9677,17 +9679,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             foreach (var idx in g.EnginePartIndices)
             {
                 var part = assemblyParts[idx];
+                var hoverTarget = 0.0;
+                var hovering = hover is not null && hover.TryGetValue(part.PartInstanceId, out hoverTarget);
                 if (part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
                     || !DemoEngineModule.TryParseStockEngine(
                         def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
                     || spec is null
-                    || (spec.AccelerationRate is null && spec.DecelerationRate is null && !spec.ThrottleLocked))
+                    || (spec.AccelerationRate is null && spec.DecelerationRate is null && !spec.ThrottleLocked && !hovering))
                     continue;
 
                 var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
                     ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
                 // Plan 411: a throttle-locked engine (a solid booster) ignores the throttle; its thrust limiter is the only dial.
-                var target = live ? (spec.ThrottleLocked ? 1.0 : throttle) * limit : 0.0;
+                var partThrottle = hovering ? Periapsis.Data.Parts.Modules.HoverControllerDefinition.Throttle(climbRate, hoverTarget) : throttle; // plan 1464
+                var target = live ? (spec.ThrottleLocked ? 1.0 : partThrottle) * limit : 0.0;
                 double current;
                 if (_engineSpool.TryGetValue(part.PartInstanceId, out var known))
                     current = known;

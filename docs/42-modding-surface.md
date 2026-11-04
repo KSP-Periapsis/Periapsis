@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 25 |
+| Plugin modules with a behaviour (module registry) | 29 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -83,6 +83,7 @@ never makes a part fail to load.
 <!-- BEGIN GENERATED: modules (tools/ModdingDoc, do not edit by hand) -->
 | Module name | Pack | Behaviour | Config keys read |
 |---|---|---|---|
+| `AnimatedIntake` | Near Future Aeronautics | Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open | CloseAnimationName |
 | `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
 | `ModuleAdvancedColorChanger` | Near Future Spacecraft | Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module | shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes |
@@ -105,9 +106,12 @@ never makes a part fail to load.
 | `ModuleSystemHeatResourceAnimator` | SystemHeat (fission) | Animation scalar driven by a resource's fill | ResourceName, ScalarModuleID |
 | `ModuleSystemHeatSink` | SystemHeat | Stores loop heat up to a maximum; dump action | moduleID, systemHeatModuleID, maxHeatRate, heatStorageMaximum, heatStorageMass, heatStorageSpecificHeat |
 | `SCANexperiment` | SCANsat | Science from the coverage of the body below; collect action | experimentType |
+| `SCANresourceDisplay` | SCANsat | Part window row: the resource's abundance under the vessel (percent with the high-resolution resource scan, a five-point band with the low one, no data without, too high above the scanner's limit) | ResourceName |
 | `SCANsat` | SCANsat | Scanner: scans the body below whenever on and charged; coverage, part window, start and stop | sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate) |
 | `VariableISPEngine` | Near Future Propulsion | Engine setting (slider 0 to 100) that retunes the part's engine modules, per mode | CurThrustSetting, EnergyUsage; VARIABLEISPMODE nodes with an IspThrustCurve node |
 | `VariablePowerEngine` | Near Future Propulsion | Engine setting (slider 0 to 100) that retunes the part's engine module | CurPowerSetting, ConstantThrust; PowerCurve and IspCurve nodes |
+| `WBIHoverController` | Near Future Aeronautics | Stepped: vertical-speed hold for the part's own engine (full thrust below the target climb rate, none at or above it, the engine ignores the main throttle); part window actions toggle, target up and down, kill | verticalSpeedIncrements |
+| `WBIPropSpinner` | Near Future Aeronautics | State driver: the rotor transform turns while the engine runs, blades swap for a blurred disc at high thrust (heads turn the transforms) | rotorTransformName, standardBladesName, blurredRotorName, rotorRotationAxis, rotorRPM, blurredRotorRPM, blurredRotorFactor, rotorSpoolTime, minThrustRotorBlur |
 <!-- END GENERATED: modules -->
 
 ### 4.2 Part-switch modules (generated)

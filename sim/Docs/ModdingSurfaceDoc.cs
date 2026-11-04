@@ -45,7 +45,11 @@ public static class ModdingSurfaceDoc
         ["ModuleAntennaFeed"] = new("Near Future Exploration", "Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows", "FeedTransformName, RayDistance, FeedScale"),
         ["ModuleDataTransmitterFeedeable"] = new("Near Future Exploration", "Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable)", "the stock transmitter keys"),
         ["ModuleDeployableReflector"] = new("Near Future Exploration", "Deployable antenna part (extend and retract) whose dish colliders give the feed its added range", "AddedRange, DishColliderName, animationName"),
-        ["ModuleMultiStateEngine"] = new("Deployable Engines", "State driver: the engine-mode animation", "EngineAnimationName, EngineIDAtTimeZero"),
+        ["WBIHoverController"] = new("Near Future Aeronautics", "Stepped: vertical-speed hold for the part's own engine (full thrust below the target climb rate, none at or above it, the engine ignores the main throttle); part window actions toggle, target up and down, kill", "verticalSpeedIncrements"),
+        ["WBIPropSpinner"] = new("Near Future Aeronautics", "State driver: the rotor transform turns while the engine runs, blades swap for a blurred disc at high thrust (heads turn the transforms)", "rotorTransformName, standardBladesName, blurredRotorName, rotorRotationAxis, rotorRPM, blurredRotorRPM, blurredRotorFactor, rotorSpoolTime, minThrustRotorBlur"),
+        ["AnimatedIntake"] = new("Near Future Aeronautics", "Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open", "CloseAnimationName"),
+        ["SCANresourceDisplay"] = new("SCANsat", "Part window row: the resource's abundance under the vessel (percent with the high-resolution resource scan, a five-point band with the low one, no data without, too high above the scanner's limit)", "ResourceName"),
+        ["ModuleMultiStateEngine"] =new("Deployable Engines", "State driver: the engine-mode animation", "EngineAnimationName, EngineIDAtTimeZero"),
     };
 
     private static readonly Dictionary<string, Note> B9Notes = new(StringComparer.Ordinal)

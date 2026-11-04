@@ -1469,6 +1469,9 @@ public sealed class VesselNodes
                 // Plan 1447: the part's look-at constraints (a node under the model that aims transforms after the head's update; nothing for a part without any).
                 if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0)
                     PartLookNodes.Capture(clone, def);
+                // Plan 1464: the part's rotors (a node under the model that turns them from the part's module scalars).
+                if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.PropSpinsOf(def).Count > 0 && part.PartInstanceId is { } spinId)
+                    PartSpinNodes.Capture(clone, def, () => _moduleScalars is not null && _moduleScalars.TryGetValue(spinId, out var spinScalars) ? spinScalars : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.glow", ref lapR);
                 // Plan 378: the fairing's shell from the craft's cross-sections (the model's own catalogue picture is hidden); the panels fly off when it deploys.
                 if (!ReferenceEquals(mask, CaptureMask.All))
@@ -1819,7 +1822,8 @@ public sealed class VesselNodes
         }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FLATTEN_PARTS") == "0")
             return template;
-        if (PartVisibility.ShroudNames(def).Count > 0 || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0)
+        if (PartVisibility.ShroudNames(def).Count > 0 || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0
+            || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.PropSpinsOf(def).Count > 0)
             return template;
         if (def.Variants is { } variants)
         {

@@ -194,12 +194,18 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The place readout of a vessel for a scanner's part window; null when it has no body position or is landed.</summary>
-    private ScanReadout? ScanReadoutOf(int vesselIndex, WorldVessel entry)
+    private ScanReadout? ScanReadoutOf(int vesselIndex, WorldVessel entry, bool landed = false)
     {
         if (!TryScanBody(vesselIndex, entry, out var body, out var position, out _) || body.Name is not { Length: > 0 } bodyName)
             return null;
         var sample = SampleAt(body, position, World.UniversalTime, true);
-        return new ScanReadout(bodyName, sample.Altitude, sample.Sunlit, bits => ScanMaps.Percent(bodyName, bits));
+        // Plan 1464: the spot under the vessel (coverage by cell, abundance there) for a resource display's row.
+        return new ScanReadout(bodyName, sample.Altitude, sample.Sunlit, bits => ScanMaps.Percent(bodyName, bits))
+        {
+            Landed = landed,
+            CoveredHere = bits => ScanMaps.IsScanned(bodyName, bits, sample.LatitudeDegrees, sample.LongitudeDegrees),
+            AbundanceHere = resource => AbundanceAt(entry, resource),
+        };
     }
 
     /// <summary>

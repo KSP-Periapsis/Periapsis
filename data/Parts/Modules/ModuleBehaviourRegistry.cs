@@ -40,6 +40,9 @@ public static class ModuleBehaviourRegistry
         // Plan 1403: the state-driven animation and colour modules.
         foreach (var definition in StateDriverModules.All)
             map[definition.Name] = definition;
+        // Plan 1464: the Near Future Aeronautics' plugin modules (hover assist, rotor spinner, intake door) and the SCANsat resource display.
+        foreach (var definition in AeronauticsModules.All)
+            map[definition.Name] = definition;
         return map;
     }
 
@@ -71,6 +74,20 @@ public static class ModuleBehaviourRegistry
                 foreach (var spec in definition.LookConstraints(child))
                     (list ??= new List<LookConstraintSpec>()).Add(spec);
         return list is null ? Array.Empty<LookConstraintSpec>() : list;
+    });
+
+    private static readonly ConditionalWeakTable<PartDefinition, IReadOnlyList<PropSpinSpec>> PropSpinTable = new();
+
+    /// <summary>Plan 1464: the rotors the part's registered modules spin (see <see cref="ModuleBehaviourDefinition.PropSpins"/>); empty when none. Shared list.</summary>
+    public static IReadOnlyList<PropSpinSpec> PropSpinsOf(PartDefinition part) => PropSpinTable.GetValue(part, p =>
+    {
+        List<PropSpinSpec>? list = null;
+        var table = _byName;
+        foreach (var child in p.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition))
+                foreach (var spec in definition.PropSpins(child))
+                    (list ??= new List<PropSpinSpec>()).Add(spec);
+        return list is null ? Array.Empty<PropSpinSpec>() : list;
     });
 
     /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
@@ -151,7 +168,7 @@ public static class ModuleBehaviourRegistry
         List<IModuleBehaviour>? list = null;
         var table = _byName;
         foreach (var child in part.SourceNode.Nodes)
-            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.Create(child) is { } behaviour)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.Create(child, part.SourceNode) is { } behaviour)
                 (list ??= new List<IModuleBehaviour>()).Add(behaviour);
         return list is null ? Array.Empty<IModuleBehaviour>() : list;
     }

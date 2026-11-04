@@ -55,11 +55,25 @@ public readonly record struct GlowDriverSpec(GlowDriverKind Kind, string ClipNam
 /// <summary>Plan 1447: one look-at constraint of a part (<c>ModuleAdvancedLookAtConstraint</c>'s <c>CONSTRAINLOOKFX</c>): the model transform <paramref name="Rotator"/> is turned every frame to aim at the model transform <paramref name="Target"/>.</summary>
 public readonly record struct LookConstraintSpec(string Rotator, string Target);
 
+/// <summary>
+/// Plan 1464: one rotor of a propeller or lift-fan module (<c>WBIPropSpinner</c>): the model transform <paramref name="Rotor"/> turns about <paramref name="AxisX"/>, <paramref name="AxisY"/>, <paramref name="AxisZ"/> (its own axes) at
+/// <paramref name="RotorRpm"/> (the published source turns it by <c>rpm * 60 * dt</c> degrees, so the value is a scale, not revolutions per minute); the <paramref name="Blades"/> are shown while the rotor runs slowly and hidden
+/// above <paramref name="MinThrustBlur"/> (a share 0..1 of thrust), where the <paramref name="Blurred"/> transform is shown and turned at <paramref name="BlurredRpm"/>; the rotor itself then turns <paramref name="BlurFactor"/> times faster.
+/// <paramref name="SpoolSeconds"/> is how long the rotor takes to come up to speed or stop.
+/// </summary>
+public sealed record PropSpinSpec(string Rotor, IReadOnlyList<string> Blades, string? Blurred, double AxisX, double AxisY, double AxisZ, double RotorRpm, double BlurredRpm, double BlurFactor, double SpoolSeconds, double MinThrustBlur);
+
 /// <summary>Plan 1447: the scalar ids the session itself writes into <c>DemoFreePlaySession.ModuleScalars</c> (besides the colour animators' own <c>moduleID</c>s).</summary>
 public static class ModuleScalarIds
 {
     /// <summary>The part's RCS thrust fraction 0..1 (the largest duty of its nozzles); drives <c>ModuleRCSEmissive</c>.</summary>
     public const string RcsThrust = "@rcsThrust";
+
+    /// <summary>Plan 1464: 1 while the part's engine runs (activated, fed and not held), else 0; read by a rotor spinner.</summary>
+    public const string EngineRunning = "@engineRunning";
+
+    /// <summary>Plan 1464: the part's engine output 0..1 (of its full thrust, after the limiter and the hover assist); read by a rotor spinner.</summary>
+    public const string EngineThrust = "@engineThrust";
 
     /// <summary>Plan 1452: the most nozzles of one RCS block a glow is made for (the shipped blocks have 1 to 4).</summary>
     public const int RcsNozzleCap = 8;

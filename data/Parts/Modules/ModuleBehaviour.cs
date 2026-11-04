@@ -70,6 +70,9 @@ public interface IModuleStepContext
     /// <summary>Plan 1402: where the vessel is for a scanner (body, altitude, sunlit, the body's coverage of a scan-type set); null when the session gives none (a test, a landed vessel, no body).</summary>
     ScanReadout? Scan => null;
 
+    /// <summary>Plan 1464: a value the session keeps for this module only while the game runs (not saved), set by <see cref="IModuleBehaviour.InvokeRuntime"/> (a hover controller's target climb rate); null when never set.</summary>
+    double? RuntimeValue(string key) => null;
+
     /// <summary>Plan 1431: what the vessel's heat loops did for this part in the last step (null before the first step or when the session has no loops).</summary>
     Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout? Heat => null;
 
@@ -87,7 +90,17 @@ public interface IModuleStepContext
 }
 
 /// <summary>Plan 1402: what a scanner's part-window readout needs of the vessel's place: the body's name, the altitude above the surface (metres), whether the ground below is sunlit, and the body's coverage (percent, 0 to 100) of a set of scan-type bits.</summary>
-public sealed record ScanReadout(string BodyName, double Altitude, bool Sunlit, Func<int, double> CoveragePercent);
+public sealed record ScanReadout(string BodyName, double Altitude, bool Sunlit, Func<int, double> CoveragePercent)
+{
+    /// <summary>Plan 1464: true while the vessel sits on the ground (a resource display reads the ground under it, so it is given a readout landed too).</summary>
+    public bool Landed { get; init; }
+
+    /// <summary>Plan 1464: whether the spot under the vessel is covered by any of a set of scan-type bits (null when the session gives none).</summary>
+    public Func<int, bool>? CoveredHere { get; init; }
+
+    /// <summary>Plan 1464: the abundance (0..1 of the resource's full scale) of a resource at the spot under the vessel (null when the session gives none).</summary>
+    public Func<string, double>? AbundanceHere { get; init; }
+}
 
 /// <summary>
 /// The behaviour of one plugin <c>MODULE</c> node of one part (plan 1395), built from the node's keys by a <see cref="ModuleBehaviourDefinition"/>. Immutable: all state lives in the vessel
@@ -112,6 +125,9 @@ public interface IModuleBehaviour
 
     /// <summary>Plan 1398: the numeric setting changes an action makes (empty by default). The session writes them into the part's saved module node and rebuilds what depends on the part.</summary>
     IReadOnlyList<SettingChange> InvokeSetting(string actionId, IModuleStepContext context) => Array.Empty<SettingChange>();
+
+    /// <summary>Plan 1464: the runtime values an action sets (empty by default): numbers the session keeps per part and module while the game runs, read back by <see cref="IModuleStepContext.RuntimeValue"/> and by the session's own rules.</summary>
+    IReadOnlyList<SettingChange> InvokeRuntime(string actionId, IModuleStepContext context) => Array.Empty<SettingChange>();
 }
 
 /// <summary>
@@ -132,6 +148,12 @@ public abstract class ModuleBehaviourDefinition
 
     /// <summary>The stepped behaviour of <paramref name="module"/>, or null when the module has none of its own.</summary>
     public virtual IModuleBehaviour? Create(ConfigNode module) => null;
+
+    /// <summary>Plan 1464: like <see cref="Create(ConfigNode)"/> for a module that needs a sibling module of its part (a resource display reads its scanner's altitude limit); <paramref name="part"/> is the whole part node. Calls <see cref="Create(ConfigNode)"/> by default.</summary>
+    public virtual IModuleBehaviour? Create(ConfigNode module, ConfigNode part) => Create(module);
+
+    /// <summary>Plan 1464: the propeller or fan rotors this module spins (rotor transform, blurred swap, rates); empty by default. The sim works out each part's spool and the heads spin the transforms.</summary>
+    public virtual IReadOnlyList<PropSpinSpec> PropSpins(ConfigNode module) => Array.Empty<PropSpinSpec>();
 
     /// <summary>
     /// Plan 1398: the key of the module's numeric player setting (a slider position, 0 to 100), or null when the module has none. A module with a setting changes how the part's engine modules

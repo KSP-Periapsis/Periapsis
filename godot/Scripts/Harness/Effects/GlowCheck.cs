@@ -148,11 +148,42 @@ public sealed class GlowCheck
             }
     }
 
+    // Plan 1464: the rotors (WBIPropSpinner) of the craft: how many were built, whether any turned before the stage (it must not), the largest turn of any rotor and the most blurred discs shown at once.
+    private int _spinRotors, _spinBlurredMax;
+    private bool _spinMovedAtRest;
+    private double _spinTurned;
+
+    private static IEnumerable<PartSpinNodes> SpinsUnder(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is PartSpinNodes spin)
+                yield return spin;
+            foreach (var inner in SpinsUnder(child))
+                yield return inner;
+        }
+    }
+
+    private void SampleSpins(double t)
+    {
+        var spins = SpinsUnder(_vessel.Root).ToList();
+        if (spins.Count == 0)
+            return;
+        _spinRotors = spins.Sum(s => s.Count);
+        var angles = spins.SelectMany(s => s.Angles).ToArray();
+        if (t < StageAtSeconds)
+            _spinMovedAtRest |= angles.Any(a => Math.Abs(a) > 1e-9);
+        else
+            _spinTurned = Math.Max(_spinTurned, angles.Length == 0 ? 0.0 : angles.Max(a => Math.Abs(a)));
+        _spinBlurredMax = Math.Max(_spinBlurredMax, spins.Sum(s => s.BlurredCount));
+    }
+
     public void Sample(double t, RenderFrameSnapshot frame)
     {
         if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
             return;
         SampleLooks(t);
+        SampleSpins(t);
         var dt = Harness.FixedStepSeconds;
         var throttle = _session.CurrentControls.Throttle;
         var heat = _vessel.HeatRatios?.Invoke();
@@ -449,6 +480,10 @@ public sealed class GlowCheck
             lookMaxAimErrorDegrees = _lookMaxErrorDeg,
             lookRestTurnFromAuthoredDegrees = _lookRestTurnDeg,
             lookRotatorTurnedDegrees = _lookTurnedDeg,
+            spinRotors = _spinRotors,
+            spinMovedAtRest = _spinMovedAtRest,
+            spinTurnedDegrees = _spinTurned,
+            spinBlurredMax = _spinBlurredMax,
             brightestAtFull = fullBrightest,
             brightestAtHalf = halfBrightest,
             brightestAfterCutoff = cutoffBrightest,

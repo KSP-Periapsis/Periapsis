@@ -21,6 +21,9 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public sealed partial class DemoFreePlaySession
 {
+    // Plan 1464: the numbers registered modules keep only while the game runs (not saved), by part instance id, module name and key.
+    private readonly Dictionary<(string Part, string Module, string Key), double> _runtimeValues = new();
+
     private sealed record ModulePart(string PartInstanceId, IReadOnlyList<IModuleBehaviour> Behaviours, double MaxTemperature = 0.0, IReadOnlyList<Periapsis.Data.Config.ConfigNode>? Kept = null);
 
     // Plan 1431: the heat loops of the session: the loop temperatures and device state kept between steps, and what the last step did per part (for the part window).
@@ -41,6 +44,7 @@ public sealed partial class DemoFreePlaySession
         get
         {
             RefreshRcsScalars();
+            RefreshSpinScalars();
             return _moduleScalars;
         }
     }
@@ -174,6 +178,7 @@ public sealed partial class DemoFreePlaySession
             _pool = other._pool;
             _kept = other._kept;
             Scan = other.Scan;
+            Runtime = other.Runtime;
             Feed = other.Feed;
             IsCatchUp = other.IsCatchUp;
             PoolCapacity = other.PoolCapacity;
@@ -204,6 +209,8 @@ public sealed partial class DemoFreePlaySession
         public ScanReadout? Scan { get; }
         public AntennaFeedReadout? Feed { get; init; }
         public bool IsCatchUp { get; init; }
+        public Func<string, double?>? Runtime { get; init; }
+        public double? RuntimeValue(string key) => Runtime?.Invoke(key);
 
         public double Amount(string resource)
         {
@@ -443,7 +450,12 @@ public sealed partial class DemoFreePlaySession
                     break;
                 }
         var context = new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept,
-            moduleName is ScanSatModuleDefinition.ModuleName or ScanSatModuleDefinition.ResourceScannerModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex) ? ScanReadoutOf(vesselIndex, entry) : null);
+            moduleName is ScanSatModuleDefinition.ModuleName or ScanSatModuleDefinition.ResourceScannerModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex)
+                || moduleName == ScanResourceDisplayDefinition.ModuleName // plan 1464: the display reads the ground under the vessel, landed too
+                ? ScanReadoutOf(vesselIndex, entry, IsVesselLanded(vesselIndex)) : null)
+        {
+            Runtime = key => _runtimeValues.TryGetValue((partInstanceId, moduleName, key), out var value) ? value : null,
+        };
         var maxTemp = 0.0;
         if (entry.AssemblyParts is { } all)
             foreach (var carrier in ModulePartsOf(all))
@@ -537,6 +549,9 @@ public sealed partial class DemoFreePlaySession
         foreach (var setting in behaviour.InvokeSetting(actionId, context))
             if (ApplyModuleSetting(vesselIndex, partInstanceId, moduleName, setting) is { } why)
                 return why;
+        // Plan 1464: numbers a module keeps while the game runs (a hover assist's target climb rate); read with the context as it was before the action.
+        foreach (var runtime in behaviour.InvokeRuntime(actionId, context))
+            _runtimeValues[(partInstanceId, moduleName, runtime.Key)] = runtime.Value;
         var changes = behaviour.Invoke(actionId, context);
         if (changes.Count == 0)
             return null;
