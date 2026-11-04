@@ -601,7 +601,7 @@ public partial class Boot : Node3D
             craft = AsymmetricPhysicsCheck.WriteCraft(outDir);
         // Plan 405: the science scenario flies a probe with a pod, goo and sensors on the pad (script pad) or a vehicle with a low seat (script eva).
         if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
-            craft = ReadArg(args, "-science-script") is "eva" or "kits"
+            craft = ReadArg(args, "-science-script") is "eva" or "kits" or "construction"
                 ? System.IO.Path.Combine(roots.InstallRoot, "Ships", "SPH", "Aeris 4A.craft")
                 : System.IO.Path.Combine(roots.InstallRoot, "Ships", "VAB", "Science Jr.craft");
         // Plan 459: the KAL scenario flies the Rotodyne, whose three KALs program rotor rpm and blade deploy angles.

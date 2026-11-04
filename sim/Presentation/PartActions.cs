@@ -576,6 +576,9 @@ public sealed partial class DemoFreePlaySession
                 case ActionEvaHelmet: return ToggleEvaHelmet();
             }
         }
+        // Plan 1460: EVA construction on a part of another craft.
+        if (actionId.StartsWith(ActionConstructPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteConstructionAction(vesselIndex, partInstanceId, actionId);
         if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
             return BoardPart(vesselIndex, partInstanceId);
         // Plan 758: the transfer windows are the head's; the session only says whether this vessel may open one.

@@ -1,6 +1,6 @@
 # Inventory step 9: EVA construction (LATER)
 
-**Status:** LATER. Roadmap: [`README.md`](README.md). Depends on steps 6 to 8; not scheduled until the owner supplies the rules.
+**Status:** DONE for stack-node parts (plan 1460, 2026-11-04, see [`../1460-eva-construction.md`](../1460-eva-construction.md)); ground parts (anchor, lights, deployed science), surface mounts and the editor gizmo are still LATER. Roadmap: [`README.md`](README.md). The rules came from the public wiki ("EVA Construction Mode"), not the install.
 
 ## Goal
 

@@ -515,6 +515,64 @@ public class EvaConstructionTests
         Assert.Equal(moved, s.World.Vessels[other].AssemblyParts![1].PartInstanceId);
     }
 
+    // ---- the part menu ---------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_part_menu_offers_construction_only_in_the_mode_and_runs_attach_pick_and_put_down()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Assert.DoesNotContain(s.GetAvailableActions(craft, "test.pod_1"), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionConstructPrefix, StringComparison.Ordinal));
+        Assert.Null(s.SetConstructionMode(true));
+        var actions = s.GetAvailableActions(craft, "test.pod_1");
+        var attach = actions.Single(a => a.ActionId == "construct.attach:0:node_stack_top");
+        Assert.True(attach.Enabled);
+        Assert.Equal("Attach Test Cell (top)", attach.Label);
+        // The pod's bottom node is taken: no action for it.
+        Assert.DoesNotContain(actions, a => a.ActionId.EndsWith("node_stack_bottom", StringComparison.Ordinal));
+        Assert.Null(s.ExecuteAction(craft, "test.pod_1", attach.ActionId));
+        Assert.Equal(3, s.World.Vessels[craft].AssemblyParts!.Count);
+        var cell = s.World.Vessels[craft].AssemblyParts![2].PartInstanceId;
+
+        // Pick the cell up (nothing moves), then put it down on the tank's bottom node.
+        Assert.Null(s.ExecuteAction(craft, cell, "construct.pick"));
+        Assert.Equal((craft, cell), s.ConstructionHeld);
+        Assert.Equal("test.pod_1", s.World.Vessels[craft].AssemblyParts![2].ParentInstanceId);
+        Assert.Contains("holding Test Cell", s.ConstructionStatusText());
+        var down = s.GetAvailableActions(craft, "test.tank_2").Single(a => a.ActionId == "construct.moveto:node_stack_bottom");
+        Assert.True(down.Enabled);
+        Assert.Null(s.ExecuteAction(craft, "test.tank_2", down.ActionId));
+        Assert.Null(s.ConstructionHeld);
+        Assert.Equal("test.tank_2", s.World.Vessels[craft].AssemblyParts!.Single(p => p.PartInstanceId == cell).ParentInstanceId);
+
+        // Leaving the mode ends it and drops what was in hand.
+        Assert.Null(s.SetConstructionMode(false));
+        Assert.DoesNotContain(s.GetAvailableActions(craft, "test.pod_1"), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionConstructPrefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_chosen_slot_narrows_the_attach_actions()
+    {
+        var (s, craft) = Outside();
+        Give(s, "test.cell");
+        Give(s, "test.cell"); // no stacking by default: a second slot
+        Assert.Null(s.SetConstructionMode(true));
+        Assert.Equal(2, s.GetAvailableActions(craft, "test.pod_1").Count(a => a.ActionId.StartsWith("construct.attach:", StringComparison.Ordinal)));
+        s.SelectConstructionSlot(1);
+        var only = s.GetAvailableActions(craft, "test.pod_1").Where(a => a.ActionId.StartsWith("construct.attach:", StringComparison.Ordinal)).ToList();
+        Assert.Single(only);
+        Assert.StartsWith("construct.attach:1:", only[0].ActionId);
+    }
+
+    [Fact]
+    public void A_pilot_sees_no_construction_actions()
+    {
+        var (s, craft) = Outside(CrewRole.Pilot);
+        Give(s, "test.cell");
+        Assert.NotNull(s.SetConstructionMode(true));
+        Assert.DoesNotContain(s.GetAvailableActions(craft, "test.pod_1"), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionConstructPrefix, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_full_pack_refuses_the_take_off_and_the_part_stays_on_the_craft()
     {

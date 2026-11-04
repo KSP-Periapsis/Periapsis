@@ -29,3 +29,19 @@ Where a removed part goes (into the person's slots when it is storable and fits,
 ## Tests
 
 See the task doc.
+
+## Outcome (2026-11-04)
+
+- **Sim.** `sim/Craft/PartAttach.cs` (pure rules), `World.ReplaceParts`, `DemoFreePlaySession.EvaConstruction.cs` (`AttachPart`, `AttachPartToSurface`, `DetachPart`: a vessel in physics is re-read from its updated rails record, the held ground point moves with the centre of mass, the craft does not slide: the pod stays within 2 mm in the test) and `DemoFreePlaySession.EvaConstructionGates.cs` (mode, engineer, reach, lift limit, `ConstructionPlaceFromInventory`, `ConstructionTakeOff`, `ConstructionMove`, the part-menu actions `construct.takeoff|pick|moveto:<node>|attach:<slot>:<node>`).
+- **Head.** The crew window's Construction button (disabled with the reason for anyone but an engineer), the status line and a grid of the carried parts that narrows which one the part windows offer. The part windows carry the actions.
+- **Tests.** `EvaConstructionTests` (25, Sim): the pure rules, mass and tanks conserved across attach and detach, no slide, save round trip with parent and links, the gates in order, atomic refusals (the list is the same reference after a refusal), move within a craft and onto another, the part menu. Harness `-harness science -science-script construction -sun-elevation 70` exits 0: attach, take off, attach again, pick up and put down on a lying strut, all through the real windows; pictures `science-construction-*.png`.
+
+## Design points worth knowing
+
+- A removed part goes into the pack and only if it is a storable item; any other part can be moved, not carried (the original has no way to put a part down loose). Contents of a stored part are not kept (`[H]`); a moved part keeps them.
+- A part moved onto another craft gets a new id there; what the old craft kept per part (a light's state, a deployed state) stays behind (`[H]`).
+- The root is the first part of the list, as everywhere else in the sim.
+
+## Not done
+
+Surface mounts through the part window (`AttachPartToSurface` exists and is tested at the rules level only), the editor's gizmo for offset and rotation (a part snaps to the node with the smallest turn from its own rotation), the physics kick the wiki warns about, parts that cannot be handled in space, ground parts, welding. A strut attached in the harness is drawn as the head's stand-in box until its model is built.

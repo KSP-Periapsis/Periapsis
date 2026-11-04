@@ -35,8 +35,19 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The surface gravity the 60 kg is given for, m/s2 (the home world's, 9.81). <c>[P]</c></summary>
     public const double ConstructionHomeGravity = 9.81;
 
-    /// <summary>True while the person is in construction mode (the crane button).</summary>
-    public bool ConstructionMode { get; private set; }
+    private bool _constructionMode;
+
+    /// <summary>True while the person is in construction mode (the crane button). Ends by itself when the person is not outside, or not an engineer, any more.</summary>
+    public bool ConstructionMode => _constructionMode && PrimaryKind == VesselKind.Eva && ConstructionRefusal() is null;
+
+    /// <summary>One line for the head: what the person may lift, who helps and what is in hand.</summary>
+    public string ConstructionStatusText()
+    {
+        var limit = ConstructionMassLimitKg() is { } kg ? $"lift up to {kg.ToString("0.#", CultureInfo.InvariantCulture)} kg" : "no weight limit here";
+        var helpers = ConstructionHelpers();
+        var hand = ConstructionHeld is { } h && TryFindPart(World.Vessels[h.Vessel], h.PartId, out var p) ? $"holding {DisplayNameOfItem(p.PartName)}" : "nothing in hand";
+        return $"{limit}, {helpers} helper{(helpers == 1 ? "" : "s")}, {hand}";
+    }
 
     /// <summary>Null when the person can build at all: outside, and an engineer. Else why not.</summary>
     public string? ConstructionRefusal()
@@ -51,12 +62,14 @@ public sealed partial class DemoFreePlaySession
     {
         if (!on)
         {
-            ConstructionMode = false;
+            _constructionMode = false;
+            ConstructionHeld = null;
+            ConstructionSelectedSlot = null;
             return null;
         }
         if (ConstructionRefusal() is { } why)
             return why;
-        ConstructionMode = true;
+        _constructionMode = true;
         return null;
     }
 
@@ -240,6 +253,124 @@ public sealed partial class DemoFreePlaySession
         var title = DisplayNameOfItem(part.PartName);
         PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " moved", "Moved " + title + ".");
         return null;
+    }
+
+    // ---- the part menu in construction mode -------------------------------------------------------------------------------------
+
+    /// <summary>The prefix of every construction part action: <c>construct.takeoff</c>, <c>construct.pick</c>, <c>construct.moveto:&lt;node&gt;</c>, <c>construct.attach:&lt;slot&gt;:&lt;node&gt;</c>.</summary>
+    public const string ActionConstructPrefix = "construct.";
+
+    /// <summary>The slot of the person's inventory the player chose to build with (the head's grid), or null: every carried part is offered.</summary>
+    public int? ConstructionSelectedSlot { get; private set; }
+
+    /// <summary>The filled slots of the person's own inventory (slot index and the part's title), for the head's grid of what can be built with.</summary>
+    public IReadOnlyList<(int Slot, string Title)> ConstructionCarried()
+    {
+        var list = new List<(int, string)>();
+        if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
+            return list;
+        for (var i = 0; i < holder.Items.SlotCount; i++)
+            if (holder.Items[i] is { } stack)
+                list.Add((i, DisplayNameOfItem(stack.PartName) + (stack.Quantity > 1 ? " x" + stack.Quantity.ToString(CultureInfo.InvariantCulture) : "")));
+        return list;
+    }
+
+    /// <summary>Chooses the slot to build with, or null for all of them.</summary>
+    public void SelectConstructionSlot(int? slot) => ConstructionSelectedSlot = slot;
+
+    /// <summary>The part the person has picked up to move (craft index and part id), or null. Picking up changes nothing on the craft: the part moves when it is put down on a node (<see cref="ConstructionMove"/>).</summary>
+    public (int Vessel, string PartId)? ConstructionHeld { get; private set; }
+
+    /// <summary>Null when the person can pick part <paramref name="partId"/> of craft <paramref name="vesselIndex"/> up to move it, else why not (the gates, the graph's rule, the mass limit).</summary>
+    public string? ConstructionPickRefusal(int vesselIndex, string partId)
+    {
+        if (ConstructionGate(vesselIndex, partId) is { } gate)
+            return gate;
+        var entry = World.Vessels[vesselIndex];
+        if (PartAttach.DetachRefusal(entry.AssemblyParts!, partId) is { } graph)
+            return graph;
+        if (!TryFindPart(entry, partId, out var part))
+            return "no such part";
+        return ConstructionMassRefusal(part.MassKg ?? 0.0, vesselIndex);
+    }
+
+    /// <summary>Picks part <paramref name="partId"/> up to move it (one part at a time). Null, or why not.</summary>
+    public string? ConstructionPick(int vesselIndex, string partId)
+    {
+        if (ConstructionPickRefusal(vesselIndex, partId) is { } why)
+            return why;
+        ConstructionHeld = (vesselIndex, partId);
+        return null;
+    }
+
+    /// <summary>Lets the picked part be: it was never taken off, so nothing moves.</summary>
+    public void ConstructionDrop() => ConstructionHeld = null;
+
+    private static string NodeLabel(string nodeKey) => nodeKey.StartsWith("node_stack_", StringComparison.Ordinal) ? nodeKey.Substring("node_stack_".Length) : nodeKey;
+
+    private void AddConstructionActions(List<PartAction> actions, int vesselIndex, string partId)
+    {
+        if (!ConstructionMode || PartGraphTargetRefusal(vesselIndex) is not null || !TryFindPart(World.Vessels[vesselIndex], partId, out var part)
+            || PartDefinitionByName(part.PartName) is not { } baseDef)
+            return;
+        var parts = World.Vessels[vesselIndex].AssemblyParts!;
+        var parentDef = part.BoundDefinition(baseDef);
+        // The part in hand goes onto a free node here; else the person's parts are offered, one action for each node one could mate with.
+        if (ConstructionHeld is { } held && TryFindPart(World.Vessels[held.Vessel], held.PartId, out var heldPart) && PartDefinitionByName(heldPart.PartName) is { } heldDef)
+        {
+            var heldTitle = PartDisplayName(heldDef);
+            var nodes = PartAttach.FreeStackNodes(held.Vessel == vesselIndex ? PartAttach.Detach(parts, held.PartId, out _) ?? parts : parts, partId, parentDef, heldDef, heldPart.LocalPose.Rotation);
+            foreach (var node in nodes)
+            {
+                var why = ConstructionMoveRefusal(held.Vessel, held.PartId, vesselIndex, partId, node);
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + node, $"Put {heldTitle} here ({NodeLabel(node)})", why is null, why));
+            }
+            if (nodes.Count == 0)
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:", "No free node here", false, "no free node it could mate with"));
+            return;
+        }
+        var takeWhy = ConstructionTakeOffRefusal(vesselIndex, partId);
+        actions.Add(new PartAction(ActionConstructPrefix + "takeoff", "Take off", takeWhy is null, takeWhy));
+        var pickWhy = ConstructionPickRefusal(vesselIndex, partId);
+        actions.Add(new PartAction(ActionConstructPrefix + "pick", "Pick up to move", pickWhy is null, pickWhy));
+        if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
+            return;
+        for (var slot = 0; slot < holder.Items.SlotCount; slot++)
+        {
+            if (ConstructionSelectedSlot is { } chosen && chosen != slot)
+                continue;
+            if (holder.Items[slot] is not { } stack || PartDefinitionByName(stack.PartName) is not { } itemDef)
+                continue;
+            var title = PartDisplayName(itemDef);
+            foreach (var node in PartAttach.FreeStackNodes(parts, partId, parentDef, itemDef, Quat.Identity))
+            {
+                var why = ConstructionPlaceRefusal(PrimaryVesselIndex, own, slot, vesselIndex, partId, node);
+                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + node, $"Attach {title} ({NodeLabel(node)})", why is null, why));
+            }
+        }
+    }
+
+    private string? ExecuteConstructionAction(int vesselIndex, string partId, string actionId)
+    {
+        var verb = actionId.Substring(ActionConstructPrefix.Length);
+        if (verb == "takeoff")
+            return ConstructionTakeOff(vesselIndex, partId);
+        if (verb == "pick")
+            return ConstructionPick(vesselIndex, partId);
+        if (verb.StartsWith("moveto:", StringComparison.Ordinal) && ConstructionHeld is { } held)
+        {
+            var why = ConstructionMove(held.Vessel, held.PartId, vesselIndex, partId, verb.Substring("moveto:".Length), null, out _);
+            if (why is null)
+                ConstructionHeld = null;
+            return why;
+        }
+        if (verb.StartsWith("attach:", StringComparison.Ordinal))
+        {
+            var bits = verb.Substring("attach:".Length).Split(':');
+            if (bits.Length == 2 && int.TryParse(bits[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var slot) && PersonPartId() is { } own)
+                return ConstructionPlaceFromInventory(PrimaryVesselIndex, own, slot, vesselIndex, partId, bits[1], null, out _);
+        }
+        return "unknown action";
     }
 
     // ---- taking a part off into an inventory --------------------------------------------------------------------------------------

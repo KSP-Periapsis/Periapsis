@@ -53,7 +53,9 @@ Parts and kerbals carry items as in the original: command pods, cabins and cargo
 
 **Step 10: DONE (plan 460, 2026-10-21).** Inventory adds no work to a physics step (the same flight, 6.06 vs 6.29 ms on the 600-part craft, with and without content), a window refresh is 15 to 20 us, and the person's per-frame item questions are cached on the module text (45 us to 0.4 us). The cross-step matrix names the test class for every step. Step 9 (EVA construction) stays LATER. See [`../460-inventory-performance.md`](../460-inventory-performance.md).
 
-Steps 1 to 5 are a shippable milestone (slots, editor, save, kerbal items). Steps 7 and 8 are independent after 5. Step 9 is LATER and needs the owner's rules (section 6).
+**Step 9: DONE for stack-node parts (plan 1460, 2026-11-04).** EVA construction mode from the public wiki's rules: engineers only, 10 m reach, a lift limit of 60 kg times 9.81 over the local gravity (plus 60 kg for each other person outside within reach, none in space), the root and a part that holds another cannot be moved. A carried storable part attaches to a free stack node, a part comes off into the pack, a part moves to another node of the same craft or another. Crew window button and part-window actions; harness `science -science-script construction`. Not done: surface mounts, the editor's gizmo, ground parts (anchor, lights, deployed science). See [`../1460-eva-construction.md`](../1460-eva-construction.md).
+
+Steps 1 to 5 are a shippable milestone (slots, editor, save, kerbal items). Steps 7 and 8 are independent after 5.
 
 ## 5. Cross-cutting dependencies
 

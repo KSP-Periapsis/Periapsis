@@ -44,6 +44,43 @@ public sealed partial class CrewPanel : DraggablePanel
     private readonly CrewContextMenu _menu = new();
     private Button? _board;
     private string _shown = "";
+    private string _constructionShown = "";
+
+    /// <summary>Plan 1460: what the construction rows show, so the window is drawn again when it changes.</summary>
+    private string ConstructionSignature() =>
+        _session.ConstructionMode
+            ? "on|" + _session.ConstructionSelectedSlot + "|" + _session.ConstructionStatusText() + "|" + string.Join(",", _session.ConstructionCarried().Select(c => c.Slot + c.Title))
+            : "off|" + _session.ConstructionRefusal();
+
+    /// <summary>Plan 1460: the slot buttons of the construction grid (one for each filled slot of the person's inventory), by name <c>ConstructionSlotN</c>.</summary>
+    public IReadOnlyList<Button> ConstructionSlotButtons => _constructionSlots;
+
+    private readonly List<Button> _constructionSlots = new();
+
+    private void AddConstructionRows()
+    {
+        _constructionSlots.Clear();
+        if (!_session.ConstructionMode)
+            return;
+        _rows.AddChild(UiKit.Text("Construction: " + _session.ConstructionStatusText(), UiTheme.FontBody, UiTheme.Text));
+        _rows.AddChild(UiKit.Text("Click a part of a craft: its window offers Attach, Take off, Pick up and Put down.", UiTheme.FontChip, UiTheme.TextDim));
+        var carried = _session.ConstructionCarried();
+        if (carried.Count == 0)
+            _rows.AddChild(UiKit.Text("You carry no parts.", UiTheme.FontChip, UiTheme.TextDim));
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 4);
+        grid.AddThemeConstantOverride("v_separation", 4);
+        foreach (var (slot, title) in carried)
+        {
+            var chosen = _session.ConstructionSelectedSlot == slot;
+            var button = UiKit.ActionButton((chosen ? "> " : "") + title, "Build with this part only (click again for all)");
+            button.Name = "ConstructionSlot" + slot;
+            button.Pressed += () => _session.SelectConstructionSlot(_session.ConstructionSelectedSlot == slot ? null : slot);
+            grid.AddChild(button);
+            _constructionSlots.Add(button);
+        }
+        _rows.AddChild(grid);
+    }
     // Plan 362: a tile is a viewport with a world of its own, some ten milliseconds to make: at most one is made per refresh, so a window opened before the warm-up got to it never stops a frame
     // for all of them (the others are empty slots of the tile's size until their turn).
     private bool _tilesMissing;
@@ -265,8 +302,11 @@ public sealed partial class CrewPanel : DraggablePanel
     public void Refresh()
     {
         var model = CrewPanelModel.Build(_session, _goOutsideKeyName());
-        if (model.Signature != _shown || _tilesMissing)
+        // Plan 1460: construction mode adds rows (status, the carried parts); they follow the mode, the lift limit, what is carried and what is in hand.
+        var construction = model.Mode == CrewPanelMode.Outside ? ConstructionSignature() : "";
+        if (model.Signature != _shown || construction != _constructionShown || _tilesMissing)
         {
+            _constructionShown = construction;
             _shown = model.Signature;
             _header.Text = model.Header;
             Rebuild(model);
@@ -318,6 +358,12 @@ public sealed partial class CrewPanel : DraggablePanel
                 // Inventory step 7: the EVA science run needs a kit in the person's inventory; without one the button is there but disabled, with the reason as its tooltip.
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId))
                     AddEvaButton("EvaScience", "EVA Science", "Perform EVA science with the kit you carry", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaScienceExperimentId));
+                // Plan 1460: EVA construction mode (the wiki's crane hook), for an engineer; the others see the button disabled with the reason.
+                AddEvaButton("Construction", _session.ConstructionMode ? "Leave construction mode" : "Construction",
+                    "Attach, move and take off parts of a craft within reach (engineers only)",
+                    () => _session.ConstructionMode ? null : _session.ConstructionRefusal(),
+                    () => _session.SetConstructionMode(!_session.ConstructionMode));
+                AddConstructionRows();
                 break;
             case CrewPanelMode.Aboard:
                 var rows = new Dictionary<string, CrewPanelRow>();

@@ -238,6 +238,7 @@ public sealed partial class DemoFreePlaySession
             return;
         var entry = World.Vessels[vesselIndex];
         AddRepairActions(actions, vesselIndex, partInstanceId); // plan 430
+        AddConstructionActions(actions, vesselIndex, partInstanceId); // plan 1460
         if (IsWorldItem(vesselIndex)) // inventory step 6
         {
             var takeWhy = TakeItemRefusal(vesselIndex);
