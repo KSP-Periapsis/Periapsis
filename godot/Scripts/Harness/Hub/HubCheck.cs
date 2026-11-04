@@ -733,7 +733,10 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         _report["runwayHeadingErrorDegrees"] = error;
         _report["runwayCraftLaunched"] = Path.GetFileNameWithoutExtension(flight.LastLaunchedCraft ?? "");
         Check(!flight.HubActive, "picking a craft must leave the hub");
-        Check(session.VesselCount == 1, $"Aeris 4A must be the one vessel, got {session.VesselCount}");
+        // Plan 794: a launch adds a craft and never removes the others, so the Kerbal X left standing on the pad by the pad flight stays beside Aeris 4A;
+        // only the owner's path (CrewFlow: no pad flight first) has Aeris 4A alone.
+        var expectedVessels = CrewFlowOn ? 1 : 2;
+        Check(session.VesselCount == expectedVessels, $"Aeris 4A must be launched beside the pad flight's Kerbal X ({expectedVessels} vessel(s)), got {session.VesselCount}");
         Check(session.PrimaryLaunchSite == (PickerSite?.ToString() ?? "Runway"), $"the launch site must be {PickerSite?.ToString() ?? "the runway"}, got '{session.PrimaryLaunchSite}'");
         Check(session.IsLanded, "Aeris 4A must stand on the runway");
         // The sim aims a runway launch along the tier 3 strip (DemoFreePlaySession.StockRunway* constants); another tier's runway is a different strip, so the heading is only a check at tier 3.
