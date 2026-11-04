@@ -61,7 +61,7 @@ public sealed partial class CataloguePanel : Control
         if (_sortDropdown is not null && _sortDropdown.Selected != (int)key)
             _sortDropdown.Select((int)key);
         if (_sortDirection is not null)
-            _sortDirection.Text = descending ? Txt.Get("#PERI_cat_desc") : Txt.Get("#PERI_cat_asc");
+            UiKit.RefreshGlyph(_sortDirection);
         Rebuild();
     }
 
@@ -439,6 +439,8 @@ public sealed partial class CataloguePanel : Control
         _showHidden = show;
         if (_showHiddenButton is not null && _showHiddenButton.ButtonPressed != show)
             _showHiddenButton.SetPressedNoSignal(show);
+        if (_showHiddenButton is not null)
+            UiKit.RefreshGlyph(_showHiddenButton);
         Rebuild();
     }
 
@@ -492,11 +494,10 @@ public sealed partial class CataloguePanel : Control
         _showLockedButton.Toggled += on => SetShowLocked(on);
         column.AddChild(_showLockedButton);
         // Plan 1452: a game can hide single parts from its editor (right click on a tile); this toggle lists them again, dimmed, so a right click shows one.
-        _showHiddenButton = UiKit.ActionButton(Txt.Get("#PERI_cat_show_hidden_parts"), Txt.Get("#PERI_cat_also_list_the_parts_this_game_hides"));
-        _showHiddenButton.Name = "ShowHidden";
-        _showHiddenButton.ToggleMode = true;
+        // Plan 1479: an eye icon at the end of the sort row (a full-width text button took the list's height); crossed out while hidden parts are not listed.
+        _showHiddenButton = UiKit.GlyphButton("ShowHidden", Txt.Get("#PERI_cat_show_hidden_parts") + ": " + Txt.Get("#PERI_cat_also_list_the_parts_this_game_hides"), true,
+            (icon, button, s, tint) => UiKit.DrawEye(icon, s, tint, button.ButtonPressed));
         _showHiddenButton.Toggled += on => SetShowHidden(on);
-        column.AddChild(_showHiddenButton);
         // Plan 412: a row of size chips (the parts' bulkhead profiles); any number on, combined with the category and the search.
         _sizeChips = PartSizeRules.ChipsFor(_parts);
         // Plan 1230: the sort control sits in one row with the size filter: the key (name, mass, cost, size) and an ascending/descending toggle.
@@ -533,10 +534,12 @@ public sealed partial class CataloguePanel : Control
             SetSort((PartSortKey)(int)index, SessionSortDescending);
         };
         filterRow.AddChild(_sortDropdown);
-        _sortDirection = UiKit.ActionButton(SessionSortDescending ? Txt.Get("#PERI_cat_desc") : Txt.Get("#PERI_cat_asc"), Txt.Get("#PERI_cat_switch_between_ascending_and_descend"));
-        _sortDirection.Name = "SortDirection";
+        // Plan 1479: the direction is an arrow (up: ascending, down: descending), not the words Asc and Desc.
+        _sortDirection = UiKit.GlyphButton("SortDirection", Txt.Get("#PERI_cat_switch_between_ascending_and_descend"), false,
+            (icon, _, s, tint) => UiKit.DrawArrow(icon, s, UiTheme.Text, !SessionSortDescending));
         _sortDirection.Pressed += () => SetSort(SessionSortKey, !SessionSortDescending);
         filterRow.AddChild(_sortDirection);
+        filterRow.AddChild(_showHiddenButton);
         column.AddChild(UiKit.HorizontalDivider());
 
         _grid = new GridContainer { Columns = UiTheme.EditorTileColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };

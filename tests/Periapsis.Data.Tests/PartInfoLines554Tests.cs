@@ -49,6 +49,19 @@ public class PartInfoLines554Tests
         Assert.Contains("Burns LiquidFuel, Oxidizer", lines);
     }
 
+    [Fact]
+    public void Wing_and_control_surface_list_their_lift_number()
+    {
+        var wing = PartDefinition.Parse("PART\n{\n name = w\n mass = 0.1\n MODULE\n {\n  name = ModuleLiftingSurface\n  deflectionLiftCoeff = 3.5\n }\n}\n");
+        Assert.Contains("Relative wing area 3.5", PartInfoLines.For(wing, "Wing"));
+        var elevon = PartDefinition.Parse("PART\n{\n name = e\n mass = 0.1\n MODULE\n {\n  name = ModuleControlSurface\n  deflectionLiftCoeff = 1.2\n  ctrlSurfaceArea = 0.25\n  ctrlSurfaceRange = 15\n  actuatorSpeed = 40\n }\n}\n");
+        var lines = PartInfoLines.For(elevon, "Elevon");
+        Assert.Contains("Relative wing area 1.2", lines);
+        Assert.Contains("Control surface portion 25 %", lines);
+        Assert.Contains("Max deflection 15 °", lines);
+        Assert.Contains("Actuator speed 40 °/s", lines);
+    }
+
     private static IReadOnlyList<string> Antenna(string type, string power, string? combinable)
     {
         var def = PartDefinition.Parse("PART\n{\n name = a\n mass = 0.1\n MODULE\n {\n  name = ModuleDataTransmitter\n  antennaType = " + type

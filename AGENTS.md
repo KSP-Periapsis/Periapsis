@@ -136,6 +136,7 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
 - It references `sim/` and `data/` as project references (`net8.0`), so there is **no sync step**, and
   modern C# is allowed there.
 - **New map or flight toggles go into the right-hand menu (the tool rail), not as new standalone buttons** (owner, 2026-10-27, plan 689). A map overlay is one `OverlayRegistry.Register` call (`MapView.Overlays`, listed by the rail's Overlays tool).
+- **Compact controls (toggles, sort direction, filters) use an icon with a tooltip, not a text word** (owner, 2026-11-04): less room, less to translate. `UiKit.GlyphButton` draws one (`DrawEye`, `DrawArrow`).
 - It needs the **double-precision** Godot build from `godot/build-engine.ps1`/`.sh`, whose packages land in
   `godot/.nuget-local/`. Never let it restore Godot packages from nuget.org: those are single-precision
   builds under the same version number. `godot/nuget.config` enforces this; do not loosen it.

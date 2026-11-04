@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 
@@ -23,6 +24,7 @@ public sealed partial class EditorCheck
     private const double PreviewTimeoutSeconds = 90.0;
 
     private bool _catalogueMode;
+    private Func<IReadOnlySet<string>?>? _iconRowHidden;
     private readonly List<double> _generatingFrames = new();
     private readonly List<double> _idleFrames = new();
     private readonly Dictionary<string, object?> _categoryReport = new();
@@ -46,6 +48,48 @@ public sealed partial class EditorCheck
             _report["categoriesWithInstallGlyph"] = categories.Count(c => Editor.Catalogue.CategoryHasGlyph(c));
             _report["perCategory"] = _categoryReport;
             Shot("editor-catalogue-first.png");
+        });
+        // Plan 1479: the sort row is icons (direction arrow, hidden-parts eye with tooltips) and a wing's hover card lists its lift number.
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            var direction = catalogue.FindChild("SortDirection", true, false) as Button;
+            Check(direction is { Text: "" } && !string.IsNullOrEmpty(direction.TooltipText) && direction.GetNodeOrNull<Control>("Glyph") is not null, "the sort direction is an icon button with a tooltip and no text");
+            var eye = catalogue.FindChild("ShowHidden", true, false) as Button;
+            Check(eye is { Text: "" } && !string.IsNullOrEmpty(eye.TooltipText), "the show-hidden toggle is an icon button with a tooltip and no text");
+            if (eye is not null && direction is not null)
+                Check(eye.GetParent() == direction.GetParent(), "the show-hidden toggle sits in the sort row, not on a row of its own");
+            var wing = Editor.PartCatalogue.ListedParts.FirstOrDefault(p => p.SourceNode.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name").Contains("ModuleLiftingSurface")));
+            Check(wing is not null, "the install lists a wing");
+            if (wing is not null)
+            {
+                var card = PartInfoLines.Card(wing, wing.Name);
+                Check(card.Rows.Any(r => r.Label == Txt.Get("#PERI_pi_wing_area")), "a wing's info card lists its relative wing area");
+                _report["wingCard"] = card.Rows.Select(r => r.Label + " " + r.Value).ToArray();
+                var layer = new CanvasLayer { Layer = 150, Name = "WingCardShot" };
+                var holder = new Control { Position = new Vector2(420, 120) };
+                holder.AddChild(Periapsis.GodotHead.Ui.PartInfoCardView.Build(card));
+                layer.AddChild(holder);
+                _flow.AddChild(layer);
+            }
+        });
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            catalogue.SelectCategory("Aero");
+            _iconRowHidden = catalogue.HiddenParts;
+            var victim = catalogue.ListedPartNames[0];
+            catalogue.HiddenParts = () => new HashSet<string>(StringComparer.Ordinal) { victim };
+            catalogue.RefreshAvailability();
+            catalogue.SetShowHidden(true);
+        });
+        Do(() =>
+        {
+            Shot("editor-catalogue-icons.png");
+            _flow.GetNodeOrNull("WingCardShot")?.QueueFree();
+            Editor.Catalogue.SetShowHidden(false);
+            Editor.Catalogue.HiddenParts = _iconRowHidden;
+            Editor.Catalogue.RefreshAvailability();
         });
         // Plan 1452: a game's hidden-parts list keeps a part out of the grid; "Show hidden parts" lists it again, dimmed; a right click asks to hide or show it.
         Do(() =>

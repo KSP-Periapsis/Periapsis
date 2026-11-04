@@ -459,6 +459,71 @@ public static class UiKit
         };
     }
 
+    /// <summary>
+    /// Plan 1479: a compact square button with a drawn glyph and a tooltip, for toggles, sort direction and filters (owner: an icon, not a word, in a compact control).
+    /// <paramref name="draw"/> paints the glyph into the square <c>icon</c> of side <c>size</c>, reading the button's state (<see cref="BaseButton.ButtonPressed"/> or its own); call
+    /// <see cref="RefreshGlyph"/> after the state changes. A toggle button is a <paramref name="toggle"/>.
+    /// </summary>
+    public static Button GlyphButton(string name, string tooltip, bool toggle, System.Action<Control, Button, float, Color> draw)
+    {
+        var side = UiTheme.Px(UiTheme.ActionButtonHeight);
+        var button = new Button
+        {
+            Name = name,
+            TooltipText = tooltip,
+            ToggleMode = toggle,
+            FocusMode = Control.FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(side, side),
+        };
+        var icon = new Control { Name = "Glyph", MouseFilter = Control.MouseFilterEnum.Ignore };
+        icon.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect, Control.LayoutPresetMode.KeepSize, (int)(side * 0.2f));
+        icon.Draw += () =>
+        {
+            var s = (float)Mathf.Min(icon.Size.X, icon.Size.Y);
+            draw(icon, button, s, button.ButtonPressed ? UiTheme.Text : UiTheme.TextDim);
+        };
+        button.AddChild(icon);
+        button.Pressed += () => Clicked?.Invoke();
+        return button;
+    }
+
+    /// <summary>Plan 1479: redraws the glyph of a <see cref="GlyphButton"/> after its state changed.</summary>
+    public static void RefreshGlyph(Button button) => button.GetNodeOrNull<Control>("Glyph")?.QueueRedraw();
+
+    /// <summary>Plan 1479: draws an eye (open: shown; crossed out: hidden things are not listed) into the square <paramref name="s"/>.</summary>
+    public static void DrawEye(Control icon, float s, Color tint, bool open)
+    {
+        var line = Mathf.Max(1.5f, s * 0.1f);
+        var mid = new Vector2(s * 0.5f, s * 0.5f);
+        var upper = new Vector2[13];
+        var lower = new Vector2[13];
+        for (var i = 0; i < 13; i++)
+        {
+            var t = i / 12f;
+            var x = s * 0.04f + t * s * 0.92f;
+            var h = Mathf.Sin(t * (float)Mathf.Pi) * s * 0.3f;
+            upper[i] = new Vector2(x, mid.Y - h);
+            lower[i] = new Vector2(x, mid.Y + h);
+        }
+        icon.DrawPolyline(upper, tint, line, true);
+        icon.DrawPolyline(lower, tint, line, true);
+        icon.DrawCircle(mid, s * 0.14f, tint);
+        if (!open)
+            icon.DrawLine(new Vector2(s * 0.12f, s * 0.92f), new Vector2(s * 0.88f, s * 0.08f), tint, line, true);
+    }
+
+    /// <summary>Plan 1479: draws an arrow pointing up or down (the sort direction) into the square <paramref name="s"/>.</summary>
+    public static void DrawArrow(Control icon, float s, Color tint, bool up)
+    {
+        var line = Mathf.Max(1.5f, s * 0.12f);
+        var x = s * 0.5f;
+        var tail = up ? s * 0.92f : s * 0.08f;
+        var tip = up ? s * 0.08f : s * 0.92f;
+        var dir = up ? 1f : -1f;
+        icon.DrawLine(new Vector2(x, tail), new Vector2(x, tip + dir * s * 0.2f), tint, line, true);
+        icon.DrawColoredPolygon(new[] { new Vector2(x - s * 0.3f, tip + dir * s * 0.38f), new Vector2(x + s * 0.3f, tip + dir * s * 0.38f), new Vector2(x, tip) }, tint);
+    }
+
     /// <summary>Plan 386: the radar-altitude icon, drawn: an arrow pointing down onto a ground line. <paramref name="size"/> is unscaled pixels.</summary>
     public static Control RadarIcon(float size, Color? color = null)
     {
@@ -773,9 +838,17 @@ public static class UiKit
         body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
         head.Pressed += () =>
         {
-            Clicked?.Invoke();
+            // Plan 1479: the fold comes first and the click sound is guarded: a sound that throws (a stopped player, a missing clip) must not leave the section shut.
             body.Visible = !body.Visible;
             head.Text = SectionHeaderText(title, body.Visible);
+            try
+            {
+                Clicked?.Invoke();
+            }
+            catch (System.Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] click sound failed: {ex.Message}");
+            }
             toggled?.Invoke(body.Visible);
         };
         box.AddChild(head);

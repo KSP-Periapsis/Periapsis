@@ -123,6 +123,21 @@ public static class PartInfoLines
                         rows.Add(new(T("#PERI_pi_comb_exp"), F(exp, 2)));
                 }
                 break;
+            case "ModuleLiftingSurface":
+            case "ModuleControlSurface":
+                // The original's part info: the relative wing area (the config's deflectionLiftCoeff), and for a control surface its portion, deflection and actuator speed.
+                if (Number(module, "deflectionLiftCoeff") is { } area)
+                    rows.Add(new(T("#PERI_pi_wing_area"), F(area, 2)));
+                if (First(module, "name") == "ModuleControlSurface")
+                {
+                    if (Number(module, "ctrlSurfaceArea") is { } portion)
+                        rows.Add(new(T("#PERI_pi_cs_portion"), F(portion * 100, 0) + " %"));
+                    if (Number(module, "ctrlSurfaceRange") is { } range)
+                        rows.Add(new(T("#PERI_pi_cs_deflection"), F(range, 0) + " °"));
+                    if (Number(module, "actuatorSpeed") is { } speed)
+                        rows.Add(new(T("#PERI_pi_cs_speed"), F(speed, 0) + " °/s"));
+                }
+                break;
             case "ModuleGenerator":
             case "ModuleAlternator":
                 foreach (var output in module.Nodes.Where(n => n.Name is "OUTPUT_RESOURCE" or "RESOURCE"))

@@ -27,6 +27,8 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
     private readonly Dictionary<string, object?> _report = new();
     private readonly List<string> _failures = new();
     private readonly List<Action> _steps = new();
+    private int _opened;
+    private string _expected = "";
     private BootFlow _flow = null!;
     private string _outDir = "";
     private string _saves = "";
@@ -180,6 +182,14 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
 
     private static void Press(BaseButton? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
 
+    /// <summary>Plan 1479: a real left click (move, press, release through the viewport) at the centre of the control, as a player's mouse does; whatever covers the control eats it.</summary>
+    private void RealClick(Control? control)
+    {
+        if (control is null)
+            return;
+        FlowCheckInput.Click(control.GetViewport(), control.GetGlobalRect().GetCenter());
+    }
+
     private ModChoiceDialog? Dialog => _flow.ModDialogNow;
 
     private static string[] Lines(ModChoiceDialog? d) => d?.Lines.ToArray() ?? Array.Empty<string>();
@@ -232,10 +242,33 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             Check(help.Count == 5 && help.All(l => l.Length > 10 && !l.StartsWith("#PERI", StringComparison.Ordinal)), "the help has its five text lines, all translated");
             Check(_menu.ModsOpenFolderButton is not null, "the help has an Open mods folder button");
             var opened = ExternalOpen.Opened.Count;
-            Press(_menu.ModsHelpHeader);
-            Check(_menu.ModsHelpBody is { Visible: true }, "pressing the header unfolds the help");
-            Press(_menu.ModsOpenFolderButton);
-            Check(ExternalOpen.Stub && ExternalOpen.Opened.Count == opened + 1 && ExternalOpen.Opened[^1] == expected, "the button hands the GameData folder to ExternalOpen (stubbed: nothing opened)");
+            _report["helpHeaderRect"] = new[] { _menu.ModsHelpHeader!.GetGlobalRect().Position.X, _menu.ModsHelpHeader.GetGlobalRect().Position.Y, _menu.ModsHelpHeader.GetGlobalRect().Size.X, _menu.ModsHelpHeader.GetGlobalRect().Size.Y };
+            _opened = opened;
+            _expected = expected;
+            // A player's mouse rests on the header for a while (the tooltip shows) before the click: hover for three steps.
+            FlowCheckInput.Motion(_menu.GetViewport(), _menu.ModsHelpHeader.GetGlobalRect().GetCenter());
+        });
+        _steps.Add(() => FlowCheckInput.Motion(_menu!.GetViewport(), _menu.ModsHelpHeader!.GetGlobalRect().GetCenter()));
+        _steps.Add(() =>
+        {
+            var hover = _menu!.GetViewport().GuiGetHoveredControl()?.GetPath().ToString() ?? "none";
+            _report["hoverOnHeader"] = hover;
+            Check(hover.EndsWith("ModsHelpHeader", StringComparison.Ordinal), "the control under the pointer on the header is the header, not " + hover);
+            RealClick(_menu.ModsHelpHeader);
+            Check(_menu.ModsHelpBody is { Visible: true }, "a real mouse click on the header unfolds the help (control under the pointer: " + hover + ")");
+        });
+        _steps.Add(() =>
+        {
+            // A click sound that throws must not keep the section shut: fold it again with a failing sound, then restore.
+            var savedClicked = UiKit.Clicked;
+            UiKit.Clicked = () => throw new InvalidOperationException("sound player stopped");
+            RealClick(_menu!.ModsHelpHeader);
+            var foldedWithBadSound = _menu.ModsHelpBody is { Visible: false };
+            RealClick(_menu.ModsHelpHeader);
+            UiKit.Clicked = savedClicked;
+            Check(foldedWithBadSound && _menu.ModsHelpBody is { Visible: true }, "the header folds and unfolds even when the click sound throws");
+            RealClick(_menu.ModsOpenFolderButton);
+            Check(ExternalOpen.Stub && ExternalOpen.Opened.Count == _opened + 1 && ExternalOpen.Opened[^1] == _expected, "a real click on the button hands the GameData folder to ExternalOpen (stubbed: nothing opened)");
         });
         _steps.Add(() =>
         {
@@ -250,8 +283,8 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
                 Finish();
                 return;
             }
-            Press(_menu.ModsHelpHeader);
-            Check(_menu.ModsHelpBody is { Visible: false }, "pressing the header again folds the help");
+            RealClick(_menu.ModsHelpHeader);
+            Check(_menu.ModsHelpBody is { Visible: false }, "a real click on the header again folds the help");
         });
         _steps.Add(() =>
         {
@@ -341,6 +374,12 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         _steps.Add(() =>
         {
             Check(_menu!.ModsPageVisible && !_menu.ModsRestartButton.Visible, "the main menu's mods page offers no restart while the ticks are the loaded set");
+            RealClick(_menu.ModsHelpHeader);
+            var hover = _menu.GetViewport().GuiGetHoveredControl()?.GetPath().ToString() ?? "none";
+            _report["hoverAfterMainPageClick"] = hover;
+            Check(_menu.ModsHelpBody is { Visible: true }, "from the main menu's mods page a real click on the header unfolds the help (control under the pointer: " + hover + ")");
+            RealClick(_menu.ModsHelpHeader);
+            Check(_menu.ModsHelpBody is { Visible: false }, "and folds it again");
             _menu.ModPanel.Box("ModBeta")!.ButtonPressed = !_menu.ModPanel.Box("ModBeta")!.ButtonPressed;
             Check(_menu.ModsRestartButton.Visible, "a different selection offers a restart");
             Shot("modlist-main-page.png");
