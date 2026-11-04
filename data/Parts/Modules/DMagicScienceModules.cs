@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using Periapsis.Data.Science;
+
+namespace Periapsis.Data.Parts.Modules;
+
+/// <summary>
+/// Plan 1476 (<b>[P]</b>): DMagic Orbital Science's science modules. Source of the rules: the mod's published code, https://github.com/DMagic1/Orbital-Science (<c>Source/Part Modules</c>), read as
+/// text on 2026-11-04; no binary was opened. <c>DMModuleScienceAnimate</c> is a subclass of the stock experiment module (same keys, same stored data, same dialogs) that adds an animation with
+/// deploy, retract and toggle events; the mod's other experiment modules (soil moisture, solar collector, X-ray, bio drill, bathymetry, rover goo and mat, recon scope, SIGINT, the Universal
+/// Storage variants) are subclasses of it that change only where the vessel counts as being (<c>getSituation</c> / <c>getBiome</c>), a refusal (<c>canConduct</c>) or what the animation does.
+/// This definition therefore maps each of them to the stock <c>ModuleScienceExperiment</c> (every key it shares with the stock module is copied) and, when the module names a clip, a
+/// <c>ModuleAnimateGeneric</c> (the clip plays when the experiment runs and is closed when it is reset: plan 412), so the stock science run, dialogs, containers, transmission, labs and saves
+/// treat the part as the stock thing.
+/// <para>
+/// What changes the run is written into the stock node as <c>periapsisRule</c> (<see cref="ScienceModuleRules"/>). <b>[H] gaps:</b> the animation timing keys (<c>experimentWaitForAnimation</c>,
+/// <c>waitForAnimationTime</c>, <c>keepDeployedMode</c>, <c>oneWayAnimation</c>, <c>animSpeed</c>) are not read: the result is recorded at once and the clip follows the deploy state; several
+/// stored samples (<c>experimentLimit</c> above 1) hold one; <c>asteroidReports</c> files nothing under an asteroid; the bio drill's Eve doubling, the bathymetry depth and the part-breaking of
+/// the SIGINT dish are not simulated; <c>DMSoilMoisture</c>'s antenna scalar and the Universal Storage ray transform are cosmetic.
+/// </para>
+/// </summary>
+public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
+{
+    // The keys the stock experiment module reads (ScienceExperimentModules.Read) that the mod's subclass shares under the same name.
+    private static readonly string[] SharedKeys =
+    {
+        "experimentID", "xmitDataScalar", "dataIsCollectable", "usageReqMaskInternal", "usageReqMaskExternal", "collectActionName", "resettable", "resettableOnEVA",
+        "rerunnable", "resetActionName", "experimentActionName", "reviewActionName", "useStaging", "useActionGroups", "hideUIwhenUnavailable", "interactionRange",
+        "customFailMessage", "situationMask",
+    };
+
+    private readonly string _name;
+    private readonly string? _rule;
+
+    /// <summary>A definition of <paramref name="name"/> whose stock experiment carries <paramref name="rule"/> (null: the plain run).</summary>
+    public DMagicScienceModuleDefinition(string name, string? rule = null)
+    {
+        _name = name;
+        _rule = rule;
+    }
+
+    /// <inheritdoc />
+    public override string Name => _name;
+
+    /// <inheritdoc />
+    public override IReadOnlyList<ConfigNode> StockEquivalents(ConfigNode module)
+    {
+        // A soil moisture probe flagged noScience is only the antenna: no experiment.
+        if (ModuleBehaviourRegistry.Bool(module, "noScience", false) || ModuleBehaviourRegistry.Text(module, "experimentID") is null)
+            return Array.Empty<ConfigNode>();
+        var list = new List<ConfigNode>(2);
+        var experiment = new ConfigNode("MODULE");
+        experiment.Add(new ConfigPair("name", ScienceExperimentModules.ModuleName));
+        foreach (var key in SharedKeys)
+        {
+            // The mod's field defaults for who may use it are -1 (anyone), inside and outside; the stock reading of an absent key is 0 (nobody).
+            var value = ModuleBehaviourRegistry.Text(module, key) ?? (key is "usageReqMaskInternal" or "usageReqMaskExternal" ? "-1" : null);
+            if (value is not null)
+                experiment.Add(new ConfigPair(key, value));
+        }
+        if (_rule is not null)
+            experiment.Add(new ConfigPair(ScienceModuleRules.RuleKey, _rule));
+        experiment.SourceFile = module.SourceFile;
+        list.Add(experiment);
+        if (ModuleBehaviourRegistry.Text(module, "animationName") is { } clip)
+        {
+            var animation = new ConfigNode("MODULE");
+            animation.Add(new ConfigPair("name", DMagicScienceModules.AnimateGenericName));
+            animation.Add(new ConfigPair("animationName", clip));
+            animation.Add(new ConfigPair("startEventGUIName", ModuleBehaviourRegistry.Text(module, "startEventGUIName") ?? "Deploy"));
+            animation.Add(new ConfigPair("endEventGUIName", ModuleBehaviourRegistry.Text(module, "endEventGUIName") ?? "Retract"));
+            animation.SourceFile = module.SourceFile;
+            list.Add(animation);
+        }
+        return list;
+    }
+}
+
+/// <summary>
+/// Plan 1476: a DMagic module that only shows readings the part window of the original draws on the model (the magnetometer boom's field readout, the environment sensors' needles): known, with
+/// no behaviour of its own. Registering it keeps the part out of the unsupported-module report; the experiment the same part carries is a <see cref="DMagicScienceModuleDefinition"/>.
+/// </summary>
+public sealed class DMagicReadoutModuleDefinition : ModuleBehaviourDefinition
+{
+    private readonly string _name;
+
+    /// <summary>A readout-only module of <paramref name="name"/>.</summary>
+    public DMagicReadoutModuleDefinition(string name) => _name = name;
+
+    /// <inheritdoc />
+    public override string Name => _name;
+}
+
+/// <summary>Plan 1476: the DMagic Orbital Science module definitions, registered by <see cref="ModuleBehaviourRegistry"/>.</summary>
+public static class DMagicScienceModules
+{
+    /// <summary>The stock animation module the stock equivalent writes (a byte-matched data literal).</summary>
+    public const string AnimateGenericName = "ModuleAnimateGeneric";
+
+    /// <summary>Every definition of the mod's supported modules.</summary>
+    public static IReadOnlyList<ModuleBehaviourDefinition> All { get; } = new ModuleBehaviourDefinition[]
+    {
+        new DMagicScienceModuleDefinition("DMModuleScienceAnimate"),
+        new DMagicScienceModuleDefinition("DMUniversalStorageScience"),
+        new DMagicScienceModuleDefinition("DMSoilMoisture"),
+        new DMagicScienceModuleDefinition("DMUniversalStorageSoilMoisture"),
+        new DMagicScienceModuleDefinition("DMSolarCollector"),
+        new DMagicScienceModuleDefinition("DMUniversalStorageSolarCollector"),
+        new DMagicScienceModuleDefinition("DMRoverGooMat"),
+        new DMagicScienceModuleDefinition("DMXRayDiffract"),
+        new DMagicScienceModuleDefinition("DMBioDrill", ScienceModuleRules.AtmosphereOrListedBody),
+        new DMagicScienceModuleDefinition("DMBathymetry", ScienceModuleRules.Bathymetry),
+        new DMagicScienceModuleDefinition("DMReconScope", ScienceModuleRules.SpaceScalePrefix + "5"),
+        new DMagicScienceModuleDefinition("DMSIGINT", ScienceModuleRules.SpaceScalePrefix + "10"),
+        new DMagicReadoutModuleDefinition("DMMagBoomModule"),
+        new DMagicReadoutModuleDefinition("DMEnviroSensor"),
+    };
+}

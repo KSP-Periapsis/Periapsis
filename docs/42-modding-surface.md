@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 29 |
+| Plugin modules with a behaviour (module registry) | 43 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -84,6 +84,20 @@ never makes a part fail to load.
 | Module name | Pack | Behaviour | Config keys read |
 |---|---|---|---|
 | `AnimatedIntake` | Near Future Aeronautics | Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open | CloseAnimationName |
+| `DMBathymetry` | DMagic Orbital Science | As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated) | the DMModuleScienceAnimate keys |
+| `DMBioDrill` | DMagic Orbital Science | As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied | the DMModuleScienceAnimate keys |
+| `DMEnviroSensor` | DMagic Orbital Science | Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate | sensorType |
+| `DMMagBoomModule` | DMagic Orbital Science | Accepted: the field readout of the boom has no behaviour here; the boom's experiment is a DMModuleScienceAnimate | none |
+| `DMModuleScienceAnimate` | DMagic Orbital Science | Stock equivalent: a stock experiment (the keys it shares are copied) plus a deploy clip the experiment opens and the reset closes; animation timing, several stored samples and asteroid reports are not read | experimentID, animationName, xmitDataScalar, dataIsCollectable, rerunnable, usageReqMaskInternal, usageReqMaskExternal, interactionRange, experimentActionName, resetActionName, collectActionName, customFailMessage |
+| `DMReconScope` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied | the DMModuleScienceAnimate keys |
+| `DMRoverGooMat` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the sample clips are not played) | the DMModuleScienceAnimate keys |
+| `DMSIGINT` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; breaking of the dish and the survey contracts are not applied | the DMModuleScienceAnimate keys |
+| `DMSoilMoisture` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the transmission switch and dish spin are cosmetic); noScience makes it only an antenna | the DMModuleScienceAnimate keys, noScience |
+| `DMSolarCollector` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the looping clip is not played) | the DMModuleScienceAnimate keys |
+| `DMUniversalStorageScience` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the ray transform for the storage rack is cosmetic) | the DMModuleScienceAnimate keys |
+| `DMUniversalStorageSoilMoisture` | DMagic Orbital Science | Same as DMSoilMoisture | the DMModuleScienceAnimate keys, noScience |
+| `DMUniversalStorageSolarCollector` | DMagic Orbital Science | Same as DMSolarCollector | the DMModuleScienceAnimate keys |
+| `DMXRayDiffract` | DMagic Orbital Science | Same as DMModuleScienceAnimate; the drill's ground contact is the experiment's landed situation | the DMModuleScienceAnimate keys |
 | `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
 | `ModuleAdvancedColorChanger` | Near Future Spacecraft | Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module | shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes |

@@ -44,6 +44,31 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private Periapsis.Sim.Bodies.BiomeResult? ScienceBiome() => BiomeOfVessel(PrimaryVesselIndex);
 
+    /// <summary>
+    /// Plan 1476: where experiment module <paramref name="m"/> counts the controlled vessel as being: the situation and the biome key its subject is filed under. An ordinary module reads
+    /// <see cref="CurrentScienceSituation"/> and the biome under the vessel; a plugin module with a rule (<see cref="ScienceModuleRules"/>) reads them its own way. Null when no situation applies.
+    /// </summary>
+    private (ScienceSituation Situation, string? BiomeKey)? ScienceViewFor(ScienceExperimentModule m)
+    {
+        var rule = m.Rule;
+        if (rule is not null && ScienceBodies is { } table && TryGetPrimaryRelativeState(out _, out var body))
+        {
+            var scale = ScienceModuleRules.SpaceScale(rule);
+            if (System.Math.Abs(scale - 1.0) > 1e-9 && TryGetPrimaryAltitudes(out _, out var seaLevelMetres))
+            {
+                var input = table.InputFor(body.Name ?? "", seaLevelMetres, IsVesselLanded(PrimaryVesselIndex), IsSplashed, body.AtmosphereTopAltitude ?? 0.0);
+                input = input with { SpaceThresholdMetres = input.SpaceThresholdMetres * scale };
+                return (ScienceSituations.Classify(input), ScienceBiome()?.Key);
+            }
+            if (ScienceModuleRules.IsBathymetry(rule))
+            {
+                var sea = IsSplashed;
+                return (sea ? ScienceSituation.Splashed : ScienceSituation.InSpaceHigh, sea ? (ScienceBiome()?.Key ?? "") + ScienceModuleRules.ShallowSuffix : null);
+            }
+        }
+        return CurrentScienceSituation() is { } situation ? (situation, ScienceBiome()?.Key) : null;
+    }
+
     /// <summary>The subject of experiment <paramref name="experimentId"/> for the controlled vessel now (plan 404), or null.</summary>
     public ScienceSubject? CurrentScienceSubject(string experimentId)
     {

@@ -346,16 +346,21 @@ public sealed partial class DemoFreePlaySession
 
     private string? SituationRefusal(ExperimentDefinition def, ScienceExperimentModule m)
     {
-        if (CurrentScienceSituation() is not { } situation || !TryGetPrimaryRelativeState(out _, out var body))
+        if (ScienceViewFor(m) is not { } view || !TryGetPrimaryRelativeState(out _, out var body))
             return "no situation";
+        var situation = view.Situation;
+        // Plan 1476: a plugin experiment states its own refusal text for a situation it cannot run in.
+        string Say(string generic) => m.CustomFailMessage is { Length: > 0 } custom ? custom : generic;
         switch (ScienceSubjects.Availability(def, situation, (body.AtmosphereTopAltitude ?? 0.0) > 0))
         {
-            case ExperimentAvailability.WrongSituation: return "not in this situation";
-            case ExperimentAvailability.NeedsAtmosphere: return "needs an atmosphere";
-            case ExperimentAvailability.NeedsNoAtmosphere: return "needs vacuum";
+            case ExperimentAvailability.WrongSituation: return Say("not in this situation");
+            case ExperimentAvailability.NeedsAtmosphere: return Say("needs an atmosphere");
+            case ExperimentAvailability.NeedsNoAtmosphere: return Say("needs vacuum");
         }
         if (m.SituationMask is int mask && (mask & (int)situation) == 0)
-            return "not in this situation";
+            return Say("not in this situation");
+        if (ScienceModuleRules.BodyRefusal(m.Rule, body.Name ?? "", (body.AtmosphereTopAltitude ?? 0.0) > 0) is { } bodyWhy)
+            return Say(bodyWhy);
         return null;
     }
 
@@ -407,9 +412,9 @@ public sealed partial class DemoFreePlaySession
         if (SituationRefusal(def, m) is { } why)
             return why;
         // Plan 418: a vessel holds one result per subject, wherever it sits aboard.
-        var biomeKey = ScienceBiome()?.Key;
+        var view = ScienceViewFor(m)!.Value;
         TryGetPrimaryRelativeState(out _, out var primaryBody);
-        var subjectId = ScienceSubjects.Build(def, primaryBody.Name ?? "", CurrentScienceSituation()!.Value, biomeKey).Id;
+        var subjectId = ScienceSubjects.Build(def, primaryBody.Name ?? "", view.Situation, view.BiomeKey).Id;
         return HeldSubject(vesselIndex, subjectId) is { } held ? DuplicateMessage(held) : null;
     }
 
@@ -426,9 +431,10 @@ public sealed partial class DemoFreePlaySession
         var modules = ExperimentModulesOf(part.PartName);
         if (module < 0 || module >= modules.Count || ScienceExperiments?.Find(modules[module].ExperimentId) is not { } def)
             return null;
-        if (CurrentScienceSituation() is not { } situation || !TryGetPrimaryRelativeState(out _, out var body) || SituationRefusal(def, modules[module]) is not null)
+        if (ScienceViewFor(modules[module]) is not { } view || !TryGetPrimaryRelativeState(out _, out var body) || SituationRefusal(def, modules[module]) is not null)
             return null;
-        var subjectId = ScienceSubjects.Build(def, body.Name ?? "", situation, ScienceBiome()?.Key).Id;
+        var situation = view.Situation;
+        var subjectId = ScienceSubjects.Build(def, body.Name ?? "", situation, view.BiomeKey).Id;
         if (HeldSubject(vesselIndex, subjectId) is not null)
             return 0.0;
         return ledger.Preview(ScienceEventKind.Transmitted, def.Id, body.Name ?? "", situation, subjectId, def.BaseValue * def.DataScale, 1.0);
@@ -457,10 +463,11 @@ public sealed partial class DemoFreePlaySession
         TryFindPart(entry, partId, out var part);
         var m = ExperimentModulesOf(part.PartName)[module];
         var def = ScienceExperiments!.Find(m.ExperimentId)!;
-        var situation = CurrentScienceSituation()!.Value;
+        var view = ScienceViewFor(m)!.Value;
+        var situation = view.Situation;
         TryGetPrimaryRelativeState(out _, out var body);
         var bodyName = body.Name ?? "";
-        var subject = ScienceSubjects.Build(def, bodyName, situation, ScienceBiome()?.Key);
+        var subject = ScienceSubjects.Build(def, bodyName, situation, view.BiomeKey);
         var data = new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, m.TransmitScalar ?? 1.0,
             ScienceResultText.Pick(def, subject) ?? "", bodyName, situation);
         // Plan 648: the value the result is worth now (before it is held, which would read 0), for the notification.

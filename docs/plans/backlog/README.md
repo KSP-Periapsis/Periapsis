@@ -14,6 +14,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`upscalers-and-frame-generation`](upscalers-and-frame-generation.md) | DLSS (NVIDIA's Godot fork), FSR 3 frame generation, driver-side options; revisit after FSR 2.2 |
 | [`robotics-aero-on-links`](robotics-aero-on-links.md) | Engines and joint load on a moving link at their own points (plan 449 loads a joint with the whole vessel's specific force only; the link's air velocity is done, plan 682; owner chose to leave the load side) |
 | [`language-support`](language-support.md) | Game, mod and our own UI text in the player's language (owner, 2026-11-02); take it when the rest of the queue is empty |
-| [`mod-support-queue`](mod-support-queue.md) | The modules of the modded test copy that plans 1452 and 1464 left unbuilt (multi-jettison, the WBI sample arm and crane servos, the hidden legacy reactors) |
+| [`mod-support-queue`](mod-support-queue.md) | The modules of the modded test copy that plans 1452 and 1464 left unbuilt (multi-jettison, the WBI sample arm and crane servos, the hidden legacy reactors) and plan 1476 (DMagic's anomaly, asteroid and seismic modules) |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).

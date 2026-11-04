@@ -601,7 +601,10 @@ public partial class Boot : Node3D
         if (AsymmetricPhysicsCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
             craft = AsymmetricPhysicsCheck.WriteCraft(outDir);
         // Plan 405: the science scenario flies a probe with a pod, goo and sensors on the pad (script pad) or a vehicle with a low seat (script eva).
-        if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
+        // Plan 1476: script dmagic flies a pod with DMagic's magnetometer boom (needs the modded copy as the install).
+        if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null && ReadArg(args, "-science-script") is "dmagic")
+            craft = ScienceCheck.WriteDMagicCraft(outDir);
+        else if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
             craft = ReadArg(args, "-science-script") is "eva" or "kits" or "construction"
                 ? System.IO.Path.Combine(roots.InstallRoot, "Ships", "SPH", "Aeris 4A.craft")
                 : System.IO.Path.Combine(roots.InstallRoot, "Ships", "VAB", "Science Jr.craft");

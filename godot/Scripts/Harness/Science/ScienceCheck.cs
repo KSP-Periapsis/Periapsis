@@ -62,8 +62,10 @@ public sealed partial class ScienceCheck
         _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "kits", StringComparison.OrdinalIgnoreCase) ? "kits"
             : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : string.Equals(script, "transmit", StringComparison.OrdinalIgnoreCase) ? "transmit"
             : string.Equals(script, "transmitall", StringComparison.OrdinalIgnoreCase) ? "transmitall" : string.Equals(script, "lab", StringComparison.OrdinalIgnoreCase) ? "lab"
-            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction" : "pad";
-        if (_scriptName == "construction")
+            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction" : string.Equals(script, "dmagic", StringComparison.OrdinalIgnoreCase) ? "dmagic" : "pad";
+        if (_scriptName == "dmagic")
+            BuildDMagicScript();
+        else if (_scriptName == "construction")
             BuildConstructionScript();
         else if (_scriptName == "eva")
             BuildEvaScript();

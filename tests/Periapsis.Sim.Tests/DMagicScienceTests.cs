@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
+using Periapsis.Data.Science;
+using Periapsis.Data.Tests;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Science;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 1476: DMagic Orbital Science's science modules (<see cref="DMagicScienceModules"/>), their situation rules and the census of the modded copy.</summary>
+public class DMagicScienceTests
+{
+    private readonly ITestOutputHelper _out;
+
+    public DMagicScienceTests(ITestOutputHelper output) => _out = output;
+
+    private static string? ModRoot()
+    {
+        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
+        return root is not null && Directory.Exists(Path.Combine(root, "GameData", "DMagicOrbitalScience")) ? root : null;
+    }
+
+    private static bool IsDMagicPart(PartDefinition p) => p.SourceNode.SourceFile is { } f && f.StartsWith("DMagicOrbitalScience/", StringComparison.OrdinalIgnoreCase);
+
+    private const string PartText = """
+        PART
+        {
+            name = dm.test
+            title = Test
+            category = Science
+            mass = 0.1
+            MODULE
+            {
+                name = DMModuleScienceAnimate
+                animationName = shutterDeploy
+                experimentID = dmRadiometerScan
+                customFailMessage = Only from high orbit.
+                startEventGUIName = Deploy Scanners
+                experimentActionName = Log Irradiance Scan
+                rerunnable = True
+                xmitDataScalar = 0.5
+                dataIsCollectable = True
+                usageReqMaskExternal = 8
+                interactionRange = 1.2
+                experimentLimit = 4
+            }
+            MODULE
+            {
+                name = DMReconScope
+                experimentID = dmReconScan
+            }
+            MODULE
+            {
+                name = DMSoilMoisture
+                noScience = True
+                experimentID = dmSoilMoisture
+            }
+            MODULE
+            {
+                name = DMMagBoomModule
+            }
+            MODULE
+            {
+                name = DMEnviroSensor
+                sensorType = TEMP
+            }
+        }
+        """;
+
+    [Fact]
+    public void The_dmagic_science_modules_are_registered_and_the_scanners_that_need_other_systems_are_not()
+    {
+        foreach (var name in new[]
+                 {
+                     "DMModuleScienceAnimate", "DMUniversalStorageScience", "DMSoilMoisture", "DMUniversalStorageSoilMoisture", "DMSolarCollector", "DMUniversalStorageSolarCollector", "DMRoverGooMat",
+                     "DMXRayDiffract", "DMBioDrill", "DMBathymetry", "DMReconScope", "DMSIGINT", "DMMagBoomModule", "DMEnviroSensor",
+                 })
+            Assert.True(ModuleBehaviourRegistry.TryGet(name, out _), name);
+        foreach (var name in new[] { "DMAnomalyScanner", "DMAsteroidScanner", "DMSeismicHammer", "DMSeismicSensor" })
+            Assert.False(ModuleBehaviourRegistry.TryGet(name, out _), name);
+        var catalogue = PartCatalogue.FromText(PartText);
+        Assert.Empty(catalogue.Modules.UnsupportedOf(catalogue.ByName["dm_test"]));
+    }
+
+    [Fact]
+    public void An_animate_module_becomes_a_stock_experiment_with_its_keys_and_a_deploy_clip()
+    {
+        var part = PartCatalogue.FromText(PartText).ByName["dm_test"];
+        var modules = ScienceExperimentModules.ReadPart(part);
+        // The animate module and the recon scope make one experiment each; the soil probe flagged noScience makes none.
+        Assert.Equal(new[] { "dmRadiometerScan", "dmReconScan" }, modules.Select(m => m.ExperimentId).ToArray());
+        var m0 = modules[0];
+        Assert.True(m0.Rerunnable);
+        Assert.True(m0.DataIsCollectable);
+        Assert.Equal(0.5, m0.TransmitScalar!.Value, 9);
+        Assert.Equal(8, m0.UsageReqMaskExternal);
+        Assert.Equal(-1, m0.UsageReqMaskInternal); // absent: the mod's default lets anyone aboard run it
+        Assert.Equal(1.2, m0.InteractionRange!.Value, 9);
+        Assert.Equal("Log Irradiance Scan", m0.ExperimentActionName);
+        Assert.Equal("Only from high orbit.", m0.CustomFailMessage);
+        Assert.Null(m0.Rule);
+        Assert.Equal(5.0, ScienceModuleRules.SpaceScale(modules[1].Rule), 9);
+        var clip = AnimateGenericDeployClip(part);
+        Assert.Equal("shutterDeploy", clip);
+    }
+
+    private static string? AnimateGenericDeployClip(PartDefinition part) =>
+        Periapsis.Sim.Craft.AnimateGenericDeploy.FindModule(part)?.GetValues("animationName") is { Count: > 0 } v ? v[0] : null;
+
+    [Fact]
+    public void The_situation_rules_read_the_published_numbers()
+    {
+        Assert.Equal(1.0, ScienceModuleRules.SpaceScale(null), 9);
+        Assert.Equal(10.0, ScienceModuleRules.SpaceScale("space-scale:10"), 9);
+        Assert.Equal(1.0, ScienceModuleRules.SpaceScale("space-scale:oops"), 9);
+        Assert.True(ScienceModuleRules.IsBathymetry("bathymetry"));
+        Assert.Null(ScienceModuleRules.BodyRefusal(null, "Anywhere", false));
+        Assert.Null(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Anywhere", true));
+        Assert.Null(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Bop", false));
+        Assert.NotNull(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Mun", false));
+    }
+
+    // ---- the modded copy ------------------------------------------------------------------------------------------------------------
+
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Census_of_the_DMagic_parts_on_the_modded_copy()
+    {
+        if (ModRoot() is not { } root)
+            return;
+        var catalogue = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)).Catalogue;
+        var parts = catalogue.Parts.Where(IsDMagicPart).ToList();
+        var broken = parts.Where(p => catalogue.Modules.UnsupportedOf(p).Count > 0).ToList();
+        var names = broken.SelectMany(p => catalogue.Modules.UnsupportedOf(p)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+        var experiments = parts.Sum(p => ScienceExperimentModules.ReadPart(p).Count);
+        _out.WriteLine($"DMagic parts {parts.Count}; with an unsupported module {broken.Count} (before: 36); working {parts.Count - broken.Count}; experiment modules {experiments}; unsupported names: {string.Join(", ", names)}");
+        Assert.Equal(new[] { "DMAnomalyScanner", "DMAsteroidScanner", "DMSeismicHammer", "DMSeismicSensor" }, names);
+        // Every experiment module names an experiment the mod defines.
+        var defs = ExperimentCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root));
+        foreach (var part in parts)
+            foreach (var m in ScienceExperimentModules.ReadPart(part))
+                Assert.True(defs.Find(m.ExperimentId) is not null, part.Name + " " + m.ExperimentId);
+        Assert.True(parts.Count - broken.Count >= 29);
+    }
+
+    private static string CraftText(string child, bool above) =>
+        "ship = DM Test\nversion = periapsis-test\ntype = VAB\n\n"
+        + "PART\n{\n\tpart = mk1pod.v2_100\n\tpos = 0,0,0\n\trot = 0,0,0,1\n\tlink = " + child + "_200\n\tattN = " + (above ? "top" : "bottom") + "," + child + "_200_0|0|0\n}\n\n"
+        + "PART\n{\n\tpart = " + child + "_200\n\tpos = 0," + (above ? "0.84" : "-1.0") + ",0\n\trot = 0,0,0,1\n\tlink = mk1pod.v2_100\n\tattN = " + (above ? "bottom" : "top") + ",mk1pod.v2_100_0|0|0\n}\n";
+
+    private static readonly object DataGate = new();
+    private static BootstrapData? _modData;
+
+    // The install-wide reads of the modded copy, made once for the three flights (a read is over a minute).
+    private static BootstrapData ModData(string root)
+    {
+        lock (DataGate)
+            return _modData ??= BootstrapData.Fresh(root, parallel: false);
+    }
+
+    private static DemoFreePlaySession? Pad(string child, bool above)
+    {
+        if (ModRoot() is not { } root)
+            return null;
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-dm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craft = Path.Combine(dir, "dm.craft");
+        File.WriteAllText(craft, CraftText(child, above));
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest
+        {
+            InstallRoot = root, CraftPath = craft, Data = ModData(root), SpawnOnPad = true,
+        });
+        return result.Session;
+    }
+
+    private static void Run(DemoFreePlaySession s, double seconds)
+    {
+        for (var i = 0; i < (int)System.Math.Round(seconds / 0.02); i++)
+            s.Step(0.02);
+    }
+
+    private static string PartOf(DemoFreePlaySession s, string partName) => s.World.Vessels[0].AssemblyParts!.First(p => p.PartName == partName).PartInstanceId;
+
+    /// <summary>End to end on the modded copy: a magnetometer boom runs on the pad (its own stored data and subject), and a high-orbit-only radiometer refuses with its own message until it is high.</summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_a_dmagic_experiment_runs_on_the_pad_and_a_high_orbit_one_waits_for_orbit()
+    {
+        var mag = Pad("dmmagBoom", above: true);
+        if (mag is null)
+            return;
+        Run(mag, 2);
+        var boom = PartOf(mag, "dmmagBoom");
+        Assert.Null(mag.ExperimentRunRefusal(0, boom, 0));
+        Assert.Null(mag.RunExperiment(0, boom, 0));
+        var data = mag.ScienceStateOf(0, boom).Module(0).Data!;
+        _out.WriteLine(data.SubjectId + " amount " + data.Amount);
+        Assert.StartsWith("magScan@KerbinSrfLandedLaunchPad", data.SubjectId);
+        Assert.Equal("holds a result", mag.ExperimentRunRefusal(0, boom, 0));
+
+        var gore = Pad("dmGoreSat", above: true)!;
+        Run(gore, 2);
+        var sat = PartOf(gore, "dmGoreSat");
+        Assert.Equal("This instrument is only suitable for use from high orbit.", gore.ExperimentRunRefusal(0, sat, 0));
+        var home = gore.DebugBodies().First(b => b.Name == "Kerbin");
+        Assert.True(gore.DebugSetCircularOrbit(home.Id, 500_000, out var message), message);
+        Run(gore, 1);
+        Assert.Null(gore.RunExperiment(0, sat, 0));
+        Assert.Equal("dmRadiometerScan@KerbinInSpaceHigh", gore.ScienceStateOf(0, sat).Module(0).Data!.SubjectId);
+    }
+
+    /// <summary>The recon scope counts five times the body's space threshold as "in space low": a place that is in space high for any other experiment.</summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_the_recon_scope_files_under_in_space_low_up_to_five_thresholds()
+    {
+        var s = Pad("dmReconSmall", above: false);
+        if (s is null)
+            return;
+        Run(s, 2);
+        var recon = PartOf(s, "dmReconSmall");
+        Assert.NotNull(s.ExperimentRunRefusal(0, recon, 0)); // on the ground the scan (in space low only) cannot run
+        var home = s.DebugBodies().First(b => b.Name == "Kerbin");
+        Assert.True(s.DebugSetCircularOrbit(home.Id, 600_000, out var message), message);
+        Run(s, 1);
+        Assert.Equal(ScienceSituation.InSpaceHigh, s.CurrentScienceSituation()); // 600 km is above Kerbin's 250 km threshold
+        Assert.Null(s.RunExperiment(0, recon, 0));
+        Assert.Equal("dmReconScan@KerbinInSpaceLow", s.ScienceStateOf(0, recon).Module(0).Data!.SubjectId);
+    }
+}

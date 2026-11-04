@@ -36,6 +36,8 @@ namespace Periapsis.Data.Science;
 /// <param name="HasUsageMasks">True when the module states at least one usage mask.</param>
 /// <param name="RequiresInventoryPart"><c>requiresInventoryPart</c> (inventory step 7): the person needs an item in their inventory (the EVA science kit, <c>[H]</c>) to run it.</param>
 /// <param name="RequiresEvaSituation"><c>requiresEVASituation</c>: it can only run outside a vessel.</param>
+/// <param name="Rule">Plan 1476: <c>periapsisRule</c>, written by a registered plugin module's stock equivalent (<c>DMagicScienceModules</c>) to say how the module reads the vessel's situation (see <see cref="ScienceModuleRules"/>); null for an ordinary module.</param>
+/// <param name="CustomFailMessage">Plan 1476: <c>customFailMessage</c>, the text a plugin experiment shows instead of the generic refusal when its situation does not fit (null when absent).</param>
 public sealed record ScienceExperimentModule(
     int ModuleIndex,
     string ExperimentId,
@@ -59,7 +61,9 @@ public sealed record ScienceExperimentModule(
     double? InteractionRange = null,
     bool HasUsageMasks = false,
     bool RequiresInventoryPart = false,
-    bool RequiresEvaSituation = false);
+    bool RequiresEvaSituation = false,
+    string? Rule = null,
+    string? CustomFailMessage = null);
 
 /// <summary>Reads <c>ModuleScienceExperiment</c> from part definitions and joins it to the experiment catalogue (plan 404).</summary>
 public static class ScienceExperimentModules
@@ -153,6 +157,8 @@ public static class ScienceExperimentModules
             Num("interactionRange"),
             Str("usageReqMaskInternal") is not null || Str("usageReqMaskExternal") is not null,
             Flag("requiresInventoryPart"),
-            Flag("requiresEVASituation"));
+            Flag("requiresEVASituation"),
+            Str(ScienceModuleRules.RuleKey),
+            Str("customFailMessage"));
     }
 }

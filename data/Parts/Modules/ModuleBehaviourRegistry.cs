@@ -43,6 +43,9 @@ public static class ModuleBehaviourRegistry
         // Plan 1464: the Near Future Aeronautics' plugin modules (hover assist, rotor spinner, intake door) and the SCANsat resource display.
         foreach (var definition in AeronauticsModules.All)
             map[definition.Name] = definition;
+        // Plan 1476: DMagic Orbital Science's experiment modules.
+        foreach (var definition in DMagicScienceModules.All)
+            map[definition.Name] = definition;
         return map;
     }
 
