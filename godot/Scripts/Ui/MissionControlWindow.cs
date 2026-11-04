@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using System.Linq;
 using Godot;
@@ -83,7 +84,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _limit = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _limit.Name = "Limit";
         _limit.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        column.AddChild(UiKit.TitleBar(this, "MISSION CONTROL", out _, _limit));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_mc_mission_control"), out _, _limit));
 
         _blocked = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _blocked.Name = "Blocked";
@@ -150,7 +151,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         var right = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         right.CustomMinimumSize = new Vector2(UiTheme.Px(RewardWidth), 0);
         right.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        right.AddChild(UiKit.Section("Rewards"));
+        right.AddChild(UiKit.Section(Txt.Get("#PERI_mc_rewards")));
         _rewards = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Rewards" };
         _rewards.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         // Plan 510: the rewards scroll and take the spare height; the notes and the buttons are a footer pinned to the bottom, so the
@@ -166,20 +167,20 @@ public sealed partial class MissionControlWindow : DraggablePanel
         right.AddChild(_declineNote);
         _cancelNote = Note("CancelNote");
         right.AddChild(_cancelNote);
-        _accept = UiKit.ActionButton("Accept", "Take the contract on");
+        _accept = UiKit.ActionButton(Txt.Get("#PERI_mc_accept"), Txt.Get("#PERI_mc_take_the_contract_on"));
         _accept.Name = "Accept";
         _accept.Pressed += () => Act(() => _model.Accept(_selected));
         right.AddChild(_accept);
-        _decline = UiKit.ActionButton("Decline", "Turn the offer down");
+        _decline = UiKit.ActionButton(Txt.Get("#PERI_mc_decline"), Txt.Get("#PERI_mc_turn_the_offer_down"));
         _decline.Name = "Decline";
         _decline.Pressed += () => Act(() => _model.Decline(_selected));
         right.AddChild(_decline);
-        _cancel = UiKit.ActionButton("Cancel contract", "Give the contract up");
+        _cancel = UiKit.ActionButton(Txt.Get("#PERI_mc_cancel_contract"), Txt.Get("#PERI_mc_give_the_contract_up"));
         _cancel.Name = "Cancel";
         _cancel.Pressed += () => Act(() => _model.Cancel(_selected));
         right.AddChild(_cancel);
         // Plan 484: a contract with survey waypoints can be looked at in the tracking station (they stand out there).
-        _viewInStation = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit, waypoints or area");
+        _viewInStation = UiKit.ActionButton(Txt.Get("#PERI_mc_view_in_tracking_station"), Txt.Get("#PERI_mc_open_the_tracking_station_on_this_co"));
         _viewInStation.Name = "ViewInStation";
         _viewInStation.Visible = false;
         _viewInStation.Pressed += () =>
@@ -240,10 +241,10 @@ public sealed partial class MissionControlWindow : DraggablePanel
 
     public int SelectedId => _selected;
 
-    /// <summary>Plan 484: raised with the contract's id when "View in tracking station" is pressed.</summary>
+    /// <summary>Plan 484: raised with the contract's id when Txt.Get("#PERI_mc_view_in_tracking_station") is pressed.</summary>
     public event System.Action<int>? ViewInTrackingStationRequested;
 
-    /// <summary>Plan 484: the "View in tracking station" button (shown for a contract with survey waypoints).</summary>
+    /// <summary>Plan 484: the Txt.Get("#PERI_mc_view_in_tracking_station") button (shown for a contract with survey waypoints).</summary>
     public Button ViewInStationButton => _viewInStation;
 
     /// <summary>Plan 484: how many stars the row of a contract draws (for the harness), or 0 when the row is not in the list.</summary>
@@ -252,7 +253,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     /// <summary>Plan 484: the stars drawn in the detail header (for the harness).</summary>
     public int DetailStars { get; private set; }
 
-    /// <summary>Plan 484: the "Set as target" buttons of the detail's waypoint rows (for the harness), by parameter id.</summary>
+    /// <summary>Plan 484: the Txt.Get("#PERI_ts_set_as_target") buttons of the detail's waypoint rows (for the harness), by parameter id.</summary>
     public IReadOnlyDictionary<int, Button> WaypointTargetButtons => _waypointButtons;
 
     private readonly Dictionary<int, Button> _waypointButtons = new();
@@ -579,31 +580,31 @@ public sealed partial class MissionControlWindow : DraggablePanel
         {
             var parts = new List<string>();
             if (r.Funds != "-")
-                parts.Add(r.Funds + " funds");
+                parts.Add(Txt.Get("#PERI_mc_x_funds", r.Funds));
             if (r.Science != "-")
-                parts.Add(r.Science + " science");
+                parts.Add(Txt.Get("#PERI_mc_x_science", r.Science));
             if (r.Reputation != "-")
-                parts.Add(r.Reputation + " reputation");
+                parts.Add(Txt.Get("#PERI_mc_x_reputation", r.Reputation));
             if (r != detail.Rewards[0])
                 _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: a line between the groups (advance, completion, failure ...)
             Line(_rewards, r.Label, UiTheme.FontCaption, UiTheme.TextDim, "RewardLabel", track: false);
             // Plan 427: a gain in the gain colour, a loss in the loss colour, one line per currency (the same colours as the career bar's changes).
             if (parts.Count == 0)
-                Line(_rewards, "nothing", UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
+                Line(_rewards, Txt.Get("#PERI_mc_nothing"), UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
             for (var i = 0; i < parts.Count; i++)
             {
                 if (i > 0)
                     _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: and between funds, science and reputation
                 Line(_rewards, parts[i], UiTheme.FontBody, parts[i].StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
             }
-            _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? "nothing" : string.Join(", ", parts)));
+            _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? Txt.Get("#PERI_mc_nothing") : string.Join(", ", parts)));
         }
         _viewInStation.Visible = detail.HasWaypoints;
         _accept.Visible = detail.State == ContractState.Offered;
         _decline.Visible = detail.State == ContractState.Offered;
         _cancel.Visible = detail.State == ContractState.Active;
         _accept.Disabled = !detail.CanAccept;
-        _accept.TooltipText = detail.AcceptRefusal ?? "Take the contract on";
+        _accept.TooltipText = detail.AcceptRefusal ?? Txt.Get("#PERI_mc_take_the_contract_on");
         _acceptNote.Text = detail.State == ContractState.Offered ? detail.AcceptRefusal ?? "" : "";
         _declineNote.Text = detail.State == ContractState.Offered ? detail.DeclineNote : "";
         _cancelNote.Text = detail.State == ContractState.Active ? detail.CancelNote : "";
@@ -616,7 +617,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     private void AddWaypointTarget(MissionControlParameter p)
     {
         var isTarget = _session.TargetWaypoint is { } target && target.ContractId == p.ContractId && target.ParameterId == p.ParameterId;
-        var button = UiKit.ActionButton(isTarget ? "Clear target" : "Set as target", "Make this waypoint the target: the navball, the HUD and the map show it");
+        var button = UiKit.ActionButton(isTarget ? Txt.Get("#PERI_ts_clear_target") : Txt.Get("#PERI_ts_set_as_target"), Txt.Get("#PERI_mc_make_this_waypoint_the_target_the_na"));
         button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         button.CustomMinimumSize = new Vector2(UiTheme.Px(150f), UiTheme.Px(UiTheme.ActionButtonHeight));
         button.Name = "WaypointTarget_" + p.ParameterId.ToString(CultureInfo.InvariantCulture);
@@ -627,11 +628,11 @@ public sealed partial class MissionControlWindow : DraggablePanel
             if (isTarget)
             {
                 _session.ClearTarget();
-                _status.Text = "Target cleared.";
+                _status.Text = Txt.Get("#PERI_mc_target_cleared");
             }
             else
             {
-                _status.Text = _session.SetTargetWaypoint(contractId, parameterId) ?? "Waypoint set as the target.";
+                _status.Text = _session.SetTargetWaypoint(contractId, parameterId) ?? Txt.Get("#PERI_mc_waypoint_set_as_the_target");
             }
             _detailSignature = "";
             Refresh(true);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Settings;
@@ -58,11 +59,11 @@ public sealed partial class SettingsControlsPage : VBoxContainer
     {
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         // Plan 360: which craft swap roll and yaw; the list below names both meanings.
-        AddChild(UiKit.Section("Plane control layout"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_ctl_plane_control_layout")));
         _planeLayout = UiKit.Segmented(PlaneControlLayoutRules.Names, _settings.Graphics.PlaneControlLayout,
             i => _settings.SetGraphics(_settings.Graphics.WithPlaneControlLayout(i)));
-        AddChild(UiKit.FormRow("Swap roll and yaw", _planeLayout));
-        AddChild(UiKit.Text("Planes: A/D roll and Q/E yaw. Rockets keep A/D yaw and Q/E roll. Planes are SPH craft, or craft whose controlling part faces forward.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_ctl_swap_roll_and_yaw"), _planeLayout));
+        AddChild(UiKit.Text(Txt.Get("#PERI_ctl_planes_a_d_roll_and_q_e_yaw_rockets"), UiTheme.FontCaption, UiTheme.TextDim));
         foreach (var context in Contexts)
         {
             AddChild(UiKit.Section(ContextTitle(context)));
@@ -75,7 +76,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
         }
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(UiKit.HorizontalDivider());
-        _reset = UiKit.ActionButton("Reset to defaults");
+        _reset = UiKit.ActionButton(Txt.Get("#PERI_ctl_reset_to_defaults"));
         _reset.Name = "ResetControls";
         _reset.Pressed += OnResetPressed;
         AddChild(_reset);
@@ -115,13 +116,13 @@ public sealed partial class SettingsControlsPage : VBoxContainer
                 SetNote(conflict is null ? $"{shown} bound and saved." : $"{shown} bound and saved. {conflict}", conflict is not null);
                 break;
             case RebindStatus.ReservedKey:
-                SetNote("Escape cannot be bound: it cancels the rebinding.", true);
+                SetNote(Txt.Get("#PERI_ctl_escape_cannot_be_bound_it_cancels_th"), true);
                 break;
             case RebindStatus.UnknownKey:
-                SetNote("That key cannot be bound.", true);
+                SetNote(Txt.Get("#PERI_ctl_that_key_cannot_be_bound"), true);
                 break;
             default:
-                SetNote("That action cannot be rebound.", true);
+                SetNote(Txt.Get("#PERI_ctl_that_action_cannot_be_rebound"), true);
                 break;
         }
         Refresh();
@@ -142,14 +143,14 @@ public sealed partial class SettingsControlsPage : VBoxContainer
             {
                 _listening = null;
                 _pendingModifier = null;
-                SetNote("Rebinding cancelled.", false);
+                SetNote(Txt.Get("#PERI_ctl_rebinding_cancelled"), false);
                 Refresh();
                 return;
             }
             var name = KeyMap.NeutralNameOf(key);
             if (name is null)
             {
-                SetNote("That key cannot be bound.", true);
+                SetNote(Txt.Get("#PERI_ctl_that_key_cannot_be_bound"), true);
                 return;
             }
             if (KeyNameCatalog.IsModifier(name))
@@ -192,7 +193,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
             remap = new Button
             {
                 Name = "Remap_" + action.Id,
-                Text = "Remap",
+                Text = Txt.Get("#PERI_ctl_remap"),
                 CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), 0),
                 FocusMode = FocusModeEnum.None,
             };
@@ -203,7 +204,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
         }
         else
         {
-            var frozen = UiKit.Text("Fixed", UiTheme.FontCaption, UiTheme.TextDim);
+            var frozen = UiKit.Text(Txt.Get("#PERI_ctl_fixed"), UiTheme.FontCaption, UiTheme.TextDim);
             frozen.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), 0);
             frozen.HorizontalAlignment = HorizontalAlignment.Center;
             frozen.VerticalAlignment = VerticalAlignment.Center;
@@ -221,14 +222,14 @@ public sealed partial class SettingsControlsPage : VBoxContainer
             var id = row.Definition.Id;
             var listening = _listening == id;
             var keyName = ControlsRules.EffectiveKeyName(controls, id) ?? "";
-            row.Key.Text = listening ? "Press a key..." : KeyMap.Display(keyName);
+            row.Key.Text = listening ? Txt.Get("#PERI_ctl_press_a_key") : KeyMap.Display(keyName);
             UiKit.SetButtonLook(row.Key, listening ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Disabled);
             row.Key.MouseFilter = MouseFilterEnum.Ignore;
             row.Key.AddThemeColorOverride("font_disabled_color", controls is not null && controls.IsRemapped(id) ? UiTheme.Accent : UiTheme.Text);
             if (row.Remap is { } remap)
-                remap.Text = listening ? "Cancel" : "Remap";
+                remap.Text = listening ? Txt.Get("#PERI_menu_cancel") : Txt.Get("#PERI_ctl_remap");
         }
-        _reset.Text = _confirmReset ? "Press again to reset every binding" : "Reset to defaults";
+        _reset.Text = _confirmReset ? Txt.Get("#PERI_ctl_press_again_to_reset_every_binding") : Txt.Get("#PERI_ctl_reset_to_defaults");
     }
 
     private void OnResetPressed()
@@ -242,7 +243,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
         }
         _confirmReset = false;
         _settings.ResetControls();
-        SetNote("All bindings are back to their defaults.", false);
+        SetNote(Txt.Get("#PERI_ctl_all_bindings_are_back_to_their_defau"), false);
     }
 
     private void CancelConfirm()

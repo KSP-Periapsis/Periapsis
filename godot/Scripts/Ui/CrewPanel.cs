@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
@@ -62,18 +63,18 @@ public sealed partial class CrewPanel : DraggablePanel
         _constructionSlots.Clear();
         if (!_session.ConstructionMode)
             return;
-        _rows.AddChild(UiKit.Text("Construction: " + _session.ConstructionStatusText(), UiTheme.FontBody, UiTheme.Text));
-        _rows.AddChild(UiKit.Text("Click a part of a craft: its window offers Attach, Take off, Pick up and Put down.", UiTheme.FontChip, UiTheme.TextDim));
+        _rows.AddChild(UiKit.Text(Txt.Get("#PERI_crew_construction_x", _session.ConstructionStatusText()), UiTheme.FontBody, UiTheme.Text));
+        _rows.AddChild(UiKit.Text(Txt.Get("#PERI_crew_click_a_part_of_a_craft_its_window_o"), UiTheme.FontChip, UiTheme.TextDim));
         var carried = _session.ConstructionCarried();
         if (carried.Count == 0)
-            _rows.AddChild(UiKit.Text("You carry no parts.", UiTheme.FontChip, UiTheme.TextDim));
+            _rows.AddChild(UiKit.Text(Txt.Get("#PERI_crew_you_carry_no_parts"), UiTheme.FontChip, UiTheme.TextDim));
         var grid = new GridContainer { Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 4);
         grid.AddThemeConstantOverride("v_separation", 4);
         foreach (var (slot, title) in carried)
         {
             var chosen = _session.ConstructionSelectedSlot == slot;
-            var button = UiKit.ActionButton((chosen ? "> " : "") + title, "Build with this part only (click again for all)");
+            var button = UiKit.ActionButton((chosen ? "> " : "") + title, Txt.Get("#PERI_crew_build_with_this_part_only_click_agai"));
             button.Name = "ConstructionSlot" + slot;
             button.Pressed += () => _session.SelectConstructionSlot(_session.ConstructionSelectedSlot == slot ? null : slot);
             grid.AddChild(button);
@@ -110,7 +111,7 @@ public sealed partial class CrewPanel : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text("CREW", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_fx_crew"), UiTheme.FontHeading, UiTheme.Text));
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         _header.ClipText = true;
@@ -124,9 +125,9 @@ public sealed partial class CrewPanel : DraggablePanel
         _grid.AddThemeConstantOverride("h_separation", UiTheme.PxI(6f));
         _grid.AddThemeConstantOverride("v_separation", UiTheme.PxI(8f));
         _pager = new HBoxContainer { Name = "Pager", MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
-        var previous = UiKit.ActionButton("<", "Previous page");
+        var previous = UiKit.ActionButton("<", Txt.Get("#PERI_crew_previous_page"));
         previous.Pressed += () => ShowPage(_page - 1);
-        var next = UiKit.ActionButton(">", "Next page");
+        var next = UiKit.ActionButton(">", Txt.Get("#PERI_crew_next_page"));
         next.Pressed += () => ShowPage(_page + 1);
         _pageLabel = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _pager.AddChild(previous);
@@ -135,20 +136,20 @@ public sealed partial class CrewPanel : DraggablePanel
         _details = new VBoxContainer { Name = "Details", MouseFilter = MouseFilterEnum.Ignore };
         _detailName = UiKit.Text("", UiTheme.FontHeading, UiTheme.Text);
         _detailLines = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
-        _detailEva = UiKit.IconButton(null, "EVA", "Send this person outside");
+        _detailEva = UiKit.IconButton(null, Txt.Get("#PERI_crew_eva"), Txt.Get("#PERI_crew_send_this_person_outside"));
         _detailEva.Name = "Eva";
         _detailEva.Pressed += () =>
         {
             PerfLog.Event("EVA pressed for " + _selected);
             using var evaScope = PerfLog.Begin("eva-press");
             if (_selected is { } who && _session.GoEva(who) is { } failed)
-                Message?.Invoke("Cannot go outside: " + failed);
+                Message?.Invoke(Txt.Get("#PERI_crew_cannot_go_outside_x", failed));
         };
         _details.AddChild(UiKit.HorizontalDivider());
         _details.AddChild(_detailName);
         _details.AddChild(_detailLines);
         // Plan 412: Crew report beside EVA, for a person whose part carries the crew report experiment (plan 405's dialog opens with the result).
-        _detailReport = UiKit.IconButton(null, "Report", "Run the crew report of the part this person is in");
+        _detailReport = UiKit.IconButton(null, Txt.Get("#PERI_crew_report"), Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this"));
         _detailReport.Name = "CrewReport";
         _detailReport.Pressed += () => RunCrewReport(_selected);
         var buttons = new HBoxContainer { Name = "DetailButtons", MouseFilter = MouseFilterEnum.Ignore };
@@ -174,7 +175,7 @@ public sealed partial class CrewPanel : DraggablePanel
         if (name is null)
             return;
         if (_session.RunCrewReport(name) is { } failed)
-            Message?.Invoke("Cannot run the crew report: " + failed);
+            Message?.Invoke(Txt.Get("#PERI_crew_cannot_run_the_crew_report_x", failed));
     }
 
     /// <summary>Plan 412: opens the right-click menu for a person at a viewport position: EVA, and Crew report where the person's part has it.</summary>
@@ -185,10 +186,10 @@ public sealed partial class CrewPanel : DraggablePanel
         Select(name);
         var entries = new List<(string, string, string, bool, Action)>
         {
-            ("Eva", "EVA", _session.EvaRefusal(name) ?? "Send this person outside", _session.EvaRefusal(name) is null, () =>
+            ("Eva", Txt.Get("#PERI_crew_eva"), _session.EvaRefusal(name) ?? Txt.Get("#PERI_crew_send_this_person_outside"), _session.EvaRefusal(name) is null, () =>
             {
                 if (_session.GoEva(name) is { } failed)
-                    Message?.Invoke("Cannot go outside: " + failed);
+                    Message?.Invoke(Txt.Get("#PERI_crew_cannot_go_outside_x", failed));
             }),
         };
         if (_session.CrewReportAvailable(name))
@@ -196,7 +197,7 @@ public sealed partial class CrewPanel : DraggablePanel
             var refusal = _session.CrewReportRefusal(name);
             var enabled = refusal is null or "holds a result";
             var badge = DemoFreePlaySession.ScienceRemainingBadge(_session.CrewReportScienceRemaining(name));
-            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report" + badge, enabled ? "Run the crew report of the part this person is in" : "Not now: " + refusal, enabled, () => RunCrewReport(name)));
+            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report" + badge, enabled ? Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this") : Txt.Get("#PERI_crew_not_now_x", refusal ?? ""), enabled, () => RunCrewReport(name)));
         }
         _menu.OpenAt(at, entries);
     }
@@ -268,7 +269,7 @@ public sealed partial class CrewPanel : DraggablePanel
         button.Pressed += () =>
         {
             if (run() is { } failed)
-                Message?.Invoke("Cannot do that: " + failed);
+                Message?.Invoke(Txt.Get("#PERI_crew_cannot_do_that_x", failed));
         };
         _rows.AddChild(button);
         _evaButtons.Add((button, refusal, tip, text, science));
@@ -281,7 +282,7 @@ public sealed partial class CrewPanel : DraggablePanel
         {
             var why = refusal();
             button.Disabled = why is not null;
-            button.TooltipText = why is null ? tip : "Not now: " + why;
+            button.TooltipText = why is null ? tip : Txt.Get("#PERI_crew_not_now_x", why);
             // Plan 494: an experiment shows the science still to gain after its label, in the situation and biome of now (a middle dot and a plus, never a bracket, which is the hotkey's).
             if (science is not null)
             {
@@ -336,31 +337,31 @@ public sealed partial class CrewPanel : DraggablePanel
                 _selected = null;
                 _rows.AddChild(UiKit.Text(model.Hint, UiTheme.FontBody, UiTheme.Text));
                 _rows.AddChild(UiKit.Text(model.Details, UiTheme.FontBody, UiTheme.Text));
-                _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat");
+                _board = UiKit.ActionButton(Txt.Get("#PERI_crew_board"), Txt.Get("#PERI_crew_climb_back_into_the_nearest_free_sea"));
                 _board.Name = "Board";
                 UiKit.WithHotkey(_board, "crew.board");
                 _board.Pressed += () =>
                 {
                     if (_session.Board() is { } failed)
-                        Message?.Invoke("Cannot board: " + failed);
+                        Message?.Invoke(Txt.Get("#PERI_crew_cannot_board_x", failed));
                 };
                 _rows.AddChild(_board);
                 // Plan 438: the original's kerbal menu entries, here in the crew window: plant a flag, the EVA report, a surface sample.
                 _evaButtons.Clear();
-                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.RequestPlantFlag(), "crew.plant_flag");
+                AddEvaButton("PlantFlag", Txt.Get("#PERI_crew_plant_flag"), Txt.Get("#PERI_crew_plant_a_flag_where_you_stand"), () => _session.PlantFlagRefusal(), () => _session.RequestPlantFlag(), "crew.plant_flag");
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaReportExperimentId))
-                    AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaReportExperimentId));
+                    AddEvaButton("EvaReport", Txt.Get("#PERI_crew_eva_report"), Txt.Get("#PERI_crew_take_an_eva_report_here"), () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
-                    AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.SurfaceSampleExperimentId));
+                    AddEvaButton("SurfaceSample", Txt.Get("#PERI_crew_take_surface_sample"), Txt.Get("#PERI_crew_scoop_a_sample_of_the_ground_here"), () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.SurfaceSampleExperimentId));
                 // Plan 790: a sample of a rock the person stands at (the install's asteroidSample); the tooltip says "walk up to an asteroid first" until one is within reach.
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
-                    AddEvaButton("AsteroidSample", "Take asteroid sample", "Take a sample of the asteroid you stand at", () => _session.AsteroidSampleRefusal(), () => _session.TakeAsteroidSample(), science: () => _session.AsteroidSampleScienceRemaining());
+                    AddEvaButton("AsteroidSample", Txt.Get("#PERI_crew_take_asteroid_sample"), Txt.Get("#PERI_crew_take_a_sample_of_the_asteroid_you_st"), () => _session.AsteroidSampleRefusal(), () => _session.TakeAsteroidSample(), science: () => _session.AsteroidSampleScienceRemaining());
                 // Inventory step 7: the EVA science run needs a kit in the person's inventory; without one the button is there but disabled, with the reason as its tooltip.
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId))
-                    AddEvaButton("EvaScience", "EVA Science", "Perform EVA science with the kit you carry", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaScienceExperimentId));
+                    AddEvaButton("EvaScience", Txt.Get("#PERI_crew_eva_science"), Txt.Get("#PERI_crew_perform_eva_science_with_the_kit_you"), () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaScienceExperimentId));
                 // Plan 1460: EVA construction mode (the wiki's crane hook), for an engineer; the others see the button disabled with the reason.
-                AddEvaButton("Construction", _session.ConstructionMode ? "Leave construction mode" : "Construction",
-                    "Attach, move and take off parts of a craft within reach (engineers only)",
+                AddEvaButton("Construction", _session.ConstructionMode ? Txt.Get("#PERI_crew_leave_construction_mode") : Txt.Get("#PERI_crew_construction"),
+                    Txt.Get("#PERI_crew_attach_move_and_take_off_parts_of_a"),
                     () => _session.ConstructionMode ? null : _session.ConstructionRefusal(),
                     () => _session.SetConstructionMode(!_session.ConstructionMode));
                 AddConstructionRows();
@@ -490,10 +491,10 @@ public sealed partial class CrewPanel : DraggablePanel
         var text = string.Join("\n", CrewPanelModel.TraitLines(member, member is null ? null : _session.LevelText(member)))
             + (member is not null && _session.ExperienceLine(member) is { } experience ? "\n" + experience : "")
             + (member is null ? "" : string.Concat(_session.CrewGLines(member).Select(l => "\n" + l)))
-            + "\nStatus: aboard"
-            + "\nSex: " + (member?.Female == true ? "female" : "male")
-            + "\nMood: " + CrewPortraitRules.Label(_mood())
-            + "\nLoad: " + _session.CrewGLoad.ToString("0.0", CultureInfo.InvariantCulture) + " g";
+            + "\n" + Txt.Get("#PERI_crew_status_aboard")
+            + "\n" + Txt.Get("#PERI_crew_sex_x", member?.Female == true ? Txt.Get("#PERI_crew_female") : Txt.Get("#PERI_crew_male"))
+            + "\n" + Txt.Get("#PERI_crew_mood_x", CrewPortraitRules.Label(_mood()))
+            + "\n" + Txt.Get("#PERI_crew_load_x_g", _session.CrewGLoad.ToString("0.0", CultureInfo.InvariantCulture));
         if (_detailLines.Text != text)
             _detailLines.Text = text;
         if (_detailName.Text != name)
@@ -501,7 +502,7 @@ public sealed partial class CrewPanel : DraggablePanel
         // Plan 520: EVA is greyed with the reason as its tooltip when the session would refuse it, not an error after the press.
         var evaRefusal = _session.EvaRefusal(name);
         _detailEva.Disabled = evaRefusal is not null;
-        _detailEva.TooltipText = evaRefusal ?? "Send this person outside";
+        _detailEva.TooltipText = evaRefusal ?? Txt.Get("#PERI_crew_send_this_person_outside");
         // Plan 412: Crew report only where the person's part has the experiment; a refusal (not in this situation, ...) greys it with the reason, a held report is reviewed instead.
         var available = _session.CrewReportAvailable(name);
         _detailReport.Visible = available;
@@ -514,9 +515,9 @@ public sealed partial class CrewPanel : DraggablePanel
                 _detailReport.Text = reportLabel;
             _detailReport.ClipText = true;
             _detailReport.Disabled = refusal is not (null or "holds a result");
-            _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal
+            _detailReport.TooltipText = _detailReport.Disabled ? Txt.Get("#PERI_crew_not_now_x", refusal ?? "")
                 : refusal == "holds a result" ? "Review the stored crew report: keep, transmit or reset it"
-                : "Run the crew report of the part this person is in" + ScienceTip(_session.CrewReportScienceRemaining(name));
+                : Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this") + ScienceTip(_session.CrewReportScienceRemaining(name));
         }
     }
 }

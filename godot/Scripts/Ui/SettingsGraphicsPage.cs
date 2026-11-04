@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -17,13 +18,13 @@ namespace Periapsis.GodotHead.Ui;
 /// </summary>
 public sealed partial class SettingsGraphicsPage : VBoxContainer
 {
-    private static readonly string[] WindowModes = { "Windowed", "Fullscreen", "Borderless" };
-    private static readonly string[] OnOff = { "Off", "On" };
-    private static readonly string[] Antialiasing = { "Off", "2x", "4x", "8x" };
+    private static readonly string[] WindowModes = { Txt.Get("#PERI_gfx_windowed"), Txt.Get("#PERI_gfx_fullscreen"), Txt.Get("#PERI_gfx_borderless") };
+    private static readonly string[] OnOff = { Txt.Get("#PERI_gfx_off"), Txt.Get("#PERI_gfx_on") };
+    private static readonly string[] Antialiasing = { Txt.Get("#PERI_gfx_off"), "2x", "4x", "8x" };
     // Plan 471: FSR's own ratios (Performance 50, Balanced 59, Quality 67, Ultra quality 77) and the window's pixels.
     private static readonly string[] RenderScales = { "50 %", "59 %", "67 %", "77 %", "100 %" };
     private static readonly double[] ScaleValues = { 0.5, 0.59, 0.67, 0.77, 1.0 };
-    private static readonly string[] Corners = { "Top left", "Top right", "Bottom left", "Bottom right" };
+    private static readonly string[] Corners = { Txt.Get("#PERI_gfx_top_left"), Txt.Get("#PERI_gfx_top_right"), Txt.Get("#PERI_gfx_bottom_left"), Txt.Get("#PERI_gfx_bottom_right") };
 
     private readonly SettingsService _settings;
     private HBoxContainer _windowMode = null!;
@@ -62,7 +63,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     /// <summary>The upscaler choice (Off, FSR 1, FSR 2.2; plan 471).</summary>
     public HBoxContainer UpscalerRow => _upscaler;
 
-    /// <summary>The "Maximum active lights" choice (plan 373): how many part lights are real lights at once.</summary>
+    /// <summary>The Txt.Get("#PERI_gfx_maximum_active_lights") choice (plan 373): how many part lights are real lights at once.</summary>
     public HBoxContainer MaxLightsRow => _lights;
 
     private static readonly string[] LightCounts = GodotGraphicsSettings.MaxLightsOptions.Select(n => n.ToString()).ToArray();
@@ -86,7 +87,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     /// <summary>The vertical-sync choice.</summary>
     public HBoxContainer VSyncRow => _vsync;
 
-    /// <summary>The "Max frame rate" row (plan 360).</summary>
+    /// <summary>The Txt.Get("#PERI_gfx_max_frame_rate") row (plan 360).</summary>
     public HBoxContainer MaxFpsRow => _maxFps;
 
     /// <summary>The antialiasing choice.</summary>
@@ -152,7 +153,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _pendingSize = size;
         DisplayApplier.ApplyWindowSize(size.Width, size.Height);
         _countdown = new RevertCountdown();
-        _resolutionNote.Text = "Resolution applied, not saved until kept.";
+        _resolutionNote.Text = Txt.Get("#PERI_gfx_resolution_applied_not_saved_until_k");
         ShowCountdown();
     }
 
@@ -177,7 +178,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         var index = IndexOfSize(_restoreSize);
         if (index >= 0)
             _resolution.Select(index);
-        _resolutionNote.Text = expired ? "Not kept in time; the previous resolution is back." : "Resolution change reverted.";
+        _resolutionNote.Text = expired ? Txt.Get("#PERI_gfx_not_kept_in_time_the_previous_resolu") : Txt.Get("#PERI_gfx_resolution_change_reverted");
         _revertPanel.Visible = false;
     }
 
@@ -276,7 +277,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     {
         _applyButton.Disabled = !Pending;
         UiKit.SetButtonLook(_applyButton, Pending ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Disabled);
-        _pendingNote.Text = Pending ? "Changes are not applied yet." : "Everything shown is applied.";
+        _pendingNote.Text = Pending ? Txt.Get("#PERI_gfx_changes_are_not_applied_yet") : Txt.Get("#PERI_gfx_everything_shown_is_applied");
     }
 
     /// <summary>Puts every staged row on <paramref name="g"/> (no press, no store).</summary>
@@ -305,7 +306,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _pendingNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _pendingNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _pendingNote.VerticalAlignment = VerticalAlignment.Center;
-        _applyButton = UiKit.ActionButton("Apply", "Store and apply the display, quality and sun changes together");
+        _applyButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_apply"), Txt.Get("#PERI_gfx_store_and_apply_the_display_quality"));
         _applyButton.Name = "ApplyGraphics";
         _applyButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _applyButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsCaptionWidth), UiTheme.Px(UiTheme.SettingsRowHeight));
@@ -320,13 +321,13 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
                 Discard();
         };
 
-        AddChild(UiKit.Section("Display"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_gfx_display")));
         _windowMode = UiKit.Segmented(WindowModes, current.WindowMode, i =>
         {
             Stage(g => g.WithWindowMode(i));
             _resolution.Disabled = i != GodotGraphicsSettings.WindowModeWindowed;
         });
-        AddChild(UiKit.FormRow("Window mode", _windowMode));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_window_mode"), _windowMode));
 
         // Plan 313: the window's size, from the sizes the screen fits, with the revert countdown.
         var candidates = new List<(int Width, int Height)>(DisplayApplier.AvailableResolutions());
@@ -345,18 +346,18 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _resolution.Select(IndexOfSize(wantedSize));
         _resolution.Disabled = current.WindowMode != GodotGraphicsSettings.WindowModeWindowed;
         _resolution.ItemSelected += index => PickResolution((int)index);
-        AddChild(UiKit.FormRow("Resolution", _resolution));
-        _resolutionNote = UiKit.Text("The resolution applies to a window, not to a fullscreen mode.", UiTheme.FontCaption, UiTheme.TextDim);
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_resolution"), _resolution));
+        _resolutionNote = UiKit.Text(Txt.Get("#PERI_gfx_the_resolution_applies_to_a_window_n"), UiTheme.FontCaption, UiTheme.TextDim);
         AddChild(_resolutionNote);
         var revertRow = new HBoxContainer();
         revertRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _revertText = UiKit.Text("", UiTheme.FontBody);
         _revertText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _revertText.VerticalAlignment = VerticalAlignment.Center;
-        _keepButton = UiKit.ActionButton("Keep");
+        _keepButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_keep"));
         _keepButton.Name = "KeepResolution";
         _keepButton.Pressed += KeepResolution;
-        _revertButton = UiKit.ActionButton("Revert");
+        _revertButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_revert"));
         _revertButton.Name = "RevertResolution";
         _revertButton.Pressed += () => RevertResolution();
         revertRow.AddChild(_revertText);
@@ -368,26 +369,26 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(_revertPanel);
 
         _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Stage(g => g.WithVSync(i == 1)));
-        AddChild(UiKit.FormRow("Vertical sync", _vsync));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_vertical_sync"), _vsync));
         // Plan 360: the gameplay frame cap, used when vertical sync is off (menus are held at 240 then).
         _maxFps = UiKit.Segmented(FrameCapRules.Names, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Stage(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
-        AddChild(UiKit.FormRow("Max frame rate", _maxFps));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_max_frame_rate"), _maxFps));
 
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("Quality"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_gfx_quality")));
         // Plan 345: a preset sets the options below it (shadows, antialiasing, render scale) and the terrain and water detail; any of them can still be changed after.
         _quality = UiKit.Segmented(GraphicsQualityRules.Names, Math.Max(0, current.Quality), i => Stage(g => g.WithQuality(i)));
-        AddChild(UiKit.FormRow("Quality preset", _quality));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_quality_preset"), _quality));
         _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Stage(g => g.WithRenderScale(ScaleValues[i])));
-        AddChild(UiKit.FormRow("Render scale", _renderScale));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_render_scale"), _renderScale));
         // Plan 471: how a scale under 100 % is drawn back to the window's size. FSR 2.2 is temporal (sharper, antialiased, can ghost) and also antialiases at 100 %; it takes no multisampling.
         _upscaler = UiKit.Segmented(GodotGraphicsSettings.UpscalerNames.ToArray(), current.Upscaler, i => Stage(g => g.WithUpscaler(i)));
-        AddChild(UiKit.FormRow("Upscaler", _upscaler));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_upscaler"), _upscaler));
         _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Stage(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
-        AddChild(UiKit.FormRow("Antialiasing", _msaa));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_antialiasing"), _msaa));
         // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
         _shadows = UiKit.Segmented(ShadowQualityRules.Names, current.ShadowQuality, i => Stage(g => g.WithShadowQuality(i)));
-        AddChild(UiKit.FormRow("Sun shadows", _shadows));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_sun_shadows"), _shadows));
         // Plan 280: how far from the camera the sun's shadows are drawn. The same setting as the Unity head's slider; applied when the handle is let go.
         _shadowDistance = UiKit.Slider(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));
         _shadowDistance.Name = "ShadowDistance";
@@ -399,7 +400,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         distanceBox.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         distanceBox.AddChild(_shadowDistance);
         distanceBox.AddChild(_shadowDistanceText);
-        AddChild(UiKit.FormRow("Shadow distance", distanceBox));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_shadow_distance"), distanceBox));
         _shadowDistance.ValueChanged += value =>
         {
             _shadowDistanceText.Text = DistanceText(value);
@@ -409,20 +410,20 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
         // Plan 373: how many part lights (lamps, gear lights) are real lights at once; the rest only show their glow. A preset sets it (Low 8, Medium 16, High 32).
         _lights = UiKit.Segmented(LightCounts, LightIndex(current.MaxActiveLights), i => Stage(g => g.WithMaxActiveLights(GodotGraphicsSettings.MaxLightsOptions[i])));
-        AddChild(UiKit.FormRow("Maximum active lights", _lights));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_maximum_active_lights"), _lights));
 
         // Plan 332: the frame-rate counter, over every screen.
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("Overlay"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_gfx_overlay")));
         _fps = UiKit.Segmented(OnOff, current.ShowFps ? 1 : 0, i => Change(g => g.WithShowFps(i == 1)));
-        AddChild(UiKit.FormRow("Show FPS", _fps));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_show_fps"), _fps));
         _fpsCorner = UiKit.Segmented(Corners, current.FpsCorner, i => Change(g => g.WithFpsCorner(i)));
-        AddChild(UiKit.FormRow("FPS corner", _fpsCorner));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_fps_corner"), _fpsCorner));
         // Plan 337: the latitude, longitude and height over the terrain next to the attitude line.
         _coordinates = UiKit.Segmented(OnOff, current.ShowCoordinates ? 1 : 0, i => Change(g => g.WithShowCoordinates(i == 1)));
-        AddChild(UiKit.FormRow("Flight coordinates", _coordinates));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_flight_coordinates"), _coordinates));
 
-        AddChild(UiKit.Text("Display, quality and sun options apply together when you press Apply; the overlay options apply at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.Text(Txt.Get("#PERI_gfx_display_quality_and_sun_options_appl"), UiTheme.FontCaption, UiTheme.TextDim));
         ShowPending();
     }
 

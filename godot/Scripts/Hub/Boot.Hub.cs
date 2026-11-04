@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -327,14 +328,14 @@ public partial class Boot
                 if (_session!.ScienceEnabled)
                     _hub!.View.OpenScienceArchive(_session);
                 else
-                    _hub!.View.ShowNotice("Sandbox: science points are not earned, so there is no archive.");
+                    _hub!.View.ShowNotice(Txt.Get("#PERI_hub_sandbox_science_points_are_not_earne"));
                 break;
             case HubClickKind.OpenTechTree:
                 // Plan 407: the research building is the tech tree; a sandbox game has everything, so the tree is hidden and it says so.
                 if (_session!.TechEnabled)
                     OpenTechTree();
                 else
-                    _hub!.View.ShowNotice("Sandbox: every part is available, so there is no tree to research.");
+                    _hub!.View.ShowNotice(Txt.Get("#PERI_hub_sandbox_every_part_is_available_so_t"));
                 break;
             case HubClickKind.OpenAstronautComplex:
                 // Plan 408: the roster with levels; a career game also hires and dismisses.
@@ -349,7 +350,7 @@ public partial class Boot
                 }
                 else
                 {
-                    _hub!.View.ShowNotice("Contracts are a career rule: this game has none.");
+                    _hub!.View.ShowNotice(Txt.Get("#PERI_ed_contracts_are_a_career_rule_this_gam"));
                 }
                 break;
             case HubClickKind.OpenAdministration:
@@ -418,7 +419,7 @@ public partial class Boot
         foreach (var other in SurfaceSites.LaunchSitesFor(click.Site.IsRunway()))
             sites.Add((other.Site, other.Label));
         var replaces = _session!.VesselCount > 0
-            ? " The flight in progress was saved when you left it; launching replaces it."
+            ? " " + Txt.Get("#PERI_hub_the_flight_in_progress_was_saved_whe").TrimStart()
             : "";
         _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries, sites);
         _craftPicker.Chosen += entry =>
@@ -581,21 +582,21 @@ public partial class Boot
         if (_session!.LaunchRefusalForCraftFile(entry.Path, _boot!.PartCatalogue!) is { } refusal)
         {
             _hub!.View.ShowNotice(refusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, refusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), refusal);
             return false;
         }
         // Plan 417: in a career game the buildings' levels limit the craft: parts (the assembly building), mass and size (the pad or runway). A revert launches what was launched before.
         if (revertOf is null && _session.LaunchFacilityRefusalForCraftFile(entry.Path, entry.Facility, site) is { } facilityRefusal)
         {
             _hub!.View.ShowNotice(facilityRefusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, facilityRefusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), facilityRefusal);
             return false;
         }
         // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it with the amounts (a revert to launch charges nothing again).
         if (revertOf is null && _session.LaunchFundsRefusalForCraftFile(entry.Path) is { } fundsRefusal)
         {
             _hub!.View.ShowNotice(fundsRefusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, fundsRefusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), fundsRefusal);
             return false;
         }
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
@@ -742,7 +743,7 @@ public partial class Boot
             return;
         FlagLibrary.EnsureUserFolder();
         FlagLibrary.Rescan();
-        _flagPicker = new FlagPicker("Agency flag", _session!.AgencyFlag);
+        _flagPicker = new FlagPicker(Txt.Get("#PERI_menu_agency_flag"), _session!.AgencyFlag);
         _flagPicker.Chosen += ChangeAgencyFlag;
         _flagPicker.Cancelled += CloseFlagPicker;
         _modalLayer.AddChild(_flagPicker);
@@ -933,7 +934,7 @@ public partial class Boot
             WriteSaveAs(typed);
             return;
         }
-        _saveAsOverwrite = new ConfirmDialog("Overwrite save?", $"A save named '{SavePointNames.Sanitize(typed)}' already exists in this game. Replace it?", "Overwrite");
+        _saveAsOverwrite = new ConfirmDialog(Txt.Get("#PERI_hub_overwrite_save"), $"A save named '{SavePointNames.Sanitize(typed)}' already exists in this game. Replace it?", Txt.Get("#PERI_menu_overwrite"));
         _saveAsOverwrite.Confirmed += () =>
         {
             CloseSaveAsOverwrite();
@@ -949,7 +950,7 @@ public partial class Boot
         if (result.Saved)
             CloseSaveAs();
         else
-            _saveAsDialog?.ShowError(result.Message ?? "Nothing was saved (the flight belongs to no game)");
+            _saveAsDialog?.ShowError(result.Message ?? Txt.Get("#PERI_hub_nothing_was_saved_the_flight_belongs"));
     }
 
     private ConfirmDialog? _recoverConfirm;
@@ -1153,7 +1154,7 @@ public partial class Boot
         _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
         if (!_session.CanWarpOnRails())
         {
-            _hub!.View.ShowNotice("The craft in the air cannot be warped: it is not on the ground or in space.");
+            _hub!.View.ShowNotice(Txt.Get("#PERI_hub_the_craft_in_the_air_cannot_be_warpe"));
             return;
         }
         _hubWarp = 1.0;

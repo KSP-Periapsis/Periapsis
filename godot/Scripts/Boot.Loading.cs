@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Godot;
 using Periapsis.GodotHead.Ui;
 
@@ -107,12 +108,12 @@ public partial class Boot
             _transitionScreen?.Report(0.10 + 0.88 * fraction, text, 0.99);
         }
         if (ready && _transitionReadyFrames >= 2)
-            _transitionScreen?.Report(1.0, "Ready");
+            _transitionScreen?.Report(1.0, Txt.Get("#PERI_ed_ready"));
         var barDone = _transitionScreen is null || _transitionScreen.ShownFraction >= 0.99;
         if ((!ready || _transitionReadyFrames < 2 || !barDone) && !timedOut)
         {
             if (_transitionProgress is null)
-                _transitionScreen?.Report(0.90 + 0.05 * Math.Min(1.0, _transitionFrames / 60.0), "Starting", 0.99);
+                _transitionScreen?.Report(0.90 + 0.05 * Math.Min(1.0, _transitionFrames / 60.0), Txt.Get("#PERI_boot_starting"), 0.99);
             return;
         }
         if (timedOut && !ready)

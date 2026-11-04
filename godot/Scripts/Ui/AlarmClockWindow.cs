@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -71,11 +72,11 @@ public sealed partial class AlarmClockWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.TitleBar(this, "ALARM CLOCK", out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_al_alarm_clock"), out _));
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         column.AddChild(_header);
-        _empty = UiKit.Text("No alarms.", UiTheme.FontBody, UiTheme.TextDim);
+        _empty = UiKit.Text(Txt.Get("#PERI_al_no_alarms"), UiTheme.FontBody, UiTheme.TextDim);
         _empty.Name = "Empty";
         column.AddChild(_empty);
         _rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -86,7 +87,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         column.AddChild(_scroll);
         column.AddChild(UiKit.HorizontalDivider());
 
-        _formHeading = UiKit.Section("New alarm");
+        _formHeading = UiKit.Section(Txt.Get("#PERI_al_new_alarm"));
         _formHeading.Name = "FormHeading";
         column.AddChild(_formHeading);
         var labels = new List<string>();
@@ -96,23 +97,23 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _typeRow.Name = "TypeRow";
         _typeRow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         column.AddChild(_typeRow);
-        _title = new LineEdit { Name = "AlarmTitle", PlaceholderText = "Title", MaxLength = 80, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _title = new LineEdit { Name = "AlarmTitle", PlaceholderText = Txt.Get("#PERI_al_title"), MaxLength = 80, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _title.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
         _title.TextSubmitted += _ => OnAdd();
         column.AddChild(_title);
-        _time = new LineEdit { Name = "AlarmTime", SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Seconds, or like 5m, 1h 30m, 2d" };
+        _time = new LineEdit { Name = "AlarmTime", SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = Txt.Get("#PERI_al_seconds_or_like_5m_1h_30m_2d") };
         _time.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
         _time.TextSubmitted += _ => OnAdd();
-        var timeRow = UiKit.FormRow("In", _time);
+        var timeRow = UiKit.FormRow(Txt.Get("#PERI_al_in"), _time);
         _timeCaption = (Label)timeRow.GetChild(0);
         column.AddChild(timeRow);
-        _vessel = new OptionButton { Name = "AlarmVessel", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The vessel the alarm is about" };
-        _vesselRow = UiKit.FormRow("Vessel", _vessel);
+        _vessel = new OptionButton { Name = "AlarmVessel", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_al_the_vessel_the_alarm_is_about") };
+        _vesselRow = UiKit.FormRow(Txt.Get("#PERI_al_vessel"), _vessel);
         column.AddChild(_vesselRow);
-        _node = new OptionButton { Name = "AlarmNode", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The manoeuvre node of the plan" };
-        _nodeRow = UiKit.FormRow("Node", _node);
+        _node = new OptionButton { Name = "AlarmNode", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_al_the_manoeuvre_node_of_the_plan") };
+        _nodeRow = UiKit.FormRow(Txt.Get("#PERI_al_node"), _node);
         column.AddChild(_nodeRow);
-        _burn = new CheckBox { Name = "AlarmBurnMargin", Text = "Margin from the burn's start", ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = "On: the margin counts back from when the burn starts (half the burn before the node). Off: from the node." };
+        _burn = new CheckBox { Name = "AlarmBurnMargin", Text = Txt.Get("#PERI_al_margin_from_the_burn_s_start"), ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = "On: the margin counts back from when the burn starts (half the burn before the node). Off: from the node." };
         column.AddChild(_burn);
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.Warning);
         _status.Name = "Status";
@@ -120,10 +121,10 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth - 2f * UiTheme.PanelPadding), 0);
         column.AddChild(_status);
         var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _add = UiKit.ActionButton("Add alarm", "Set the alarm");
+        _add = UiKit.ActionButton(Txt.Get("#PERI_al_add_alarm"), Txt.Get("#PERI_al_set_the_alarm"));
         _add.Name = "AddAlarm";
         _add.Pressed += OnAdd;
-        _cancelEdit = UiKit.ActionButton("Cancel", "Stop editing");
+        _cancelEdit = UiKit.ActionButton("Cancel", Txt.Get("#PERI_al_stop_editing"));
         _cancelEdit.Name = "CancelEdit";
         _cancelEdit.Visible = false;
         _cancelEdit.Pressed += () => BeginEdit(0);
@@ -246,8 +247,8 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _type = type;
         UiKit.SetSegment(_typeRow, Array.IndexOf(FormTypes, type));
         var raw = type == AlarmType.Raw;
-        _timeCaption.Text = raw ? "In" : "Margin";
-        _time.TooltipText = raw ? "How long from now: seconds, or like 5m, 1h 30m, 2d" : "How long before the event the alarm fires: seconds, or like 1m, 90s";
+        _timeCaption.Text = raw ? Txt.Get("#PERI_al_in") : Txt.Get("#PERI_al_margin");
+        _time.TooltipText = raw ? Txt.Get("#PERI_al_how_long_from_now_seconds_or_like_5m") : Txt.Get("#PERI_al_how_long_before_the_event_the_alarm");
         _time.Text = AlarmTexts.FormatEditable(raw ? Clock.Settings.DefaultRawTime : type == AlarmType.Maneuver ? Clock.Settings.DefaultManeuverMargin : Clock.Settings.DefaultEventMargin);
         _nodeRow.Visible = type == AlarmType.Maneuver;
         _burn.Visible = type == AlarmType.Maneuver;
@@ -264,14 +265,14 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _vesselIndices.Clear();
         if (_type == AlarmType.Raw)
         {
-            _vessel.AddItem("No vessel");
+            _vessel.AddItem(Txt.Get("#PERI_al_no_vessel"));
             _vesselIndices.Add(-1);
         }
         foreach (var row in _session.VesselList())
         {
             if (row.Kind is Periapsis.Sim.World.VesselKind.Flag or Periapsis.Sim.World.VesselKind.GroundFixture)
                 continue;
-            _vessel.AddItem(row.Name + (row.IsControlled ? " (controlled)" : ""));
+            _vessel.AddItem(row.IsControlled ? Txt.Get("#PERI_al_x_controlled", row.Name) : row.Name);
             _vesselIndices.Add(row.Index);
         }
         var at = _vesselIndices.IndexOf(selectedIndex);
@@ -306,7 +307,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         {
             _editing = 0;
             _formHeading.Text = "NEW ALARM";
-            _add.Text = "Add alarm";
+            _add.Text = Txt.Get("#PERI_al_add_alarm");
             _cancelEdit.Visible = false;
             _typeRow.Visible = true;
             _title.Text = "";
@@ -314,14 +315,14 @@ public sealed partial class AlarmClockWindow : DraggablePanel
             return;
         }
         _editing = id;
-        _formHeading.Text = "EDIT ALARM";
-        _add.Text = "Save";
+        _formHeading.Text = Txt.Get("#PERI_al_edit_alarm");
+        _add.Text = Txt.Get("#PERI_pause_save");
         _cancelEdit.Visible = true;
         _typeRow.Visible = false;
         _type = alarm.Type;
         _title.Text = alarm.Title;
         var raw = alarm.Type == AlarmType.Raw;
-        _timeCaption.Text = raw ? "In" : "Margin";
+        _timeCaption.Text = raw ? Txt.Get("#PERI_al_in") : Txt.Get("#PERI_al_margin");
         _time.Text = AlarmTexts.FormatEditable(raw ? Math.Max(0.0, alarm.Ut - _session.UniversalTime) : alarm.MarginEntry);
         _nodeRow.Visible = false;
         _vesselRow.Visible = false;
@@ -334,7 +335,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _status.Text = "";
         if (AlarmTexts.ParseSpan(_time.Text) is not double span)
         {
-            _status.Text = "The time is not understood: write seconds, or like 5m, 1h 30m, 2d.";
+            _status.Text = Txt.Get("#PERI_al_the_time_is_not_understood_write_sec");
             return;
         }
         var now = _session.UniversalTime;
@@ -376,7 +377,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         }
         if (made is null)
         {
-            _status.Text = reason ?? "Choose a vessel for the alarm.";
+            _status.Text = reason ?? Txt.Get("#PERI_al_choose_a_vessel_for_the_alarm");
             return;
         }
         if (title.Length > 0)
@@ -390,8 +391,8 @@ public sealed partial class AlarmClockWindow : DraggablePanel
 
     /// <summary>The header line: how many alarms and how many fired.</summary>
     public static string HeaderFor(int count, int fired) => count == 0
-        ? "Nothing set"
-        : count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " alarm, " : " alarms, ") + fired.ToString(CultureInfo.InvariantCulture) + " fired";
+        ? Txt.Get("#PERI_al_nothing_set")
+        : Txt.Get(count == 1 ? "#PERI_al_x_alarm_x_fired" : "#PERI_al_x_alarms_x_fired", count.ToString(CultureInfo.InvariantCulture), fired.ToString(CultureInfo.InvariantCulture));
 
     private string CountdownLine(Alarm alarm, double now) =>
         AlarmTexts.Countdown(alarm, now) + " - " + TrackingStationModel.FormatUniversalTime(alarm.Ut);
@@ -458,30 +459,30 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         if (alarm.VesselId is not null)
         {
             var refusal = _session.AlarmSwitchRefusal(alarm);
-            switchButton = UiKit.ActionButton("Switch", refusal is null ? "Take control of this alarm's vessel" : "Cannot switch: " + refusal);
+            switchButton = UiKit.ActionButton(Txt.Get("#PERI_al_switch"), refusal is null ? Txt.Get("#PERI_al_take_control_of_this_alarm_s_vessel") : Txt.Get("#PERI_al_cannot_switch_x", refusal));
             switchButton.Name = "SwitchBtn";
             switchButton.Disabled = refusal is not null;
             switchButton.Pressed += () =>
             {
                 var index = _session.AlarmVesselIndex(alarm);
                 if (index >= 0 && _switchTo(index) is { } failed)
-                    _status.Text = "Cannot switch: " + failed;
+                    _status.Text = Txt.Get("#PERI_al_cannot_switch_x", failed);
             };
             buttons.AddChild(switchButton);
         }
         Button? dismiss = null;
         if (alarm.Triggered && !alarm.Actioned)
         {
-            dismiss = UiKit.ActionButton("Dismiss", "Acknowledge this alarm");
+            dismiss = UiKit.ActionButton(Txt.Get("#PERI_al_dismiss"), Txt.Get("#PERI_al_acknowledge_this_alarm"));
             dismiss.Name = "DismissBtn";
             dismiss.Pressed += () => Clock.Acknowledge(id);
             buttons.AddChild(dismiss);
         }
-        var edit = UiKit.ActionButton("Edit", "Change this alarm's title and time");
+        var edit = UiKit.ActionButton(Txt.Get("#PERI_al_edit"), Txt.Get("#PERI_al_change_this_alarm_s_title_and_time"));
         edit.Name = "EditBtn";
         edit.Pressed += () => BeginEdit(id);
         buttons.AddChild(edit);
-        var delete = UiKit.ActionButton("Delete", "Delete this alarm");
+        var delete = UiKit.ActionButton(Txt.Get("#PERI_menu_delete"), Txt.Get("#PERI_al_delete_this_alarm"));
         delete.Name = "DeleteBtn";
         delete.Pressed += () =>
         {

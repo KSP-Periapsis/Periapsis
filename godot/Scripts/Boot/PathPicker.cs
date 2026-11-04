@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Godot;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
@@ -16,7 +17,7 @@ public sealed partial class PathPicker : Control
 {
     private readonly LineEdit _path = new();
     private readonly Label _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
-    private readonly Button _accept = UiKit.ActionButton("Use this folder");
+    private readonly Button _accept = UiKit.ActionButton(Txt.Get("#PERI_path_use_this_folder"));
     private InstallValidationResult _validation = InstallValidator.Validate(null);
 
     /// <summary>Raised with the validated install root when the player accepts the folder.</summary>
@@ -50,8 +51,8 @@ public sealed partial class PathPicker : Control
 
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuWidth), 0) };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 1.5f));
-        column.AddChild(UiKit.Text("Select the install folder", UiTheme.FontHeading));
-        var help = UiKit.Text("Periapsis ships no game content. Pick the folder of your own install: the one that holds the GameData folder.", UiTheme.FontBody, UiTheme.TextDim);
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_path_select_the_install_folder"), UiTheme.FontHeading));
+        var help = UiKit.Text(Txt.Get("#PERI_path_periapsis_ships_no_game_content_pick"), UiTheme.FontBody, UiTheme.TextDim);
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(help);
 
@@ -61,7 +62,7 @@ public sealed partial class PathPicker : Control
         _path.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _path.TextChanged += text => SetPath(text);
         row.AddChild(_path);
-        var browse = UiKit.ActionButton("Browse...");
+        var browse = UiKit.ActionButton(Txt.Get("#PERI_path_browse"));
         browse.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         browse.CustomMinimumSize = new Vector2(UiTheme.Px(110f), UiTheme.Px(UiTheme.MenuButtonHeight));
         browse.Pressed += OpenDialog;
@@ -73,7 +74,7 @@ public sealed partial class PathPicker : Control
         _accept.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
         _accept.Pressed += Confirm;
         column.AddChild(_accept);
-        var exit = UiKit.ActionButton("Exit");
+        var exit = UiKit.ActionButton(Txt.Get("#PERI_menu_exit"));
         exit.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
         exit.Pressed += () => ExitRequested?.Invoke();
         column.AddChild(exit);
@@ -101,12 +102,12 @@ public sealed partial class PathPicker : Control
     {
         if (string.IsNullOrWhiteSpace(_path.Text))
         {
-            _status.Text = "No folder chosen yet.";
+            _status.Text = Txt.Get("#PERI_path_no_folder_chosen_yet");
             _status.AddThemeColorOverride("font_color", UiTheme.TextDim);
         }
         else if (_validation.IsValid)
         {
-            _status.Text = "Valid install: " + _validation.InstallRoot;
+            _status.Text = Txt.Get("#PERI_path_valid_install_x", _validation.InstallRoot ?? "");
             _status.AddThemeColorOverride("font_color", UiTheme.Good);
         }
         else
@@ -124,7 +125,7 @@ public sealed partial class PathPicker : Control
             FileMode = FileDialog.FileModeEnum.OpenDir,
             Access = FileDialog.AccessEnum.Filesystem,
             UseNativeDialog = true,
-            Title = "Select the install folder",
+            Title = Txt.Get("#PERI_path_select_the_install_folder"),
             Theme = Theme,
         };
         if (!string.IsNullOrWhiteSpace(_path.Text) && System.IO.Directory.Exists(_path.Text))

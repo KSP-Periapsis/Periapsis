@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -60,7 +61,7 @@ public sealed partial class CataloguePanel : Control
         if (_sortDropdown is not null && _sortDropdown.Selected != (int)key)
             _sortDropdown.Select((int)key);
         if (_sortDirection is not null)
-            _sortDirection.Text = descending ? "Desc" : "Asc";
+            _sortDirection.Text = descending ? Txt.Get("#PERI_cat_desc") : Txt.Get("#PERI_cat_asc");
         Rebuild();
     }
 
@@ -127,7 +128,7 @@ public sealed partial class CataloguePanel : Control
     /// <summary>Plan 412: the profile ids switched on now (empty: no size filter).</summary>
     public IReadOnlyCollection<string> SelectedSizes => _sizes;
 
-    /// <summary>Plan 441: the size dropdown (item 0 is "All sizes", then one item per profile), or null without any.</summary>
+    /// <summary>Plan 441: the size dropdown (item 0 is Txt.Get("#PERI_cat_all_sizes"), then one item per profile), or null without any.</summary>
     public OptionButton? SizeDropdown => _sizeDropdown;
 
     /// <summary>Plan 441: picks one size profile (or, with on false, back to all sizes); the grid follows.</summary>
@@ -310,7 +311,7 @@ public sealed partial class CataloguePanel : Control
         {
             var searching = !string.IsNullOrWhiteSpace(_search);
             _count.Text = shown.Count == 0
-                ? (searching ? "No subassembly matches." : "No subassemblies yet. Right-click a part and choose Save as subassembly.")
+                ? (searching ? Txt.Get("#PERI_cat_no_subassembly_matches") : Txt.Get("#PERI_cat_no_subassemblies_yet_right_click_a_p"))
                 : $"{shown.Count} subassembl{(shown.Count == 1 ? "y" : "ies")}" + (searching ? " matching" : "");
         }
     }
@@ -366,7 +367,7 @@ public sealed partial class CataloguePanel : Control
             button.Pressed += () => BlockedSubassemblyPressed?.Invoke(picked, reason);
         }
         // A small delete button in the corner; it asks the editor, which asks the player.
-        var delete = UiKit.ActionButton("x", "Delete this subassembly (asks first)");
+        var delete = UiKit.ActionButton("x", Txt.Get("#PERI_cat_delete_this_subassembly_asks_first"));
         delete.Name = "Delete";
         delete.CustomMinimumSize = new Vector2(UiTheme.Px(22), UiTheme.Px(22));
         delete.AnchorLeft = 1f;
@@ -417,7 +418,7 @@ public sealed partial class CataloguePanel : Control
 
     // ---- plan 1452: the parts a game hides from its editor ----------------------------------------------------------------
 
-    /// <summary>The names of the parts this game hides (read on every redraw; null or empty: none). A hidden part is not listed unless "Show hidden parts" is on.</summary>
+    /// <summary>The names of the parts this game hides (read on every redraw; null or empty: none). A hidden part is not listed unless Txt.Get("#PERI_cat_show_hidden_parts") is on.</summary>
     public Func<IReadOnlySet<string>?>? HiddenParts { get; set; }
 
     /// <summary>Raised with a part and true when a right click asks to hide it from this game, false to show it again.</summary>
@@ -426,7 +427,7 @@ public sealed partial class CataloguePanel : Control
     private Button? _showHiddenButton;
     private bool _showHidden;
 
-    /// <summary>The "Show hidden parts" toggle (visible only while the game hides a part), or null before the panel is built.</summary>
+    /// <summary>The Txt.Get("#PERI_cat_show_hidden_parts") toggle (visible only while the game hides a part), or null before the panel is built.</summary>
     public Button? ShowHiddenButton => _showHiddenButton;
 
     /// <summary>True while the grid also lists the hidden parts, dimmed.</summary>
@@ -475,8 +476,8 @@ public sealed partial class CataloguePanel : Control
 
         var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        column.AddChild(UiKit.Text("Parts", UiTheme.FontHeading));
-        _searchField = new LineEdit { PlaceholderText = "Search", ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_ed_parts"), UiTheme.FontHeading));
+        _searchField = new LineEdit { PlaceholderText = Txt.Get("#PERI_cat_search"), ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _searchField.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         _searchField.TextChanged += text =>
         {
@@ -485,13 +486,13 @@ public sealed partial class CataloguePanel : Control
         };
         column.AddChild(_searchField);
         // Plan 407: in a science or career game the grid lists only what is unlocked; this toggle adds the rest, greyed with a lock.
-        _showLockedButton = UiKit.ActionButton("Show locked parts", "Also list the parts that are not unlocked yet, greyed out");
+        _showLockedButton = UiKit.ActionButton(Txt.Get("#PERI_cat_show_locked_parts"), Txt.Get("#PERI_cat_also_list_the_parts_that_are_not_unl"));
         _showLockedButton.Name = "ShowLocked";
         _showLockedButton.ToggleMode = true;
         _showLockedButton.Toggled += on => SetShowLocked(on);
         column.AddChild(_showLockedButton);
         // Plan 1452: a game can hide single parts from its editor (right click on a tile); this toggle lists them again, dimmed, so a right click shows one.
-        _showHiddenButton = UiKit.ActionButton("Show hidden parts", "Also list the parts this game hides from its editor, dimmed; a right click on a tile hides or shows it");
+        _showHiddenButton = UiKit.ActionButton(Txt.Get("#PERI_cat_show_hidden_parts"), Txt.Get("#PERI_cat_also_list_the_parts_this_game_hides"));
         _showHiddenButton.Name = "ShowHidden";
         _showHiddenButton.ToggleMode = true;
         _showHiddenButton.Toggled += on => SetShowHidden(on);
@@ -507,7 +508,7 @@ public sealed partial class CataloguePanel : Control
             // Plan 441: one dropdown showing the active size filter, instead of a row of chips.
             _sizeDropdown = new OptionButton { Name = "SizeFilter", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Show only parts of one size" };
             _sizeDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
-            _sizeDropdown.AddItem("All sizes");
+            _sizeDropdown.AddItem(Txt.Get("#PERI_cat_all_sizes"));
             foreach (var chip in _sizeChips)
                 _sizeDropdown.AddItem(chip.Label + " (" + chip.Count + ")");
             _sizeDropdown.Select(0);
@@ -524,7 +525,7 @@ public sealed partial class CataloguePanel : Control
         _sortDropdown = new OptionButton { Name = "SortBy", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Sort the parts by" };
         _sortDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
         foreach (var key in Enum.GetValues<PartSortKey>())
-            _sortDropdown.AddItem("Sort: " + key.ToString().ToLowerInvariant());
+            _sortDropdown.AddItem(Txt.Get("#PERI_cat_sort_x", key.ToString().ToLowerInvariant()));
         _sortDropdown.Select((int)SessionSortKey);
         _sortDropdown.ItemSelected += index =>
         {
@@ -532,7 +533,7 @@ public sealed partial class CataloguePanel : Control
             SetSort((PartSortKey)(int)index, SessionSortDescending);
         };
         filterRow.AddChild(_sortDropdown);
-        _sortDirection = UiKit.ActionButton(SessionSortDescending ? "Desc" : "Asc", "Switch between ascending and descending order");
+        _sortDirection = UiKit.ActionButton(SessionSortDescending ? Txt.Get("#PERI_cat_desc") : Txt.Get("#PERI_cat_asc"), Txt.Get("#PERI_cat_switch_between_ascending_and_descend"));
         _sortDirection.Name = "SortDirection";
         _sortDirection.Pressed += () => SetSort(SessionSortKey, !SessionSortDescending);
         filterRow.AddChild(_sortDirection);

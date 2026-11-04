@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Godot;
 
 namespace Periapsis.GodotHead.Ui;
@@ -748,7 +749,7 @@ public static class UiKit
             FocusMode = Control.FocusModeEnum.None,
             Name = "Section_" + title,
             CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.FontCaption) * 1.9f),
-            TooltipText = "Click to fold or unfold",
+            TooltipText = Txt.Get("#PERI_uik_click_to_fold_or_unfold"),
         };
         head.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
         foreach (var color in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })

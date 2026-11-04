@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.GodotHead.Ui;
@@ -113,7 +114,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         AlarmClock = new AlarmClockWindow(session, index => session.SwitchControlTo(index));
         _root.AddChild(AlarmClock);
         AlarmClock.Resized += Place;
-        _alarmsButton = UiKit.ActionButton("Alarms", "Alarm clock: alarms for a time, a manoeuvre node, a sphere-of-influence change or an apsis of any vessel; the warp stops at one");
+        _alarmsButton = UiKit.ActionButton(Txt.Get("#PERI_tool_alarms"), Txt.Get("#PERI_tool_alarms_tip"));
         _alarmsButton.Name = "AlarmsButton";
         _alarmsButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         _alarmsButton.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
@@ -147,12 +148,12 @@ public sealed partial class TrackingStationView : CanvasLayer
         var topRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _topRow = topRow;
         topRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        topRow.AddChild(UiKit.Text("TRACKING STATION", UiTheme.FontHeading));
+        topRow.AddChild(UiKit.Text(Txt.Get("#PERI_ts_tracking_station"), UiTheme.FontHeading));
         _clock = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _clock.Name = "Clock";
         _clock.VerticalAlignment = VerticalAlignment.Center;
         topRow.AddChild(_clock);
-        _back = UiKit.ActionButton("Space Centre", "Back to the space centre");
+        _back = UiKit.ActionButton(Txt.Get("#PERI_ts_space_centre"), Txt.Get("#PERI_ed_return_tip"));
         _back.Name = "Back";
         _back.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         _back.CustomMinimumSize = new Vector2(UiTheme.Px(130f), UiTheme.Px(UiTheme.ActionButtonHeight));
@@ -163,7 +164,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Left: filters and the list.
         var listColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         listColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        listColumn.AddChild(UiKit.Section("Vessels"));
+        listColumn.AddChild(UiKit.Section(Txt.Get("#PERI_tool_vessels")));
         _filters = UiKit.Segmented(FilterLabels(new int[TrackingStationModel.FilterCount]), 0, index => FilterChosen?.Invoke((TrackingFilter)index));
         _filters.Name = "Filters";
         _filters.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -185,7 +186,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         listColumn.AddChild(_scroll);
         // Plan 484: which survey waypoints the map draws, and a way to drop the outline of the chosen contract.
         listColumn.AddChild(UiKit.HorizontalDivider());
-        listColumn.AddChild(UiKit.Section("Missions"));
+        listColumn.AddChild(UiKit.Section(Txt.Get("#PERI_ts_missions")));
         _waypointFilter = UiKit.Segmented(new[] { TrackingWaypointRules.Label(WaypointFilter.All), TrackingWaypointRules.Label(WaypointFilter.Accepted), TrackingWaypointRules.Label(WaypointFilter.Off) },
             (int)WaypointFilter.Accepted, index => WaypointFilterChosen?.Invoke((WaypointFilter)index));
         _waypointFilter.Name = "WaypointFilter";
@@ -204,7 +205,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         missionScroll.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         missionScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(110f));
         listColumn.AddChild(missionScroll);
-        _clearHighlight = UiKit.ActionButton("Clear highlight", "Stop outlining the chosen contract's waypoints");
+        _clearHighlight = UiKit.ActionButton(Txt.Get("#PERI_ts_clear_highlight"), Txt.Get("#PERI_ts_stop_outlining_the_chosen_contract_s"));
         _clearHighlight.Name = "ClearHighlight";
         _clearHighlight.Visible = false;
         listColumn.AddChild(_clearHighlight);
@@ -223,7 +224,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Plan 344: a click on the name (or the Rename button) edits it in place: Enter or a click away saves, Escape cancels.
         _infoTitle.MouseFilter = Control.MouseFilterEnum.Stop;
         _infoTitle.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
-        _infoTitle.TooltipText = "Click to rename";
+        _infoTitle.TooltipText = Txt.Get("#PERI_ts_click_to_rename");
         _infoTitle.GuiInput += e =>
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
@@ -250,7 +251,7 @@ public sealed partial class TrackingStationView : CanvasLayer
             }
         };
         titleRow.AddChild(_renameEdit);
-        _renameButton = UiKit.ActionButton("Rename", "Rename this vessel");
+        _renameButton = UiKit.ActionButton(Txt.Get("#PERI_ts_rename"), Txt.Get("#PERI_ts_rename_this_vessel"));
         _renameButton.Name = "Rename";
         _renameButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         _renameButton.ClipText = false;
@@ -265,14 +266,14 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Plan 344: the type selector, one toggle per type the player can give a craft; the chosen one is lit.
         _typeSection = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _typeSection.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        _typeSection.AddChild(UiKit.Section("Vessel type"));
+        _typeSection.AddChild(UiKit.Section(Txt.Get("#PERI_ts_vessel_type")));
         _typeFlow = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _typeFlow.Name = "TypeSelector";
         _typeFlow.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         _typeFlow.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var type in Periapsis.Sim.Presentation.VesselTypes.Choices)
         {
-            var button = UiKit.ActionButton(type, "Make this vessel a " + type.ToLowerInvariant());
+            var button = UiKit.ActionButton(type, Txt.Get("#PERI_ts_make_this_vessel_a_x", type));
             button.Name = "Type_" + type;
             button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             button.ClipText = false;
@@ -290,16 +291,16 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoLines.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         _infoBody.AddChild(_infoLines);
         _infoBody.AddChild(UiKit.HorizontalDivider());
-        _fly = UiKit.ActionButton("Fly", "Take control of this vessel and go to the flight");
+        _fly = UiKit.ActionButton(Txt.Get("#PERI_ts_fly"), Txt.Get("#PERI_ts_take_control_of_this_vessel_and_go_t"));
         _fly.Name = "Fly";
-        _recover = UiKit.ActionButton("Recover", "Take the vessel home: its crew return to the roster");
+        _recover = UiKit.ActionButton(Txt.Get("#PERI_ts_recover"), Txt.Get("#PERI_ts_take_the_vessel_home_its_crew_return"));
         _recover.Name = "Recover";
-        _terminate = UiKit.ActionButton("Terminate", "Remove the vessel from the game");
+        _terminate = UiKit.ActionButton(Txt.Get("#PERI_ts_terminate"), Txt.Get("#PERI_ts_remove_the_vessel_from_the_game"));
         _terminate.Name = "Terminate";
         // Plan 416: the target, set from here for the vessel the player flies.
-        _target = UiKit.ActionButton("Set as target", "Make this vessel the target of the vessel you fly");
+        _target = UiKit.ActionButton(Txt.Get("#PERI_ts_set_as_target"), Txt.Get("#PERI_ts_make_this_vessel_the_target_of_the_v"));
         _target.Name = "TargetBtn";
-        _track = UiKit.ActionButton("Track", "Track this object: its orbit and mass become known and it stays");
+        _track = UiKit.ActionButton(Txt.Get("#PERI_ts_track"), Txt.Get("#PERI_ts_track_this_object_its_orbit_and_mass"));
         _track.Name = "TrackBtn";
         _track.Visible = false;
         _infoBody.AddChild(_fly);
@@ -312,7 +313,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoReasons.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _infoReasons.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
         _infoBody.AddChild(_infoReasons);
-        _infoHint = UiKit.Text("Select a vessel in the list or on the map.", UiTheme.FontBody, UiTheme.TextDim);
+        _infoHint = UiKit.Text(Txt.Get("#PERI_ts_select_a_vessel_in_the_list_or_on_th"), UiTheme.FontBody, UiTheme.TextDim);
         _infoHint.Name = "InfoHint";
         _infoHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _infoHint.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
@@ -332,7 +333,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyTitle = UiKit.Text("", UiTheme.FontHeading, UiTheme.MapTarget);
         _bodyTitle.Name = "BodyTitle";
         bodyColumn.AddChild(_bodyTitle);
-        _bodyTarget = UiKit.ActionButton("Set as target", "Make this body the target of the vessel you fly");
+        _bodyTarget = UiKit.ActionButton(Txt.Get("#PERI_ts_set_as_target"), Txt.Get("#PERI_ts_make_this_body_the_target_of_the_ves"));
         _bodyTarget.Name = "BodyTargetBtn";
         bodyColumn.AddChild(_bodyTarget);
         _bodyPanel = UiKit.Panel(bodyColumn);
@@ -357,10 +358,10 @@ public sealed partial class TrackingStationView : CanvasLayer
         _waypointPlace = WaypointLine("WaypointPlace", UiTheme.TextDim);
         waypointColumn.AddChild(_waypointPlace);
         waypointColumn.AddChild(UiKit.HorizontalDivider());
-        _waypointOpen = UiKit.ActionButton("Open in Mission Control", "Go to this contract in Mission Control");
+        _waypointOpen = UiKit.ActionButton(Txt.Get("#PERI_ts_open_in_mission_control"), Txt.Get("#PERI_ts_go_to_this_contract_in_mission_contr"));
         _waypointOpen.Name = "WaypointOpen";
         waypointColumn.AddChild(_waypointOpen);
-        _waypointTarget = UiKit.ActionButton("Set as target", "Make this waypoint the target of the vessel you fly");
+        _waypointTarget = UiKit.ActionButton(Txt.Get("#PERI_ts_set_as_target"), Txt.Get("#PERI_ts_make_this_waypoint_the_target_of_the"));
         _waypointTarget.Name = "WaypointTargetBtn";
         waypointColumn.AddChild(_waypointTarget);
         _waypointPanel = UiKit.Panel(waypointColumn);
@@ -481,12 +482,12 @@ public sealed partial class TrackingStationView : CanvasLayer
         _missionButtons.Clear();
         if (rows.Count == 0)
         {
-            _missionRows.AddChild(UiKit.Text("No contract places or orbits", UiTheme.FontCaption, UiTheme.TextDim));
+            _missionRows.AddChild(UiKit.Text(Txt.Get("#PERI_ts_no_contract_places_or_orbits"), UiTheme.FontCaption, UiTheme.TextDim));
             return;
         }
         foreach (var row in rows)
         {
-            var button = UiKit.ActionButton((row.Selected ? "> " : "") + row.Text, row.Vessel ? "Show this contract's stranded vessel and its orbit" : row.Orbit ? "Show this contract's target orbit" : "Show this contract's waypoint");
+            var button = UiKit.ActionButton((row.Selected ? "> " : "") + row.Text, row.Vessel ? Txt.Get("#PERI_ts_show_this_contract_s_stranded_vessel") : row.Orbit ? Txt.Get("#PERI_ts_show_this_contract_s_target_orbit") : Txt.Get("#PERI_ts_show_this_contract_s_waypoint"));
             button.ClipText = true;
             button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             button.Alignment = HorizontalAlignment.Left;
@@ -529,8 +530,8 @@ public sealed partial class TrackingStationView : CanvasLayer
             _waypointStars.AddChild(UiKit.Stars(view.Stars, Periapsis.Sim.Contracts.ContractPrestigeRules.MaxStars, UiTheme.FontBody));
             WaypointStarCount = view.Stars;
         }
-        _waypointTarget.Text = view.IsTarget ? "Clear target" : "Set as target";
-        SetAction(_waypointTarget, "Make this waypoint the target of the vessel you fly", view.TargetRefusal);
+        _waypointTarget.Text = view.IsTarget ? Txt.Get("#PERI_ts_clear_target") : Txt.Get("#PERI_ts_set_as_target");
+        SetAction(_waypointTarget, Txt.Get("#PERI_ts_make_this_waypoint_the_target_of_the"), view.TargetRefusal);
         CallDeferred(nameof(Place));
     }
 
@@ -565,8 +566,8 @@ public sealed partial class TrackingStationView : CanvasLayer
         if (name is null)
             return;
         _bodyTitle.Text = name;
-        _bodyTarget.Text = isTarget ? "Clear target" : "Set as target";
-        SetAction(_bodyTarget, "Make this body the target of the vessel you fly", refusal);
+        _bodyTarget.Text = isTarget ? Txt.Get("#PERI_ts_clear_target") : Txt.Get("#PERI_ts_set_as_target");
+        SetAction(_bodyTarget, Txt.Get("#PERI_ts_make_this_body_the_target_of_the_ves"), refusal);
         CallDeferred(nameof(Place));
     }
     public Button RecoverButton => _recover;
@@ -743,7 +744,7 @@ public sealed partial class TrackingStationView : CanvasLayer
             return;
         ScanMap = new ScanMapWindow(session);
         _root.AddChild(ScanMap);
-        var button = UiKit.ActionButton("Scan map", "Scan map: what the scanners have covered of a body, per layer, with the vessels and the ground track");
+        var button = UiKit.ActionButton(Txt.Get("#PERI_tool_scan_map"), Txt.Get("#PERI_ts_scan_map_what_the_scanners_have_cove"));
         button.Name = "ScanMapButton";
         button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         button.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
@@ -870,7 +871,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyButtons.Clear();
         foreach (var (id, name, depth) in bodies)
         {
-            var button = UiKit.ActionButton((depth > 1 ? "· " : "") + name, "Focus " + name);
+            var button = UiKit.ActionButton((depth > 1 ? "· " : "") + name, Txt.Get("#PERI_ts_focus_x", name));
             button.Name = "Body_" + name;
             button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             button.ClipText = false;
@@ -903,7 +904,7 @@ public sealed partial class TrackingStationView : CanvasLayer
             EndRename(false);
         _renameButton.Visible = _canEdit && !_editing;
         _infoTitle.MouseDefaultCursorShape = _canEdit ? Control.CursorShape.PointingHand : Control.CursorShape.Arrow;
-        _infoTitle.TooltipText = _canEdit ? "Click to rename" : "";
+        _infoTitle.TooltipText = _canEdit ? Txt.Get("#PERI_ts_click_to_rename") : "";
         _typeSection.Visible = info?.CurrentType is not null;
         TypeLit = info?.CurrentType;
         foreach (var pair in _typeButtons)
@@ -962,16 +963,16 @@ public sealed partial class TrackingStationView : CanvasLayer
         _track.Visible = info.TrackText is not null;
         if (info.TrackText is not null && _track.Text != info.TrackText)
             _track.Text = info.TrackText;
-        _target.Text = info.IsTarget ? "Clear target" : "Set as target";
-        SetAction(_target, "Make this vessel the target of the vessel you fly", info.TargetRefusal);
-        SetAction(_fly, "Take control of this vessel and go to the flight", info.FlyRefusal);
-        SetAction(_recover, "Take the vessel home: its crew return to the roster", info.RecoverRefusal);
-        SetAction(_terminate, "Remove the vessel from the game", info.TerminateRefusal);
+        _target.Text = info.IsTarget ? Txt.Get("#PERI_ts_clear_target") : Txt.Get("#PERI_ts_set_as_target");
+        SetAction(_target, Txt.Get("#PERI_ts_make_this_vessel_the_target_of_the_v"), info.TargetRefusal);
+        SetAction(_fly, Txt.Get("#PERI_ts_take_control_of_this_vessel_and_go_t"), info.FlyRefusal);
+        SetAction(_recover, Txt.Get("#PERI_ts_take_the_vessel_home_its_crew_return"), info.RecoverRefusal);
+        SetAction(_terminate, Txt.Get("#PERI_ts_remove_the_vessel_from_the_game"), info.TerminateRefusal);
         var reasons = new List<string>();
         if (info.RecoverRefusal is { } r)
-            reasons.Add("Recover: " + r);
+            reasons.Add(Txt.Get("#PERI_ts_recover_x", r));
         if (info.FlyRefusal is { } f)
-            reasons.Add("Fly: " + f);
+            reasons.Add(Txt.Get("#PERI_ts_fly_x", f));
         var text = string.Join("\n", reasons);
         if (_infoReasons.Text != text)
         {

@@ -19,12 +19,12 @@ public sealed partial class ConfirmDialog : Control
 
     private readonly string _cancelText;
 
-    public ConfirmDialog(string title, string message, string confirmText, string cancelText = "Cancel")
+    public ConfirmDialog(string title, string message, string confirmText, string? cancelText = null)
     {
         _title = title;
         _message = message;
         _confirmText = confirmText;
-        _cancelText = cancelText;
+        _cancelText = cancelText ?? Periapsis.Data.Localization.OwnText.Get("#PERI_menu_cancel");
     }
 
     /// <summary>Raised when the player confirms.</summary>

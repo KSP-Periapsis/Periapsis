@@ -27,7 +27,19 @@ one language, `en-us` (the store install ships the language the player picked); 
 **Progress, plan 1466 (2026-11-04).** `data/Strings` holds 200 keys (66 from 1461 plus 134), each in all seven languages. Moved: pause menu leftovers, editor top bar,
 tool rail (all 12 tools), part window sections and buttons, settings General page, start menu mods/save points/overwrite/delete prompts and difficulty notes,
 the flight HUD's vessel menu and refusal messages, the resources scope button, the overlays panel. A `Txt` alias (`using Txt = Periapsis.Data.Localization.OwnText;`) heads each converted file.
-**Left (about 650 of the 868 unique godot phrases, by file literal count):** `TrackingStationView` (110), `DebugWindow` (83, developer-facing, may stay English), `UiKit` (69),
+**Progress, plan 1467 (2026-11-04).** 200 to 563 keys, each in all seven languages. Done: `TrackingStationView` (own literals), `KalWindow`, `MissionControlWindow`, `AlarmClockWindow`,
+`CrewPanel`, `SettingsGraphicsPage`, `SettingsControlsPage`, loading step labels (`Boot`, `Boot.Loading`, `BootFlow`), `PathPicker`, `VesselEditor` notes and dialogs, `KeyMap.Display`
+(key words and `Num <n>`), `CataloguePanel`, `TechTreeWindow`, `AdministrationWindow`, `ScanMapWindow`, `HubView`, `Boot.Hub`, one `UiKit` tooltip.
+**Still left after 1467:** `VesselEditor` composites (part count and mass summary, cost and violation lines, locked and missing-part warnings, gizmo drag description, hangar status line,
+`parts X of Y`), `TrackingStationView` texts fed from `sim/` (filter labels, `VesselTypes.Choices`, info lines, `TrackingWaypointRules.Label`), `KalWindow` status line and `(part gone)`,
+`MissionControlWindow` detail lines (the `[x]` rows, deadlines), `AlarmClockWindow` node line and `AlarmClock.TypeLabel`, `ScanMapWindow` statistics line, `BootFlow.Mods` / `ModChoiceDialog`
+(button names equal their captions; set the caption only), `Boot.Vessels` dialogs, `QuickSave` constants (`QuicksaveRefused`, `QuickloadRefused` are `const`: need a property),
+`Boot.Hub` composites (`Launch from the <site>`, craft picker line, `RecoverText`), `PartWindow` leftovers (`- click to put one on the ground`), `PartWindows` window notes, `TechTreeWindow`
+detail lines, `AdministrationWindow` detail lines, `ResourceTransferWindow`, `ManoeuvrePanel`, `MessagesWindow`, `EditorStagingColumn`, `RecoverySummaryWindow`, `UpdateService`,
+`SettingsControlsPage` action names (from `InputActionCatalog` in `data/`), the part's `GraphicsQualityRules.Names`-style lists in `data/Settings`. A translation that reuses a key by
+English text must be checked for sense in each language (`kal_in` and `al_in` are two keys: "In" meant a tangent in one and a time in the other); A text
+that starts with a space is a trap (the table value may be trimmed): write it without and let the caller add the space (`Boot.Hub` does).
+**Older list, before 1467 (about 650 of the 868 unique godot phrases, by file literal count):** `TrackingStationView` (110), `DebugWindow` (83, developer-facing, may stay English), `UiKit` (69),
 `VesselEditor` (54), `Boot` (52), `KalWindow` (51), `MissionControlWindow` (48), `KeyMap` (47; action names), `AlarmClockWindow` (46), `CrewPanel` (45), `SettingsGraphicsPage` (41),
 `CataloguePanel`, `TechTreeWindow`, `HubView`/`Boot.Hub`, `ScanMapWindow`, `AdministrationWindow`, the rest of `PartWindow`, `SettingsControlsPage`, `ResourceTransferWindow`,
 `ManoeuvrePanel`, `MessagesWindow`, `EditorStagingColumn`, `RecoverySummaryWindow`, `UpdateService`. Texts produced in `sim/` (stage labels, `RevertRule`, flight messages,

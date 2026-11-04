@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using Godot;
 using Periapsis.Sim.Career;
@@ -72,11 +73,11 @@ public sealed partial class AdministrationWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "ADMINISTRATION", out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_adm_administration"), out _));
 
         _header = Wrapped("Header", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_header);
-        column.AddChild(UiKit.Section("In force"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_adm_in_force")));
         _activeStrip = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "ActiveStrip" };
         _activeStrip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         column.AddChild(_activeStrip);
@@ -114,9 +115,9 @@ public sealed partial class AdministrationWindow : DraggablePanel
         _detailBox.AddChild(_detailTerms);
         var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         buttons.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _activate = UiKit.ActionButton("Activate", "Put this strategy in force at the chosen commitment");
+        _activate = UiKit.ActionButton(Txt.Get("#PERI_adm_activate"), Txt.Get("#PERI_adm_put_this_strategy_in_force_at_the_ch"));
         _activate.Name = "Activate";
-        _cancel = UiKit.ActionButton("Cancel strategy", "Stop this strategy");
+        _cancel = UiKit.ActionButton(Txt.Get("#PERI_adm_cancel_strategy"), Txt.Get("#PERI_adm_stop_this_strategy"));
         _cancel.Name = "CancelStrategy";
         buttons.AddChild(_activate);
         buttons.AddChild(_cancel);
@@ -286,14 +287,14 @@ public sealed partial class AdministrationWindow : DraggablePanel
         }
         if (model.Active.Count == 0)
         {
-            var none = UiKit.Text("No strategy is in force.", UiTheme.FontBody, UiTheme.TextDim);
+            var none = UiKit.Text(Txt.Get("#PERI_adm_no_strategy_is_in_force"), UiTheme.FontBody, UiTheme.TextDim);
             none.Name = "NoneActive";
             _activeStrip.AddChild(none);
         }
         foreach (var row in model.Active)
         {
             var text = row.Title + " - " + ((row.Commitment ?? 0.0) * 100.0).ToString("0", CultureInfo.InvariantCulture) + " %";
-            var chip = UiKit.ActionButton(text, "Show this strategy");
+            var chip = UiKit.ActionButton(text, Txt.Get("#PERI_adm_show_this_strategy"));
             chip.Name = "Active_" + row.Name;
             chip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
             chip.ClipText = false;
@@ -345,7 +346,7 @@ public sealed partial class AdministrationWindow : DraggablePanel
     private void OnActivate()
     {
         var refusal = _session.Strategies?.Activate(_selected, _session.Strategies.Snap(_session.StrategyCatalogue!.Find(_selected)!, _commitment));
-        _status.Text = refusal ?? (AdministrationModel.DetailOf(_session, _selected)?.Title ?? _selected) + " is in force.";
+        _status.Text = refusal ?? Txt.Get("#PERI_adm_x_is_in_force", AdministrationModel.DetailOf(_session, _selected)?.Title ?? _selected);
         _shown = "";
         Refresh();
     }
@@ -354,7 +355,7 @@ public sealed partial class AdministrationWindow : DraggablePanel
     {
         var title = AdministrationModel.DetailOf(_session, _selected)?.Title ?? _selected;
         var refusal = _session.Strategies?.Deactivate(_selected);
-        _status.Text = refusal ?? title + " was cancelled.";
+        _status.Text = refusal ?? Txt.Get("#PERI_adm_x_was_cancelled", title);
         _shown = "";
         _commitment = 0.0;
         Refresh();

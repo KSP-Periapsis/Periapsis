@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
@@ -55,14 +56,14 @@ public sealed partial class HubView : CanvasLayer
     public HubView()
     {
         // Plan 364: the message icon at the top right, with the unread count; it opens the message window.
-        var (messageButton, messageIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Message), "Messages", "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones");
+        var (messageButton, messageIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Message), Txt.Get("#PERI_tool_messages"), Txt.Get("#PERI_tool_messages_tip"));
         messageButton.Name = "Messages";
         messageIcon.Modulate = UiTheme.IconTint;
         UiKit.SetButtonLook(messageButton, UiKit.ButtonLook.Idle);
         _messageButton = messageButton;
         _messageBadge = UiKit.AttachBadge(messageButton);
         // Plan 510: the contracts icon (the flight tool rail's) under the message icon in the same right-hand rail; it opens the same ContractsWindow as the editor and the flight (career games only).
-        var (contractsButton, contractsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), "Contracts", "Contracts: the accepted contracts and what each asks for");
+        var (contractsButton, contractsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), Txt.Get("#PERI_ed_contracts"), Txt.Get("#PERI_hub_contracts_the_accepted_contracts_and"));
         contractsButton.Name = "Contracts";
         contractsIcon.Modulate = UiTheme.IconTint;
         UiKit.SetButtonLook(contractsButton, UiKit.ButtonLook.Idle);
@@ -78,7 +79,7 @@ public sealed partial class HubView : CanvasLayer
         Layer = 2;
         var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        column.AddChild(UiKit.Text("SPACE CENTRE", UiTheme.FontHeading));
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_hub_space_centre"), UiTheme.FontHeading));
         _gameLine = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_gameLine);
         // Plan 402: the game's mode and difficulty under its name.
@@ -93,7 +94,7 @@ public sealed partial class HubView : CanvasLayer
         clockRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var clockText = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         clockText.AddThemeConstantOverride("separation", 0);
-        clockText.AddChild(UiKit.Text("LOCAL TIME", UiTheme.FontCaption, UiTheme.TextDim));
+        clockText.AddChild(UiKit.Text(Txt.Get("#PERI_hub_local_time"), UiTheme.FontCaption, UiTheme.TextDim));
         _clock = UiKit.Text("--:--", UiTheme.FontHeading);
         _clock.Name = "LocalTime";
         clockText.AddChild(_clock);
@@ -102,13 +103,13 @@ public sealed partial class HubView : CanvasLayer
         _date.Name = "DateLine";
         clockText.AddChild(_date);
         clockRow.AddChild(clockText);
-        _sun = UiKit.IconButton(ToolIcons.Get(ToolIcons.Sun), "", "Warp to the next morning");
+        _sun = UiKit.IconButton(ToolIcons.Get(ToolIcons.Sun), "", Txt.Get("#PERI_hub_warp_to_the_next_morning"));
         _sun.Name = "WarpToDay";
         _sun.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         clockRow.AddChild(_sun);
         column.AddChild(clockRow);
         _warpBar = new TimeWarpBar(rate => WarpRequested?.Invoke(rate));
-        _resume = UiKit.ActionButton("Resume flight", "Back to the flight in progress");
+        _resume = UiKit.ActionButton(Txt.Get("#PERI_hub_resume_flight"), Txt.Get("#PERI_hub_back_to_the_flight_in_progress"));
         _resume.Name = "ResumeFlight";
         _resume.Visible = false;
         column.AddChild(_resume);
@@ -116,7 +117,7 @@ public sealed partial class HubView : CanvasLayer
         {
             Name = "AgencyFlag",
             ExpandIcon = true,
-            TooltipText = "Change the agency flag",
+            TooltipText = Txt.Get("#PERI_hub_change_the_agency_flag"),
             Alignment = HorizontalAlignment.Left,
             CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight + 18f)),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -125,7 +126,7 @@ public sealed partial class HubView : CanvasLayer
         };
         _flag.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         column.AddChild(_flag);
-        _settings = UiKit.ActionButton("Settings", "Install, controls, graphics, cache");
+        _settings = UiKit.ActionButton(Txt.Get("#PERI_pause_settings"), Txt.Get("#PERI_pause_settings_tip"));
         _settings.Name = "Settings";
         column.AddChild(_settings);
         _title = UiKit.Panel(column, active: true);
@@ -213,7 +214,7 @@ public sealed partial class HubView : CanvasLayer
     {
         _flag.Icon = FlagLibrary.PreviewTexture(url);
         _flag.Text = "";
-        _flag.TooltipText = "Change flag";
+        _flag.TooltipText = Txt.Get("#PERI_ed_change_flag");
         _flag.SetMeta("flagName", FlagLibrary.DisplayName(url));
     }
 

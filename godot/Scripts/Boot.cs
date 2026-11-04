@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -354,7 +355,7 @@ public partial class Boot : Node3D
     private int _readyFrames;
     private double _readyWaited;
 
-    /// <summary>True from the end of the load until <see cref="Ready"/> was called (the harness reads it).</summary>
+    /// <summary>True from the end of the load until <see cref=Txt.Get("#PERI_ed_ready")/> was called (the harness reads it).</summary>
     public bool AwaitingReady => _loadComplete && _loadingHold;
 
     /// <summary>True once the load is done and the scene was ready to use (a loaded flight or hub the player can act in).</summary>
@@ -398,7 +399,7 @@ public partial class Boot : Node3D
     /// <summary>
     /// Plan 420: the scene is ready to use when the staged load is done, three frames have been posed, the space centre's buildings and collision are built (when the install has them) and the
     /// ground terrain under the camera has settled. Called every frame from the end of the load until it is true; then the load timeline is closed, the hold on the session and the keys is
-    /// let go and <see cref="Ready"/> is called (the boot flow takes the loading screen away). In a scripted run (no loading screen) it only closes the timeline.
+    /// let go and <see cref=Txt.Get("#PERI_ed_ready")/> is called (the boot flow takes the loading screen away). In a scripted run (no loading screen) it only closes the timeline.
     /// </summary>
     private void WatchReady(double delta)
     {
@@ -427,23 +428,23 @@ public partial class Boot : Node3D
     /// <summary>How far along the scene is toward ready, 0 to 1, and the words for what it is waiting for (plan 420).</summary>
     private double SceneReadiness(out string what)
     {
-        what = "Starting";
+        what = Txt.Get("#PERI_boot_starting");
         if (_facilitySource is not null && _siteNodes is { Done: false } site)
         {
-            what = "Building the space centre";
+            what = Txt.Get("#PERI_boot_building_the_space_centre");
             return 0.7 * site.BuiltFraction;
         }
         if (_facilitySource is not null && _siteNodes is null && !_siteTried)
         {
-            what = "Preparing the planet";
+            what = Txt.Get("#PERI_boot_preparing_the_planet");
             return 0.0;
         }
         if (_bodies?.TerrainFor(_boot!.BodyId) is { IsSettled: false } terrain)
         {
-            what = "Building the terrain";
+            what = Txt.Get("#PERI_boot_building_the_terrain");
             return 0.7 + 0.25 / (1.0 + terrain.PendingChunkCount * 0.1);
         }
-        what = "Starting";
+        what = Txt.Get("#PERI_boot_starting");
         return 1.0;
     }
 
@@ -618,7 +619,7 @@ public partial class Boot : Node3D
         if (resumePoint is not null)
         {
             // Plan 420: the save point's files are read on a worker thread (the step waits for it).
-            yield return new LoadStep(0.02, "Reading the save", 0.08);
+            yield return new LoadStep(0.02, Txt.Get("#PERI_boot_reading_the_save"), 0.08);
             var readSlug = Request?.GameSlug;
             var readTask = readSlug is null ? System.Threading.Tasks.Task.FromResult<FlightSavePointContent?>(null)
                 : System.Threading.Tasks.Task.Run(() => FlightSavePoint.Read(savesFolder, readSlug, resumePoint));
@@ -646,7 +647,7 @@ public partial class Boot : Node3D
 
         // Plan 420: the session (the install's data, the craft, the bodies) is built by the shared bootstrap on a worker thread; nothing in it touches the engine. The main thread draws the loading
         // screen meanwhile and, in the same time, does the setup that does not need the session.
-        yield return new LoadStep(0.08, "Loading the game's data", 0.42);
+        yield return new LoadStep(0.08, Txt.Get("#PERI_boot_loading_the_game_s_data"), 0.42);
         DemoFreePlaySession.ParallelStartup = !LoadingMode.Legacy && Request is not null;
         var sessionRequest = new FlightSessionRequest
             {
@@ -686,7 +687,7 @@ public partial class Boot : Node3D
             GetTree().Quit(1);
             yield break;
         }
-        yield return new LoadStep(0.45, resumeContent is not null ? "Restoring the saved flight" : "Setting up the game", 0.5);
+        yield return new LoadStep(0.45, resumeContent is not null ? Txt.Get("#PERI_boot_restoring_the_saved_flight") : Txt.Get("#PERI_boot_setting_up_the_game"), 0.5);
         {
             _session = _boot.Session;
             _session.FlagNamePrompt = OpenFlagDialog;
@@ -748,7 +749,7 @@ public partial class Boot : Node3D
                 + $"site={site} body={_boot.BodyId} UT={_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
         }
 
-        yield return new LoadStep(0.52, "Building the world", 0.60);
+        yield return new LoadStep(0.52, Txt.Get("#PERI_boot_building_the_world"), 0.60);
         void Log(string message) => GD.Print(message);
         var gameData = Path.Combine(roots.InstallRoot, "GameData");
         // Plan 350: the flags of the install and of the player's own folder; the agency flag is the game's (the save's, else game.json's).
@@ -811,7 +812,7 @@ public partial class Boot : Node3D
             _siteNodes is { } site && site.TryRayCast(origin, direction, out var hit, out _) ? hit : null;
         _vessel.UpProvider = SiteUp;
         _vessel.PlumeGroundProbe = CollisionGroundBelow;
-        yield return new LoadStep(0.60, "Opening the space centre files", 0.66);
+        yield return new LoadStep(0.60, Txt.Get("#PERI_boot_opening_the_space_centre_files"), 0.66);
         try
         {
             // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
@@ -855,7 +856,7 @@ public partial class Boot : Node3D
         }
         // Plan 363: the movable windows of this game keep their places in its folder.
         WindowLayoutStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
-        yield return new LoadStep(0.66, "Building the flight screens", 0.80);
+        yield return new LoadStep(0.66, Txt.Get("#PERI_boot_building_the_flight_screens"), 0.80);
         // The nullable analysis forgets what a field holds after a yield return of this iterator; _session and _bodies were assigned above and are not reset (Debug.Assert is only a statement to the analysis).
         System.Diagnostics.Debug.Assert(_session is not null && _bodies is not null);
         DemoFreePlaySession flightSession = _session;
@@ -984,7 +985,7 @@ public partial class Boot : Node3D
         if (resumeContent is not null)
             _quick.LastSavedUt = _session!.UniversalTime;
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
-        yield return new LoadStep(0.80, "Building the space centre", 0.88);
+        yield return new LoadStep(0.80, Txt.Get("#PERI_boot_building_the_space_centre"), 0.88);
         // As after the yield above: _session, _hud and _camera were assigned before it and are not reset.
         System.Diagnostics.Debug.Assert(_session is not null && _hud is not null && _camera is not null);
         BuildHub();
@@ -1228,7 +1229,7 @@ public partial class Boot : Node3D
                     ? settleSeconds : Harness.ContactsSettleSeconds);
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
         _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
-        yield return new LoadStep(0.90, startInHub ? "Entering the space centre" : "Starting the flight", 0.97);
+        yield return new LoadStep(0.90, startInHub ? Txt.Get("#PERI_boot_entering_the_space_centre") : Txt.Get("#PERI_boot_starting_the_flight"), 0.97);
         if (startInHub)
         {
             EnterHub();

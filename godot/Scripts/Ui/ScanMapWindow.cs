@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -36,7 +37,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
 
     private static readonly (string Label, ScanMapLayer Layer)[] Layers =
     {
-        ("Altimetry", ScanMapLayer.Altimetry), ("Slope", ScanMapLayer.Slope), ("Biome", ScanMapLayer.Biome), ("Resource", ScanMapLayer.Resource),
+        (Txt.Get("#PERI_scan_altimetry"), ScanMapLayer.Altimetry), (Txt.Get("#PERI_scan_slope"), ScanMapLayer.Slope), (Txt.Get("#PERI_scan_biome"), ScanMapLayer.Biome), (Txt.Get("#PERI_scan_resource"), ScanMapLayer.Resource),
     };
 
     private readonly DemoFreePlaySession _session;
@@ -141,7 +142,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.TitleBar(this, "SCAN MAP", out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_scan_scan_map"), out _));
 
         var controls = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         controls.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
@@ -159,7 +160,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         // Plan 1443: the height palette (the mod's palette groups), shown for the altimetry layer.
         _paletteRow = new HBoxContainer { Name = "ScanPaletteRow", MouseFilter = MouseFilterEnum.Ignore };
         _paletteRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _paletteRow.AddChild(UiKit.Text("Palette", UiTheme.FontCaption, UiTheme.TextDim));
+        _paletteRow.AddChild(UiKit.Text(Txt.Get("#PERI_scan_palette"), UiTheme.FontCaption, UiTheme.TextDim));
         _palette = new OptionButton { Name = "ScanPalette", FocusMode = FocusModeEnum.None, TooltipText = "The colours of the height ramp: the built-in one or a palette of the scanner mod's colour files", CustomMinimumSize = new Vector2(UiTheme.Px(130f), 0) };
         _palette.ItemSelected += _ => PaletteControlsChanged(true);
         _paletteRow.AddChild(_palette);
@@ -418,7 +419,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _canvas.Track = _session.ScanGroundTrack(DemoFreePlaySession.PrimaryVesselIndex);
         _coverage.Text = CoverageLine(body);
         if (_export is null && !_status.Text.StartsWith("Saved", StringComparison.Ordinal))
-            _status.Text = ground is not null ? (GroundHas(ground) ? "" : "This body has no surface data for this layer.") : "Reading the ground...";
+            _status.Text = ground is not null ? (GroundHas(ground) ? "" : Txt.Get("#PERI_scan_this_body_has_no_surface_data_for_th")) : Txt.Get("#PERI_scan_reading_the_ground");
         _canvas.QueueRedraw();
     }
 
@@ -487,7 +488,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         EnsureBodies();
         if (_chosenBody is not { } body || _grounds.Get(body) is not { } ground || _session.ScanMapSourcesFor(body) is not { } sources)
         {
-            _status.Text = "Nothing to export yet.";
+            _status.Text = Txt.Get("#PERI_scan_nothing_to_export_yet");
             return;
         }
         var snapshot = ScanMapCoverage.Snapshot(_session.ScanMaps, body);
@@ -497,7 +498,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         var layerName = Layers.First(l => l.Layer == layer).Label.ToLowerInvariant() + (layer == ScanMapLayer.Resource && resource is not null ? "-" + resource.ToLowerInvariant() : "");
         var stem = SafeName(body) + "-" + (png ? layerName : "scanned") + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var names = sources.Resources.Select(r => r.Name).ToList();
-        _status.Text = "Exporting...";
+        _status.Text = Txt.Get("#PERI_scan_exporting");
         _export = Task.Run<(string, byte[]?, string?)>(() => png
             ? (stem + ".png", ScanMapDetail.DrawRegion(sources, ground, layer, resource, snapshot, style, ScanMapRegion.Whole, ExportWidth, ExportHeight), null)
             : (stem + ".csv", null, ScanMapDetail.Csv(ground, snapshot, names)));
@@ -512,7 +513,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _export = null;
         if (!done.IsCompletedSuccessfully)
         {
-            _status.Text = "The export failed.";
+            _status.Text = Txt.Get("#PERI_scan_the_export_failed");
             return;
         }
         try
@@ -532,11 +533,11 @@ public sealed partial class ScanMapWindow : DraggablePanel
             }
             LastExportPath = path;
             Exported.Add(path);
-            _status.Text = "Saved " + path;
+            _status.Text = Txt.Get("#PERI_scan_saved_x", path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            _status.Text = "The export could not be saved: " + e.Message;
+            _status.Text = Txt.Get("#PERI_scan_the_export_could_not_be_saved_x", e.Message);
         }
     }
 }

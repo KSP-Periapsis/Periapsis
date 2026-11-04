@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.IO;
 using Godot;
 using Periapsis.Data.Content;
@@ -730,10 +731,10 @@ public partial class BootFlow : Node
     {
         var name = request.GameSlug is { } slug ? new GameFolder(request.SavesRoot).TryGetGame(slug)?.Info.Name ?? slug : null;
         if (request.StartMessage is not null && request.SavePointName is not null)
-            return name is null ? "Loading the quicksave" : $"Loading {name}";
+            return name is null ? Txt.Get("#PERI_boot_loading_the_quicksave") : Txt.Get("#PERI_boot_loading_x", name);
         if (request.SavePointName is not null)
-            return name is null ? "Loading the saved game" : $"Loading {name}";
-        return name is null ? "Starting" : $"Starting {name}";
+            return name is null ? Txt.Get("#PERI_boot_loading_the_saved_game") : Txt.Get("#PERI_boot_loading_x", name);
+        return name is null ? Txt.Get("#PERI_boot_starting") : Txt.Get("#PERI_boot_starting_x", name);
     }
 
     /// <summary>

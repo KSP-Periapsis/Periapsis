@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
@@ -67,7 +68,7 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var archive = new Button { Text = "Archive", TooltipText = "What has been collected and what is left to collect", FocusMode = FocusModeEnum.None, Name = "Archive" };
         archive.Pressed += () => openArchive?.Invoke();
         archive.Visible = openArchive is not null;
-        column.AddChild(UiKit.TitleBar(this, "RESEARCH AND DEVELOPMENT", out _, _search, _searchCount, fit, archive));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_tt_research_and_development"), out _, _search, _searchCount, fit, archive));
 
         _header = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _header.Name = "Header";
@@ -200,7 +201,7 @@ public sealed partial class TechTreeWindow : DraggablePanel
         _found = TechSearchRules.Matches(_searchIndex, text);
         _foundAt = -1;
         _canvas.SetMatches(string.IsNullOrWhiteSpace(text) ? null : _found);
-        _searchCount.Text = string.IsNullOrWhiteSpace(text) ? "" : _found.Count == 0 ? "no match" : _found.Count + (_found.Count == 1 ? " match" : " matches");
+        _searchCount.Text = string.IsNullOrWhiteSpace(text) ? "" : _found.Count == 0 ? Txt.Get("#PERI_tt_no_match") : Txt.Get(_found.Count == 1 ? "#PERI_tt_x_match" : "#PERI_tt_x_matches", _found.Count.ToString());
         if (_found.Count > 0)
             StepSearch();
     }
@@ -214,7 +215,7 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var id = _found[_foundAt];
         _canvas.CentreOn(id, smooth: true, minZoom: 0.8f);
         Select(id);
-        _searchCount.Text = (_foundAt + 1) + " of " + _found.Count;
+        _searchCount.Text = Txt.Get("#PERI_tt_x_of_x", (_foundAt + 1).ToString(), _found.Count.ToString());
     }
 
     /// <summary>Opens or closes the window (refreshing and sizing it when it opens).</summary>
@@ -280,9 +281,9 @@ public sealed partial class TechTreeWindow : DraggablePanel
         _partsHeading.Visible = detail is not null;
         if (detail is null)
         {
-            _title.Text = "Select a technology";
+            _title.Text = Txt.Get("#PERI_tt_select_a_technology");
             _status.Text = "";
-            _description.Text = "Pan the tree by dragging, zoom with the wheel, and click a technology to see what it unlocks.";
+            _description.Text = Txt.Get("#PERI_tt_pan_the_tree_by_dragging_zoom_with_t");
             _rule.Text = "";
             _parents.Text = "";
             return;
@@ -291,17 +292,17 @@ public sealed partial class TechTreeWindow : DraggablePanel
         _title.Text = node.Title;
         _status.Text = node.Status switch
         {
-            TechNodeStatus.Researched => "Researched",
+            TechNodeStatus.Researched => Txt.Get("#PERI_tt_researched"),
             TechNodeStatus.Researchable => "Costs " + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + " science" + (node.Affordable ? "" : " (not enough)"),
             _ => "Locked: costs " + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + " science",
         };
         _description.Text = detail.Description;
         _rule.Text = detail.ParentRule;
-        _parents.Text = detail.Parents.Count == 0 ? "" : "Needs: " + string.Join(", ", System.Linq.Enumerable.Select(detail.Parents, p => p.Title + (p.Researched ? " (done)" : "")));
-        _research.Text = node.Status == TechNodeStatus.Researched ? "Researched" : "Research (" + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + ")";
+        _parents.Text = detail.Parents.Count == 0 ? "" : Txt.Get("#PERI_tt_needs_x", string.Join(", ", System.Linq.Enumerable.Select(detail.Parents, p => p.Researched ? Txt.Get("#PERI_tt_x_done", p.Title) : p.Title)));
+        _research.Text = node.Status == TechNodeStatus.Researched ? Txt.Get("#PERI_tt_researched") : "Research (" + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + ")";
         _research.Disabled = !detail.CanResearch;
         _research.TooltipText = detail.CheckWords;
-        _partsHeading.Text = ("Unlocks " + detail.Parts.Count + (detail.Parts.Count == 1 ? " part" : " parts")).ToUpperInvariant();
+        _partsHeading.Text = Txt.Get(detail.Parts.Count == 1 ? "#PERI_tt_unlocks_x_part" : "#PERI_tt_unlocks_x_parts", detail.Parts.Count.ToString()).ToUpperInvariant();
         foreach (var part in detail.Parts)
             _parts.AddChild(PartRow(part));
         _previews?.Request(System.Linq.Enumerable.Select(detail.Parts, p => p.Name));
@@ -338,14 +339,14 @@ public sealed partial class TechTreeWindow : DraggablePanel
         // Plan 415: a researched part whose entry cost is unpaid (career, the difficulty not bypassing it) has a Buy button that pays it.
         if (_session.PartDefinitionByName(part.Name) is { } definition && _session.FundsActive && _session.PartAvailability.LockOf(definition) is { NeedsEntryPurchase: true })
         {
-            var buy = UiKit.ActionButton("Buy (" + (definition.EntryCost ?? 0.0).ToString("N0", CultureInfo.InvariantCulture) + ")", "Pay the entry cost to use this part");
+            var buy = UiKit.ActionButton("Buy (" + (definition.EntryCost ?? 0.0).ToString("N0", CultureInfo.InvariantCulture) + ")", Txt.Get("#PERI_tt_pay_the_entry_cost_to_use_this_part"));
             buy.Name = "Buy_" + part.Name;
             buy.Disabled = _session.EntryPurchaseRefusal(definition) is not null;
-            buy.TooltipText = _session.EntryPurchaseRefusal(definition) ?? "Pay the entry cost to use this part";
+            buy.TooltipText = _session.EntryPurchaseRefusal(definition) ?? Txt.Get("#PERI_tt_pay_the_entry_cost_to_use_this_part");
             buy.Pressed += () =>
             {
                 var refusal = _session.TryPurchaseEntry(definition);
-                _feedback.Text = refusal ?? _session.PartDisplayName(definition) + " bought.";
+                _feedback.Text = refusal ?? Txt.Get("#PERI_tt_x_bought", _session.PartDisplayName(definition));
             };
             row.AddChild(buy);
         }

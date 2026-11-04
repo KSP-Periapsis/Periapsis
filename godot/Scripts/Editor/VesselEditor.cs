@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -401,7 +402,7 @@ public sealed partial class VesselEditor : Node
         var shown = _previews.Rendered + _previews.Pending;
         var pictures = shown == 0 ? 1.0 : (double)_previews.Rendered / shown;
         var room = _interior.IsReady ? 1.0 : _interior.Objects > 0 ? 0.5 : 0.0;
-        var text = !_interior.IsReady ? "Building the hangar" : _previews.Pending > 0 ? $"Drawing the part pictures ({_previews.Rendered} of {shown})" : "Ready";
+        var text = !_interior.IsReady ? Txt.Get("#PERI_ed_building_the_hangar") : _previews.Pending > 0 ? $"Drawing the part pictures ({_previews.Rendered} of {shown})" : Txt.Get("#PERI_ed_ready");
         return (0.6 * room + 0.4 * pictures, text);
     }
 
@@ -665,8 +666,8 @@ public sealed partial class VesselEditor : Node
         _ui.AddChild(_partWindows);
 
         _topBar = new EditorTopBar(
-            _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
-            "Launch");
+            _facility == EditorFacility.SPH ? Txt.Get("#PERI_ed_spaceplane_hangar") : Txt.Get("#PERI_ed_vehicle_assembly_building"),
+            Txt.Get("#PERI_ed_launch"));
         _topBar.SaveRequested += name => RequestSave(name);
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();
@@ -865,18 +866,18 @@ public sealed partial class VesselEditor : Node
     {
         if (_draft.Entries.Count == 0)
         {
-            Note("Nothing to save: the craft is empty.");
+            Note(Txt.Get("#PERI_ed_nothing_to_save_the_craft_is_empty"));
             return null;
         }
         if (EditorCraftFiles.IsUntitled(shipName))
         {
-            Note("Name the craft before saving it.");
+            Note(Txt.Get("#PERI_ed_name_the_craft_before_saving_it"));
             _topBar.NameField?.GrabFocus();
             return null;
         }
         if (_shipsDirectory() is not { } directory)
         {
-            Note("Nothing saved: no game is active, so there is no Ships folder to write to.");
+            Note(Txt.Get("#PERI_ed_nothing_saved_no_game_is_active_so_t"));
             return null;
         }
         try
@@ -890,13 +891,13 @@ public sealed partial class VesselEditor : Node
             _savedName = shipName;
             WriteAutosave(); // plan 1270: the autosave and the saved identity (and the crew) are current, so a quit now loses nothing
             RequestThumbnail(path);
-            Note($"Saved {Path.GetFileName(path)}");
+            Note(Txt.Get("#PERI_scan_saved_x", Path.GetFileName(path)));
             GD.Print($"[Periapsis.Godot] editor saved {path}");
             return path;
         }
         catch (Exception ex)
         {
-            Note("Save failed: " + ex.Message);
+            Note(Txt.Get("#PERI_ed_save_failed_x", ex.Message));
             GD.PushWarning($"[Periapsis.Godot] editor save failed: {ex}");
             return null;
         }
@@ -1014,7 +1015,7 @@ public sealed partial class VesselEditor : Node
         // Plan 663: parts the catalogue does not hold (a pack that was uninstalled) are left out; the notice leads and stays longer than a usual note.
         var missingNotice = missingParts.Any ? "Warning: " + missingParts.Notice + " Saving writes the craft without them. " : "";
         var otherWarnings = warnings.Count - (missingParts.Any ? 1 : 0);
-        Note(missingNotice + $"Loaded {Path.GetFileName(path)}" + (otherWarnings > 0 ? $" ({otherWarnings} warning(s))" : "")
+        Note(missingNotice + Txt.Get("#PERI_ed_loaded_x", Path.GetFileName(path)) + (otherWarnings > 0 ? $" ({otherWarnings} warning(s))" : "")
             + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""),
             missingParts.Any ? MissingPartsNoteSeconds : NoteSeconds);
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
@@ -1040,7 +1041,7 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
         CommitHistory();
         RefreshCost(); // plan 415
-        Note("Cleared.");
+        Note(Txt.Get("#PERI_ed_cleared"));
     }
 
     /// <summary>The Clear button (plan 309): asks first, because it throws the craft away. An empty draft has nothing to clear.</summary>
@@ -1050,12 +1051,12 @@ public sealed partial class VesselEditor : Node
             return;
         if (_draft.Entries.Count == 0)
         {
-            Note("Nothing to clear: the craft is empty.");
+            Note(Txt.Get("#PERI_ed_nothing_to_clear_the_craft_is_empty"));
             return;
         }
         _placement.Cancel();
         var count = _draft.Entries.Count;
-        _confirm = new ConfirmDialog("Clear the craft?", $"All {count} part{(count == 1 ? "" : "s")} are removed from the editor. A craft you saved is not touched.", "Clear");
+        _confirm = new ConfirmDialog(Txt.Get("#PERI_ed_clear_the_craft"), Txt.Get(count == 1 ? "#PERI_ed_all_x_part_are_removed_from_the_edit" : "#PERI_ed_all_x_parts_are_removed_from_the_edi", count.ToString(CultureInfo.InvariantCulture)), Txt.Get("#PERI_ed_clear"));
         _confirm.Confirmed += () =>
         {
             CloseConfirm();
@@ -1166,7 +1167,7 @@ public sealed partial class VesselEditor : Node
         var state = redo ? _history.Redo() : _history.Undo();
         if (state is null)
         {
-            Note(redo ? "Nothing to redo." : "Nothing to undo.");
+            Note(redo ? Txt.Get("#PERI_ed_nothing_to_redo") : Txt.Get("#PERI_ed_nothing_to_undo"));
             return false;
         }
         var sameParts = _draft.Entries.Select(e => e.EntryId).SequenceEqual(state.EntryIds);
@@ -1181,7 +1182,7 @@ public sealed partial class VesselEditor : Node
         if (_actionGroups.SelectedEntries.Any(id => !_draft.TryGetEntry(id, out _)))
             _actionGroups.SelectEntry(null);
         RefreshCentres();
-        Note(redo ? "Redo." : "Undo.");
+        Note(redo ? Txt.Get("#PERI_ed_redo") : Txt.Get("#PERI_ed_undo"));
         return true;
     }
 
@@ -1196,7 +1197,7 @@ public sealed partial class VesselEditor : Node
         var name = _draft.TryGetEntry(entryId, out var entry) ? entry.PartName : entryId;
         if (_models.Definition(name) is { } definition && EditorCompoundLink.IsCompound(definition))
         {
-            Note("A fuel line or strut cannot be the root.");
+            Note(Txt.Get("#PERI_ed_a_fuel_line_or_strut_cannot_be_the_r"));
             return false;
         }
         _placement.Cancel();
@@ -1324,7 +1325,7 @@ public sealed partial class VesselEditor : Node
             _savedPath = saved.Path;
             _savedName = saved.Name;
         }
-        Note("Restored the craft you left (autosave).");
+        Note(Txt.Get("#PERI_ed_restored_the_craft_you_left_autosave"));
         return true;
     }
 
@@ -1346,7 +1347,7 @@ public sealed partial class VesselEditor : Node
     {
         if (_draft.Entries.Count == 0)
         {
-            Note("Nothing to launch: the craft is empty.");
+            Note(Txt.Get("#PERI_ed_nothing_to_launch_the_craft_is_empty"));
             return null;
         }
         // Plan 407: a craft that holds a part the game has not unlocked does not launch; the status line names the parts and the technology each needs.
@@ -1377,7 +1378,7 @@ public sealed partial class VesselEditor : Node
         }
         if (_editorDirectory() is not { } directory)
         {
-            Note("Nothing launched: no game is active, so there is no Editor folder to write to.");
+            Note(Txt.Get("#PERI_ed_nothing_launched_no_game_is_active_s"));
             return null;
         }
         _placement.Cancel();
@@ -1393,7 +1394,7 @@ public sealed partial class VesselEditor : Node
         }
         catch (Exception ex)
         {
-            Note("Launch failed: " + ex.Message);
+            Note(Txt.Get("#PERI_ed_launch_failed_x", ex.Message));
             GD.PushWarning($"[Periapsis.Godot] editor launch failed: {ex}");
             return null;
         }
@@ -1410,7 +1411,7 @@ public sealed partial class VesselEditor : Node
             if (entry.Facility == (_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab))
                 entries.Add(entry);
         }
-        _picker = new CraftPicker("Load craft", $"{(_facility == EditorFacility.SPH ? "Spaceplane hangar" : "Assembly building")} craft: yours first, then the install's.", entries);
+        _picker = new CraftPicker(Txt.Get("#PERI_ed_load_craft"), Txt.Get("#PERI_ed_x_craft_yours_first_then_the_install", _facility == EditorFacility.SPH ? Txt.Get("#PERI_fx_spaceplane_hangar") : Txt.Get("#PERI_ed_assembly_building")), entries);
         _picker.Chosen += entry =>
         {
             ClosePicker();
@@ -1437,7 +1438,7 @@ public sealed partial class VesselEditor : Node
         _placement.Cancel();
         FlagLibrary.EnsureUserFolder();
         FlagLibrary.Rescan();
-        _flagPicker = new FlagPicker("Craft flag", CraftFlag);
+        _flagPicker = new FlagPicker(Txt.Get("#PERI_ed_craft_flag"), CraftFlag);
         _flagPicker.Chosen += url =>
         {
             CloseFlagPicker();
@@ -1464,7 +1465,7 @@ public sealed partial class VesselEditor : Node
         _draft.MissionFlag = FlagLibrary.UrlOrDefault(url);
         _scene.RefreshFlags(_draft, _draft.MissionFlag);
         _topBar.SetFlag(CraftFlag);
-        Note("Craft flag: " + FlagLibrary.DisplayName(_draft.MissionFlag));
+        Note(Txt.Get("#PERI_ed_craft_flag_x", FlagLibrary.DisplayName(_draft.MissionFlag)));
     }
 
     private void ClosePicker()
@@ -1561,7 +1562,7 @@ public sealed partial class VesselEditor : Node
                 summary += " (launch " + charge.ToString("N0", CultureInfo.InvariantCulture) + (note is null ? "" : ", " + note) + ")";
             }
         }
-        var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
+        var line = ActionGroupsMode ? Txt.Get("#PERI_ed_action_groups_pick_a_group_click_a_p") : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStats(summary); // plan 485: the craft's summary is the top left pill; the line of hints stays under the view
         _topBar.SetStatus(line ?? "");
         _topBar.SetLimits(_limits);
@@ -1773,7 +1774,7 @@ public sealed partial class VesselEditor : Node
     {
         if (FundsSession?.Invoke() is not { ContractsActive: true } session)
         {
-            Note("Contracts are a career rule: this game has none.");
+            Note(Txt.Get("#PERI_ed_contracts_are_a_career_rule_this_gam"));
             return;
         }
         if (_contracts is null)

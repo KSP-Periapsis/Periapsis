@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Settings;
 
 namespace Periapsis.GodotHead;
@@ -59,7 +60,28 @@ public static class KeyMap
         if (text.StartsWith("Digit", StringComparison.Ordinal) && text.Length == 6)
             return text.Substring(5);
         if (text.StartsWith("Numpad", StringComparison.Ordinal) && text.Length > 6)
-            return "Num " + text.Substring(6);
+            return Txt.Get("#PERI_key_num_x", text.Substring(6));
+        switch (text)
+        {
+            case "Space": return Txt.Get("#PERI_key_space");
+            case "Enter": return Txt.Get("#PERI_key_enter");
+            case "Backspace": return Txt.Get("#PERI_key_backspace");
+            case "Escape": return Txt.Get("#PERI_key_escape");
+            case "Insert": return Txt.Get("#PERI_key_insert");
+            case "Delete": return Txt.Get("#PERI_key_delete");
+            case "PageUp": return Txt.Get("#PERI_key_page_up");
+            case "PageDown": return Txt.Get("#PERI_key_page_down");
+            case "UpArrow": return Txt.Get("#PERI_key_up_arrow");
+            case "DownArrow": return Txt.Get("#PERI_key_down_arrow");
+            case "LeftArrow": return Txt.Get("#PERI_key_left_arrow");
+            case "RightArrow": return Txt.Get("#PERI_key_right_arrow");
+            case "LeftShift": return Txt.Get("#PERI_key_left_shift");
+            case "RightShift": return Txt.Get("#PERI_key_right_shift");
+            case "LeftCtrl": return Txt.Get("#PERI_key_left_ctrl");
+            case "RightCtrl": return Txt.Get("#PERI_key_right_ctrl");
+            case "LeftAlt": return Txt.Get("#PERI_key_left_alt");
+            case "RightAlt": return Txt.Get("#PERI_key_right_alt");
+        }
         var chars = new List<char>();
         for (var i = 0; i < text.Length; i++)
         {

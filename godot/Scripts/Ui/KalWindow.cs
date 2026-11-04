@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -99,10 +100,10 @@ public sealed partial class KalWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "KAL PROGRAM: " + host.Title.ToUpperInvariant(), out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_kal_kal_program_x", host.Title.ToUpperInvariant()), out _));
 
         // Playback.
-        column.AddChild(UiKit.Section("Playback"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_kal_playback")));
         var play = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         play.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         Button Playback(string name, string text, string tooltip, Action act)
@@ -114,21 +115,21 @@ public sealed partial class KalWindow : DraggablePanel
             play.AddChild(b);
             return b;
         }
-        Playback("ToStart", "Start", "Move the play head to the start", () => _host.Seek(0.0));
-        Playback("PlayReverse", "Reverse", "Play backwards", () => _host.Command(DemoFreePlaySession.ActionKalPlayReverse));
-        _playPause = Playback("PlayPause", "Play", "Play or pause", () => _host.Command(DemoFreePlaySession.ActionKalToggle));
-        Playback("PlayForward", "Forward", "Play forwards", () => _host.Command(DemoFreePlaySession.ActionKalPlayForward));
-        Playback("Stop", "Stop", "Stop and go back to the start", () => _host.Command(DemoFreePlaySession.ActionKalStop));
-        Playback("ToEnd", "End", "Move the play head to the end", () => _host.Seek(_host.Program.Duration));
+        Playback("ToStart", Txt.Get("#PERI_kal_start"), Txt.Get("#PERI_kal_move_the_play_head_to_the_start"), () => _host.Seek(0.0));
+        Playback("PlayReverse", Txt.Get("#PERI_kal_reverse"), Txt.Get("#PERI_kal_play_backwards"), () => _host.Command(DemoFreePlaySession.ActionKalPlayReverse));
+        _playPause = Playback("PlayPause", Txt.Get("#PERI_kal_play"), Txt.Get("#PERI_kal_play_or_pause"), () => _host.Command(DemoFreePlaySession.ActionKalToggle));
+        Playback("PlayForward", Txt.Get("#PERI_kal_forward"), Txt.Get("#PERI_kal_play_forwards"), () => _host.Command(DemoFreePlaySession.ActionKalPlayForward));
+        Playback("Stop", Txt.Get("#PERI_kal_stop"), Txt.Get("#PERI_kal_stop_and_go_back_to_the_start"), () => _host.Command(DemoFreePlaySession.ActionKalStop));
+        Playback("ToEnd", Txt.Get("#PERI_kal_end"), Txt.Get("#PERI_kal_move_the_play_head_to_the_end"), () => _host.Seek(_host.Program.Duration));
         column.AddChild(play);
 
         var settings = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         settings.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        settings.AddChild(UiKit.Text("Mode", UiTheme.FontBody, UiTheme.TextDim));
-        _mode = UiKit.Segmented(new[] { "Once", "Repeat", "Ping-pong" }, 0, i => Apply(_host.Program.WithMode((KalMode)i)));
+        settings.AddChild(UiKit.Text(Txt.Get("#PERI_kal_mode"), UiTheme.FontBody, UiTheme.TextDim));
+        _mode = UiKit.Segmented(new[] { Txt.Get("#PERI_kal_once"), Txt.Get("#PERI_kal_repeat"), Txt.Get("#PERI_kal_ping_pong") }, 0, i => Apply(_host.Program.WithMode((KalMode)i)));
         _mode.Name = "Mode";
         settings.AddChild(_mode);
-        settings.AddChild(UiKit.Text("Speed", UiTheme.FontBody, UiTheme.TextDim));
+        settings.AddChild(UiKit.Text(Txt.Get("#PERI_kal_speed"), UiTheme.FontBody, UiTheme.TextDim));
         _speed = UiKit.Segmented(SpeedLabels, 3, i => Apply(_host.Program.WithSpeed(SpeedValues[i])));
         _speed.Name = "Speed";
         settings.AddChild(_speed);
@@ -149,17 +150,17 @@ public sealed partial class KalWindow : DraggablePanel
         column.AddChild(_position);
 
         // Add a track.
-        column.AddChild(UiKit.Section("Tracks"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_kal_tracks")));
         var add = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         add.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _partChoice = new OptionButton { Name = "PartChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = "The servo or rotor to drive" };
         _fieldChoice = new OptionButton { Name = "FieldChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = "The field to drive" };
-        _mirrors = UiKit.ActionButton("With mirrors", "Add a track for the part's mirror parts too");
+        _mirrors = UiKit.ActionButton(Txt.Get("#PERI_kal_with_mirrors"), Txt.Get("#PERI_kal_add_a_track_for_the_part_s_mirror_pa"));
         _mirrors.Name = "Mirrors";
         _mirrors.ToggleMode = true;
         _mirrors.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _mirrors.CustomMinimumSize = new Vector2(UiTheme.Px(120f), UiTheme.Px(UiTheme.ActionButtonHeight));
-        _addTrack = UiKit.ActionButton("Add track", "Add a track with a key frame at the start");
+        _addTrack = UiKit.ActionButton(Txt.Get("#PERI_kal_add_track"), Txt.Get("#PERI_kal_add_a_track_with_a_key_frame_at_the"));
         _addTrack.Name = "AddTrack";
         _addTrack.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _addTrack.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
@@ -178,23 +179,23 @@ public sealed partial class KalWindow : DraggablePanel
         column.AddChild(scroll);
 
         // The selected key frame.
-        column.AddChild(UiKit.Section("Key frame"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_kal_key_frame")));
         var key = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         key.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        key.AddChild(UiKit.Text("Time", UiTheme.FontBody, UiTheme.TextDim));
-        _keyTime = Field("KeyTime", "Seconds from the start; Enter applies");
+        key.AddChild(UiKit.Text(Txt.Get("#PERI_kal_time"), UiTheme.FontBody, UiTheme.TextDim));
+        _keyTime = Field("KeyTime", Txt.Get("#PERI_kal_seconds_from_the_start_enter_applies"));
         key.AddChild(_keyTime);
-        key.AddChild(UiKit.Text("Value", UiTheme.FontBody, UiTheme.TextDim));
-        _keyValue = Field("KeyValue", "The value the field takes; Enter applies (a switch: 0 or 1)");
+        key.AddChild(UiKit.Text(Txt.Get("#PERI_kal_value"), UiTheme.FontBody, UiTheme.TextDim));
+        _keyValue = Field("KeyValue", Txt.Get("#PERI_kal_the_value_the_field_takes_enter_appl"));
         key.AddChild(_keyValue);
-        _keyInterpolation = UiKit.Segmented(new[] { "Linear", "Smooth", "Step" }, 0, SetTangentMode);
+        _keyInterpolation = UiKit.Segmented(new[] { Txt.Get("#PERI_kal_linear"), Txt.Get("#PERI_kal_smooth"), Txt.Get("#PERI_kal_step") }, 0, SetTangentMode);
         _keyInterpolation.Name = "KeyInterpolation";
         key.AddChild(_keyInterpolation);
-        key.AddChild(UiKit.Text("In", UiTheme.FontBody, UiTheme.TextDim));
-        _keyIn = Field("KeyIn", "The in tangent, value per second; Enter applies (typing one makes the key free)");
+        key.AddChild(UiKit.Text(Txt.Get("#PERI_kal_in"), UiTheme.FontBody, UiTheme.TextDim));
+        _keyIn = Field("KeyIn", Txt.Get("#PERI_kal_the_in_tangent_value_per_second_ente"));
         key.AddChild(_keyIn);
-        key.AddChild(UiKit.Text("Out", UiTheme.FontBody, UiTheme.TextDim));
-        _keyOut = Field("KeyOut", "The out tangent, value per second; Enter applies");
+        key.AddChild(UiKit.Text(Txt.Get("#PERI_kal_out"), UiTheme.FontBody, UiTheme.TextDim));
+        _keyOut = Field("KeyOut", Txt.Get("#PERI_kal_the_out_tangent_value_per_second_ent"));
         key.AddChild(_keyOut);
         column.AddChild(key);
 
@@ -204,15 +205,15 @@ public sealed partial class KalWindow : DraggablePanel
         _copyKey = MakeButton("CopyKey", "Copy", "Copy the selected key frame");
         _pasteKey = MakeButton("PasteKey", "Paste", "Paste the copied key frame at the play head");
         _deleteKey = MakeButton("DeleteKey", "Delete key", "Delete the selected key frame");
-        _removeTrack = MakeButton("RemoveTrack", "Remove track", "Remove the selected track");
+        _removeTrack = MakeButton("RemoveTrack", Txt.Get("#PERI_kal_remove_track"), Txt.Get("#PERI_kal_remove_the_selected_track"));
         foreach (var b in new[] { _addKey, _copyKey, _pasteKey, _deleteKey, _removeTrack })
             buttons.AddChild(b);
         column.AddChild(buttons);
 
         var tail = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         tail.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        tail.AddChild(UiKit.Text("Length (s)", UiTheme.FontBody, UiTheme.TextDim));
-        _length = Field("Length", "The program's length in seconds; the play head runs the whole length");
+        tail.AddChild(UiKit.Text(Txt.Get("#PERI_kal_length_s"), UiTheme.FontBody, UiTheme.TextDim));
+        _length = Field("Length", Txt.Get("#PERI_kal_the_program_s_length_in_seconds_the"));
         tail.AddChild(_length);
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _status.Name = "Status";
@@ -255,7 +256,7 @@ public sealed partial class KalWindow : DraggablePanel
             if (SelectedKeyOf() is { } k)
             {
                 _clipboard = k;
-                Say("Key frame copied.");
+                Say(Txt.Get("#PERI_kal_key_frame_copied"));
                 ShowKey();
             }
         };
@@ -426,9 +427,9 @@ public sealed partial class KalWindow : DraggablePanel
         _building = false;
         UpdatePlayback();
         if (noTargets)
-            Say("The vessel has no servo or rotor to drive.");
+            Say(Txt.Get("#PERI_kal_the_vessel_has_no_servo_or_rotor_to"));
         else if (!_host.CanPlay)
-            Say("Playback runs in flight: edit here, press play there.");
+            Say(Txt.Get("#PERI_kal_playback_runs_in_flight_edit_here_pr"));
     }
 
     private void FillFields()
@@ -449,13 +450,13 @@ public sealed partial class KalWindow : DraggablePanel
         if (info is not { } i)
         {
             _time.Text = _host.Program.Duration.ToString("0.0", CultureInfo.InvariantCulture) + " s long";
-            _playPause.Text = "Play";
+            _playPause.Text = Txt.Get("#PERI_kal_play");
             return;
         }
         _timeline.SetPlayHead(i.PlayHead);
-        var state = i.NoPower ? "no power" : i.Run switch { KalRun.Playing => i.Direction < 0 ? "playing in reverse" : "playing", KalRun.Paused => "paused", _ => "stopped" };
+        var state = i.NoPower ? Txt.Get("#PERI_kal_no_power") : i.Run switch { KalRun.Playing => i.Direction < 0 ? Txt.Get("#PERI_kal_playing_in_reverse") : Txt.Get("#PERI_kal_playing"), KalRun.Paused => Txt.Get("#PERI_fx_paused"), _ => Txt.Get("#PERI_kal_stopped") };
         _time.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} / {1:0.0} s, {2}", i.PlayHead, i.Duration, state);
-        _playPause.Text = i.Run == KalRun.Playing ? "Pause" : "Play";
+        _playPause.Text = i.Run == KalRun.Playing ? Txt.Get("#PERI_kal_pause") : Txt.Get("#PERI_kal_play");
         _sliderBusy = true;
         _position.Value = i.PlayHead;
         _sliderBusy = false;
@@ -557,7 +558,7 @@ public sealed partial class KalWindow : DraggablePanel
         }
         Apply(program);
         if (program.Tracks.Count == before)
-            Say(before >= KalConstants.MaxTracks ? "The program is full." : "That track exists already.");
+            Say(before >= KalConstants.MaxTracks ? Txt.Get("#PERI_kal_the_program_is_full") : Txt.Get("#PERI_kal_that_track_exists_already"));
         else
         {
             Say(string.Empty);
@@ -574,7 +575,7 @@ public sealed partial class KalWindow : DraggablePanel
         var program = KalEdit.AddKey(_host.Program, track, time, value);
         if (program.Equals(_host.Program))
         {
-            Say("The track is full.");
+            Say(Txt.Get("#PERI_kal_the_track_is_full"));
             return;
         }
         Apply(program);
