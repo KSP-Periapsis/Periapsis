@@ -410,6 +410,18 @@ public static class UiKit
     /// <param name="stepPixels">Plan 409: the wheel step in unscaled pixels when a list wants a smaller one than the kit's (a list of short rows in a short window, where 300 px is nearly a page); null is <see cref="UiTheme.ScrollStep"/>.</param>
     public static ScrollContainer Scroll(Control content, float? stepPixels = null)
     {
+        return ScrollCore(content, stepPixels);
+    }
+
+    /// <summary>
+    /// Plan 1470: a size that is a share of the viewport, never below <paramref name="minimum"/> (unscaled pixels are the caller's: pass scaled values) and never above the viewport less
+    /// <paramref name="reserved"/> (the scaled space the rest of the window and the screen's margins take). A list that can hold many lines uses it so it grows on a large screen.
+    /// </summary>
+    public static double ViewportShare(double viewport, double fraction, double minimum, double reserved = 0.0)
+        => System.Math.Max(minimum, System.Math.Min(viewport * fraction, viewport - reserved));
+
+    private static ScrollContainer ScrollCore(Control content, float? stepPixels)
+    {
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         scroll.AddChild(content);
         scroll.GuiInput += ev =>

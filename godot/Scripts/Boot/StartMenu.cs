@@ -111,6 +111,37 @@ public sealed partial class StartMenu : Control
         ShowPage(_modsPage);
     }
 
+    private VBoxContainer? _column;
+
+    /// <summary>The menu column's minimum width in pixels (harness).</summary>
+    public double ColumnMinWidth => _column?.CustomMinimumSize.X ?? 0.0;
+
+    /// <summary>The on-screen rectangle of the menu's panel (harness).</summary>
+    public Rect2 ModsPageBounds => _column?.GetParent<Control>().GetGlobalRect() ?? default;
+
+    /// <summary>The mod list area's height in pixels (harness).</summary>
+    public double ModListHeight => _modPanel.ListHeight;
+
+    /// <summary>
+    /// Plan 1470: the mods page can hold many lines, so on a large screen its column is wider (half the viewport at most, never below the menu width) and its list grows to most of the viewport
+    /// height (the rest of the page, the margins and the version strip stay clear); the other pages keep the menu width. A small screen keeps the old size.
+    /// </summary>
+    private void ApplyModsSize()
+    {
+        if (_column is null || !IsInsideTree())
+            return;
+        var view = GetViewport().GetVisibleRect().Size;
+        var width = (double)UiTheme.Px(UiTheme.MenuWidth);
+        var cap = 0.0;
+        if (_modsPage.Visible)
+        {
+            width = UiKit.ViewportShare(view.X, 0.5, width);
+            cap = Math.Max(0.0, UiKit.ViewportShare(view.Y, 0.88, 0.0) - UiTheme.Px(380f));
+        }
+        _column.CustomMinimumSize = new Vector2(width, 0);
+        _modPanel.SetHeightCap((float)cap);
+    }
+
     private void UpdateModsNote()
     {
         var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
@@ -270,6 +301,8 @@ public sealed partial class StartMenu : Control
         AddChild(centre);
 
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuWidth), 0) };
+        _column = column;
+        GetViewport().SizeChanged += ApplyModsSize;
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 1.5f));
         var title = UiKit.Text("PERIAPSIS", UiTheme.FontTitle);
         title.HorizontalAlignment = HorizontalAlignment.Center;
@@ -884,6 +917,7 @@ public sealed partial class StartMenu : Control
         _modsPage.Visible = page == _modsPage;
         _confirmPage.Visible = page == _confirmPage;
         _difficultyPage.Visible = page == _difficultyPage;
+        ApplyModsSize();
         if (page == _mainPage)
             RefreshContinue();
     }

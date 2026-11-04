@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -33,6 +34,7 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
     private int _frames;
     private int _next;
     private bool _done;
+    private int _filler;
 
     public static ModListCheck? Create(BootFlow flow, string[] args)
     {
@@ -63,6 +65,10 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         Write(gameData, "ModBeta/Patch.cfg", "@PART[stockPod]:NEEDS[ModBeta]\n{\n    %beta = 1\n}\n");
         Write(gameData, "ModGamma/Parts/g.cfg", Part("gammaOne") + Part("gammaTwo"));
         Write(gameData, "Patcher.dll", "");
+        // Plan 1470: -mod-filler <n> adds n more mod folders and ends the scenario after the mods page (its size at this window size is what is looked at).
+        var filler = int.TryParse(FlowCheckInput.Arg(args, "-mod-filler"), out var fillerCount) ? Math.Max(0, fillerCount) : 0;
+        for (var i = 1; i <= filler; i++)
+            Write(gameData, $"ZFill{i:00}/Parts/f.cfg", Part("fill" + i));
         ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
         var folder = new GameFolder(saves);
         // Three games: one made with the mods that are loaded, one that wants a mod that is not installed, one made with no mods.
@@ -70,7 +76,7 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         folder.WriteMods(folder.CreateGame("Everything"), all);
         folder.WriteMods(folder.CreateGame("Wants a gone mod"), new ModSet(new[] { "ModAlpha", "ModLost" }));
         folder.WriteMods(folder.CreateGame("Plain"), new ModSet(Array.Empty<string>()));
-        var check = new ModListCheck { _flow = flow, _outDir = outDir, _saves = saves };
+        var check = new ModListCheck { _flow = flow, _outDir = outDir, _saves = saves, _filler = filler };
         check._report["savesRoot"] = Path.GetFullPath(saves);
         check._report["install"] = Path.GetFullPath(install);
         check.BuildSteps();
@@ -189,7 +195,7 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             _report["loaded"] = loaded.ToString();
             Check(loaded.Folders.Count > 0, "the loaded set is empty (run without -mods or with some)");
             _report["installedMods"] = _flow.ModInfo().Installed.Select(i => $"{i.Folder}:{i.PartCount}").ToArray();
-            Check(_flow.ModInfo().Installed.Count == 3, "expected 3 installed mods");
+            Check(_flow.ModInfo().Installed.Count == 3 + _filler, "expected 3 installed mods (plus the filler ones)");
             _menu!.OpenNewGame();
         });
         _steps.Add(() =>
@@ -201,11 +207,26 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         {
             Check(_menu!.ModsPageVisible, "the mods page opens from New Game");
             var rows = _menu.ModPanel.Folders;
-            Check(rows.SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }), "the mods page lists the three mod folders, not the stock ones or the plugin file");
+            Check(rows.Take(3).SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }) && rows.Count == 3 + _filler, "the mods page lists the mod folders, not the stock ones or the plugin file");
             Check(_menu.ModPanel.Box("ModAlpha")!.Text.Contains("3 parts"), "ModAlpha shows its part count");
             Check(_menu.ModPanel.Box("ModBeta")!.Text.Contains("1 part)"), "ModBeta shows its part count");
             Check(_menu.ModPanel.Selected.Folders.Count == _flow.LoadedMods.Folders.Count, "the loaded mods are ticked");
             _report["modsPageLines"] = rows.Select(r => _menu.ModPanel.Box(r)!.Text).ToArray();
+            // Plan 1470: the page grows with the window: column and list sizes, and the page stays inside the window and clear of the version strip.
+            var view = _flow.GetViewport().GetVisibleRect().Size;
+            var page = _menu.ModsPageBounds;
+            _report["window"] = new[] { view.X, view.Y };
+            _report["columnMinWidth"] = _menu.ColumnMinWidth;
+            _report["listHeight"] = _menu.ModListHeight;
+            _report["modsPageRect"] = new[] { page.Position.X, page.Position.Y, page.End.X, page.End.Y };
+            Check(page.Position.Y >= -1 && page.End.Y <= view.Y - UiTheme.Px(20f) + 1, $"the mods page ({page}) stays inside the window and clear of the version strip ({view.Y})");
+            if (_filler > 0)
+            {
+                Check(_menu.ColumnMinWidth >= view.X * 0.5f - 1f, "the mods column is at least half the window wide");
+                Shot("modlist-page.png");
+                Finish();
+                return;
+            }
             Shot("modlist-page.png");
         });
         _steps.Add(() =>

@@ -73,11 +73,39 @@ public sealed partial class ModListPanel : VBoxContainer
             list.AddChild(UiKit.Text("No mod is installed in GameData.", UiTheme.FontBody, UiTheme.TextDim));
         var scroll = UiKit.Scroll(list);
         scroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight) * Math.Clamp(mods.Count, 2, 7));
+        _scroll = scroll;
+        _rows = mods.Count;
+        ApplyListHeight();
         AddChild(scroll);
         _stock.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         if (_stock.GetParent() is null)
             AddChild(_stock);
+    }
+
+    private ScrollContainer? _scroll;
+    private int _rows;
+    private float _heightCap;
+
+    /// <summary>The list area's current minimum height in pixels (harness).</summary>
+    public double ListHeight => _scroll?.CustomMinimumSize.Y ?? 0.0;
+
+    /// <summary>
+    /// Plan 1470: the most the list area may grow to (scaled pixels; 0 keeps the old 2 to 7 rows). The area shows every row when they fit under the cap and scrolls beyond it,
+    /// and never drops below the old height.
+    /// </summary>
+    public void SetHeightCap(float cap)
+    {
+        _heightCap = cap;
+        ApplyListHeight();
+    }
+
+    private void ApplyListHeight()
+    {
+        if (_scroll is null)
+            return;
+        var row = UiTheme.Px(UiTheme.SettingsRowHeight);
+        var floor = row * Math.Clamp(_rows, 2, 7);
+        _scroll.CustomMinimumSize = new Vector2(0, Mathf.Max(floor, Mathf.Min(_heightCap, row * _rows)));
     }
 
     /// <summary>Ticks exactly the mods of <paramref name="selected"/>.</summary>
