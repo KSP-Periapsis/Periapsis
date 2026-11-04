@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Txt =Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -16,7 +17,10 @@ public sealed partial class SettingsWindow : Control
     /// <summary>The page ids, in tab order.</summary>
     public static readonly string[] PageIds = { "general", "controls", "graphics", "audio", "cache" };
 
-    private static readonly string[] PageTitles = { "General", "Controls", "Graphics", "Audio", "Cache" };
+    private static string[] PageTitles => new[]
+    {
+        Txt.Get("#PERI_settings_general"), Txt.Get("#PERI_settings_controls"), Txt.Get("#PERI_settings_graphics"), Txt.Get("#PERI_settings_audio"), Txt.Get("#PERI_settings_cache"),
+    };
 
     private readonly SettingsService _settings;
     private readonly string _installRoot;
@@ -83,10 +87,10 @@ public sealed partial class SettingsWindow : Control
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
 
         var header = new HBoxContainer();
-        var title = UiKit.Text("Settings", UiTheme.FontHeading);
+        var title = UiKit.Text(Txt.Get("#PERI_settings_title"),UiTheme.FontHeading);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(title);
-        var close = UiKit.ActionButton("Close");
+        var close = UiKit.ActionButton(Txt.Get("#PERI_settings_close"));
         close.Name = "Close";
         close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         close.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));

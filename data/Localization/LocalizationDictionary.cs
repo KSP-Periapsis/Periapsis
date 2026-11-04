@@ -39,6 +39,10 @@ public sealed class LocalizationDictionary
     /// <summary>Loaded language codes (e.g. <c>en-us</c>).</summary>
     public IReadOnlyCollection<string> Languages => _languages.Keys;
 
+    /// <summary>Plan 1461: the keys one language holds itself (no fallback); empty when the language is unknown.</summary>
+    public IEnumerable<string> Keys(string languageCode) =>
+        _languages.TryGetValue(languageCode, out var m) ? m.Keys : Array.Empty<string>();
+
     /// <summary>Number of keys in a language, or 0 if unknown.</summary>
     public int KeyCount(string languageCode) =>
         _languages.TryGetValue(languageCode, out var m) ? m.Count : 0;
@@ -191,6 +195,33 @@ public sealed class LocalizationDictionary
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Plan 1461: the same answer read from the one file without parsing it (the start menu needs the language before the install's data loads): the first bare name line
+    /// inside <c>Localization { ... }</c> of <c>GameData/Squad/Localization/dictionary.cfg</c>.
+    /// </summary>
+    public static string? DetectInstallLanguage(string installRoot)
+    {
+        var path = Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
+        if (!File.Exists(path))
+            return null;
+        foreach (var line in File.ReadLines(path))
+        {
+            var t = line.Trim();
+            if (t.Length == 0 || t.StartsWith("//", StringComparison.Ordinal) || t == "{" || t.Equals("Localization", StringComparison.OrdinalIgnoreCase))
+                continue;
+            return t.Contains('=') || t.Contains('{') || t.Contains('}') ? null : t.ToLowerInvariant();
+        }
+
+        return null;
+    }
+
+    /// <summary>Plan 1461: <see cref="ActiveLanguage"/> from the override, the environment, then the install's dictionary file; returns it.</summary>
+    public static string SelectActiveLanguage(string installRoot)
+    {
+        ActiveLanguage = _languageOverride ?? Environment.GetEnvironmentVariable("PERIAPSIS_LANGUAGE") ?? DetectInstallLanguage(installRoot) ?? SourceLanguage;
+        return ActiveLanguage;
     }
 
     /// <summary>Plan 1461: sets <see cref="ActiveLanguage"/> from the override, the environment, then the install; returns it.</summary>

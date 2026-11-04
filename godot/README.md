@@ -163,6 +163,7 @@ Arguments after `--`:
 | `-craft <path>` | Craft file. Without it the session uses the probe fallback |
 | `-site pad\|runway\|orbit` | Launch site (default pad); `orbit` is a circular orbit 100 km up (the `deploy` scenario). For `-harness site` it is also the site measured. Plan 346 adds the surface-object launch sites: `island` (the island airfield's runway), `secondary`, `cove`, `glacierlake`, `mahimahi`, `crater` (the second space centre's pad and the four mobile pads); the craft is put there once the install's objects are open (`-harness contacts -site island` rolls down its strip like `-site runway`) |
 | `-run <seconds>` | Quit after this much real time |
+| `-language <code>` | Plan 1461: the interface language for this run (`ru`, `zh-cn`, ...), instead of the install's own (also `PERIAPSIS_LANGUAGE`). Our own text: `data/Strings/<code>.cfg`; game and mod text: the dictionaries' blocks of that language, per key `en-us` behind it |
 | `-ui-accent <hex>` / `-ui-scale <factor>` | UI theme check (plan 266): the accent colour (for example `ff8a1c`) and the UI scale, set in `UiTheme` before the UI is built |
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-precision double\|float\|float-abs\|double-abs` | Plan 300: how the snapshot's positions reach the scene. `double` (default) draws the snapshot's float64 camera-local positions, `float` the float32 ones of before; the `-abs` modes also put the home body at the scene origin and the craft at its true place (an experiment: pixel-identical, no gain) |

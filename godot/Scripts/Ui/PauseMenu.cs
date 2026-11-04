@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Txt =Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
@@ -118,7 +119,7 @@ public sealed partial class PauseMenu : Control
 
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PauseMenuWidth), 0) };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        var title = UiKit.Text("Paused", UiTheme.FontHeading);
+        var title = UiKit.Text(Txt.Get("#PERI_pause_title"),UiTheme.FontHeading);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(title);
         if (_actions.ModeLine is { Length: > 0 } modeLine)
@@ -135,7 +136,7 @@ public sealed partial class PauseMenu : Control
         // Plan 494: Recover vessel heads the list (greyed, with the reason, while the vessel cannot be recovered).
         if (!_actions.InHub && _actions.Recover is { } recover)
         {
-            RecoverButton = Entry(_entries, "Recover", "Recover vessel", "Take the vessel back to the space centre", recover);
+            RecoverButton = Entry(_entries, "Recover", Txt.Get("#PERI_pause_recover"), Txt.Get("#PERI_pause_recover_tip"), recover);
             var refusal = _actions.RecoverRefusal?.Invoke();
             if (refusal is not null)
             {
@@ -143,18 +144,18 @@ public sealed partial class PauseMenu : Control
                 RecoverButton.TooltipText = "Cannot recover: " + refusal;
             }
         }
-        ResumeButton = Entry(_entries, "Resume", "Resume", "Back to the flight (Escape)", _actions.Resume);
-        SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
+        ResumeButton = Entry(_entries, "Resume", Txt.Get("#PERI_pause_resume"), Txt.Get("#PERI_pause_resume_tip"), _actions.Resume);
+        SettingsButton = Entry(_entries, "Settings", Txt.Get("#PERI_pause_settings"), Txt.Get("#PERI_pause_settings_tip"), _actions.Settings);
         if (_actions.Save is { } save)
         {
-            Entry(_entries, "Save", "Save", "Write the game's save now", save);
+            Entry(_entries, "Save", Txt.Get("#PERI_pause_save"), Txt.Get("#PERI_pause_save_tip"), save);
             // Plan 547: "Save as..." is an ordinary full-width entry right below Save (it was an arrow beside Save, plan 532).
             if (_actions.SaveAs is { } saveAs)
                 SaveAsButton = Entry(_entries, "SaveAs", "Save as…", "Save under a name you type (listed with the game's other save points)", saveAs);
         }
         // Plan 850: Load lists the game's save points (the start menu's list) and enters the chosen one.
         if (_actions is { Load: not null, LoadFolder: not null, LoadSlug: { Length: > 0 } })
-            LoadButton = Entry(_entries, "Load", "Load", "Go back to an autosave, the quicksave or a named save of this game", ShowLoadPage);
+            LoadButton = Entry(_entries, "Load", Txt.Get("#PERI_pause_load"), Txt.Get("#PERI_pause_load_tip"), ShowLoadPage);
         if (_actions.Debug is { } debug)
             Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
         // Plan 402: each revert is also a difficulty option (allow revert to launch, allow revert to editor); a refused one is not offered.
@@ -163,18 +164,18 @@ public sealed partial class PauseMenu : Control
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
         if (!_actions.InHub && RevertRule.CanRevertToEditor(_actions.Revert, difficulty))
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
-        ResetWindowsButton = Entry(_entries, "ResetWindows", "Reset window positions", "Put every window you have moved back where it starts", () =>
+        ResetWindowsButton = Entry(_entries, "ResetWindows", Txt.Get("#PERI_pause_reset_windows"), Txt.Get("#PERI_pause_reset_windows_tip"), () =>
         {
             WindowLayoutStore.ResetAll();
-            ResetWindowsButton!.Text = "Window positions reset";
+            ResetWindowsButton!.Text = Txt.Get("#PERI_pause_windows_reset");
         });
         if (_actions.ReportBug is { } reportBug)
-            ReportBugButton = Entry(_entries, "ReportBug", "Report bug", "Save a screenshot and the log, and open the issue page in your browser", reportBug);
+            ReportBugButton = Entry(_entries, "ReportBug", Txt.Get("#PERI_pause_report_bug"), Txt.Get("#PERI_pause_report_bug_tip"), reportBug);
         if (!_actions.InHub)
-            SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
+            SpaceCentreButton = Entry(_entries, "SpaceCentre", Txt.Get("#PERI_pause_space_centre"), Txt.Get("#PERI_pause_space_centre_tip"), _actions.SpaceCentre);
         if (_actions.MainMenu is { } mainMenu)
-            MainMenuButton = Entry(_entries, "MainMenu", "Main menu", "Leave this game for the start menu", () => Ask("Leave for the main menu?", "Save and go to the main menu", "Go without saving", mainMenu));
-        QuitButton = Entry(_entries, "Quit", "Quit", "Leave the game", () => Ask("Quit the game?", "Save and quit", "Quit without saving", _actions.Quit));
+            MainMenuButton = Entry(_entries, "MainMenu", Txt.Get("#PERI_pause_main_menu"), Txt.Get("#PERI_pause_main_menu_tip"), () => Ask("Leave for the main menu?", "Save and go to the main menu", "Go without saving", mainMenu));
+        QuitButton = Entry(_entries, "Quit", Txt.Get("#PERI_pause_quit"), Txt.Get("#PERI_pause_quit_tip"), () => Ask("Quit the game?", "Save and quit", "Quit without saving", _actions.Quit));
         column.AddChild(_entries);
 
         // The save prompt takes the entries' place (plan 324).
@@ -187,19 +188,19 @@ public sealed partial class PauseMenu : Control
         _prompt.AddChild(_promptText);
         _promptSave = Entry(_prompt, "SaveAndLeave", "", "Write the game's save, then leave", () => Answer(true));
         _promptDiscard = Entry(_prompt, "LeaveWithoutSaving", "", "Leave and keep the save as it is", () => Answer(false));
-        CancelButton = Entry(_prompt, "CancelPrompt", "Cancel", "Back to the pause menu", ShowEntries);
+        CancelButton = Entry(_prompt, "CancelPrompt", Txt.Get("#PERI_menu_cancel"), Txt.Get("#PERI_pause_cancel_tip"), ShowEntries);
         column.AddChild(_prompt);
 
         // Plan 850: the Load page takes the entries' place: the save points, then Back.
         _loadPage = new VBoxContainer { Visible = false };
         _loadPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _loadPage.AddChild(UiKit.Text("Load a save point", UiTheme.FontBody));
+        _loadPage.AddChild(UiKit.Text(Txt.Get("#PERI_pause_load_title"),UiTheme.FontBody));
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PauseMenuWidth), UiTheme.Px(UiTheme.MenuButtonHeight * 5f)) };
         _loadList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _loadList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         scroll.AddChild(_loadList);
         _loadPage.AddChild(scroll);
-        Entry(_loadPage, "LoadBack", "Back", "Back to the pause menu", ShowEntries);
+        Entry(_loadPage, "LoadBack", Txt.Get("#PERI_menu_back"), Txt.Get("#PERI_pause_cancel_tip"), ShowEntries);
         column.AddChild(_loadPage);
         centre.AddChild(UiKit.Panel(column, active: true));
     }
@@ -245,7 +246,7 @@ public sealed partial class PauseMenu : Control
             quick.TooltipText = "Quickload is not allowed in this game";
         }
         if (_loadPoints.Count == 0)
-            _loadList.AddChild(UiKit.Text("No save point yet.", UiTheme.FontBody, UiTheme.TextDim));
+            _loadList.AddChild(UiKit.Text(Txt.Get("#PERI_pause_no_save_point"),UiTheme.FontBody, UiTheme.TextDim));
         _entries.Visible = false;
         _prompt.Visible = false;
         _loadPage.Visible = true;

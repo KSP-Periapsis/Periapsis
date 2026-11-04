@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Txt =Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
@@ -60,8 +61,8 @@ public sealed partial class FlightReadouts : Control
 
         // Altitude (top, left of the centre) with the situation line.
         var altitude = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var (radarRow, radar) = UiKit.Row("RADAR ALTITUDE", "0 m");
-        var (seaRow, sea) = UiKit.Row("SEA LEVEL", "0 m");
+        var (radarRow, radar) = UiKit.Row(Txt.Get("#PERI_hud_radar_altitude"),"0 m");
+        var (seaRow, sea) = UiKit.Row(Txt.Get("#PERI_hud_sea_level"),"0 m");
         _radarValue = radar;
         _seaValue = sea;
         _situation = UiKit.Text("", UiTheme.FontCaption, UiTheme.Accent);
@@ -75,12 +76,12 @@ public sealed partial class FlightReadouts : Control
 
         // Plan 308: the orbit, thrust and attitude readouts under the altitude (Ap/Pe, thrust-to-weight, heading/pitch/roll, the craft's total delta-v), the texts of HudText.
         var data = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var (apRow, ap) = UiKit.Row("APOAPSIS", "—");
-        var (peRow, pe) = UiKit.Row("PERIAPSIS", "0 m");
-        var (twrRow, twr) = UiKit.Row("THRUST / WEIGHT", "0.00");
+        var (apRow, ap) = UiKit.Row(Txt.Get("#PERI_hud_apoapsis"),"—");
+        var (peRow, pe) = UiKit.Row(Txt.Get("#PERI_hud_periapsis"),"0 m");
+        var (twrRow, twr) = UiKit.Row(Txt.Get("#PERI_hud_twr"),"0.00");
         // Owner, 2026-11-02: no attitude, height-over-terrain or biome rows (the navball has the height, the situation line the biome).
-        var (dvRow, dv) = UiKit.Row("DELTA-V (VAC)", "—");
-        var (posRow, pos) = UiKit.Row("LAT / LON", "0.000  0.000");
+        var (dvRow, dv) = UiKit.Row(Txt.Get("#PERI_hud_delta_v"),"—");
+        var (posRow, pos) = UiKit.Row(Txt.Get("#PERI_hud_lat_lon"),"0.000  0.000");
         _coordinates = pos;
         _coordinateRows = new Control[] { posRow };
         posRow.Name = "CoordinatesRow";
@@ -161,9 +162,9 @@ public sealed partial class FlightReadouts : Control
 
         // Status (top left).
         var status = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var (stageRow, stage) = UiKit.Row("STAGE", "0");
-        var (utRow, ut) = UiKit.Row("Date", "Year 1, Day 1, 00:00:00");
-        var (warpRow, warp) = UiKit.Row("WARP", "1x");
+        var (stageRow, stage) = UiKit.Row(Txt.Get("#PERI_hud_stage"),"0");
+        var (utRow, ut) = UiKit.Row(Txt.Get("#PERI_hud_date"),"Year 1, Day 1, 00:00:00");
+        var (warpRow, warp) = UiKit.Row(Txt.Get("#PERI_hud_warp"),"1x");
         _stage = stage;
         _ut = ut;
         _warp = warp;

@@ -104,6 +104,7 @@ public partial class BootFlow : Node
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
         Periapsis.Data.Localization.LocalizationDictionary.LanguageOverride = ReadArg("-language"); // plan 1461: a check's language; the install's own is the rule
+        Periapsis.Data.Localization.LocalizationDictionary.SelectActiveLanguage(""); // the override or PERIAPSIS_LANGUAGE now, the picker included
         _settingsPath = ReadArg("-content-settings");
         _savesRoot = SavesLocation.ResolveForCurrentOs(ReadArg("-saves"));
         var harness = ReadArg("-harness");
@@ -209,6 +210,7 @@ public partial class BootFlow : Node
         }
         _installRoot = InstallValidator.Validate(settings.InstallPath).InstallRoot ?? settings.InstallPath!;
         _modInfo = null; // plan 1449: the install may have changed
+        Periapsis.Data.Localization.LocalizationDictionary.SelectActiveLanguage(_installRoot); // plan 1461: the menu is drawn in the install's language
         // Plan 350: the New Game page shows flag images, so the library knows the install before the first flight.
         FlagLibrary.Configure(System.IO.Path.Combine(_installRoot, "GameData"), SavesLocation.UserFlagsFolder(_savesRoot), message => GD.Print(message));
         ShowMenu(null);

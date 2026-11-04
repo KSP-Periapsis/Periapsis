@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Txt =Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
@@ -46,7 +47,7 @@ public sealed partial class StartMenu : Control
     private readonly LineEdit _newName = new();
     private readonly VBoxContainer _gameList = new();
     private readonly VBoxContainer _pointList = new();
-    private readonly Label _pointCaption = UiKit.Section("Save points");
+    private readonly Label _pointCaption = UiKit.Section(Txt.Get("#PERI_menu_save_points"));
     private readonly List<string> _listedGames = new();
     private readonly List<string> _listedPoints = new();
     private readonly List<string> _listedPictures = new();
@@ -273,7 +274,7 @@ public sealed partial class StartMenu : Control
         var title = UiKit.Text("PERIAPSIS", UiTheme.FontTitle);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(title);
-        var subtitle = UiKit.Text("Godot head, experimental", UiTheme.FontCaption, UiTheme.TextDim);
+        var subtitle = UiKit.Text(Txt.Get("#PERI_menu_subtitle"),UiTheme.FontCaption, UiTheme.TextDim);
         subtitle.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(subtitle);
         column.AddChild(UiKit.HorizontalDivider());
@@ -332,7 +333,7 @@ public sealed partial class StartMenu : Control
         if (points.Count == 0)
         {
             _pointList.AddChild(UiKit.Text("No save yet: this game was created but never saved.", UiTheme.FontBody, UiTheme.TextDim));
-            var start = UiKit.ActionButton("Start this game");
+            var start = UiKit.ActionButton(Txt.Get("#PERI_menu_start_game"));
             start.Name = "StartUnsaved_" + slug;
             start.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             start.Pressed += () => StartUnsavedRequested?.Invoke(slug);
@@ -393,7 +394,7 @@ public sealed partial class StartMenu : Control
         NewGameMode = canonical;
         foreach (var (name, button) in _modeButtons)
             UiKit.SetButtonLook(button, name == canonical ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        _createButton.Text = GameModeRules.HasDifficultyOptions(canonical) ? "Next: difficulty options" : "Create and launch";
+        _createButton.Text = GameModeRules.HasDifficultyOptions(canonical) ? Txt.Get("#PERI_menu_next_difficulty") : Txt.Get("#PERI_menu_create_launch");
     }
 
     /// <summary>
@@ -409,7 +410,7 @@ public sealed partial class StartMenu : Control
         }
         if (string.IsNullOrWhiteSpace(name))
         {
-            ShowMessage("Give the game a name.", true);
+            ShowMessage(Txt.Get("#PERI_menu_name_required"), true);
             return;
         }
         _message.Text = "";
@@ -466,7 +467,7 @@ public sealed partial class StartMenu : Control
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            ShowMessage("Give the game a name.", true);
+            ShowMessage(Txt.Get("#PERI_menu_name_required"), true);
             return;
         }
         name = name.Trim();
@@ -530,20 +531,20 @@ public sealed partial class StartMenu : Control
     private void BuildMain()
     {
         _mainPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _continue = MenuButton("Continue", Continue);
+        _continue = MenuButton(Txt.Get("#PERI_menu_continue"), Continue);
         _mainPage.AddChild(_continue);
-        _mainPage.AddChild(MenuButton("New Game", OpenNewGame));
-        _mainPage.AddChild(MenuButton("Load Game", OpenLoad));
-        _mainPage.AddChild(MenuButton("Mods", () => OpenMods(false)));
-        _mainPage.AddChild(MenuButton("Change install folder", () => ChangeInstallRequested?.Invoke()));
-        _mainPage.AddChild(MenuButton("Exit", () => ExitRequested?.Invoke()));
+        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_new_game"), OpenNewGame));
+        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_load_game"), OpenLoad));
+        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_mods"), () => OpenMods(false)));
+        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_change_install"), () => ChangeInstallRequested?.Invoke()));
+        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_exit"), () => ExitRequested?.Invoke()));
     }
 
     private void BuildNew()
     {
         _newPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _newPage.AddChild(UiKit.Section("New game"));
-        _newName.PlaceholderText = "Name of the game";
+        _newPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_new_game_title")));
+        _newName.PlaceholderText = Txt.Get("#PERI_menu_name_placeholder");
         _newName.TextSubmitted += Proceed;
         _newPage.AddChild(_newName);
         _flagButton = new Button
@@ -579,17 +580,17 @@ public sealed partial class StartMenu : Control
                 ShowMessage("The flag picker could not be opened: " + ex.Message, true);
             }
         };
-        _newPage.AddChild(UiKit.FormRow("Agency flag", _flagButton));
+        _newPage.AddChild(UiKit.FormRow(Txt.Get("#PERI_menu_agency_flag"), _flagButton));
         SetNewGameFlag(NewGameFlag);
         _newPage.AddChild(UiKit.FormRow(_texts.Get(CareerTexts.ModeCaptionKey).TrimEnd(':'), BuildModeCards()));
-        _modsButton = MenuButton("Mods", () => OpenMods(true));
+        _modsButton = MenuButton(Txt.Get("#PERI_menu_mods"), () => OpenMods(true));
         _modsButton.Name = "NewGameMods";
-        _newPage.AddChild(UiKit.FormRow("Mods", _modsButton));
+        _newPage.AddChild(UiKit.FormRow(Txt.Get("#PERI_menu_mods"), _modsButton));
         RefreshModsButton();
-        _createButton = MenuButton("Create and launch", () => Proceed(_newName.Text));
+        _createButton = MenuButton(Txt.Get("#PERI_menu_create_launch"), () => Proceed(_newName.Text));
         _createButton.Name = "CreateGame";
         _newPage.AddChild(_createButton);
-        _newPage.AddChild(MenuButton("Back", () => ShowPage(_mainPage)));
+        _newPage.AddChild(MenuButton(Txt.Get("#PERI_menu_back"), () => ShowPage(_mainPage)));
         SetNewGameMode(GameModeRules.Sandbox);
     }
 
@@ -640,7 +641,7 @@ public sealed partial class StartMenu : Control
         _difficultyScroll = scroll;
         scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuListHeight * 1.6f));
         _difficultyPage.AddChild(scroll);
-        var create = MenuButton("Create and launch", () => CreateGame(_newName.Text));
+        var create = MenuButton(Txt.Get("#PERI_menu_create_launch"), () => CreateGame(_newName.Text));
         create.Name = "CreateGameWithDifficulty";
         _difficultyPage.AddChild(create);
         _difficultyPage.AddChild(MenuButton("Back", () => ShowPage(_newPage)));
@@ -764,23 +765,23 @@ public sealed partial class StartMenu : Control
         _loadPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var columns = new HBoxContainer();
         columns.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        columns.AddChild(ListColumn(UiKit.Section("Games"), _gameList));
+        columns.AddChild(ListColumn(UiKit.Section(Txt.Get("#PERI_menu_games")), _gameList));
         columns.AddChild(ListColumn(_pointCaption, _pointList));
         _loadPage.AddChild(columns);
-        _loadPage.AddChild(MenuButton("Back", () => ShowPage(_mainPage)));
+        _loadPage.AddChild(MenuButton(Txt.Get("#PERI_menu_back"), () => ShowPage(_mainPage)));
     }
 
     private void BuildConfirm()
     {
         _confirmPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _confirmPage.AddChild(UiKit.Section("Are you sure?"));
+        _confirmPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_are_you_sure")));
         _confirmText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _confirmPage.AddChild(_confirmText);
-        _confirmYes = MenuButton("Delete", ConfirmPending);
+        _confirmYes = MenuButton(Txt.Get("#PERI_menu_delete"), ConfirmPending);
         _confirmYes.AddThemeColorOverride("font_color", UiTheme.Danger);
         _confirmYes.AddThemeColorOverride("font_hover_color", UiTheme.Danger);
         _confirmPage.AddChild(_confirmYes);
-        _confirmPage.AddChild(MenuButton("Cancel", CancelPending));
+        _confirmPage.AddChild(MenuButton(Txt.Get("#PERI_menu_cancel"), CancelPending));
     }
 
     private static Button MenuButton(string text, Action pressed)
@@ -810,7 +811,7 @@ public sealed partial class StartMenu : Control
         _listedGames.Clear();
         var games = _folder.EnumerateGames();
         if (games.Count == 0)
-            _gameList.AddChild(UiKit.Text("No saved games", UiTheme.FontBody, UiTheme.TextDim));
+            _gameList.AddChild(UiKit.Text(Txt.Get("#PERI_menu_no_games"),UiTheme.FontBody, UiTheme.TextDim));
         foreach (var game in games)
         {
             _listedGames.Add(game.Info.Name);
@@ -819,7 +820,7 @@ public sealed partial class StartMenu : Control
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             button.Pressed += () => SelectGame(slug);
-            var delete = UiKit.ActionButton("x", "Delete this game");
+            var delete = UiKit.ActionButton("x", Txt.Get("#PERI_menu_delete_game_tip"));
             delete.Name = "Delete_" + slug;
             delete.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
             delete.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuButtonHeight), UiTheme.Px(UiTheme.MenuButtonHeight));
@@ -861,7 +862,7 @@ public sealed partial class StartMenu : Control
     {
         var found = FindContinue();
         _continue.Disabled = found is null;
-        _continue.Text = found is { } f ? $"Continue: {f.Name}, {f.Point.Name}" : "Continue (no saved game)";
+        _continue.Text = found is { } f ? Txt.Get("#PERI_menu_continue_with", f.Name, f.Point.Name) : Txt.Get("#PERI_menu_continue_none");
     }
 
     private (string Slug, string Name, SavePointEntry Point)? FindContinue()

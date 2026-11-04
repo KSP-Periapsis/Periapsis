@@ -24,6 +24,11 @@
     references Periapsis.Data, so the dependency cannot run the other way. Periapsis.Sim excludes
     the same files from its own glob so the types are defined exactly once.
   -->
+  <!-- Plan 1461: Periapsis's own interface text, one table per language. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Strings\*.cfg" LogicalName="strings/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="..\sim\Curves\**\*.cs" LinkBase="Curves" />
   </ItemGroup>
