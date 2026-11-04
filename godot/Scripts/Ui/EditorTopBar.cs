@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -122,7 +123,7 @@ public sealed partial class EditorTopBar : Control
         _siteMenu.Clear();
         for (var i = 0; i < labels.Count; i++)
             _siteMenu.AddItem(labels[i], i);
-        _launch.TooltipText = "Save and launch the craft (hold or right-click for other launch sites)";
+        _launch.TooltipText = Txt.Get("#PERI_ed_launch_tip_hold");
     }
 
     /// <summary>Opens the site list under the Launch button (what the hold and the right click do).</summary>
@@ -154,8 +155,8 @@ public sealed partial class EditorTopBar : Control
     {
         if (_actions is null)
             return;
-        _actions.Text = on ? "Parts" : "Groups";
-        _actions.TooltipText = on ? "Back to building the craft" : "Assign part actions to action groups (keys 1 to 0, Abort, gear, lights, brakes)";
+        _actions.Text = on ? Txt.Get("#PERI_ed_parts") : Txt.Get("#PERI_ed_groups");
+        _actions.TooltipText = on ? Txt.Get("#PERI_ed_back_to_building") : Txt.Get("#PERI_ed_groups_tip");
         UiKit.SetButtonLook(_actions, on ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
     }
 
@@ -168,7 +169,7 @@ public sealed partial class EditorTopBar : Control
         if (_flag is null)
             return;
         _flag.Icon = FlagLibrary.PreviewTexture(url);
-        _flag.TooltipText = "Change flag";
+        _flag.TooltipText = Txt.Get("#PERI_ed_change_flag");
     }
 
     /// <summary>Raised when Crew is pressed (plan 275): the crew window opens or closes.</summary>
@@ -294,14 +295,14 @@ public sealed partial class EditorTopBar : Control
         _name = new LineEdit
         {
             Name = "ShipName",
-            PlaceholderText = "Ship name",
+            PlaceholderText = Txt.Get("#PERI_ed_ship_name"),
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorNameFieldWidth), 0),
         };
         _name.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         row.AddChild(_name);
-        _save = Button("Save", "Save the craft to the game's Ships folder", () => SaveRequested?.Invoke(ShipName));
-        _load = Button("Load", "Load a craft into the editor", () => LoadRequested?.Invoke());
-        _launch = Button(_launchCaption, "Save and launch the craft", () =>
+        _save = Button(Txt.Get("#PERI_ed_save"), Txt.Get("#PERI_ed_save_tip"), () => SaveRequested?.Invoke(ShipName));
+        _load = Button(Txt.Get("#PERI_ed_load"), Txt.Get("#PERI_ed_load_tip"), () => LoadRequested?.Invoke());
+        _launch = Button(_launchCaption, Txt.Get("#PERI_ed_launch_tip"), () =>
         {
             // A press that was held long enough to open the site list is not a launch.
             if (_suppressLaunch)
@@ -311,8 +312,8 @@ public sealed partial class EditorTopBar : Control
             }
             LaunchRequested?.Invoke();
         });
-        _return = Button("Return", "Back to the space centre", () => ReturnRequested?.Invoke());
-        _crew = Button("Crew", "Choose who sits in the craft's seats", () => CrewRequested?.Invoke());
+        _return = Button(Txt.Get("#PERI_ed_return"), Txt.Get("#PERI_ed_return_tip"), () => ReturnRequested?.Invoke());
+        _crew = Button(Txt.Get("#PERI_ed_crew"), Txt.Get("#PERI_ed_crew_tip"), () => CrewRequested?.Invoke());
         _flag = new Button
         {
             Name = "Flag",
@@ -328,14 +329,14 @@ public sealed partial class EditorTopBar : Control
         };
         SetFlag(FlagLibrary.Agency);
         row.AddChild(_flag);
-        _actions = Button("Groups", "", () => ActionGroupsRequested?.Invoke());
+        _actions = Button(Txt.Get("#PERI_ed_groups"), "", () => ActionGroupsRequested?.Invoke());
         _actions.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));
         SetActionGroupsMode(false);
         row.AddChild(_actions);
         row.AddChild(_save);
         row.AddChild(_load);
         row.AddChild(_crew);
-        _contracts = Button("Contracts", "The accepted contracts and what each asks for", () => ContractsRequested?.Invoke());
+        _contracts = Button(Txt.Get("#PERI_ed_contracts"), Txt.Get("#PERI_ed_contracts_tip"), () => ContractsRequested?.Invoke());
         _contracts.Visible = false;
         row.AddChild(_contracts);
         row.AddChild(_launch);

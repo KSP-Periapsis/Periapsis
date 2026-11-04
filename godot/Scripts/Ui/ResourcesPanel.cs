@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.Text;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
@@ -52,7 +53,7 @@ public sealed partial class ResourcesPanel : DraggablePanel
         var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var title = UiKit.Text("RESOURCES", UiTheme.FontHeading, UiTheme.Text);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _scope = UiKit.IconButton(null, "Whole vessel", "Switch between the whole vessel and the stage that burns next");
+        _scope = UiKit.IconButton(null, Txt.Get("#PERI_res_whole_vessel"), Txt.Get("#PERI_res_scope_tip"));
         _scope.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.WarpButtonHeight));
         _scope.Pressed += () => _thisStage = !_thisStage;
         header.AddChild(title);
@@ -105,7 +106,7 @@ public sealed partial class ResourcesPanel : DraggablePanel
     /// <summary>Updates the rows from <paramref name="summary"/> at universal time <paramref name="universalTime"/>.</summary>
     public void Refresh(ResourceSummary summary, double universalTime)
     {
-        _scope.Text = _thisStage ? "This stage (" + summary.ThisStage + ")" : "Whole vessel";
+        _scope.Text = _thisStage ? Txt.Get("#PERI_res_this_stage", summary.ThisStage.ToString()!) : Txt.Get("#PERI_res_whole_vessel");
 
         _jetRoot.Visible = summary.JetAir is not null;
         if (summary.JetAir is { } jet)

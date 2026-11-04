@@ -23,3 +23,13 @@ one language, `en-us` (the store install ships the language the player picked); 
   has these blocks (mod files with one): `en-us` 25, `zh-cn` 22, `es-es` 19, `ru` 19, `de-de` 18, `fr-fr` 15, `pt-br` 13, `ja` 3, `it-it` 2.
 - **Our own text ships in seven languages:** `en-us`, `zh-cn`, `es-es`, `ru`, `de-de`, `fr-fr`, `pt-br` (the top seven above), as our own files,
   picked by the same rule and falling back to `en-us`. Chinese and Russian need fonts with those scripts.
+
+**Progress, plan 1466 (2026-11-04).** `data/Strings` holds 200 keys (66 from 1461 plus 134), each in all seven languages. Moved: pause menu leftovers, editor top bar,
+tool rail (all 12 tools), part window sections and buttons, settings General page, start menu mods/save points/overwrite/delete prompts and difficulty notes,
+the flight HUD's vessel menu and refusal messages, the resources scope button, the overlays panel. A `Txt` alias (`using Txt = Periapsis.Data.Localization.OwnText;`) heads each converted file.
+**Left (about 650 of the 868 unique godot phrases, by file literal count):** `TrackingStationView` (110), `DebugWindow` (83, developer-facing, may stay English), `UiKit` (69),
+`VesselEditor` (54), `Boot` (52), `KalWindow` (51), `MissionControlWindow` (48), `KeyMap` (47; action names), `AlarmClockWindow` (46), `CrewPanel` (45), `SettingsGraphicsPage` (41),
+`CataloguePanel`, `TechTreeWindow`, `HubView`/`Boot.Hub`, `ScanMapWindow`, `AdministrationWindow`, the rest of `PartWindow`, `SettingsControlsPage`, `ResourceTransferWindow`,
+`ManoeuvrePanel`, `MessagesWindow`, `EditorStagingColumn`, `RecoverySummaryWindow`, `UpdateService`. Texts produced in `sim/` (stage labels, `RevertRule`, flight messages,
+exceptions and logs) are a separate pass: the sim has no UI string dependency yet, so it needs `OwnText` reachable from `sim/` (it lives in `data/`, which `sim/` references).
+Never move: strings a loader must byte-match, install-provided `#autoLOC` text, harness-only output.

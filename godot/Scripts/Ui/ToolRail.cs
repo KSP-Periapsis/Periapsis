@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -48,23 +49,29 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>Plan 422: the contract tracker's tool; present only in a career game (<see cref="ToolRail"/>'s <c>contracts</c> argument), so <see cref="ToolIds"/> does not list it.</summary>
     public const string ContractsId = "contracts";
 
-    private const string ContractsTooltip = "Contracts: the active contracts with their parameters and how far each has got";
+    private const string ContractsTooltipKey = "#PERI_tool_contracts_tip";
 
-    private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
+    // Plan 1466: a tool holds the keys of its texts; they are read when the rail is built, in the active language.
+    private readonly record struct Tool(string Id, string LabelKey, string Icon, string TooltipKey, bool Enabled)
+    {
+        public string Label => Txt.Get(LabelKey);
+
+        public string Tooltip => Txt.Get(TooltipKey);
+    }
 
     private static readonly Tool[] Tools =
     {
-        new(ResourcesId, "Resources", ToolIcons.Resources, "Resources: fuel and charge on board", true),
-        new(ManoeuvreId, "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: the plan's nodes and their delta-v (place a node by clicking the orbit in the map, M)", true),
-        new(TransferId, "Transfer", ToolIcons.Transfer, "Transfer: plan a transfer to a sibling body (adds the departure burn to the manoeuvre plan)", true),
-        new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
-        new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
-        new(OverlaysId, "Overlays", ToolIcons.Overlays, "Overlays: what the map draws over the bodies and the network (resource abundance, communication links); a new overlay is listed here", true),
-        new(ScanMapId, "Scan map", ToolIcons.ScanMap, "Scan map: what the scanners have covered of a body, per layer (altimetry, slope, biome, resource), with the vessels and the ground track", true),
-        new(ScanSmallMapId, "Mini map", ToolIcons.ScanSmallMap, "Small scan map: a compact map of the body under the vessel, per layer, that stays in a corner", true),
-        new(ScanInstrumentsId, "Scan data", ToolIcons.ScanInstruments, "Scan instruments: what the scans have revealed about the ground under the vessel (terrain, slope, biome, resources, the nearest anomaly)", true),
-        new(AlarmsId, "Alarms", ToolIcons.Alarm, "Alarm clock: alarms for a time, a manoeuvre node, a sphere-of-influence change or an apsis of any vessel; the warp stops at one", true),
-        new(MessagesId, "Messages", ToolIcons.Message, "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones", true),
+        new(ResourcesId, "#PERI_tool_resources", ToolIcons.Resources, "#PERI_tool_resources_tip", true),
+        new(ManoeuvreId, "#PERI_tool_manoeuvre", ToolIcons.Manoeuvre, "#PERI_tool_manoeuvre_tip", true),
+        new(TransferId, "#PERI_tool_transfer", ToolIcons.Transfer, "#PERI_tool_transfer_tip", true),
+        new(CrewId, "#PERI_tool_crew", ToolIcons.Crew, "#PERI_tool_crew_tip", true),
+        new(VesselsId, "#PERI_tool_vessels", ToolIcons.Vessels, "#PERI_tool_vessels_tip", true),
+        new(OverlaysId, "#PERI_tool_overlays", ToolIcons.Overlays, "#PERI_tool_overlays_tip", true),
+        new(ScanMapId, "#PERI_tool_scan_map", ToolIcons.ScanMap, "#PERI_tool_scan_map_tip", true),
+        new(ScanSmallMapId, "#PERI_tool_mini_map", ToolIcons.ScanSmallMap, "#PERI_tool_mini_map_tip", true),
+        new(ScanInstrumentsId, "#PERI_tool_scan_data", ToolIcons.ScanInstruments, "#PERI_tool_scan_data_tip", true),
+        new(AlarmsId, "#PERI_tool_alarms", ToolIcons.Alarm, "#PERI_tool_alarms_tip", true),
+        new(MessagesId, "#PERI_tool_messages", ToolIcons.Message, "#PERI_tool_messages_tip", true),
     };
 
     private readonly Dictionary<string, (Button Button, TextureRect Icon)> _buttons = new();
@@ -91,7 +98,7 @@ public sealed partial class ToolRail : VBoxContainer
         }
         if (contracts)
         {
-            var (button, icon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), "Contracts", ContractsTooltip);
+            var (button, icon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), Txt.Get("#PERI_tool_contracts"), Txt.Get(ContractsTooltipKey));
             button.Name = ContractsId;
             button.Pressed += () => onPressed(ContractsId);
             UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);

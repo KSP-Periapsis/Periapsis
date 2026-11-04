@@ -106,7 +106,7 @@ public sealed partial class StartMenu : Control
         _modsFromNewGame = fromNewGame;
         var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
         _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : loaded);
-        _modsBack.Text = fromNewGame ? "Done" : "Back";
+        _modsBack.Text = fromNewGame ? Txt.Get("#PERI_menu_done") : Txt.Get("#PERI_menu_back");
         UpdateModsNote();
         ShowPage(_modsPage);
     }
@@ -120,15 +120,15 @@ public sealed partial class StartMenu : Control
             _newGameMods = selected;
             _modsRestart.Visible = false;
             _modsNote.Text = selected.Equals(loaded)
-                ? "The new game uses the mods that are loaded now."
-                : "The new game needs a restart: the game restarts with these mods when it is created.";
+                ? Txt.Get("#PERI_menu_mods_new_now")
+                : Txt.Get("#PERI_menu_mods_new_restart");
         }
         else
         {
             _modsRestart.Visible = !selected.Equals(loaded);
             _modsNote.Text = selected.Equals(loaded)
-                ? "These are the mods loaded now. Each game keeps its own list; the New Game page picks the list of a new game."
-                : "Mods are read when the game starts: pick them here and restart to load them.";
+                ? Txt.Get("#PERI_menu_mods_loaded_info")
+                : Txt.Get("#PERI_menu_mods_restart_info");
         }
         RefreshModsButton();
     }
@@ -138,21 +138,21 @@ public sealed partial class StartMenu : Control
         if (_modsButton is null)
             return;
         var installed = ModInfo?.Installed.Count ?? 0;
-        _modsButton.Text = $"Mods: {NewGameMods.Folders.Count} of {installed} on";
+        _modsButton.Text = Txt.Get("#PERI_menu_mods_count", NewGameMods.Folders.Count.ToString(), installed.ToString());
     }
 
     private void BuildMods()
     {
         _modsPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _modsPage.AddChild(UiKit.Section("Mods"));
+        _modsPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_mods")));
         _modPanel.SelectionChanged += UpdateModsNote;
         _modsPage.AddChild(_modPanel);
         _modsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _modsPage.AddChild(_modsNote);
-        _modsRestart = MenuButton("Restart with these mods", () => RestartWithModsRequested?.Invoke(_modPanel.Selected));
+        _modsRestart = MenuButton(Txt.Get("#PERI_menu_mods_restart"), () => RestartWithModsRequested?.Invoke(_modPanel.Selected));
         _modsRestart.Name = "ModsRestart";
         _modsPage.AddChild(_modsRestart);
-        _modsBack = MenuButton("Back", () => ShowPage(_modsFromNewGame ? _newPage : _mainPage));
+        _modsBack = MenuButton(Txt.Get("#PERI_menu_back"), () => ShowPage(_modsFromNewGame ? _newPage : _mainPage));
         _modsBack.Name = "ModsBack";
         _modsPage.AddChild(_modsBack);
     }
@@ -328,11 +328,11 @@ public sealed partial class StartMenu : Control
         _listedPoints.Clear();
         _listedPictures.Clear();
         var game = _folder.TryGetGame(slug);
-        _pointCaption.Text = ("Save points of " + (game?.Info.Name ?? slug)).ToUpperInvariant();
+        _pointCaption.Text = Txt.Get("#PERI_menu_save_points_of", game?.Info.Name ?? slug).ToUpperInvariant();
         var points = _folder.ListSavePoints(slug);
         if (points.Count == 0)
         {
-            _pointList.AddChild(UiKit.Text("No save yet: this game was created but never saved.", UiTheme.FontBody, UiTheme.TextDim));
+            _pointList.AddChild(UiKit.Text(Txt.Get("#PERI_menu_no_save_yet"), UiTheme.FontBody, UiTheme.TextDim));
             var start = UiKit.ActionButton(Txt.Get("#PERI_menu_start_game"));
             start.Name = "StartUnsaved_" + slug;
             start.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
@@ -355,7 +355,7 @@ public sealed partial class StartMenu : Control
         NewGameFlag = FlagLibrary.UrlOrDefault(url);
         _flagButton.Icon = FlagLibrary.PreviewTexture(NewGameFlag);
         _flagButton.Text = "";
-        _flagButton.TooltipText = "Change flag";
+        _flagButton.TooltipText = Txt.Get("#PERI_menu_change_flag");
         _flagButton.SetMeta("flagName", FlagLibrary.DisplayName(NewGameFlag));
     }
 
@@ -366,7 +366,7 @@ public sealed partial class StartMenu : Control
             return;
         FlagLibrary.EnsureUserFolder();
         FlagLibrary.Rescan();
-        var picker = new Ui.FlagPicker("Agency flag", NewGameFlag);
+        var picker = new Ui.FlagPicker(Txt.Get("#PERI_menu_agency_flag"), NewGameFlag);
         picker.Chosen += url =>
         {
             SetNewGameFlag(url);
@@ -474,7 +474,7 @@ public sealed partial class StartMenu : Control
         if (_folder.FindGameByName(name) is { } existing)
         {
             var captured = name;
-            Ask($"A game named '{existing.Info.Name}' already exists. Overwrite it? Its saves are deleted.", "Overwrite", _newPage, () => NewGameRequested?.Invoke(captured, true));
+            Ask(Txt.Get("#PERI_menu_overwrite_q", existing.Info.Name), Txt.Get("#PERI_menu_overwrite"), _newPage, () => NewGameRequested?.Invoke(captured, true));
             return;
         }
         NewGameRequested?.Invoke(name, false);
@@ -486,7 +486,7 @@ public sealed partial class StartMenu : Control
         var game = _folder.TryGetGame(slug);
         var points = _folder.ListSavePoints(slug).Count;
         var name = game?.Info.Name ?? slug;
-        Ask($"Delete the game '{name}' and its {points} save point(s)? This cannot be undone.", "Delete", _loadPage, () => DeleteGameConfirmed?.Invoke(slug));
+        Ask(Txt.Get("#PERI_menu_delete_game_q", name, points.ToString()), Txt.Get("#PERI_menu_delete"), _loadPage, () => DeleteGameConfirmed?.Invoke(slug));
     }
 
     /// <summary>The confirm page's yes button (Delete or Overwrite): runs what was asked.</summary>
@@ -577,7 +577,7 @@ public sealed partial class StartMenu : Control
             catch (Exception ex)
             {
                 GD.PushError($"[Periapsis.Godot] the flag picker failed to open: {ex}");
-                ShowMessage("The flag picker could not be opened: " + ex.Message, true);
+                ShowMessage(Txt.Get("#PERI_menu_flag_error", ex.Message), true);
             }
         };
         _newPage.AddChild(UiKit.FormRow(Txt.Get("#PERI_menu_agency_flag"), _flagButton));
@@ -644,7 +644,7 @@ public sealed partial class StartMenu : Control
         var create = MenuButton(Txt.Get("#PERI_menu_create_launch"), () => CreateGame(_newName.Text));
         create.Name = "CreateGameWithDifficulty";
         _difficultyPage.AddChild(create);
-        _difficultyPage.AddChild(MenuButton("Back", () => ShowPage(_newPage)));
+        _difficultyPage.AddChild(MenuButton(Txt.Get("#PERI_menu_back"), () => ShowPage(_newPage)));
     }
 
     /// <summary>Lists the options the chosen mode has, in the original's three groups, each with a control showing the current value.</summary>
@@ -716,8 +716,8 @@ public sealed partial class StartMenu : Control
     }
 
     private static string EffectTooltip(DifficultyOption option) => option.Effect == DifficultyEffect.Active
-        ? "Takes effect in this game"
-        : "Stored with the game; the career step that uses it comes later";
+        ? Txt.Get("#PERI_menu_takes_effect")
+        : Txt.Get("#PERI_menu_stored_later");
 
     private static string FormatShown(DifficultyOption option, double shown) => option.Kind switch
     {
@@ -751,7 +751,7 @@ public sealed partial class StartMenu : Control
             }
             UiKit.SetSegment(_presetRow, index);
             _presetNote.Text = DifficultyPresets.TryGet(preset, out var found) && !found.Known
-                ? "The values of this preset are not known yet; the Normal values are used."
+                ? Txt.Get("#PERI_menu_preset_unknown")
                 : "";
         }
         finally

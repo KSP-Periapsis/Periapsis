@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
@@ -190,9 +191,9 @@ public sealed partial class PartWindow : DraggablePanel
         _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _title.ClipText = true;
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _pin = TitleButton("Pin", "Keep this window open when the world is clicked");
+        _pin = TitleButton(Txt.Get("#PERI_part_pin"), Txt.Get("#PERI_part_pin_tip"));
         _pin.Pressed += () => SetPinned(!Pinned);
-        _close = TitleButton("X", "Close");
+        _close = TitleButton("X", Txt.Get("#PERI_part_close"));
         _close.Pressed += () => CloseRequested?.Invoke(this);
         _titleBar.AddChild(_title);
         _titleBar.AddChild(_pin);
@@ -324,7 +325,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (m.Variant is { } variant)
         {
             // Plan 380, 494: one dropdown showing the current variant (plan 441's pattern); choosing one selects it (the symmetry set follows, the model redraws).
-            Section("Variant");
+            Section(Txt.Get("#PERI_part_variant"));
             var choice = new OptionButton { Name = "VariantChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The part's colour or material" };
             choice.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
             var selectedIndex = 0;
@@ -382,7 +383,7 @@ public sealed partial class PartWindow : DraggablePanel
         {
             if (m.Variant is not null || m.B9Switches.Count > 0)
                 Divider();
-            Section("Deploy");
+            Section(Txt.Get("#PERI_part_deploy"));
             _deploy = UiKit.ActionButton(deploy.Text);
             UiKit.SetButtonLook(_deploy, !deploy.Enabled ? UiKit.ButtonLook.Disabled : deploy.Extended ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
             _deploy.Pressed += () =>
@@ -397,18 +398,18 @@ public sealed partial class PartWindow : DraggablePanel
         if (m.Inventory is { } inventory)
         {
             Divider();
-            AddInventory(InventorySection, m.Carried is null ? "Inventory" : "Container", inventory, m.Carried, offerItems: true);
+            AddInventory(InventorySection, m.Carried is null ? Txt.Get("#PERI_part_inventory") : Txt.Get("#PERI_part_container"), inventory, m.Carried, offerItems: true);
         }
         if (m.Carried is { } carried)
         {
             Divider();
-            AddInventory(CarriedSection, "You carry", carried, m.Inventory, offerItems: false);
+            AddInventory(CarriedSection, Txt.Get("#PERI_part_you_carry"), carried, m.Inventory, offerItems: false);
         }
 
         if (m.Resources.Count > 0)
         {
             Divider();
-            var resourcesHost = BeginSection("Resources", "Resources", defaultOpen: true);
+            var resourcesHost = BeginSection("Resources", Txt.Get("#PERI_part_resources"), defaultOpen: true);
             foreach (var resource in m.Resources)
             {
                 var text = UiKit.Text(resource.Text, UiTheme.FontBody, UiTheme.Text);
@@ -444,7 +445,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (m.Thrust is { } thrust)
         {
             Divider();
-            _body.AddChild(UiKit.Text("Thrust limit", UiTheme.FontBody, UiTheme.Text));
+            _body.AddChild(UiKit.Text(Txt.Get("#PERI_part_thrust_limit"), UiTheme.FontBody, UiTheme.Text));
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
             _thrust = UiKit.Slider(thrust.Limit);
@@ -519,7 +520,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (status.Count > 0)
         {
             Divider();
-            var host = BeginSection("Status", "Status", defaultOpen: true);
+            var host = BeginSection("Status", Txt.Get("#PERI_part_status"), defaultOpen: true);
             foreach (var label in status)
                 host.AddChild(label);
         }
@@ -528,7 +529,7 @@ public sealed partial class PartWindow : DraggablePanel
         {
             Divider();
             var count = System.Math.Max(m.Crew.Count, traits.Count);
-            var host = BeginSection("Crew", "Crew (" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")", defaultOpen: false);
+            var host = BeginSection("Crew", Txt.Get("#PERI_part_crew_n", count.ToString(System.Globalization.CultureInfo.InvariantCulture)), defaultOpen: false);
             foreach (var name in m.Crew)
             {
                 host.AddChild(UiKit.Text(name, UiTheme.FontBody, UiTheme.Text));
@@ -542,7 +543,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (science.Count > 0)
         {
             Divider();
-            var host = BeginSection("Science", "Science", defaultOpen: false);
+            var host = BeginSection("Science", Txt.Get("#PERI_part_science"), defaultOpen: false);
             foreach (var label in science)
                 host.AddChild(label);
         }
@@ -550,7 +551,7 @@ public sealed partial class PartWindow : DraggablePanel
         if (m.Actions.Count > 0)
         {
             Divider();
-            var host = BeginSection("Actions", "Actions", defaultOpen: true);
+            var host = BeginSection("Actions", Txt.Get("#PERI_part_actions"), defaultOpen: true);
             foreach (var action in m.Actions)
             {
                 var id = action.Id;
@@ -688,14 +689,14 @@ public sealed partial class PartWindow : DraggablePanel
         if (!offerItems || !editor || row.Choices.Count == 0)
             return;
         // The editor's items on offer: a click adds one to the first slot it fits; a drag drops it into a chosen slot. A refused one is dim and says why.
-        host.AddChild(UiKit.Text("Add item (click, or drag onto a slot)", UiTheme.FontCaption, UiTheme.TextDim));
+        host.AddChild(UiKit.Text(Txt.Get("#PERI_part_add_item"), UiTheme.FontCaption, UiTheme.TextDim));
         foreach (var choice in row.Choices)
         {
             var name = choice.PartName;
             var offer = new InventorySlotButton
             {
                 Row = row, Slot = -1, Editor = true, IsTarget = false, NewItem = name, Usable = choice.Enabled, Text = choice.Label,
-                TooltipText = choice.Enabled ? "Add " + choice.Label : choice.Label + ": " + choice.DisabledReason,
+                TooltipText = choice.Enabled ? Txt.Get("#PERI_part_add_tip", choice.Label) : choice.Label + ": " + choice.DisabledReason,
                 FocusMode = FocusModeEnum.None, ClipText = true,
             };
             offer.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
@@ -712,7 +713,7 @@ public sealed partial class PartWindow : DraggablePanel
         }
         var trash = new InventoryDropZone { MouseFilter = MouseFilterEnum.Stop };
         trash.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
-        trash.AddChild(UiKit.Text("Drag a stack here to remove it", UiTheme.FontCaption, UiTheme.TextDim));
+        trash.AddChild(UiKit.Text(Txt.Get("#PERI_part_drag_remove"), UiTheme.FontCaption, UiTheme.TextDim));
         host.AddChild(trash);
         _invTrash = trash;
     }

@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Settings;
 using Periapsis.Sim.Presentation;
 
@@ -47,19 +48,19 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     {
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
 
-        AddChild(UiKit.Section("Install"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_set_install")));
         _install = new LineEdit { Text = _installRoot, Editable = false, SelectingEnabled = true, Name = "InstallPath" };
-        AddChild(UiKit.FormRow("Install folder", _install));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_install_folder"), _install));
         if (_changeInstall is not null)
         {
-            var change = UiKit.ActionButton("Change install folder");
+            var change = UiKit.ActionButton(Txt.Get("#PERI_menu_change_install"));
             change.Name = "ChangeInstall";
             change.Pressed += _changeInstall;
             AddChild(UiKit.FormRow("", change));
         }
 
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("Interface"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_set_interface")));
         _scale = new HSlider
         {
             MinValue = UiSettings.MinUiScale,
@@ -79,27 +80,27 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         scaleBox.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         scaleBox.AddChild(_scale);
         scaleBox.AddChild(_scaleText);
-        AddChild(UiKit.FormRow("UI scale", scaleBox));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_ui_scale"), scaleBox));
         // While the handle moves only the number follows; the size changes when it is let go (the window under the cursor would move the handle otherwise).
         _scale.ValueChanged += value => _scaleText.Text = SettingsFormat.FormatUiScale(value);
         _scale.DragEnded += _ => ApplyScale();
-        AddChild(UiKit.Text("Applies to the HUD and every window. The other heads read the same setting.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.Text(Txt.Get("#PERI_set_ui_scale_note"), UiTheme.FontCaption, UiTheme.TextDim));
 
         // Plan 436: the navball's place along the bottom and its size; its readouts, burn arc and boxes follow.
         _navballX = NavballSlider("NavballX", 0.0, 1.0, 0.01, _settings.NavballX ?? NavballRules.FractionOf(NavballRules.Left(1600.0, 282.0, null, UiTheme.NavballShiftLeft), 1600.0, 282.0), out var navXText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
         _navballSize = NavballSlider("NavballSize", NavballRules.MinSize, NavballRules.MaxSize, 0.05, _settings.NavballSize, out var navSizeText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
-        AddChild(UiKit.FormRow("Navball position", NavballRow(_navballX, navXText)));
-        AddChild(UiKit.FormRow("Navball size", NavballRow(_navballSize, navSizeText)));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_navball_pos"), NavballRow(_navballX, navXText)));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_navball_size"), NavballRow(_navballSize, navSizeText)));
         var fine = new CheckBox { Text = "Fine low throttle", ButtonPressed = _settings.FineLowThrottle, Name = "FineLowThrottle", FocusMode = FocusModeEnum.None };
         fine.Toggled += on => _settings.SetFineLowThrottle(on);
-        AddChild(UiKit.FormRow("Throttle keys", fine));
-        AddChild(UiKit.Text("Shift and Ctrl change the throttle in small steps near 0 % and larger ones higher up, for precise low thrust. Z and X are unchanged.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_throttle_keys"), fine));
+        AddChild(UiKit.Text(Txt.Get("#PERI_set_throttle_note"), UiTheme.FontCaption, UiTheme.TextDim));
 
         if (_openDebug is not null)
         {
             AddChild(UiKit.HorizontalDivider());
-            AddChild(UiKit.Section("Debug"));
-            var debug = UiKit.ActionButton("Open debug window");
+            AddChild(UiKit.Section(Txt.Get("#PERI_set_debug")));
+            var debug = UiKit.ActionButton(Txt.Get("#PERI_set_open_debug"));
             debug.Name = "OpenDebug";
             debug.Pressed += _openDebug;
             AddChild(UiKit.FormRow("Alt+F12", debug));
@@ -109,9 +110,9 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
             AddUpdatesSection(updates);
 
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("Settings file"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_set_file")));
         var path = new LineEdit { Text = _settings.Path, Editable = false, SelectingEnabled = true, Name = "SettingsPath" };
-        AddChild(UiKit.FormRow("Stored in", path));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_stored_in"), path));
     }
 
     // ---- updates (plan 718) -------------------------------------------------------------------------------------------------------
@@ -146,11 +147,11 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     {
         _updates = updates;
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("Updates"));
-        AddChild(UiKit.FormRow("Installed version", UiKit.Text(Periapsis.Sim.Diagnostics.BuildInfo.Display, UiTheme.FontBody)));
-        _updateCheck = new CheckBox { Text = "Check for updates when the game starts", ButtonPressed = _settings.Updates.CheckAtStart, Name = "UpdateCheckAtStart", FocusMode = FocusModeEnum.None };
+        AddChild(UiKit.Section(Txt.Get("#PERI_set_updates")));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_installed_version"), UiKit.Text(Periapsis.Sim.Diagnostics.BuildInfo.Display, UiTheme.FontBody)));
+        _updateCheck = new CheckBox { Text = Txt.Get("#PERI_set_check_start"), ButtonPressed = _settings.Updates.CheckAtStart, Name = "UpdateCheckAtStart", FocusMode = FocusModeEnum.None };
         _updateCheck.Toggled += on => _settings.SetUpdates(_settings.Updates.WithCheckAtStart(on));
-        AddChild(UiKit.FormRow("Check", _updateCheck));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_check_label"), _updateCheck));
         _channel = new OptionButton
         {
             Name = "UpdateChannel", FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(180), UiTheme.Px(UiTheme.SettingsRowHeight)),
@@ -160,7 +161,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _channel.AddItem("Dev");
         _channel.Select(_settings.Updates.DevChannel ? 1 : 0);
         _channel.ItemSelected += index => _settings.SetUpdates(_settings.Updates.WithDevChannel(index == 1));
-        AddChild(UiKit.FormRow("Channel", _channel));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_channel"), _channel));
         AddChild(UiKit.Text("Stable is a release that has been played and promoted; Dev is every weekly build. Asking for updates sends nothing but the request itself to GitHub.", UiTheme.FontCaption, UiTheme.TextDim));
         _updateStatus = UiKit.Text("", UiTheme.FontBody);
         _updateStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -168,13 +169,13 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         AddChild(_updateStatus);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _checkNow = UiKit.ActionButton("Check now");
+        _checkNow = UiKit.ActionButton(Txt.Get("#PERI_set_check_now"));
         _checkNow.Name = "UpdateCheckNow";
         _checkNow.Pressed += () => updates.Check(manual: true);
-        _updateButton = UiKit.ActionButton("Update");
+        _updateButton = UiKit.ActionButton(Txt.Get("#PERI_set_update"));
         _updateButton.Name = "UpdateNow";
         _updateButton.Pressed += updates.BeginInstall;
-        _restoreButton = UiKit.ActionButton("Restore previous version");
+        _restoreButton = UiKit.ActionButton(Txt.Get("#PERI_set_restore_previous"));
         _restoreButton.Name = "UpdateRestore";
         _restoreButton.Pressed += updates.RestorePrevious;
         row.AddChild(_checkNow);
@@ -195,17 +196,17 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         if (_updates.Phase == Updates.UpdatePhase.Downloading)
             text += " " + Mathf.RoundToInt((float)(_updates.Progress * 100.0)) + " %";
         if (text.Length == 0)
-            text = _updates.Offer is { } offer ? $"Version {offer.Version} is available." : (_updates.Updatable ? "" : "This is a developer build; it is not updated by the game.");
+            text = _updates.Offer is { } offer ? Txt.Get("#PERI_set_version_available", offer.Version.ToString()) : (_updates.Updatable ? "" : Txt.Get("#PERI_set_dev_build"));
         _updateStatus.Text = text;
         _updateStatus.AddThemeColorOverride("font_color", _updates.MessageIsError ? UiTheme.Danger : UiTheme.TextDim);
         _checkNow!.Disabled = busy;
         _updateButton!.Visible = _updates.Offer is not null;
-        _updateButton.Text = _updates.Offer is { } o ? "Update to " + o.Version : "Update";
+        _updateButton.Text = _updates.Offer is { } o ? Txt.Get("#PERI_set_update_to", o.Version.ToString()) : Txt.Get("#PERI_set_update");
         _updateButton.Disabled = busy;
         var previous = _updates.PreviousVersion;
         _restoreButton!.Visible = previous is not null;
         if (previous is not null)
-            _restoreButton.Text = "Restore " + previous;
+            _restoreButton.Text = Txt.Get("#PERI_set_restore_version", previous.ToString()!);
         _restoreButton.Disabled = busy;
     }
 

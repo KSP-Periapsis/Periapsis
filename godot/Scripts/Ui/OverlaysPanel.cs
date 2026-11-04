@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -74,7 +75,7 @@ public sealed partial class OverlaysPanel : DraggablePanel
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth), 0);
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text("OVERLAYS", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_ovl_title"), UiTheme.FontHeading, UiTheme.Text));
         _rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(_rows);
@@ -106,7 +107,7 @@ public sealed partial class OverlaysPanel : DraggablePanel
             _items.Clear();
             if (available.Count == 0)
             {
-                var none = UiKit.Text("Nothing to show yet. A body surveyed from orbit adds its resource overlay.", UiTheme.FontCaption, UiTheme.TextDim);
+                var none = UiKit.Text(Txt.Get("#PERI_ovl_none"), UiTheme.FontCaption, UiTheme.TextDim);
                 none.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                 none.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth - 40f), 0);
                 _rows.AddChild(none);

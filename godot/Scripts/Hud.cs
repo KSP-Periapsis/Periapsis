@@ -3,6 +3,7 @@
 using System;
 using System.Globalization;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Physics;
@@ -158,20 +159,20 @@ public partial class Hud : CanvasLayer
     {
         if (TargetPopup is null || index <= DemoFreePlaySession.PrimaryVesselIndex || index >= _session.World.Vessels.Count)
             return;
-        var name = string.IsNullOrEmpty(_session.World.Vessels[index].Vessel.Name) ? "Vessel " + index : _session.World.Vessels[index].Vessel.Name!;
+        var name = string.IsNullOrEmpty(_session.World.Vessels[index].Vessel.Name) ? Txt.Get("#PERI_hud_vessel_n", index.ToString()) : _session.World.Vessels[index].Vessel.Name!;
         var refusal = _session.SwitchRefusal(index);
-        var switchEntry = new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => _session.SwitchControlTo(index), refusal is null);
+        var switchEntry = new TargetMenu.Entry(Txt.Get("#PERI_hud_switch_vessel"), refusal ?? Txt.Get("#PERI_hud_switch_vessel_tip"), () => _session.SwitchControlTo(index), refusal is null);
         // Plan 1350: a right click on a docking port of another vessel targets the port (its position and its docking axis); "Target vessel" still targets the whole craft.
         if (_session.IsTargetablePort(index, partInstanceId))
         {
             var portId = partInstanceId!;
             var portIsTarget = _session.TargetVesselIndex == index && _session.TargetPortPartId == portId;
-            var vesselEntry = new TargetMenu.Entry("Target vessel", "Target the whole vessel, not this port", () =>
+            var vesselEntry = new TargetMenu.Entry(Txt.Get("#PERI_hud_target_vessel"), Txt.Get("#PERI_hud_target_vessel_tip"), () =>
             {
                 if (_session.SetTarget(index) is { } failedVessel)
                     _log("[Periapsis.Godot] cannot target: " + failedVessel);
             });
-            TargetPopup.OpenAt(screen, name + " (docking port)", portIsTarget,
+            TargetPopup.OpenAt(screen, Txt.Get("#PERI_hud_docking_port", name), portIsTarget,
                 () =>
                 {
                     if (_session.SetTargetPort(index, portId) is { } failed)
@@ -244,7 +245,7 @@ public partial class Hud : CanvasLayer
         // Plan 327: the SAS button also picks the hold mode: on in hold-current switches off, anything else switches on in hold-current. The switch itself is the SAS group.
         if (!_session.SasAvailable)
         {
-            Messages?.Show("Stability assist: " + _session.SasRefusal);
+            Messages?.Show(Txt.Get("#PERI_hud_sas_refusal", _session.SasRefusal ?? ""));
             return;
         }
         var on = _session.StabilityAssistEnabled;
@@ -296,7 +297,7 @@ public partial class Hud : CanvasLayer
             {
                 if (!_session.SasAvailable)
                 {
-                    Messages?.Show("Stability assist: " + _session.SasRefusal);
+                    Messages?.Show(Txt.Get("#PERI_hud_sas_refusal", _session.SasRefusal ?? ""));
                     return;
                 }
                 if (_session.HoldModeRefusal(mode) is { } levelRefusal)
@@ -395,7 +396,7 @@ public partial class Hud : CanvasLayer
         BoardPrompt.Name = "BoardPrompt";
         BoardPrompt.Visible = false;
         root.AddChild(BoardPrompt);
-        ForceNote = UiKit.WorldOutlined(UiKit.Text("Force vectors: arrow lengths are log-scaled, not proportional to the magnitude", UiTheme.FontCaption, UiTheme.TextDim));
+        ForceNote = UiKit.WorldOutlined(UiKit.Text(Txt.Get("#PERI_hud_force_note"), UiTheme.FontCaption, UiTheme.TextDim));
         ForceNote.Name = "ForceNote";
         ForceNote.Visible = false;
         root.AddChild(ForceNote);
@@ -750,7 +751,7 @@ public partial class Hud : CanvasLayer
         {
             if (_hudRoot is null || _session.PendingCleanConfirm is not { } request)
                 return;
-            _cleanConfirm = new ConfirmDialog("Clean experiments?", request.Text, "Clean");
+            _cleanConfirm = new ConfirmDialog(Txt.Get("#PERI_hud_clean_title"), request.Text, Txt.Get("#PERI_hud_clean"));
             _cleanConfirm.Confirmed += () =>
             {
                 CloseCleanConfirm();
