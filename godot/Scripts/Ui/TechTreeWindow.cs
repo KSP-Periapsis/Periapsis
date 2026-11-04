@@ -293,8 +293,8 @@ public sealed partial class TechTreeWindow : DraggablePanel
         _status.Text = node.Status switch
         {
             TechNodeStatus.Researched => Txt.Get("#PERI_tt_researched"),
-            TechNodeStatus.Researchable => "Costs " + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + " science" + (node.Affordable ? "" : " (not enough)"),
-            _ => "Locked: costs " + node.Cost.ToString("0.##", CultureInfo.InvariantCulture) + " science",
+            TechNodeStatus.Researchable => Txt.Get(node.Affordable ? "#PERI_tt_costs" : "#PERI_tt_costs_short", node.Cost.ToString("0.##", CultureInfo.InvariantCulture)),
+            _ => Txt.Get("#PERI_tt_locked_costs", node.Cost.ToString("0.##", CultureInfo.InvariantCulture)),
         };
         _description.Text = detail.Description;
         _rule.Text = detail.ParentRule;
@@ -330,9 +330,9 @@ public sealed partial class TechTreeWindow : DraggablePanel
         if (part.MassTonnes is { } mass)
             facts.Add(mass.ToString("0.###", CultureInfo.InvariantCulture) + " t");
         if (part.Cost is { } cost)
-            facts.Add(cost.ToString("0.##", CultureInfo.InvariantCulture) + " funds");
+            facts.Add(Txt.Get("#PERI_tt_funds", cost.ToString("0.##", CultureInfo.InvariantCulture)));
         if (part.EntryCost is { } entry)
-            facts.Add("entry " + entry.ToString("0.##", CultureInfo.InvariantCulture));
+            facts.Add(Txt.Get("#PERI_tt_entry", entry.ToString("0.##", CultureInfo.InvariantCulture)));
         var line = UiKit.Text(string.Join("  |  ", facts), UiTheme.FontCaption, UiTheme.TextDim);
         box.AddChild(line);
         row.AddChild(box);

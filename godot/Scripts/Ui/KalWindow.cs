@@ -394,7 +394,7 @@ public sealed partial class KalWindow : DraggablePanel
             }
             else
             {
-                labels.Add("(part gone): " + track.Field);
+                labels.Add(Txt.Get("#PERI_kal_part_gone_x", track.Field.ToString()));
                 var (lo, hi) = track.Keys.Count == 0 ? (0.0, 1.0) : (track.Keys.Min(k => k.Value), track.Keys.Max(k => k.Value));
                 ranges.Add((lo, hi > lo ? hi : lo + 1.0));
             }
@@ -449,7 +449,7 @@ public sealed partial class KalWindow : DraggablePanel
         var info = _host.Info;
         if (info is not { } i)
         {
-            _time.Text = _host.Program.Duration.ToString("0.0", CultureInfo.InvariantCulture) + " s long";
+            _time.Text = Txt.Get("#PERI_kal_x_s_long", _host.Program.Duration.ToString("0.0", CultureInfo.InvariantCulture));
             _playPause.Text = Txt.Get("#PERI_kal_play");
             return;
         }

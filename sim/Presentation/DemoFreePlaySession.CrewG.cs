@@ -24,7 +24,7 @@ public sealed partial class DemoFreePlaySession
     public const string OutDueToGKey = "outDueToG";
 
     /// <summary>The HUD text while the crew are out and nothing else can fly the craft.</summary>
-    public const string CrewUnconsciousNoControlMessage = "Crew unconscious — no control";
+    public static string CrewUnconsciousNoControlMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_crew_out_no_control");
 
     private readonly Dictionary<string, CrewGState> _crewG = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _crewGWritten = new(StringComparer.Ordinal);

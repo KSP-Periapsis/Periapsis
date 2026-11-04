@@ -26,13 +26,13 @@ namespace Periapsis.Sim.Presentation;
 public sealed partial class DemoFreePlaySession
 {
     /// <summary>The HUD text when control is lost for want of power (plan 121).</summary>
-    public const string NoPowerNoControlMessage = "No power — no control";
+    public static string NoPowerNoControlMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_no_power");
 
     /// <summary>Plan 197: control lost because every command part aboard is hibernating, not for want of charge.</summary>
-    public const string HibernatingNoControlMessage = "Hibernating — no control";
+    public static string HibernatingNoControlMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_hibernating");
 
     /// <summary>Plan 727: control lost because the craft has no command part and nobody aboard (the cockpit or probe core is gone).</summary>
-    public const string NoCommandNoControlMessage = "No command part — no control";
+    public static string NoCommandNoControlMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_no_command");
 
     /// <summary>
     /// Plan 727: true when the controlled craft has neither a command part nor anybody aboard (judged by its parts when the catalogue models
@@ -45,7 +45,7 @@ public sealed partial class DemoFreePlaySession
         && LacksCommandAndCrew(World.Vessels[PrimaryVesselIndex]) is true;
 
     /// <summary>The HUD text when a staging request is refused for want of power (plan 121).</summary>
-    public const string NoPowerStagingRefusedMessage = "No power — no control: staging refused";
+    public static string NoPowerStagingRefusedMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_x_staging_refused", NoPowerNoControlMessage);
 
     /// <summary>The action id that switches one light on or off (plan 121).</summary>
     public const string ActionToggleLight = "ToggleLight";
@@ -209,7 +209,7 @@ public sealed partial class DemoFreePlaySession
 
         var lostCommand = HasLostCommand;
         if (_controls.StageRequested)
-            PostControlMessage(lostCommand ? NoCommandNoControlMessage + ": staging refused" : NoPowerStagingRefusedMessage);
+            PostControlMessage(lostCommand ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_x_staging_refused", NoCommandNoControlMessage) : NoPowerStagingRefusedMessage);
 
         // The throttle holds where it was when the power went; a craft that never had authority holds zero.
         // Plan 727: with no command part left the engines cut (owner's choice, an improvement on the original).

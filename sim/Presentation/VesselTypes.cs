@@ -32,6 +32,23 @@ public static class VesselTypes
         return trimmed;
     }
 
+    /// <summary>The words a player reads for a type (plan 1468); the type's name itself is the save's value and is never shown translated in a file.</summary>
+    public static string Label(string type) => type switch
+    {
+        Ship => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_ship"),
+        Probe => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_probe"),
+        Rover => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_rover"),
+        Lander => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_lander"),
+        Station => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_station"),
+        Base => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_base"),
+        Plane => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_plane"),
+        Relay => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_relay"),
+        Debris => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_debris"),
+        Flag => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_flag"),
+        "Unknown" => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_vt_unknown"),
+        _ => type,
+    };
+
     /// <summary>True when <paramref name="name"/> is one of the types the player can choose.</summary>
     public static bool IsChoice(string? name) => name is not null && Choices.Contains(name, StringComparer.Ordinal);
 

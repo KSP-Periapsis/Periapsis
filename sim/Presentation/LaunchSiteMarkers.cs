@@ -17,10 +17,10 @@ public sealed record LaunchSiteMarker(SpawnSite Site, string Label, int BodyId, 
 public static class LaunchSiteMarkers
 {
     /// <summary>The picker's name of the space centre's own pad.</summary>
-    public const string PadLabel = "Space centre launch pad";
+    public static string PadLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_pad");
 
     /// <summary>The picker's name of the space centre's own runway.</summary>
-    public const string RunwayLabel = "Space centre runway";
+    public static string RunwayLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_runway");
 
     /// <summary>
     /// The space centre's pad and runway at <paramref name="padBodyFixed"/> and <paramref name="runwayBodyFixed"/> followed by <paramref name="others"/> (the placed objects' places, null for one the install does not

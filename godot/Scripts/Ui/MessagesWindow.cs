@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Messages;
@@ -56,9 +57,9 @@ public sealed partial class MessagesWindow : DraggablePanel
         _header.Name = "Header";
         column.AddChild(_header);
         var actions = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _readAll = UiKit.ActionButton("Read all", "Mark every message read");
+        _readAll = UiKit.ActionButton(Txt.Get("#PERI_msg_read_all"), Txt.Get("#PERI_msg_read_all_tip"));
         _readAll.Name = "ReadAllBtn";
-        _clearAll = UiKit.ActionButton("Clear all", "Delete every message");
+        _clearAll = UiKit.ActionButton(Txt.Get("#PERI_msg_clear_all"), Txt.Get("#PERI_msg_clear_all_tip"));
         _clearAll.Name = "ClearAllBtn";
         actions.AddChild(_readAll);
         actions.AddChild(_clearAll);
@@ -132,8 +133,8 @@ public sealed partial class MessagesWindow : DraggablePanel
 
     /// <summary>The line under the title: the number of messages and how many are unread.</summary>
     public static string HeaderFor(int count, int unread) => count == 0
-        ? "Nothing to report"
-        : count.ToString(System.Globalization.CultureInfo.InvariantCulture) + (count == 1 ? " message, " : " messages, ") + unread.ToString(System.Globalization.CultureInfo.InvariantCulture) + " unread";
+        ? Txt.Get("#PERI_msg_nothing")
+        : Txt.Get(count == 1 ? "#PERI_msg_header_one" : "#PERI_msg_header_many", count.ToString(System.Globalization.CultureInfo.InvariantCulture), unread.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>The icon a category is drawn with.</summary>
     public static string IconFor(MessageCategory category) => category switch
@@ -224,12 +225,12 @@ public sealed partial class MessagesWindow : DraggablePanel
         Button? read = null;
         if (!message.Read)
         {
-            read = UiKit.ActionButton("Read", "Mark this message read");
+            read = UiKit.ActionButton(Txt.Get("#PERI_msg_read"), Txt.Get("#PERI_msg_read_tip"));
             read.Name = "ReadBtn";
             read.Pressed += () => _log.SetRead(id);
             buttons.AddChild(read);
         }
-        var delete = UiKit.ActionButton("Delete", "Delete this message");
+        var delete = UiKit.ActionButton(Txt.Get("#PERI_menu_delete"), Txt.Get("#PERI_msg_delete_tip"));
         delete.Name = "DeleteBtn";
         delete.Pressed += () => _log.Delete(id);
         buttons.AddChild(delete);

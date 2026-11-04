@@ -321,7 +321,7 @@ public partial class Boot
                 break;
             case HubClickKind.OpenVesselEditor:
                 // Plan 420: the building's editor is built behind the loading screen (the first time it is a long build) and shown once its interior stands.
-                BeginTransition($"Opening the {HubFacilityRules.DisplayName(nodeName)}", "Building the editor", () => OpenEditor(click.Facility), () => _editor is null || _editor.FirstFrameReady, () => _editor?.LoadProgress() ?? (1.0, "Ready"));
+                BeginTransition(Txt.Get("#PERI_hub_opening_the_x", HubFacilityRules.DisplayName(nodeName)), Txt.Get("#PERI_hub_building_the_editor"), () => OpenEditor(click.Facility), () => _editor is null || _editor.FirstFrameReady, () => _editor?.LoadProgress() ?? (1.0, Txt.Get("#PERI_ed_ready")));
                 break;
             case HubClickKind.OpenScienceArchive:
                 // Plan 406: the research building lists what the game has collected; a sandbox game earns no science, so it says so.
@@ -413,19 +413,19 @@ public partial class Boot
     private void OpenCraftPicker(string nodeName, HubClick click)
     {
         var entries = CraftFor(click.Facility);
-        var site = click.Site.IsRunway() ? "runway" : "launch pad";
+        var site = Txt.Get(click.Site.IsRunway() ? "#PERI_hub_site_runway" : "#PERI_hub_site_pad");
         // Plan 346: the other places the building launches from (the clicked one first).
-        var sites = new List<(SpawnSite Site, string Label)> { (click.Site, click.Site.IsRunway() ? "Space centre runway" : "Space centre launch pad") };
+        var sites = new List<(SpawnSite Site, string Label)> { (click.Site, click.Site.IsRunway() ? LaunchSiteMarkers.RunwayLabel : LaunchSiteMarkers.PadLabel) };
         foreach (var other in SurfaceSites.LaunchSitesFor(click.Site.IsRunway()))
             sites.Add((other.Site, other.Label));
         var replaces = _session!.VesselCount > 0
             ? " " + Txt.Get("#PERI_hub_the_flight_in_progress_was_saved_whe").TrimStart()
             : "";
-        _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries, sites);
+        _craftPicker = new CraftPicker(Txt.Get("#PERI_hub_launch_from_the_x", site), Txt.Get("#PERI_hub_picker_sub", HubFacilityRules.DisplayName(nodeName), Txt.Get(click.Facility == CraftFacility.Sph ? "#PERI_hub_spaceplane_hangar_lc" : "#PERI_hub_assembly_building_lc")) + replaces, entries, sites);
         _craftPicker.Chosen += entry =>
         {
             var chosenSite = _craftPicker!.SelectedSite;
-            BeginTransition($"Launching {entry.Name}", "Building the craft", () => LaunchFromHub(entry, chosenSite), LaunchSettled);
+            BeginTransition(Txt.Get("#PERI_hub_launching_x", entry.Name), Txt.Get("#PERI_hub_building_the_craft"), () => LaunchFromHub(entry, chosenSite), LaunchSettled);
         };
         _craftPicker.Cancelled += CloseCraftPicker;
         _modalLayer!.AddChild(_craftPicker);
@@ -559,7 +559,7 @@ public partial class Boot
             LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), launchSite, manifest, null, savedAs);
         }
         var shipName = string.IsNullOrWhiteSpace(editor.TypedShipName) ? Path.GetFileNameWithoutExtension(path) : editor.TypedShipName;
-        BeginTransition($"Launching {shipName}", "Building the craft", Launch, LaunchSettled);
+        BeginTransition(Txt.Get("#PERI_hub_launching_x", shipName), Txt.Get("#PERI_hub_building_the_craft"), Launch, LaunchSettled);
     }
 
     private void CloseCraftPicker()
@@ -609,7 +609,7 @@ public partial class Boot
         }
         if (!result.Spawned)
         {
-            _hub!.View.ShowNotice($"Could not launch {entry.Name}.");
+            _hub!.View.ShowNotice(Txt.Get("#PERI_hub_could_not_launch_x", entry.Name));
             GD.PushWarning($"[Periapsis.Godot] hub launch failed for {entry.Path}");
             return false;
         }
@@ -934,7 +934,7 @@ public partial class Boot
             WriteSaveAs(typed);
             return;
         }
-        _saveAsOverwrite = new ConfirmDialog(Txt.Get("#PERI_hub_overwrite_save"), $"A save named '{SavePointNames.Sanitize(typed)}' already exists in this game. Replace it?", Txt.Get("#PERI_menu_overwrite"));
+        _saveAsOverwrite = new ConfirmDialog(Txt.Get("#PERI_hub_overwrite_save"), Txt.Get("#PERI_hub_save_exists_x", SavePointNames.Sanitize(typed)), Txt.Get("#PERI_menu_overwrite"));
         _saveAsOverwrite.Confirmed += () =>
         {
             CloseSaveAsOverwrite();
@@ -970,7 +970,7 @@ public partial class Boot
                 name = row.Name;
         }
         var crew = _session.TrackingInfoFor(DemoFreePlaySession.PrimaryVesselIndex)?.Crew.Count ?? 0;
-        _recoverConfirm = new ConfirmDialog(TrackingStationModel.RecoverTitle(name), TrackingStationModel.RecoverText(crew, _session.RecoveryPreview(DemoFreePlaySession.PrimaryVesselIndex)), "Recover");
+        _recoverConfirm = new ConfirmDialog(TrackingStationModel.RecoverTitle(name), TrackingStationModel.RecoverText(crew, _session.RecoveryPreview(DemoFreePlaySession.PrimaryVesselIndex)), Txt.Get("#PERI_ts_recover"));
         _recoverConfirm.Confirmed += RecoverFromPause;
         _recoverConfirm.Cancelled += CloseRecoverConfirm;
         _modalLayer.AddChild(_recoverConfirm);

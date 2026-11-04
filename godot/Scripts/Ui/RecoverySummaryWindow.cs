@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
@@ -65,8 +66,8 @@ public sealed partial class RecoverySummaryWindow : Control
             body.AddChild(UiKit.Section("Funds"));
             body.AddChild(Row("Recovered parts", CareerFormat.Delta(CareerCurrency.Funds, f.PartsRefund), "Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.PartsRefund))));
             body.AddChild(Row("Recovered resources", CareerFormat.Delta(CareerCurrency.Funds, f.ResourcesRefund), "Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.ResourcesRefund))));
-            body.AddChild(Row("Distance from the space centre", (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value",
-                "Distance from the space centre: " + (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value"));
+            var distanceValue = Txt.Get("#PERI_rec_distance_value", (f.DistanceMetres / 1000.0).ToString("N1", inv), (f.Fraction * 100.0).ToString("0.#", inv));
+            body.AddChild(Row(Txt.Get("#PERI_rec_distance"), distanceValue, Txt.Get("#PERI_rec_distance") + ": " + distanceValue));
             body.AddChild(Row("Funds recovered", CareerFormat.Delta(CareerCurrency.Funds, f.Total), "Funds recovered: " + f.Total.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.Total))));
         }
         if (_summary.ScienceShown)
@@ -141,7 +142,7 @@ public sealed partial class RecoverySummaryWindow : Control
     /// <summary>Plan 427: the title bar of the other windows: the heading at the left and the Close button at the right (it ends the summary like Continue).</summary>
     private Control TitleBar()
     {
-        _rowTexts.Add("Mission summary: " + _summary.VesselName);
+        _rowTexts.Add(Txt.Get("#PERI_rec_mission_summary", _summary.VesselName));
         var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "TitleBar" };
         bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var heading = UiKit.Text("MISSION SUMMARY", UiTheme.FontHeading, UiTheme.Text);

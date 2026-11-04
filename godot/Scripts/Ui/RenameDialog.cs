@@ -100,7 +100,7 @@ public sealed partial class RenameDialog : Control
             _typeChoice.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             for (var i = 0; i < _types.Count; i++)
             {
-                _typeChoice.AddItem(_types[i]);
+                _typeChoice.AddItem(VesselTypes.Label(_types[i]));
                 if (string.Equals(_types[i], _currentType, StringComparison.OrdinalIgnoreCase))
                     _typeChoice.Select(i);
             }

@@ -51,10 +51,10 @@ public static class TrackingStationModel
     public const int FilterCount = 6;
 
     /// <summary>The list's text when nothing is in flight.</summary>
-    public const string EmptyText = "No vessels in flight";
+    public static string EmptyText => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_empty");
 
     /// <summary>The list's text when the filter hides everything that is there.</summary>
-    public const string EmptyFilterText = "Nothing of this kind";
+    public static string EmptyFilterText => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_empty_filter");
 
     /// <summary>The length of a home day in seconds (the data's home body turns in 6 hours); the date line counts in these.</summary>
     public const double DaySeconds = 21600.0;
@@ -86,37 +86,40 @@ public static class TrackingStationModel
         if (row.SpaceObject is { Tracked: false })
             return UnknownObjectType; // plan 688: docs/41 §5 [P], hidden until tracked
         if (row.SpaceObject is { CometType: not null })
-            return "comet"; // plan 799
+            return T("#PERI_sim_ts_comet"); // plan 799
         if (cls != TrackingClass.Craft && cls != TrackingClass.Debris)
             return ClassText(cls);
-        return (row.TypeName ?? (cls == TrackingClass.Debris ? VesselTypes.Debris : VesselTypes.Ship)).ToLowerInvariant();
+        var word = VesselTypes.Label(row.TypeName ?? (cls == TrackingClass.Debris ? VesselTypes.Debris : VesselTypes.Ship));
+        return string.Equals(Periapsis.Data.Localization.LocalizationDictionary.ActiveLanguage, "de-de", StringComparison.OrdinalIgnoreCase) ? word : word.ToLowerInvariant(); // German nouns keep their capital
     }
+
+    private static string T(string key, params string[] args) => Periapsis.Data.Localization.OwnText.Get(key, args);
 
     /// <summary>The class in a row's words.</summary>
     public static string ClassText(TrackingClass cls) => cls switch
     {
-        TrackingClass.Debris => "debris",
-        TrackingClass.Crew => "crew",
-        TrackingClass.Flag => "flag",
-        TrackingClass.Asteroid => "asteroid",
-        _ => "craft",
+        TrackingClass.Debris => T("#PERI_sim_ts_class_debris"),
+        TrackingClass.Crew => T("#PERI_sim_ts_class_crew"),
+        TrackingClass.Flag => T("#PERI_sim_ts_class_flag"),
+        TrackingClass.Asteroid => T("#PERI_sim_ts_class_asteroid"),
+        _ => T("#PERI_sim_ts_class_craft"),
     };
 
     /// <summary>Plan 688: the type word of an asteroid nobody tracks (the install's "Unknown Object" text, <c>#autoLOC_6002224</c>).</summary>
-    public const string UnknownObjectType = "unknown object";
+    public static string UnknownObjectType => T("#PERI_sim_ts_unknown_object");
 
     /// <summary>Plan 688: the name a row is listed under: an asteroid nobody tracks is "Unknown Object" (docs/41 §5 [P]), anything else its own name.</summary>
-    public static string DisplayName(VesselListEntry row) => row.SpaceObject is { Tracked: false } ? "Unknown Object" : row.Name;
+    public static string DisplayName(VesselListEntry row) => row.SpaceObject is { Tracked: false } ? T("#PERI_sim_ts_unknown_object_name") : row.Name;
 
     /// <summary>The filter's label, without its count.</summary>
     public static string FilterText(TrackingFilter filter) => filter switch
     {
-        TrackingFilter.Craft => "Craft",
-        TrackingFilter.Debris => "Debris",
-        TrackingFilter.Crew => "Crew",
-        TrackingFilter.Flags => "Flags",
-        TrackingFilter.Asteroids => "Asteroids",
-        _ => "All",
+        TrackingFilter.Craft => T("#PERI_sim_ts_f_craft"),
+        TrackingFilter.Debris => T("#PERI_sim_vt_debris"),
+        TrackingFilter.Crew => T("#PERI_sim_ts_i_crew"),
+        TrackingFilter.Flags => T("#PERI_sim_ts_f_flags"),
+        TrackingFilter.Asteroids => T("#PERI_sim_ts_f_asteroids"),
+        _ => T("#PERI_sim_wp_all"),
     };
 
     /// <summary>The filter's label with its count: "Craft 3".</summary>
@@ -238,38 +241,38 @@ public static class TrackingStationModel
 
     /// <summary>The terminate confirm's text under the game's mode and respawn timer (plan 402); <paramref name="respawnHours"/> infinite means missing crew never return.</summary>
     public static string TerminateText(int crewCount, bool crewReturnAtOnce, double respawnHours) => crewReturnAtOnce && crewCount > 0
-        ? string.Format(Inv, "The vessel is removed from the game. {0} crew aboard are back in the roster at once.", crewCount)
+        ? T("#PERI_sim_ts_term_crew_now", crewCount.ToString(Inv))
         : TerminateText(crewCount, respawnHours);
 
     /// <summary>The terminate confirm's question.</summary>
-    public static string TerminateTitle(string name) => "Terminate " + name + "?";
+    public static string TerminateTitle(string name) => T("#PERI_sim_ts_term_title", name);
 
     /// <summary>The terminate confirm's text: what happens to the vessel and to its <paramref name="crewCount"/> crew.</summary>
     public static string TerminateText(int crewCount) => TerminateText(crewCount, RespawnHours);
 
     /// <summary>The terminate confirm's text under a game's respawn timer (plan 402): <paramref name="respawnHours"/> hours, or infinite when missing crew never return.</summary>
     public static string TerminateText(int crewCount, double respawnHours) => crewCount <= 0
-        ? "The vessel is removed from the game."
+        ? T("#PERI_sim_ts_term_none")
         : double.IsInfinity(respawnHours)
-            ? string.Format(Inv, "The vessel is removed from the game. {0} crew aboard go missing and do not return.", crewCount)
-            : string.Format(Inv, "The vessel is removed from the game. {0} crew aboard go missing and return to the roster in {1:0.#} hours.", crewCount, respawnHours);
+            ? T("#PERI_sim_ts_term_lost", crewCount.ToString(Inv))
+            : T("#PERI_sim_ts_term_missing", crewCount.ToString(Inv), respawnHours.ToString("0.#", Inv));
 
     /// <summary>The recover confirm's question.</summary>
-    public static string RecoverTitle(string name) => "Recover " + name + "?";
+    public static string RecoverTitle(string name) => T("#PERI_sim_ts_recover_title", name);
 
     /// <summary>The recover confirm's text.</summary>
     public static string RecoverText(int crewCount, Periapsis.Sim.Career.RecoveryFundsLines? payout = null) =>
         (crewCount <= 0
-            ? "The vessel is taken back to the space centre."
-            : "The vessel is taken back to the space centre. Crew return to the roster.")
+            ? T("#PERI_sim_ts_recover_none")
+            : T("#PERI_sim_ts_recover_crew"))
         + (payout is { } p
-            ? " Expected payout: " + p.Total.ToString("N0", Inv) + " funds (" + (p.DistanceMetres / 1000.0).ToString("N1", Inv) + " km from the space centre, " + (p.Fraction * 100.0).ToString("0.#", Inv) + " % of the value)."
+            ? " " + T("#PERI_sim_ts_payout", p.Total.ToString("N0", Inv), (p.DistanceMetres / 1000.0).ToString("N1", Inv), (p.Fraction * 100.0).ToString("0.#", Inv))
             : "");
 
     /// <summary>The line shown once a vessel has been removed.</summary>
     public static string RemovalMessage(VesselRemovalRecord record) => record.How == VesselRemoval.Recover
-        ? record.Name + " recovered" + (record.Crew.Count > 0 ? ", " + record.Crew.Count.ToString(Inv) + " crew back in the roster" : "")
-        : record.Name + " terminated" + (record.Crew.Count > 0 ? ", " + record.Crew.Count.ToString(Inv) + (record.CrewReturnedAtOnce ? " crew back in the roster" : " crew missing") : "");
+        ? T("#PERI_sim_ts_recovered", record.Name) + (record.Crew.Count > 0 ? T("#PERI_sim_ts_crew_back", record.Crew.Count.ToString(Inv)) : "")
+        : T("#PERI_sim_ts_terminated", record.Name) + (record.Crew.Count > 0 ? T(record.CrewReturnedAtOnce ? "#PERI_sim_ts_crew_back" : "#PERI_sim_ts_crew_missing", record.Crew.Count.ToString(Inv)) : "");
 
     /// <summary>The universal time as a date: "Year 1, Day 3, 04:12:07" (day and year of the home body).</summary>
     public static string FormatUniversalTime(double universalTime)
@@ -279,7 +282,7 @@ public static class TrackingStationModel
         var secondOfDay = (long)(total - days * DaySeconds);
         var year = days / DaysPerYear + 1;
         var day = days % DaysPerYear + 1;
-        return string.Format(Inv, "Year {0}, Day {1}, {2:00}:{3:00}:{4:00}", year, day, secondOfDay / 3600, secondOfDay % 3600 / 60, secondOfDay % 60);
+        return T("#PERI_sim_ts_date", year.ToString(Inv), day.ToString(Inv), string.Format(Inv, "{0:00}:{1:00}:{2:00}", secondOfDay / 3600, secondOfDay % 3600 / 60, secondOfDay % 60));
     }
 
     /// <summary>
@@ -288,32 +291,36 @@ public static class TrackingStationModel
     /// </summary>
     private static IReadOnlyList<(string Caption, string Value)> AsteroidInfoRows(VesselListEntry row, SpaceObjectRow rock, TrackingInfo info, List<(string, string)> lines)
     {
-        lines.Add(("Body", row.BodyName));
-        lines.Add(("Size class", Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass).ToString()));
+        lines.Add((T("#PERI_sim_ts_i_body"), row.BodyName));
+        lines.Add((T("#PERI_sim_ts_i_size_class"), Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(rock.SizeClass).ToString()));
         if (!rock.Tracked)
         {
-            lines.Add(("Speed", "unknown"));
-            lines.Add(("Altitude", "unknown"));
-            lines.Add(("Object type", "unknown"));
-            lines.Add(("Mass", "unknown"));
+            lines.Add((T("#PERI_sim_ts_i_speed"), T("#PERI_sim_ts_unknown")));
+            lines.Add((T("#PERI_sim_ts_i_altitude"), T("#PERI_sim_ts_unknown")));
+            lines.Add((T("#PERI_sim_ts_i_object_type"), T("#PERI_sim_ts_unknown")));
+            lines.Add((T("#PERI_sim_ts_i_mass"), T("#PERI_sim_ts_unknown")));
             if (rock.SecondsLeft is double left)
-                lines.Add(("Time left", HudText.FormatSpan(left)));
+                lines.Add((T("#PERI_sim_ts_i_time_left"), HudText.FormatSpan(left)));
             return lines;
         }
         if (rock.CometType is { } cometType)
-            lines.Add(("Orbit type", cometType)); // plan 799: the COMET_ORBIT_TYPE name
-        lines.Add(("Radius", "about " + rock.RadiusMetres.ToString("0.#", Inv) + " m"));
-        lines.Add(("Mass", rock.MassTonnes.ToString("N1", Inv) + " t"));
+            lines.Add((T("#PERI_sim_ts_i_orbit_type"), cometType)); // plan 799: the COMET_ORBIT_TYPE name
+        lines.Add((T("#PERI_sim_ts_i_radius"), T("#PERI_sim_ts_about_m", rock.RadiusMetres.ToString("0.#", Inv))));
+        lines.Add((T("#PERI_sim_ts_i_mass"), rock.MassTonnes.ToString("N1", Inv) + " t"));
         if (info.HasOrbit)
-        {
-            lines.Add(("Apoapsis", info.ApoapsisAltitudeMetres is double ap ? HudText.FormatDistance(ap) : "none"));
-            lines.Add(("Periapsis", info.PeriapsisAltitudeMetres is double pe ? HudText.FormatDistance(pe) : "none"));
-            lines.Add(("Period", info.PeriodSeconds is double period ? HudText.FormatSpan(period) : "none"));
-            lines.Add(("Eccentricity", info.Eccentricity.ToString("F4", Inv)));
-            lines.Add(("Inclination", info.InclinationDegrees.ToString("F2", Inv) + "°"));
-            lines.Add(("Speed", HudText.FormatSpeed(info.SpeedMetresPerSecond)));
-        }
+            AddOrbitRows(lines, info);
         return lines;
+    }
+
+    private static void AddOrbitRows(List<(string, string)> lines, TrackingInfo info)
+    {
+        var none = T("#PERI_sim_ts_none");
+        lines.Add((T("#PERI_sim_ts_i_apoapsis"), info.ApoapsisAltitudeMetres is double ap ? HudText.FormatDistance(ap) : none));
+        lines.Add((T("#PERI_sim_ts_i_periapsis"), info.PeriapsisAltitudeMetres is double pe ? HudText.FormatDistance(pe) : none));
+        lines.Add((T("#PERI_sim_ts_i_period"), info.PeriodSeconds is double period ? HudText.FormatSpan(period) : none));
+        lines.Add((T("#PERI_sim_ts_i_eccentricity"), info.Eccentricity.ToString("F4", Inv)));
+        lines.Add((T("#PERI_sim_ts_i_inclination"), info.InclinationDegrees.ToString("F2", Inv) + "°"));
+        lines.Add((T("#PERI_sim_ts_i_speed"), HudText.FormatSpeed(info.SpeedMetresPerSecond)));
     }
 
     /// <summary>The info panel's lines (caption, value) for a row; <paramref name="info"/> is the session's reading for it.</summary>
@@ -321,27 +328,18 @@ public static class TrackingStationModel
     {
         var lines = new List<(string, string)>();
         var cls = ClassOf(row);
-        lines.Add(("Type", TypeText(row)));
+        lines.Add((T("#PERI_sim_ts_i_type"), TypeText(row)));
         if (row.SpaceObject is { } rock)
             return AsteroidInfoRows(row, rock, info, lines);
-        lines.Add(("Body", row.BodyName));
-        lines.Add(("Situation", VesselsToolModel.SituationText(row.Situation)));
+        lines.Add((T("#PERI_sim_ts_i_body"), row.BodyName));
+        lines.Add((T("#PERI_sim_ts_i_situation"), VesselsToolModel.SituationText(row.Situation)));
         if (!string.IsNullOrEmpty(row.Biome))
-            lines.Add(("Biome", row.Biome!));
-        lines.Add(("Crew", info.Crew.Count == 0 ? "none" : string.Join(", ", info.CrewDescriptions ?? info.Crew)));
+            lines.Add((T("#PERI_sim_ts_i_biome"), row.Biome!));
+        lines.Add((T("#PERI_sim_ts_i_crew"), info.Crew.Count == 0 ? T("#PERI_sim_ts_none") : string.Join(", ", info.CrewDescriptions ?? info.Crew)));
         if (info.HasOrbit)
-        {
-            lines.Add(("Apoapsis", info.ApoapsisAltitudeMetres is double ap ? HudText.FormatDistance(ap) : "none"));
-            lines.Add(("Periapsis", info.PeriapsisAltitudeMetres is double pe ? HudText.FormatDistance(pe) : "none"));
-            lines.Add(("Period", info.PeriodSeconds is double period ? HudText.FormatSpan(period) : "none"));
-            lines.Add(("Eccentricity", info.Eccentricity.ToString("F4", Inv)));
-            lines.Add(("Inclination", info.InclinationDegrees.ToString("F2", Inv) + "°"));
-            lines.Add(("Speed", HudText.FormatSpeed(info.SpeedMetresPerSecond)));
-        }
+            AddOrbitRows(lines, info);
         else
-        {
-            lines.Add(("Altitude", HudText.FormatDistance(info.AltitudeMetres)));
-        }
+            lines.Add((T("#PERI_sim_ts_i_altitude"), HudText.FormatDistance(info.AltitudeMetres)));
         return lines;
     }
 }

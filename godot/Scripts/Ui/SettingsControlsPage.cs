@@ -19,6 +19,61 @@ public sealed partial class SettingsControlsPage : VBoxContainer
 {
     private static readonly string[] Contexts = { InputActionCatalog.ContextFlight, InputActionCatalog.ContextCamera };
 
+    /// <summary>Plan 1468: the table key of the name of each action this page lists (the catalogue in <c>data/</c> holds the English names, which stay the fallback and what the harness reads).</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, string> ActionKeys = new(StringComparer.Ordinal)
+    {
+        ["flight.pitch_nose_down"] = "#PERI_act_pitch_down",
+        ["flight.pitch_nose_up"] = "#PERI_act_pitch_up",
+        ["flight.yaw_positive"] = "#PERI_act_yaw_right",
+        ["flight.yaw_negative"] = "#PERI_act_yaw_left",
+        ["flight.roll_positive"] = "#PERI_act_roll_right",
+        ["flight.roll_negative"] = "#PERI_act_roll_left",
+        ["flight.translate_right_positive"] = "#PERI_act_trans_right",
+        ["flight.translate_right_negative"] = "#PERI_act_trans_left",
+        ["flight.translate_up_positive"] = "#PERI_act_trans_up",
+        ["flight.translate_up_negative"] = "#PERI_act_trans_down",
+        ["flight.translate_forward_positive"] = "#PERI_act_trans_forward",
+        ["flight.translate_forward_negative"] = "#PERI_act_trans_back",
+        ["flight.throttle_up"] = "#PERI_act_throttle_up",
+        ["flight.throttle_down"] = "#PERI_act_throttle_down",
+        ["flight.throttle_max"] = "#PERI_act_throttle_max",
+        ["flight.throttle_cut"] = "#PERI_act_throttle_cut",
+        ["flight.stage"] = "#PERI_act_stage",
+        ["flight.brake"] = "#PERI_act_brake",
+        ["flight.toggle_rcs"] = "#PERI_act_toggle_rcs",
+        ["flight.toggle_stability_assist"] = "#PERI_act_toggle_sas",
+        ["flight.cycle_target"] = "#PERI_act_cycle_target",
+        ["flight.gear"] = "#PERI_act_gear",
+        ["flight.lights"] = "#PERI_act_lights",
+        ["flight.abort"] = "#PERI_act_abort",
+        ["flight.warp_faster"] = "#PERI_act_warp_faster",
+        ["flight.warp_faster_alt"] = "#PERI_act_warp_faster_alt",
+        ["flight.warp_slower"] = "#PERI_act_warp_slower",
+        ["flight.warp_reset"] = "#PERI_act_warp_reset",
+        ["flight.warp_reset_alt"] = "#PERI_act_warp_reset_alt",
+        ["flight.quicksave"] = "#PERI_act_quicksave",
+        ["flight.quickload"] = "#PERI_act_quickload",
+        ["camera.cycle_focus"] = "#PERI_act_cycle_focus",
+        ["camera.cycle_craft_next"] = "#PERI_act_craft_next",
+        ["camera.cycle_craft_previous"] = "#PERI_act_craft_prev",
+        ["camera.clear_focus"] = "#PERI_act_clear_focus",
+        ["camera.focus_primary_craft"] = "#PERI_act_focus_primary",
+        ["camera.cycle_view_mode"] = "#PERI_act_cycle_view",
+        ["camera.toggle_map"] = "#PERI_act_toggle_map",
+        ["camera.cycle_iva"] = "#PERI_act_cycle_iva",
+        ["camera.zoom_in"] = "#PERI_act_zoom_in",
+        ["camera.zoom_out"] = "#PERI_act_zoom_out",
+    };
+
+    private static string ActionName(InputActionDefinition action)
+    {
+        if (ActionKeys.TryGetValue(action.Id, out var key))
+            return Txt.Get(key);
+        if (action.Id.StartsWith("flight.action_group_", StringComparison.Ordinal))
+            return Txt.Get("#PERI_act_action_group", action.DisplayName.Substring(action.DisplayName.LastIndexOf(' ') + 1));
+        return action.DisplayName;
+    }
+
     private sealed class Row
     {
         public InputActionDefinition Definition = null!;
@@ -60,7 +115,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         // Plan 360: which craft swap roll and yaw; the list below names both meanings.
         AddChild(UiKit.Section(Txt.Get("#PERI_ctl_plane_control_layout")));
-        _planeLayout = UiKit.Segmented(PlaneControlLayoutRules.Names, _settings.Graphics.PlaneControlLayout,
+        _planeLayout = UiKit.Segmented(SettingsGraphicsPage.Words(PlaneControlLayoutRules.Names), _settings.Graphics.PlaneControlLayout,
             i => _settings.SetGraphics(_settings.Graphics.WithPlaneControlLayout(i)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_ctl_swap_roll_and_yaw"), _planeLayout));
         AddChild(UiKit.Text(Txt.Get("#PERI_ctl_planes_a_d_roll_and_q_e_yaw_rockets"), UiTheme.FontCaption, UiTheme.TextDim));
@@ -171,7 +226,7 @@ public sealed partial class SettingsControlsPage : VBoxContainer
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)) };
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        var name = UiKit.Text(action.DisplayName, UiTheme.FontBody);
+        var name = UiKit.Text(ActionName(action), UiTheme.FontBody);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.VerticalAlignment = VerticalAlignment.Center;
         name.TooltipText = action.NotRemappableReason ?? action.Id;
@@ -263,8 +318,8 @@ public sealed partial class SettingsControlsPage : VBoxContainer
 
     private static string ContextTitle(string context) => context switch
     {
-        InputActionCatalog.ContextFlight => "Flight",
-        InputActionCatalog.ContextCamera => "Camera and map",
+        InputActionCatalog.ContextFlight => Txt.Get("#PERI_act_ctx_flight"),
+        InputActionCatalog.ContextCamera => Txt.Get("#PERI_act_ctx_camera"),
         _ => context,
     };
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -102,7 +103,7 @@ public sealed partial class EditorStagingColumn : Control
         var title = UiKit.Text("Staging", UiTheme.FontHeading);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(title);
-        _addStage = UiKit.ActionButton("+ Stage", "Add an empty stage above the others");
+        _addStage = UiKit.ActionButton(Txt.Get("#PERI_stg_add_stage"), Txt.Get("#PERI_stg_add_stage_tip"));
         _addStage.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _addStage.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));
         _addStage.Name = "AddStage";
@@ -241,7 +242,7 @@ public sealed partial class EditorStagingColumn : Control
         body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         var header = new StagingDragSource("stage:" + raw.ToString(CultureInfo.InvariantCulture), title) { Name = "Header" };
         header.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
-        header.TooltipText = "Drag onto another stage to move this stage there";
+        header.TooltipText = Txt.Get("#PERI_stg_drag_tip");
         header.MouseEntered += () => Hovered?.Invoke(EditorStaging.HighlightIds(_draft(), raw));
         header.MouseExited += () => Hovered?.Invoke(Array.Empty<string>());
         _headers[raw] = header;
@@ -262,7 +263,7 @@ public sealed partial class EditorStagingColumn : Control
                 headRow.AddChild(UiKit.Text(readoutText, UiTheme.FontChip, low ? UiTheme.Danger : UiTheme.TextDim));
             }
         }
-        var remove = UiKit.ActionButton("-", "Remove this stage (its parts go to the stage below, or become unstaged)");
+        var remove = UiKit.ActionButton("-", Txt.Get("#PERI_stg_remove_tip"));
         remove.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         remove.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WarpButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight));
         remove.Name = "Remove";

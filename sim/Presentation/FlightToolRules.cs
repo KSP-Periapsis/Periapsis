@@ -63,7 +63,7 @@ public static class VesselFocusRules
 public static class VesselsToolModel
 {
     /// <summary>"3 vessels" (or "1 vessel").</summary>
-    public static string Header(int count) => count + (count == 1 ? " vessel" : " vessels");
+    public static string Header(int count) => Periapsis.Data.Localization.OwnText.Get(count == 1 ? "#PERI_sim_vessels_one" : "#PERI_sim_vessels_many", count.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The rail badge: the vessel count from two vessels on, else empty.</summary>
     public static string Badge(int vesselCount) => vesselCount > 1 ? vesselCount + " ves" : "";
@@ -71,22 +71,22 @@ public static class VesselsToolModel
     /// <summary>The kind in a row's words.</summary>
     public static string KindText(VesselKind kind) => kind switch
     {
-        VesselKind.Eva => "person",
-        VesselKind.Flag => "flag",
+        VesselKind.Eva => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_kind_person"),
+        VesselKind.Flag => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_class_flag"),
         VesselKind.GroundFixture => "clamp",
-        VesselKind.SpaceObject => "asteroid",
-        _ => "craft",
+        VesselKind.SpaceObject => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_class_asteroid"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_class_craft"),
     };
 
     /// <summary>The situation in a row's words.</summary>
     public static string SituationText(VesselSituation situation) => situation switch
     {
-        VesselSituation.Landed => "landed",
-        VesselSituation.Splashed => "splashed",
-        VesselSituation.Flying => "flying",
-        VesselSituation.SubOrbital => "sub-orbital",
-        VesselSituation.Orbiting => "orbiting",
-        _ => "escaping",
+        VesselSituation.Landed => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_landed"),
+        VesselSituation.Splashed => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_splashed"),
+        VesselSituation.Flying => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_flying"),
+        VesselSituation.SubOrbital => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_suborbital"),
+        VesselSituation.Orbiting => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_orbiting"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_sit_escaping"),
     };
 
     /// <summary>The part of a row's info line that does not change with the distance: kind, body, situation and biome.</summary>
@@ -96,9 +96,9 @@ public static class VesselsToolModel
 
     /// <summary>The distance part of a row's info line: "controlled", "850 m", or "other body".</summary>
     public static string DistanceText(VesselListEntry row) =>
-        row.IsControlled ? "controlled"
+        row.IsControlled ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_controlled")
         : row.DistanceMetres.HasValue ? FlightToolText.Distance(row.DistanceMetres.Value)
-        : "other body";
+        : Periapsis.Data.Localization.OwnText.Get("#PERI_sim_other_body");
 
     /// <summary>A row's whole info line.</summary>
     public static string InfoLine(VesselListEntry row) => InfoPrefix(row) + DistanceText(row);
@@ -124,16 +124,16 @@ public static class TransferToolModel
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>The note under every planned transfer.</summary>
-    public const string ApproximationNote = "aimed in your orbit plane — trim the node";
+    public static string ApproximationNote => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_approx_note");
 
     /// <summary>The label of the row that plans to whatever is targeted (plan 870): a body or a vessel.</summary>
-    public const string TargetRowLabel = "Target";
+    public static string TargetRowLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_target");
 
     /// <summary>The Transfer tool's option label (plan 1191): off plans the first window, on waits for the window where no plane change is needed.</summary>
-    public const string InPlaneOptionLabel = "Wait for an in-plane window";
+    public static string InPlaneOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_in_plane_label");
 
     /// <summary>The option's tooltip.</summary>
-    public const string InPlaneOptionHint = "Off: depart at the first window. On: wait until the target crosses your orbit plane at arrival, so no plane change is needed (a longer wait, less delta-v).";
+    public static string InPlaneOptionHint => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_in_plane_hint");
 
     /// <summary>The empty-list message.</summary>
     public const string NoTargets = "no sibling bodies";

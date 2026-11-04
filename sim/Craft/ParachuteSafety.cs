@@ -100,7 +100,7 @@ public static class ParachuteSafety
     };
 
     /// <summary>The install's message when a chute fails (<c>#autoLOC_215326</c>).</summary>
-    public const string DestroyedMessage = "Chute destroyed by aero forces and heat";
+    public static string DestroyedMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_chute_destroyed");
 
     /// <summary>The editor's part-info line, "Max Safe Deploy Speed at Home: Approx 165 m/s" (<c>#autoLOC_214899</c>).</summary>
     public static string MaxSafeSpeedText(ParachuteEntry module) =>

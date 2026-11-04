@@ -266,31 +266,31 @@ public sealed partial class VesselEditor : Node
         var siteLimits = levels.LimitsOf(SiteBuilding);
         var ci = CultureInfo.InvariantCulture;
         var parts = new List<string>();
-        parts.Add("parts " + stats.Parts.ToString(ci) + (editorLimits.MaxParts is { } maxParts ? " of " + maxParts.ToString(ci) : ""));
-        parts.Add("mass " + stats.MassTonnes.ToString("0.##", ci) + (siteLimits.MaxMassTonnes is { } maxMass ? " of " + maxMass.ToString("0.##", ci) : "") + " t");
+        parts.Add(editorLimits.MaxParts is { } maxParts ? Txt.Get("#PERI_ed_lim_parts_of", stats.Parts.ToString(ci), maxParts.ToString(ci)) : Txt.Get("#PERI_ed_lim_parts", stats.Parts.ToString(ci)));
+        parts.Add(siteLimits.MaxMassTonnes is { } maxMass ? Txt.Get("#PERI_ed_lim_mass_of", stats.MassTonnes.ToString("0.##", ci), maxMass.ToString("0.##", ci)) : Txt.Get("#PERI_ed_lim_mass", stats.MassTonnes.ToString("0.##", ci)));
         if (stats.Size is { } size && (siteLimits.MaxHeightMetres is not null || siteLimits.MaxWidthMetres is not null || siteLimits.MaxLengthMetres is not null))
         {
             var runway = LaunchSite.IsRunway();
-            string Dim(string label, double value, double? max) => label + " " + value.ToString("0.#", ci) + (max is { } m ? " of " + m.ToString("0.#", ci) : "");
-            parts.Add(Dim("height", size.Height, siteLimits.MaxHeightMetres) + ", " + Dim("width", size.Width, siteLimits.MaxWidthMetres) + (runway ? ", " + Dim("length", size.Length, siteLimits.MaxLengthMetres) : "") + " m");
+            string Dim(string label, double value, double? max) => max is { } m ? Txt.Get("#PERI_ed_lim_dim_of", label, value.ToString("0.#", ci), m.ToString("0.#", ci)) : Txt.Get("#PERI_ed_lim_dim", label, value.ToString("0.#", ci));
+            parts.Add(Dim(Txt.Get("#PERI_ed_lim_height"), size.Height, siteLimits.MaxHeightMetres) + ", " + Dim(Txt.Get("#PERI_ed_lim_width"), size.Width, siteLimits.MaxWidthMetres) + (runway ? ", " + Dim(Txt.Get("#PERI_ed_lim_length"), size.Length, siteLimits.MaxLengthMetres) : "") + " m");
         }
         var head = Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(EditorBuilding) + " " + levels.LevelOf(EditorBuilding).ToString(ci) + ", "
             + Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(SiteBuilding) + " " + levels.LevelOf(SiteBuilding).ToString(ci) + ": ";
         var violations = LimitViolations();
         var text = head + string.Join(", ", parts);
         if (violations.Count > 0)
-            text += "  |  over: " + string.Join(" ", violations.Select(v => v.Text()));
+            text += "  |  " + Txt.Get("#PERI_ed_lim_over", string.Join(" ", violations.Select(v => v.Text())));
         // Plan 491: the pill shows only the figures, compactly; the full wording (buildings, levels, the reason) is its tooltip.
         var items = new List<LimitItem>();
-        items.Add(new LimitItem("Parts " + stats.Parts.ToString(ci) + (editorLimits.MaxParts is { } p ? "/" + p.ToString(ci) : ""), ToneOf(stats.Parts, editorLimits.MaxParts)));
+        items.Add(new LimitItem(Txt.Get("#PERI_ed_lim_pill_parts", stats.Parts.ToString(ci) + (editorLimits.MaxParts is { } p ? "/" + p.ToString(ci) : "")), ToneOf(stats.Parts, editorLimits.MaxParts)));
         items.Add(new LimitItem(stats.MassTonnes.ToString("0.#", ci) + (siteLimits.MaxMassTonnes is { } m ? "/" + m.ToString("0.#", ci) : "") + " t", ToneOf(stats.MassTonnes, siteLimits.MaxMassTonnes)));
         if (stats.Size is { } box && (siteLimits.MaxHeightMetres is not null || siteLimits.MaxWidthMetres is not null || siteLimits.MaxLengthMetres is not null))
         {
             LimitItem Dim(string label, double value, double? max) => new(label + " " + value.ToString("0.0", ci) + (max is { } x ? "/" + x.ToString("0.#", ci) : "") + " m", ToneOf(value, max));
-            items.Add(Dim("H", box.Height, siteLimits.MaxHeightMetres));
-            items.Add(Dim("W", box.Width, siteLimits.MaxWidthMetres));
+            items.Add(Dim(Txt.Get("#PERI_ed_lim_h"), box.Height, siteLimits.MaxHeightMetres));
+            items.Add(Dim(Txt.Get("#PERI_ed_lim_w"), box.Width, siteLimits.MaxWidthMetres));
             if (LaunchSite.IsRunway())
-                items.Add(Dim("L", box.Length, siteLimits.MaxLengthMetres));
+                items.Add(Dim(Txt.Get("#PERI_ed_lim_l"), box.Length, siteLimits.MaxLengthMetres));
         }
         return new EditorLimitsView(items, text);
     }
@@ -488,7 +488,7 @@ public sealed partial class VesselEditor : Node
     public IReadOnlyList<(SpawnSite Site, string Label)> LaunchSites()
     {
         var runway = _facility == EditorFacility.SPH;
-        var sites = new List<(SpawnSite, string)> { (DefaultSite, runway ? "Space centre runway" : "Space centre launch pad") };
+        var sites = new List<(SpawnSite, string)> { (DefaultSite, runway ? LaunchSiteMarkers.RunwayLabel : LaunchSiteMarkers.PadLabel) };
         foreach (var other in SurfaceSites.LaunchSitesFor(runway))
             sites.Add((other.Site, other.Label));
         return sites;
@@ -571,7 +571,7 @@ public sealed partial class VesselEditor : Node
         _previews = new PartPreviewRenderer(_models);
         AddChild(_previews);
         _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke(), PartCostLine);
-        _cataloguePanel.LockedPartPressed += (part, words) => Note(DisplayName(part) + " is locked. " + words);
+        _cataloguePanel.LockedPartPressed += (part, words) => Note(Txt.Get("#PERI_ed_x_is_locked_y", DisplayName(part), words));
         _cataloguePanel.HiddenParts = () => HiddenParts?.Invoke();
         _cataloguePanel.HideRequested += (part, hide) =>
         {
@@ -994,7 +994,7 @@ public sealed partial class VesselEditor : Node
         var loaded = EditorCraftFiles.Load(path, _catalogue, out var warnings, out var error, out var missingParts);
         if (loaded is null)
         {
-            Note("Load failed: " + error.Split('\n')[0]);
+            Note(Txt.Get("#PERI_ed_load_failed_x", error.Split('\n')[0]));
             GD.PushWarning($"[Periapsis.Godot] editor load failed for {path}: {error}");
             return false;
         }
@@ -1013,10 +1013,10 @@ public sealed partial class VesselEditor : Node
         _lockedCount = lockedOnLoad.Count;
         RefreshCost(); // plan 415
         // Plan 663: parts the catalogue does not hold (a pack that was uninstalled) are left out; the notice leads and stays longer than a usual note.
-        var missingNotice = missingParts.Any ? "Warning: " + missingParts.Notice + " Saving writes the craft without them. " : "";
+        var missingNotice = missingParts.Any ? Txt.Get("#PERI_ed_warning_x_saving_without", missingParts.Notice) + " " : "";
         var otherWarnings = warnings.Count - (missingParts.Any ? 1 : 0);
-        Note(missingNotice + Txt.Get("#PERI_ed_loaded_x", Path.GetFileName(path)) + (otherWarnings > 0 ? $" ({otherWarnings} warning(s))" : "")
-            + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""),
+        Note(missingNotice + Txt.Get("#PERI_ed_loaded_x", Path.GetFileName(path)) + (otherWarnings > 0 ? " (" + Txt.Get("#PERI_ed_n_warnings", otherWarnings.ToString()) + ")" : "")
+            + (lockedOnLoad.Count > 0 ? ". " + Txt.Get("#PERI_ed_locked_on_load", lockedOnLoad.Count.ToString(), string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName))) : ""),
             missingParts.Any ? MissingPartsNoteSeconds : NoteSeconds);
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
         return true;
@@ -1089,7 +1089,7 @@ public sealed partial class VesselEditor : Node
             return;
         }
         _placement.Cancel();
-        _confirm = new ConfirmDialog("Overwrite the craft?", $"A craft named \"{Path.GetFileNameWithoutExtension(target)}\" already exists. Saving replaces it.", "Overwrite");
+        _confirm = new ConfirmDialog(Txt.Get("#PERI_ed_overwrite_the_craft_q"), Txt.Get("#PERI_ed_craft_x_exists", Path.GetFileNameWithoutExtension(target)), Txt.Get("#PERI_menu_overwrite"));
         _confirm.Confirmed += () =>
         {
             CloseConfirm();
@@ -1209,7 +1209,7 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
         CommitHistory();
         _toolStrip.Choose(EditorHangarTool.Place); // plan 628: the job is done, back to placing parts
-        Note($"Re-rooted: {name} is now the root.");
+        Note(Txt.Get("#PERI_ed_rerooted_x", name));
         return true;
     }
 
@@ -1578,10 +1578,10 @@ public sealed partial class VesselEditor : Node
         {
             var axis = "XYZ"[drag.Axis];
             return drag.IsRotate
-                ? string.Format(ci, "{0}: rotating about {1} by {2:F0} deg", entry.PartName, axis, drag.Amount)
-                : string.Format(ci, "{0}: moving along {1}{2} by {3:F2} m", entry.PartName, drag.Axis == 2 ? "-" : "", axis, drag.Amount);
+                ? Txt.Get("#PERI_ed_drag_rotating", entry.PartName, axis.ToString(), drag.Amount.ToString("F0", ci))
+                : Txt.Get("#PERI_ed_drag_moving", entry.PartName, (drag.Axis == 2 ? "-" : "") + axis, drag.Amount.ToString("F2", ci));
         }
-        return $"{entry.PartName} selected: drag a {(_draft.HangarTool == EditorHangarTool.Rotate ? "ring to turn it" : "arrow to move it")}. Escape deselects.";
+        return Txt.Get(_draft.HangarTool == EditorHangarTool.Rotate ? "#PERI_ed_selected_drag_ring" : "#PERI_ed_selected_drag_arrow", entry.PartName);
     }
 
     private string? _outlinedId;

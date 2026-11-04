@@ -21,9 +21,9 @@ public static class TrackingWaypointRules
     /// <summary>The filter's words, in the order of <see cref="WaypointFilter"/>.</summary>
     public static string Label(WaypointFilter filter) => filter switch
     {
-        WaypointFilter.All => "All",
-        WaypointFilter.Accepted => "Accepted only",
-        _ => "Off",
+        WaypointFilter.All => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_wp_all"),
+        WaypointFilter.Accepted => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_wp_accepted"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_wp_off"),
     };
 
     /// <summary>

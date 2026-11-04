@@ -50,7 +50,7 @@ public sealed partial class DemoFreePlaySession
     public Periapsis.Sim.Craft.MissingPartsReport LastMissingParts { get; private set; } = Periapsis.Sim.Craft.MissingPartsReport.None;
 
     /// <summary>The game-message title of a load that left parts out (plan 663).</summary>
-    public const string MissingPartsTitle = "Parts not installed";
+    public static string MissingPartsTitle => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_missing_parts_title");
 
     /// <summary>Reads a craft file for a launch: a part the catalogue does not hold is left out and the player is told (plan 663); the file itself is not touched.</summary>
     private Periapsis.Data.Craft.CraftDocument ParseCraftFile(string path, Periapsis.Data.Parts.PartCatalogue catalogue)

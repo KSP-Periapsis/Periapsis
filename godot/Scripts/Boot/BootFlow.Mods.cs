@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -91,11 +92,11 @@ public partial class BootFlow
         }
         var name = folder.TryGetGame(slug)?.Info.Name ?? slug;
         GD.Print($"[Periapsis.Godot] mods of '{name}' differ: missing [{string.Join(", ", diff.Missing)}], not loaded [{string.Join(", ", diff.Disabled)}], not in the game [{string.Join(", ", diff.NotInSave)}]");
-        var choices = new List<(string, string, Action)> { ("LoadAnyway", "Load anyway, with the mods loaded now", proceed) };
+        var choices = new List<(string, string, Action)> { ("LoadAnyway", Txt.Get("#PERI_mod_load_anyway"), proceed) };
         if (diff.NeedsRestart)
-            choices.Add(("Restart", "Restart with this game's mods", () => RestartWith(new ModSet(saved.Folders.Where(f => info.Installed.Any(i => string.Equals(i.Folder, f, StringComparison.OrdinalIgnoreCase)))), slug, point)));
-        choices.Add(("Cancel", "Cancel", () => { }));
-        ShowModDialog(menu, "This game's mods are not the mods in use", ModChoiceDialog.DiffLines(diff, name), choices);
+            choices.Add(("Restart", Txt.Get("#PERI_mod_restart_with"), () => RestartWith(new ModSet(saved.Folders.Where(f => info.Installed.Any(i => string.Equals(i.Folder, f, StringComparison.OrdinalIgnoreCase)))), slug, point)));
+        choices.Add(("Cancel", Txt.Get("#PERI_menu_cancel"), () => { }));
+        ShowModDialog(menu, Txt.Get("#PERI_mod_dialog_title"), ModChoiceDialog.DiffLines(diff, name), choices);
     }
 
     /// <summary>Starts the game again loading <paramref name="mods"/> and opening <paramref name="slug"/> (null: the start menu), then quits this process. A scripted run only records the line.</summary>
@@ -117,12 +118,12 @@ public partial class BootFlow
             return false;
         var lines = new List<string>
         {
-            $"The new game '{name}' uses {(chosen.Folders.Count == 0 ? "no mods" : string.Join(", ", chosen.Folders))}, which is not the set of mods loaded now ({(LoadedMods.Folders.Count == 0 ? "none" : string.Join(", ", LoadedMods.Folders))}).",
-            "Mods are read when the game starts, so the game restarts with the chosen mods and opens the new game.",
+            Txt.Get("#PERI_mod_new_game_text1", name, chosen.Folders.Count == 0 ? Txt.Get("#PERI_mod_no_mods") : string.Join(", ", chosen.Folders), LoadedMods.Folders.Count == 0 ? Txt.Get("#PERI_mod_none") : string.Join(", ", LoadedMods.Folders)),
+            Txt.Get("#PERI_mod_new_game_text2"),
         };
-        ShowModDialog(menu, "Restart to load these mods", lines, new List<(string, string, Action)>
+        ShowModDialog(menu, Txt.Get("#PERI_mod_restart_title"), lines, new List<(string, string, Action)>
         {
-            ("Restart", "Create the game and restart", () =>
+            ("Restart", Txt.Get("#PERI_mod_create_restart"), () =>
             {
                 if (overwrite && folder.DeleteGameByName(name))
                     GD.Print($"[Periapsis.Godot] overwriting: the game '{name}' was deleted");
@@ -136,7 +137,7 @@ public partial class BootFlow
                 folder.TouchLastPlayed(slug);
                 RestartWith(chosen, slug, null);
             }),
-            ("Cancel", "Cancel", () => { }),
+            ("Cancel", Txt.Get("#PERI_menu_cancel"), () => { }),
         });
         return true;
     }

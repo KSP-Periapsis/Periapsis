@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -47,7 +48,7 @@ public sealed partial class VesselEditor
         foreach (var name in names)
         {
             if (_catalogue.TryGet(name, out var def) && def is not null && availability.LockOf(def) is { } partLock)
-                return DisplayName(def) + " is locked. " + partLock.Words;
+                return Txt.Get("#PERI_ed_x_is_locked_y", DisplayName(def), partLock.Words);
         }
         return null;
     }
@@ -90,19 +91,19 @@ public sealed partial class VesselEditor
         entryId ??= _gizmo.Selected;
         if (entryId is null || !_draft.TryGetEntry(entryId, out var entry))
         {
-            Note("Choose the part to save first: right-click it and press Save as subassembly, or select it with the Move or Rotate tool.");
+            Note(Txt.Get("#PERI_ed_sub_choose_part"));
             return false;
         }
         if (SubassembliesFolder() is not { } folder)
         {
-            Note("Nothing saved: no game is active, so there is no Subassemblies folder to write to.");
+            Note(Txt.Get("#PERI_ed_sub_no_folder"));
             return false;
         }
         _placement.Cancel();
         _partWindows.CloseAll();
         var count = EditorSubassembly.PartCount(_draft, entryId);
         var title = _models.Definition(entry.PartName) is { } definition ? DisplayName(definition) : entry.PartName;
-        var info = $"{count} part{(count == 1 ? "" : "s")}: {title} and everything attached beneath it. Only this side of a symmetry set is saved.";
+        var info = Txt.Get("#PERI_ed_sub_info", count.ToString(), title);
         _subDialog = new SubassemblyDialog(info, title, name => SubassemblyLibrary.Exists(folder, name));
         _subDialog.Saved += (name, description) => SaveSubassembly(entryId, name, description, folder);
         _subDialog.Cancelled += CloseSubassemblyDialog;
@@ -150,12 +151,12 @@ public sealed partial class VesselEditor
             CloseSubassemblyDialog();
             _cataloguePanel.RefreshSubassemblies();
             _subPictureWanted = true;
-            Note($"Saved subassembly {name}");
+            Note(Txt.Get("#PERI_ed_sub_saved_x", name));
             GD.Print($"[Periapsis.Godot] editor saved subassembly {path}");
         }
         catch (Exception ex)
         {
-            Note("Saving the subassembly failed: " + ex.Message);
+            Note(Txt.Get("#PERI_ed_sub_save_failed_x", ex.Message));
             GD.PushWarning($"[Periapsis.Godot] editor subassembly save failed: {ex}");
         }
     }
@@ -179,18 +180,18 @@ public sealed partial class VesselEditor
         if (_confirm is not null || _subDialog is not null)
             return;
         _placement.Cancel();
-        _confirm = new ConfirmDialog("Delete the subassembly?", $"\"{info.Name}\" and its picture are deleted from this game. Craft that used it are not changed.", "Delete");
+        _confirm = new ConfirmDialog(Txt.Get("#PERI_ed_sub_delete_q"), Txt.Get("#PERI_ed_sub_delete_text", info.Name), Txt.Get("#PERI_menu_delete"));
         _confirm.Confirmed += () =>
         {
             CloseConfirm();
             try
             {
                 SubassemblyLibrary.Delete(info.Path);
-                Note($"Deleted subassembly {info.Name}");
+                Note(Txt.Get("#PERI_ed_sub_deleted_x", info.Name));
             }
             catch (Exception ex)
             {
-                Note("Deleting the subassembly failed: " + ex.Message);
+                Note(Txt.Get("#PERI_ed_sub_delete_failed_x", ex.Message));
             }
             _cataloguePanel.RefreshSubassemblies();
         };

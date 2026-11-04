@@ -273,7 +273,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _typeFlow.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var type in Periapsis.Sim.Presentation.VesselTypes.Choices)
         {
-            var button = UiKit.ActionButton(type, Txt.Get("#PERI_ts_make_this_vessel_a_x", type));
+            var button = UiKit.ActionButton(VesselTypes.Label(type), Txt.Get("#PERI_ts_make_this_vessel_a_x", VesselTypes.Label(type)));
             button.Name = "Type_" + type;
             button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             button.ClipText = false;
@@ -816,7 +816,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         head.AddChild(title);
         if (row.Controlled)
         {
-            var flying = UiKit.Pill("controlled", UiTheme.FontCaption, active: true);
+            var flying = UiKit.Pill(Txt.Get("#PERI_sim_controlled"), UiTheme.FontCaption, active: true);
             flying.Pill.Name = "ControlledPill";
             head.AddChild(flying.Pill);
         }
@@ -955,7 +955,7 @@ public sealed partial class TrackingStationView : CanvasLayer
                 if (_lineLabels[i].Value.Text != info.Lines[i].Value)
                 {
                     _lineLabels[i].Value.Text = info.Lines[i].Value;
-                    if (info.Lines[i].Caption == "Crew")
+                    if (info.Lines[i].Caption == Txt.Get("#PERI_sim_ts_i_crew"))
                         CallDeferred(nameof(Place));
                 }
             }

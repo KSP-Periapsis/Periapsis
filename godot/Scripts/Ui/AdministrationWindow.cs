@@ -274,7 +274,7 @@ public sealed partial class AdministrationWindow : DraggablePanel
             _list.AddChild(title);
             foreach (var row in department.Strategies)
             {
-                var text = row.Title + (row.Active ? "   [in force " + ((row.Commitment ?? 0.0) * 100.0).ToString("0", CultureInfo.InvariantCulture) + " %]" : row.LockReason is not null ? "   [locked]" : "");
+                var text = row.Title + (row.Active ? "   " + Txt.Get("#PERI_adm_row_in_force", ((row.Commitment ?? 0.0) * 100.0).ToString("0", CultureInfo.InvariantCulture)) : row.LockReason is not null ? "   " + Txt.Get("#PERI_adm_locked") : "");
                 var button = UiKit.ActionButton(text, row.LockReason ?? "");
                 button.Name = "Strategy_" + row.Name;
                 button.Alignment = HorizontalAlignment.Left;
@@ -330,7 +330,7 @@ public sealed partial class AdministrationWindow : DraggablePanel
         _slider.Editable = detail.HasSlider && !detail.Active && detail.MaxCommitment > detail.MinCommitment + 1e-9;
         _slider.SetValueNoSignal(System.Math.Clamp(shown * 100.0, _slider.MinValue, _slider.MaxValue));
         _updating = false;
-        _commitmentLabel.Text = "Commitment: " + shown.ToString("P0", inv) + (detail.Active ? " (fixed while in force)" : " (up to " + (detail.MaxCommitment * 100.0).ToString("0", inv) + " % at this level of the building)");
+        _commitmentLabel.Text = detail.Active ? Txt.Get("#PERI_adm_commitment_fixed", shown.ToString("P0", inv)) : Txt.Get("#PERI_adm_commitment_max", shown.ToString("P0", inv), (detail.MaxCommitment * 100.0).ToString("0", inv));
         _detailEffects.Text = string.Join("\n", detail.EffectLines);
         _detailCost.Text = detail.CostLine;
         _detailTerms.Text = detail.RequiresLine + ". " + detail.DurationLine;

@@ -30,6 +30,20 @@ the flight HUD's vessel menu and refusal messages, the resources scope button, t
 **Progress, plan 1467 (2026-11-04).** 200 to 563 keys, each in all seven languages. Done: `TrackingStationView` (own literals), `KalWindow`, `MissionControlWindow`, `AlarmClockWindow`,
 `CrewPanel`, `SettingsGraphicsPage`, `SettingsControlsPage`, loading step labels (`Boot`, `Boot.Loading`, `BootFlow`), `PathPicker`, `VesselEditor` notes and dialogs, `KeyMap.Display`
 (key words and `Num <n>`), `CataloguePanel`, `TechTreeWindow`, `AdministrationWindow`, `ScanMapWindow`, `HubView`, `Boot.Hub`, one `UiKit` tooltip.
+**Progress, plan 1468 (2026-11-04).** 563 to **836 keys**, each in all seven languages. Done: player-facing text from `sim/` that is a fixed phrase (`RevertRule` labels, titles and confirm texts,
+`TrackingStationModel` filters, type and class words, info-row captions, terminate/recover texts, removal line, game date; `VesselTypes.Label`, `VesselsToolModel` situation, kind, header and distance words,
+`TrackingWaypointRules.Label`, `AlarmClock.TypeLabel`, `LaunchSiteMarkers`, the control-lost messages, the chute-destroyed and missing-parts titles, quicksave messages, the Transfer tool's option and note), the
+`const` texts turned into properties (read per call, so a test that compares with the property still holds), `QuickSave` refusals, `BootFlow.Mods` and `ModChoiceDialog` (all lines; singular and plural folded into one
+wording with the mod list as a value), `Boot.Vessels` dialogs, the `Boot.Hub` composites (opening, picker title and line, launching, could-not-launch, save exists), `VesselEditor` composites (limits line and pills,
+locked and loaded warnings, drag description, re-root, overwrite, subassembly notes and dialogs), `ManoeuvrePanel`, `MessagesWindow`, `EditorStagingColumn`, `ResourceTransferWindow`, `RecoverySummaryWindow`, the
+`PartWindows` transmit warning, `KalWindow` status, `AlarmClockWindow` node line, `ScanMapWindow` statistics, `TechTreeWindow` and `AdministrationWindow` detail lines, the settings name lists (`SettingsGraphicsPage.Words`
+maps `data/Settings`' English names; the data lists stay English identifiers for the harness and bug report), and the Controls page's action names (a table-key map in `SettingsControlsPage`, the catalogue in `data/`
+keeps English).
+**Still left after 1468 (unchanged from the 1467 list below unless named above):** the sim texts built from several parts (`DemoFreePlaySession` flight messages, launch and control refusals such as `LaunchRefusal`,
+`LimitViolations.Text`, `ControlRules.Refusal`, `HubFacilityRules.DisplayName`, `ManoeuvreEditing` text, the stage labels), `MissionControlWindow` detail lines and `MissionControlModel` texts, the rest of
+`PartWindow`, `UpdateService`, `UiKit` leftovers, `DebugWindow` (may stay English), the KAL and alarm-clock models' own composites, and `KeyMap`-style tables outside the Controls page. A census of
+`"[A-Z][a-z]+ [a-z]` literals in `sim/Presentation` and `godot/Scripts/Ui` sizes it. Texts that are plural by count were folded into a count-neutral wording or two keys (`<<1>> vessel` / `<<1>> vessels`);
+Russian has three forms, so a count-neutral wording is the rule there.
 **Still left after 1467:** `VesselEditor` composites (part count and mass summary, cost and violation lines, locked and missing-part warnings, gizmo drag description, hangar status line,
 `parts X of Y`), `TrackingStationView` texts fed from `sim/` (filter labels, `VesselTypes.Choices`, info lines, `TrackingWaypointRules.Label`), `KalWindow` status line and `(part gone)`,
 `MissionControlWindow` detail lines (the `[x]` rows, deadlines), `AlarmClockWindow` node line and `AlarmClock.TypeLabel`, `ScanMapWindow` statistics line, `BootFlow.Mods` / `ModChoiceDialog`

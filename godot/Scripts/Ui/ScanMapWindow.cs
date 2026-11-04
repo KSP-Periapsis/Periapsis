@@ -469,10 +469,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
             ScanMapLayer.Biome => ScanBits.Biome,
             _ => ScanBits.ResourceLoRes | ScanBits.ResourceHiRes,
         };
-        return Layers.First(l => l.Layer == _layer).Label + " " + P(layerBits)
-            + "    Altimetry lo " + P(ScanBits.AltimetryLoRes) + ", hi " + P(ScanBits.AltimetryHiRes)
-            + "    Biome " + P(ScanBits.Biome)
-            + "    Resource lo " + P(ScanBits.ResourceLoRes) + ", hi " + P(ScanBits.ResourceHiRes);
+        return Txt.Get("#PERI_scan_stats", Layers.First(l => l.Layer == _layer).Label, P(layerBits), P(ScanBits.AltimetryLoRes), P(ScanBits.AltimetryHiRes), P(ScanBits.Biome), P(ScanBits.ResourceLoRes), P(ScanBits.ResourceHiRes));
     }
 
     private static string ResolveExportFolder() => ExportFolder?.Invoke() is { Length: > 0 } folder ? folder : ProjectSettings.GlobalizePath("user://ScanExport");

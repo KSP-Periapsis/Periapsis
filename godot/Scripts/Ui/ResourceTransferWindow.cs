@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -65,14 +66,14 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "TRANSFER RESOURCES", out var close));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_rt_title"), out var close));
         close.Pressed += () => Finished?.Invoke(this);
         _source = UiKit.Text(_partTitle, UiTheme.FontBody, UiTheme.Text);
         _source.Name = "Source";
         column.AddChild(_source);
         _choiceHost = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "ResourceChoice" };
         column.AddChild(_choiceHost);
-        column.AddChild(UiKit.Section("Out sends from this part, In brings to it"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_rt_hint")));
         _partners = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Partners", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _partners.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var scroll = UiKit.Scroll(_partners);
@@ -145,7 +146,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
     }
 
     private void ShowRate() =>
-        _rateText.Text = "Rate: " + (_rate.Value * ResourceTransfer.RateUnitsPerSecond).ToString("0.#", CultureInfo.InvariantCulture) + " units/s";
+        _rateText.Text = Txt.Get("#PERI_rt_rate", (_rate.Value * ResourceTransfer.RateUnitsPerSecond).ToString("0.#", CultureInfo.InvariantCulture));
 
     /// <summary>Brings the window up to date with the session (amounts in place, the lists rebuilt when the parts, the rules or the running transfers changed).</summary>
     public void Refresh()
@@ -250,13 +251,13 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         buttons.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var partnerId = partner.PartId;
-        var send = UiKit.ActionButton("Out", partner.Refusal ?? "Move " + _resource + " from this part to " + label);
+        var send = UiKit.ActionButton(Txt.Get("#PERI_rt_out"), partner.Refusal ?? Txt.Get("#PERI_rt_out_tip", _resource, label));
         send.Name = "Out_" + partner.PartId;
         send.Disabled = partner.Refusal is not null;
         send.Pressed += () => Start(_partId, partnerId);
         send.MouseEntered += () => SetHover(_partId, partnerId, true);
         send.MouseExited += () => SetHover(null, null, false);
-        var receive = UiKit.ActionButton("In", partner.Refusal ?? "Move " + _resource + " from " + label + " to this part");
+        var receive = UiKit.ActionButton(Txt.Get("#PERI_rt_in"), partner.Refusal ?? Txt.Get("#PERI_rt_in_tip", _resource, label));
         receive.Name = "In_" + partner.PartId;
         receive.Disabled = partner.Refusal is not null;
         receive.Pressed += () => Start(partnerId, _partId);
@@ -349,7 +350,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
             var label = UiKit.Text(transfer.Resource + ": " + from + " to " + to, UiTheme.FontCaption, UiTheme.TextDim);
             label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             label.ClipText = true;
-            var stop = UiKit.ActionButton("Stop", "Stop this transfer");
+            var stop = UiKit.ActionButton(Txt.Get("#PERI_rt_stop"), Txt.Get("#PERI_rt_stop_tip"));
             stop.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
             var resource = transfer.Resource;
             stop.Pressed += () =>

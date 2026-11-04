@@ -291,7 +291,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         {
             var node = plan.Nodes[i];
             var dv = Math.Sqrt(node.DeltaVPrograde * node.DeltaVPrograde + node.DeltaVNormal * node.DeltaVNormal + node.DeltaVRadial * node.DeltaVRadial);
-            _node.AddItem("Node " + (i + 1).ToString(CultureInfo.InvariantCulture) + ": in " + HudText.FormatSpan(node.UniversalTime - _session.UniversalTime) + ", " + HudText.FormatSpeed(dv));
+            _node.AddItem(Txt.Get("#PERI_al_node_line", (i + 1).ToString(CultureInfo.InvariantCulture), HudText.FormatSpan(node.UniversalTime - _session.UniversalTime), HudText.FormatSpeed(dv)));
         }
         if (_node.ItemCount > 0)
             _node.Select(Math.Clamp(selected, 0, _node.ItemCount - 1));

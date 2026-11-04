@@ -18,7 +18,7 @@ public readonly record struct RevertTarget(string CraftPath, SpawnSite Site);
 public static class RevertRule
 {
     /// <summary>The line for a revert with no craft file to launch.</summary>
-    public const string NoCraftMessage = "Cannot revert: the craft file is not known";
+    public static string NoCraftMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_no_craft");
 
     /// <summary>
     /// The site to revert to: <paramref name="savedSite"/> (the session's <c>PrimaryLaunchSite</c> text, case-insensitive) when it names a site,
@@ -54,7 +54,7 @@ public static class RevertRule
     // ---- plan 324: the revert record ----------------------------------------------------------------------------------------------
 
     /// <summary>The pause menu's launch entry.</summary>
-    public const string RevertToLaunchLabel = "Revert to launch";
+    public static string RevertToLaunchLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_to_launch");
 
     /// <summary>True when the flight can be reverted: it carries a record of its launch (a save written before plan 324 has none, and its revert entries are hidden).</summary>
     public static bool CanRevert(RevertRecord? record) => record is not null;
@@ -67,16 +67,16 @@ public static class RevertRule
 
     /// <summary>The pause menu's editor entry: "Revert to VAB" or "Revert to Hangar" (plan 648: the plane building is called the Hangar here, for new players), by the building the craft came from.</summary>
     public static string RevertToEditorLabel(RevertRecord record) =>
-        record.Facility == RevertRecord.SphFacility ? "Revert to Hangar" : "Revert to VAB";
+        Periapsis.Data.Localization.OwnText.Get(record.Facility == RevertRecord.SphFacility ? "#PERI_sim_revert_to_hangar" : "#PERI_sim_revert_to_vab");
 
     /// <summary>Plan 519: the confirmation title of a revert (to launch, or to the building named <paramref name="buildingLabel"/>, e.g. "VAB"; null for a launch).</summary>
-    public static string ConfirmTitle(string? buildingLabel) => buildingLabel is null ? "Revert to launch?" : "Revert to the " + buildingLabel + "?";
+    public static string ConfirmTitle(string? buildingLabel) => buildingLabel is null ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_launch_q") : Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_building_q", buildingLabel);
 
     /// <summary>Plan 519: what the confirmation says is lost: the flight's progress and everything it changed in the career (it reads as at launch).</summary>
     public static string ConfirmText(string? buildingLabel) =>
         buildingLabel is null
-            ? "The flight so far is lost: the craft goes back on its launch site as it was launched, and the game's clock, funds, science and reputation go back to what they were then."
-            : "The flight is lost: the craft opens in the " + buildingLabel + " as it was launched, and the game's clock, funds, science and reputation go back to what they were before the launch.";
+            ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_launch_text")
+            : Periapsis.Data.Localization.OwnText.Get("#PERI_sim_revert_building_text", buildingLabel);
 
     /// <summary>The site a revert to launch returns to: the one recorded at launch.</summary>
     public static SpawnSite SiteOf(RevertRecord record) => ResolveSite(record.Site, SpawnSite.Pad);

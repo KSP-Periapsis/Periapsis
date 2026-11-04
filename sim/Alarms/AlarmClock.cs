@@ -199,11 +199,11 @@ public sealed class AlarmClock
     /// <summary>The words a player reads for a type.</summary>
     public static string TypeLabel(AlarmType type) => type switch
     {
-        AlarmType.Maneuver => "Manoeuvre",
-        AlarmType.Soi => "SOI change",
-        AlarmType.Apoapsis => "Apoapsis",
-        AlarmType.Periapsis => "Periapsis",
-        _ => "Manual",
+        AlarmType.Maneuver => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_manoeuvre"),
+        AlarmType.Soi => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_soi"),
+        AlarmType.Apoapsis => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_apoapsis"),
+        AlarmType.Periapsis => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_periapsis"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_manual"),
     };
 
     private long NextId()

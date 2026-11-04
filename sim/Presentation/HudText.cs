@@ -453,10 +453,10 @@ public static class HudText
     public static string QuicksaveFailedMessage(string error) => "Quicksave failed: " + error;
 
     /// <summary>The message after a quicksave.</summary>
-    public const string QuicksavedMessage = "Quicksaved";
+    public static string QuicksavedMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_quicksaved");
 
     /// <summary>The message after a quickload that has no save to load.</summary>
-    public const string NoQuicksaveMessage = "No quicksave yet";
+    public static string NoQuicksaveMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_no_quicksave");
 
     /// <summary>The message shown after a quickload has reloaded the scene.</summary>
     public const string QuickloadedMessage = "Quickloaded";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
@@ -248,7 +249,7 @@ public sealed partial class PartWindows : Control
     private void AskTransmitAll(int vesselIndex, string partId, string question)
     {
         CloseTransmitConfirm();
-        var dialog = new ConfirmDialog("Warning!", question, "Transmit Anyway");
+        var dialog = new ConfirmDialog(Txt.Get("#PERI_pw_warning"), question, Txt.Get("#PERI_pw_transmit_anyway"));
         dialog.Confirmed += () =>
         {
             CloseTransmitConfirm();

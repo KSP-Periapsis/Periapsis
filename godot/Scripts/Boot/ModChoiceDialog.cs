@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Content;
@@ -43,14 +44,11 @@ public sealed partial class ModChoiceDialog : Control
     {
         var lines = new List<string>();
         if (diff.HasMissing)
-            lines.Add($"MISSING: '{gameName}' was made with {string.Join(", ", diff.Missing)}, which {(diff.Missing.Count == 1 ? "is" : "are")} not installed. Parts from {(diff.Missing.Count == 1 ? "it" : "them")} are left out: a craft or vessel that uses one loads without that part, and says so. Install the mod to get the parts back.");
+            lines.Add(Txt.Get("#PERI_mod_missing", gameName, string.Join(", ", diff.Missing)));
         if (diff.Disabled.Count > 0)
-            lines.Add($"NOT LOADED: '{gameName}' uses {string.Join(", ", diff.Disabled)}, installed but not loaded now. A restart loads {(diff.Disabled.Count == 1 ? "it" : "them")}.");
+            lines.Add(Txt.Get("#PERI_mod_not_loaded", gameName, string.Join(", ", diff.Disabled)));
         if (diff.NotInSave.Count > 0)
-        {
-            var them = diff.NotInSave.Count == 1 ? "it" : "them";
-            lines.Add($"NOT IN THIS GAME: {string.Join(", ", diff.NotInSave)} {(diff.NotInSave.Count == 1 ? "is" : "are")} loaded now but '{gameName}' was not made with {them}. Their parts and patches change what the game sees. A restart loads only the game's mods.");
-        }
+            lines.Add(Txt.Get("#PERI_mod_not_in_game", string.Join(", ", diff.NotInSave), gameName));
         return lines;
     }
 

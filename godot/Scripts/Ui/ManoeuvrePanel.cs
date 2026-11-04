@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
@@ -55,13 +56,13 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
 
         var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var previous = PreviousButton = UiKit.IconButton(null, "<", "Previous node");
+        var previous = PreviousButton = UiKit.IconButton(null, "<", Txt.Get("#PERI_man_previous_node"));
         previous.Name = "Previous";
         previous.Pressed += () => Step(-1);
-        var next = NextButton = UiKit.IconButton(null, ">", "Next node");
+        var next = NextButton = UiKit.IconButton(null, ">", Txt.Get("#PERI_man_next_node"));
         next.Name = "Next";
         next.Pressed += () => Step(+1);
-        _title = UiKit.Text("MANOEUVRE", UiTheme.FontHeading, UiTheme.Accent);
+        _title = UiKit.Text(Txt.Get("#PERI_man_title"), UiTheme.FontHeading, UiTheme.Accent);
         _title.HorizontalAlignment = HorizontalAlignment.Center;
         _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(previous);
@@ -69,7 +70,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         header.AddChild(next);
         column.AddChild(header);
 
-        _hint = UiKit.Text("No manoeuvre node. Press M and click the orbit line.", UiTheme.FontCaption, UiTheme.TextDim);
+        _hint = UiKit.Text(Txt.Get("#PERI_man_hint"), UiTheme.FontCaption, UiTheme.TextDim);
         _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _hint.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvrePanelWidth - 2 * UiTheme.PanelPadding), 0);
         column.AddChild(_hint);
@@ -113,11 +114,11 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         // Plan 791: move the node one orbit earlier or later (its time less or plus the period at the node).
         var orbitRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         orbitRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        OrbitEarlierButton = UiKit.ActionButton("< Orbit", "Move this node one orbit earlier (not before now)");
+        OrbitEarlierButton = UiKit.ActionButton(Txt.Get("#PERI_man_orbit_earlier"), Txt.Get("#PERI_man_orbit_earlier_tip"));
         OrbitEarlierButton.Name = "OrbitEarlier";
         OrbitEarlierButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         OrbitEarlierButton.Pressed += () => StepOrbit(-1);
-        OrbitLaterButton = UiKit.ActionButton("Orbit >", "Move this node one orbit later");
+        OrbitLaterButton = UiKit.ActionButton(Txt.Get("#PERI_man_orbit_later"), Txt.Get("#PERI_man_orbit_later_tip"));
         OrbitLaterButton.Name = "OrbitLater";
         OrbitLaterButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         OrbitLaterButton.Pressed += () => StepOrbit(+1);
@@ -125,7 +126,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         orbitRow.AddChild(OrbitLaterButton);
         _editor.AddChild(orbitRow);
         _editor.AddChild(_total);
-        var delete = UiKit.ActionButton("Delete node", "Remove the selected node from the plan");
+        var delete = UiKit.ActionButton(Txt.Get("#PERI_man_delete_node"), Txt.Get("#PERI_man_delete_node_tip"));
         delete.Name = "Delete";
         UiKit.SetButtonLook(delete, UiKit.ButtonLook.Idle);
         delete.AddThemeColorOverride("font_color", UiTheme.Danger);
@@ -150,7 +151,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvreValueWidth), 0),
             SelectAllOnFocus = true,
             MaxLength = 14,
-            TooltipText = "Type a delta-v in m/s and press Enter (Esc leaves the field); scroll for 0.1 m/s (Alt 1)",
+            TooltipText = Txt.Get("#PERI_man_dv_field_tip"),
         };
         field.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         field.TextSubmitted += text =>
@@ -389,14 +390,14 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             ResetSize();
         if (selected is not { } sel)
         {
-            _title.Text = "MANOEUVRE";
+            _title.Text = Txt.Get("#PERI_man_title");
             return;
         }
         _title.Text = ManoeuvreEditing.TitleText(plan.SelectedIndex, plan.Count);
         for (var axis = 0; axis < 3; axis++)
             if (!_values[axis].HasFocus()) // a number being typed is not overwritten
                 _values[axis].Text = ManoeuvreEditing.ValueText(ManoeuvreEditing.Component(sel, axis));
-        _time.Text = "node in " + HudText.FormatSpan(BurnInfo.TimeToNode(sel, ut));
+        _time.Text = Txt.Get("#PERI_man_node_in", HudText.FormatSpan(BurnInfo.TimeToNode(sel, ut)));
         var period = _session.ManoeuvreNodeOrbitPeriod() ?? 0.0; // one chain fold for both buttons
         OrbitEarlierButton.Disabled = ManoeuvreEditing.OrbitStepUt(sel.UniversalTime, period, -1, ut) is null;
         OrbitLaterButton.Disabled = ManoeuvreEditing.OrbitStepUt(sel.UniversalTime, period, +1, ut) is null;
@@ -424,7 +425,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 FocusMode = FocusModeEnum.None,
                 ClipText = true,
-                TooltipText = "Select this node",
+                TooltipText = Txt.Get("#PERI_man_select_node"),
             };
             var text = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
             text.MouseFilter = MouseFilterEnum.Ignore;
@@ -433,7 +434,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             text.VerticalAlignment = VerticalAlignment.Center;
             select.AddChild(text);
             select.Pressed += () => _session.SelectManoeuvreNodeIndex(index);
-            var delete = UiKit.IconButton(null, "x", "Delete this node");
+            var delete = UiKit.IconButton(null, "x", Txt.Get("#PERI_man_delete_this_node"));
             delete.Name = "Delete" + i;
             delete.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ButtonWidth), UiTheme.Px(UiTheme.NodeRowHeight));
             delete.AddThemeColorOverride("font_color", UiTheme.Danger);

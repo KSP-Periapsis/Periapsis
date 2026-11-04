@@ -18,6 +18,25 @@ namespace Periapsis.GodotHead.Ui;
 /// </summary>
 public sealed partial class SettingsGraphicsPage : VBoxContainer
 {
+    /// <summary>Plan 1468: the words of a settings name list (<c>GraphicsQualityRules.Names</c> and its kin, English identifiers in <c>data/</c>) in the player's language; a number or a name nobody translates stays.</summary>
+    internal static string[] Words(System.Collections.Generic.IReadOnlyList<string> names)
+    {
+        var words = new string[names.Count];
+        for (var i = 0; i < words.Length; i++)
+            words[i] = names[i] switch
+            {
+                "Off" => Txt.Get("#PERI_sim_wp_off"),
+                "Low" => Txt.Get("#PERI_set_low"),
+                "Medium" => Txt.Get("#PERI_set_medium"),
+                "High" => Txt.Get("#PERI_set_high"),
+                "Never" => Txt.Get("#PERI_set_never"),
+                "Planes only" => Txt.Get("#PERI_set_planes_only"),
+                "Always" => Txt.Get("#PERI_set_always"),
+                _ => names[i],
+            };
+        return words;
+    }
+
     private static readonly string[] WindowModes = { Txt.Get("#PERI_gfx_windowed"), Txt.Get("#PERI_gfx_fullscreen"), Txt.Get("#PERI_gfx_borderless") };
     private static readonly string[] OnOff = { Txt.Get("#PERI_gfx_off"), Txt.Get("#PERI_gfx_on") };
     private static readonly string[] Antialiasing = { Txt.Get("#PERI_gfx_off"), "2x", "4x", "8x" };
@@ -371,23 +390,23 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Stage(g => g.WithVSync(i == 1)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_vertical_sync"), _vsync));
         // Plan 360: the gameplay frame cap, used when vertical sync is off (menus are held at 240 then).
-        _maxFps = UiKit.Segmented(FrameCapRules.Names, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Stage(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
+        _maxFps = UiKit.Segmented(Words(FrameCapRules.Names), Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Stage(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_max_frame_rate"), _maxFps));
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section(Txt.Get("#PERI_gfx_quality")));
         // Plan 345: a preset sets the options below it (shadows, antialiasing, render scale) and the terrain and water detail; any of them can still be changed after.
-        _quality = UiKit.Segmented(GraphicsQualityRules.Names, Math.Max(0, current.Quality), i => Stage(g => g.WithQuality(i)));
+        _quality = UiKit.Segmented(Words(GraphicsQualityRules.Names), Math.Max(0, current.Quality), i => Stage(g => g.WithQuality(i)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_quality_preset"), _quality));
         _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Stage(g => g.WithRenderScale(ScaleValues[i])));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_render_scale"), _renderScale));
         // Plan 471: how a scale under 100 % is drawn back to the window's size. FSR 2.2 is temporal (sharper, antialiased, can ghost) and also antialiases at 100 %; it takes no multisampling.
-        _upscaler = UiKit.Segmented(GodotGraphicsSettings.UpscalerNames.ToArray(), current.Upscaler, i => Stage(g => g.WithUpscaler(i)));
+        _upscaler = UiKit.Segmented(Words(GodotGraphicsSettings.UpscalerNames), current.Upscaler, i => Stage(g => g.WithUpscaler(i)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_upscaler"), _upscaler));
         _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Stage(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_antialiasing"), _msaa));
         // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
-        _shadows = UiKit.Segmented(ShadowQualityRules.Names, current.ShadowQuality, i => Stage(g => g.WithShadowQuality(i)));
+        _shadows = UiKit.Segmented(Words(ShadowQualityRules.Names), current.ShadowQuality, i => Stage(g => g.WithShadowQuality(i)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_sun_shadows"), _shadows));
         // Plan 280: how far from the camera the sun's shadows are drawn. The same setting as the Unity head's slider; applied when the handle is let go.
         _shadowDistance = UiKit.Slider(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));

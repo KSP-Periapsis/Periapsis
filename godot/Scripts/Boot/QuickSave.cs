@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
@@ -119,10 +120,10 @@ public sealed class QuickSave
     public Func<Periapsis.Sim.Career.GameDifficulty>? Difficulty { get; set; }
 
     /// <summary>The line shown when F5 is pressed in a game whose difficulty does not allow quicksaves.</summary>
-    public const string QuicksaveRefused = "Quicksave is not allowed in this game";
+    public static string QuicksaveRefused => Txt.Get("#PERI_qs_quicksave_refused");
 
     /// <summary>The line shown when F9 is pressed in a game whose difficulty does not allow quickloads.</summary>
-    public const string QuickloadRefused = "Quickload is not allowed in this game";
+    public static string QuickloadRefused => Txt.Get("#PERI_qs_quickload_refused");
 
     /// <summary>The F5 action. True when the save point was written.</summary>
     public bool Save()

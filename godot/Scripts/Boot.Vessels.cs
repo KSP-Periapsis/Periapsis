@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using System.IO;
 using Godot;
@@ -122,7 +123,7 @@ public partial class Boot
             return;
         var s = _session;
         _flagDialog = new RenameDialog(
-            "Plant flag",
+            Txt.Get("#PERI_boot_plant_flag"),
             s.DialogText("#autoLOC_226963", "Site Name:"), s.DialogText("#autoLOC_226969", "Plaque Text:"),
             s.DialogText("#autoLOC_226975", "OK"), s.DialogText("#autoLOC_226976", "Cancel"), defaultName);
         _flagDialog.Confirmed += (name, plaque) =>
@@ -150,7 +151,7 @@ public partial class Boot
         var s = _session;
         var entry = s.World.Vessels[vesselIndex];
         _renameVesselDialog = new RenameDialog(
-            "Vessel properties", "Vessel name:", null,
+            Txt.Get("#PERI_boot_vessel_properties"), Txt.Get("#PERI_boot_vessel_name"), null,
             s.DialogText("#autoLOC_226975", "OK"), s.DialogText("#autoLOC_226976", "Cancel"), entry.Vessel.Name ?? "",
             types: VesselTypes.Choices, currentType: VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName));
         var dialog = _renameVesselDialog;
@@ -200,7 +201,7 @@ public partial class Boot
     {
         if (_revertConfirm is not null || _modalLayer is null)
             return;
-        _revertConfirm = new ConfirmDialog(RevertRule.ConfirmTitle(building), RevertRule.ConfirmText(building), building is null ? "Revert to launch" : "Revert");
+        _revertConfirm = new ConfirmDialog(RevertRule.ConfirmTitle(building), RevertRule.ConfirmText(building), building is null ? RevertRule.RevertToLaunchLabel : Txt.Get("#PERI_boot_revert"));
         _revertConfirm.Confirmed += () =>
         {
             CloseRevertConfirm();
@@ -321,7 +322,7 @@ public partial class Boot
         var editor = OpenEditor(facility);
         if (editor is null)
         {
-            _hub?.View.ShowNotice("Could not open the building.");
+            _hub?.View.ShowNotice(Txt.Get("#PERI_hub_could_not_open_building"));
             return;
         }
         // Plan 393: the craft comes back under the name it was saved with and over its own file (its flag, stages and settings are in the craft text).
