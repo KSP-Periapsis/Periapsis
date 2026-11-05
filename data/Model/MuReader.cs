@@ -369,8 +369,9 @@ public static class MuReader
                 return true;
 
             case 29:
+                // Plan 1484: a wheel collider, 80 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it.
                 r.ReadUInt32();
-                r.Skip(84 - 4);
+                r.Skip(80 - 4);
                 return true;
 
             case 30:

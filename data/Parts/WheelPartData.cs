@@ -48,7 +48,11 @@ public sealed record WheelSpec(
     double? StressTolerance = null,
     double? ImpactTolerance = null,
     string? DamagedTransformName = null,
-    string? UndamagedTransformName = null)
+    string? UndamagedTransformName = null,
+    bool SpinAboutZ = false,
+    double SpinScale = 1.0,
+    string? ModelColliderName = null,
+    (double X, double Y, double Z)? SuspensionAxisLocal = null)
 {
     /// <summary>
     /// Plan 430: the sustained load a wheel or leg carries before it breaks, from <c>ModuleWheelDamage.stressTolerance</c> (kilonewtons <c>[H]</c>: the config gives
@@ -218,6 +222,16 @@ public static class WheelPartData
                     }
                 }
 
+                // Plan 1484: a Firespitter wheel takes its radius and travel from the wheel collider chunk of its model (FirespitterWheelGeometry), which the session read before it parsed the wheel.
+                var modelCollider = FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeyColliderName)?.Trim();
+                (double X, double Y, double Z)? suspensionAxis = null;
+                if (FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeyModelGeometry) is not null && definition.WheelModelGeometry is { } geometry)
+                {
+                    radiusMetres = geometry.Radius;
+                    suspensionDistance = geometry.SuspensionDistance;
+                    suspensionAxis = (geometry.DownX, geometry.DownY, geometry.DownZ); // the collider's own down: the suspension need not run along the part's -Y
+                }
+
                 spec = new WheelSpec(
                     wheelName,
                     radiusMetres,
@@ -243,7 +257,11 @@ public static class WheelPartData
                     stressTolerance,
                     impactTolerance,
                     damagedTransformName,
-                    undamagedTransformName);
+                    undamagedTransformName,
+                    string.Equals(FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeySpinAxisZ)?.Trim(), "True", StringComparison.OrdinalIgnoreCase),
+                    TryGetDouble(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeySpinScale, 1.0),
+                    modelCollider,
+                    suspensionAxis);
                 return true;
             }
         }

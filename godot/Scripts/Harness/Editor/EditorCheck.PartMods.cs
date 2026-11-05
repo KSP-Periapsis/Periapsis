@@ -49,6 +49,17 @@ public sealed partial class EditorCheck
     /// framed on the last part from two sides and a picture taken of each (<c>editor-part-&lt;name&gt;-a.png</c>, <c>-b.png</c>); the JSON lists each part's visible meshes with their material and
     /// texture. Failing only when a part is not placed.
     /// </summary>
+    /// <summary>The two camera azimuths of <c>-mods-shots</c> (degrees; default 40 and 220), <c>-mods-az a,b</c> (plan 1484: a side view needs 90 and 270).</summary>
+    private static (double A, double B) ShotAzimuths
+    {
+        get
+        {
+            var text = FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-az")?.Split(',');
+            return text is { Length: 2 } && double.TryParse(text[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var a)
+                && double.TryParse(text[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var b) ? (a, b) : (40.0, 220.0);
+        }
+    }
+
     private void AddPartShotsScript(string names)
     {
         var report = new List<object>();
@@ -78,7 +89,7 @@ public sealed partial class EditorCheck
                 Check(Editor.Draft.Entries.Count == stack.Length, file + ": the stack must be placed, entries=" + Editor.Draft.Entries.Count);
                 var bounds = BoundsOf(stack.Length > 2 ? stack.Length - 2 : stack.Length - 1); // a part with one below it is the one in the picture
                 var size = (bounds.Max - bounds.Min).Magnitude;
-                Aim(Centre(bounds), Az(40), Math.Max(1.0, size * 1.5));
+                Aim(Centre(bounds), Az(ShotAzimuths.A), Math.Max(1.0, size * 1.5));
                 FlowCheckInput.Motion(View, new Vector2(40, 600)); // off the part: no hover highlight in the picture
             });
             Wait(0.5);
@@ -87,7 +98,7 @@ public sealed partial class EditorCheck
                 Shot("editor-part-" + file + "-a.png");
                 var bounds = BoundsOf(stack.Length > 2 ? stack.Length - 2 : stack.Length - 1);
                 var size = (bounds.Max - bounds.Min).Magnitude;
-                Aim(Centre(bounds), Az(220), Math.Max(1.0, size * 1.5));
+                Aim(Centre(bounds), Az(ShotAzimuths.B), Math.Max(1.0, size * 1.5));
                 FlowCheckInput.Motion(View, new Vector2(40, 600));
             });
             Wait(0.5);

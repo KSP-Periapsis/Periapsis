@@ -292,7 +292,13 @@ public static class DemoEngineModule
                 ReadBool(child, "throttleLocked"),
                 !(child.GetValues("allowShutdown") is { Count: > 0 } allowVals
                     && string.Equals(allowVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase)),
-                TryGetDouble(child, Periapsis.Data.Parts.Modules.ModuleEngineTuning.EcRateKey, out var ecFull) && ecFull > 0 ? ecFull : null));
+                TryGetDouble(child, Periapsis.Data.Parts.Modules.ModuleEngineTuning.EcRateKey, out var ecFull) && ecFull > 0 ? ecFull : null,
+                // Plan 1484: a Firespitter engine's rotor model (the keys its adapted node carries).
+                TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyRise, out var fsRise)
+                    ? new RpmSpoolSpec(fsRise, TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyBrake, out var fsBrake) ? fsBrake : 0.0,
+                        TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyDrain, out var fsDrain) ? fsDrain : 0.0,
+                        ModuleCurves.TryRead(child, Periapsis.Data.Parts.Modules.FsRpm.ThrottleCurveNode))
+                    : null));
             if (firstOnly)
                 break;
         }

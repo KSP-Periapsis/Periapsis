@@ -61,7 +61,9 @@ public readonly record struct LookConstraintSpec(string Rotator, string Target);
 /// above <paramref name="MinThrustBlur"/> (a share 0..1 of thrust), where the <paramref name="Blurred"/> transform is shown and turned at <paramref name="BlurredRpm"/>; the rotor itself then turns <paramref name="BlurFactor"/> times faster.
 /// <paramref name="SpoolSeconds"/> is how long the rotor takes to come up to speed or stop.
 /// </summary>
-public sealed record PropSpinSpec(string Rotor, IReadOnlyList<string> Blades, string? Blurred, double AxisX, double AxisY, double AxisZ, double RotorRpm, double BlurredRpm, double BlurFactor, double SpoolSeconds, double MinThrustBlur);
+/// <param name="Firespitter">Plan 1484: a <c>FSplanePropellerSpinner</c> rotor: it follows the engine's normalised RPM (the <c>@engineRpm</c> scalar, else a spool toward running), turns <c>RotorRpm * 60 * rpm</c> degrees a second, and above <paramref name="MinThrustBlur"/> (here an RPM share) swaps to the blurred transforms.</param>
+/// <param name="DuplicatedBlades">Plan 1484: with <paramref name="Firespitter"/>, the blurred transforms are copies that sit beside the blades; the rotor itself then turns at <c>BlurredRpm * 60 * (1 + 5 * rpm)</c> degrees a second instead of a separate disc turning.</param>
+public sealed record PropSpinSpec(string Rotor, IReadOnlyList<string> Blades, string? Blurred, double AxisX, double AxisY, double AxisZ, double RotorRpm, double BlurredRpm, double BlurFactor, double SpoolSeconds, double MinThrustBlur, bool Firespitter = false, bool DuplicatedBlades = false);
 
 /// <summary>Plan 1447: the scalar ids the session itself writes into <c>DemoFreePlaySession.ModuleScalars</c> (besides the colour animators' own <c>moduleID</c>s).</summary>
 public static class ModuleScalarIds
@@ -74,6 +76,9 @@ public static class ModuleScalarIds
 
     /// <summary>Plan 1464: the part's engine output 0..1 (of its full thrust, after the limiter and the hover assist); read by a rotor spinner.</summary>
     public const string EngineThrust = "@engineThrust";
+
+    /// <summary>Plan 1484: a <c>FSengine</c>'s own rotor speed 0..1, which winds up and down by itself; read by a Firespitter propeller spinner.</summary>
+    public const string EngineRpm = "@engineRpm";
 
     /// <summary>Plan 1452: the most nozzles of one RCS block a glow is made for (the shipped blocks have 1 to 4).</summary>
     public const int RcsNozzleCap = 8;

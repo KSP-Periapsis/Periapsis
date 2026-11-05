@@ -73,6 +73,7 @@ public sealed partial class DemoFreePlaySession
             {
                 own.Remove(Periapsis.Data.Parts.ModuleScalarIds.EngineRunning);
                 own.Remove(Periapsis.Data.Parts.ModuleScalarIds.EngineThrust);
+                own.Remove(Periapsis.Data.Parts.ModuleScalarIds.EngineRpm);
             }
         _spinScalarParts.Clear();
         if (_partCatalogueByName is not { } catalogue || World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex] is not { AssemblyParts: { Count: > 0 } parts } entry)
@@ -101,6 +102,10 @@ public sealed partial class DemoFreePlaySession
                 _moduleScalars[id] = own = new Dictionary<string, double>(StringComparer.Ordinal);
             own[Periapsis.Data.Parts.ModuleScalarIds.EngineRunning] = running ? 1.0 : 0.0;
             own[Periapsis.Data.Parts.ModuleScalarIds.EngineThrust] = thrust;
+            if (_engineRpm.TryGetValue(id, out var rotorSpeed))
+                own[Periapsis.Data.Parts.ModuleScalarIds.EngineRpm] = rotorSpeed; // plan 1484
+            else
+                own.Remove(Periapsis.Data.Parts.ModuleScalarIds.EngineRpm);
             _spinScalarParts.Add(id);
         }
     }

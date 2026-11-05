@@ -7206,13 +7206,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// frame, or null when they cancel out (or there are none). Shared by the contact elements and the
     /// runway spawn (plan 088).
     /// </summary>
-    private static Vec3? WheelConsensusDown(IReadOnlyList<CraftAssemblyPart> wheelParts)
+    private static Vec3? WheelConsensusDown(IReadOnlyList<CraftAssemblyPart> wheelParts, IReadOnlyDictionary<string, Data.Parts.WheelSpec>? specs)
     {
         var consensus = Vec3.Zero;
         foreach (var part in wheelParts)
-            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
+            consensus += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(WheelLocalDown(part, specs)))).Normalized;
         return consensus.SqrMagnitude > 1e-12 ? consensus.Normalized : null;
     }
+
+    /// <summary>
+    /// The direction a wheel's suspension acts in the part's own frame: its <c>-Y</c> ([H]), unless the wheel's model says otherwise (a Firespitter wheel's collider has its own down, plan 1484:
+    /// the biplane gear hangs down the part's <c>-Z</c>).
+    /// </summary>
+    private static Vec3 WheelLocalDown(CraftAssemblyPart part, IReadOnlyDictionary<string, Data.Parts.WheelSpec>? specs) =>
+        part.PartName is { } name && specs is not null && specs.TryGetValue(name, out var spec) && spec.SuspensionAxisLocal is { } axis ? new Vec3(axis.X, axis.Y, axis.Z) : -Vec3.UnitY;
 
     /// <summary>
     /// Plan 088: a wheel consensus more than this far from body -Z (assembly -Y) turns the runway
@@ -7231,7 +7238,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (world.Vessels.Count == 0 || world.Vessels[0].AssemblyParts is not { Count: > 0 } parts)
             return null;
         var wheelParts = SelectWheelParts(parts, wheelsByPartName, world.Vessels[0].DeployStates, world.Vessels[0].BrokenParts);
-        if (wheelParts.Count == 0 || WheelConsensusDown(wheelParts) is not { } down)
+        if (wheelParts.Count == 0 || WheelConsensusDown(wheelParts, wheelsByPartName) is not { } down)
             return null;
         var cosLimit = System.Math.Cos(RunwayWheelOverrideDegrees * System.Math.PI / 180.0);
         return Vec3.Dot(down, -Vec3.UnitZ) < cosLimit ? down : null;
@@ -8194,7 +8201,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var share = mass / wheelParts.Count;
 
         // Risk 8 consensus: the normalised mean of every element's part-local down.
-        var consensusDown = WheelConsensusDown(wheelParts);
+        var consensusDown = WheelConsensusDown(wheelParts, _wheelsByPartName);
 
         var elements = new ContactElement[wheelParts.Count];
         fallbacks = 0;
@@ -8207,13 +8214,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (!axes.TryGetValue(part.PartInstanceId, out var axis))
             {
                 // [H] the suspension runs along the part's own local down.
-                axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
+                axis = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(WheelLocalDown(part, _wheelsByPartName)))).Normalized;
                 if (consensusDown is { } down && Vec3.Dot(axis, down) < cosLimit)
                     axis = down.Normalized;
                 axes[part.PartInstanceId] = axis;
             }
 
-            var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(-Vec3.UnitY))).Normalized;
+            var partDown = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(WheelLocalDown(part, _wheelsByPartName)))).Normalized;
             if ((axis - partDown).Magnitude > 1e-9)
                 fallbacks++;
 
@@ -9609,6 +9616,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     /// <summary>Output fraction (of the engine's unlimited maximum) of each spooling engine, by part instance id.</summary>
     private readonly Dictionary<string, double> _engineSpool = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 1484: the rotor speed share (0..1) of each Firespitter engine (<see cref="Periapsis.Data.Parts.Modules.FsRpm"/>), by part instance id; its output fraction is in <see cref="_engineSpool"/>.</summary>
+    private readonly Dictionary<string, double> _engineRpm = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 1484: the rotor speed share of a Firespitter engine part (0..1), or null for any other part (harness and tests).</summary>
+    public double? EngineRpm(string partInstanceId) => _engineRpm.TryGetValue(partInstanceId, out var rpm) ? rpm : null;
     private bool _engineSpoolSeeded;
     private double _engineSpoolSeedThrottle;
 
@@ -9619,6 +9632,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private void ResetEngineSpool(double throttle)
     {
         _engineSpool.Clear();
+        _engineRpm.Clear();
         _engineSpoolSeeded = false;
         _engineSpoolSeedThrottle = System.Math.Clamp(throttle, 0.0, 1.0);
     }
@@ -9652,7 +9666,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             if (part.PartName is null || !activated.Contains(part.PartInstanceId)
                 || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
-                || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null || !spec.ThrottleLocked)
+                || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null || !(spec.ThrottleLocked || spec.Rpm is not null)) // plan 1484: a Firespitter engine winds up at zero throttle too
                 continue;
             found = true;
             break;
@@ -9706,6 +9720,26 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
                 var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
                     ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+                // Plan 1484: a Firespitter engine winds its own rotor up and down; the thrust is the throttle times the rotor share, the fuel follows the throttle alone.
+                if (spec.Rpm is { } rotor)
+                {
+                    double rpm;
+                    if (_engineRpm.TryGetValue(part.PartInstanceId, out var knownRpm))
+                        rpm = knownRpm;
+                    else
+                        rpm = seeding && live && _engineSpoolSeedThrottle > 0.0 ? 1.0 : 0.0; // resumed flight under throttle: already wound up (a fresh launch's first activation starts cold)
+                    rpm = Periapsis.Data.Parts.Modules.FsRpm.NextRpm(rpm, live, 1.0, throttle, rotor.RisePerSecond, rotor.BrakePerSecond, rotor.DrainPerSecond, deltaTime);
+                    _engineRpm[part.PartInstanceId] = rpm;
+                    var share = Periapsis.Data.Parts.Modules.FsRpm.ThrustShare(rpm, throttle, rotor.ThrottleCurve) * limit;
+                    _engineSpool[part.PartInstanceId] = share;
+                    (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
+                    anySpool = true;
+                    var rotorWeight = spec.MaxThrustNewtons * limit;
+                    weightSum += rotorWeight;
+                    weighted += rotorWeight * (limit > 0 ? share / limit : 0.0);
+                    fuelWeighted += rotorWeight * (live ? Periapsis.Data.Parts.Modules.FsRpm.ThrustShare(1.0, throttle, rotor.ThrottleCurve) : 0.0);
+                    continue;
+                }
                 // Plan 411: a throttle-locked engine (a solid booster) ignores the throttle; its thrust limiter is the only dial.
                 var partThrottle = hovering ? Periapsis.Data.Parts.Modules.HoverControllerDefinition.Throttle(climbRate, hoverTarget) : throttle; // plan 1464
                 var target = live ? (spec.ThrottleLocked ? 1.0 : partThrottle) * limit : 0.0;
@@ -9759,7 +9793,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
             if (gone is not null)
                 foreach (var id in gone)
+                {
                     _engineSpool.Remove(id);
+                    _engineRpm.Remove(id);
+                }
         }
 
         // Plan 225: a group with no spooling engine, in a vessel where another group spools, follows the vessel
@@ -9938,11 +9975,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // plan 458: a running rotor engine's alternator makes its charge while the rotor spins (the rotor engines carry no ModuleEngines, so they are not in the burning set).
         foreach (var rotorEngine in _rotorEngineFractions)
             _engineThrustFractions[rotorEngine.Key] = rotorEngine.Value;
+        // Plan 1484: a Firespitter engine's alternator follows the rotor's speed (the published module asks for charge by the normalised RPM), idling or not.
+        foreach (var rotor in _engineRpm)
+            _engineThrustFractions[rotor.Key] = rotor.Value;
         if (_burningEnginePartIds.Count == 0)
             return _engineThrustFractions;
         var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);
         foreach (var id in _burningEnginePartIds)
         {
+            if (_engineRpm.ContainsKey(id))
+                continue;
             var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(id, out var l) ? l : 1.0;
             // A spooled engine reports what it is actually delivering (plan 092); the rest follow the throttle.
             var fraction = _engineSpool.TryGetValue(id, out var output)

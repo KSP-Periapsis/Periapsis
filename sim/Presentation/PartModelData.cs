@@ -131,6 +131,19 @@ public sealed record PartModelData(
                 }
             }
 
+            // Plan 1484: the wheel collider numbers of the Firespitter wheels (radius, travel), read from their models and handed to the definitions.
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                try
+                {
+                    FirespitterWheelGeometry.Resolve(parts, installRoot);
+                }
+                catch (Exception)
+                {
+                    // A wheel whose model cannot be read keeps the module's placeholder radius.
+                }
+            }
+
             // Plan 432: the robotic joints (21 servo and rotor models). Read after the others, from the same extraction cache; 21 small models.
             if (!string.IsNullOrEmpty(installRoot))
             {

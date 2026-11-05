@@ -297,7 +297,8 @@ public static class MuMeshExtractor
 
                 if (tag is 26 or 27 or 28 or 29 or 30)
                 {
-                    var size = tag switch { 26 => 21, 29 => 84, 30 => 45, _ => 29 };
+                    // Plan 1484: a wheel collider is 80 bytes incl. tag (it was 84: the object's own close marker was read as its last word, so the objects after it became its children).
+                    var size = tag switch { 26 => 21, 29 => 80, 30 => 45, _ => 29 };
                     if (r.Remaining < size)
                     {
                         error = $"tag {tag} truncated";
@@ -436,8 +437,9 @@ public static class MuMeshExtractor
                 r.Skip(29 - 4);
                 return true;
             case 29:
+                // Plan 1484: a wheel collider, 80 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it.
                 r.ReadUInt32();
-                r.Skip(84 - 4);
+                r.Skip(80 - 4);
                 return true;
             case 30:
                 r.ReadUInt32();

@@ -412,8 +412,9 @@ public static class MuTextureTableReader
                 r.Skip(29 - 4);
                 return true;
             case 29:
+                // Plan 1484: a wheel collider, 80 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it (docs/02 section 8.8, as for the camera).
                 r.ReadUInt32();
-                r.Skip(84 - 4);
+                r.Skip(80 - 4);
                 return true;
             case 30:
                 // Plan 403: a camera, 45 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it.

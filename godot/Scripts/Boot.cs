@@ -156,6 +156,7 @@ public partial class Boot : Node3D
     private FuelFlowCheck? _fuelFlowCheck;
     private TransferCheck? _transferCheck;
     private GlowCheck? _glowCheck;
+    private FirespitterCheck? _firespitterCheck;
     private Iva.IvaCheck? _ivaCheck;
     private SoundCheck? _soundCheck;
     private FlightSound? _sound;
@@ -510,7 +511,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !FirespitterCheck.IsScenario(harnessScenario) && !Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
             GD.PushError($"-harness must be selftest, grasscolour, quicksave, tick-smooth, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, kal, partwindow,messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, wreck, crash, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
@@ -1204,6 +1205,8 @@ public partial class Boot : Node3D
             _transferCheck = new TransferCheck(_session, _hud, _vessel, SaveShot, outDir, () => _harness!.FinishNow());
         if (GlowCheck.IsScenario(harnessScenario))
             _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
+        if (FirespitterCheck.IsScenario(harnessScenario))
+            _firespitterCheck = new FirespitterCheck(_session, _vessel, _camera, SaveShot, outDir);
         if (Iva.IvaCheck.IsScenario(harnessScenario))
             _ivaCheck = new Iva.IvaCheck(harnessScenario ?? "", roots.InstallRoot, Log, _session, _iva!, _input!, _hud!, _camera!, _vessel!, () => _harness!.FinishNow(), SaveShot, outDir);
         if (SoundCheck.IsScenario(harnessScenario))
@@ -2082,6 +2085,7 @@ public partial class Boot : Node3D
             _fuelFlowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _transferCheck?.DriveBeforeStep(_harness.SimSeconds);
             _glowCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _firespitterCheck?.DriveBeforeStep(_harness.SimSeconds);
             _soundCheck?.DriveBeforeStep(_harness.SimSeconds);
             _asymPhysicsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2129,6 +2133,7 @@ public partial class Boot : Node3D
             _mapCheck?.Sample(_harness.SimSeconds);
             _landingCheck?.Sample(_harness.SimSeconds);
             if (_landingCheck is { Failed: true }) _harnessFailed = true;
+            if (_firespitterCheck is { Failed: true }) _harnessFailed = true;
             _manoeuvreCheck?.Sample(_harness.SimSeconds);
             _effectsCheck?.Sample(frame, _harness.SimSeconds);
             _mirrorCheck?.Sample(frame, _harness.SimSeconds);
@@ -2145,6 +2150,7 @@ public partial class Boot : Node3D
             _fuelFlowCheck?.Sample(_harness.SimSeconds);
             _transferCheck?.Sample(_harness.SimSeconds);
             _glowCheck?.Sample(_harness.SimSeconds, frame);
+            _firespitterCheck?.Sample(_harness.SimSeconds, frame);
             _ivaCheck?.Sample(_harness.SimSeconds);
             _soundCheck?.Sample(_harness.SimSeconds, frame);
             _precisionCheck?.Sample(_harness.SimSeconds, frame);
@@ -2418,7 +2424,7 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
+                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _firespitterCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
         if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _fuelFlowCheck is { Failed: true } || _transferCheck is { Failed: true } || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })

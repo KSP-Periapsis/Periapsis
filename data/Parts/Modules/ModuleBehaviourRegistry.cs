@@ -43,6 +43,9 @@ public static class ModuleBehaviourRegistry
         // Plan 1464: the Near Future Aeronautics' plugin modules (hover assist, rotor spinner, intake door) and the SCANsat resource display.
         foreach (var definition in AeronauticsModules.All)
             map[definition.Name] = definition;
+        // Plan 1484: Firespitter's engine, propeller, alternator and wheel modules.
+        foreach (var definition in FirespitterModules.All)
+            map[definition.Name] = definition;
         // Plan 1476: DMagic Orbital Science's experiment modules.
         foreach (var definition in DMagicScienceModules.All)
             map[definition.Name] = definition;
@@ -88,7 +91,7 @@ public static class ModuleBehaviourRegistry
         var table = _byName;
         foreach (var child in p.SourceNode.Nodes)
             if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition))
-                foreach (var spec in definition.PropSpins(child))
+                foreach (var spec in definition.PropSpins(child, p.SourceNode))
                     (list ??= new List<PropSpinSpec>()).Add(spec);
         return list is null ? Array.Empty<PropSpinSpec>() : list;
     });

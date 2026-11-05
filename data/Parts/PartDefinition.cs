@@ -319,6 +319,12 @@ public sealed class PartDefinition
     /// <summary>Where each config <c>NODE</c> block's model object stands (plan 753), by node name, or null until <see cref="DynamicNodesData.ResolvePoints"/> read the model.</summary>
     public IReadOnlyDictionary<string, DynamicNodePoint>? DynamicNodePoints { get; private set; }
 
+    /// <summary>Plan 1484: the wheel collider numbers read from the part's model (a Firespitter wheel's radius and travel), or null until <see cref="FirespitterWheelGeometry.Resolve"/> read the model.</summary>
+    public WheelModelGeometry? WheelModelGeometry { get; private set; }
+
+    /// <summary>Gives the definition its wheel's model geometry (plan 1484; called by <see cref="FirespitterWheelGeometry.Resolve"/>).</summary>
+    public void SetWheelModelGeometry(WheelModelGeometry geometry) => WheelModelGeometry = geometry;
+
     /// <summary>Gives the definition the positions of its dynamic nodes (plan 753; called once by <see cref="DynamicNodesData.ResolvePoints"/>).</summary>
     public void SetDynamicNodePoints(IReadOnlyDictionary<string, DynamicNodePoint> points)
     {

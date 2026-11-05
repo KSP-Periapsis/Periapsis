@@ -32,17 +32,21 @@ public class WheelColliderPoseTests
 
         // Written down by hand from the stock model: the root object "Small" has one child "WheelCollider" at (0.025, -0.9306, -0.3983)
         // with identity rotation and scale 1; below it "Small" (scale 0.9) holds the gear. The part names it by wheelColliderTransformName.
+        // Plan 1484: "Small" is the collider's sibling. It was read as its child (the collider chunk is 80 bytes, the reader took 84 and lost the object's close marker),
+        // and this rule existed to undo the collider's offset on it; with the tree right the collider has nothing below it, so the rule changes only the collider.
         var before = original.Children.Single(c => c.Name == "WheelCollider");
         Assert.Equal(-0.93057567f, before.Position[1], 5);
         Assert.Equal(0.025f, before.Position[0], 3);
+        Assert.Empty(before.Children);
+        var gear = original.Children.Single(c => c.Name == "Small");
+        Assert.Equal(0.9f, gear.Scale[0], 5);
 
         var neutral = WheelColliderPose.Neutralise(original, def);
         var after = neutral.Children.Single(c => c.Name == "WheelCollider");
         Assert.Equal(new float[] { 0f, 0f, 0f }, after.Position);
         Assert.Equal(new float[] { 0f, 0f, 0f, 1f }, after.Rotation);
         Assert.Equal(before.Scale, after.Scale);            // scale is left alone
-        Assert.Same(before.Children[0], after.Children[0]); // what hangs below is shared and unchanged
-        Assert.Equal(0.9f, after.Children[0].Scale[0], 5);
+        Assert.Same(gear, neutral.Children.Single(c => c.Name == "Small")); // the gear is shared and unchanged
         // The input is never changed.
         Assert.Equal(-0.93057567f, before.Position[1], 5);
         Assert.NotSame(original, neutral);

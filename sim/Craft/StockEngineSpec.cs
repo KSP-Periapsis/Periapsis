@@ -16,6 +16,12 @@ namespace Periapsis.Sim.Craft;
 public readonly record struct PropellantEntry(string Name, double Ratio, bool IgnoreForIsp = false);
 
 /// <summary>
+/// Plan 1484: the rotor model of a Firespitter engine (<see cref="Periapsis.Data.Parts.Modules.FsRpm"/>): the rotor speed share winds up by <paramref name="RisePerSecond"/> while the engine runs and down by
+/// <paramref name="BrakePerSecond"/> + throttle * <paramref name="DrainPerSecond"/> otherwise, and the thrust is the throttle (times <paramref name="ThrottleCurve"/>) times that share. Null on a stock engine.
+/// </summary>
+public sealed record RpmSpoolSpec(double RisePerSecond, double BrakePerSecond, double DrainPerSecond, HermiteCurve? ThrottleCurve);
+
+/// <summary>
 /// Parsed stock engine specification from a ModuleEngines / ModuleEnginesFX block.
 /// All values are data literals from the PART cfg (docs/18 §3–§5).
 /// <para>
@@ -52,7 +58,8 @@ public sealed record StockEngineSpec(
     double? FlowMultCap = null,
     bool ThrottleLocked = false,
     bool AllowShutdown = true,
-    double? EcRateAtFull = null)
+    double? EcRateAtFull = null,
+    RpmSpoolSpec? Rpm = null)
 {
     // Plan 1398: a module's setting tunes the engine (ModuleEngineTuning): the key says how much electric charge a second the engine draws at full flow, whatever the propellant ratios say.
     /// <summary>Max thrust in newtons.</summary>

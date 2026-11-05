@@ -63,8 +63,8 @@ public class ModCompatibilityDocTests
         };
         var block = ModCompatibilityDoc.Block(rows);
         Assert.Contains("| `SCANsat` | 21.1.0.0 | Works | 20 | 0 | none |", block);
-        Assert.Contains("| `Firespitter` | 7.17.0 | Broken | 83 | 59 | `FSwing` (4) |", block);
-        Assert.Contains("2 mod folders: Works 1, Works with gaps 0, Broken 1, Not loaded 0. Parts 103, of which 59 declare a module with no behaviour.", block);
+        Assert.Contains("| `Firespitter` | 7.17.0 | Works with gaps | 83 | 59 | `FSwing` (4) |", block);
+        Assert.Contains("2 mod folders: Works 1, Works with gaps 1, Broken 0, Not loaded 0. Parts 103, of which 59 declare a module with no behaviour.", block);
     }
 
     [Fact]

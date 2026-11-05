@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 43 |
+| Plugin modules with a behaviour (module registry) | 54 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -99,6 +99,17 @@ never makes a part fail to load.
 | `DMUniversalStorageSolarCollector` | DMagic Orbital Science | Same as DMSolarCollector | the DMModuleScienceAnimate keys |
 | `DMXRayDiffract` | DMagic Orbital Science | Same as DMModuleScienceAnimate; the drill's ground contact is the experiment's landed situation | the DMModuleScienceAnimate keys |
 | `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
+| `FSalternator` | Firespitter | Stock equivalent: an alternator making chargeRate times 50 a second (the module asks for it every fixed step) at the rotor's speed | resourceName, chargeRate |
+| `FSengine` | Firespitter | Stock equivalent: a stock engine (thrust, thrust transform, propellant rows with the intake air flagged as on the jets, an Isp that gives the published fuel flow, speed and density curves in Mach and density ratio) plus the rotor model: the rotor winds up by powerProduction a second while fed, down by engineBrake plus throttle times powerDrain, and the thrust is throttle times throttleThrust times the rotor share | maxThrust, maxRPM, thrustTransformName, powerProduction, engineBrake, powerDrain, velocityLimit, fuelConsumption, atmosphericThrust, throttleThrust, resources |
+| `FSengineMenuCleaner` | Firespitter | Accepted: hides stock engine and intake rows of the part window, nothing to follow | none |
+| `FSinfoPopup` | Firespitter | Accepted: a pop-up window of part information, nothing to follow | none |
+| `FSinputVisualizer` | Firespitter | Accepted: a pop-up window of the control input, nothing to follow | none |
+| `FSmaintenanceInfo` | Firespitter | Accepted: the cockpit's maintenance counters, nothing to follow | none |
+| `FSpartDirectionGuide` | Firespitter | Accepted: guide lines in the editor, nothing to follow | none |
+| `FSplanePropellerSpinner` | Firespitter | State driver: the propeller transform turns about its Z with the engine's rotor speed, blades swap for the blur copies or a disc above the fade-in share (heads turn the transforms) | propellerName, rotationSpeed, useRotorDiscSwap, rotorDiscName, rotorDiscSpeed, rotorDiscFadeInStart, duplicatedBlades, blade1 to blade6, spinUpTime |
+| `FSradarAltitude` | Firespitter | Accepted: a part window row of the radar altitude, which is not shown (the flight data has the altitude) | none |
+| `FSwheel` | Firespitter | Stock equivalent: a wheel (free, or motorised with a torque curve) with suspension, brakes and a retract clip when the config names one; radius, travel and the direction of the suspension come from the wheel collider chunk of the model; the mesh rolls about its Z at rotationAdjustment over 6 of the true roll | wheelColliderName, wheelMeshName, hasMotor, motorTorque, maxSpeed, brakeTorque, rotationAdjustment, animationName |
+| `FSwheelAlignment` | Firespitter | Accepted: an editor guide (lines and angles), nothing to follow | none |
 | `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
 | `ModuleAdvancedColorChanger` | Near Future Spacecraft | Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module | shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes |
 | `ModuleAdvancedLookAtConstraint` | Deployable Engines and Near Future | Model constraint: a transform is aimed at another every frame (the Near Future engines' mount links) | CONSTRAINLOOKFX { rotatorsName, targetName } |

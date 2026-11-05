@@ -24,6 +24,8 @@ public sealed partial class PartSpinNodes : Node3D
         public Vector3 Origin;
         public List<Node3D> Blades = new();
         public Node3D? Blurred;
+        /// <summary>Plan 1484: every transform of the blurred name (a Firespitter propeller with duplicated blades has one blur copy beside each blade); <see cref="Blurred"/> is the first.</summary>
+        public List<Node3D> BlurredAll = new();
         public Basis BlurredRestRotation;
         public Vector3 BlurredRestScale;
         public Vector3 BlurredOrigin;
@@ -93,7 +95,9 @@ public sealed partial class PartSpinNodes : Node3D
                 {
                     rotor.Blurred = blurred[0];
                     Split(rotor.Blurred.Transform, out rotor.BlurredRestRotation, out rotor.BlurredRestScale, out rotor.BlurredOrigin);
-                    rotor.Blurred.Visible = false;
+                    rotor.BlurredAll = blurred;
+                    foreach (var copy in blurred)
+                        copy.Visible = false;
                 }
             }
             node._rotors.Add(rotor);
@@ -123,11 +127,12 @@ public sealed partial class PartSpinNodes : Node3D
         var scalars = _scalars?.Invoke();
         var running = scalars is not null && scalars.TryGetValue(ModuleScalarIds.EngineRunning, out var run) && run > 0.5;
         var thrust = scalars is not null && scalars.TryGetValue(ModuleScalarIds.EngineThrust, out var t) ? t : 0.0;
+        double? rpm = scalars is not null && scalars.TryGetValue(ModuleScalarIds.EngineRpm, out var r) ? r : null; // plan 1484
         foreach (var rotor in _rotors)
         {
             if (!GodotObject.IsInstanceValid(rotor.Node))
                 continue;
-            var step = PropSpinRules.Next(rotor.Spec, new PropSpinRules.State(rotor.Spool, rotor.IsBlurred, rotor.Angle, rotor.BlurredAngle), running, thrust, delta);
+            var step = PropSpinRules.Next(rotor.Spec, new PropSpinRules.State(rotor.Spool, rotor.IsBlurred, rotor.Angle, rotor.BlurredAngle), running, thrust, delta, rpm);
             rotor.Spool = step.Spool;
             rotor.Angle = step.Angle;
             rotor.BlurredAngle = step.BlurredAngle;
@@ -137,11 +142,12 @@ public sealed partial class PartSpinNodes : Node3D
                 foreach (var blade in rotor.Blades)
                     if (GodotObject.IsInstanceValid(blade))
                         blade.Visible = !rotor.IsBlurred;
-                if (rotor.Blurred is { } disc && GodotObject.IsInstanceValid(disc))
-                    disc.Visible = rotor.IsBlurred;
+                foreach (var disc in rotor.BlurredAll)
+                    if (GodotObject.IsInstanceValid(disc))
+                        disc.Visible = rotor.IsBlurred;
             }
             Write(rotor.Node, rotor.RestRotation, rotor.RestScale, rotor.Origin, rotor.Spec, rotor.Angle);
-            if (rotor.Blurred is { } blurred && GodotObject.IsInstanceValid(blurred))
+            if (!rotor.Spec.DuplicatedBlades && rotor.Blurred is { } blurred && GodotObject.IsInstanceValid(blurred))
                 Write(blurred, rotor.BlurredRestRotation, rotor.BlurredRestScale, rotor.BlurredOrigin, rotor.Spec, rotor.BlurredAngle);
         }
     }

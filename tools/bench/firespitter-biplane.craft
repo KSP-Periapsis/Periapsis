@@ -1,0 +1,148 @@
+ship = Firespitter Biplane
+version = 1.12.5
+description = A biplane of Firespitter parts for the firespitter harness scenario (plan 1484): cockpit, engine, tail fuselage and a pair of gear. Needs the Firespitter mod.
+type = SPH
+size = 2,3,4
+PART
+{
+	part = FS_BiplaneCockpit_100
+	partName = Part
+	pos = 0,2,0
+	attPos = 0,0,0
+	attPos0 = 0,2,0
+	rot = 0.707106829,0,0,0.707106829
+	attRot = 0,0,0,1
+	attRot0 = 0.707106829,0,0,0.707106829
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = FS_BiplaneEngine_101
+	link = FS_BiplaneTailFuselage_102
+	link = FSbiplaneGear_103
+	link = FSbiplaneGear_104
+	attN = top,FS_BiplaneEngine_101
+	attN = bottom,FS_BiplaneTailFuselage_102
+}
+PART
+{
+	part = FS_BiplaneEngine_101
+	partName = Part
+	pos = 0,2,0.714
+	attPos = 0,0,0
+	attPos0 = 0,0,0
+	rot = 0.707106829,0,0,0.707106829
+	attRot = 0,0,0,1
+	attRot0 = 0.707106829,0,0,0.707106829
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = 0
+	resPri = 0
+	dstg = 0
+	sidx = 0
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = FS_BiplaneCockpit_100
+	attN = top,FS_BiplaneCockpit_100
+	RESOURCE
+	{
+		name = IntakeAir
+		amount = 0
+		maxAmount = 15
+		flowState = True
+		isTweakable = False
+		hideFlow = False
+		isVisible = False
+		flowMode = Both
+	}
+}
+PART
+{
+	part = FS_BiplaneTailFuselage_102
+	partName = Part
+	pos = 0,2,-0.425
+	attPos = 0,0,0
+	attPos0 = 0,0,0
+	rot = 0.707106829,0,0,0.707106829
+	attRot = 0,0,0,1
+	attRot0 = 0.707106829,0,0,0.707106829
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = FS_BiplaneCockpit_100
+	attN = top,FS_BiplaneCockpit_100
+}
+PART
+{
+	part = FSbiplaneGear_103
+	partName = Part
+	pos = 0.35,1.85,0.9
+	attPos = 0,0,0
+	attPos0 = 0,0,0
+	rot = -0.5,-0.5,-0.5,0.5
+	attRot = 0,0,0,1
+	attRot0 = -0.5,-0.5,-0.5,0.5
+	mir = 1,-1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	srfN = srfAttach,FS_BiplaneCockpit_100
+}
+PART
+{
+	part = FSbiplaneGear_104
+	partName = Part
+	pos = -0.35,1.85,0.9
+	attPos = 0,0,0
+	attPos0 = 0,0,0
+	rot = -0.5,-0.5,-0.5,0.5
+	attRot = 0,0,0,1
+	attRot0 = -0.5,-0.5,-0.5,0.5
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	srfN = srfAttach,FS_BiplaneCockpit_100
+}
