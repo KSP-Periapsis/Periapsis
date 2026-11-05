@@ -38,36 +38,6 @@ public sealed class GraphicsRulesTests
         Assert.Equal("1920x1080", ResolutionRules.Format(1920, 1080));
     }
 
-    [Theory]
-    [InlineData(5.0, 5)]
-    [InlineData(4.01, 5)]
-    [InlineData(0.2, 1)]
-    [InlineData(0.0, 0)]
-    [InlineData(-1.0, 0)]
-    public void CountdownLabel_RoundsUp(double remaining, int label) => Assert.Equal(label, ResolutionRules.CountdownLabelSeconds(remaining));
-
-    [Fact]
-    public void Countdown_ExpiresOnceAndStopsAfterAnAnswer()
-    {
-        var c = new RevertCountdown();
-        Assert.False(c.Tick(4.9));
-        Assert.True(c.Running);
-        Assert.True(c.Tick(0.2));
-        Assert.Equal(RevertCountdown.State.Expired, c.Current);
-        Assert.False(c.Tick(1.0));
-        c.Confirm();
-        Assert.Equal(RevertCountdown.State.Expired, c.Current);
-
-        var kept = new RevertCountdown();
-        kept.Confirm();
-        Assert.False(kept.Tick(100.0));
-        Assert.Equal(RevertCountdown.State.Confirmed, kept.Current);
-
-        var reverted = new RevertCountdown(2.0);
-        reverted.Revert();
-        Assert.Equal(RevertCountdown.State.Reverted, reverted.Current);
-    }
-
     [Fact]
     public void GodotSettings_ShadowLevelAndResolutionRoundTrip_AndLegacyShadowsKeyMeansLow()
     {

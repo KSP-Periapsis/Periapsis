@@ -38,12 +38,11 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
     private const string GameName = "Settings harness game";
     private const double ScaleChosen = 1.5;
     private const double MasterChosen = 0.5;
-    private const double RevertWaitSeconds = 5.6;
 
     private enum Step
     {
         WaitMenu, WaitHub, Launched, MenuOpened, ControlsListening, ControlsBound, ConflictListening, ConflictBound, EscapeListening,
-        EscapeCancelled, GraphicsPage, GraphicsScrolled, ResolutionPrepared, ResolutionPicked, ResolutionAgain, ResolutionKept, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
+        EscapeCancelled, GraphicsPage, GraphicsScrolled, ResolutionPrepared, ResolutionPicked, ResolutionApplied, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
         VerifyThrottleShift, VerifyThrottleY, VerifyEscape, Finished,
     }
 
@@ -191,17 +190,13 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             case Step.ResolutionPrepared when _stepSeconds >= 0.7:
                 PickResolution(flight!.OpenSettingsWindow!);
                 break;
-            case Step.ResolutionPicked when _stepSeconds >= RevertWaitSeconds:
-                OnResolutionExpired(flight!);
+            case Step.ResolutionPicked when _frames >= SettleFrames:
+                // Plan 1493: the pick only staged the size; the picture of the page shows the pending note, then Apply is pressed.
+                OnResolutionStaged(flight!);
                 break;
-            case Step.ResolutionAgain when _frames >= 12:
-                // The picture of the prompt waits until the resized window has drawn a few frames.
-                Shot("settings-resolution-prompt.png");
-                flight!.OpenSettingsWindow!.Graphics.KeepButton.EmitSignal(BaseButton.SignalName.Pressed);
-                Next(Step.ResolutionKept);
-                break;
-            case Step.ResolutionKept when _frames >= 12:
-                OnResolutionKept(flight!);
+            case Step.ResolutionApplied when _frames >= 12:
+                // The picture waits until the resized window has drawn a few frames.
+                OnResolutionApplied(flight!);
                 break;
             case Step.CachePage when _frames >= SettleFrames && flight?.OpenSettingsWindow is { Cache.IsMeasuring: false }:
                 OnCache(flight!);
@@ -556,7 +551,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
     private (int Width, int Height) _resolutionBefore;
     private (int Width, int Height) _resolutionPicked;
 
-    /// <summary>Picks a size other than the window's: the countdown must run out and put the old size back, nothing stored.</summary>
+    /// <summary>Picks a size other than the window's: it only stages (window and file unchanged); Apply then resizes the window and stores it (plan 1493).</summary>
     private void BeginResolution(SettingsWindow window)
     {
         // A harness window is minimised (plan 311) and a minimised window does not take a new size, so it is shown for this step. It has the no-focus flag, so showing it takes no focus;
@@ -592,56 +587,44 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         }
         _resolutionPicked = page.ResolutionSizes[index];
         page.PickResolution(index);
-        Check(page.ResolutionPending, "picking a size must start the countdown");
-        var duringCountdown = DisplayApplier.CurrentWindowSize();
-        _report["firstPick"] = new Dictionary<string, object?> { ["picked"] = ResolutionRules.Format(_resolutionPicked.Width, _resolutionPicked.Height), ["windowSize"] = ResolutionRules.Format(duringCountdown.Width, duringCountdown.Height), ["prompt"] = page.RevertPromptText };
-        Check(duringCountdown == _resolutionPicked, $"the picked size must be applied while the countdown runs: window is {duringCountdown}, picked {_resolutionPicked}");
+        var staged = DisplayApplier.CurrentWindowSize();
+        _report["firstPick"] = new Dictionary<string, object?> { ["picked"] = ResolutionRules.Format(_resolutionPicked.Width, _resolutionPicked.Height), ["windowSize"] = ResolutionRules.Format(staged.Width, staged.Height), ["pendingText"] = page.PendingText };
+        Check(page.Pending && page.ApplyButton.Visible && !page.ApplyButton.Disabled, "picking a size must stage it and enable Apply");
+        Check(staged == _resolutionBefore, $"a picked size must wait for Apply: window is {staged}, was {_resolutionBefore}");
         Next(Step.ResolutionPicked);
     }
 
-    private void OnResolutionExpired(Boot flight)
+    private void OnResolutionStaged(Boot flight)
     {
         var page = flight.OpenSettingsWindow!.Graphics;
         var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
         var size = DisplayApplier.CurrentWindowSize();
-        _report["afterExpiry"] = new Dictionary<string, object?>
+        _report["stagedState"] = new Dictionary<string, object?>
         {
-            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.ResolutionPending, ["prompt"] = page.RevertPromptText, ["note"] = page.ResolutionNote,
-            ["fileHasResolution"] = file.HasResolution,
+            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.Pending, ["fileHasResolution"] = file.HasResolution,
         };
-        Check(!page.ResolutionPending && page.RevertPromptText.Length == 0, "the countdown must have ended and closed its prompt");
-        Check(size == _resolutionBefore, $"an unconfirmed size must be reverted: window is {size}, was {_resolutionBefore}");
-        Check(!file.HasResolution, "an unconfirmed size must not be stored");
-        // Pick it again and confirm.
-        var index = -1;
-        for (var i = 0; i < page.ResolutionSizes.Count; i++)
-        {
-            if (page.ResolutionSizes[i] == _resolutionPicked)
-                index = i;
-        }
-        page.PickResolution(index);
-        var applied = DisplayApplier.CurrentWindowSize();
-        _report["pickedAgain"] = new Dictionary<string, object?> { ["windowSize"] = ResolutionRules.Format(applied.Width, applied.Height), ["prompt"] = page.RevertPromptText };
-        Check(applied == _resolutionPicked, $"the picked size must be applied at once: window is {applied}, picked {_resolutionPicked}");
-        Check(page.RevertPromptText.Contains("Reverting in 5", StringComparison.Ordinal), $"the prompt must open on 5 seconds, reads '{page.RevertPromptText}'");
-        Next(Step.ResolutionAgain);
+        Check(size == _resolutionBefore, $"an unapplied size must not change the window: window is {size}, was {_resolutionBefore}");
+        Check(!file.HasResolution, "an unapplied size must not be stored");
+        Shot("settings-resolution-pending.png");
+        page.ApplyButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Next(Step.ResolutionApplied);
     }
 
-    private void OnResolutionKept(Boot flight)
+    private void OnResolutionApplied(Boot flight)
     {
         var window = flight.OpenSettingsWindow!;
         var page = window.Graphics;
         var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
         var size = DisplayApplier.CurrentWindowSize();
-        _report["afterKeep"] = new Dictionary<string, object?>
+        _report["afterApply"] = new Dictionary<string, object?>
         {
-            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.ResolutionPending, ["note"] = page.ResolutionNote,
+            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.Pending,
             ["fileResolution"] = ResolutionRules.Format(file.ResolutionWidth, file.ResolutionHeight),
         };
-        Check(size == _resolutionPicked, $"a kept size must stay: window is {size}, picked {_resolutionPicked}");
-        Check(!page.ResolutionPending && page.RevertPromptText.Length == 0, "keeping must end the countdown and close the prompt");
-        Check((file.ResolutionWidth, file.ResolutionHeight) == _resolutionPicked, "the kept size must be stored in the Godot section");
-        Shot("settings-resolution-kept.png");
+        Check(size == _resolutionPicked, $"Apply must resize the window: window is {size}, picked {_resolutionPicked}");
+        Check(!page.Pending, "Apply must clear the pending state");
+        Check((file.ResolutionWidth, file.ResolutionHeight) == _resolutionPicked, "the applied size must be stored in the Godot section");
+        Shot("settings-resolution-applied.png");
         // Put the window back on its first size (stored too, so a later settings change does not resize it) for the steps that measure the screen.
         _flow.Settings.SetGraphics(_flow.Settings.Graphics.WithResolution(_resolutionBefore.Width, _resolutionBefore.Height));
         DisplayApplier.ApplyWindowSize(_resolutionBefore.Width, _resolutionBefore.Height);

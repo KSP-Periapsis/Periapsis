@@ -10,10 +10,8 @@ using Periapsis.Data.Settings;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The settings window's Graphics page (plans 273 and 313): the Godot head's own options (<see cref="GodotGraphicsSettings"/>): the window mode, the window's resolution (with a
-/// revert countdown), vertical sync, antialiasing and the sun's shadow quality level (the shared <see cref="ShadowQualityRules"/> table). A choice is stored in the head's own section of
-/// the shared settings file and applied (<see cref="DisplayApplier"/>, the sun light) together when the player presses Apply (plan 477); the overlay options apply when chosen, and a new
-/// resolution is applied at once but stored only when the player keeps it. The Unity head
+/// The settings window's Graphics page (plans 273 and 313): the Godot head's own options (<see cref="GodotGraphicsSettings"/>): the window mode, the window's resolution, vertical sync, antialiasing and the sun's shadow quality level (the shared <see cref="ShadowQualityRules"/> table). A choice is stored in the head's own section of
+/// the shared settings file and applied (<see cref="DisplayApplier"/>, the sun light) together when the player presses Apply (plan 477); the overlay options apply when chosen (plan 1493: the resolution is staged like the rest, with no keep or revert countdown). The Unity head
 /// keeps its own graphics category (resolution, quality level) and does not read these, as they do not mean the same there.
 /// </summary>
 public sealed partial class SettingsGraphicsPage : VBoxContainer
@@ -62,14 +60,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private Label _shadowDistanceText = null!;
     private OptionButton _resolution = null!;
     private IReadOnlyList<(int Width, int Height)> _sizes = Array.Empty<(int, int)>();
-    private PanelContainer _revertPanel = null!;
-    private Label _revertText = null!;
-    private Button _keepButton = null!;
-    private Button _revertButton = null!;
     private Label _resolutionNote = null!;
-    private RevertCountdown? _countdown;
-    private (int Width, int Height) _restoreSize;
-    private (int Width, int Height) _pendingSize;
 
     public SettingsGraphicsPage(SettingsService settings) => _settings = settings;
 
@@ -130,20 +121,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     /// <summary>The sizes the picker lists, in its order.</summary>
     public IReadOnlyList<(int Width, int Height)> ResolutionSizes => _sizes;
 
-    /// <summary>True while a new resolution waits for the player's answer.</summary>
-    public bool ResolutionPending => _countdown is { Running: true };
-
-    /// <summary>The prompt's text (the countdown), empty when none is showing.</summary>
-    public string RevertPromptText => _revertPanel.Visible ? _revertText.Text : "";
-
     /// <summary>The note under the resolution row.</summary>
     public string ResolutionNote => _resolutionNote.Text;
-
-    /// <summary>The prompt's Keep button.</summary>
-    public Button KeepButton => _keepButton;
-
-    /// <summary>The prompt's Revert button.</summary>
-    public Button RevertButton => _revertButton;
 
     /// <summary>Stores and applies the distance the slider shows (what letting the handle go does).</summary>
     public void ApplyShadowDistance() => _settings.SetShadowDistance(GraphicsSettings.SliderToShadowDistance(_shadowDistance.Value));
@@ -151,8 +130,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private static string DistanceText(double slider) => $"{GraphicsSettings.SliderToShadowDistance(slider):F0} m";
 
     /// <summary>
-    /// Picks <paramref name="index"/> of <see cref="ResolutionSizes"/> as the picker's choice does: the size is applied to the window at once and a countdown starts. Unless the player keeps it
-    /// before it runs out, the previous size comes back and nothing is stored (a size the player cannot work with must not stick).
+    /// Picks <paramref name="index"/> of <see cref="ResolutionSizes"/> as the picker's choice does: the size is staged like the other display options (plan 1493) and the window takes it, and
+    /// the shared settings file stores it, when the player presses Apply. No countdown or keep prompt: this is not an operating system.
     /// </summary>
     public void PickResolution(int index)
     {
@@ -160,66 +139,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
             return;
         var size = _sizes[index];
         _resolution.Select(index);
-        // The size to go back to is the confirmed one: a second pick during the countdown does not make the first, unconfirmed, size the way back.
-        if (!ResolutionPending)
-            _restoreSize = DisplayApplier.CurrentWindowSize();
-        if (size == _restoreSize)
-        {
-            _countdown?.Revert();
-            _revertPanel.Visible = false;
-            return;
-        }
-        _pendingSize = size;
-        DisplayApplier.ApplyWindowSize(size.Width, size.Height);
-        _countdown = new RevertCountdown();
-        _resolutionNote.Text = Txt.Get("#PERI_gfx_resolution_applied_not_saved_until_k");
-        ShowCountdown();
-    }
-
-    /// <summary>The player keeps the new resolution: it is stored (shared file, Godot section) and the prompt closes.</summary>
-    public void KeepResolution()
-    {
-        if (_countdown is not { Running: true } countdown)
-            return;
-        countdown.Confirm();
-        _settings.SetGraphics(_settings.Graphics.WithResolution(_pendingSize.Width, _pendingSize.Height));
-        _resolutionNote.Text = $"Kept {ResolutionRules.Format(_pendingSize.Width, _pendingSize.Height)} and saved.";
-        _revertPanel.Visible = false;
-    }
-
-    /// <summary>The player (or the clock, <paramref name="expired"/>) rejects the new resolution: the previous size comes back and nothing is stored.</summary>
-    public void RevertResolution(bool expired = false)
-    {
-        if (_countdown is not { Running: true } countdown && !expired)
-            return;
-        _countdown?.Revert();
-        DisplayApplier.ApplyWindowSize(_restoreSize.Width, _restoreSize.Height);
-        var index = IndexOfSize(_restoreSize);
-        if (index >= 0)
-            _resolution.Select(index);
-        _resolutionNote.Text = expired ? Txt.Get("#PERI_gfx_not_kept_in_time_the_previous_resolu") : Txt.Get("#PERI_gfx_resolution_change_reverted");
-        _revertPanel.Visible = false;
-    }
-
-    /// <summary>Advances the countdown by <paramref name="deltaSeconds"/> of real time (the page does this every frame); on expiry the change is reverted.</summary>
-    public void AdvanceCountdown(double deltaSeconds)
-    {
-        if (_countdown is not { Running: true } countdown)
-            return;
-        if (countdown.Tick(deltaSeconds))
-        {
-            RevertResolution(expired: true);
-            return;
-        }
-        ShowCountdown();
-    }
-
-    private void ShowCountdown()
-    {
-        if (_countdown is null)
-            return;
-        _revertText.Text = $"Keep {ResolutionRules.Format(_pendingSize.Width, _pendingSize.Height)}? Reverting in {_countdown.LabelSeconds} s...";
-        _revertPanel.Visible = true;
+        Stage(g => g.WithResolution(size.Width, size.Height));
     }
 
     private int IndexOfSize((int Width, int Height) size)
@@ -230,13 +150,6 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
                 return i;
         }
         return -1;
-    }
-
-    public override void _Process(double delta)
-    {
-        // Real time: a countdown that rescues an unreadable display must not be stretched or frozen by the time scale.
-        if (_countdown is { Running: true })
-            AdvanceCountdown(delta / Math.Max(Engine.TimeScale, 0.0001));
     }
 
     // Plan 477: the display, quality and sun rows are staged: a press changes what the row shows and what is pending, and Apply stores and applies them together once (switching the upscaler
@@ -279,8 +192,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     public bool Pending => _edits.Count > 0 || _distancePending;
 
     /// <summary>
-    /// Stores and applies every staged change together (the Apply button): the staged edits on the stored graphics settings, then the shadow distance. Nothing when nothing is pending. Overlay options and a kept
-    /// resolution are applied when chosen and are not part of it.
+    /// Stores and applies every staged change together (the Apply button): the staged edits on the stored graphics settings, then the shadow distance. Nothing when nothing is pending. Overlay options are applied when chosen and are not part of it
+    /// (the resolution is: plan 1493).
     /// </summary>
     public void Apply()
     {
@@ -325,6 +238,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private void SyncRows(GodotGraphicsSettings g)
     {
         UiKit.SetSegment(_windowMode, g.WindowMode);
+        if (g.HasResolution && IndexOfSize((g.ResolutionWidth, g.ResolutionHeight)) is var shownSize and >= 0)
+            _resolution.Select(shownSize);
         UiKit.SetSegment(_vsync, g.VSync ? 1 : 0);
         UiKit.SetSegment(_maxFps, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(g.MaxFps)));
         UiKit.SetSegment(_shadows, g.ShadowQuality);
@@ -358,7 +273,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         });
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_window_mode"), _windowMode));
 
-        // Plan 313: the window's size, from the sizes the screen fits, with the revert countdown.
+        // Plan 313: the window's size, from the sizes the screen fits; a pick is staged and applied by Apply (plan 1493).
         var candidates = new List<(int Width, int Height)>(DisplayApplier.AvailableResolutions());
         var now = DisplayApplier.CurrentWindowSize();
         var wantedSize = current.HasResolution ? (current.ResolutionWidth, current.ResolutionHeight) : now;
@@ -378,24 +293,6 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_resolution"), _resolution));
         _resolutionNote = UiKit.Text(Txt.Get("#PERI_gfx_the_resolution_applies_to_a_window_n"), UiTheme.FontCaption, UiTheme.TextDim);
         AddChild(_resolutionNote);
-        var revertRow = new HBoxContainer();
-        revertRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _revertText = UiKit.Text("", UiTheme.FontBody);
-        _revertText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _revertText.VerticalAlignment = VerticalAlignment.Center;
-        _keepButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_keep"));
-        _keepButton.Name = "KeepResolution";
-        _keepButton.Pressed += KeepResolution;
-        _revertButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_revert"));
-        _revertButton.Name = "RevertResolution";
-        _revertButton.Pressed += () => RevertResolution();
-        revertRow.AddChild(_revertText);
-        revertRow.AddChild(_keepButton);
-        revertRow.AddChild(_revertButton);
-        _revertPanel = UiKit.Panel(revertRow, true);
-        _revertPanel.Name = "RevertPrompt";
-        _revertPanel.Visible = false;
-        AddChild(_revertPanel);
 
         _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Stage(g => g.WithVSync(i == 1)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_vertical_sync"), _vsync));

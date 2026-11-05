@@ -656,7 +656,14 @@ public sealed partial class DemoFreePlaySession
         var probe = _evaGroundProbeOverride ?? EvaContactProbe(body);
         if (probe.TryCast(posBf + up * 3.0, up * -1, 3.0 + EvaMotion.RadiusMetres + 1.0, out var hit)
             && Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) < 0.0) // the person's centre would be under the surface
-            return true;
+        {
+            // Plan 1493: over deep water the "ground" the probe finds is only the sea-level plane (as in the person's step): the sea is not an obstruction, so a person may leave a floating craft.
+            var overSea = body.EquatorialRadius is double seaRadius && seaRadius > 0 && ElevationSampler is { } seaSampler
+                          && IsDeepWaterBelow(body, seaSampler, posBf, seaRadius)
+                          && hit.Point.Magnitude <= seaRadius + EvaSeaPlaneToleranceMetres;
+            if (!overSea)
+                return true;
+        }
         return checkOwnParts && DistanceToBoxes(position, vesselPosition, boxes) < EvaMotion.RadiusMetres * 0.9;
     }
 
