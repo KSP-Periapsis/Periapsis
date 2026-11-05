@@ -7396,6 +7396,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _holdingOnRails = false;
         }
 
+        // Plan 1489: a craft held on the ground through a rails warp turns with the body (the contact path's warp hold carries its attitude body-fixed but never touched the
+        // hold), so the hold fell behind by the body's spin (15 degrees in 15 minutes) and assist steered to it at lift-off. A hold-current target is the craft's own attitude here.
+        if (IsLanded && !IsCrashed && _holdAttitude is not null && _holdMode == StabilityHoldMode.Current && _attitude is { } landedAttitude)
+            _holdAttitude = landedAttitude.Orientation;
+
         CommitFlightToWorld();
     }
 

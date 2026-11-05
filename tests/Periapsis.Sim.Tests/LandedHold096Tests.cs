@@ -265,4 +265,102 @@ public sealed class LandedHold096Tests
         _out.WriteLine($"body-fixed attitude change over 120 s landed: {drift:F5} deg");
         Assert.True(drift < MaxDriftDegrees, $"attitude turned {drift:F4} deg relative to the ground");
     }
+
+    private DemoFreePlaySession PadSession()
+    {
+        var catalogue = PartCatalogue.FromText(PartsText);
+        var densities = CraftResourceBuilder.DensityMap(
+            ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-hold1489-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "hold.craft");
+        File.WriteAllText(craftPath, CraftText);
+        return DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: SpinningBodyText,
+            spawnOnPad: true, elevationSampler: null, externalCraftPath: craftPath, externalPartCatalogue: catalogue,
+            externalResourceDensities: densities, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+    }
+
+    // Plan 1489: the stock rocket on its clamps, warped 15 min at 10x with assist on, then launched: it must lift off within 1 degree of the vertical.
+    [Trait("Tier", "Install")]
+    [InstallTheory]
+    [InlineData("Kerbal X")]
+    [InlineData("Kerbal 1")]
+    public void Corpus_rocket_warped_on_the_pad_with_assist_lifts_off_vertical(string craftName)
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var craftPath = Path.Combine(root, "Ships", "VAB", craftName + ".craft");
+        var partDatabase = Path.Combine(root, "PartDatabase.cfg");
+        if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return; }
+        var gameData = Path.Combine(root, "GameData");
+        var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
+        var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: SpinningBodyText,
+            spawnOnPad: true, elevationSampler: null, externalCraftPath: craftPath, externalPartCatalogue: catalogue,
+            externalResourceDensities: densities, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics(),
+            dragCubes: DragCubeSet.ParseFile(partDatabase));
+        session.StabilityAssistEnabled = true;
+        session.SetControls(session.CurrentControls with { Throttle = 0 });
+        Run(session, 2);
+
+        var warped = 0.0;
+        while (warped < 900.0)
+        {
+            var granted = session.ClampWarpRate(10.0);
+            Assert.True(granted >= 10.0 - 1e-9, "warp refused on the pad: " + session.WarpRefusalReason);
+            session.Step(0.05 * granted, granted);
+            warped += 0.05 * granted;
+        }
+        Run(session, 1);
+        Assert.True(session.TryGetPrimaryRelativeState(out var rel, out var body));
+        _out.WriteLine($"landed {session.IsLanded} clamp {session.IsClampHeld}; hold error {session.HoldAttitudeErrorDegrees:F3} deg");
+
+        session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = true });
+        session.Step(StepSeconds);
+        session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = false });
+        for (var i = 0; i < 8 && session.IsClampAttached; i++)
+        {
+            session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = true });
+            session.Step(StepSeconds);
+        }
+        session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = false });
+        Run(session, 8.0);
+        Assert.True(session.TryGetPrimaryRelativeState(out rel, out body));
+        var up = rel.Position.Normalized;
+        var nose = session.EffectiveAttitude.Rotate(Vec3.UnitZ).Normalized;
+        var tilt = System.Math.Acos(System.Math.Clamp(Vec3.Dot(up, nose), -1.0, 1.0)) * 180.0 / System.Math.PI;
+        _out.WriteLine($"altitude {rel.Position.Magnitude - 600000.0:F1} m, tilt {tilt:F2} deg");
+        Assert.True(tilt < 1.0, $"nose {tilt:F2} deg off the vertical 8 s after lift-off");
+    }
+
+    // Plan 1489: owner report 2026-11-04: with assist on, ~13 min on the pad mostly at 10x, the rocket lifted off leaning ~20 degrees.
+    [Theory]
+    [InlineData(10.0)]
+    [InlineData(100.0)]
+    public void Landed_craft_with_stability_assist_keeps_its_body_fixed_attitude_through_a_rails_warp(double rate)
+    {
+        var session = PadSession();
+        session.StabilityAssistEnabled = true;
+        session.SetControls(session.CurrentControls with { Throttle = 0 });
+        Run(session, 1);
+        Assert.True(session.IsLanded);
+        var before = BodyFixedAttitude(session);
+
+        var warped = 0.0;
+        while (warped < 900.0)
+        {
+            var granted = session.ClampWarpRate(rate);
+            Assert.True(granted >= rate - 1e-9, "warp refused on the pad: " + session.WarpRefusalReason);
+            session.Step(0.05 * granted, granted);
+            warped += 0.05 * granted;
+        }
+        // Back to 1x for a second, as the owner did before the launch.
+        Run(session, 2);
+        Assert.True(session.IsLanded);
+        var drift = AngleDegrees(before, BodyFixedAttitude(session));
+        _out.WriteLine($"body-fixed attitude change after {warped:F0} s at {rate}x: {drift:F4} deg; hold error {session.HoldAttitudeErrorDegrees:F4} deg");
+        Assert.True(drift < 0.1, $"attitude turned {drift:F4} deg relative to the ground over the warp");
+        Assert.True(session.HoldAttitudeErrorDegrees < 0.1, $"hold is {session.HoldAttitudeErrorDegrees:F4} deg off the attitude after the warp");
+    }
 }

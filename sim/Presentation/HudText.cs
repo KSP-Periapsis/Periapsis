@@ -302,7 +302,12 @@ public static class HudText
         var plane = r.InPlane
             ? "in plane (" + Deg(r.PlaneOffsetRadians) + ")"
             : string.Join("   ", new[] { "plane " + Deg(r.PlaneOffsetRadians), Window("N", r.NextNorthbound), Window("S", r.NextSouthbound) }.Where(s => s.Length > 0));
-        var phase = "phase " + Deg(r.PhaseNowRadians) + "   need " + Deg(r.PhaseNeededRadians);
+        // Within 5 degrees of the needed angle the readout shows a decimal, so the last stretch of the countdown is seen moving (plan 1489).
+        var gap = System.Math.Abs(OrbitalMath.WrapPi(r.PhaseNowRadians - r.PhaseNeededRadians));
+        static string Deg1(double radians) => (radians * 180.0 / System.Math.PI).ToString("+0.0;-0.0;0.0", Inv) + "°";
+        var phase = gap < 5.0 * System.Math.PI / 180.0
+            ? "phase " + Deg1(r.PhaseNowRadians) + "   need " + Deg1(r.PhaseNeededRadians)
+            : "phase " + Deg(r.PhaseNowRadians) + "   need " + Deg(r.PhaseNeededRadians);
         return (Headline, plane, phase);
     }
 

@@ -56,5 +56,40 @@ public sealed partial class VesselsCheck
         var elapsed = later.PadRendezvousUniversalTime - hud.PadRendezvousUniversalTime;
         Step("countdown", new Dictionary<string, object?> { ["before"] = Math.Round(before, 1), ["after"] = Math.Round(after, 1), ["elapsed"] = Math.Round(elapsed, 2), ["text"] = info.LaunchText },
             elapsed > 0.5 && Math.Abs(before - after - elapsed) < 1.0);
+
+        // Plan 1489: assist on, the craft waits 15 minutes on the pad at 100x (the body turns 15 degrees): the hold must come out of the warp where the craft is, the rails warp is
+        // never refused on the pad, and the countdown line keeps working.
+        Session.StabilityAssistEnabled = true;
+        yield return 10;
+        // The harness frame steps at 1x on its own, so the warp is driven here, as the boot node does (a step of the frame time times the rate, the rate the session grants each time).
+        var granted = Session.ClampWarpRate(100.0);
+        var warpStart = Session.UniversalTime;
+        string? cutReason = null;
+        var cutFrame = -1;
+        for (var guard = 0; Session.UniversalTime - warpStart < 900.0 && guard < 4000; guard++)
+        {
+            var rate = Session.ClampWarpRate(100.0);
+            if (cutFrame < 0 && rate < 100.0 - 1e-9)
+            {
+                cutFrame = guard;
+                cutReason = Session.WarpRefusalReason ?? "no reason";
+            }
+            Session.Step(rate / 30.0, rate);
+            yield return 1;
+        }
+        var warpedSeconds = Session.UniversalTime - warpStart;
+        yield return 30;
+        var holdError = Session.HoldAttitudeErrorDegrees;
+        Step("padWarpHold", new Dictionary<string, object?>
+        {
+            ["grantedRate"] = granted,
+            ["warpedSeconds"] = Math.Round(warpedSeconds),
+            ["landed"] = Session.IsLanded,
+            ["holdErrorDegrees"] = Math.Round(holdError, 3),
+            ["refusal"] = Session.WarpRefusalReason,
+            ["firstCutFrame"] = cutFrame,
+            ["firstCutReason"] = cutReason,
+            ["launchText"] = info.LaunchText,
+        }, granted >= 100.0 - 1e-9 && warpedSeconds >= 900.0 && Session.IsLanded && holdError < 0.5);
     }
 }

@@ -44,9 +44,6 @@ public static class PadRendezvous
     /// <summary>Within this offset of the plane all day the site counts as in the plane.</summary>
     public const double InPlaneToleranceRadians = 0.5 * System.Math.PI / 180.0;
 
-    /// <summary>An in-plane launch counts as "now" within this phase error (about 3 s of relative motion in a low orbit).</summary>
-    public const double NowToleranceRadians = 0.5 * System.Math.PI / 180.0;
-
     /// <summary>The average angular speed of the ascent as a fraction of the surface orbital rate: 0.59 <c>[P]</c>, calibrated on the owner's flights (plan 831: 0.5, 72 degrees of downrange, launched 13 degrees of phase too early; the craft ended ahead of the target).</summary>
     public const double AscentRateFraction = 0.59;
 
@@ -176,9 +173,29 @@ public static class PadRendezvous
             previousT = t;
             previous = value;
         }
-        // "Now" only within a few seconds of the true crossing (a 10 degree tolerance here said "launch now" a minute early, plan 831).
-        if (windows.Count == 0 || System.Math.Abs(error(ut)) <= NowToleranceRadians)
-            windows.Insert(0, new Window(ut, WindowKind.InPlane, error(ut)));
+        // "Now" only when the exact crossing is within a second of ut, on either side (a 10 degree tolerance said "launch now" a minute early, plan 831; a 0.5 degree one still 3 s early, plan 1489).
+        // The window is put at the crossing itself, so the countdown and "launch now" reach zero together.
+        var e0 = error(ut);
+        var crossing = CrossingWithinOneSecond(error, ut);
+        if (crossing is { } root)
+            windows.Insert(0, new Window(root, WindowKind.InPlane, error(root)));
+        else if (windows.Count == 0)
+            windows.Insert(0, new Window(ut, WindowKind.InPlane, e0));
+    }
+
+    /// <summary>The time of the sign change of <paramref name="error"/> within a second either side of <paramref name="ut"/>, or null.</summary>
+    private static double? CrossingWithinOneSecond(Func<double, double> error, double ut)
+    {
+        double lo = ut - 1.0, hi = ut + 1.0, fLo = error(lo), fHi = error(hi);
+        if (System.Math.Abs(fLo) >= System.Math.PI / 2 || System.Math.Abs(fHi) >= System.Math.PI / 2 || System.Math.Sign(fLo) == System.Math.Sign(fHi))
+            return null;
+        for (var i = 0; i < 50; i++)
+        {
+            var mid = 0.5 * (lo + hi);
+            var fMid = error(mid);
+            if (System.Math.Sign(fMid) == System.Math.Sign(fLo)) { lo = mid; fLo = fMid; } else hi = mid;
+        }
+        return 0.5 * (lo + hi);
     }
 
     private static Vec3 Spin(Vec3 v, double angle)
