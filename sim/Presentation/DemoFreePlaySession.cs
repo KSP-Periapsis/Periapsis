@@ -3536,6 +3536,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>Replace the commanded controls (consumed on the next <see cref="Step"/>).</summary>
     public void SetControls(FlightControls controls)
     {
+        // Plan 1485: a stage press is one event; with no physics tick in the frame it arrived in, the next frame's controls (stage not pressed) must not erase it.
+        // The first tick that runs consumes it (StepCore clears it).
+        if (_controls.StageRequested && !controls.StageRequested)
+            controls = controls with { StageRequested = true };
         if (IsCrashed)
             _controls = controls with { Throttle = 0 };
         else
@@ -3575,6 +3579,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     public void Step(double deltaTime, double warpRate = 1.0)
     {
         var lapStep = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        // Plan 1485: a step taken outside StepFrame (rails, the hub, a test) leaves no earlier pose to blend with.
+        if (!_stepInsideFrame)
+            _poseBlend.Invalidate();
         RefreshSasAvailability();
         DropUnusableHoldMode();
         StepCore(deltaTime, warpRate);
@@ -4360,7 +4367,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// vessel on screen kept following the old kinematic integrator no matter what the simulation
     /// computed, making all of 019–021 invisible in the live scene.
     /// </remarks>
-    public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0)
+    public RenderFrameSnapshot CaptureFrame(Vec3? cameraOriginInertial = null, int primaryVesselIndex = 0, double? blendAlpha = null)
     {
         VesselForceSnapshot? primaryForceSnapshot = null;
         if (_flight is { } flight && World.Vessels.Count > primaryVesselIndex)
@@ -4393,7 +4400,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null,
             LeftWheelSnapshot,
             _debrisBurning.Count > 0 ? burnIndex => BurningEnginesOfVessel(burnIndex) : null,
-            _moduleStates.Count > 0 ? ModuleStatesOfVessel : null);
+            _moduleStates.Count > 0 ? ModuleStatesOfVessel : null,
+            blendAlpha is null ? null : _poseBlend, blendAlpha ?? 1.0); // plan 1485: between two physics ticks, the blend of the last two
     }
 
     /// <summary>

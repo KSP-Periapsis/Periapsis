@@ -41,20 +41,32 @@ public static class SimPresentationAdapter
         Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null,
         Func<int, IReadOnlyDictionary<string, WheelState>?>? wheelStatesOfVessel = null,
         Func<int, HashSet<string>?>? burningPartsOfVessel = null,
-        Func<int, IReadOnlyDictionary<string, double>?>? moduleStatesOfVessel = null)
+        Func<int, IReadOnlyDictionary<string, double>?>? moduleStatesOfVessel = null,
+        PoseBlend? blend = null,
+        double blendAlpha = 1.0)
     {
         Guard.ThrowIfNull(world);
 
+        // Plan 1485: a frame between two physics ticks shows the blend of the state before the last tick (blend) and the current one: alpha 0 is the earlier, 1 the current.
+        // Only for the default camera origin (the primary vessel) and only when the sample is of this world and its primary; otherwise the current state is drawn as it is.
+        var blending = blend is not null && blendAlpha < 1.0 - 1e-12 && cameraOriginInertial is null && blend.CanBlend(world, primaryVesselIndex);
+        var alpha = blending ? System.Math.Max(0.0, blendAlpha) : 1.0;
+        var frameUt = blending ? blend!.UniversalTime + alpha * (world.UniversalTime - blend.UniversalTime) : world.UniversalTime;
         var origin = cameraOriginInertial ?? ResolvePrimaryVesselOrigin(world, primaryVesselIndex);
+        if (blending)
+            origin = PoseBlend.Lerp(blend!.PreviousPosition(primaryVesselIndex), origin, alpha);
         var bodies = new List<RenderBodySnapshot>(world.Bodies.Count);
-        foreach (var body in world.Bodies)
+        for (var bodyIndex = 0; bodyIndex < world.Bodies.Count; bodyIndex++)
         {
+            var body = world.Bodies[bodyIndex];
             if (!world.BodyPositions.TryGetValue(body.Id, out var centre))
                 centre = Vec3.Zero;
+            if (blending)
+                centre = PoseBlend.Lerp(blend!.PreviousBodyCentre(bodyIndex), centre, alpha);
 
             var local = CameraProjection.ProjectToCameraLocal(centre, origin);
             var radius = body.EquatorialRadius is double r && r > 0 ? (float)r : 0f;
-            var rotAngle = body.RotationAngleAt(world.UniversalTime);
+            var rotAngle = body.RotationAngleAt(frameUt);
             bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle, centre - origin));
         }
 
@@ -63,6 +75,14 @@ public static class SimPresentationAdapter
         {
             var entry = world.Vessels[i];
             var inertial = VesselInertialPosition(world, entry.Vessel);
+            Quat? blendedAttitude = null;
+            if (blending && blend!.VesselMatches(world, i, inertial))
+            {
+                if (blend.TryPreviousAttitude(i, out var previousAttitude)
+                    && (i == primaryVesselIndex && primaryAttitude is not null ? primaryAttitude : entry.Attitude) is Quat currentAttitude)
+                    blendedAttitude = Quat.Slerp(previousAttitude, currentAttitude, alpha);
+                inertial = PoseBlend.Lerp(blend.PreviousPosition(i), inertial, alpha);
+            }
             var local = CameraProjection.ProjectToCameraLocal(inertial, origin);
 
             // Plan 688: an asteroid is a position and a name here (no airflow, sun or part work for a rock that is mostly nowhere near).
@@ -76,11 +96,13 @@ public static class SimPresentationAdapter
             Float3 up;
             if (primaryAttitude is Quat attitude && i == primaryVesselIndex)
             {
+                attitude = blendedAttitude ?? attitude;
                 forward = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitZ), origin);
                 up = CameraLocalDirection(inertial, attitude.Rotate(Vec3.UnitY), origin);
             }
             else if (entry.Attitude is Quat stored)
             {
+                stored = blendedAttitude ?? stored;
                 forward = CameraLocalDirection(inertial, stored.Rotate(Vec3.UnitZ), origin);
                 up = CameraLocalDirection(inertial, stored.Rotate(Vec3.UnitY), origin);
             }
@@ -122,7 +144,7 @@ public static class SimPresentationAdapter
                 moduleStates: moduleStatesOfVessel?.Invoke(i)));
         }
 
-        return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
+        return new RenderFrameSnapshot(frameUt, origin, bodies, vessels);
     }
 
     /// <summary>

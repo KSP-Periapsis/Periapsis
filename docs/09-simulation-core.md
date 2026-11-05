@@ -1466,6 +1466,8 @@ stepped thermal** **[C as config intent]**; orbital mode selection thresholds ar
 **Invariant:** wall-clock instability must not corrupt mission time monotonicity:
 \(t_{n+1} \ge t_n\).
 
+**Physics runs on a fixed tick, not on the frame time (plan 1485, implementation choice).** The step of the `PHYSICS` mode is a constant (default 0.02 s, a global setting of 20 to 200 Hz), so a craft flown with the same inputs follows the same trajectory at any frame rate. An accumulator turns the frame time into whole ticks (at most 0.1 s of real time a frame; what is over is dropped and the game slows down), the picture between two ticks is the blend of the last two, and rails warp (10x and above) is analytic and keeps one step per frame. Physics warp 2x to 5x runs that many base ticks a frame while they fit under the cap, then stretches the ticks (to 2x), then lets the time rate fall. The original's own behaviour here is from public knowledge, **[P]**.
+
 ### 2.5 Atmosphere sampling
 
 For a body with atmosphere, at altitude \(h = \|r\| - R\):

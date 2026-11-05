@@ -95,6 +95,7 @@ public static class GameSettingsStore
                 Controls = ToModel(dto.Controls),
                 Ui = ToModel(dto.Ui),
                 Sound = ToModel(dto.Sound),
+                Physics = ToModel(dto.Physics),
                 Heads = ToModel(dto.Heads),
                 UnknownKeys = ToUnknownKeys(dto.Unknown),
             };
@@ -141,6 +142,7 @@ public static class GameSettingsStore
             Controls = ToDto(settings.Controls),
             Ui = ToDto(settings.Ui),
             Sound = ToDto(settings.Sound),
+            Physics = ToDto(settings.Physics),
             Heads = ToDto(settings.Heads),
             Unknown = ToUnknownDto(settings.UnknownKeys),
         };
@@ -274,6 +276,21 @@ public static class GameSettingsStore
         };
     }
 
+    private static PhysicsSettings? ToModel(PhysicsDto? dto)
+    {
+        if (dto is null)
+            return null;
+        return new PhysicsSettings { TickHz = dto.TickHz ?? PhysicsSettings.DefaultTickHz };
+    }
+
+    private static PhysicsDto? ToDto(PhysicsSettings? model)
+    {
+        if (model is null)
+            return null;
+        // Written only when it differs from the default, as the UI scale is.
+        return new PhysicsDto { TickHz = Math.Abs(model.TickHz - PhysicsSettings.DefaultTickHz) < 1e-9 ? null : model.TickHz };
+    }
+
     private static SoundSettings? ToModel(SoundDto? dto)
     {
         if (dto is null)
@@ -383,6 +400,7 @@ public static class GameSettingsStore
         public ControlsDto? Controls { get; set; }
         public UiDto? Ui { get; set; }
         public SoundDto? Sound { get; set; }
+        public PhysicsDto? Physics { get; set; }
         public Dictionary<string, Dictionary<string, string>?>? Heads { get; set; }
 
         /// <summary>Every top-level key this build has no property for (plan 273): carried across a save as it was read.</summary>
@@ -417,6 +435,12 @@ public static class GameSettingsStore
 
         /// <summary>Null when the file has no key (the default scale).</summary>
         public double? UiScale { get; set; }
+    }
+
+    private sealed class PhysicsDto
+    {
+        /// <summary>Null when the file has no key (the default rate).</summary>
+        public double? TickHz { get; set; }
     }
 
     private sealed class SoundDto

@@ -112,6 +112,31 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         if (_showWindowReset)
             AddChild(UiKit.FormRow("", ResetWindowsButton));
 
+        // Plan 1485: the physics tick rate (read once when a flight starts, so a change applies to the next flight).
+        var physicsRate = new OptionButton { Name = "PhysicsRate", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var chosenHz = PhysicsSettings.SanitiseTickHz(_settings.PhysicsTickHz);
+        var chosenIndex = -1;
+        for (var i = 0; i < PhysicsSettings.TickHzOptions.Length; i++)
+        {
+            physicsRate.AddItem(PhysicsSettings.TickHzOptions[i].ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Hz");
+            if (Math.Abs(PhysicsSettings.TickHzOptions[i] - chosenHz) < 1e-6)
+                chosenIndex = i;
+        }
+        if (chosenIndex < 0)
+        {
+            // A rate the file holds that the list does not offer (a hand edit): shown as it is until another is picked.
+            physicsRate.AddItem(chosenHz.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " Hz");
+            chosenIndex = physicsRate.ItemCount - 1;
+        }
+        physicsRate.Select(chosenIndex);
+        physicsRate.ItemSelected += index =>
+        {
+            if (index >= 0 && index < PhysicsSettings.TickHzOptions.Length)
+                _settings.SetPhysicsTickHz(PhysicsSettings.TickHzOptions[index]);
+        };
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_rate"), physicsRate));
+        AddChild(UiKit.Text(Txt.Get("#PERI_set_physics_note"), UiTheme.FontCaption, UiTheme.TextDim));
+
         if (_openDebug is not null)
         {
             AddChild(UiKit.HorizontalDivider());

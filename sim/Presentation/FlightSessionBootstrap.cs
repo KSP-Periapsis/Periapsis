@@ -255,6 +255,7 @@ public static class FlightSessionBootstrap
             startUniversalTime: startUniversalTime,
             partModels: data.PartModels);
 
+        session.SetPhysicsTick(request.PhysicsTickHz); // plan 1485
         Lap("localization, session");
         // Plan 210: which biome a point is in, over the maps built at load beside the elevation sampler.
         var biomes = elevation?.Biomes;
@@ -495,6 +496,9 @@ public sealed class FlightSessionRequest
 
     /// <summary>Plan 688: the game spawns asteroids around the home body (docs/41 §2.1). Off by default so a fixture's vessel list is its own; the Godot host turns it on for a real game and leaves it off for a harness run unless the scenario is about asteroids.</summary>
     public bool SpawnSpaceObjects { get; set; }
+
+    /// <summary>Plan 1485: the rate of the fixed physics tick, Hz (the settings file's <c>Physics.TickHz</c>, or <c>-physics-hz</c>); sanitised by the session. Fixed for the life of the session.</summary>
+    public double PhysicsTickHz { get; set; } = Periapsis.Sim.Time.PhysicsTick.DefaultHz;
 
     /// <summary>Spawn parked on the launch pad instead of in a circular orbit.</summary>
     public bool SpawnOnPad { get; set; }

@@ -57,6 +57,35 @@ public readonly struct Quat : IEquatable<Quat>
         return new Quat(a.X * s, a.Y * s, a.Z * s, System.Math.Cos(half));
     }
 
+    /// <summary>
+    /// Spherical interpolation from <paramref name="a"/> (t = 0) to <paramref name="b"/> (t = 1) along the shorter arc (plan 1485: a drawn pose between two physics ticks).
+    /// Falls back to a normalised linear blend when the two are nearly the same rotation.
+    /// </summary>
+    public static Quat Slerp(Quat a, Quat b, double t)
+    {
+        var dot = a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
+        var sign = 1.0;
+        if (dot < 0.0)
+        {
+            dot = -dot;
+            sign = -1.0;
+        }
+        double wa, wb;
+        if (dot > 0.9995)
+        {
+            wa = 1.0 - t;
+            wb = t * sign;
+        }
+        else
+        {
+            var theta = System.Math.Acos(dot);
+            var sinTheta = System.Math.Sin(theta);
+            wa = System.Math.Sin((1.0 - t) * theta) / sinTheta;
+            wb = System.Math.Sin(t * theta) / sinTheta * sign;
+        }
+        return new Quat(a.X * wa + b.X * wb, a.Y * wa + b.Y * wb, a.Z * wa + b.Z * wb, a.W * wa + b.W * wb).Normalized;
+    }
+
     public Quat Normalized
     {
         get

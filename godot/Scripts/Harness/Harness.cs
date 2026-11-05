@@ -114,7 +114,11 @@ public sealed class Harness
     public const double ContactsSettleSeconds = 2.0;
     private readonly double _settleSeconds;
     public const double ContactsRollSeconds = 25.0;
-    public const double FixedStepSeconds = 1.0 / 60.0;
+    /// <summary>
+    /// Plan 1485: the sim seconds of one harness frame: one physics tick of the game's own rate (50 Hz unless <c>-physics-hz</c> says otherwise), set when the session is built.
+    /// It was 1/60 s before the plan, so the harness did not measure what the game runs.
+    /// </summary>
+    public static double FixedStepSeconds { get; set; } = Periapsis.Sim.Time.PhysicsTick.DefaultSeconds;
 
     // Plan 470: PERIAPSIS_LAUNCH_THROTTLE=<0..1> flies the launch scenario at a throttle other than full (a helicopter's blades reach full pitch at a fifth of the throttle).
     private static readonly double LaunchThrottle = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_THROTTLE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var launchThrottle)
@@ -555,6 +559,9 @@ public sealed class Harness
             craft = resolvedCraft ?? _craftLabel,
             simSeconds = Round(_simSeconds),
             frames = _frameMs.Count,
+            physicsTickHz = Round(1.0 / _session.PhysicsTickSeconds, 3), // plan 1485
+            physicsTicksTotal = _session.PhysicsTicksTotal,
+            physicsDroppedSeconds = Round(_session.PhysicsClock.DroppedSeconds, 4),
             utStartWorld = Round(_utStartWorld),
             utEndWorld = Round(_session.UniversalTime),
             utStartPhysics = _utStartPhysics is { } ups ? Round(ups) : (double?)null,

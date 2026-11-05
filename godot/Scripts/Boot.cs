@@ -63,6 +63,7 @@ public partial class Boot : Node3D
     /// <summary>The flight's quicksave, autosave and named-save writer (plan 850: the harness writes save points through it).</summary>
     public QuickSave? Quick => _quick;
     private QuickSaveCheck? _quickCheck;
+    private TickSmoothCheck? _tickSmooth;
     private string _installRoot = "";
     private string _savesRoot = "";
     private FlightSessionBootstrapResult? _boot;
@@ -95,6 +96,8 @@ public partial class Boot : Node3D
     private readonly System.Collections.Generic.List<string> _messageScratch = new();
 
     private double _utReportTimer;
+    /// <summary>Plan 1485: the process frame of the last flight frame that stepped the physics clock; a gap means stepping stopped, so the accumulator is emptied.</summary>
+    private ulong _lastStepProcessFrame = ulong.MaxValue - 1;
     private double _elapsed;
     private double _frameTimeSum;
     private double _frameTimeMax;
@@ -488,7 +491,11 @@ public partial class Boot : Node3D
         var quickScenario = harnessScenario == QuickSaveCheck.Scenario;
         if (quickScenario)
             harnessScenario = null;
-        if (!string.IsNullOrEmpty(harness) && !quickScenario && !LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
+        // Plan 1485: tick-smooth runs the player's own flight loop (real frame times, the physics clock, the blend between ticks) with a driver (TickSmoothCheck).
+        var tickSmoothScenario = harnessScenario == TickSmoothCheck.Scenario;
+        if (tickSmoothScenario)
+            harnessScenario = null;
+        if (!string.IsNullOrEmpty(harness) && !quickScenario && !tickSmoothScenario && !LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario && harnessScenario != Harness.SurfaceObjectsScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.FacilityAnimationScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
@@ -500,7 +507,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, grasscolour, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, kal, partwindow,messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, wreck, crash, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, grasscolour, quicksave, tick-smooth, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, kal, partwindow,messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, wreck, crash, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             yield break;
         }
@@ -655,6 +662,8 @@ public partial class Boot : Node3D
         var sessionRequest = new FlightSessionRequest
             {
                 InstallRoot = roots.InstallRoot,
+                // Plan 1485: the physics tick rate, read once when the flight starts: -physics-hz for one run, else the settings file.
+                PhysicsTickHz = double.TryParse(ReadArg(args, "-physics-hz"), NumberStyles.Float, CultureInfo.InvariantCulture, out var physicsHz) ? physicsHz : SettingsOrOpen().PhysicsTickHz,
                 CraftPath = craft,
                 RequestRunway = site == "runway" && !spaceCentre,
                 RunwayMarkers = site == "runway" && !spaceCentre ? EarlyRunwayMarkers(roots.InstallRoot) : null,
@@ -693,6 +702,9 @@ public partial class Boot : Node3D
         yield return new LoadStep(0.45, resumeContent is not null ? Txt.Get("#PERI_boot_restoring_the_saved_flight") : Txt.Get("#PERI_boot_setting_up_the_game"), 0.5);
         {
             _session = _boot.Session;
+            Harness.FixedStepSeconds = _session.PhysicsTickSeconds; // plan 1485: a harness frame is one tick of the game's own rate
+            // (-no-blend draws the latest tick whole: the tick-smooth scenario's negative control.)
+            _session.InterpolateRender = harnessScenario is null && !args.Contains("-no-blend"); // the player's flight draws between ticks (so do the quicksave and tick-smooth drivers, which run it); a harness frame is one tick
             _session.FlagNamePrompt = OpenFlagDialog;
             _session.RenameVesselPrompt = OpenRenameVesselDialog; // plan 756
             // Plan 391: the Δv rows refresh on a worker thread in the player's game (a scripted run reads exact values, unless PERIAPSIS_ASYNC_ANALYSIS=1 asks for the player's behaviour).
@@ -1022,6 +1034,8 @@ public partial class Boot : Node3D
             _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log,
                 idle: autosaveRun || ReadArg(args, "-quicksave-idle") == "1", autosave: autosaveRun);
         }
+        if (tickSmoothScenario)
+            _tickSmooth = new TickSmoothCheck(_session, outDir, SaveShot, () => GetTree().Quit(_tickSmooth!.Failed ? 1 : 0), Log);
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
@@ -1287,18 +1301,35 @@ public partial class Boot : Node3D
 
         // Plan 273: while the settings window is open the keys belong to it (a rebinding is listening), so the flight keeps its last controls.
         if (_settingsWindow is null && !DebugTyping && !_loadingHold)
-            _input.Apply(delta);
+        {
+            if (_tickSmooth is { Done: false } smooth)
+                _input.Apply(smooth.Keys(), delta);
+            else
+                _input.Apply(delta);
+        }
         var warp = _input.Warp;
         try
         {
             if (!WaitingForSite(delta) && !_loadingHold)
             {
+                // Plan 1485: the physics runs in fixed ticks, not in steps of the frame time. A frame that did not reach this line (a hold, the pause menu,
+                // the hub, a settings window) leaves nothing owed: the accumulator starts empty after any gap.
+                var processFrame = Engine.GetProcessFrames();
+                if (processFrame != _lastStepProcessFrame + 1)
+                    _session.ResetPhysicsClock();
+                _lastStepProcessFrame = processFrame;
+                int ticks;
                 using (PerfLog.Begin("session-step"))
-                    _session.Step(delta * warp, warp);
-                // Plan 1391: an alarm that fired (any vessel) kills the warp, sounds and is shown.
-                if (_session.TakeWarpKillRequest())
-                    _input.RequestWarp(1.0);
-                HandleFiredAlarms();
+                    ticks = _session.StepFrame(delta, warp);
+                if (PerfLog.Profiling)
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("physics.ticks-per-frame", ticks); // plan 1485: not milliseconds, the steps this frame ran
+                if (ticks > 0)
+                {
+                    // Plan 1391: an alarm that fired (any vessel) kills the warp, sounds and is shown.
+                    if (_session.TakeWarpKillRequest())
+                        _input.RequestWarp(1.0);
+                    HandleFiredAlarms();
+                }
                 // Plan 310: the interval autosave counts real play time (not warped), into the active game only.
                 _quick?.Tick(delta);
             }
@@ -1308,7 +1339,10 @@ public partial class Boot : Node3D
             GD.PushWarning($"Session.Step skipped this frame: {ex.Message}");
         }
 
-        var frame = _session.CaptureFrame();
+        // Plan 1485: the picture is the blend of the last two physics ticks (null on rails warp, where the current state is drawn).
+        var frame = _session.CaptureFrame(blendAlpha: _session.RenderBlendAlpha);
+        _tickSmooth?.Sample(delta, frame);
+        _tickSmooth?.Tail();
         using (PerfLog.Begin("pose-nodes"))
             PoseNodes(frame, delta);
         using (PerfLog.Begin("effects"))
@@ -1367,7 +1401,7 @@ public partial class Boot : Node3D
         if (_elapsed >= _runSeconds)
         {
             GD.Print($"[Periapsis.Godot] run ended at {_elapsed:F1} s; frame time mean "
-                + $"{(_frameCount > 0 ? _frameTimeSum / _frameCount : 0):F2} ms, max {_frameTimeMax:F2} ms");
+                + $"{(_frameCount > 0 ? _frameTimeSum / _frameCount : 0):F2} ms, max {_frameTimeMax:F2} ms, {_frameCount} frames");
             GetTree().Quit(0);
         }
     }
@@ -1438,7 +1472,7 @@ public partial class Boot : Node3D
             return;
         }
         _quickCheck.DriveBeforeStep();
-        _session!.Step(Harness.FixedStepSeconds, 1.0);
+        _session!.StepFrame(Harness.FixedStepSeconds, 1.0);
         _quick.Tick(Harness.FixedStepSeconds);
         var frame = _session.CaptureFrame();
         PoseNodes(frame);
@@ -1514,8 +1548,9 @@ public partial class Boot : Node3D
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
-    private void PoseNodes(RenderFrameSnapshot frame, double deltaSeconds = Harness.FixedStepSeconds)
+    private void PoseNodes(RenderFrameSnapshot frame, double? frameDeltaSeconds = null)
     {
+        var deltaSeconds = frameDeltaSeconds ?? Harness.FixedStepSeconds;
         var poseStartUsec = Time.GetTicksUsec();
         var currentBodyId = CurrentBodyId;
         if (_absoluteScene && _boot is not null && FindBody(frame, currentBodyId) is { } homeBody)
@@ -2044,7 +2079,8 @@ public partial class Boot : Node3D
             if ((_effectsCheck?.StepSession ?? true) && _report is null)
             {
                 using var stepScope = PerfLog.Begin("session-step");
-                _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
+                // Plan 1485: a harness frame feeds the clock exactly one tick of real time, so it takes the ticks the game takes (N at warp N) and rails warp one step.
+                _session!.StepFrame(Harness.FixedStepSeconds, stepWarp);
             }
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);

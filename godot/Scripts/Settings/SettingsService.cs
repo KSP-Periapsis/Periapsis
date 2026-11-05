@@ -165,6 +165,13 @@ public sealed class SettingsService
     public void SetSound(double master, double effects, double ui, double music) =>
         Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music }));
 
+    /// <summary>Plan 1485: the physics tick rate in Hz (50 when the player never set one). Read once when a flight starts.</summary>
+    public double PhysicsTickHz => Current.Physics?.TickHz ?? PhysicsSettings.DefaultTickHz;
+
+    /// <summary>Plan 1485: stores the physics tick rate; it applies when the next flight starts.</summary>
+    public void SetPhysicsTickHz(double hz) =>
+        Update(file => file.WithPhysics(new PhysicsSettings { TickHz = hz }));
+
     /// <summary>Stores one rebinding through the shared rule; returns its result (the caller shows a conflict or a refusal).</summary>
     public RebindResult Rebind(string actionId, string keyName)
     {
