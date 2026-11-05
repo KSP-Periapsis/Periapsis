@@ -216,7 +216,7 @@ public sealed partial class FundsCheck : Node, IBootFlowCheck
             var entry = editor.Draft.Entries.First(e => e.PartName.StartsWith("fuelTank", StringComparison.Ordinal));
             Check(editor.EntryCostLine(entry.EntryId) is { } line && line.StartsWith("Cost ", StringComparison.Ordinal), "a part in the draft must show its cost");
             _report["tankLine"] = editor.EntryCostLine(entry.EntryId);
-            Check(editor.PartCostLine(editor.Models.Definition(entry.PartName)!) is { } tile && tile.Contains("entry cost", StringComparison.Ordinal), "a catalogue tile's tooltip must show cost and entry cost");
+            Check(editor.PartCostLine(editor.Models.Definition(entry.PartName)!) is { } tile && tile.Contains("Cost ", StringComparison.Ordinal) && !tile.Contains("entry cost", StringComparison.Ordinal), "an unlocked part's tooltip must show its cost and no entry cost");
             Shot("funds-editor.png");
             // Funds short: Launch refuses and takes nothing.
             Flight.Session!.Funds!.SetBalance(_chargeExpected - 1.0, FundsReason.Cheat);

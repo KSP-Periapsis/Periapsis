@@ -168,7 +168,7 @@ public static class PartStagingEligibility
                 flags.StagedDecoupler |= staged && DecouplerModuleNames.Contains(name);
                 flags.Parachute |= ParachuteModuleNames.Contains(name);
                 flags.StageAction |= staged && StageActionModuleNames.Contains(name);
-                flags.Compound |= string.Equals(name, "CModuleLinkedMesh", StringComparison.Ordinal);
+                flags.Compound |= Periapsis.Data.Parts.LinkedMeshData.IsLinkedMeshModule(name);
             }
             return flags;
         });

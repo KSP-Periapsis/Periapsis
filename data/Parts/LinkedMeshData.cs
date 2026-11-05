@@ -22,6 +22,16 @@ public static class LinkedMeshData
 {
     public const string ModuleName = "CModuleLinkedMesh";
 
+    /// <summary>
+    /// The module a part-replacement mod puts in place of <see cref="ModuleName"/> (plan 1496): the same transform-name keys (lineObjName, mainAnchorName, targetAnchorName, anchorCapName,
+    /// targetCapName) plus its own, which the line pose does not need (the long axis is measured from the mesh). A data literal the config must byte-match.
+    /// </summary>
+    public const string ModdedModuleName = "ModuleRestockLinkedMesh";
+
+    /// <summary>True when <paramref name="moduleName"/> names a compound part's linked-mesh module, the stock one or the one the mod replaces it with.</summary>
+    public static bool IsLinkedMeshModule(string? moduleName) =>
+        string.Equals(moduleName, ModuleName, StringComparison.Ordinal) || string.Equals(moduleName, ModdedModuleName, StringComparison.Ordinal);
+
     /// <summary>True when <paramref name="part"/> carries a <c>CModuleLinkedMesh</c> module.</summary>
     public static bool HasLinkedMesh(PartDefinition? part) => part is not null && TryParse(part, out _);
 
@@ -35,7 +45,7 @@ public static class LinkedMeshData
             if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
                 continue;
             var names = node.GetValues("name");
-            if (names.Count == 0 || !string.Equals(names[0].Trim(), ModuleName, StringComparison.Ordinal))
+            if (names.Count == 0 || !IsLinkedMeshModule(names[0].Trim()))
                 continue;
             spec = new LinkedMeshSpec(
                 First(node, "lineObjName"),

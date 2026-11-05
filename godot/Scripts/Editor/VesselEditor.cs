@@ -343,7 +343,8 @@ public sealed partial class VesselEditor : Node
         if (FundsSession?.Invoke() is not { FundsActive: true } s)
             return null;
         var line = "Cost " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text();
-        if (part.EntryCost is { } entry and > 0)
+        // Plan 1496: the entry cost only matters while the part is locked in R&D; once unlocked the tooltip does not list it.
+        if (part.EntryCost is { } entry and > 0 && Availability?.Invoke() is { Gated: true } availability && !availability.IsUnlocked(part))
         {
             var charged = s.EntryCostOf(part);
             line += "; entry cost " + charged.ToString("N0", CultureInfo.InvariantCulture);
