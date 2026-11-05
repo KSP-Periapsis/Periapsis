@@ -85,6 +85,18 @@ public sealed partial class SettingsControlsPage : VBoxContainer
     private readonly Dictionary<string, Row> _rows = new(StringComparer.Ordinal);
     private readonly Label _note = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
     private Button _reset = null!;
+    private Control? _footer;
+
+    /// <summary>The Reset to defaults button row, shown by the settings window under the scroll area (plan 1488).</summary>
+    public Control Footer => _footer ??= BuildFooter();
+
+    private Control BuildFooter()
+    {
+        _reset = UiKit.ActionButton(Txt.Get("#PERI_ctl_reset_to_defaults"));
+        _reset.Name = "ResetControls";
+        _reset.Pressed += OnResetPressed;
+        return _reset;
+    }
     private HBoxContainer _planeLayout = null!;
 
     /// <summary>The plane layout row (plan 360).</summary>
@@ -130,11 +142,8 @@ public sealed partial class SettingsControlsPage : VBoxContainer
             }
         }
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        AddChild(UiKit.HorizontalDivider());
-        _reset = UiKit.ActionButton(Txt.Get("#PERI_ctl_reset_to_defaults"));
-        _reset.Name = "ResetControls";
-        _reset.Pressed += OnResetPressed;
-        AddChild(_reset);
+        // Plan 1488: the Reset button is the page's footer, pinned by the window under the scroll area.
+        _ = Footer;
         AddChild(_note);
         _settings.Changed += Refresh;
         Refresh();

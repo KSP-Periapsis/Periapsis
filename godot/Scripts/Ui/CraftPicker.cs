@@ -6,6 +6,7 @@ using System.Globalization;
 using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -18,7 +19,7 @@ public sealed partial class CraftPicker : Control
 {
     private readonly string _title;
     private readonly string _siteLine;
-    private readonly IReadOnlyList<CraftListEntry> _entries;
+    private readonly List<CraftListEntry> _entries;
     private readonly IReadOnlyList<(SpawnSite Site, string Label)> _sites;
     private OptionButton? _siteChoice;
     private readonly List<string> _names = new();
@@ -39,7 +40,7 @@ public sealed partial class CraftPicker : Control
     {
         _title = title;
         _siteLine = siteLine;
-        _entries = entries;
+        _entries = new List<CraftListEntry>(entries);
         _sites = sites ?? Array.Empty<(SpawnSite, string)>();
     }
 
@@ -250,6 +251,52 @@ public sealed partial class CraftPicker : Control
         return false;
     }
 
+    /// <summary>Raised after a craft was deleted from disk.</summary>
+    public event Action<CraftListEntry>? Deleted;
+
+    /// <summary>The confirm dialog of a pending delete (the harness answers it), or null.</summary>
+    public ConfirmDialog? DeleteDialog { get; private set; }
+
+    /// <summary>The trash button of a craft (the harness clicks it), or null for a stock craft.</summary>
+    public Button? TrashFor(string name) => _buttons.GetValueOrDefault(name)?.GetNodeOrNull<Button>("Row/Delete");
+
+    /// <summary>Asks whether to delete a craft (the trash icon); a yes deletes the file and its picture and drops the entry.</summary>
+    public void AskDelete(CraftListEntry entry)
+    {
+        if (!CraftDeletion.CanDelete(entry) || DeleteDialog is not null)
+            return;
+        var dialog = new ConfirmDialog(Txt.Get("#PERI_pick_delete_title"), Txt.Get("#PERI_pick_delete_q", entry.Name), Txt.Get("#PERI_menu_delete"));
+        DeleteDialog = dialog;
+        dialog.Confirmed += () =>
+        {
+            CloseDeleteDialog();
+            if (CraftDeletion.Delete(entry))
+                RemoveEntry(entry);
+        };
+        dialog.Cancelled += CloseDeleteDialog;
+        AddChild(dialog);
+    }
+
+    private void CloseDeleteDialog()
+    {
+        DeleteDialog?.QueueFree();
+        DeleteDialog = null;
+    }
+
+    private void RemoveEntry(CraftListEntry entry)
+    {
+        _entries.Remove(entry);
+        _names.Remove(entry.Name);
+        if (_buttons.Remove(entry.Name, out var button))
+        {
+            _tabEntries[entry.Source].Remove(button);
+            button.QueueFree();
+        }
+        _pictures.Remove(entry.Name);
+        SelectTab(Tab);
+        Deleted?.Invoke(entry);
+    }
+
     /// <summary>The entry button of a craft (the harness clicks it), or null.</summary>
     public Button? ButtonFor(string name) => _buttons.GetValueOrDefault(name);
 
@@ -258,7 +305,7 @@ public sealed partial class CraftPicker : Control
 
     public override void _Input(InputEvent @event)
     {
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && DeleteDialog is null)
         {
             GetViewport().SetInputAsHandled();
             Cancel();
@@ -274,7 +321,7 @@ public sealed partial class CraftPicker : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             FocusMode = FocusModeEnum.None,
         };
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var row = new HBoxContainer { Name = "Row", MouseFilter = MouseFilterEnum.Ignore };
         row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         row.OffsetLeft = UiTheme.Px(UiTheme.Gap * 1.5f);
         row.OffsetRight = -UiTheme.Px(UiTheme.Gap * 1.5f);
@@ -303,6 +350,15 @@ public sealed partial class CraftPicker : Control
         meta.VerticalAlignment = VerticalAlignment.Center;
         meta.MouseFilter = MouseFilterEnum.Ignore;
         row.AddChild(meta);
+        // Plan 1488: a craft of the game's own has a trash icon; a stock craft cannot be deleted.
+        if (CraftDeletion.CanDelete(entry))
+        {
+            var trash = UiKit.GlyphButton("Delete", Txt.Get("#PERI_pick_delete_tip"), false, (icon, _, s, tint) => UiKit.DrawTrash(icon, s, tint));
+            trash.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            trash.Pressed += () => AskDelete(entry);
+            row.AddChild(trash);
+            // GlyphButton's click also reaches the kit's shared hook; the row itself ignores the mouse, the trash stops it.
+        }
         button.AddChild(row);
         button.Pressed += () => Chosen?.Invoke(entry);
         return button;

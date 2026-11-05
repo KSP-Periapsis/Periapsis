@@ -479,6 +479,18 @@ public class Facilities417Tests : IDisposable
         Assert.Equal(0.5, stats.MassTonnes, 9);
     }
 
+    [Fact]
+    public void A_loose_part_floating_in_the_building_is_not_counted_nor_weighed()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("demo.probeCore", 0.5);
+        draft.PlaceFree("demo.probeCore", new Periapsis.Sim.Math.Pose(new Periapsis.Sim.Math.Vec3(5, 0, 0), Periapsis.Sim.Math.Quat.Identity), 0.5);
+        Assert.Equal(2, draft.Entries.Count);
+        var stats = FacilityLimitRules.OfDraft(draft, Lookup, DensityKgPerUnit);
+        Assert.Equal(1, stats.Parts);
+        Assert.Equal(0.5, stats.MassTonnes, 9);
+    }
+
     // ---- the panel's words --------------------------------------------------------------------------------------------------------
 
     private static DemoFreePlaySession Session(string mode, FacilityLevels? levels)

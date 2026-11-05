@@ -255,11 +255,10 @@ public static class GameSettingsStore
         if (dto is null)
             return null;
 
-        return new UiSettings
-        {
-            OpenFlightToolId = dto.OpenFlightToolId,
-            UiScale = dto.UiScale ?? UiSettings.DefaultUiScale,
-        };
+        var ui = new UiSettings { OpenFlightToolId = dto.OpenFlightToolId };
+        if (dto.UiScale is { } stored)
+            ui.UiScale = stored; // plan 1488: only a stored value counts as chosen
+        return ui;
     }
 
     private static UiDto? ToDto(UiSettings? model)
@@ -270,8 +269,8 @@ public static class GameSettingsStore
         return new UiDto
         {
             OpenFlightToolId = model.OpenFlightToolId,
-            // Written only when it differs from the default, so a file nobody scaled keeps the shape it had.
-            UiScale = Math.Abs(model.UiScale - UiSettings.DefaultUiScale) < 1e-9 ? null : model.UiScale,
+            // Written only when a scale was chosen (plan 1488: also 100 %, so a chosen 100 % is not replaced by the screen's default), so a file nobody scaled keeps the shape it had.
+            UiScale = model.UiScaleChosen ? model.UiScale : null,
         };
     }
 

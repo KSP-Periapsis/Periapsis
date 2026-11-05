@@ -69,9 +69,6 @@ public sealed partial class PauseMenu : Control
     /// <summary>The Recover vessel button (plan 363), or null when the menu has none. Disabled, with the reason as its tooltip, when the vessel cannot be recovered.</summary>
     public Button? RecoverButton { get; private set; }
 
-    /// <summary>The Reset window positions button (plan 363).</summary>
-    public Button? ResetWindowsButton { get; private set; }
-
     /// <summary>Plan 641: the Report bug button, or null when the menu has none.</summary>
     public Button? ReportBugButton { get; private set; }
 
@@ -164,11 +161,6 @@ public sealed partial class PauseMenu : Control
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, Txt.Get("#PERI_pause_revert_launch_tip"), _actions.RevertToLaunch);
         if (!_actions.InHub && RevertRule.CanRevertToEditor(_actions.Revert, difficulty))
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), Txt.Get("#PERI_pause_revert_editor_tip"), _actions.RevertToEditor);
-        ResetWindowsButton = Entry(_entries, "ResetWindows", Txt.Get("#PERI_pause_reset_windows"), Txt.Get("#PERI_pause_reset_windows_tip"), () =>
-        {
-            WindowLayoutStore.ResetAll();
-            ResetWindowsButton!.Text = Txt.Get("#PERI_pause_windows_reset");
-        });
         if (_actions.ReportBug is { } reportBug)
             ReportBugButton = Entry(_entries, "ReportBug", Txt.Get("#PERI_pause_report_bug"), Txt.Get("#PERI_pause_report_bug_tip"), reportBug);
         if (!_actions.InHub)

@@ -274,6 +274,20 @@ public sealed class MissionControlModel
         return shown with { Lines = lines, Conditions = rows };
     }
 
+    /// <summary>Plan 1488: the title of a parameter's experiment (its own, else the catalogue's), or null when none is known: the raw id is not shown.</summary>
+    private string? ExperimentName(ContractParameter p) =>
+        p.ExperimentTitle is { Length: > 0 } own ? own
+        : p.ExperimentId is { Length: > 0 } id && _session.ScienceExperiments?.Find(id)?.Title is { Length: > 0 } title ? title
+        : null;
+
+    /// <summary>Plan 1488: true when the condition rows already say what the experiment is (EVA report and surface sample need a person outside, crew report needs crew).</summary>
+    public static bool ExperimentImpliedBySituation(ContractParameter p) => p.ExperimentId switch
+    {
+        "evaReport" or "surfaceSample" => p.NeedsEva,
+        "crewReport" => p.NeedsEva || p.NeedsCrew,
+        _ => false,
+    };
+
     /// <summary>A parameter as written: its line, then the orbit values, the limits of a test and the live note.</summary>
     public MissionControlParameter ParameterOf(ContractParameter p, VesselObservation? live = null)
     {
@@ -319,7 +333,9 @@ public sealed class MissionControlModel
                     conditions.Add(new MissionControlCondition("Run it on EVA (a person outside)", done || (asked is not null && asked.IsPerson)));
                 else if (p.NeedsCrew)
                     conditions.Add(new MissionControlCondition("Crew aboard", done || (asked is not null && asked.Crew.Count > 0)));
-                conditions.Add(new MissionControlCondition("Run the experiment: " + Texts.Text(p.ExperimentTitle ?? p.ExperimentId ?? "?"), done));
+                // Plan 1488: an experiment the situation implies (an EVA report on EVA, a surface sample on EVA, a crew report with crew) is not a row of its own, and a raw experiment id is never shown.
+                if (!ExperimentImpliedBySituation(p) && ExperimentName(p) is { } experimentName)
+                    conditions.Add(new MissionControlCondition("Run the experiment: " + Texts.Text(experimentName), done));
                 break;
             }
             case ParameterKind.BuildVessel:
@@ -352,8 +368,11 @@ public sealed class MissionControlModel
             case ParameterKind.ResearchSubject:
                 // Plan 783: what to gather, where, and how much science it is worth (the contract's own subject, not the vessel's place).
                 // Plan 900: the experiment and the place are the two conditions; both are met by the result that is gathered, so they tick with the parameter.
-                lines.Add("Experiment: " + (p.ExperimentTitle ?? p.ExperimentId ?? "?"));
-                conditions.Add(new MissionControlCondition(lines[^1], done));
+                if (ExperimentName(p) is { } subjectName)
+                {
+                    lines.Add("Experiment: " + subjectName);
+                    conditions.Add(new MissionControlCondition(lines[^1], done));
+                }
                 lines.Add("Situation: " + (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : ""));
                 conditions.Add(new MissionControlCondition(lines[^1], done));
                 if (p.Amount is double need && p.MeasuresGain)

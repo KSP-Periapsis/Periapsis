@@ -406,7 +406,12 @@ public class PartBreakage430Tests
         Assert.Null(s.BreakPart(P, Panel, "test"));
         Assert.Null(s.BreakPart(P, Antenna, "test"));
         Assert.Null(s.BreakPart(P, Radiator, "test"));
+        // Plan 1488 refuses a hatch in the ground; this fixture's craft lies with its hatch near the plane it calls ground, so the ground is put far below for the step out.
+        s.TryPrimaryPhys(out var before, out var beforeBody);
+        var beforeFixed = Periapsis.Sim.Frames.BodyFixedFrame.FromInertial(before.Position, beforeBody.RotationAngleAt(before.UniversalTime));
+        s.SetEvaGroundProbeOverride(new PlaneGroundProbe(beforeFixed - beforeFixed.Normalized * 100.0, beforeFixed.Normalized));
         Assert.Null(s.GoEva(name));
+        s.SetEvaGroundProbeOverride(null);
         Run(s, 1.0);
         var craft = Enumerable.Range(0, s.World.Vessels.Count).First(i => s.World.Vessels[i].Kind == VesselKind.Craft);
         return (s, craft);

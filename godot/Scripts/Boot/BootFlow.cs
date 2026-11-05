@@ -134,6 +134,15 @@ public partial class BootFlow : Node
         // Plan 641: the build's version in a corner of every screen, above the loading screen.
         _version = new VersionLabel();
         AddChild(_version);
+        // Plan 1488: a player who never chose a UI scale starts at the one the display the window opens on suggests (a scripted run keeps 100 %). A stored choice is never touched.
+        if (harness is null && !_settings.UiScaleChosen)
+        {
+            var screen = DisplayServer.WindowGetCurrentScreen();
+            var osScale = (double)DisplayServer.ScreenGetScale(screen);
+            var dpi = (double)DisplayServer.ScreenGetDpi(screen);
+            _settings.AutoUiScale = Periapsis.Data.Settings.UiScaleDefaults.ForDisplay(osScale, dpi);
+            GD.Print($"[Periapsis.Godot] display scale: OS factor {osScale:0.##}, {dpi:0} dpi -> default UI scale {_settings.AutoUiScale * 100.0:0} %");
+        }
         ApplyDisplay();
         // Plan 482: FSR 2.2's pipelines are built at start-up (a tiny throwaway view), not on the first frame after the player picks it. PERIAPSIS_FSR2_WARMUP=off for comparison.
         if (_settings.Graphics.Upscaler != Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2 && System.Environment.GetEnvironmentVariable("PERIAPSIS_FSR2_WARMUP") != "off")
@@ -334,6 +343,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.MissingPartsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.SubassemblyScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, SettingsMenuCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, Updates.UpdateCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -424,6 +434,8 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, subassembly: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
+        if (string.Equals(harness, SettingsMenuCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return SettingsMenuCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return PauseCheck.Create(this, _args);
         if (string.Equals(harness, VersionCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -618,6 +630,7 @@ public partial class BootFlow : Node
                 GD.Print($"[Periapsis.Godot] loading {slug}/{point}");
                 StartFlight(new BootRequest(_installRoot, _savesRoot, slug, point, null));
             });
+        menu.SettingsRequested += OpenMenuSettings;
         menu.ChangeInstallRequested += () => ShowPicker(_installRoot);
         menu.ExitRequested += () => GetTree().Quit();
         _layer.AddChild(menu);
@@ -789,4 +802,26 @@ public partial class BootFlow : Node
 
     /// <summary>The content-root settings file in use (null: the shared default).</summary>
     public string? SettingsPath => _settingsPath;
+
+    private SettingsWindow? _menuSettings;
+
+    /// <summary>Plan 1488: the settings window over the main menu while it is open (the harness reads it), or null.</summary>
+    public SettingsWindow? MenuSettingsWindow => _menuSettings;
+
+    /// <summary>
+    /// Plan 1488: opens the same settings window as in the game over the main menu. It is the global settings only: the window-position reset, which belongs to a game's saved layout, is left out, and the
+    /// debug button needs a running game, so it has none either.
+    /// </summary>
+    public void OpenMenuSettings()
+    {
+        if (_menuSettings is not null)
+            return;
+        _menuSettings = new SettingsWindow(_settings, _installRoot, () => ShowPicker(_installRoot), _cachePath, openDebug: null, showWindowReset: false);
+        _menuSettings.CloseRequested += () =>
+        {
+            _menuSettings?.QueueFree();
+            _menuSettings = null;
+        };
+        _layer.AddChild(_menuSettings);
+    }
 }

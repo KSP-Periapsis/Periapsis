@@ -503,7 +503,8 @@ public sealed partial class DemoFreePlaySession
             ResearchSubjectsAt,
             TerrainHeightPoint,
             ContractCometsNow,
-            ContractObjectBodiesNow);
+            ContractObjectBodiesNow,
+            UnlockedCrewSeat);
     }
 
     /// <summary>Plan 814: the height of the ground above the datum at a point of <paramref name="bodyName"/> (latitude and longitude in degrees, body-fixed), metres; null without terrain data for it.</summary>
@@ -624,7 +625,21 @@ public sealed partial class DemoFreePlaySession
             return true; // no part catalogue to judge by (a bare session): not gated
         foreach (var part in catalogue.Parts)
         {
-            if (!part.HiddenFromCatalogue && PartAvailability.IsAvailable(part) && ContractModules.CapabilitiesOf(part).Contains(capability))
+            // Plan 1488: a part lent for an accepted test contract is not an unlocked part (IsUnlocked, not IsAvailable): it never makes a station or an outpost offerable.
+            if (!part.HiddenFromCatalogue && PartAvailability.IsUnlocked(part) && ContractModules.CapabilitiesOf(part).Contains(capability))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Plan 1488: true when a part the player has unlocked has a seat for a crew member (a station or an outpost is crewed; the seats of a built craft are summed over all its parts).</summary>
+    private bool UnlockedCrewSeat()
+    {
+        if (TechParts is not { } catalogue)
+            return true; // no part catalogue to judge by (a bare session): not gated
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.HiddenFromCatalogue && PartAvailability.IsUnlocked(part) && PartCrewCapacity.Read(part) > 0)
                 return true;
         }
         return false;
@@ -777,7 +792,7 @@ public sealed partial class DemoFreePlaySession
             return false;
         foreach (var part in catalogue.Parts)
         {
-            if (!part.HiddenFromCatalogue && PartAvailability.IsAvailable(part) && ContractModules.Has(part, module))
+            if (!part.HiddenFromCatalogue && PartAvailability.IsUnlocked(part) && ContractModules.Has(part, module))
                 return true;
         }
         return false;

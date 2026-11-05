@@ -19,6 +19,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     private readonly string _installRoot;
     private readonly Action? _changeInstall;
     private readonly Action? _openDebug;
+    private readonly bool _showWindowReset;
     private LineEdit _install = null!;
     private HSlider _scale = null!;
     private Label _scaleText = null!;
@@ -27,8 +28,9 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     /// <param name="installRoot">The install folder in use.</param>
     /// <param name="changeInstall">Leaves for the install folder picker; null hides the button (a run started from the command line has no picker to go back to).</param>
     /// <param name="openDebug">Opens the debug window (plan 332); null hides the button.</param>
-    public SettingsGeneralPage(SettingsService settings, string installRoot, Action? changeInstall, Action? openDebug = null)
+    public SettingsGeneralPage(SettingsService settings, string installRoot, Action? changeInstall, Action? openDebug = null, bool showWindowReset = true)
     {
+        _showWindowReset = showWindowReset;
         _openDebug = openDebug;
         _settings = settings;
         _installRoot = installRoot;
@@ -37,6 +39,9 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
 
     /// <summary>The install folder as shown.</summary>
     public string InstallText => _install.Text;
+
+    /// <summary>The Reset window positions button (plan 363, moved here by plan 1488).</summary>
+    public Button ResetWindowsButton { get; private set; } = null!;
 
     /// <summary>The UI scale slider (the harness drags it).</summary>
     public HSlider ScaleSlider => _scale;
@@ -95,6 +100,17 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         fine.Toggled += on => _settings.SetFineLowThrottle(on);
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_throttle_keys"), fine));
         AddChild(UiKit.Text(Txt.Get("#PERI_set_throttle_note"), UiTheme.FontCaption, UiTheme.TextDim));
+        // Plan 1488: Reset window positions moved here from the pause menu.
+        // The layout is part of a game's save, so the main menu (no game) does not offer the reset.
+        ResetWindowsButton = UiKit.ActionButton(Txt.Get("#PERI_pause_reset_windows"), Txt.Get("#PERI_pause_reset_windows_tip"));
+        ResetWindowsButton.Name = "ResetWindows";
+        ResetWindowsButton.Pressed += () =>
+        {
+            WindowLayoutStore.ResetAll();
+            ResetWindowsButton.Text = Txt.Get("#PERI_pause_windows_reset");
+        };
+        if (_showWindowReset)
+            AddChild(UiKit.FormRow("", ResetWindowsButton));
 
         if (_openDebug is not null)
         {

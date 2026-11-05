@@ -487,6 +487,17 @@ public static class UiKit
         return button;
     }
 
+    /// <summary>Plan 1488: draws a trash can (lid, handle and a bin with two slits) into the square <paramref name="s"/>.</summary>
+    public static void DrawTrash(Control icon, float s, Color tint)
+    {
+        var line = Mathf.Max(1.5f, s * 0.09f);
+        icon.DrawLine(new Vector2(s * 0.1f, s * 0.22f), new Vector2(s * 0.9f, s * 0.22f), tint, line, true);
+        icon.DrawPolyline(new[] { new Vector2(s * 0.35f, s * 0.22f), new Vector2(s * 0.35f, s * 0.08f), new Vector2(s * 0.65f, s * 0.08f), new Vector2(s * 0.65f, s * 0.22f) }, tint, line, true);
+        icon.DrawPolyline(new[] { new Vector2(s * 0.2f, s * 0.22f), new Vector2(s * 0.27f, s * 0.92f), new Vector2(s * 0.73f, s * 0.92f), new Vector2(s * 0.8f, s * 0.22f) }, tint, line, true);
+        icon.DrawLine(new Vector2(s * 0.42f, s * 0.36f), new Vector2(s * 0.43f, s * 0.78f), tint, line, true);
+        icon.DrawLine(new Vector2(s * 0.58f, s * 0.36f), new Vector2(s * 0.57f, s * 0.78f), tint, line, true);
+    }
+
     /// <summary>Plan 1479: redraws the glyph of a <see cref="GlyphButton"/> after its state changed.</summary>
     public static void RefreshGlyph(Button button) => button.GetNodeOrNull<Control>("Glyph")?.QueueRedraw();
 

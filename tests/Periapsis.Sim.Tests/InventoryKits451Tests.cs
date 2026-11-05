@@ -90,8 +90,11 @@ public class InventoryKits451Tests
         Run(s, 3.0);
         Assert.Null(s.BreakPart(P, Leg, "test"));
         Assert.Null(s.BreakPart(P, Wheel, "test"));
+        // This craft lies on its side with the hatch near the plane the fixture calls ground; plan 1488 refuses a hatch in the ground, so the ground is put far below for the step out.
+        s.TryPrimaryPhys(out var before, out var beforeBody);
+        var beforeFixed = BodyFixedFrame.FromInertial(before.Position, beforeBody.RotationAngleAt(before.UniversalTime));
+        s.SetEvaGroundProbeOverride(new PlaneGroundProbe(beforeFixed - beforeFixed.Normalized * 100.0, beforeFixed.Normalized));
         Assert.Null(s.GoEva(name));
-        Run(s, 1.0);
         var craft = Enumerable.Range(0, s.World.Vessels.Count).First(i => s.World.Vessels[i].Kind == VesselKind.Craft);
         // The ground: a plane under the person's feet (the headless session has no terrain under a person).
         s.TryPrimaryPhys(out var standing, out var body);

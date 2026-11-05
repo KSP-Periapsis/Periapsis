@@ -508,7 +508,7 @@ public static class UiTheme
     public const float DebugWindowWidth = 330f;
     public const float SettingsPageHeight = 380f;
     /// <summary>What the settings window needs besides its page: the header, the tabs, the dividers and the panel's padding.</summary>
-    public const float SettingsChrome = 120f;
+    public const float SettingsChrome = 160f; // plan 1488: includes the pinned footer row
     /// <summary>A settings row: a caption on the left, the control on the right.</summary>
     public const float SettingsRowHeight = 30f;
     public const float SettingsCaptionWidth = 230f;

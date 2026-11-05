@@ -23,6 +23,18 @@ public sealed partial class SettingsCachePage : VBoxContainer
     private readonly Dictionary<string, (Label Count, Label Size)> _rows = new();
     private CacheManager? _manager;
     private Button _clear = null!;
+    private Control? _footer;
+
+    /// <summary>The Clear cache button, shown by the settings window under the scroll area (plan 1488).</summary>
+    public Control Footer => _footer ??= BuildFooter();
+
+    private Control BuildFooter()
+    {
+        _clear = UiKit.ActionButton("Clear cache");
+        _clear.Name = "ClearCache";
+        _clear.Pressed += OnClearPressed;
+        return _clear;
+    }
     private bool _confirmClear;
     private int _generation;
     private readonly object _managerLock = new();
@@ -53,11 +65,8 @@ public sealed partial class SettingsCachePage : VBoxContainer
         AddChild(UiKit.Section("What it holds"));
         foreach (var name in new[] { "Meshes", "Textures", "Terrain", "Previews", "Index", "Other", "Total" })
             AddChild(BuildRow(name));
-        AddChild(UiKit.HorizontalDivider());
-        _clear = UiKit.ActionButton("Clear cache");
-        _clear.Name = "ClearCache";
-        _clear.Pressed += OnClearPressed;
-        AddChild(_clear);
+        // Plan 1488: the Clear button is the page's footer, pinned by the window under the scroll area.
+        _ = Footer;
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(_note);
         AddChild(UiKit.Text("The cache is shared with the Unity head. Clearing it only makes the next load slower.", UiTheme.FontCaption, UiTheme.TextDim));

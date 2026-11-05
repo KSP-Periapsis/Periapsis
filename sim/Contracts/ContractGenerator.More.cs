@@ -357,6 +357,9 @@ public sealed partial class ContractGenerator
         var pool = ContractCapabilities.All.Where(world.CapabilityUnlocked).ToList();
         if (pool.Count < capabilityCount)
             return null;
+        // Plan 1488: a crewed build is offered only when a part with a seat is unlocked (any one will do: completion adds up the seats of the whole craft).
+        if (crew > 0 && !world.CrewSeatUnlocked)
+            return null;
         var capabilities = new List<string>();
         while (capabilities.Count < capabilityCount && pool.Count > 0)
         {

@@ -151,6 +151,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 1405: adds experience points to a roster person (the save's <c>extraXP</c>, as a lab's level-up does).</summary>
     public void AwardExperience(string name, double points)
     {
+        if (Roster.Find(name) is { Role: Periapsis.Sim.Crew.CrewRole.Tourist })
+            return; // Plan 1488: a tourist earns no experience.
         World.Roster.Update(name, m => m.WithPair("extraXP", (m.ExtraPoints + points).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
     }
 

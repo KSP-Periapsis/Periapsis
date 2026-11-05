@@ -118,6 +118,8 @@ public static class FacilityLimitRules
     public static CraftLimitStats OfDraft(EditorAssemblyDraft draft, System.Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? densitiesKgPerUnit)
     {
         var mass = 0.0;
+        // Plan 1488: only the parts attached to the craft count (a loose "ghost" part is not saved or launched), for the count, the mass and the launch check alike.
+        draft = draft.CopyConnectedToRoot();
         foreach (var e in draft.Entries)
         {
             var def = lookup(e.PartName);

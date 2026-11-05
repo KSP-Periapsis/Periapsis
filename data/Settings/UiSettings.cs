@@ -23,10 +23,19 @@ public sealed class UiSettings
     public double UiScale
     {
         get => _uiScale;
-        set => _uiScale = ClampUiScale(value);
+        set
+        {
+            _uiScale = ClampUiScale(value);
+            UiScaleChosen = true;
+        }
     }
 
     private double _uiScale = DefaultUiScale;
+
+    /// <summary>
+    /// Plan 1488: true once a scale was set (stored in the file, or chosen by the player, also 100 %). A false value means the player never chose one, and a head may pick the default from the screen.
+    /// </summary>
+    public bool UiScaleChosen { get; private set; }
 
     /// <summary>Clamps a scale into the supported range; NaN or infinity give the default.</summary>
     public static double ClampUiScale(double scale)

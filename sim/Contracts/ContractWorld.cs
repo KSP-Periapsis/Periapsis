@@ -135,8 +135,12 @@ public sealed record ContractWorldInfo(
     Func<string, IReadOnlyCollection<ScienceSituation>, IReadOnlyList<ResearchSubjectOption>>? ResearchSubjectsAt = null,
     Func<string, double, double, double?>? TerrainHeightAt = null,
     Func<IReadOnlyList<ContractComet>>? Comets = null,
-    Func<IReadOnlyList<string>>? ObjectBodies = null)
+    Func<IReadOnlyList<string>>? ObjectBodies = null,
+    Func<bool>? HasUnlockedCrewSeat = null)
 {
+    /// <summary>Plan 1488: true when a part with a seat is unlocked (a station or an outpost is crewed); true when the game is not asked (a fixture).</summary>
+    public bool CrewSeatUnlocked => HasUnlockedCrewSeat?.Invoke() ?? true;
+
     /// <summary>Plan 1456: the bodies whose orbit at least one object the player can find passes near right now; empty when the game cannot say (a fixture), and a mapping contract then names the home body.</summary>
     public IReadOnlyList<string> ObjectBodiesNow => ObjectBodies?.Invoke() ?? System.Array.Empty<string>();
 

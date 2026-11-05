@@ -96,6 +96,44 @@ public class Airlock362Tests
         return (person.Position - craft.Position, facing);
     }
 
+    /// <summary>Plan 1488: the pod lying on the ground (the fixture's) with a hatch pointing along <paramref name="outward"/> in the part's own frame: what going outside answers, and whether the crew member is still aboard.</summary>
+    private static (string? Answer, bool StillAboard, bool Toasted) TryGoOut(Vec3 outward)
+    {
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-airlock-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "pod.craft");
+        File.WriteAllText(craftPath, CraftText);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: BodyText, spawnOnPad: false, elevationSampler: null,
+            externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+        var position = new Vec3(Radius + 1.5, 0, 0);
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600.0),
+            session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        for (var i = 0; i < 150; i++)
+            session.Step(0.02);
+        session.AirlocksByPartName = new Dictionary<string, PartAirlock> { ["test_pod"] = new("test_pod", "airlock", new LadderVector(outward.X * 3.0, outward.Y * 3.0, outward.Z * 3.0), new LadderVector(outward.X, outward.Y, outward.Z)) };
+        var name = session.PrimaryCrew.Values.Single().Single();
+        var answer = session.GoEva(name);
+        var aboard = session.PrimaryKind == VesselKind.Craft && session.PrimaryCrew.Values.Any(n => n.Contains(name));
+        return (answer, aboard, session.Messages.NewestFirst().Any(m => m.Title == "Hatch obstructed"));
+    }
+
+    [Fact]
+    public void A_hatch_against_the_ground_keeps_the_person_inside_and_the_other_hatches_let_them_out()
+    {
+        var results = new[] { Vec3.UnitX, -Vec3.UnitX, Vec3.UnitY, -Vec3.UnitY, Vec3.UnitZ, -Vec3.UnitZ }.Select(TryGoOut).ToList();
+        var refused = results.Where(r => r.Answer is not null).ToList();
+        // Of the six ways a hatch can point, the one that points down into the ground is refused with the reason and a toast, and the person stays aboard; the level and upward ones let them out.
+        Assert.Single(refused);
+        Assert.Equal("hatch obstructed", refused[0].Answer);
+        Assert.True(refused[0].StillAboard);
+        Assert.True(refused[0].Toasted);
+        Assert.Equal(5, results.Count(r => r.Answer is null && !r.StillAboard));
+    }
+
     private static PartAirlock Hatch(double x) => new("test_pod", "airlock", new LadderVector(x, 0, 0.3), new LadderVector(System.Math.Sign(x), 0, 0));
 
     private static Vec3 Flat(Vec3 v)

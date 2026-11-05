@@ -284,7 +284,9 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
             // Reset window positions: the pause menu's button clears the file and the windows go back to default places.
             DoThenWait(() => FlowCheckInput.Key(Key.Escape, true), 2);
             DoThenWait(() => FlowCheckInput.Key(Key.Escape, false), 3);
-            DoThenWait(() => Flight.OpenPauseMenuWindow?.ResetWindowsButton?.EmitSignal(BaseButton.SignalName.Pressed), 4);
+            // Plan 1488: the button lives on the settings window's General page now.
+            DoThenWait(() => Flight.OpenPauseMenuWindow?.SettingsButton.EmitSignal(BaseButton.SignalName.Pressed), 4);
+            DoThenWait(() => Flight.OpenSettingsWindow?.General.ResetWindowsButton.EmitSignal(BaseButton.SignalName.Pressed), 4);
             Do(CheckReset);
             Do(() => Shot("windows-reset.png"));
         }
@@ -422,7 +424,7 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
     {
         var onDisk = WindowLayout.Parse(File.Exists(LayoutPath) ? File.ReadAllText(LayoutPath) : "");
         Check(WindowLayoutStore.Layout.Count == 0 && onDisk.Count == 0, "Reset window positions must clear the layout and the file");
-        _report["resetButtonText"] = Flight.OpenPauseMenuWindow?.ResetWindowsButton?.Text;
+        _report["resetButtonText"] = Flight.OpenSettingsWindow?.General.ResetWindowsButton.Text;
         // Reopened after the reset the windows are at their default places: not moved, and not at the stored place (which was not a default one).
         var hud = FlightHud;
         var moved = new List<string>();

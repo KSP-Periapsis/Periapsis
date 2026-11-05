@@ -27,8 +27,10 @@ public sealed partial class SettingsWindow : Control
     private readonly Action? _changeInstall;
     private readonly GodotCachePath _cachePath;
     private readonly Action? _openDebug;
+    private readonly bool _showWindowReset;
     private readonly Dictionary<string, Control> _pages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _tabs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Control> _footers = new(StringComparer.Ordinal);
     private PanelContainer? _panel;
     private VBoxContainer? _column;
     private ScrollContainer? _scroll;
@@ -38,8 +40,9 @@ public sealed partial class SettingsWindow : Control
     /// <param name="changeInstall">Leaves for the install folder picker, or null when there is none to go back to.</param>
     /// <param name="cachePath">The cache folder rule.</param>
     /// <param name="openDebug">Opens the debug window (plan 332); null hides the General page's button.</param>
-    public SettingsWindow(SettingsService settings, string installRoot, Action? changeInstall, GodotCachePath cachePath, Action? openDebug = null)
+    public SettingsWindow(SettingsService settings, string installRoot, Action? changeInstall, GodotCachePath cachePath, Action? openDebug = null, bool showWindowReset = true)
     {
+        _showWindowReset = showWindowReset;
         _openDebug = openDebug;
         _settings = settings;
         _installRoot = installRoot;
@@ -52,6 +55,12 @@ public sealed partial class SettingsWindow : Control
 
     /// <summary>The window's panel in canvas units (the harness checks it fits the visible area).</summary>
     public Rect2 PanelRect => _panel?.GetGlobalRect() ?? default;
+
+    /// <summary>The scroll area the pages are in (the harness scrolls it); the pages' pinned footers are outside it.</summary>
+    public ScrollContainer? PageScroll => _scroll;
+
+    /// <summary>The pinned footer (Apply, Reset, Clear) of a page, or null when it has none.</summary>
+    public Control? FooterFor(string id) => _footers.GetValueOrDefault(id);
 
     /// <summary>The page shown now.</summary>
     public string CurrentPage { get; private set; } = PageIds[0];
@@ -112,7 +121,7 @@ public sealed partial class SettingsWindow : Control
         column.AddChild(tabs);
         column.AddChild(UiKit.HorizontalDivider());
 
-        General = new SettingsGeneralPage(_settings, _installRoot, _changeInstall, _openDebug) { Name = "General" };
+        General = new SettingsGeneralPage(_settings, _installRoot, _changeInstall, _openDebug, _showWindowReset) { Name = "General" };
         Controls = new SettingsControlsPage(_settings) { Name = "Controls" };
         Graphics = new SettingsGraphicsPage(_settings) { Name = "Graphics" };
         Audio = new SettingsAudioPage(_settings) { Name = "Audio" };
@@ -130,6 +139,17 @@ public sealed partial class SettingsWindow : Control
         scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsPageHeight));
         host.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         column.AddChild(scroll);
+        // Plan 1488: a page's Apply / Reset / Clear row sits under the scroll area, so it never scrolls out of view.
+        var footerHost = new VBoxContainer { Name = "Footers" };
+        column.AddChild(footerHost);
+        var footers = new Control?[] { null, Controls.Footer, Graphics.Footer, null, Cache.Footer };
+        for (var i = 0; i < PageIds.Length; i++)
+        {
+            if (footers[i] is not { } footer)
+                continue;
+            _footers[PageIds[i]] = footer;
+            footerHost.AddChild(footer);
+        }
         _panel = UiKit.Panel(column, active: true);
         centre.AddChild(_panel);
         ShowPage(PageIds[0]);
@@ -160,6 +180,8 @@ public sealed partial class SettingsWindow : Control
             return;
         CurrentPage = id;
         foreach (var pair in _pages)
+            pair.Value.Visible = pair.Key == id;
+        foreach (var pair in _footers)
             pair.Value.Visible = pair.Key == id;
         foreach (var pair in _tabs)
             UiKit.SetButtonLook(pair.Value, pair.Key == id ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);

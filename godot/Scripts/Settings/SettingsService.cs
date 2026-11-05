@@ -75,7 +75,13 @@ public sealed class SettingsService
     public GodotGraphicsSettings Graphics => GodotGraphicsSettings.FromHead(Current.HeadSection(GodotGraphicsSettings.HeadName));
 
     /// <summary>The shared UI scale (1 when the player never set one).</summary>
-    public double UiScale => Current.Ui?.UiScale ?? UiSettings.DefaultUiScale;
+    public double UiScale => Current.Ui is { UiScaleChosen: true } ui ? ui.UiScale : AutoUiScale ?? UiSettings.DefaultUiScale;
+
+    /// <summary>Plan 1488: the scale the display suggests (<see cref="UiScaleDefaults"/>), used only while the player has not chosen one. Set at start-up; never stored.</summary>
+    public double? AutoUiScale { get; set; }
+
+    /// <summary>Plan 1488: true when the player's own scale is stored (also 100 %).</summary>
+    public bool UiScaleChosen => Current.Ui is { UiScaleChosen: true };
 
     /// <summary>Stores the Godot head's graphics options.</summary>
     public void SetGraphics(GodotGraphicsSettings graphics) =>

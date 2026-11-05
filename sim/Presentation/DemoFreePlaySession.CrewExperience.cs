@@ -106,6 +106,9 @@ public sealed partial class DemoFreePlaySession
 
     private void RecordCrewEvent(string person, string flightEvent, string? body)
     {
+        // Plan 1488: a tourist earns no experience, so nothing is logged for them.
+        if (Roster.Find(person) is { Role: CrewRole.Tourist })
+            return;
         World.Roster.Update(person, m => CrewFlightLog.Record(m, flightEvent, body));
     }
 
@@ -199,6 +202,8 @@ public sealed partial class DemoFreePlaySession
             if (Roster.Find(person) is not { } after)
                 continue;
             var afterSummary = ExperienceOf(after, includeCurrentFlight: false);
+            if (after.Role == CrewRole.Tourist)
+                continue; // Plan 1488: tourists leave after recovery and get no experience line.
             lines.Add(new RecoveredCrewLine(person, after.Role.ToString(), System.Math.Max(0.0, afterSummary.Points - beforeSummary.Points), afterSummary.Points, before, afterSummary.Level));
             if (CrewExperienceEnabled && ExperienceOf(after).Level > levelBeforeAtOnce)
                 PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture),

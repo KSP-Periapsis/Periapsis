@@ -119,6 +119,23 @@ public class ContractsPanel486Tests
     }
 
     [Fact]
+    public void An_eva_report_survey_completes_on_the_eva_row_and_never_shows_a_raw_experiment_id()
+    {
+        var model = Model();
+        var p = Survey(WaypointBand.Ground, eva: true);
+        p.ExperimentId = "evaReport";
+        p.ExperimentTitle = null; // a configured survey names the experiment by id only
+        var rows = model.ParameterOf(p).ConditionRows.Select(c => c.Text).ToArray();
+        Assert.Contains("Run it on EVA (a person outside)", rows);
+        Assert.DoesNotContain(rows, r => r.Contains("Run the experiment") || r.Contains("evaReport"));
+        // A non-implied experiment without a known title is dropped rather than shown as its id.
+        p.ExperimentId = "someInternalScan";
+        Assert.DoesNotContain(model.ParameterOf(p).ConditionRows.Select(c => c.Text), r => r.Contains("someInternalScan"));
+        Assert.True(MissionControlModel.ExperimentImpliedBySituation(new ContractParameter { ExperimentId = "surfaceSample", NeedsEva = true }));
+        Assert.False(MissionControlModel.ExperimentImpliedBySituation(new ContractParameter { ExperimentId = "surfaceSample", NeedsEva = false }));
+    }
+
+    [Fact]
     public void A_survey_line_shows_each_condition_and_ticks_it_as_the_vessel_meets_it()
     {
         var model = Model();

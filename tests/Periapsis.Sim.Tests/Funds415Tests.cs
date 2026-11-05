@@ -491,6 +491,25 @@ public class Funds415Tests
     }
 
     [Fact]
+    public void A_tourist_gets_no_experience_line_and_no_experience()
+    {
+        var s = PodSession(GameModeRules.Career, 0, out _);
+        s.RelocatePad(BodyFixedOf(s, 0));
+        var name = s.PrimaryCrew.Values.Single().Single();
+        var home = s.World.Bodies.First(b => b.Id == s.PadBodyId).Name!;
+        s.World.Roster.Update(name, m => m with { Role = CrewRole.Tourist });
+        s.World.Roster.Update(name, m => CrewFlightLog.Record(CrewFlightLog.Record(m, "Orbit", home), "Flight", home)); // written directly, as the other test does
+        Assert.Null(s.RemoveVessel(0, VesselRemoval.Recover));
+        var summary = s.LastRecovery!;
+        Assert.Empty(summary.Crew);
+        Assert.DoesNotContain(summary.Lines(), l => l.Contains(name));
+        // A contract's experience award does not reach a tourist either.
+        var before = s.Roster.Find(name)!.ExtraPoints;
+        s.AwardExperience(name, 5.0);
+        Assert.Equal(before, s.Roster.Find(name)!.ExtraPoints, 9);
+    }
+
+    [Fact]
     public void Science_mode_shows_the_science_and_crew_but_no_funds()
     {
         var s = PodSession(GameModeRules.Science, 0, out var state);

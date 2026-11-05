@@ -284,6 +284,12 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 328: raised with the slug of a game that has no save point yet, when the player starts it from the Load page (it opens at the space-centre hub).</summary>
     public event Action<string>? StartUnsavedRequested;
 
+    /// <summary>Plan 1488: raised when the player opens Settings from the main menu (the same window as in the game, without what belongs to a save).</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>Plan 1488: the main page's Settings button (the harness presses it).</summary>
+    public Button SettingsButton { get; private set; } = null!;
+
     /// <summary>Raised when the player asks to pick the install folder again.</summary>
     public event Action? ChangeInstallRequested;
 
@@ -645,6 +651,9 @@ public sealed partial class StartMenu : Control
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_new_game"), OpenNewGame));
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_load_game"), OpenLoad));
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_mods"), () => OpenMods(false)));
+        SettingsButton = MenuButton(Txt.Get("#PERI_pause_settings"), () => SettingsRequested?.Invoke());
+        SettingsButton.Name = "Settings";
+        _mainPage.AddChild(SettingsButton);
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_change_install"), () => ChangeInstallRequested?.Invoke()));
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_exit"), () => ExitRequested?.Invoke()));
     }

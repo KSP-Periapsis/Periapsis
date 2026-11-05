@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
 using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using Godot;
@@ -511,6 +512,24 @@ public sealed partial class HubView : CanvasLayer
         }
     }
 
+    /// <summary>Plan 1488: draw order, bottom to top: the building windows (as created), then the messages and contracts windows, then the right-hand button row. Moves only what is out of order.</summary>
+    private void RestackAboveBuildings()
+    {
+        if (_root is null)
+            return;
+        var order = new List<Control>(3);
+        foreach (Control? top in new Control?[] { _inbox, _contractsPanel, _messageRail })
+            if (top is not null && top.GetParent() == _root)
+                order.Add(top);
+        var inOrder = true;
+        for (var i = 0; i < order.Count; i++)
+            inOrder &= order[i].GetIndex() == _root.GetChildCount() - order.Count + i;
+        if (inOrder)
+            return;
+        foreach (var top in order)
+            _root.MoveChild(top, -1);
+    }
+
     private void Place()
     {
         var size = GetViewport().GetVisibleRect().Size;
@@ -533,6 +552,12 @@ public sealed partial class HubView : CanvasLayer
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), UiTheme.Px(UiTheme.WindowTopInset));
+        // Plan 1488: the building windows leave the right-hand button row free, and the rail-opened windows (messages, contracts) and the row draw above them.
+        var reserve = (float)(_messageRail.Size.X + UiTheme.Px(UiTheme.Gap) + margin);
+        foreach (var building in new DraggablePanel?[] { _complex, _administration, _techTree, _missionControl })
+            if (building is not null)
+                building.RightReserve = reserve;
+        RestackAboveBuildings();
         if (_complex is { Visible: true })
             _complex.SizeToViewport();
         if (_administration is { Visible: true })

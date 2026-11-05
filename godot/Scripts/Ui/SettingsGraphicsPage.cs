@@ -247,6 +247,28 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private Button _applyButton = null!;
     private Label _pendingNote = null!;
 
+    private Control? _footer;
+
+    /// <summary>The Apply row (pending note and the Apply button), shown by the settings window under the scroll area (plan 1488).</summary>
+    public Control Footer => _footer ??= BuildFooter();
+
+    private Control BuildFooter()
+    {
+        var applyRow = new HBoxContainer { Name = "GraphicsFooter" };
+        applyRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _pendingNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _pendingNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _pendingNote.VerticalAlignment = VerticalAlignment.Center;
+        _applyButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_apply"), Txt.Get("#PERI_gfx_store_and_apply_the_display_quality"));
+        _applyButton.Name = "ApplyGraphics";
+        _applyButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _applyButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsCaptionWidth), UiTheme.Px(UiTheme.SettingsRowHeight));
+        _applyButton.Pressed += Apply;
+        applyRow.AddChild(_pendingNote);
+        applyRow.AddChild(_applyButton);
+        return applyRow;
+    }
+
     /// <summary>The Apply button (plan 477): disabled while nothing is pending.</summary>
     public Button ApplyButton => _applyButton;
 
@@ -319,20 +341,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var current = _settings.Graphics;
 
-        // Plan 477: the Apply row first, so it is in view whatever the page is scrolled to.
-        var applyRow = new HBoxContainer();
-        applyRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _pendingNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
-        _pendingNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _pendingNote.VerticalAlignment = VerticalAlignment.Center;
-        _applyButton = UiKit.ActionButton(Txt.Get("#PERI_gfx_apply"), Txt.Get("#PERI_gfx_store_and_apply_the_display_quality"));
-        _applyButton.Name = "ApplyGraphics";
-        _applyButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        _applyButton.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsCaptionWidth), UiTheme.Px(UiTheme.SettingsRowHeight));
-        _applyButton.Pressed += Apply;
-        applyRow.AddChild(_pendingNote);
-        applyRow.AddChild(_applyButton);
-        AddChild(applyRow);
+        // Plan 1488: the Apply row is the page's footer, pinned by the window under the scroll area (it scrolled out of view before).
+        _ = Footer;
         // Closing the window (or going to another page) drops what was staged and not applied.
         VisibilityChanged += () =>
         {
@@ -447,7 +457,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     }
 
     /// <summary>Stages a change (plan 477): the rows show it, Apply stores and applies it. A preset rewrites the options under it, so every row follows.</summary>
-    private void Stage(Func<GodotGraphicsSettings, GodotGraphicsSettings> change)
+    public void Stage(Func<GodotGraphicsSettings, GodotGraphicsSettings> change)
     {
         _edits.Add(change);
         var shown = _settings.Graphics;

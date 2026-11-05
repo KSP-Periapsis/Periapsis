@@ -137,13 +137,17 @@ public partial class DraggablePanel : PanelContainer
         var view = GetViewport().GetVisibleRect().Size;
         margin = UiTheme.Px(margin);
         var top = UiTheme.Px(UiTheme.WindowTopInset);
-        var room = new Vector2(Mathf.Max(100f, view.X - 2f * margin), Mathf.Max(100f, view.Y - top - margin));
+        var reserve = Mathf.Max(0f, RightReserve);
+        var room = new Vector2(Mathf.Max(100f, view.X - 2f * margin - reserve), Mathf.Max(100f, view.Y - top - margin));
         var size = new Vector2(Mathf.Min(Mathf.Max(desired.X, minimum.X), room.X), Mathf.Min(Mathf.Max(desired.Y, minimum.Y), room.Y));
         CustomMinimumSize = size;
         Size = size;
         if (!Moved)
-            Position = new Vector2((view.X - size.X) * 0.5f, top + (room.Y - size.Y) * 0.5f).Round();
+            Position = new Vector2((view.X - reserve - size.X) * 0.5f, top + (room.Y - size.Y) * 0.5f).Round();
     }
+
+    /// <summary>Plan 1488: width at the right edge that a building window leaves free (the hub's right-hand button row), in canvas pixels. Zero elsewhere.</summary>
+    public float RightReserve { get; set; }
 
     /// <summary>Moves the window so its corner is at <paramref name="position"/>, kept inside the viewport.</summary>
     public void MoveTo(Vector2 position)

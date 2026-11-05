@@ -47,6 +47,68 @@ public sealed partial class EditorCheck
         return total;
     }
 
+    /// <summary>
+    /// Plan 1488: a zoom sweep about one tile. At each zoom the screen is read: the "ink" of the tile's top border (the border's pixels, in whole-pixel equivalents) must be the same at every zoom
+    /// (a constant, snapped width: it varied with the zoom before, which made the lines shimmer), and every title keeps the lines it had at the first zoom (the labels flickered between one and two lines).
+    /// </summary>
+    private void AddTechZoomSweep()
+    {
+        var zooms = new[] { 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.9 };
+        var k = 0;
+        var phase = 0;
+        var ink = new List<double>();
+        var lineCounts = new List<int[]>();
+        Add(() =>
+        {
+            var w = TechWindow!;
+            var c = w.Canvas;
+            if (k >= zooms.Length)
+            {
+                _report["zoomSweepInk"] = ink.ToArray();
+                _report["zoomSweepTitleLines"] = lineCounts.Select(l => string.Join(",", l)).ToArray();
+                if (ink.Count > 0)
+                    Check(ink.Max() - ink.Min() < 0.5, $"the border's width on screen must not change with the zoom: ink {string.Join(", ", ink.Select(v => v.ToString("0.00")))}");
+                Check(lineCounts.Count > 0 && lineCounts.All(l => l.SequenceEqual(lineCounts[0])), "every title must keep its number of lines at every zoom");
+                return true;
+            }
+            var id = "basicRocketry";
+            if (phase == 0)
+            {
+                var centre = c.TileCentre(id) ?? c.Size * 0.5f;
+                c.ZoomAt(centre, zooms[k] / c.ZoomTarget);
+                phase = 1;
+                return false;
+            }
+            if (phase < 4)
+            {
+                phase++;
+                return false;
+            }
+            phase = 0;
+            lineCounts.Add(c.Model.Nodes.Select(n => c.TitleLines(n.Title).Length).ToArray());
+            if (c.TileRect(id) is { } tile && tile.Size.X > 60)
+            {
+                var image = c.GetViewport().GetTexture().GetImage();
+                var x = (int)Math.Round(c.GlobalPosition.X + tile.Position.X + tile.Size.X * 0.5f + 7f);
+                var y0 = (int)Math.Round(c.GlobalPosition.Y + tile.Position.Y);
+                if (x >= 0 && x < image.GetWidth() && y0 - 6 >= 0 && y0 + 6 < image.GetHeight())
+                {
+                    double Lum(int y) => image.GetPixel(x, y).Luminance;
+                    var outside = Lum(y0 - 6);
+                    var peak = 0.0;
+                    for (var y = y0 - 4; y <= y0 + 4; y++)
+                        peak = Math.Max(peak, Lum(y));
+                    double sum = 0;
+                    for (var y = y0 - 4; y <= y0 + 4; y++)
+                        sum += Math.Max(0.0, Lum(y) - outside);
+                    ink.Add(peak - outside > 0.05 ? Math.Round(sum / (peak - outside), 3) : double.NaN);
+                }
+            }
+            k++;
+            return false;
+        });
+    }
+
     private void AddTechScript()
     {
         // 1. Sandbox: everything is available and the tree is hidden.
@@ -102,7 +164,7 @@ public sealed partial class EditorCheck
             Check(w.Canvas.Size.X > 400 && w.Canvas.Size.Y > 250, $"the canvas has room: {w.Canvas.Size}");
             // Plan 412: the window fills the screen inside its margin, and the tree opens zoomed to fit (every tile painted at once).
             var margin = UiTheme.Px(TechTreeWindow.ScreenMargin);
-            Check(Math.Abs(w.Size.X - (view.X - 2f * margin)) < 2f && Math.Abs(w.Size.Y - (view.Y - UiTheme.Px(UiTheme.WindowTopInset) - margin)) < 2f, $"the tree window fills the screen less the margin and the career bar's strip on top: {w.Size} in {view}");
+            Check(Math.Abs(w.Size.X - (view.X - 2f * margin - w.RightReserve)) < 2f && Math.Abs(w.Size.Y - (view.Y - UiTheme.Px(UiTheme.WindowTopInset) - margin)) < 2f, $"the tree window fills the screen less the margin and the career bar's strip on top: {w.Size} in {view}");
             Check((w.Canvas.DrawnTiles == nodeCount || w.Canvas.Zoom >= TechTreeCanvas.ReadableZoom - 1e-3f) && w.Canvas.DrawnEdges > 0, $"the tree opens zoomed to fit: {w.Canvas.DrawnTiles} tiles and {w.Canvas.DrawnEdges} links painted");
             _report["openZoom"] = w.Canvas.Zoom;
             _report["indexCells"] = new[] { w.Canvas.IndexCells.NodeCells, w.Canvas.IndexCells.EdgeCells };
@@ -136,6 +198,7 @@ public sealed partial class EditorCheck
             w.Canvas.ShowStart();
         });
         Add(() => _stepSeconds > 0.3);
+        AddTechZoomSweep();
         // Plan 553: a hard flick carries the view only a short way, inside the limits, and it stops within half a second.
         Do(() =>
         {

@@ -159,12 +159,20 @@ public sealed class PartAvailability
     /// <summary>True when the part may be used.</summary>
     public bool IsAvailable(PartDefinition part) => LockOf(part) is null;
 
+    /// <summary>
+    /// Plan 1488: true when the part is unlocked by the tree and its entry cost, not merely handed out with an accepted part-test contract. What a contract may ask the player to build is judged by this:
+    /// a test part is lent for the test and is not one the player can build a station from.
+    /// </summary>
+    public bool IsUnlocked(PartDefinition part) => LockOf(part, honourContractProvides: false) is null;
+
     /// <summary>Why the part is not available, or null when it is.</summary>
-    public PartLock? LockOf(PartDefinition part)
+    public PartLock? LockOf(PartDefinition part) => LockOf(part, honourContractProvides: true);
+
+    private PartLock? LockOf(PartDefinition part, bool honourContractProvides)
     {
         if (!Gated)
             return null;
-        if (ContractProvides is { } provides && provides(part.Name))
+        if (honourContractProvides && ContractProvides is { } provides && provides(part.Name))
             return null;
         var node = part.TechRequired;
         if (string.IsNullOrEmpty(node))

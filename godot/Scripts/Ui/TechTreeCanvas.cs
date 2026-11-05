@@ -519,8 +519,9 @@ public sealed partial class TechTreeCanvas : Control
             if (_edgeStamp[e] == _stamp)
                 continue;
             _edgeStamp[e] = _stamp;
-            var a = _pan + new Vector2(_u[_edgeFrom[e]] + half, _v[_edgeFrom[e]]) * _zoom;
-            var b = _pan + new Vector2(_u[_edgeTo[e]] - half, _v[_edgeTo[e]]) * _zoom;
+            // Plan 1488: pixel-snapped ends, so a line keeps its place on whole pixels while zooming.
+            var a = (_pan + new Vector2(_u[_edgeFrom[e]] + half, _v[_edgeFrom[e]]) * _zoom).Round();
+            var b = (_pan + new Vector2(_u[_edgeTo[e]] - half, _v[_edgeTo[e]]) * _zoom).Round();
             var box = new Rect2(new Vector2(Mathf.Min(a.X, b.X), Mathf.Min(a.Y, b.Y)), new Vector2(Mathf.Abs(a.X - b.X), Mathf.Abs(a.Y - b.Y))).Grow(4);
             if (!view.Intersects(box))
                 continue;
@@ -532,7 +533,7 @@ public sealed partial class TechTreeCanvas : Control
                 list.Add(b);
                 continue;
             }
-            var mid = (a.X + b.X) * 0.5f;
+            var mid = Mathf.Round((a.X + b.X) * 0.5f);
             var m0 = new Vector2(mid, a.Y);
             var m1 = new Vector2(mid, b.Y);
             list.Add(a);
@@ -542,11 +543,12 @@ public sealed partial class TechTreeCanvas : Control
             list.Add(m1);
             list.Add(b);
         }
-        var width = Mathf.Max(1.2f, 2.2f * _zoom);
+        // Plan 1488: lines and borders have one width in screen pixels (an even number, on snapped coordinates, not anti-aliased) at every zoom, so nothing shimmers while the view zooms.
+        var width = LineWidth;
         if (_darkLines.Count > 0)
-            DrawMultiline(_darkLines.ToArray(), new Color(0.38f, 0.45f, 0.53f, 0.75f), width, _zoom > 0.3f);
+            DrawMultiline(_darkLines.ToArray(), new Color(0.38f, 0.45f, 0.53f, 0.75f), width, false);
         if (_litLines.Count > 0)
-            DrawMultiline(_litLines.ToArray(), UiTheme.Accent, width, _zoom > 0.3f);
+            DrawMultiline(_litLines.ToArray(), UiTheme.Accent, width, false);
 
         var cornerFont = Mathf.Clamp(Mathf.RoundToInt(UiTheme.Px(12) * Mathf.Sqrt(_zoom)), 8, 24);
         Query(_nodeCells, u0 - TileWidth * 0.5f, v0 - TileHeight * 0.5f, u1 + TileWidth * 0.5f, v1 + TileHeight * 0.5f, _scratch);
@@ -557,6 +559,7 @@ public sealed partial class TechTreeCanvas : Control
             var rect = RectOf(i);
             if (!view.Intersects(rect))
                 continue;
+            rect = new Rect2(rect.Position.Round(), rect.Size.Round());
             _drawnTiles++;
             var n = _model.Nodes[i];
             var dim = _matches is not null && !_matches.Contains(n.Id);
@@ -567,15 +570,60 @@ public sealed partial class TechTreeCanvas : Control
             else if (rect.Size.X < 26)
             {
                 DrawRect(rect, TileColour(n, dim));
-                DrawRect(rect, StatusBorder(n), false, 1);
+                DrawRect(rect, StatusBorder(n), false, 1, false);
             }
             else
             {
                 DrawTile(n, rect, font, cornerFont, dim);
             }
             if (_matches is not null && !dim)
-                DrawRect(rect.Grow(Mathf.Max(2, 3 * _zoom)), UiTheme.Warning, false, Mathf.Max(2, 2.5f * _zoom));
+                DrawRect(rect.Grow(LineWidth * 1.5f), UiTheme.Warning, false, LineWidth, false);
         }
+    }
+
+    /// <summary>Plan 1488: the width in screen pixels of every line and border of the tree: an even whole number, the same at every zoom.</summary>
+    private static float LineWidth => Mathf.Max(2f, Mathf.Round(UiTheme.Px(2f) / 2f) * 2f);
+
+    private readonly Dictionary<string, string[]> _wrapped = new();
+
+    /// <summary>Plan 1488: the lines a title is drawn in at every zoom (the harness compares them across a zoom sweep).</summary>
+    public string[] TitleLines(string title) => WrapTitle(title, GetThemeDefaultFont());
+
+    /// <summary>Plan 1488: the width in screen pixels of the tree's lines and borders (the harness checks it does not change with the zoom).</summary>
+    public static float BorderPixelWidth => LineWidth;
+
+    /// <summary>Plan 1488: a title's lines (at most two), wrapped once at the reference zoom 1 and kept: a label never changes between one and two lines while zooming.</summary>
+    private string[] WrapTitle(string title, Font font)
+    {
+        if (_wrapped.TryGetValue(title, out var cached))
+            return cached;
+        var fontSize = Mathf.Clamp(Mathf.RoundToInt(UiTheme.Px(12)), 8, 24);
+        var pad = 3f;
+        var textX = pad + (TileHeight - pad * 2) + pad * 1.5f;
+        var width = TileWidth - textX - pad;
+        var size = fontSize;
+        var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var word in words)
+            while (size > 8 && font.GetStringSize(word, HorizontalAlignment.Left, -1, size).X > width)
+                size--;
+        var first = "";
+        var rest = new List<string>();
+        foreach (var word in words)
+        {
+            if (rest.Count > 0)
+            {
+                rest.Add(word);
+                continue;
+            }
+            var attempt = first.Length == 0 ? word : first + " " + word;
+            if (first.Length > 0 && font.GetStringSize(attempt, HorizontalAlignment.Left, -1, size).X > width)
+                rest.Add(word);
+            else
+                first = attempt;
+        }
+        var lines = rest.Count == 0 ? new[] { first } : new[] { first, string.Join(' ', rest) };
+        _wrapped[title] = lines;
+        return lines;
     }
 
     private static Color TileColour(TechNodeView n, bool dim)
@@ -596,25 +644,29 @@ public sealed partial class TechTreeCanvas : Control
         var fill = researched ? new Color(0.08f, 0.2f, 0.12f, 0.95f) : locked ? new Color(0.07f, 0.09f, 0.12f, 0.95f) : new Color(0.08f, 0.14f, 0.2f, 0.95f);
         DrawRect(rect, new Color(fill, fill.A * (dim ? 0.6f : 1)));
         var selected = n.Id == Selected;
-        DrawRect(rect, selected ? UiTheme.Text : new Color(border, fade), false, selected ? Mathf.Max(2.5f, 3 * _zoom) : Mathf.Max(1.5f, 1.6f * _zoom));
-        var pad = Mathf.Max(2, 3 * _zoom);
-        var iconSize = rect.Size.Y - pad * 2;
+        DrawRect(rect, selected ? UiTheme.Text : new Color(border, fade), false, selected ? LineWidth * 2f : LineWidth, false);
+        var pad = Mathf.Round(Mathf.Max(2, 3 * _zoom));
+        var iconSize = Mathf.Round(rect.Size.Y - pad * 2);
         var iconRect = new Rect2(rect.Position + new Vector2(pad, pad), new Vector2(iconSize, iconSize));
         if (_icons?.Get(n.Icon) is { } icon)
             DrawTextureRect(icon, iconRect, false, locked || dim ? new Color(1, 1, 1, 0.45f * fade) : UiTheme.NoModulate);
         else
             DrawRect(iconRect, new Color(0.2f, 0.25f, 0.3f), false, 1.5f);
         var textColor = new Color(locked ? UiTheme.TextDim : UiTheme.Text, fade);
-        var textX = iconRect.End.X + pad * 1.5f;
+        var textX = Mathf.Round(iconRect.End.X + pad * 1.5f);
         var textWidth = (double)(rect.End.X - textX - pad);
         if (rect.Size.X > 60)
         {
+            // Plan 1488: the lines of the title were worked out once, at the reference zoom (WrapTitle), and stay the same at every zoom; the type shrinks until the widest line fits the width.
             // Plan 1393: the title's longest word must fit the width ("Survivability", "Construction"), so the type shrinks a little before a word is cut.
+            var lines = WrapTitle(n.Title, font);
             var titleSize = fontSize;
-            foreach (var word in n.Title.Split(' '))
-                while (titleSize > 8 && font.GetStringSize(word, HorizontalAlignment.Left, -1, titleSize).X > textWidth)
+            foreach (var line in lines)
+                while (titleSize > 6 && font.GetStringSize(line, HorizontalAlignment.Left, -1, titleSize).X > textWidth)
                     titleSize--;
-            DrawMultilineString(font, new Vector2(textX, rect.Position.Y + pad + titleSize), n.Title, HorizontalAlignment.Left, (float)textWidth, titleSize, 2, textColor);
+            var lineHeight = font.GetHeight(titleSize);
+            for (var li = 0; li < lines.Length; li++)
+                DrawString(font, new Vector2(textX, Mathf.Round(rect.Position.Y + pad + titleSize + li * lineHeight)), lines[li], HorizontalAlignment.Left, -1, titleSize, textColor);
             // The cost (or, once researched, a check mark) sits on a small dark badge in the corner of the icon, so it never runs into the title.
             var badgeFont = Mathf.Max(8, fontSize - 2);
             if (researched)

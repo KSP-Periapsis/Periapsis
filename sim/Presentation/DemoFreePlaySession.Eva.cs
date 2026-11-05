@@ -5,6 +5,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.World;
@@ -535,7 +536,8 @@ public sealed partial class DemoFreePlaySession
         var attitude = EffectiveAttitude;
         var up = phys.Position.Normalized;
         // Plan 362: out of the part's own hatch when its model has one, facing outward along the hatch's axis.
-        var airlockExit = AirlockExit(entry, s.Key, attitude, phys.Position, PartBoxesOfControlled());
+        var exitBoxes = PartBoxesOfControlled();
+        var airlockExit = AirlockExit(entry, s.Key, attitude, phys.Position, exitBoxes);
         // Plan 420: a part with a ladder next to its hatch (every stock pod and cockpit has one) puts the person out holding that ladder, as the original does; a part without one keeps the exit below.
         var ladderStart = EvaStartsOnLadder ? LadderAtHatch(entry, s.Key, attitude, phys.Position, up) : null;
         Vec3 position;
@@ -572,6 +574,13 @@ public sealed partial class DemoFreePlaySession
             side = side.Normalized;
             position = phys.Position + centre + side * (radius + EvaMotion.RadiusMetres + 0.2);
             faceAway = side * -1;
+        }
+
+        // Plan 1488: as in the original, a hatch that is blocked (against the ground, or by the craft's own parts) lets nobody out: they stay inside and are told.
+        if (EvaExitBlocked(body, phys.UniversalTime, position, ladderStart is null && airlockExit is not null, phys.Position, exitBoxes))
+        {
+            PostMessage(MessageCategory.Crew, MessageSeverity.Warning, "Hatch obstructed", crewName + " cannot get out: something is in the way of the hatch.", toast: true);
+            return "hatch obstructed";
         }
 
         // Plan 575 (owner choice): a person who steps out turns to the camera's heading, back to the camera, so forward moves away from it. A person put on a ladder keeps
@@ -634,6 +643,21 @@ public sealed partial class DemoFreePlaySession
             RecordCrewEvent(crewName, FlightEvents.ExitVessel, exitBody);
         LastCrewEvent = (UniversalTime, $"{crewName} went outside");
         return null;
+    }
+
+    /// <summary>
+    /// Plan 1488: true when the person's sphere at <paramref name="position"/> (inertial) would stand in the ground (the terrain, a pad deck, a building top) or, for a hatch exit, inside
+    /// the craft's own part boxes. A ladder start is on the hull by design, so only the ground is asked there.
+    /// </summary>
+    private bool EvaExitBlocked(BodyRecord body, double universalTime, Vec3 position, bool checkOwnParts, Vec3 vesselPosition, IReadOnlyList<PartBox> boxes)
+    {
+        var posBf = BodyFixedFrame.FromInertial(position, body.RotationAngleAt(universalTime));
+        var up = posBf.Normalized;
+        var probe = _evaGroundProbeOverride ?? EvaContactProbe(body);
+        if (probe.TryCast(posBf + up * 3.0, up * -1, 3.0 + EvaMotion.RadiusMetres + 1.0, out var hit)
+            && Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) < 0.0) // the person's centre would be under the surface
+            return true;
+        return checkOwnParts && DistanceToBoxes(position, vesselPosition, boxes) < EvaMotion.RadiusMetres * 0.9;
     }
 
     /// <summary>
