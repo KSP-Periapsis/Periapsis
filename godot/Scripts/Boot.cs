@@ -1065,7 +1065,7 @@ public partial class Boot : Node3D
         if (harnessScenario == Harness.StagingScenario)
             _stagingCheck = new StagingCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.WarpScenario)
-            _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir, descent: ReadArg(args, "-warp-descent") is not null);
+            _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir, descent: ReadArg(args, "-warp-descent") is not null, health: args.Contains("-tick-health"));
         if (harnessScenario == Harness.ResourcesScenario)
             _resourcesCheck = new ResourcesCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
         // Plan 277: engine plumes read the throttle, the air and the ground; smoke and RCS puffs have nodes of their own.
@@ -2080,7 +2080,7 @@ public partial class Boot : Node3D
             {
                 using var stepScope = PerfLog.Begin("session-step");
                 // Plan 1485: a harness frame feeds the clock exactly one tick of real time, so it takes the ticks the game takes (N at warp N) and rails warp one step.
-                _session!.StepFrame(Harness.FixedStepSeconds, stepWarp);
+                _session!.StepFrame(_warpCheck?.StepDelta ?? Harness.FixedStepSeconds, stepWarp); // plan 1486: the warp scenario's tick-health phases feed their own frame time
             }
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);

@@ -173,6 +173,8 @@ public sealed partial class FlightReadouts : Control
         status.AddChild(warpRow);
         status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StatusPanelWidth), 0);
         _statusPanel = UiKit.Panel(status);
+        // Plan 1486: the panel carries the tick-health tooltip (actual against chosen rate), so it must see the mouse.
+        _statusPanel.MouseFilter = MouseFilterEnum.Pass;
         AddChild(_statusPanel);
     }
 
@@ -266,6 +268,59 @@ public sealed partial class FlightReadouts : Control
             return;
         _shown[label] = text;
         label.Text = text;
+    }
+
+    private TickHealthState _tickState = TickHealthState.Normal;
+    private bool _tickShown;
+    private int _tickActual10 = int.MinValue;
+    private int _tickTarget10 = int.MinValue;
+
+    /// <summary>The colour state of the date and warp marker (plan 1486).</summary>
+    public TickHealthState TickState => _tickState;
+
+    /// <summary>The colour of the date and warp texts as drawn (the harness reads it).</summary>
+    public Color MarkerColour => TickColour(_tickState);
+
+    /// <summary>The marker's tooltip as set (the harness reads it).</summary>
+    public string MarkerTooltip => _statusPanel.TooltipText;
+
+    private static Color TickColour(TickHealthState state) => state switch
+    {
+        TickHealthState.Stretched => UiTheme.Warning,
+        TickHealthState.Slowed => UiTheme.Danger,
+        _ => UiTheme.Text,
+    };
+
+    /// <summary>
+    /// Plan 1486: colours the date and warp texts (normal, yellow while ticks are stretched, red while time runs slow) and writes the tooltip with the actual rate against the chosen one.
+    /// A node is written only when the state or the one-decimal rates change; this runs every frame.
+    /// </summary>
+    public void SetTickHealth(TickHealthState state, double actualRate, double targetRate)
+    {
+        var changed = !_tickShown || state != _tickState;
+        var actual10 = (int)System.Math.Round(actualRate * 10.0);
+        var target10 = (int)System.Math.Round(targetRate * 10.0);
+        if (!changed && actual10 == _tickActual10 && target10 == _tickTarget10)
+            return;
+        if (changed)
+        {
+            _tickShown = true;
+            _tickState = state;
+            var colour = TickColour(state);
+            _ut.AddThemeColorOverride("font_color", colour);
+            _warp.AddThemeColorOverride("font_color", colour);
+        }
+        _tickActual10 = actual10;
+        _tickTarget10 = target10;
+        var key = state switch
+        {
+            TickHealthState.Stretched => "#PERI_hud_tick_stretched",
+            TickHealthState.Slowed => "#PERI_hud_tick_slowed",
+            _ => "#PERI_hud_tick_ok",
+        };
+        _statusPanel.TooltipText = Txt.Get(key,
+            (actual10 / 10.0).ToString("0.#", CultureInfo.InvariantCulture),
+            (target10 / 10.0).ToString("0.#", CultureInfo.InvariantCulture));
     }
 
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp)

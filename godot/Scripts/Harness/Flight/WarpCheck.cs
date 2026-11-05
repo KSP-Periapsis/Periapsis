@@ -18,7 +18,7 @@ namespace Periapsis.GodotHead;
 /// must be refused (the session drops the warp to 1, the label flashes <c>10x refused</c>), and a step forward to 2x is accepted and clears it. Every reading also holds the bar to its size limit
 /// (<see cref="UiTheme.WarpBarMaxWidth"/>), to exactly its two buttons, and to buttons that do not move when the label changes.
 /// </summary>
-public sealed class WarpCheck
+public sealed partial class WarpCheck
 {
     public const double MeasureSeconds = 1.5;
     private const double RateTolerance = 0.05;
@@ -68,10 +68,11 @@ public sealed class WarpCheck
     private double? _railsGrantedInAir;
     private double? _physicsGrantedInAir;
 
-    public WarpCheck(DemoFreePlaySession session, Hud hud, FlightInput input, string site, Action finish, Action<string> saveShot, string outDir, bool descent = false)
+    public WarpCheck(DemoFreePlaySession session, Hud hud, FlightInput input, string site, Action finish, Action<string> saveShot, string outDir, bool descent = false, bool health = false)
         : this(session, hud, input, site, finish, saveShot, outDir)
     {
         _descent = descent;
+        _health = health;
     }
 
     public WarpCheck(DemoFreePlaySession session, Hud hud, FlightInput input, string site, Action finish, Action<string> saveShot, string outDir)
@@ -97,11 +98,16 @@ public sealed class WarpCheck
     }
 
     /// <summary>The warp rate the next harness step runs at.</summary>
-    public double Rate => _input.Warp;
+    public double Rate => _health ? _healthRate : _input.Warp;
 
     /// <summary>Drives the session before a step: on the pad the throttle is up (rails warp is refused while it is).</summary>
     public void DriveBeforeStep(double t)
     {
+        if (_health)
+        {
+            DriveHealth();
+            return;
+        }
         if (_descent)
         {
             DriveDescent(t);
@@ -144,6 +150,11 @@ public sealed class WarpCheck
     /// <summary>Samples after the HUD was refreshed for this step.</summary>
     public void Sample(double t)
     {
+        if (_health)
+        {
+            SampleHealth(t);
+            return;
+        }
         if (_descent)
         {
             SampleDescent(t);
@@ -265,6 +276,8 @@ public sealed class WarpCheck
     /// <summary>The report object for the JSON.</summary>
     public object Report()
     {
+        if (_health)
+            return HealthReport();
         if (_descent)
         {
             return new Dictionary<string, object?>

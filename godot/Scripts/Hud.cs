@@ -49,6 +49,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The time-warp bar; null until the node is in the tree.</summary>
     public TimeWarpBar? WarpBar { get; private set; }
 
+    private readonly TickHealthFilter _tickHealth = new();
+    private double _tickHealthClock;
+
     /// <summary>The tool rail; null until the node is in the tree.</summary>
     public ToolRail? Rail { get; private set; }
 
@@ -724,6 +727,7 @@ public partial class Hud : CanvasLayer
     /// <param name="deltaSeconds">Frame time in seconds (the harness passes its fixed step).</param>
     public void Tick(double deltaSeconds)
     {
+        _tickHealthClock += deltaSeconds;
         Messages?.Tick(deltaSeconds);
         // Plan 485: the flight shows no career bar (funds, science and reputation are the space centre's, the tracking station's and the editor's); it is never polled, so it stays hidden.
         Windows?.Tick(deltaSeconds);
@@ -839,6 +843,9 @@ public partial class Hud : CanvasLayer
         RefreshBoardPrompt();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
+        // Plan 1486: the date and warp marker's colour from the physics clock (held half a second before it improves; written only on a change).
+        Readouts?.SetTickHealth(_tickHealth.Update(_tickHealthClock, TickHealthFilter.Raw(_session.PhysicsTicksStretched, _session.PhysicsTimeSlowed)),
+            _session.PhysicsActualRate, _session.PhysicsTargetRate);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.readouts", ref lap);
         Stack?.Refresh(snapshot.StageStack);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.stack", ref lap);
