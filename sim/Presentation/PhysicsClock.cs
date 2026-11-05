@@ -40,18 +40,42 @@ public sealed class PhysicsClock
 
     private double _accumulator;
 
-    /// <summary>The clock for ticks of <paramref name="tickSeconds"/> (a bad length gives the default tick).</summary>
-    public PhysicsClock(double tickSeconds)
+    /// <summary>
+    /// The clock for ticks of <paramref name="tickSeconds"/> (a bad length gives the default tick). <paramref name="referenceTickSeconds"/> is the shortest tick the
+    /// session will ever use (plan 1494: the high rate's); the per-frame tick cap is counted in those, so a long low-rate tick under physics warp is not
+    /// reported as stretched when the frame still fits the cap. It defaults to the tick itself (a fixed rate).
+    /// </summary>
+    public PhysicsClock(double tickSeconds, double? referenceTickSeconds = null)
     {
-        TickSeconds = tickSeconds > 0.0 && !double.IsNaN(tickSeconds) && !double.IsInfinity(tickSeconds) ? tickSeconds : PhysicsTick.DefaultSeconds;
-        MaxTicksPerFrame = Math.Max(1, (int)Math.Floor(MaxCatchUpSeconds / TickSeconds + Epsilon));
+        TickSeconds = Valid(tickSeconds, PhysicsTick.DefaultSeconds);
+        var reference = Valid(referenceTickSeconds ?? TickSeconds, TickSeconds);
+        MaxTicksPerFrame = Math.Max(2, (int)Math.Floor(MaxCatchUpSeconds / reference + Epsilon));
     }
 
-    /// <summary>Length of the base tick, seconds.</summary>
-    public double TickSeconds { get; }
+    private static double Valid(double seconds, double fallback) =>
+        seconds > 0.0 && !double.IsNaN(seconds) && !double.IsInfinity(seconds) ? seconds : fallback;
+
+    /// <summary>Length of the base tick now, seconds. It changes only through <see cref="SetTickSeconds"/>, between two frames (plan 1494: the dynamic rate).</summary>
+    public double TickSeconds { get; private set; }
 
     /// <summary>Most ticks one frame runs.</summary>
     public int MaxTicksPerFrame { get; }
+
+    /// <summary>Most real time one frame may owe, seconds: <see cref="MaxCatchUpSeconds"/>, or two ticks when the tick is longer than half of it (a 5 Hz tick is 0.2 s).</summary>
+    public double CatchUpCapSeconds => Math.Max(MaxCatchUpSeconds, 2.0 * TickSeconds);
+
+    /// <summary>
+    /// Changes the base tick between two frames (plan 1494). What is owed is kept as sim seconds, so nothing is lost or repeated; a tick that fits more than once
+    /// now simply runs more than once in the next <see cref="Advance"/>. A bad length keeps the current one.
+    /// </summary>
+    public void SetTickSeconds(double tickSeconds)
+    {
+        var next = Valid(tickSeconds, TickSeconds);
+        if (Math.Abs(next - TickSeconds) < 1e-12)
+            return;
+        TickSeconds = next;
+        Alpha = Math.Min(_accumulator / TickSeconds, 1.0 - Epsilon);
+    }
 
     /// <summary>The fraction of a tick left over after the last <see cref="Advance"/>, in [0, 1).</summary>
     public double Alpha { get; private set; }
@@ -94,12 +118,13 @@ public sealed class PhysicsClock
 
         var rate = double.IsNaN(warp) || warp < 1.0 ? 1.0 : warp;
         var real = realDeltaSeconds;
-        if (real > MaxCatchUpSeconds)
+        var cap = CatchUpCapSeconds;
+        if (real > cap)
         {
             // A stall (a load, a debugger, a long hitch): the part over the cap is not owed.
-            DroppedSeconds += (double.IsInfinity(real) ? 0.0 : real - MaxCatchUpSeconds) * rate;
+            DroppedSeconds += (double.IsInfinity(real) ? 0.0 : real - cap) * rate;
             Slowed = true;
-            real = MaxCatchUpSeconds;
+            real = cap;
         }
         _accumulator += real * rate;
         LastWantedSeconds = _accumulator;

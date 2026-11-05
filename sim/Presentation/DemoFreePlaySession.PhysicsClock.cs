@@ -11,6 +11,7 @@ namespace Periapsis.Sim.Presentation;
 public sealed partial class DemoFreePlaySession
 {
     private PhysicsClock _physicsClock = new(PhysicsTick.DefaultSeconds);
+    private PhysicsRateGovernor _rateGovernor = new(PhysicsTick.DefaultHz, PhysicsTick.DefaultHz);
     private bool _clockInPhysics;
     private double? _renderBlendAlpha;
     private bool _stepInsideFrame;
@@ -28,8 +29,29 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The accumulator of this session (read-only view for the debug line, the warp indicator and tests).</summary>
     public PhysicsClock PhysicsClock => _physicsClock;
 
-    /// <summary>The length of one physics tick of this session, seconds. Set when the flight starts (<see cref="SetPhysicsTick"/>); it does not change mid-flight.</summary>
+    /// <summary>
+    /// The length of one physics tick of this session right now, seconds. The two rates are set when the flight starts (<see cref="SetPhysicsRates"/>); between them the
+    /// governor switches (plan 1494), only between frames, never inside one.
+    /// </summary>
     public double PhysicsTickSeconds => _physicsClock.TickSeconds;
+
+    /// <summary>The physics rate in force now, Hz (the high or the low one; plan 1494).</summary>
+    public double PhysicsRateHz => _rateGovernor.CurrentHz;
+
+    /// <summary>The high physics rate of this flight, Hz.</summary>
+    public double PhysicsHighHz => _rateGovernor.HighHz;
+
+    /// <summary>The low physics rate of this flight, Hz (equal to the high one: a fixed rate).</summary>
+    public double PhysicsLowHz => _rateGovernor.LowHz;
+
+    /// <summary>Why the high rate held at the last frame (<see cref="PhysicsRateReason.None"/> in the low rate, or in the 3 s hold after the last reason).</summary>
+    public PhysicsRateReason PhysicsRateReasons => _rateGovernor.LastReasons;
+
+    /// <summary>The last changes of the rate (up to 64, oldest first), for the harness log.</summary>
+    public IReadOnlyList<PhysicsRateTransition> PhysicsRateTransitions => _rateGovernor.Transitions;
+
+    /// <summary>How many times the rate changed since the flight started.</summary>
+    public int PhysicsRateTransitionCount => _rateGovernor.TransitionCount;
 
     /// <summary>True while the last frame's ticks were longer than the base tick to hold a physics warp (plan 1486 colours the warp marker yellow from it).</summary>
     public bool PhysicsTicksStretched => _physicsClock.Stretched;
@@ -69,18 +91,31 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public double? RenderBlendAlpha => _renderBlendAlpha;
 
-    /// <summary>Sets the tick rate (sanitised) and starts a new clock. Called once when the flight is built, before the first step.</summary>
-    public void SetPhysicsTick(double hz)
+    /// <summary>Sets one fixed tick rate (sanitised): high and low the same. Called once when the flight is built, before the first step.</summary>
+    public void SetPhysicsTick(double hz) => SetPhysicsRates(hz, hz);
+
+    /// <summary>
+    /// Sets the two rates (plan 1494; both sanitised, low lowered to high when it is above it) and starts a new clock and governor at the high rate.
+    /// Called once when the flight is built, before the first step. Equal rates are a fixed rate.
+    /// </summary>
+    public void SetPhysicsRates(double highHz, double lowHz)
     {
-        _physicsClock = new PhysicsClock(PhysicsTick.Seconds(hz));
+        var high = PhysicsTick.Sanitise(highHz);
+        var low = System.Math.Min(PhysicsTick.Sanitise(lowHz), high);
+        _rateGovernor = new PhysicsRateGovernor(high, low);
+        _physicsClock = new PhysicsClock(1.0 / high, 1.0 / high);
         _clockInPhysics = false;
         _renderBlendAlpha = null;
+        ResetRateTracking();
     }
 
     /// <summary>Empties the accumulator: stepping stopped (a hold, a pause, a scene change, a quickload) or is about to resume. See <see cref="PhysicsClock.Reset"/>.</summary>
     public void ResetPhysicsClock()
     {
         _physicsClock.Reset();
+        _rateGovernor.Reset();
+        _physicsClock.SetTickSeconds(1.0 / _rateGovernor.CurrentHz);
+        ResetRateTracking();
         _clockInPhysics = false;
         _renderBlendAlpha = null;
         _poseBlend.Invalidate();
@@ -120,6 +155,11 @@ public sealed partial class DemoFreePlaySession
             _physicsClock.Reset();
             _clockInPhysics = true;
         }
+        // Plan 1494: the rate is chosen once per frame, before its ticks (never inside a frame, so a tick is never cut). It goes up at once and comes down after the hold.
+        var hz = _rateGovernor.IsFixed
+            ? _rateGovernor.HighHz
+            : _rateGovernor.Update(System.Math.Min(realDeltaSeconds, _physicsClock.CatchUpCapSeconds), PhysicsRateSelector.Reasons(ReadPhysicsRateInputs()), World.UniversalTime);
+        _physicsClock.SetTickSeconds(1.0 / hz);
         var frame = _physicsClock.Advance(realDeltaSeconds, warpRate);
         NoteRate(warpRate, realDeltaSeconds, frame.Ticks * frame.TickSeconds);
         _stepInsideFrame = true;

@@ -112,29 +112,55 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         if (_showWindowReset)
             AddChild(UiKit.FormRow("", ResetWindowsButton));
 
-        // Plan 1485: the physics tick rate (read once when a flight starts, so a change applies to the next flight).
-        var physicsRate = new OptionButton { Name = "PhysicsRate", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var chosenHz = PhysicsSettings.SanitiseTickHz(_settings.PhysicsTickHz);
-        var chosenIndex = -1;
-        for (var i = 0; i < PhysicsSettings.TickHzOptions.Length; i++)
+        // Plans 1485 and 1494: the two physics tick rates (read once when a flight starts, so a change applies to the next flight). Low never exceeds high:
+        // picking one that crosses the other moves the other with it, so the two rows are re-selected after every pick.
+        var physicsHigh = new OptionButton { Name = "PhysicsRateHigh", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var physicsLow = new OptionButton { Name = "PhysicsRateLow", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var box in new[] { physicsHigh, physicsLow })
         {
-            physicsRate.AddItem(PhysicsSettings.TickHzOptions[i].ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Hz");
-            if (Math.Abs(PhysicsSettings.TickHzOptions[i] - chosenHz) < 1e-6)
-                chosenIndex = i;
+            foreach (var option in PhysicsSettings.TickHzOptions)
+                box.AddItem(option.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Hz");
         }
-        if (chosenIndex < 0)
+        static void ShowRate(OptionButton box, double hz)
         {
-            // A rate the file holds that the list does not offer (a hand edit): shown as it is until another is picked.
-            physicsRate.AddItem(chosenHz.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " Hz");
-            chosenIndex = physicsRate.ItemCount - 1;
+            var index = -1;
+            for (var i = 0; i < PhysicsSettings.TickHzOptions.Length; i++)
+            {
+                if (Math.Abs(PhysicsSettings.TickHzOptions[i] - hz) < 1e-6)
+                    index = i;
+            }
+            if (index < 0)
+            {
+                // A rate the file holds that the list does not offer (a hand edit): shown as it is until another is picked.
+                var text = hz.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " Hz";
+                if (box.ItemCount > PhysicsSettings.TickHzOptions.Length)
+                    box.SetItemText(PhysicsSettings.TickHzOptions.Length, text);
+                else
+                    box.AddItem(text);
+                index = PhysicsSettings.TickHzOptions.Length;
+            }
+            box.Select(index);
         }
-        physicsRate.Select(chosenIndex);
-        physicsRate.ItemSelected += index =>
+        void ShowRates()
+        {
+            ShowRate(physicsHigh, PhysicsSettings.SanitiseTickHz(_settings.PhysicsTickHighHz, PhysicsSettings.DefaultTickHighHz));
+            ShowRate(physicsLow, PhysicsSettings.SanitiseTickHz(_settings.PhysicsTickLowHz, PhysicsSettings.DefaultTickLowHz));
+        }
+        ShowRates();
+        physicsHigh.ItemSelected += index =>
         {
             if (index >= 0 && index < PhysicsSettings.TickHzOptions.Length)
-                _settings.SetPhysicsTickHz(PhysicsSettings.TickHzOptions[index]);
+                _settings.SetPhysicsTickHighHz(PhysicsSettings.TickHzOptions[index]);
+            ShowRates();
         };
-        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_rate"), physicsRate));
+        physicsLow.ItemSelected += index =>
+        {
+            if (index >= 0 && index < PhysicsSettings.TickHzOptions.Length)
+                _settings.SetPhysicsTickLowHz(PhysicsSettings.TickHzOptions[index]);
+            ShowRates();
+        };
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_high"), physicsHigh));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_low"), physicsLow));
         AddChild(UiKit.Text(Txt.Get("#PERI_set_physics_note"), UiTheme.FontCaption, UiTheme.TextDim));
 
         if (_openDebug is not null)

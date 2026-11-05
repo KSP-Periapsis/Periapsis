@@ -94,7 +94,7 @@ public sealed class DemoFreePlayRotationTests
             analyticLerpRateSkin: 0.003);
     }
 
-    private static DemoFreePlaySession CreateSession(
+    internal static DemoFreePlaySession CreateSession(
         double wheelTorqueKiloNewtonMetres = 5,
         double tankMassTonnes = 0.004,
         bool withPhysicsConfig = true)

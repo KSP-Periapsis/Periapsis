@@ -280,7 +280,7 @@ public static class GameSettingsStore
     {
         if (dto is null)
             return null;
-        return new PhysicsSettings { TickHz = dto.TickHz ?? PhysicsSettings.DefaultTickHz };
+        return PhysicsSettings.Of(dto.TickHighHz ?? PhysicsSettings.DefaultTickHighHz, dto.TickLowHz ?? PhysicsSettings.DefaultTickLowHz);
     }
 
     private static PhysicsDto? ToDto(PhysicsSettings? model)
@@ -288,7 +288,11 @@ public static class GameSettingsStore
         if (model is null)
             return null;
         // Written only when it differs from the default, as the UI scale is.
-        return new PhysicsDto { TickHz = Math.Abs(model.TickHz - PhysicsSettings.DefaultTickHz) < 1e-9 ? null : model.TickHz };
+        return new PhysicsDto
+        {
+            TickHighHz = Math.Abs(model.TickHighHz - PhysicsSettings.DefaultTickHighHz) < 1e-9 ? null : model.TickHighHz,
+            TickLowHz = Math.Abs(model.TickLowHz - PhysicsSettings.DefaultTickLowHz) < 1e-9 ? null : model.TickLowHz,
+        };
     }
 
     private static SoundSettings? ToModel(SoundDto? dto)
@@ -440,7 +444,10 @@ public static class GameSettingsStore
     private sealed class PhysicsDto
     {
         /// <summary>Null when the file has no key (the default rate).</summary>
-        public double? TickHz { get; set; }
+        public double? TickHighHz { get; set; }
+
+        /// <summary>Null when the file has no key (the default rate).</summary>
+        public double? TickLowHz { get; set; }
     }
 
     private sealed class SoundDto

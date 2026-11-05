@@ -559,7 +559,10 @@ public sealed class Harness
             craft = resolvedCraft ?? _craftLabel,
             simSeconds = Round(_simSeconds),
             frames = _frameMs.Count,
-            physicsTickHz = Round(1.0 / _session.PhysicsTickSeconds, 3), // plan 1485
+            physicsTickHz = Round(1.0 / _session.PhysicsTickSeconds, 3), // plan 1485: the rate in force at the end
+            physicsHighHz = Round(_session.PhysicsHighHz, 3), // plan 1494
+            physicsLowHz = Round(_session.PhysicsLowHz, 3),
+            physicsRateChanges = _session.PhysicsRateTransitionCount,
             physicsTicksTotal = _session.PhysicsTicksTotal,
             physicsDroppedSeconds = Round(_session.PhysicsClock.DroppedSeconds, 4),
             utStartWorld = Round(_utStartWorld),

@@ -7,51 +7,112 @@ using Periapsis.Data.Settings;
 
 namespace Periapsis.Data.Tests;
 
-/// <summary>Plan 1485: the physics tick rate setting.</summary>
+/// <summary>Plans 1485 and 1494: the two physics tick rates (high and low) and the rule that low never exceeds high.</summary>
 public class PhysicsSettingsTests
 {
     [Theory]
-    [InlineData(0.0, 50.0)]
-    [InlineData(-5.0, 50.0)]
-    [InlineData(double.NaN, 50.0)]
-    [InlineData(double.PositiveInfinity, 50.0)]
-    [InlineData(1000.0, 200.0)]
-    [InlineData(5.0, 20.0)]
+    [InlineData(0.0, 30.0)]
+    [InlineData(-5.0, 30.0)]
+    [InlineData(double.NaN, 30.0)]
+    [InlineData(double.PositiveInfinity, 30.0)]
+    [InlineData(1000.0, 120.0)]
+    [InlineData(1.0, 5.0)]
     [InlineData(60.0, 60.0)]
-    public void TickHz_is_clamped_and_never_throws(double given, double expected)
+    public void High_rate_is_clamped_and_never_throws(double given, double expected)
     {
-        Assert.Equal(expected, new PhysicsSettings { TickHz = given }.TickHz, 1e-9);
+        var settings = new PhysicsSettings();
+        settings.SetTickHighHz(given);
+        Assert.Equal(expected, settings.TickHighHz, 1e-9);
+        Assert.InRange(settings.TickLowHz, PhysicsSettings.MinTickHz, settings.TickHighHz);
+    }
+
+    [Theory]
+    [InlineData(0.0, 10.0)]
+    [InlineData(double.NaN, 10.0)]
+    [InlineData(1.0, 5.0)]
+    [InlineData(20.0, 20.0)]
+    public void Low_rate_is_clamped_and_never_throws(double given, double expected)
+    {
+        var settings = new PhysicsSettings();
+        settings.SetTickLowHz(given);
+        Assert.Equal(expected, settings.TickLowHz, 1e-9);
+        Assert.True(settings.TickLowHz <= settings.TickHighHz);
     }
 
     [Fact]
-    public void Default_is_50_and_options_are_inside_the_range()
+    public void Defaults_are_30_high_and_10_low_and_the_options_cover_the_range()
     {
-        Assert.Equal(50.0, new PhysicsSettings().TickHz, 1e-9);
+        var settings = new PhysicsSettings();
+        Assert.Equal(30.0, settings.TickHighHz, 1e-9);
+        Assert.Equal(10.0, settings.TickLowHz, 1e-9);
+        Assert.False(settings.IsFixed);
+        Assert.Equal(new[] { 5.0, 10.0, 15.0, 20.0, 30.0, 50.0, 60.0, 100.0, 120.0 }, PhysicsSettings.TickHzOptions);
         foreach (var option in PhysicsSettings.TickHzOptions)
             Assert.InRange(option, PhysicsSettings.MinTickHz, PhysicsSettings.MaxTickHz);
-        Assert.Contains(50.0, PhysicsSettings.TickHzOptions);
+        Assert.Equal(5.0, PhysicsSettings.MinTickHz, 1e-9);
+        Assert.Equal(120.0, PhysicsSettings.MaxTickHz, 1e-9);
     }
 
     [Fact]
-    public void Round_trip_carries_the_rate_and_other_categories()
+    public void Raising_low_past_high_moves_high_up_with_it()
+    {
+        var settings = new PhysicsSettings();
+        settings.SetTickLowHz(60.0);
+        Assert.Equal(60.0, settings.TickLowHz, 1e-9);
+        Assert.Equal(60.0, settings.TickHighHz, 1e-9);
+        Assert.True(settings.IsFixed);
+    }
+
+    [Fact]
+    public void Lowering_high_below_low_moves_low_down_with_it()
+    {
+        var settings = new PhysicsSettings();
+        settings.SetTickHighHz(5.0);
+        Assert.Equal(5.0, settings.TickHighHz, 1e-9);
+        Assert.Equal(5.0, settings.TickLowHz, 1e-9);
+        // The other direction leaves the other value alone: raising high does not raise low.
+        settings.SetTickHighHz(50.0);
+        Assert.Equal(50.0, settings.TickHighHz, 1e-9);
+        Assert.Equal(5.0, settings.TickLowHz, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(30.0, 10.0, 30.0, 10.0)]
+    [InlineData(10.0, 30.0, 10.0, 10.0)]
+    [InlineData(5.0, 120.0, 5.0, 5.0)]
+    [InlineData(50.0, 50.0, 50.0, 50.0)]
+    public void Of_never_gives_low_above_high(double high, double low, double expectedHigh, double expectedLow)
+    {
+        var settings = PhysicsSettings.Of(high, low);
+        Assert.Equal(expectedHigh, settings.TickHighHz, 1e-9);
+        Assert.Equal(expectedLow, settings.TickLowHz, 1e-9);
+    }
+
+    [Fact]
+    public void Round_trip_carries_both_rates_and_other_categories()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-physics-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var path = Path.Combine(dir, "settings.json");
-            var file = GameSettingsFile.Default.WithUi(new UiSettings { UiScale = 1.25 }).WithPhysics(new PhysicsSettings { TickHz = 100.0 });
+            var file = GameSettingsFile.Default.WithUi(new UiSettings { UiScale = 1.25 }).WithPhysics(PhysicsSettings.Of(100.0, 15.0));
             GameSettingsStore.Save(file, path);
             var back = GameSettingsStore.Load(path);
-            Assert.Equal(100.0, back.Physics!.TickHz, 1e-9);
+            Assert.Equal(100.0, back.Physics!.TickHighHz, 1e-9);
+            Assert.Equal(15.0, back.Physics!.TickLowHz, 1e-9);
             Assert.Equal(1.25, back.Ui!.UiScale, 1e-9);
-            // Another category's write carries the rate across.
+            // Another category's write carries the rates across.
             GameSettingsStore.Save(back.WithUi(new UiSettings { UiScale = 1.5 }), path);
-            Assert.Equal(100.0, GameSettingsStore.Load(path).Physics!.TickHz, 1e-9);
-            // The default is not written, so a file nobody changed keeps its shape, and reads back as the default.
+            Assert.Equal(100.0, GameSettingsStore.Load(path).Physics!.TickHighHz, 1e-9);
+            Assert.Equal(15.0, GameSettingsStore.Load(path).Physics!.TickLowHz, 1e-9);
+            // The defaults are not written, so a file nobody changed keeps its shape, and reads back as the defaults.
             GameSettingsStore.Save(back.WithPhysics(new PhysicsSettings()), path);
-            Assert.DoesNotContain("TickHz", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(50.0, GameSettingsStore.Load(path).Physics!.TickHz, 1e-9);
+            Assert.DoesNotContain("TickHighHz", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("TickLowHz", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
+            var defaults = GameSettingsStore.Load(path).Physics!;
+            Assert.Equal(30.0, defaults.TickHighHz, 1e-9);
+            Assert.Equal(10.0, defaults.TickLowHz, 1e-9);
         }
         finally
         {
@@ -60,17 +121,24 @@ public class PhysicsSettingsTests
     }
 
     [Fact]
-    public void A_bad_value_in_the_file_reads_as_the_default_or_a_clamp()
+    public void A_bad_value_in_the_file_reads_as_the_default_or_a_clamp_and_low_stays_under_high()
     {
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-physics-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var path = Path.Combine(dir, "settings.json");
-            File.WriteAllText(path, "{\"Physics\":{\"TickHz\":-3}}");
-            Assert.Equal(50.0, GameSettingsStore.Load(path).Physics!.TickHz, 1e-9);
-            File.WriteAllText(path, "{\"Physics\":{\"TickHz\":5000}}");
-            Assert.Equal(200.0, GameSettingsStore.Load(path).Physics!.TickHz, 1e-9);
+            File.WriteAllText(path, "{\"Physics\":{\"TickHighHz\":-3,\"TickLowHz\":2}}");
+            var bad = GameSettingsStore.Load(path).Physics!;
+            Assert.Equal(30.0, bad.TickHighHz, 1e-9);
+            Assert.Equal(5.0, bad.TickLowHz, 1e-9);
+            File.WriteAllText(path, "{\"Physics\":{\"TickHighHz\":5000}}");
+            Assert.Equal(120.0, GameSettingsStore.Load(path).Physics!.TickHighHz, 1e-9);
+            // A hand-edited file with low above high is read with low lowered to high.
+            File.WriteAllText(path, "{\"Physics\":{\"TickHighHz\":20,\"TickLowHz\":60}}");
+            var crossed = GameSettingsStore.Load(path).Physics!;
+            Assert.Equal(20.0, crossed.TickHighHz, 1e-9);
+            Assert.Equal(20.0, crossed.TickLowHz, 1e-9);
         }
         finally
         {

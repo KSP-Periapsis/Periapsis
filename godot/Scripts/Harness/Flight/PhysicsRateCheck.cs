@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>physics-rate</c> scenario (plans 1485 and 1494), run with <c>-install</c>, <c>-craft</c>, <c>-harness physics-rate</c> and the usual temp roots. It runs the player's own flight loop (real
+/// frame times, the physics clock, the rate governor, the blend between ticks) with a driver, for <c>-rate-seconds</c> of real time (default 16) after the first physics tick, and writes
+/// <c>harness-physics-rate.json</c>: the wall time per frame, the ticks per second, the profile scopes (<c>PERIAPSIS_FRAME_PROF=1</c>, so the cost of a tick and of a frame can be read), the
+/// rate the session ran at and every change of it. <c>-rate-script</c> picks what the driver does:
+/// <list type="bullet">
+/// <item><c>launch</c> (default): full throttle on the first frame, one stage press on the second, nothing after;</item>
+/// <item><c>idle</c>: no input;</item>
+/// <item><c>runway</c>: the launch keys with <c>-site runway</c> and a plane (the Aeris 4A), until 340 m/s: reports the lift-off speed and time, the time to 100 m/s, the heading drift, the bounces and the
+/// height before lift-off, to compare rates;</item>
+/// <item><c>orbit</c>: no input for 6 s, the pitch key held for 0.5 s, no input again. Meant for <c>-site orbit</c>. Checks that the rate drops after the 3 s hold, goes up in the very frame the
+/// key is read, and drops again after another 3 s; the scenario fails otherwise (it needs the two rates to differ).</item>
+/// </list>
+/// Measure a tick rate with <c>-physics-hz 30</c> (both rates, a fixed rate) or <c>-physics-hz-high</c> / <c>-physics-hz-low</c>. No frame cap is set: add <c>--max-fps 30</c> to the launch for a run that
+/// does not measure frame time.
+/// </summary>
+public sealed class PhysicsRateCheck
+{
+    public const string Scenario = "physics-rate";
+
+    private const int FramesBeforeShot = 3;
+    private const double OrbitIdleSeconds = 6.0;
+    private const double OrbitKeySeconds = 0.5;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly string _outDir;
+    private readonly Action<string> _saveShot;
+    private readonly Action _finish;
+    private readonly Action<string> _log;
+    private readonly double _seconds;
+    private readonly string _script;
+    private readonly List<double> _frameMs = new();
+    private readonly List<double> _wallMs = new();
+    private readonly List<string> _failures = new();
+    private bool _throttleSent;
+    private bool _stageSent;
+    private bool _started;
+    private double _startUt;
+    private double _elapsed;
+    private long _startTicks;
+    private int _frames;
+    private int _shotFrames;
+    private bool _done;
+
+    /// <summary>True when a check failed (the process exits non-zero).</summary>
+    public bool Failed => _failures.Count > 0;
+
+    public bool Done => _done;
+
+    public PhysicsRateCheck(DemoFreePlaySession session, string outDir, string script, double seconds, Action<string> saveShot, Action finish, Action<string> log)
+    {
+        _session = session;
+        _outDir = outDir;
+        _script = script;
+        _seconds = seconds;
+        _saveShot = saveShot;
+        _finish = finish;
+        _log = log;
+    }
+
+    /// <summary>The keys of this frame, from the script.</summary>
+    public FlightKeyState Keys()
+    {
+        var keys = new FlightKeyState();
+        switch (_script)
+        {
+            case "orbit":
+                if (_started && _elapsed >= OrbitIdleSeconds && _elapsed < OrbitIdleSeconds + OrbitKeySeconds)
+                    keys.PitchNoseUp = true;
+                break;
+            case "idle":
+                break;
+            case "runway":
+                // The launch keys, and the nose up from 150 m/s so that the plane leaves the runway.
+                if (!_throttleSent)
+                {
+                    keys.ThrottleMax = true;
+                    _throttleSent = true;
+                }
+                else if (!_stageSent)
+                {
+                    keys.Stage = true;
+                    _stageSent = true;
+                }
+                keys.PitchNoseUp = _lastSpeed > 150.0;
+                break;
+            default:
+                if (!_throttleSent)
+                {
+                    keys.ThrottleMax = true;
+                    _throttleSent = true;
+                }
+                else if (!_stageSent)
+                {
+                    keys.Stage = true;
+                    _stageSent = true;
+                }
+                break;
+        }
+        return keys;
+    }
+
+    /// <summary>The end of one rendered frame of the player's loop: <paramref name="realDelta"/> is the frame's time, <paramref name="processMs"/> what the loop spent in it.</summary>
+    public void EndFrame(double realDelta, double processMs)
+    {
+        PerfLog.ProfileFrame();
+        if (_done)
+            return;
+        if (!_started)
+        {
+            // Time starts at the first tick of the flight (the craft is held until the site's collision is built).
+            if (_session.PhysicsTicksTotal < 1)
+                return;
+            _started = true;
+            _startUt = _session.UniversalTime;
+            _startTicks = _session.PhysicsTicksTotal;
+            return;
+        }
+        _elapsed += realDelta;
+        _frames++;
+        if (_script == "runway" && SampleRunway())
+        {
+            Finish();
+            return;
+        }
+        _wallMs.Add(realDelta * 1000.0);
+        _frameMs.Add(processMs);
+        if (_elapsed >= _seconds)
+            Finish();
+    }
+
+    // ---- runway script (plan 1494): a plane from the runway to Mach 1 at a fixed rate, for the 30 against 50 Hz comparison ----
+    private const double MachOneMetresPerSecond = 340.0;
+    private double _ground = double.NaN;
+    private double _headingAt30 = double.NaN;
+    private double _maxHeadingDeviation;
+    private double _maxHeightBeforeLiftOff;
+    private double _liftOffSpeed = double.NaN;
+    private double _liftOffTime = double.NaN;
+    private double _timeTo100 = double.NaN;
+    private double _maxSpeed;
+    private int _bounces;
+    private bool _wasLifted;
+
+    /// <summary>Samples the HUD each frame of the runway run; true when Mach 1 was reached (or the craft crashed).</summary>
+    private bool SampleRunway()
+    {
+        if (_session.BuildFlightHudSnapshot() is not { } hud)
+            return false;
+        var speed = hud.SurfaceSpeedMetresPerSecond;
+        _lastSpeed = speed;
+        _maxSpeed = Math.Max(_maxSpeed, speed);
+        if (double.IsNaN(_timeTo100) && speed >= 100.0)
+            _timeTo100 = _elapsed;
+        if (double.IsNaN(_ground) && speed < 3.0)
+            _ground = hud.RadarAltitudeMetres; // the radar reads the centre of mass: its height on the wheels is the ground level of this run
+        if (double.IsNaN(_ground))
+            return false;
+        if (double.IsNaN(_headingAt30) && speed >= 30.0)
+            _headingAt30 = hud.HeadingDegrees;
+        if (!double.IsNaN(_headingAt30))
+        {
+            var d = Math.Abs(((hud.HeadingDegrees - _headingAt30 + 540.0) % 360.0) - 180.0);
+            _maxHeadingDeviation = Math.Max(_maxHeadingDeviation, d);
+        }
+        // Lift-off: the first time the centre of mass is 0.3 m above its height on the wheels, above 50 m/s. Each later rise after touching down again is a bounce.
+        var height = hud.RadarAltitudeMetres - _ground;
+        _maxHeightBeforeLiftOff = Math.Max(_maxHeightBeforeLiftOff, height);
+        var up = height > 0.3 && speed > 50.0;
+        if (up && !_wasLifted)
+        {
+            if (double.IsNaN(_liftOffSpeed))
+            {
+                _liftOffSpeed = speed;
+                _liftOffTime = _elapsed;
+            }
+            else
+                _bounces++;
+        }
+        _wasLifted = up;
+        if (_session.IsCrashed)
+        {
+            _failures.Add("crashed");
+            return true;
+        }
+        return speed >= MachOneMetresPerSecond || (!double.IsNaN(_liftOffTime) && _elapsed - _liftOffTime > 6.0);
+    }
+
+    private double _lastSpeed;
+
+    private static double? Rounded(double value, int digits) => double.IsNaN(value) || double.IsInfinity(value) ? null : Math.Round(value, digits);
+
+    private object? RunwayReport() => _script != "runway" ? null : new
+    {
+        liftOffSpeed = Rounded(_liftOffSpeed, 1),
+        liftOffTime = Rounded(_liftOffTime, 2),
+        timeTo100 = Rounded(_timeTo100, 2),
+        maxSpeed = Math.Round(_maxSpeed, 1),
+        maxHeadingDeviationDeg = Math.Round(_maxHeadingDeviation, 2),
+        maxHeightAboveWheels = Math.Round(_maxHeightBeforeLiftOff, 2),
+        bounces = _bounces,
+        reachedMach1 = _maxSpeed >= MachOneMetresPerSecond,
+    };
+
+    private static double Percentile(List<double> values, double fraction)
+    {
+        if (values.Count == 0)
+            return double.NaN;
+        var sorted = values.OrderBy(v => v).ToList();
+        return sorted[(int)Math.Min(sorted.Count - 1, Math.Floor(sorted.Count * fraction))];
+    }
+
+    private void Finish()
+    {
+        _done = true;
+        Engine.MaxFps = 0;
+        var transitions = _session.PhysicsRateTransitions;
+        if (_script == "orbit")
+            CheckOrbit(transitions);
+        var ticks = _session.PhysicsTicksTotal - _startTicks;
+        // Skip the first 5 s: the load's hitches and the JIT warm-up are not the loop.
+        var skip = Math.Min(_wallMs.Count / 2, (int)(_wallMs.Count * Math.Min(0.4, 5.0 / Math.Max(_elapsed, 1e-6))));
+        var steady = _wallMs.Skip(skip).ToList();
+        var steadyProcess = _frameMs.Skip(skip).ToList();
+        var report = new
+        {
+            scenario = Scenario,
+            script = _script,
+            highHz = _session.PhysicsHighHz,
+            lowHz = _session.PhysicsLowHz,
+            finalRateHz = _session.PhysicsRateHz,
+            passed = !Failed,
+            failures = _failures,
+            realSeconds = Math.Round(_elapsed, 3),
+            simSeconds = Math.Round(_session.UniversalTime - _startUt, 3),
+            frames = _frames,
+            ticks,
+            ticksPerRealSecond = Math.Round(ticks / Math.Max(_elapsed, 1e-6), 2),
+            wallFrameMeanMs = Math.Round(steady.Count > 0 ? steady.Average() : double.NaN, 3),
+            wallFrameP95Ms = Math.Round(Percentile(steady, 0.95), 3),
+            processFrameMeanMs = Math.Round(steadyProcess.Count > 0 ? steadyProcess.Average() : double.NaN, 3),
+            processFrameP95Ms = Math.Round(Percentile(steadyProcess, 0.95), 3),
+            transitions = transitions.Select(t => new { ut = Math.Round(t.UniversalTime - _startUt, 3), hz = t.Hz, reasons = t.Reasons.ToString() }).ToArray(),
+            transitionCount = _session.PhysicsRateTransitionCount,
+            runway = RunwayReport(),
+            profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
+            profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
+        };
+        Directory.CreateDirectory(_outDir);
+        var json = HarnessJson.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(Path.Combine(_outDir, "harness-physics-rate.json"), json + "\n");
+        _log($"[Periapsis.Godot] physics-rate ({_script}): {(Failed ? "FAILED " + string.Join("; ", _failures) : "passed")}; {ticks} ticks in {_elapsed:F1} s, {_frames} frames, " +
+            $"wall {report.wallFrameMeanMs} ms/frame (p95 {report.wallFrameP95Ms}), rate changes {_session.PhysicsRateTransitionCount}");
+    }
+
+    private void CheckOrbit(IReadOnlyList<PhysicsRateTransition> transitions)
+    {
+        if (_session.PhysicsHighHz - _session.PhysicsLowHz < 1e-9)
+        {
+            _failures.Add("the orbit script needs a low rate under the high one (not -physics-hz)");
+            return;
+        }
+        var relative = transitions.Select(t => (Ut: t.UniversalTime - _startUt, t.Hz, t.Reasons)).ToList();
+        var firstDrop = relative.FirstOrDefault(t => t.Hz < _session.PhysicsHighHz - 1e-9);
+        if (firstDrop.Hz == 0.0)
+            _failures.Add("the rate never dropped to the low rate in empty space");
+        else if (firstDrop.Ut < PhysicsRateGovernor.HoldSeconds - 0.2 || firstDrop.Ut > PhysicsRateGovernor.HoldSeconds + 1.5)
+            _failures.Add($"the first drop came at {firstDrop.Ut:F2} s of sim time, not about {PhysicsRateGovernor.HoldSeconds:F0} s after the start");
+        var rise = relative.FirstOrDefault(t => t.Hz > _session.PhysicsLowHz + 1e-9 && t.Ut > OrbitIdleSeconds - 0.5);
+        if (rise.Hz == 0.0)
+            _failures.Add("the rate did not go up when the key was held");
+        else
+        {
+            if (!rise.Reasons.HasFlag(PhysicsRateReason.Input))
+                _failures.Add($"the rise at {rise.Ut:F2} s was for {rise.Reasons}, not for the input");
+            if (rise.Ut < OrbitIdleSeconds - 0.3 || rise.Ut > OrbitIdleSeconds + 0.5)
+                _failures.Add($"the rise came at {rise.Ut:F2} s, the key went down at about {OrbitIdleSeconds:F1} s");
+        }
+        var secondDrop = relative.LastOrDefault(t => t.Hz < _session.PhysicsHighHz - 1e-9);
+        if (secondDrop.Ut < OrbitIdleSeconds + OrbitKeySeconds + PhysicsRateGovernor.HoldSeconds - 0.3 || secondDrop.Hz == 0.0)
+            _failures.Add("the rate did not drop again after the key was released");
+    }
+
+    /// <summary>Takes the shot and quits once finished (a few frames later, so the screenshot sees a drawn frame).</summary>
+    public void Tail()
+    {
+        if (!_done)
+            return;
+        if (++_shotFrames == FramesBeforeShot)
+            _saveShot(Path.Combine(_outDir, "harness-physics-rate.png"));
+        else if (_shotFrames > FramesBeforeShot)
+            _finish();
+    }
+}

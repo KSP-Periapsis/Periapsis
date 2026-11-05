@@ -64,6 +64,7 @@ public partial class Boot : Node3D
     public QuickSave? Quick => _quick;
     private QuickSaveCheck? _quickCheck;
     private TickSmoothCheck? _tickSmooth;
+    private PhysicsRateCheck? _rateCheck;
     private string _installRoot = "";
     private string _savesRoot = "";
     private FlightSessionBootstrapResult? _boot;
@@ -495,7 +496,11 @@ public partial class Boot : Node3D
         var tickSmoothScenario = harnessScenario == TickSmoothCheck.Scenario;
         if (tickSmoothScenario)
             harnessScenario = null;
-        if (!string.IsNullOrEmpty(harness) && !quickScenario && !tickSmoothScenario && !LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
+        // Plan 1494: physics-rate runs the player's loop too, with the rate governor, and reports its cost and every change of the rate (PhysicsRateCheck).
+        var physicsRateScenario = harnessScenario == PhysicsRateCheck.Scenario;
+        if (physicsRateScenario)
+            harnessScenario = null;
+        if (!string.IsNullOrEmpty(harness) && !quickScenario && !tickSmoothScenario && !physicsRateScenario &&!LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario && harnessScenario != Harness.SurfaceObjectsScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.FacilityAnimationScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
@@ -662,8 +667,10 @@ public partial class Boot : Node3D
         var sessionRequest = new FlightSessionRequest
             {
                 InstallRoot = roots.InstallRoot,
-                // Plan 1485: the physics tick rate, read once when the flight starts: -physics-hz for one run, else the settings file.
-                PhysicsTickHz = double.TryParse(ReadArg(args, "-physics-hz"), NumberStyles.Float, CultureInfo.InvariantCulture, out var physicsHz) ? physicsHz : SettingsOrOpen().PhysicsTickHz,
+                // Plans 1485 and 1494: the two physics tick rates, read once when the flight starts: -physics-hz sets both (a fixed rate), -physics-hz-high and
+                // -physics-hz-low one each, for one run; else the settings file.
+                PhysicsTickHighHz = ReadHz(args, "-physics-hz-high") ?? ReadHz(args, "-physics-hz") ?? SettingsOrOpen().PhysicsTickHighHz,
+                PhysicsTickLowHz = ReadHz(args, "-physics-hz-low") ?? ReadHz(args, "-physics-hz") ?? SettingsOrOpen().PhysicsTickLowHz,
                 CraftPath = craft,
                 RequestRunway = site == "runway" && !spaceCentre,
                 RunwayMarkers = site == "runway" && !spaceCentre ? EarlyRunwayMarkers(roots.InstallRoot) : null,
@@ -702,7 +709,7 @@ public partial class Boot : Node3D
         yield return new LoadStep(0.45, resumeContent is not null ? Txt.Get("#PERI_boot_restoring_the_saved_flight") : Txt.Get("#PERI_boot_setting_up_the_game"), 0.5);
         {
             _session = _boot.Session;
-            Harness.FixedStepSeconds = _session.PhysicsTickSeconds; // plan 1485: a harness frame is one tick of the game's own rate
+            Harness.FixedStepSeconds = 1.0 / _session.PhysicsHighHz; // plans 1485, 1494: a harness frame is 1/high-rate seconds, one tick while the rate is high (and a third of one at 30 and 10 Hz)
             // (-no-blend draws the latest tick whole: the tick-smooth scenario's negative control.)
             _session.InterpolateRender = harnessScenario is null && !args.Contains("-no-blend"); // the player's flight draws between ticks (so do the quicksave and tick-smooth drivers, which run it); a harness frame is one tick
             _session.FlagNamePrompt = OpenFlagDialog;
@@ -1036,6 +1043,10 @@ public partial class Boot : Node3D
         }
         if (tickSmoothScenario)
             _tickSmooth = new TickSmoothCheck(_session, outDir, SaveShot, () => GetTree().Quit(_tickSmooth!.Failed ? 1 : 0), Log);
+        if (physicsRateScenario)
+            _rateCheck = new PhysicsRateCheck(_session, outDir, ReadArg(args, "-rate-script") ?? "launch",
+                double.TryParse(ReadArg(args, "-rate-seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var rateSeconds) ? rateSeconds : 16.0,
+                SaveShot, () => GetTree().Quit(_rateCheck!.Failed ? 1 : 0), Log);
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
@@ -1304,6 +1315,8 @@ public partial class Boot : Node3D
         {
             if (_tickSmooth is { Done: false } smooth)
                 _input.Apply(smooth.Keys(), delta);
+            else if (_rateCheck is { Done: false } rateCheck)
+                _input.Apply(rateCheck.Keys(), delta);
             else
                 _input.Apply(delta);
         }
@@ -1364,6 +1377,8 @@ public partial class Boot : Node3D
         _frameTimeSum += frameMs;
         _frameTimeMax = Math.Max(_frameTimeMax, frameMs);
         _frameCount++;
+        _rateCheck?.EndFrame(delta, frameMs);
+        _rateCheck?.Tail();
 
         _utReportTimer += delta;
         if (_utReportTimer >= 1.0)
@@ -2489,6 +2504,10 @@ public partial class Boot : Node3D
         }
         return null;
     }
+
+    /// <summary>A rate in Hz after <paramref name="name"/> on the command line (plan 1494), or null when absent or not a number.</summary>
+    private static double? ReadHz(string[] args, string name) =>
+        double.TryParse(ReadArg(args, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var hz) ? hz : null;
 
     /// <summary>The value after <paramref name="name"/> on the user command line, or null.</summary>
     private static string? ReadArg(string[] args, string name)

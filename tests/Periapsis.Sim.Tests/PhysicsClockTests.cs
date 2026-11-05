@@ -13,7 +13,10 @@ using Math = System.Math; // inside the namespace so it wins over the Periapsis.
 /// <summary>Plan 1485: the physics accumulator.</summary>
 public class PhysicsClockTests
 {
-    private static int TicksFor(double fps, double seconds, double tickSeconds = PhysicsTick.DefaultSeconds)
+    /// <summary>The 50 Hz tick these tests were written at (plan 1485); the default is 30 Hz since plan 1494.</summary>
+    private const double Tick50 = 0.02;
+
+    private static int TicksFor(double fps, double seconds, double tickSeconds = Tick50)
     {
         var clock = new PhysicsClock(tickSeconds);
         var total = 0;
@@ -36,7 +39,7 @@ public class PhysicsClockTests
     [Fact]
     public void Jittered_frames_give_the_same_tick_count_as_steady_ones_for_the_same_real_time()
     {
-        var clock = new PhysicsClock(PhysicsTick.DefaultSeconds);
+        var clock = new PhysicsClock(Tick50);
         var rng = new Random(7);
         var real = 0.0;
         var ticks = 0;
@@ -48,7 +51,7 @@ public class PhysicsClockTests
             ticks += frame.Ticks;
             Assert.InRange(frame.Alpha, 0.0, 1.0 - 1e-12);
             // tick count agrees with the real time within one tick at every instant
-            Assert.InRange(ticks, real / PhysicsTick.DefaultSeconds - 1.0 - 1e-6, real / PhysicsTick.DefaultSeconds + 1e-6);
+            Assert.InRange(ticks, real / Tick50 - 1.0 - 1e-6, real / Tick50 + 1e-6);
         }
     }
 
@@ -163,20 +166,26 @@ public class PhysicsClockTests
     }
 
     [Fact]
-    public void PhysicsMaxStep_is_never_below_the_tick_over_the_allowed_range()
+    public void A_tick_longer_than_PhysicsMaxStep_is_split_into_substeps_of_at_most_that_over_the_allowed_range()
     {
-        foreach (var hz in new[] { PhysicsTick.MinHz, 30.0, 50.0, 60.0, 100.0, 120.0, PhysicsTick.MaxHz })
-            Assert.True(Periapsis.Sim.Presentation.DemoFreePlaySession.PhysicsMaxStep >= PhysicsTick.Seconds(hz) - 1e-12, $"{hz} Hz");
+        // Plan 1494: below 20 Hz the tick is longer than the substep cap (5 Hz: 0.2 s, four substeps). The flight advance splits every step at the cap, so no substep is longer.
+        var cap = Periapsis.Sim.Presentation.DemoFreePlaySession.PhysicsMaxStep;
+        foreach (var hz in new[] { PhysicsTick.MinHz, 10.0, 15.0, 20.0, 30.0, 50.0, 60.0, 100.0, 120.0, PhysicsTick.MaxHz })
+        {
+            var substeps = Math.Ceiling(PhysicsTick.Seconds(hz) / cap - 1e-9);
+            Assert.InRange(substeps, 1.0, 4.0);
+            Assert.True(PhysicsTick.Seconds(hz) / substeps <= cap + 1e-12, $"{hz} Hz");
+        }
     }
 
     [Fact]
     public void Sanitise_clamps_and_never_throws()
     {
-        Assert.Equal(50.0, PhysicsTick.Sanitise(0), 1e-12);
-        Assert.Equal(50.0, PhysicsTick.Sanitise(-5), 1e-12);
-        Assert.Equal(50.0, PhysicsTick.Sanitise(double.NaN), 1e-12);
-        Assert.Equal(200.0, PhysicsTick.Sanitise(1000), 1e-12);
-        Assert.Equal(20.0, PhysicsTick.Sanitise(1), 1e-12);
+        Assert.Equal(30.0, PhysicsTick.Sanitise(0), 1e-12);
+        Assert.Equal(30.0, PhysicsTick.Sanitise(-5), 1e-12);
+        Assert.Equal(30.0, PhysicsTick.Sanitise(double.NaN), 1e-12);
+        Assert.Equal(120.0, PhysicsTick.Sanitise(1000), 1e-12);
+        Assert.Equal(5.0, PhysicsTick.Sanitise(1), 1e-12);
         Assert.Equal(0.02, PhysicsTick.Seconds(50), 1e-12);
     }
 }

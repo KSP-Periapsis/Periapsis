@@ -165,12 +165,29 @@ public sealed class SettingsService
     public void SetSound(double master, double effects, double ui, double music) =>
         Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music }));
 
-    /// <summary>Plan 1485: the physics tick rate in Hz (50 when the player never set one). Read once when a flight starts.</summary>
-    public double PhysicsTickHz => Current.Physics?.TickHz ?? PhysicsSettings.DefaultTickHz;
+    /// <summary>Plan 1494: the high physics tick rate in Hz (30 when the player never set one). Read once when a flight starts.</summary>
+    public double PhysicsTickHighHz => Current.Physics?.TickHighHz ?? PhysicsSettings.DefaultTickHighHz;
 
-    /// <summary>Plan 1485: stores the physics tick rate; it applies when the next flight starts.</summary>
-    public void SetPhysicsTickHz(double hz) =>
-        Update(file => file.WithPhysics(new PhysicsSettings { TickHz = hz }));
+    /// <summary>Plan 1494: the low physics tick rate in Hz (10 when the player never set one). Read once when a flight starts.</summary>
+    public double PhysicsTickLowHz => Current.Physics?.TickLowHz ?? PhysicsSettings.DefaultTickLowHz;
+
+    /// <summary>Plan 1494: stores the high rate (a value below the low rate lowers it too); it applies when the next flight starts.</summary>
+    public void SetPhysicsTickHighHz(double hz) =>
+        Update(file =>
+        {
+            var physics = PhysicsSettings.Of(file.Physics?.TickHighHz ?? PhysicsSettings.DefaultTickHighHz, file.Physics?.TickLowHz ?? PhysicsSettings.DefaultTickLowHz);
+            physics.SetTickHighHz(hz);
+            return file.WithPhysics(physics);
+        });
+
+    /// <summary>Plan 1494: stores the low rate (a value above the high rate raises it too); it applies when the next flight starts.</summary>
+    public void SetPhysicsTickLowHz(double hz) =>
+        Update(file =>
+        {
+            var physics = PhysicsSettings.Of(file.Physics?.TickHighHz ?? PhysicsSettings.DefaultTickHighHz, file.Physics?.TickLowHz ?? PhysicsSettings.DefaultTickLowHz);
+            physics.SetTickLowHz(hz);
+            return file.WithPhysics(physics);
+        });
 
     /// <summary>Stores one rebinding through the shared rule; returns its result (the caller shows a conflict or a refusal).</summary>
     public RebindResult Rebind(string actionId, string keyName)
