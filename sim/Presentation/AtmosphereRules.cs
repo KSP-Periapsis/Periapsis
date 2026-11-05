@@ -176,6 +176,12 @@ public static class AtmosphereRules
         return SysMath.Clamp(aboveHorizonDegrees / HorizonFadeDegrees + 0.5, 0.0, 1.0);
     }
 
+    /// <summary>[H] Plan 1491: the share of the flat ambient light that is left with no sun on the craft (night, a planet's or moon's shadow). Chosen, not read from data: dark enough that a pale part (the Mk16 canopy) is dark at night, light enough that a part is still legible.</summary>
+    public const double NightAmbientShare = 0.18;
+
+    /// <summary>Plan 1491: the energy of the flight scene's flat ambient light for a sun level (<see cref="SunVisibility(double, double)"/>, 0..1): full in daylight, <see cref="NightAmbientShare"/> with no sun, linear between.</summary>
+    public static double AmbientEnergy(double sunLevel) => NightAmbientShare + (1.0 - NightAmbientShare) * SysMath.Clamp(sunLevel, 0.0, 1.0);
+
     /// <summary>The same, from the radial up direction (unit), the unit direction to the sun, the body radius and the distance from its centre.</summary>
     public static double SunVisibility(Vec3 upUnit, Vec3 towardsSunUnit, double radiusMetres, double distanceFromCentreMetres)
     {

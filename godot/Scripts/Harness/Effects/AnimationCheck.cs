@@ -21,7 +21,7 @@ namespace Periapsis.GodotHead;
 /// link position of the craft file, hand colour values. The scenario also drives the session (a gear toggle, panel deploy, light switch,
 /// forced chute phases, forced temperature ratios), as the player's keys would.
 /// </summary>
-public sealed class AnimationCheck
+public sealed partial class AnimationCheck
 {
     public const double PoseTolerance = 1e-5;
     public const double RotationToleranceDegrees = 0.01;
@@ -140,6 +140,11 @@ public sealed class AnimationCheck
     {
         if (_scenario != Harness.ChuteScenario)
             return;
+        if (ChuteLook)
+        {
+            DriveChuteLook(t);
+            return;
+        }
         var index = -1;
         for (var k = 0; k < ChuteSchedule.Length; k++)
         {
@@ -230,7 +235,12 @@ public sealed class AnimationCheck
                     _saveShot(System.IO.Path.Combine(_outDir, "harness-deploy-retracted.png"));
                 }
                 break;
-            case Harness.ChuteScenario: SampleChute(parts); break;
+            case Harness.ChuteScenario:
+                if (ChuteLook)
+                    SampleChuteLook(parts, t, camera);
+                else
+                    SampleChute(parts);
+                break;
             case Harness.HeatScenario: SampleHeat(t, camera); break;
         }
     }
@@ -660,6 +670,8 @@ public sealed class AnimationCheck
 
     private object ReportChute()
     {
+        if (ChuteLook)
+            return ReportChuteLook();
         var phasesOk = _chutePhasesSeen.Contains(ParachutePhase.Stowed) && _chutePhasesSeen.Contains(ParachutePhase.SemiDeploying)
             && _chutePhasesSeen.Contains(ParachutePhase.Deploying) && _chutePhasesSeen.Contains(ParachutePhase.Deployed) && _chutePhasesSeen.Contains(ParachutePhase.Cut);
         var within = phasesOk && _chuteVisibilityMismatch == 0 && _chuteMaxScaleError < PoseTolerance && _chuteMaxEndKeyError < PoseTolerance

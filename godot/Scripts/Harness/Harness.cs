@@ -103,7 +103,7 @@ public sealed class Harness
     public const double NavballPadSeconds = 6.0;
     /// <summary>Plan 265: how long each part-animation scenario runs (the deploy one covers a retract and an extend of the gear, and the panels' 5 s).</summary>
     public const double DeploySeconds = 14.0;
-    public const double ChuteSeconds = 3.6;
+    public static readonly double ChuteSeconds = AnimationCheck.ChuteLook ? AnimationCheck.ChuteLookSeconds : 3.6;
     public const double LinkedSeconds = 1.0;
     public const double VariantsSeconds = 1.0;
     public const double HeatSeconds = 1.8;

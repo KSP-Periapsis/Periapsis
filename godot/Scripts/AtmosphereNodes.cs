@@ -197,6 +197,10 @@ public sealed class AtmosphereNodes
         // Plan 1140: the other bodies' shadows (the planet is already in the horizon term above): the same exposure the panels read.
         if (towardsSunSim is not null && !MapViewActive)
             SunLevel *= BodyShadowShare(frame, camera.GlobalPosition, focusBodyId);
+        // Plan 1491: the flat ambient follows the sun, so a pale part (the canopy) is dark at night like the rest; written only when it moved (a write dirties the environment).
+        var ambient = MapViewActive ? 1f : (float)AtmosphereRules.AmbientEnergy(SunLevel);
+        if (System.Math.Abs(ambient - _environment.AmbientLightEnergy) > 0.004f)
+            _environment.AmbientLightEnergy = ambient;
         UpdateSunDisc(frame, camera);
     }
 
