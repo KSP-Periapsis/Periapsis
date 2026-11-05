@@ -222,8 +222,13 @@ public sealed partial class EvaCheck
                     Go("panelWait");
                     break;
                 }
+                if (Roof)
+                    RollTheCraft(); // plan 1492
                 keys.GoOutside = true;
                 Go("went");
+                break;
+            case "roofTurn" or "roofWalk" or "roofDown" or "roofBoard" or "roofOut2":
+                RoofKeys(ref keys);
                 break;
             case "chuteKey" when InStage < 0.01:
                 keys.EvaChute = true;
@@ -660,6 +665,9 @@ public sealed partial class EvaCheck
             case "cPlace" or "cWalk" or "cPrompt" or "cBoardKey" or "cBrake" or "cOut2" or "cRight" or "cWindow" or "cBoarded":
                 CollideSample();
                 break;
+            case "roofLand" or "roofCarry" or "roofTurn" or "roofWalk" or "roofBoard" or "roofOut2" or "roofDown":
+                RoofSample();
+                break;
             case "p_cold" or "p_pre" or "p_measure0" or "p_wait" or "p_measure1" or "p_fear" or "p_select" or "p_detailShot" or "p_hidden" or "p_evaOpen" or "p_evaWait":
                 PortraitSample();
                 break;
@@ -872,6 +880,10 @@ public sealed partial class EvaCheck
             // The pod of a rocket on the pad is a long fall above the ground: only the hatch and the way back in are measured.
             OpenPersonWindow(); // plan 477: the person's own window, on the screen and photographed
             Go("hatchWait");
+        }
+        else if (Roof)
+        {
+            Go("roofLand"); // plan 1492
         }
         else
         {

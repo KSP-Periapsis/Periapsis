@@ -855,7 +855,18 @@ public sealed partial class DemoFreePlaySession
         var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * EffectiveAttitude).Normalized;
 
         var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
-        var grounded = (_evaGroundProbeOverride ?? EvaContactProbe(body)).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
+        // Plan 1492: the parts of a craft near them are ground too (a roof, a tank top); a craft that moves carries them (its velocity in the body-fixed frame at the hit).
+        var terrainProbe = _evaGroundProbeOverride ?? EvaContactProbe(body);
+        PartSurfaceProbe? partProbe;
+        bool grounded;
+        GroundHit hit;
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("eva.ground-probe"))
+        {
+            partProbe = EvaPartProbe(terrainProbe, body, posBf, theta0);
+            grounded = (partProbe ?? terrainProbe).TryCast(posBf + up * 2.0, up * -1, probeReach, out hit);
+        }
+        var carryBf = partProbe is { PlatformIndex: >= 0 } ? partProbe.PlatformVelocity : Vec3.Zero;
+        var velRel = velBf - carryBf; // the person's velocity relative to what they stand on
         var height = grounded ? Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) : double.MaxValue;
         // Plan 156: the jetpack lifts off the ground only when its upward push beats gravity. Treating any up input as
         // flight dropped a standing person into the free-flight step, which has no ground: on the home body the pack
@@ -874,7 +885,7 @@ public sealed partial class DemoFreePlaySession
                       && IsDeepWaterBelow(body, seaSampler, posBf, seaRadius)
                       && (!grounded || hit.Point.Magnitude <= seaRadius + EvaSeaPlaneToleranceMetres);
         var onGround = grounded && !overSea && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
-                       && Vec3.Dot(velBf, hit.Normal.Normalized) <= (_evaJumping ? 0.0 : 0.5);
+                       && Vec3.Dot(velRel, hit.Normal.Normalized) <= (_evaJumping ? 0.0 : 0.5);
         LastEvaClearanceMetres = grounded ? height : null;
 
         // Plan 358: a jump is a fresh press of the jump key while standing: the speed along up is added and the step runs as a free one (the ground step holds the person at their
@@ -886,6 +897,12 @@ public sealed partial class DemoFreePlaySession
         {
             jumpSpeed = EvaMotion.JumpSpeedMetresPerSecond(EvaMotion.MassKg(propellant));
             onGround = false;
+            _evaJumping = true;
+        }
+        else if (!onGround && jumpPressed && !_evaJumping && !_evaRagdoll.Limp && !jetpackOn && surfaceGravity > 0.1 && partProbe is not null && partProbe.IsTouchingPart())
+        {
+            // Plan 1492: wedged between parts (a gap too narrow to stand in, so no ground): the jump key climbs out.
+            jumpSpeed = EvaMotion.JumpSpeedMetresPerSecond(EvaMotion.MassKg(propellant));
             _evaJumping = true;
         }
 
@@ -907,7 +924,7 @@ public sealed partial class DemoFreePlaySession
         if (swimming)
             _evaRagdoll = EvaRagdoll.State.Standing;
         else if (onGround && !_evaOnGround && !_evaRagdoll.Limp)
-            EvaStruck(-Vec3.Dot(velBf, hit.Normal.Normalized), velBf, posBf, attBf.Rotate(Vec3.UnitZ), settings.StumbleSpeed * EvaLandingStumbleFactor);
+            EvaStruck(-Vec3.Dot(velRel, hit.Normal.Normalized), velBf, posBf, attBf.Rotate(Vec3.UnitZ), settings.StumbleSpeed * EvaLandingStumbleFactor);
         if (_evaRagdoll.Limp)
         {
             // No input is read: gravity, the ground and the spin move them until they have lain still long enough to stand up.
@@ -937,7 +954,7 @@ public sealed partial class DemoFreePlaySession
         {
             if (!_evaOnGround)
             {
-                var closing = -Vec3.Dot(velBf, hit.Normal.Normalized);
+                var closing = -Vec3.Dot(velRel, hit.Normal.Normalized);
                 if (closing > EvaMotion.CrashSpeedMetresPerSecond)
                 {
                     _lastImpact = (UniversalTime, closing, Array.Empty<ImpactDestroyedEntry>(), "landed too hard");
@@ -949,9 +966,11 @@ public sealed partial class DemoFreePlaySession
                 }
             }
             var gravity = up * -(body.Mu / posBf.SqrMagnitude);
-            var g = EvaMotion.StepGround(posBf, velBf, attBf, hit.Point, hit.Normal, gravity, input, deltaTime);
-            position = BodyFixedFrame.ToInertial(g.Position, theta1);
-            velocity = BodyFixedFrame.ToInertial(g.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            var g = EvaMotion.StepGround(posBf, velRel, attBf, hit.Point, hit.Normal, gravity, input, deltaTime);
+            // Plan 1492: a craft that moves carries what stands on it (its part is where the ground was, one step later).
+            var carried = g.Position + carryBf * deltaTime;
+            position = BodyFixedFrame.ToInertial(carried, theta1);
+            velocity = BodyFixedFrame.ToInertial(g.Velocity + carryBf, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
             attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * g.Attitude).Normalized;
             moveBf = g.Velocity;
             _evaOnGround = true;
