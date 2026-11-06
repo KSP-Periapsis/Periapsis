@@ -29,6 +29,8 @@ public sealed partial class DemoFreePlaySession
         _rateSeenVesselCount = -1;
         _rateSurfaceCheckUt = double.NegativeInfinity;
         _rateNearSurface = false;
+        _servoMovedInStep = false;
+        _rotorSpinningInStep = false;
     }
 
     private PhysicsRateInputs ReadPhysicsRateInputs()
@@ -91,7 +93,8 @@ public sealed partial class DemoFreePlaySession
             StageEvent: stageEvent,
             PlayerInput: steering,
             EngineChanging: engineChanging,
-            HoverActive: HoverEngineActive());
+            HoverActive: HoverEngineActive(),
+            RoboticsMoving: _servoMovedInStep || _rotorSpinningInStep);
     }
 
     private static bool AnyRcsFiring(double[]? duty)

@@ -123,6 +123,39 @@ public class DynamicPhysicsRateFlightTests
     }
 
     [Fact]
+    public void A_hinge_swinging_in_vacuum_keeps_the_high_rate_and_the_rate_drops_three_seconds_after_it_stops()
+    {
+        // Plan 1495: 200 km up on a circular orbit, no atmosphere, nothing near, no input: only the hinge is a reason.
+        var session = ServoFlight432Tests.CreateSession(heightMetres: 200_000.0);
+        var position = new Vec3(800_000.0, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(2, position, new Vec3(0, 0, System.Math.Sqrt(3.5316e12 / 800_000.0)), session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        session.SetPhysicsRates(30.0, 10.0);
+        Frames(session, 4.0);
+        Assert.Equal(10.0, session.PhysicsRateHz, 1e-9);
+        Assert.Equal(PhysicsRateReason.None, session.PhysicsRateReasons);
+
+        // 90 degrees at 30 deg/s: about 3 s of travel. The rate is high from the frame after the first tick that moved the joint, and stays high.
+        Assert.Null(session.ChangeServoSettings(ServoFlight432Tests.P, ServoFlight432Tests.Hinge, r => r with { Target = 90.0, Speed = 30.0 }));
+        Frames(session, 0.4);
+        Assert.Equal(30.0, session.PhysicsRateHz, 1e-9);
+        Assert.True(session.PhysicsRateReasons.HasFlag(PhysicsRateReason.Robotics));
+        Assert.Equal(PhysicsRateReason.Robotics, session.PhysicsRateTransitions[^1].Reasons);
+        Frames(session, 1.5);
+        Assert.Equal(30.0, session.PhysicsRateHz, 1e-9);
+        Assert.True(session.GetServoInfo(ServoFlight432Tests.P, ServoFlight432Tests.Hinge)!.Value.Moving);
+
+        // Let it reach the target, then follow the hold: still high 2.5 s after it stops, low after 3.5 s.
+        while (session.GetServoInfo(ServoFlight432Tests.P, ServoFlight432Tests.Hinge)!.Value.Moving)
+            Frames(session, 0.1);
+        Frames(session, 0.5); // the last tick's flag clears with the first quiet tick
+        Frames(session, 2.2);
+        Assert.Equal(30.0, session.PhysicsRateHz, 1e-9);
+        Frames(session, 1.5);
+        Assert.Equal(10.0, session.PhysicsRateHz, 1e-9);
+        Assert.Equal(PhysicsRateReason.None, session.PhysicsRateReasons);
+    }
+
+    [Fact]
     public void Equal_rates_never_change_the_tick()
     {
         var session = OrbitSession(50.0, 50.0);

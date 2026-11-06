@@ -324,6 +324,7 @@ public sealed partial class DemoFreePlaySession
     private void StepRotors(double seconds, bool physicsStep)
     {
         _rotorAero = null;
+        _rotorSpinningInStep = false;
         if (_rotorEngineFractions.Count > 0)
             _rotorEngineFractions.Clear();
         if (seconds <= 0 || !ServoParts.HasRotors || World.Vessels.Count <= PrimaryVesselIndex)
@@ -502,6 +503,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         _servoDrawRate += draw;
+        _rotorSpinningInStep = anySpin;
         var statesAfter = changed ?? states;
         if (changed is not null)
             World.SetServoStates(PrimaryVesselIndex, changed);

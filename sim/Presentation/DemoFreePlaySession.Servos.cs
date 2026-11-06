@@ -64,6 +64,12 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyDictionary<string, RoboticJointGeometry>? _roboticGeometryByPartName;
     private ServoCatalogue? _servoCatalogue;
     private double _servoDrawRate;
+
+    /// <summary>Plan 1495: a joint moved (or was driven at a speed) in the last servo step; one flag the physics-rate reading takes, no scan of the parts.</summary>
+    private bool _servoMovedInStep;
+
+    /// <summary>Plan 1495: a rotor spins (or is spinning up or down) as of the last rotor step.</summary>
+    private bool _rotorSpinningInStep;
     private IReadOnlyList<CraftAssemblyPart>? _servoRigParts;
     private ServoRig _servoRig = ServoRig.Empty;
     private Dictionary<string, ServoPart>? _servoLookup;
@@ -314,6 +320,7 @@ public sealed partial class DemoFreePlaySession
     {
         // The charge a playing KAL draws (plan 459) is part of the same sum the electrical step reads.
         _servoDrawRate = _kalDrawRate;
+        _servoMovedInStep = false;
         if (seconds <= 0 || World.Vessels.Count <= PrimaryVesselIndex || !ServoParts.HasServos)
             return;
         var entry = World.Vessels[PrimaryVesselIndex];
@@ -347,7 +354,10 @@ public sealed partial class DemoFreePlaySession
             // A kinematic step (rails, or dynamics off) leaves no rate and no drive command: the joint is where the law puts it.
             var next = state with { Coordinate = step.Coordinate, PowerCut = step.PowerCut, Posed = posedBefore, Rate = 0.0, Command = null };
             if (step.Moving)
+            {
                 draw += ServoMotion.ElectricChargeRate(spec, step.Speed);
+                _servoMovedInStep = true;
+            }
             var gap = System.Math.Abs(next.Coordinate - posedBefore);
             if (!locked && (gap > ServoMotion.PoseTolerance(spec) || (!step.Moving && gap > 1e-12)))
             {

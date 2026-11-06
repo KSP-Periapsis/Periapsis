@@ -172,6 +172,8 @@ public sealed partial class DemoFreePlaySession
             draw += ServoMotion.ElectricChargeRate(spec, result.Speed);
             if (System.Math.Abs(state.Rate) >= RateEpsilon || System.Math.Abs(result.State.Rate) >= RateEpsilon)
                 anyRate = true;
+            if (anyRate || result.Speed > 0.0)
+                _servoMovedInStep = true;
             if (result.Ratio >= JointConstants.LoadWarningRatio)
             {
                 var load = new JointLoadEvent(link.ServoId, result.Force, result.Torque, result.Ratio);

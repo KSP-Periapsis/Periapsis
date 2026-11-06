@@ -26,6 +26,7 @@ public class DynamicPhysicsRateTests
     [InlineData(nameof(PhysicsRateInputs.PlayerInput), PhysicsRateReason.Input)]
     [InlineData(nameof(PhysicsRateInputs.EngineChanging), PhysicsRateReason.EngineSpool)]
     [InlineData(nameof(PhysicsRateInputs.HoverActive), PhysicsRateReason.Hover)]
+    [InlineData(nameof(PhysicsRateInputs.RoboticsMoving), PhysicsRateReason.Robotics)]
     public void Each_trigger_alone_gives_its_reason(string flag, PhysicsRateReason expected)
     {
         var inputs = flag switch
@@ -37,6 +38,7 @@ public class DynamicPhysicsRateTests
             nameof(PhysicsRateInputs.StageEvent) => new PhysicsRateInputs(StageEvent: true),
             nameof(PhysicsRateInputs.PlayerInput) => new PhysicsRateInputs(PlayerInput: true),
             nameof(PhysicsRateInputs.EngineChanging) => new PhysicsRateInputs(EngineChanging: true),
+            nameof(PhysicsRateInputs.RoboticsMoving) => new PhysicsRateInputs(RoboticsMoving: true),
             _ => new PhysicsRateInputs(HoverActive: true),
         };
         Assert.Equal(expected, PhysicsRateSelector.Reasons(inputs));

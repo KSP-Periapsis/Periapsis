@@ -86,8 +86,8 @@ public class ServoFlight432Tests
         }
         """;
 
-    private const int P = DemoFreePlaySession.PrimaryVesselIndex;
-    private const string Hinge = "demoHinge_2", Tank = "flightTank_3", PodId = "flightPod_1";
+    internal const int P = DemoFreePlaySession.PrimaryVesselIndex;
+    internal const string Hinge = "demoHinge_2", Tank = "flightTank_3", PodId = "flightPod_1";
 
     private static IReadOnlyDictionary<string, RoboticJointGeometry> Geometry() => new Dictionary<string, RoboticJointGeometry>(StringComparer.Ordinal)
     {
@@ -101,7 +101,7 @@ public class ServoFlight432Tests
         },
     };
 
-    private static DemoFreePlaySession CreateSession(string craft = Craft, bool withGeometry = true, double heightMetres = 1.5)
+    internal static DemoFreePlaySession CreateSession(string craft = Craft, bool withGeometry = true, double heightMetres = 1.5)
     {
         var catalogue = PartCatalogue.FromText(Parts + ServoKinematics432Tests.PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
