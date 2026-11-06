@@ -1540,10 +1540,16 @@ public sealed partial class VesselEditor : Node
         if (_topBar is null)
             return;
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.status");
-        var parts = _draft.Entries.Count;
+        var parts = 0;
         var mass = 0.0;
         foreach (var e in _draft.Entries)
-            mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
+        {
+            var known = _catalogue.TryGet(e.PartName, out var def);
+            if (known && Periapsis.Data.Parts.LaunchClampData.HasClamp(def))
+                continue; // plan 1513: launch clamps are not counted in the parts or the mass
+            parts++;
+            mass += e.MassTonnes ?? (known ? def?.MassTonnes ?? 0.0 : 0.0);
+        }
         mass += CrewMassTonnes(_draft); // plan 471: dry mass is the craft without propellant, with the people in it
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
         if (_lockedCount > 0)

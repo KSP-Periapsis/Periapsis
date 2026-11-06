@@ -45,6 +45,7 @@ public static class PartStagingEligibility
         "ModuleDecouple",
         "ModuleAnchoredDecoupler",
         "LaunchClamp",
+        "ModuleRestockLaunchClamp",
         "ModuleParachute",
         "ModuleProceduralFairing",
         "ModuleServiceModule",
@@ -118,6 +119,7 @@ public static class PartStagingEligibility
         "ModuleDecouple",
         "ModuleAnchoredDecoupler",
         "LaunchClamp",
+        "ModuleRestockLaunchClamp",
     };
 
     /// <summary>

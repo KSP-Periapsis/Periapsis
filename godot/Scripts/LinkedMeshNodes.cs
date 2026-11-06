@@ -25,11 +25,27 @@ public sealed class LinkedMeshNodes
     private readonly Node3D? _anchorCap;
     private readonly (Vector3 Position, Quaternion Rotation, Vector3 Scale) _lineRest, _mainRest, _targetRest;
     private readonly LinkedLineAxis _axis;
+    private readonly Node3D? _targetCap;
+    private readonly (Vector3 Position, Quaternion Rotation, Vector3 Scale) _anchorCapRest, _targetCapRest;
+    private readonly Quaternion _anchorCapCloneRot, _targetCapCloneRot, _lineCloneRot;
     private bool _applied;
     private LinkedMeshAttachment? _lastLink;
 
-    private LinkedMeshNodes(Node3D clone, Node3D line, Node3D? main, Node3D target, Node3D? cap, LinkedLineAxis axis)
+    private LinkedMeshNodes(Node3D clone, Node3D line, Node3D? main, Node3D target, Node3D? cap, Node3D? targetCap, LinkedLineAxis axis)
     {
+        // Plan 1513: the caps of a part whose caps are not round (ReStock) are turned with the line, from their rest pose.
+        _targetCap = targetCap;
+        _lineCloneRot = RelativeModel(line, clone).Basis.Orthonormalized().GetRotationQuaternion();
+        if (cap is not null)
+        {
+            _anchorCapRest = GodotFrames.ToModelTrs(cap.Transform);
+            _anchorCapCloneRot = RelativeModel(cap, clone).Basis.Orthonormalized().GetRotationQuaternion();
+        }
+        if (targetCap is not null)
+        {
+            _targetCapRest = GodotFrames.ToModelTrs(targetCap.Transform);
+            _targetCapCloneRot = RelativeModel(targetCap, clone).Basis.Orthonormalized().GetRotationQuaternion();
+        }
         _clone = clone;
         _line = line;
         _mainAnchor = main;
@@ -83,7 +99,7 @@ public sealed class LinkedMeshNodes
         var axis = LinkedMeshPose.LongAxis(ToSim(min), ToSim(max), ToSim(lineScale));
         if (axis is null)
             return null;
-        return new LinkedMeshNodes(clone, line, GodotClipTree.Find(clone, spec.MainAnchorName), target, GodotClipTree.Find(clone, spec.AnchorCapName), axis.Value);
+        return new LinkedMeshNodes(clone, line, GodotClipTree.Find(clone, spec.MainAnchorName), target, GodotClipTree.Find(clone, spec.AnchorCapName), GodotClipTree.Find(clone, spec.TargetCapName), axis.Value);
     }
 
     /// <summary>Poses the line from <paramref name="link"/> (null: the rest pose). Safe to call again: every call starts from the rest pose.</summary>
@@ -99,6 +115,10 @@ public sealed class LinkedMeshNodes
         _targetAnchor.Transform = Node(_targetRest.Position, _targetRest.Rotation, _targetRest.Scale);
         if (_mainAnchor is not null)
             _mainAnchor.Transform = Node(_mainRest.Position, _mainRest.Rotation, _mainRest.Scale);
+        if (_anchorCap is not null)
+            _anchorCap.Transform = Node(_anchorCapRest.Position, _anchorCapRest.Rotation, _anchorCapRest.Scale);
+        if (_targetCap is not null)
+            _targetCap.Transform = Node(_targetCapRest.Position, _targetCapRest.Rotation, _targetCapRest.Scale);
         if (link is not { } l)
             return;
 
@@ -129,6 +149,19 @@ public sealed class LinkedMeshNodes
             new Vector3(pose.Position.X, pose.Position.Y, pose.Position.Z),
             new Quaternion(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W),
             new Vector3(pose.Scale.X, pose.Scale.Y, pose.Scale.Z));
+
+        // Plan 1513: each cap faces along the line: it takes the turn the line took from its rest pose, about its own origin.
+        var turn = RelativeModel(_line, _clone).Basis.Orthonormalized().GetRotationQuaternion() * _lineCloneRot.Inverse();
+        TurnCap(_anchorCap, _anchorCapRest, _anchorCapCloneRot, turn);
+        TurnCap(_targetCap, _targetCapRest, _targetCapCloneRot, turn);
+    }
+
+    private void TurnCap(Node3D? cap, (Vector3 Position, Quaternion Rotation, Vector3 Scale) rest, Quaternion restCloneRot, Quaternion turn)
+    {
+        if (cap is null || cap.GetParentOrNull<Node3D>() is not { } parent || parent == _line)
+            return;
+        var parentRot = RelativeModel(parent, _clone).Basis.Orthonormalized().GetRotationQuaternion();
+        cap.Transform = Node(rest.Position, parentRot.Inverse() * turn * restCloneRot, rest.Scale);
     }
 
     /// <summary>

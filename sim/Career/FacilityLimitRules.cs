@@ -118,11 +118,15 @@ public static class FacilityLimitRules
     public static CraftLimitStats OfDraft(EditorAssemblyDraft draft, System.Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? densitiesKgPerUnit)
     {
         var mass = 0.0;
+        var count = 0;
         // Plan 1488: only the parts attached to the craft count (a loose "ghost" part is not saved or launched), for the count, the mass and the launch check alike.
         draft = draft.CopyConnectedToRoot();
         foreach (var e in draft.Entries)
         {
             var def = lookup(e.PartName);
+            if (LaunchClampData.HasClamp(def))
+                continue; // plan 1513: a launch clamp is not part of the craft for the part count, the mass or the size limits (it still costs)
+            count++;
             var dry = e.MassTonnes ?? def?.MassTonnes ?? 0.0;
             IReadOnlyDictionary<string, double>? amounts = null;
             if (e.LaunchSettings?.ResourceFills is { } fills && def is not null)
@@ -134,7 +138,7 @@ public static class FacilityLimitRules
             }
             mass += dry + ResourceTonnes(def, amounts, densitiesKgPerUnit);
         }
-        return new CraftLimitStats(draft.Entries.Count, mass, null);
+        return new CraftLimitStats(count, mass, null);
     }
 
     /// <summary>The stats of a craft file's text: its part count and launch mass (each part's own resource amounts, else the definition's full tanks). Null when the text is not a craft.</summary>
@@ -150,9 +154,13 @@ public static class FacilityLimitRules
             return null;
         }
         var mass = 0.0;
+        var count = 0;
         foreach (var p in document.Parts)
         {
             var def = lookup(p.GetPartName());
+            if (LaunchClampData.HasClamp(def))
+                continue; // plan 1513: launch clamps are not counted
+            count++;
             IReadOnlyDictionary<string, double>? amounts = null;
             var hasInstance = p.ChildNodes.Any(child => string.Equals(child.Name, CraftResourceBuilder.ResourceNodeName, System.StringComparison.Ordinal));
             if (hasInstance)
@@ -164,7 +172,7 @@ public static class FacilityLimitRules
             }
             mass += (def?.MassTonnes ?? 0.0) + ResourceTonnes(def, amounts, densitiesKgPerUnit);
         }
-        return new CraftLimitStats(document.Parts.Count, mass, null);
+        return new CraftLimitStats(count, mass, null);
     }
 
     private static double ResourceTonnes(PartDefinition? def, IReadOnlyDictionary<string, double>? amounts, IReadOnlyDictionary<string, double>? densities)

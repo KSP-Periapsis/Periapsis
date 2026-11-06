@@ -752,7 +752,7 @@ public static class EditorAssemblyDraftCraftWriter
             || HasModule(def, "MultiModeEngine")
             || HasModule(def, "ModuleDecouple")
             || HasModule(def, "ModuleAnchoredDecoupler")
-            || HasModule(def, "LaunchClamp")
+            || IsLaunchClamp(def)
             || HasModule(def, "ModuleParachute")
             || HasModule(def, "ModuleProceduralFairing")
             || HasModule(def, "ModuleServiceModule");
@@ -762,7 +762,7 @@ public static class EditorAssemblyDraftCraftWriter
         HasModule(def, "ModuleDockingNode");
 
     private static bool IsLaunchClamp(PartDefinition def) =>
-        HasModule(def, "LaunchClamp");
+        Periapsis.Data.Parts.LaunchClampData.HasClamp(def);
 
     private static bool HasModule(PartDefinition def, string moduleName)
     {

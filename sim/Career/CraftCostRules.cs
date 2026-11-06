@@ -41,18 +41,7 @@ public static class PartCostRules
     }
 
     /// <summary>True for a launch clamp (the part has a <c>LaunchClamp</c> module).</summary>
-    public static bool IsLaunchClamp(PartDefinition part)
-    {
-        foreach (var node in part.SourceNode.Nodes)
-        {
-            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
-                continue;
-            foreach (var name in node.GetValues("name"))
-                if (string.Equals(name, "LaunchClamp", StringComparison.Ordinal))
-                    return true;
-        }
-        return false;
-    }
+    public static bool IsLaunchClamp(PartDefinition part) => Periapsis.Data.Parts.LaunchClampData.HasClamp(part);
 
     private static double UnitCost(IReadOnlyDictionary<string, double>? unitCosts, string name) =>
         unitCosts is not null && unitCosts.TryGetValue(name, out var c) ? c : 0.0;

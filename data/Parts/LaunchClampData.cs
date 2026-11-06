@@ -17,6 +17,16 @@ public static class LaunchClampData
 {
     public const string ModuleNodeName = "MODULE";
     public const string ModuleName = "LaunchClamp";
+
+    /// <summary>The module a part-replacement mod puts in place of <see cref="ModuleName"/> (plan 1513): the same keys plus its own girder and yoke names. A data literal the config must byte-match.</summary>
+    public const string ModdedModuleName = "ModuleRestockLaunchClamp";
+
+    /// <summary>True when <paramref name="moduleName"/> names a launch clamp module, the stock one or the one the mod replaces it with.</summary>
+    public static bool IsClampModule(string? moduleName) =>
+        string.Equals(moduleName, ModuleName, StringComparison.Ordinal) || string.Equals(moduleName, ModdedModuleName, StringComparison.Ordinal);
+
+    /// <summary>True when the part carries a launch clamp module of either name.</summary>
+    public static bool HasClamp(PartDefinition? part) => part is not null && TryReadPart(part, out _);
     public const string KeyDecoupleAnimation = "anim_decouple_name";
     public const string KeyTowerPivot = "trf_towerPivot_name";
     public const string KeyTowerStretch = "trf_towerStretch_name";
@@ -55,7 +65,7 @@ public static class LaunchClampData
                 continue;
 
             var names = node.GetValues("name");
-            if (names.Count == 0 || !string.Equals(names[0].Trim(), ModuleName, StringComparison.Ordinal))
+            if (names.Count == 0 || !IsClampModule(names[0].Trim()))
                 continue;
 
             found = true;
