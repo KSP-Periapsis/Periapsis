@@ -26,6 +26,13 @@ public sealed partial class SymmetryBar : Control
     /// <summary>Plan 719: the size of the symmetry group the held part is hovering (2 or more), or null; while set the bar shows it instead of the chosen count (which stays).</summary>
     public Func<int?>? HoveredGroupSize { get; set; }
 
+    /// <summary>Plan 1510: true while the held part hovers a member of a Mirror group: the original places it with Mirror whatever the tool says, so the bar shows Mirror (the tool's own setting stays).</summary>
+    public Func<bool>? HoveredGroupForcesMirror { get; set; }
+
+    /// <summary>The method the bar displays: Mirror while the hovered parent forces it, else the tool's.</summary>
+    public EditorSymmetryMethod ShownMethod(EditorAssemblyDraft draft) =>
+        draft.RadialCount > 1 && HoveredGroupForcesMirror?.Invoke() == true ? EditorSymmetryMethod.Mirror : draft.ToolMethod;
+
     /// <summary>The count the bar displays: the hovered group's size while placing onto a group, else the draft's chosen count.</summary>
     public int ShownCount(EditorAssemblyDraft draft) =>
         draft.RadialCount > 1 && HoveredGroupSize?.Invoke() is { } n && n >= 2 && Array.IndexOf(EditorSymmetry.CopyCounts, n) >= 0 ? n : draft.RadialCount;
@@ -112,7 +119,8 @@ public sealed partial class SymmetryBar : Control
         var draft = _draft();
         _axes.Text = draft.GizmoLocalAxes ? "Axes: Local" : "Axes: Absolute";
         _axes.TooltipText = "Move and Rotate handles follow the part's own axes (Local) or the assembly's (Absolute)";
-        UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
+        var shownMethod = ShownMethod(draft);
+        UiKit.SetSegment(_method, shownMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, ShownCount(draft))));
         // Plan 561: Radial is the plane mirror, so only 1x and 2x exist; the other counts are greyed with the reason.
         var reason = "Radial is one twin across a plane: only 1x and 2x (Mirror has the larger counts)";
@@ -125,8 +133,8 @@ public sealed partial class SymmetryBar : Control
             b.TooltipText = allowed ? "" : reason;
         }
         UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        var about = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "reflected twin opposite the aim" : "turned evenly about the target";
-        var word = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "Mirror" : "Radial";
+        var about = shownMethod == EditorSymmetryMethod.Mirror ? "reflected twin opposite the aim" : "turned evenly about the target";
+        var word = shownMethod == EditorSymmetryMethod.Mirror ? "Mirror" : "Radial";
         var shown = ShownCount(draft);
         _state.Text = shown <= 1
             ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")

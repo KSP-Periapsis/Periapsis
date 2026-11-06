@@ -549,6 +549,31 @@ public static class EditorPlacement
         Vec3 hangarUp,
         Func<string, Pose?>? drawnPoseOf = null)
     {
+        // Plan 1510 (the original's behaviour): a part placed on a member of a Mirror group is placed with Mirror, whatever the tool says (the original does not allow radial symmetry there); the
+        // tool's own setting is kept for the next placement.
+        var tool = draft.ToolMethod;
+        if (candidate is not null && EditorSymmetryCopies.ForcesMirror(draft, candidate.ParentEntryId))
+            draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        try
+        {
+            return CommitCore(draft, lookup, hand, candidate, ghostPose, drawnParentPose, hangarUp, drawnPoseOf);
+        }
+        finally
+        {
+            draft.ToolMethod = tool;
+        }
+    }
+
+    private static EditorCommitResult CommitCore(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        EditorInHand hand,
+        EditorCandidate? candidate,
+        Pose ghostPose,
+        Pose? drawnParentPose,
+        Vec3 hangarUp,
+        Func<string, Pose?>? drawnPoseOf)
+    {
         var warnings = new List<string>();
         // Plan 335: a candidate whose parent is not connected to the root is dropped (the part is placed free), whatever head asked for it.
         if (candidate is not null && !hand.WasRoot && !draft.IsConnectedToRoot(candidate.ParentEntryId))

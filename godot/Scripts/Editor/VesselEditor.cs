@@ -590,6 +590,7 @@ public sealed partial class VesselEditor : Node
 
         _symmetry = new SymmetryBar(() => _draft)
         {
+            HoveredGroupForcesMirror = () => _placement.Placing && _placement.Candidate is { } m && EditorSymmetryCopies.ForcesMirror(_draft, m.ParentEntryId),
             HoveredGroupSize = () => _placement.Placing && _placement.Candidate is { } c && _draft.GetGroupMembers(c.ParentEntryId).Count >= 2 ? _draft.GetGroupMembers(c.ParentEntryId).Count : null,
         };
         _ui.AddChild(_symmetry);

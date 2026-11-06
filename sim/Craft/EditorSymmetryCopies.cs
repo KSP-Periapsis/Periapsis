@@ -157,16 +157,25 @@ public static class EditorSymmetryCopies
     /// and for a stack mount, whose node geometry it keeps; a surface mount on one of a mirror pair is the reflection of it instead (<see cref="EditorSymmetry.ReflectAcrossPair"/>),
     /// or a part on the top of one wing would land under the other (plan 353).
     /// </summary>
+    /// <summary>
+    /// Plan 1510 (the original's behaviour, owner checked): a part placed on a member of a Mirror symmetry group is placed with Mirror symmetry; the tool's Radial setting is overridden for that
+    /// placement. True when the entry is in a group of two or more made with Mirror.
+    /// </summary>
+    public static bool ForcesMirror(EditorAssemblyDraft draft, string parentEntryId) =>
+        draft.TryGetEntry(parentEntryId, out var parent) && parent.SymmetryGroupId is { Length: > 0 } group
+        && draft.GetGroupMembers(parentEntryId).Count >= 2
+        && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Mirror;
+
     private static (Pose Pose, int FlipAxis) CarryToSibling(
         EditorAssemblyDraft draft, EditorAssemblyDraftEntry from, Pose fromPose, EditorAssemblyDraftEntry to, Pose toPose, Pose subject, bool surfaceAttach, Vec3 hangarUp, Vec3? nodeDirLocal, int? negatedAxis)
     {
         // Plan 1510 (owner, VAB): Mirror 2x in the assembly building puts a copy on the OPPOSITE side of the vessel's vertical axis (plan 560), so a part placed with Mirror 2x on one of a mirror pair
         // of tanks goes to the other tank's opposite side (front of one, back of the other), the same rule the pair itself followed, taken about the pair's midpoint. Reflecting it across the plane
         // between the tanks (below) kept it on the same side of the view, which the owner saw as "both face me".
-        if (surfaceAttach && nodeDirLocal is { } mountDir && draft.Facility == EditorFacility.VAB && from.SymmetryGroupId is { Length: > 0 } mirrorGroup
+        // The mode of the placement picks the rule: Mirror (the tool's, or forced by a Mirror parent pair, as the original does) is the half turn; Radial 2x on a Radial pair keeps its plane reflection below.
+        if (surfaceAttach && nodeDirLocal is not null && draft.Facility == EditorFacility.VAB && (draft.ToolMethod == EditorSymmetryMethod.Mirror || ForcesMirror(draft, from.EntryId))
             && draft.GetGroupMembers(from.EntryId).Count == 2
-            && draft.TryGetGroupSymmetryMethod(mirrorGroup, out var mirrorMethod) && mirrorMethod == EditorSymmetryMethod.Mirror
-            && OppositeAboutPair(fromPose, toPose, subject, hangarUp, mountDir, negatedAxis) is { } opposite)
+            && OppositeAboutPair(fromPose, toPose, subject, hangarUp) is { } opposite)
             return (opposite, -1);
         // Plan 638: a part on one of a Radial pair is carried to the other as the true reflection (a flipped copy), as the pair itself is; a Mirror pair's is the turned reflection of plan 353.
         if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
@@ -178,10 +187,10 @@ public static class EditorSymmetryCopies
     }
 
     /// <summary>
-    /// The opposite-side twin (<see cref="EditorSymmetry.OppositeTwin"/>, the VAB's Mirror 2x) of <paramref name="subject"/> about the vertical axis through the midpoint of two parents at the same height,
+    /// The half turn of <paramref name="subject"/> about the vertical axis through the midpoint of two parents at the same height (the VAB's Mirror 2x, the opposite side),
     /// or null when the parents are not a left/right pair about a vertical axis or the subject is on that axis.
     /// </summary>
-    private static Pose? OppositeAboutPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp, Vec3 nodeDirLocal, int? negatedAxis)
+    private static Pose? OppositeAboutPair(Pose fromParent, Pose toParent, Pose subject, Vec3 hangarUp)
     {
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
         var apart = toParent.Position - fromParent.Position;
@@ -191,7 +200,10 @@ public static class EditorSymmetryCopies
         var offset = subject.Position - axisPoint;
         if ((offset - up * Vec3.Dot(offset, up)).SqrMagnitude < MinTwinSeparationSquared)
             return null;
-        return EditorSymmetry.OppositeTwin(new Pose(axisPoint, Quat.Identity), subject, up, false, nodeDirLocal, true, negatedAxis);
+        // Plan 1510 (owner, tested in the game): the copy is the primary turned a HALF TURN about the vertical through the pair's midpoint, rotation and position together, one proper rotation. The first
+        // version took OppositeTwin's pose, whose rotation is the mirror image of the mount axis across the aim plane: right place, but 180+45 degrees off in facing (yaw only).
+        var half = Quat.FromAxisAngle(up, System.Math.PI);
+        return new Pose(axisPoint + half.Rotate(offset), (half * subject.Rotation).Normalized);
     }
 
     /// <summary>

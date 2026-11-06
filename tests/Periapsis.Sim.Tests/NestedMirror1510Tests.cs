@@ -35,7 +35,7 @@ public class NestedMirror1510Tests
     private static readonly Vec3[] Probes = { new(0.3, -0.8, 0.07), new(-0.5, 0.2, 0.4), new(0.9, 0.1, -0.6), new(0.0, 0.0, 0.25) };
 
     /// <summary>Root, a pair of tanks with the given method (the second one is the twin), and the sensor pair on the chosen tank (0 primary, 1 twin) at its front (+Z) face.</summary>
-    private static (EditorAssemblyDraft Draft, EditorAssemblyDraftEntry TankA, EditorAssemblyDraftEntry TankB, EditorAssemblyDraftEntry SensorA, EditorAssemblyDraftEntry SensorB) Build(EditorSymmetryMethod method, int placedOn)
+    private static (EditorAssemblyDraft Draft, EditorAssemblyDraftEntry TankA, EditorAssemblyDraftEntry TankB, EditorAssemblyDraftEntry SensorA, EditorAssemblyDraftEntry SensorB) Build(EditorSymmetryMethod method, int placedOn, double playerYawDegrees = 0.0, EditorSymmetryMethod? sensorMethod = null)
     {
         var draft = new EditorAssemblyDraft(EditorFacility.VAB);
         var rootId = draft.PlaceRoot("tankN");
@@ -48,7 +48,8 @@ public class NestedMirror1510Tests
         draft.TryGetEntry(tanks.LandedRoots[0], out var a);
         draft.TryGetEntry(tanks.LandedRoots[1], out var b);
         var host = placedOn == 0 ? a : b;
-        var onFront = new Pose(host.AssemblyPose.Position + new Vec3(0, 0.1, 0.6), Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
+        var onFront = new Pose(host.AssemblyPose.Position + new Vec3(0, 0.1, 0.6), Quat.FromAxisAngle(Vec3.UnitY, playerYawDegrees * System.Math.PI / 180.0) * Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
+        draft.ToolMethod = sensorMethod ?? method;
         var sensors = EditorPlacement.Commit(draft, Lookup, new EditorInHand(Sensor), new EditorCandidate(host.EntryId, surface, sensorSurface, Surface: true), onFront, null, Vec3.UnitY);
         Assert.Equal(2, sensors.LandedRoots.Count);
         draft.TryGetEntry(sensors.LandedRoots[0], out var sa);
@@ -57,11 +58,15 @@ public class NestedMirror1510Tests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void Mirror_2x_pair_on_a_tank_of_a_mirror_pair_goes_one_on_each_tank_on_opposite_sides(int placedOn)
+    [InlineData(0, 0.0)]
+    [InlineData(1, 0.0)]
+    [InlineData(0, 45.0)]
+    [InlineData(1, 45.0)]
+    [InlineData(0, 100.0)]
+    [InlineData(1, -37.0)]
+    public void Mirror_2x_pair_on_a_tank_of_a_mirror_pair_goes_one_on_each_tank_on_opposite_sides(int placedOn, double playerYawDegrees)
     {
-        var (_, tankA, tankB, s1, s2) = Build(EditorSymmetryMethod.Mirror, placedOn);
+        var (_, tankA, tankB, s1, s2) = Build(EditorSymmetryMethod.Mirror, placedOn, playerYawDegrees);
         // One on each tank.
         Assert.Equal(new[] { tankA.EntryId, tankB.EntryId }.OrderBy(x => x), new[] { s1.ParentEntryId!, s2.ParentEntryId! }.OrderBy(x => x));
         var onA = s1.ParentEntryId == tankA.EntryId ? s1 : s2;
@@ -77,16 +82,20 @@ public class NestedMirror1510Tests
         var want = new Vec3(2 * mid.X - onA.AssemblyPose.Position.X, onA.AssemblyPose.Position.Y, 2 * mid.Z - onA.AssemblyPose.Position.Z);
         Assert.True((want - onB.AssemblyPose.Position).Magnitude < 1e-9, $"want {want} got {onB.AssemblyPose.Position}");
         // The twin's outward direction (its own X, the mount axis) points away from the axis, as the primary's does from its tank's side: reflected across the plane normal to the aim.
-        var aim = new Vec3(onA.AssemblyPose.Position.X - mid.X, 0, onA.AssemblyPose.Position.Z - mid.Z).Normalized;
-        // A Mirror twin is a turned copy (plan 560/353), so only what the reflection fixes is exact: the mount axis (own X) and the hangar vertical.
-        foreach (var p in new[] { new Vec3(0.9, 0, 0), new Vec3(0.2, 0, 0), new Vec3(0.5, 0, 0) })
+        // Plan 1510 (owner, tested): the copy's FULL pose is the placed part's turned a half turn about the vertical through the pair's midpoint: every point of the part (all three axes,
+        // the roll, the facing) lands on the half-turned point of the primary's, and the rotation itself is the half turn times the primary's.
+        var half = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        var q = half * onA.AssemblyPose.Rotation;
+        Assert.True(System.Math.Abs(q.X * onB.AssemblyPose.Rotation.X + q.Y * onB.AssemblyPose.Rotation.Y + q.Z * onB.AssemblyPose.Rotation.Z + q.W * onB.AssemblyPose.Rotation.W) > 1 - 1e-12, "rotation is not the half turn of the primary's");
+        foreach (var p in Probes)
         {
             var pa = onA.AssemblyPose.Position + onA.AssemblyPose.Rotation.Rotate(p);
             var pb = onB.AssemblyPose.Position + onB.AssemblyPose.Rotation.Rotate(p);
-            var r = Reflect(pa, mid, aim); // the plane with normal = aim through the axis point (the one OppositeTwin uses)
-            Assert.True((r - pb).Magnitude < 1e-9, $"mount probe {p.X}: {(r - pb).Magnitude:E2} m from the reflection");
+            var turned = mid + half.Rotate(pa - mid);
+            Assert.True((turned - pb).Magnitude < 1e-9, $"probe {p.X},{p.Y},{p.Z}: {(turned - pb).Magnitude:E2} m from the half turn");
         }
-        Assert.Equal(0, onB.MirrorAxis < 0 ? 0 : 1);
+        Assert.Equal(-1, onB.MirrorAxis);
+        Assert.Equal(-1, onA.MirrorAxis);
     }
 
     [Fact]
@@ -134,6 +143,105 @@ public class NestedMirror1510Tests
             var want = Reflect(onA.AssemblyPose.Position + onA.AssemblyPose.Rotation.Rotate(p), mid, plane);
             var got = onB.AssemblyPose.Position + onB.AssemblyPose.Rotation.Rotate(Negate(p, onB.MirrorAxis));
             Assert.True((want - got).Magnitude < 1e-9, $"probe {p.X},{p.Y},{p.Z} is {(want - got).Magnitude:E2} m from the reflection");
+        }
+    }
+
+    /// <summary>Owner (2026-11-06): it is the PLACEMENT's mode that picks the rule. Radial 2x on a pair of tanks made with Mirror keeps the pre-1510 result exactly (the plane reflection, same side, no flip).</summary>
+    [Theory]
+    [InlineData(0, 0.0)]
+    [InlineData(1, 0.0)]
+    [InlineData(0, 45.0)]
+    [InlineData(1, -37.0)]
+    public void Radial_on_a_mirror_pair_of_tanks_is_forced_to_Mirror_as_the_original_does(int placedOn, double playerYawDegrees)
+    {
+        var (draft, tankA, tankB, primary, copy) = Build(EditorSymmetryMethod.Mirror, placedOn, playerYawDegrees, EditorSymmetryMethod.Radial);
+        // The tool still says Radial (the override is for that placement only), the new pair is a Mirror group, and the copy is the half turn of the primary.
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.True(draft.TryGetGroupSymmetryMethod(primary.SymmetryGroupId!, out var method) && method == EditorSymmetryMethod.Mirror);
+        Assert.Equal(-1, copy.MirrorAxis);
+        var mid = (tankA.AssemblyPose.Position + tankB.AssemblyPose.Position) * 0.5;
+        var half = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        var q = half * primary.AssemblyPose.Rotation;
+        var r = copy.AssemblyPose.Rotation;
+        Assert.True(System.Math.Abs(q.X * r.X + q.Y * r.Y + q.Z * r.Z + q.W * r.W) > 1 - 1e-12);
+        Assert.True((mid + half.Rotate(primary.AssemblyPose.Position - mid) - copy.AssemblyPose.Position).Magnitude < 1e-9);
+    }
+
+    /// <summary>The original got the recipe wrong on the first try and right on the second; ours gives the same pose every time: the first placement, again after a hover elsewhere, and after undo and redo.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void The_same_placement_gives_identical_poses_every_time_first_after_a_hover_and_after_undo_redo(int placedOn)
+    {
+        var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+        var rootId = draft.PlaceRoot("tankN");
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.RadialCount = 2;
+        var surface = Tank.GetAttachmentNodes().First(n => n.Key == "node_attach");
+        var sensorSurface = Sensor.GetAttachmentNodes().First(n => n.Key == "node_attach");
+        var tanks = EditorPlacement.Commit(draft, Lookup, new EditorInHand(Tank), new EditorCandidate(rootId, surface, surface, Surface: true), new Pose(new Vec3(1.2, 0.3, 0), Quat.Identity), null, Vec3.UnitY);
+        draft.TryGetEntry(tanks.LandedRoots[placedOn], out var host);
+        var history = new EditorDraftHistory();
+        history.Reset(draft);
+        var ghost = new Pose(host.AssemblyPose.Position + new Vec3(0.1, 0.1, 0.6), Quat.FromAxisAngle(Vec3.UnitY, 0.4) * Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
+        var candidate = new EditorCandidate(host.EntryId, surface, sensorSurface, Surface: true);
+
+        (Vec3, Quat) Pose(EditorAssemblyDraftEntry e) => (e.AssemblyPose.Position, e.AssemblyPose.Rotation);
+        List<(Vec3, Quat)> Place()
+        {
+            var placed = EditorPlacement.Commit(draft, Lookup, new EditorInHand(Sensor), candidate, ghost, null, Vec3.UnitY);
+            var list = new List<(Vec3, Quat)>();
+            foreach (var id in placed.LandedRoots)
+            {
+                draft.TryGetEntry(id, out var e);
+                list.Add(Pose(e));
+            }
+            return list;
+        }
+        IReadOnlyList<EditorSymmetryCopy> Hover(Pose at) => EditorSymmetryCopies.Collect(draft, host.EntryId, true, at, Vec3.UnitY, null, EditorPlacement.KeepsForwardWhenMirrored(Sensor), EditorPlacement.SurfaceNodeDirection(Sensor), EditorPlacement.MirrorNegatedAxis(Sensor));
+
+        var hoverFirst = Hover(ghost);
+        var first = Place();
+        Assert.Equal(2, first.Count);
+        // The hover's copy is the commit's.
+        Assert.True((hoverFirst[0].Pose.Position - first[1].Item1).Magnitude < 1e-12);
+        void Same(List<(Vec3, Quat)> a, List<(Vec3, Quat)> b)
+        {
+            Assert.Equal(a.Count, b.Count);
+            for (var i = 0; i < a.Count; i++)
+            {
+                Assert.True((a[i].Item1 - b[i].Item1).Magnitude < 1e-12, $"position {i} differs");
+                var q = a[i].Item2;
+                var r = b[i].Item2;
+                Assert.True(System.Math.Abs(q.X * r.X + q.Y * r.Y + q.Z * r.Z + q.W * r.W) > 1 - 1e-12, $"rotation {i} differs");
+            }
+        }
+        // Undo, a hover somewhere else, and the same placement again.
+        history.Commit(draft);
+        draft.RestoreState(history.Undo()!);
+        Hover(new Pose(ghost.Position + new Vec3(0.05, -0.2, 0.0), ghost.Rotation));
+        Same(first, Place());
+        // Undo, redo and place once more on the restored state.
+        history.Commit(draft);
+        draft.RestoreState(history.Undo()!);
+        draft.RestoreState(history.Redo()!);
+        draft.TryGetEntry(host.EntryId, out _);
+        var placedEntries = draft.Entries.Where(e => e.PartName == "sensorN").Select(Pose).ToList();
+        Same(first, placedEntries);
+    }
+
+    /// <summary>The reverse mix: Mirror 2x placed on a pair of tanks made with Radial is the half turn (the tool's mode decides).</summary>
+    [Fact]
+    public void Mirror_2x_pair_on_a_radial_pair_of_tanks_is_the_half_turn()
+    {
+        var (_, tankA, tankB, primary, copy) = Build(EditorSymmetryMethod.Radial, 0, 20.0, EditorSymmetryMethod.Mirror);
+        var mid = (tankA.AssemblyPose.Position + tankB.AssemblyPose.Position) * 0.5;
+        var half = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        foreach (var p in Probes)
+        {
+            var pa = primary.AssemblyPose.Position + primary.AssemblyPose.Rotation.Rotate(p);
+            var pb = copy.AssemblyPose.Position + copy.AssemblyPose.Rotation.Rotate(p);
+            Assert.True((mid + half.Rotate(pa - mid) - pb).Magnitude < 1e-9);
         }
     }
 }

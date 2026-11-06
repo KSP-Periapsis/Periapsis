@@ -409,10 +409,12 @@ public sealed partial class EditorCheck
     private void AddSym1510Nested(bool shots)
     {
         OpenAndWait(CraftFacility.Vab);
-        foreach (var onFar in new[] { false, true })
+        foreach (var (onFar, rotationSteps, radialPair) in new[] { (false, 0, false), (true, 0, false), (false, 1, false), (true, 1, false), (false, 0, true), (true, 1, true) })
         {
             var far = onFar;
-            var key = "nested-" + (far ? "far" : "near");
+            var turns = rotationSteps;
+            var radial = radialPair;
+            var key = "nested-" + (radial ? "radial-" : "") + (far ? "far" : "near") + (turns > 0 ? $"-turned{turns}" : "");
             ResetHangar("fuelTank");
             Do(() =>
             {
@@ -424,6 +426,15 @@ public sealed partial class EditorCheck
             Place("tank-" + key, "fuelTank",
                 () => Entry(Editor.Draft.Entries.Count - 2).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 2).AssemblyPose.Position, Entry(0).AssemblyPose.Position),
                 text => Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the side tank must lie on a decoupler with one copy: {text}"));
+            // Radial: the thermometers are placed with Radial 2x on the pair of tanks made with Mirror (the original forces Mirror there, so the result is the Mirror half turn).
+            if (radial)
+            {
+                Do(() =>
+                {
+                    PressSegment(Editor.Symmetry.MethodRow, 0); // Radial
+                    PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+                });
+            }
             Place("sensor-" + key, "sensorThermometer",
                 () =>
                 {
@@ -433,7 +444,14 @@ public sealed partial class EditorCheck
                     return Entry(far ? far2 : near).AssemblyPose.Position;
                 },
                 () => Az(90),
-                text => Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the thermometer must lie on a side tank with one copy: {text}"));
+                text =>
+                {
+                    Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the thermometer must lie on a side tank with one copy: {text}");
+                    for (var r = 0; r < turns; r++)
+                        Editor.Placement.Rotate(EditorRotationStep.YPositive, true);
+                    if (radial)
+                        Check(Editor.Symmetry.StateText.StartsWith("Mirror x2", StringComparison.Ordinal), $"{key}: the symmetry bar must show Mirror x2 while hovering a Mirror pair with the tool on Radial (it says '{Editor.Symmetry.StateText}')");
+                });
             Do(() =>
             {
                 var report = new List<string>();
@@ -447,6 +465,14 @@ public sealed partial class EditorCheck
                 var pa = Entry(tanks[0]).AssemblyPose.Position;
                 var pb = Entry(tanks[1]).AssemblyPose.Position;
                 var mid = (pa + pb) * 0.5;
+                if (radial)
+                {
+                    // The original forces Mirror on a part placed on a Mirror pair: the tool still says Radial, the new pair is a Mirror group, and the checks below (half turn) hold as for Mirror.
+                    Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial, $"{key}: the tool's own method must stay Radial after the placement");
+                    var sensorGroup = Entry(sensors[0]).SymmetryGroupId;
+                    Check(sensorGroup is not null && Editor.Draft.TryGetGroupSymmetryMethod(sensorGroup, out var groupMethod) && groupMethod == EditorSymmetryMethod.Mirror, $"{key}: the thermometer pair must be a Mirror group");
+                    report.Add("tool method Radial kept; the pair placed on the Mirror pair of tanks is a Mirror group");
+                }
                 var s0 = Entry(sensors[0]).AssemblyPose.Position;
                 var s1 = Entry(sensors[1]).AssemblyPose.Position;
                 var want = new Vec3(2 * mid.X - s0.X, s0.Y, 2 * mid.Z - s0.Z);
@@ -456,6 +482,18 @@ public sealed partial class EditorCheck
                 report.Add($"thermometer offsets in Z from their tanks: {sideZ0:F4} and {sideZ1:F4} (opposite signs: front and back); point-reflection error {err * 1000.0:F4} mm");
                 Check(err < 1e-6, $"{key}: the thermometer pair must be the point reflection about the vessel axis ({err:E2} m off)");
                 Check(sideZ0 * sideZ1 < 0 && Math.Abs(sideZ0) > 0.1, $"{key}: one thermometer on the near face of its tank and one on the far face (Z offsets {sideZ0:F3}, {sideZ1:F3})");
+                // Plan 1510 (owner, tested in the game): the copy is the placed part turned a HALF TURN about the vertical through the pair's midpoint: every DRAWN vertex of the copy (so its facing and roll
+                // too) is the primary's half-turned vertex. The primary is the thermometer on the tank the player aimed at.
+                var up = Editor.Scene.Frames.Up;
+                var half = Quat.FromAxisAngle(up, Math.PI);
+                var a = DrawnVertices638(Editor.Scene.HolderAt(sensors[0])!);
+                var b = DrawnVertices638(Editor.Scene.HolderAt(sensors[1])!);
+                var worstTurn = 0.0;
+                Check(a.Count > 0 && a.Count == b.Count, $"{key}: the thermometers draw {a.Count} and {b.Count} vertices");
+                for (var i = 0; i < Math.Min(a.Count, b.Count); i++)
+                    worstTurn = Math.Max(worstTurn, (mid + half.Rotate(a[i] - mid) - b[i]).Magnitude);
+                report.Add($"thermometer pair: {a.Count} drawn vertices, worst distance of the copy from the half-turned primary {worstTurn * 1000.0:F3} mm (turns of the held part {turns})");
+                Check(worstTurn < Sym638Tolerance, $"{key}: the copy's drawn vertices must be the primary's turned a half turn about the vertical through the pair's midpoint (worst {worstTurn * 1000.0:F3} mm)");
                 for (var k = 0; k < 2; k++)
                 {
                     var holder = Editor.Scene.HolderAt(sensors[k])!;
