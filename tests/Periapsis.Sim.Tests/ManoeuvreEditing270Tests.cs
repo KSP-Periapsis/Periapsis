@@ -161,6 +161,20 @@ public class ManoeuvreEditing270Tests
         Assert.True(ManoeuvreEditing.DragRate(15) - ManoeuvreEditing.DragRate(10) < ManoeuvreEditing.DragRate(105) - ManoeuvreEditing.DragRate(100));
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void A_held_drag_gives_the_same_dv_at_every_frame_rate(int framesPerSecond)
+    {
+        // Plan 1507: the drag integrates by the frame time, so one second of pull is the same Δv at any rate.
+        double acc = 0;
+        for (var i = 0; i < framesPerSecond; i++)
+            acc = ManoeuvreEditing.DragAdvance(acc, 120.0, +1, 1.0 / framesPerSecond);
+        Assert.Equal(307.2, acc, 6);
+    }
+
     [Fact]
     public void Drag_advance_integrates_the_rate_and_the_sign_of_the_handle()
     {

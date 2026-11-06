@@ -978,8 +978,9 @@ public sealed class ManoeuvreCheck
     private void ReadDeltaVDrag()
     {
         var gained = Plan.Nodes[0].DeltaVPrograde - _gainBefore;
-        // By hand (plan 413, cubic law): 120 px of pull is 600 * (120/150)^3 = 307.2 m/s per second; PullFrames frames of 1/60 s.
-        var expected = PullFrames * 307.2 / 60.0;
+        // By hand (plan 413, cubic law): 120 px of pull is 600 * (120/150)^3 = 307.2 m/s per second; PullFrames frames of one harness step
+        // (plan 1507: 1/high-rate seconds since plan 1485, not 1/60; the game integrates by the frame time it is given).
+        var expected = PullFrames * 307.2 * Harness.FixedStepSeconds;
         var section = new Dictionary<string, object?>
         {
             ["pullPixels"] = PullPixels, ["frames"] = PullFrames, ["ratePerSecondByHand"] = 307.2, ["gained"] = gained, ["expected"] = expected,
