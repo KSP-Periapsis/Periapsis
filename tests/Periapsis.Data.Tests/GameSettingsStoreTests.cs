@@ -166,13 +166,13 @@ public class GameSettingsStoreTests
     [Fact]
     public void SaveThenLoad_PreservesShadowSettings()
     {
-        var graphics = new GraphicsSettings { ShadowQuality = GraphicsSettings.ShadowQualityHigh, ShadowDistanceMetres = 1250.0 };
+        var graphics = new GraphicsSettings { ShadowQuality = GraphicsSettings.ShadowQualityHigh, ShadowDistanceMetres = 1500.0 };
 
         GameSettingsStore.Save(GameSettingsFile.Default.WithGraphics(graphics), _path);
         var loaded = GameSettingsStore.Load(_path);
 
         Assert.Equal(GraphicsSettings.ShadowQualityHigh, loaded.Graphics!.ShadowQuality);
-        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 1250.0) < 1e-9);
+        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 1500.0) < 1e-9);
     }
 
     [Fact]
@@ -183,15 +183,15 @@ public class GameSettingsStoreTests
         Assert.True(defaults.Shadows);
         Assert.True(Math.Abs(defaults.ShadowDistanceMetres - 3000.0) < 1e-9);
 
-        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 1.0 }.ShadowDistanceMetres - 50.0) < 1e-9);
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 1.0 }.ShadowDistanceMetres - 500.0) < 1e-9);
         Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 99999.0 }.ShadowDistanceMetres - 50000.0) < 1e-9);
         Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = double.NaN }.ShadowDistanceMetres - 3000.0) < 1e-9);
 
         // WithResolution keeps the shadow settings.
-        var copy = new GraphicsSettings { ShadowQuality = GraphicsSettings.ShadowQualityOff, ShadowDistanceMetres = 300.0 }.WithResolution(800, 600);
+        var copy = new GraphicsSettings { ShadowQuality = GraphicsSettings.ShadowQualityOff, ShadowDistanceMetres = 1500.0 }.WithResolution(800, 600);
         Assert.False(copy.Shadows);
         Assert.Equal(GraphicsSettings.ShadowQualityOff, copy.ShadowQuality);
-        Assert.True(Math.Abs(copy.ShadowDistanceMetres - 300.0) < 1e-9);
+        Assert.True(Math.Abs(copy.ShadowDistanceMetres - 1500.0) < 1e-9);
     }
 
     [Fact]

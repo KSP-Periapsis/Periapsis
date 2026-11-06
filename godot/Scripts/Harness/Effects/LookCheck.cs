@@ -28,7 +28,7 @@ public sealed partial class LookCheck
     public const double PresentRatio = 0.88;
 
     /// <summary>The shadow distance the second pass of <c>shadows</c> sets, metres.</summary>
-    public const double ShortShadowDistanceMetres = 100.0;
+    public const double ShortShadowDistanceMetres = 500.0;
 
     /// <summary>The long shadow distance the third pass of <c>shadows</c> sets (plan 329), metres.</summary>
     public const double LongShadowDistanceMetres = 20000.0;

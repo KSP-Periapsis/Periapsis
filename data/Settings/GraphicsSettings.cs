@@ -72,7 +72,10 @@ public sealed class GraphicsSettings
     public const double DefaultShadowDistanceMetres = 3000.0;
 
     /// <summary>Lower clamp of <see cref="ShadowDistanceMetres"/>.</summary>
-    public const double MinShadowDistanceMetres = 50.0;
+    public const double MinShadowDistanceMetres = 500.0;
+
+    /// <summary>The step of <see cref="ShadowDistanceMetres"/>: every stored value is a multiple of it (plan 1501).</summary>
+    public const double ShadowDistanceStepMetres = 500.0;
 
     /// <summary>Upper clamp of <see cref="ShadowDistanceMetres"/>.</summary>
     public const double MaxShadowDistanceMetres = 50000.0;
@@ -130,7 +133,8 @@ public sealed class GraphicsSettings
     {
         if (double.IsNaN(metres) || double.IsInfinity(metres))
             return DefaultShadowDistanceMetres;
-        return Math.Min(MaxShadowDistanceMetres, Math.Max(MinShadowDistanceMetres, metres));
+        var snapped = Math.Round(metres / ShadowDistanceStepMetres) * ShadowDistanceStepMetres;
+        return Math.Min(MaxShadowDistanceMetres, Math.Max(MinShadowDistanceMetres, snapped));
     }
 
     /// <summary>
@@ -144,13 +148,13 @@ public sealed class GraphicsSettings
         return Math.Sqrt(t);
     }
 
-    /// <summary>The shadow distance a 0..1 slider position means, rounded to 10 m so the label and the stored value read cleanly.</summary>
+    /// <summary>The shadow distance a 0..1 slider position means, snapped to 500 m so the label and the stored value read cleanly.</summary>
     public static double SliderToShadowDistance(double slider)
     {
         var range = MaxShadowDistanceMetres - MinShadowDistanceMetres;
         var t = Math.Min(1.0, Math.Max(0.0, slider));
         var metres = MinShadowDistanceMetres + range * t * t;
-        return ClampShadowDistance(Math.Round(metres / 10.0) * 10.0);
+        return ClampShadowDistance(metres);
     }
 
     /// <summary>True once a resolution has actually been chosen.</summary>

@@ -329,6 +329,12 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.FormRow(Txt.Get("#PERI_gfx_shadow_distance"), distanceBox));
         _shadowDistance.ValueChanged += value =>
         {
+            var snapped = GraphicsSettings.ShadowDistanceToSlider(GraphicsSettings.SliderToShadowDistance(value));
+            if (System.Math.Abs(snapped - value) > 1e-9)
+            {
+                _shadowDistance.SetValueNoSignal(snapped); // plan 1501: the handle rests on a 500 m step
+                value = snapped;
+            }
             _shadowDistanceText.Text = DistanceText(value);
             _distancePending = true; // plan 477: stored with the rest by Apply
             ShowPending();

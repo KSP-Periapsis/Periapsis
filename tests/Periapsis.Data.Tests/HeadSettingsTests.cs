@@ -140,12 +140,31 @@ public sealed class HeadSettingsTests : IDisposable
         Assert.Equal(GraphicsSettings.MinShadowDistanceMetres, GraphicsSettings.SliderToShadowDistance(0));
         Assert.Equal(GraphicsSettings.MaxShadowDistanceMetres, GraphicsSettings.SliderToShadowDistance(1));
         Assert.Equal(GraphicsSettings.MaxShadowDistanceMetres, GraphicsSettings.SliderToShadowDistance(7));
-        // Halfway along the track is a quarter of the range (the track is square-root spaced): 50 + 49950 / 4 = 12537.5, rounded to 10 m.
-        Assert.Equal(12540.0, GraphicsSettings.SliderToShadowDistance(0.5));
-        foreach (var metres in new[] { 50.0, 100.0, 600.0, 1000.0, 2500.0, 5000.0, 20000.0, 50000.0 })
+        // Halfway along the track is a quarter of the range (the track is square-root spaced): 500 + 49500 / 4 = 12875, snapped to 500 m.
+        Assert.Equal(13000.0, GraphicsSettings.SliderToShadowDistance(0.5));
+        foreach (var metres in new[] { 500.0, 1000.0, 2500.0, 5000.0, 20000.0, 50000.0 })
         {
             var back = GraphicsSettings.SliderToShadowDistance(GraphicsSettings.ShadowDistanceToSlider(metres));
-            Assert.InRange(Math.Abs(back - metres), 0, 10.0);
+            Assert.InRange(Math.Abs(back - metres), 0, 1e-6);
+        }
+    }
+
+    [Fact]
+    public void ShadowDistance_AlwaysSnapsToMultiplesOf500()
+    {
+        foreach (var raw in new[] { 1.0, 249.0, 251.0, 740.0, 3000.0, 3249.0, 12875.0, 49999.0, 99999.0 })
+        {
+            var snapped = GraphicsSettings.ClampShadowDistance(raw);
+            Assert.InRange(Math.Abs(snapped / 500.0 - Math.Round(snapped / 500.0)), 0, 1e-9);
+            Assert.InRange(snapped, 500.0, 50000.0);
+            Assert.InRange(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = raw }.ShadowDistanceMetres - snapped), 0, 1e-9);
+        }
+        Assert.InRange(Math.Abs(GraphicsSettings.ClampShadowDistance(3300.0) - 3500.0), 0, 1e-9);
+        Assert.InRange(Math.Abs(GraphicsSettings.ClampShadowDistance(3000.0) - GraphicsSettings.DefaultShadowDistanceMetres), 0, 1e-9);
+        for (var s = 0.0; s <= 1.0; s += 0.013)
+        {
+            var metres = GraphicsSettings.SliderToShadowDistance(s);
+            Assert.InRange(Math.Abs(metres / 500.0 - Math.Round(metres / 500.0)), 0, 1e-9);
         }
     }
 
