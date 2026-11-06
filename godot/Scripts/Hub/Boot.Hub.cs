@@ -1112,13 +1112,32 @@ public partial class Boot
         if (PerfLog.Profiling)
         {
             PerfLog.ProfileFrame();
-            if (++_hubProfFrames == Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames + 300)
+            // Plan 1508: the window of steady frames starts when the terrain has settled and its bake is idle (the loading frames, whose rebuilds and spikes are not the hub's steady cost, are dropped),
+            // then 20 more frames of warm-up; the totals and the hitches printed are those of the 250 frames after.
+            if (!_hubProfStarted)
+            {
+                if (_siteNodes?.Done == true && TerrainSettled && TourTerrainBakeIdle())
+                {
+                    _hubProfStarted = true;
+                    Periapsis.Sim.Diagnostics.FrameProfiler.RestartWindow(20);
+                    GD.Print($"[hub-prof] steady window starts (terrain settled, bake idle) after {_hubProfSeen} frames");
+                }
+                ++_hubProfSeen;
+            }
+            else if (++_hubProfFrames == 20 + 250)
+            {
                 foreach (var (name, v) in PerfLog.ProfileReport())
                     GD.Print($"[hub-prof] {name}: {v[0]:0.000} ms/frame, {v[1]:0.0} calls, worst {v[2]:0.00}");
+                foreach (var h in PerfLog.ProfileHitches())
+                    GD.Print($"[hub-hitch] {h}");
+                GD.Print($"[hub-prof] hitches {PerfLog.ProfileHitches().Count}");
+            }
         }
     }
 
     private int _hubProfFrames;
+    private int _hubProfSeen;
+    private bool _hubProfStarted;
 
     // ---- the hub's clock (plan 327) -----------------------------------------------------------------------------------------------
 

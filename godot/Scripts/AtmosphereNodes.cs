@@ -159,6 +159,7 @@ public sealed class AtmosphereNodes
         var zenith = 0.0;
         var sunlight = new Vec3(1, 1, 1);
         var haze = false;
+        var pixelAngle = PixelAngle(camera); // plan 1508: one per frame, not one per shell (a viewport and field-of-view read each)
         foreach (var body in frame.Bodies)
         {
             if (body.RadiusMetres <= 0 || bodyNodeFor(body.Id) is not { } root)
@@ -176,7 +177,7 @@ public sealed class AtmosphereNodes
             // body's own axes with the spin.
             var cameraLocal = root.ToLocal(camera.GlobalPosition) / (2.0 * shell.RadiusMetres);
             // Plan 1503: a shell that covers under a pixel of the picture (another body's, thousands of radii away) is not drawn: its 65 k triangles drew nothing a viewer can see.
-            var shellPixels = shell.Node.Scale.X / System.Math.Max(cameraLocal.Length() * 2.0 * shell.RadiusMetres, 1.0) / PixelAngle(camera);
+            var shellPixels = shell.Node.Scale.X / System.Math.Max(cameraLocal.Length() * 2.0 * shell.RadiusMetres, 1.0) / pixelAngle;
             var subPixel = body.Id != focusBodyId && shellPixels < SubPixelShellPixels && ShellCullEnabled;
             shell.Node.Visible = towardsSunSim is not null && !_probe && !_harnessHidden && !subPixel;
             var sunLocal = (root.GlobalBasis.Inverse() * towardsSunWorld).Normalized();

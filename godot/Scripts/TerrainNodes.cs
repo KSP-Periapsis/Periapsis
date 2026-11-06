@@ -231,6 +231,7 @@ public sealed class TerrainNodes : IDisposable
         _bake?.Stop();
         _scheduler.ReleaseAll();
         _drawn.Clear();
+        _drawnVersion++;
         if (GodotObject.IsInstanceValid(_root))
         {
             _root.GetParent()?.RemoveChild(_root);
@@ -419,9 +420,18 @@ public sealed class TerrainNodes : IDisposable
         tree.ProjectionScalePixels = _lodScale;
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         _bake?.Pump();
-        RefreshEdgeNormals();
-        CullHorizon(cameraBodyLocal);
-        UpdateDecimation(cameraBodyLocal);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.edge-normals"))
+            RefreshEdgeNormals();
+        // Plan 1508: the cull, the water switch and the index steps are functions of the view and the drawn set; the scheduler's once-a-second refresh of an unchanged view found the same
+        // answers again (1.5 to 2 ms in the hub). They run when the view, the preset, the drawn set or a budgeted step change asks for it.
+        if (!sameView || _viewStamp != _drawnVersion || _decimationPending)
+        {
+            using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.cull"))
+                CullHorizon(cameraBodyLocal);
+            using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.decimation"))
+                UpdateDecimation(cameraBodyLocal);
+            _viewStamp = _drawnVersion;
+        }
         var active = _scheduler.ActiveChunkCount;
         _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle && !_edgesDirty ? _quietFrames + 1 : 0;
         _lastActive = active;
@@ -676,8 +686,12 @@ public sealed class TerrainNodes : IDisposable
     /// <summary>Plan 1499: chunks whose index step changed with the camera are drawn again with the new step (the vertex data is rebuilt, a fraction of a millisecond to two); finer first, within a budget.</summary>
     private const double DecimationBudgetMs = 1.5;
 
+    private int _drawnVersion, _viewStamp = -1;
+    private bool _decimationPending;
+
     private void UpdateDecimation(Vector3 camera)
     {
+        _decimationPending = false;
         _decimationClock.Restart();
         for (var pass = 0; pass < 2; pass++)
         {
@@ -689,7 +703,10 @@ public sealed class TerrainNodes : IDisposable
                 if (want == chunk.Step || (pass == 0) != (want < chunk.Step))
                     continue;
                 if (pass == 1 && _decimationClock.Elapsed.TotalMilliseconds > DecimationBudgetMs)
+                {
+                    _decimationPending = true;
                     return;
+                }
                 chunk.Step = want;
                 chunk.Terrain.Mesh = BuildMesh(chunk.Data, withUv: true, _bodyId, false, out _, chunk.CoarserEdges, key.Face, want);
             }
@@ -757,6 +774,7 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_NO_WATER") != "1")
             _root.AddChild(chunk.Water);
         _drawn[key] = chunk;
+        _drawnVersion++;
         _edgesDirty = true;
         if (chunk.Bake is { } slot)
             _bake?.OnShow(slot);
@@ -814,6 +832,7 @@ public sealed class TerrainNodes : IDisposable
         if (chunk.Water is not null)
             _root.RemoveChild(chunk.Water);
         _drawn.Remove(key);
+        _drawnVersion++;
         _edgesDirty = true;
         if (chunk.Bake is { } slot)
             _bake?.OnHide(slot);

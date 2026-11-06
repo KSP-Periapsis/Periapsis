@@ -121,6 +121,19 @@ public static class FrameProfiler
     public static Dictionary<string, double[]> ReportCumulative() =>
         Cumulative.OrderByDescending(p => p.Value.Ms).ToDictionary(p => p.Key, p => new[] { System.Math.Round(p.Value.Ms, 2), (double)p.Value.Calls });
 
+    /// <summary>
+    /// Plan 1508: starts a new measuring window now: the totals, the worst frames and the hitches so far are dropped, and the next <paramref name="skipFrames"/> frames count as warm-up
+    /// (a scene calls it once its loading is over, so the report holds steady frames only).
+    /// </summary>
+    public static void RestartWindow(int skipFrames)
+    {
+        Totals.Clear();
+        Worst.Clear();
+        Hitches.Clear();
+        FrameSum.Clear();
+        _frames = System.Math.Max(0, WarmupFrames - skipFrames);
+    }
+
     /// <summary>One frame is over; the warm-up frames' totals are dropped.</summary>
     public static void EndFrame()
     {
