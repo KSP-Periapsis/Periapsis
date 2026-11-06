@@ -60,11 +60,74 @@ public partial class Boot
         _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.Bake?.SetEnabled(on);
     }
 
+    /// <summary>
+    /// Plan 1503 harness: for each direct child of the space centre (a facility, the runway, ...): its mesh instances, triangles, distance from the camera and the pixels its bounding box covers
+    /// on screen, one line each, largest triangle count first. The base for judging whether a screen-size level of detail would pay.
+    /// </summary>
+    public List<string> TourFacilityStats()
+    {
+        var lines = new List<(long Tris, string Text)>();
+        if (_siteNodes?.SiteRoot is not { } root || GetViewport().GetCamera3D() is not { } camera)
+            return new List<string>();
+        var size = GetViewport().GetVisibleRect().Size;
+        foreach (var child in root.GetChildren())
+        {
+            if (child is not Node3D top)
+                continue;
+            long tris = 0;
+            int meshes = 0, drawn = 0;
+            Aabb? box = null;
+            void Walk(Node n)
+            {
+                if (n is MeshInstance3D mi && mi.Mesh is { } mesh)
+                {
+                    meshes++;
+                    for (var s = 0; s < mesh.GetSurfaceCount(); s++)
+                    {
+                        var arrays = mesh.SurfaceGetArrays(s);
+                        var index = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        tris += index.Length > 0 ? index.Length / 3 : arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length / 3;
+                    }
+                    if (mi.IsVisibleInTree())
+                        drawn++;
+                    var b = mi.GlobalTransform * mi.GetAabb();
+                    box = box is { } cur ? cur.Merge(b) : b;
+                }
+                foreach (var c in n.GetChildren())
+                    Walk(c);
+            }
+            Walk(top);
+            if (meshes == 0 || box is not { } bb)
+                continue;
+            var minX = double.MaxValue; var minY = double.MaxValue; var maxX = double.MinValue; var maxY = double.MinValue;
+            for (var i = 0; i < 8; i++)
+            {
+                var p = bb.GetEndpoint(i);
+                if (camera.IsPositionBehind(p)) { minX = minY = 0; maxX = maxY = 0; break; }
+                var sp = camera.UnprojectPosition(p);
+                minX = System.Math.Min(minX, sp.X); maxX = System.Math.Max(maxX, sp.X); minY = System.Math.Min(minY, sp.Y); maxY = System.Math.Max(maxY, sp.Y);
+            }
+            var w = System.Math.Max(0, System.Math.Min(maxX, size.X) - System.Math.Max(minX, 0));
+            var h = System.Math.Max(0, System.Math.Min(maxY, size.Y) - System.Math.Max(minY, 0));
+            var dist = (bb.GetCenter() - camera.GlobalPosition).Length();
+            lines.Add((tris, $"{top.Name}: {meshes} meshes ({drawn} visible), {tris} triangles, {dist:F0} m from the camera, box covers {w * h:F0} px ({w * h / (size.X * size.Y) * 100:F1} % of the screen)"));
+        }
+        lines.Sort((a, b) => b.Tris.CompareTo(a.Tris));
+        return lines.ConvertAll(l => l.Text);
+    }
+
     /// <summary>Plan 501 harness: the home terrain's ground bake, as "key: value" pairs for the report (empty when it has none).</summary>
     public Dictionary<string, object> TourTerrainBakeStats()
     {
         var stats = new Dictionary<string, object>();
         var terrain = _bodies?.TerrainFor(_boot?.BodyId ?? 0);
+        stats["atmosphereShells"] = _atmosphere?.ShellInfo() ?? "";
+        if (terrain is not null)
+        {
+            var (shown, opaque) = terrain.WaterCounts();
+            stats["waterChunksDrawn"] = shown;
+            stats["waterChunksOpaque"] = opaque;
+        }
         if (terrain?.Bake is not { } bake)
             return stats;
         var (baked, eligible) = terrain.BakedDrawn();

@@ -54,6 +54,9 @@ public sealed class TerrainNodes : IDisposable
         public (Vec3d Direction, double Angle, double MaxRadius) TerrainCap, WaterCap;
         /// <summary>Plan 1499: hidden by the horizon cull now (the node's <c>Visible</c> is false).</summary>
         public bool TerrainCulled, WaterCulled;
+        /// <summary>Plan 1503: the water draws with the opaque material now; half the diagonal of its mesh's box (negative until read).</summary>
+        public bool WaterOpaque;
+        public float WaterExtent = -1f;
     }
 
     private readonly TerrainBakeSystem? _bake;
@@ -63,6 +66,9 @@ public sealed class TerrainNodes : IDisposable
     private readonly Node3D _root;
     private readonly Material _terrainMaterial;
     private readonly Material? _waterMaterial;
+    private Material? _waterOpaqueMaterial;
+    /// <summary>Plan 1503: <c>PERIAPSIS_WATER_OPAQUE=0</c> keeps every chunk on the transparent material (the harness's before).</summary>
+    private static readonly bool OpaqueWaterEnabled = System.Environment.GetEnvironmentVariable("PERIAPSIS_WATER_OPAQUE") != "0";
     private readonly TerrainChunkScheduler<ChunkMeshes> _scheduler;
     private readonly Dictionary<TerrainQuadtreeKey, ChunkMeshes> _drawn = new();
     private int _lastActive = -1;
@@ -145,6 +151,7 @@ public sealed class TerrainNodes : IDisposable
         if (withWater)
         {
             _waterMaterial = WaterShader.CreateMaterial();
+            _waterOpaqueMaterial = WaterShader.CreateOpaqueMaterial();
         }
         _root = new Node3D { Name = "Terrain" };
         parent.AddChild(_root);
@@ -238,6 +245,23 @@ public sealed class TerrainNodes : IDisposable
     {
         if (_waterMaterial is ShaderMaterial water)
             WaterShader.SetQuality(water, lodBias);
+        if (_waterOpaqueMaterial is ShaderMaterial opaque)
+            WaterShader.SetQuality(opaque, lodBias);
+    }
+
+    /// <summary>Plan 1503 harness: the water chunks drawn now (not culled) and how many of them use the opaque material.</summary>
+    public (int Shown, int Opaque) WaterCounts()
+    {
+        int shown = 0, opaque = 0;
+        foreach (var chunk in _drawn.Values)
+        {
+            if (chunk.Water is null || chunk.WaterCulled)
+                continue;
+            shown++;
+            if (chunk.WaterOpaque)
+                opaque++;
+        }
+        return (shown, opaque);
     }
 
     /// <summary>Plan 345 harness: shows or hides the drawn water chunks (to measure what the water costs).</summary>
@@ -697,6 +721,21 @@ public sealed class TerrainNodes : IDisposable
                 {
                     chunk.WaterCulled = waterHidden;
                     water.Visible = !waterHidden;
+                }
+                if (!waterHidden && _waterOpaqueMaterial is not null)
+                {
+                    // Plan 1503: a chunk wholly beyond OpaqueBeyondMetres of a camera above the sea draws opaque (what the transparent material already looks like there); back below 90 % of it.
+                    if (chunk.WaterExtent < 0f)
+                        chunk.WaterExtent = (float)(water.GetAabb().Size.Length() * 0.5);
+                    var near = (water.Position - cameraBodyLocal).Length() - chunk.WaterExtent;
+                    var above = cameraBodyLocal.Length() > (float)_radiusMetres + 2f;
+                    var limit = WaterShader.OpaqueBeyondMetres * (chunk.WaterOpaque ? 0.9f : 1f);
+                    var wantOpaque = OpaqueWaterEnabled && above && near > limit;
+                    if (wantOpaque != chunk.WaterOpaque)
+                    {
+                        chunk.WaterOpaque = wantOpaque;
+                        water.MaterialOverride = wantOpaque ? _waterOpaqueMaterial : _waterMaterial;
+                    }
                 }
             }
         }

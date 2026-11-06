@@ -98,6 +98,29 @@ public sealed class AtmosphereNodes
         return AtmosphereRules.ZenithBrightness(camera, sun, shell.Settings);
     }
 
+    private readonly Dictionary<int, float> _lastCameraRadii = new();
+
+    /// <summary>Plan 1503: a shell whose whole disc is under this many pixels wide is hidden.</summary>
+    private const double SubPixelShellPixels = 1.0;
+
+    /// <summary><c>PERIAPSIS_SHELL_CULL=0</c> draws every shell (the harness's before).</summary>
+    private static readonly bool ShellCullEnabled = System.Environment.GetEnvironmentVariable("PERIAPSIS_SHELL_CULL") != "0";
+
+    private static double PixelAngle(Camera3D camera)
+    {
+        var height = System.Math.Max(camera.GetViewport().GetVisibleRect().Size.Y, 1.0);
+        return 2.0 * System.Math.Tan(Mathf.DegToRad(camera.Fov) * 0.5) / height;
+    }
+
+    /// <summary>Plan 1503 harness: per shell the body id, whether the node is visible, and the camera's distance from the body centre in body radii.</summary>
+    public string ShellInfo()
+    {
+        var parts = new List<string>();
+        foreach (var (id, shell) in _shells)
+            parts.Add($"body {id}: visible {shell.Node.Visible}, camera {(_lastCameraRadii.TryGetValue(id, out var r) ? r : -1f):F1} radii away");
+        return string.Join("; ", parts);
+    }
+
     /// <summary>Number of shells built.</summary>
     public int ShellCount => _shells.Count;
 
@@ -149,11 +172,15 @@ public sealed class AtmosphereNodes
             }
 
             // Without a craft there is no sun direction (the hub): no sky rather than one lit from a stale direction.
-            shell.Node.Visible = towardsSunSim is not null && !_probe && !_harnessHidden;
             // Shell space: the body's surface is radius 0.5, so metres from the centre are divided by twice the radius. The sun direction turns into the
             // body's own axes with the spin.
             var cameraLocal = root.ToLocal(camera.GlobalPosition) / (2.0 * shell.RadiusMetres);
+            // Plan 1503: a shell that covers under a pixel of the picture (another body's, thousands of radii away) is not drawn: its 65 k triangles drew nothing a viewer can see.
+            var shellPixels = shell.Node.Scale.X / System.Math.Max(cameraLocal.Length() * 2.0 * shell.RadiusMetres, 1.0) / PixelAngle(camera);
+            var subPixel = body.Id != focusBodyId && shellPixels < SubPixelShellPixels && ShellCullEnabled;
+            shell.Node.Visible = towardsSunSim is not null && !_probe && !_harnessHidden && !subPixel;
             var sunLocal = (root.GlobalBasis.Inverse() * towardsSunWorld).Normalized();
+            _lastCameraRadii[body.Id] = (float)(cameraLocal.Length() * 2.0 * shell.RadiusMetres / shell.RadiusMetres);
             shell.Material.SetShaderParameter("camera_pos_local", cameraLocal);
             shell.Material.SetShaderParameter("sun_dir_local", sunLocal);
             if (body.Id == focusBodyId)

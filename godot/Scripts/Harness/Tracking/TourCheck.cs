@@ -461,6 +461,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         // process's working set after it.
         foreach (var (key, value) in flight.TourTerrainBakeStats())
             row[key] = value;
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_FACILITIES") == "1")
+            row["facilities"] = flight.TourFacilityStats();
         row["managedLiveMB"] = Math.Round(GC.GetTotalMemory(true) / 1048576.0);
         row["workingSetAfterGcMB"] = Math.Round(Process.GetCurrentProcess().WorkingSet64 / 1048576.0);
         _table.Add(row);

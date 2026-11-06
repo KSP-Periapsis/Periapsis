@@ -45,6 +45,34 @@ public static class WaterShader
         return new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code, ResourceName = "TerrainWater" }, ResourceName = "Water" };
     }
 
+    /// <summary>
+    /// Plan 1503: the same water, opaque: no read of the scene's depth, no alpha, back faces culled. It draws in the opaque pass (depth pre-pass, early depth test of everything under it) and is
+    /// pixel-for-pixel what <see cref="CreateMaterial"/> gives where the water is far (<c>far_water</c> = 1: deep colour, no foam, alpha 1). Used for a chunk wholly beyond <see cref="OpaqueBeyondMetres"/>
+    /// with the camera above the sea.
+    /// </summary>
+    public static ShaderMaterial CreateOpaqueMaterial()
+    {
+        HazeShader.EnsureGlobals();
+        EnsureGlobal();
+        return new ShaderMaterial { Shader = _opaqueShader ??= new Shader { Code = OpaqueCode, ResourceName = "TerrainWaterOpaque" }, ResourceName = "WaterOpaque" };
+    }
+
+    private static Shader? _opaqueShader;
+
+    /// <summary>Plan 1503: the transparent shader fades its column, foam and alpha to the far look between these view distances (so it already equals the opaque material at the second).</summary>
+    public const float FadeStartMetres = 800f, OpaqueBeyondMetres = 1600f;
+
+    private static string OpaqueCode => Code
+        .Replace("render_mode blend_mix, depth_draw_opaque, cull_disabled;", "render_mode depth_draw_opaque, cull_back;")
+        .Replace("uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;", "")
+        .Replace("float depth = texture(depth_tex, SCREEN_UV).r;", "")
+        .Replace("vec4 ndc = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);", "")
+        .Replace("vec3 behind = ndc.xyz / ndc.w;", "")
+        .Replace("float column = max(length(behind) - view_dist, 0.0);", "float column = 1.0e4;")
+        .Replace("float far_water = max(smoothstep(4.0, 30.0, footprint), smoothstep(800.0, 1600.0, view_dist));", "float far_water = 1.0;")
+        .Replace("ALPHA = mix(clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0), 1.0, far_water);", "")
+        .Replace("if (!FRONT_FACING && water_under < 0.5) { discard; }", "");
+
     private static readonly string Code = @"
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled;
@@ -133,7 +161,7 @@ void fragment() {
 
     // Plan 389: from far away the shallows and the foam are thinner than a pixel and read as a one-pixel turquoise outline along every coast. By the pixel's footprint (4 m: whole, 30 m: gone) the water
     // is read as deeper than it is and the foam is dropped, so the coast meets the ocean with a soft shade change.
-    float far_water = smoothstep(4.0, 30.0, footprint);
+    float far_water = max(smoothstep(4.0, 30.0, footprint), smoothstep(800.0, 1600.0, view_dist));
     float seen_column = mix(column, max(column, deep_depth), far_water);
     float opacity_depth = 1.0 - exp(-seen_column / clear_depth);
     vec3 colour = mix(shallow_colour, deep_colour, smoothstep(0.0, deep_depth, seen_column));
