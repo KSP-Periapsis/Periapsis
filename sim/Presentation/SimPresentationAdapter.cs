@@ -286,6 +286,111 @@ public static class SimPresentationAdapter
         public IReadOnlyList<CraftAssemblyPart> Rebased = System.Array.Empty<CraftAssemblyPart>();
         public Pose[] BodyPoses = System.Array.Empty<Pose>();
         public bool[] HasChildBelow = System.Array.Empty<bool>();
+
+        /// <summary>Plan 1504: the last part list built from this list and what it was built from (guarded by a lock on this object).</summary>
+        public RenderPartsMemo? Memo;
+    }
+
+    /// <summary>
+    /// Plan 1504: the render parts of a vessel, kept with copies of every per-frame input they were built from. A 600-part craft's part snapshots are a 220 KB
+    /// array (the large object heap) built again every frame, and almost none of the inputs change from one frame to the next (a burning stack with no wheel,
+    /// chute or surface moving). The kept list is given again when every input is equal by value; the snapshot lists are never edited, so a frame that still holds
+    /// the older one holds the same contents.
+    /// </summary>
+    private sealed class RenderPartsMemo
+    {
+        private readonly Dictionary<string, WheelState>? _wheels;
+        private readonly HashSet<string>? _activated;
+        private readonly Dictionary<string, Craft.ParachuteState>? _chutes;
+        private readonly Dictionary<string, Craft.DeployState>? _deploys;
+        private readonly Dictionary<string, string>? _variants;
+        private readonly Dictionary<string, double>? _deflections;
+        private readonly Quat? _controlFrame;
+        private readonly Dictionary<string, bool>? _modes;
+        private readonly HashSet<string>? _deployed;
+        private readonly Dictionary<string, bool>? _broken;
+        private readonly Dictionary<string, Pose>? _servo;
+        private readonly Dictionary<string, double>? _moduleStates;
+        public IReadOnlyList<RenderPartSnapshot> Result { get; }
+
+        public RenderPartsMemo(
+            IReadOnlyDictionary<string, WheelState>? wheels, HashSet<string>? activated, IReadOnlyDictionary<string, Craft.ParachuteState>? chutes,
+            IReadOnlyDictionary<string, Craft.DeployState>? deploys, IReadOnlyDictionary<string, string>? variants,
+            IReadOnlyDictionary<string, double>? deflections, Quat? controlFrame, IReadOnlyDictionary<string, bool>? modes,
+            HashSet<string>? deployed, IReadOnlyDictionary<string, bool>? broken, IReadOnlyDictionary<string, Pose>? servo,
+            IReadOnlyDictionary<string, double>? moduleStates, IReadOnlyList<RenderPartSnapshot> result)
+        {
+            _wheels = CopyMap(wheels);
+            _activated = CopySet(activated);
+            _chutes = CopyMap(chutes);
+            _deploys = CopyMap(deploys);
+            _variants = CopyMap(variants);
+            _deflections = CopyMap(deflections);
+            _controlFrame = controlFrame;
+            _modes = CopyMap(modes);
+            _deployed = CopySet(deployed);
+            _broken = CopyMap(broken);
+            _servo = CopyMap(servo);
+            _moduleStates = CopyMap(moduleStates);
+            Result = result;
+        }
+
+        public bool Matches(
+            IReadOnlyDictionary<string, WheelState>? wheels, HashSet<string>? activated, IReadOnlyDictionary<string, Craft.ParachuteState>? chutes,
+            IReadOnlyDictionary<string, Craft.DeployState>? deploys, IReadOnlyDictionary<string, string>? variants,
+            IReadOnlyDictionary<string, double>? deflections, Quat? controlFrame, IReadOnlyDictionary<string, bool>? modes,
+            HashSet<string>? deployed, IReadOnlyDictionary<string, bool>? broken, IReadOnlyDictionary<string, Pose>? servo,
+            IReadOnlyDictionary<string, double>? moduleStates) =>
+            EqualityComparer<Quat?>.Default.Equals(_controlFrame, controlFrame)
+            && SameSet(activated, _activated) && SameSet(deployed, _deployed)
+            && SameMap(wheels, _wheels) && SameMap(chutes, _chutes) && SameMap(deploys, _deploys) && SameMap(variants, _variants)
+            && SameMap(deflections, _deflections) && SameMap(modes, _modes) && SameMap(broken, _broken) && SameMap(servo, _servo)
+            && SameMap(moduleStates, _moduleStates);
+
+        // A missing map and an empty one read the same in the build, so they are one state here.
+        private static Dictionary<string, TV>? CopyMap<TV>(IReadOnlyDictionary<string, TV>? source)
+        {
+            if (source is null || source.Count == 0)
+                return null;
+            var copy = new Dictionary<string, TV>(source.Count, StringComparer.Ordinal);
+            foreach (var pair in source)
+                copy[pair.Key] = pair.Value;
+            return copy;
+        }
+
+        private static HashSet<string>? CopySet(HashSet<string>? source) =>
+            source is null || source.Count == 0 ? null : new HashSet<string>(source, StringComparer.Ordinal);
+
+        private static bool SameMap<TV>(IReadOnlyDictionary<string, TV>? now, Dictionary<string, TV>? kept)
+        {
+            var nowCount = now?.Count ?? 0;
+            if (nowCount != (kept?.Count ?? 0))
+                return false;
+            if (nowCount == 0)
+                return true;
+            var comparer = EqualityComparer<TV>.Default;
+            foreach (var pair in now!)
+            {
+                if (!kept!.TryGetValue(pair.Key, out var value) || !comparer.Equals(value, pair.Value))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool SameSet(HashSet<string>? now, HashSet<string>? kept)
+        {
+            var nowCount = now?.Count ?? 0;
+            if (nowCount != (kept?.Count ?? 0))
+                return false;
+            if (nowCount == 0)
+                return true;
+            foreach (var id in now!)
+            {
+                if (!kept!.Contains(id))
+                    return false;
+            }
+            return true;
+        }
     }
 
     private sealed class StaticPartsPair
@@ -365,6 +470,14 @@ public static class SimPresentationAdapter
         var rebased = cached.Rebased;
         var bodyPoses = cached.BodyPoses;
         var hasChildBelowAt = cached.HasChildBelow;
+
+        lock (cached)
+        {
+            if (cached.Memo is { } memo && memo.Matches(
+                    wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,
+                    controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates))
+                return memo.Result;
+        }
 
         // The control axes in the assembly frame (plan 282): the control frame's nose, pitch (+X) and yaw (+Y) axes, through the craft-file reflection.
         var forwardAssembly = Vec3.Zero;
@@ -446,6 +559,11 @@ public static class SimPresentationAdapter
                 rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false,
                 moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0));
         }
+        var made = new RenderPartsMemo(
+            wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,
+            controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates, render);
+        lock (cached)
+            cached.Memo = made;
         return render;
     }
 

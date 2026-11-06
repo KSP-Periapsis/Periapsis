@@ -456,6 +456,12 @@ public static class ActiveEngines
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0–1) by part instance id (plan 075 Block C).</param>
     /// <param name="engineModes">Per-part running-secondary flags by part instance id (plan 092); absent = primary mode.</param>
+    /// <remarks>
+    /// Plan 1504: the answer depends on the part list, the activated set, the catalogue, the decoupler names, the engine limits, modes, densities and
+    /// flame-outs, and on which part and resource each tank has (not on how much it holds). A burning craft asked for it several times a frame (the
+    /// step, the HUD's thrust and fuel readouts, the stage analysis) with the same inputs and each call built 50 groups, so the last answers are kept
+    /// per thread and given again when every input is equal, compared by value. The groups are never edited by a reader.
+    /// </remarks>
     public static IReadOnlyList<ThrusterGroup> BuildThrusterGroups(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
@@ -466,6 +472,173 @@ public static class ActiveEngines
         IReadOnlyDictionary<string, double>? thrustLimits = null,
         IReadOnlyDictionary<string, bool>? engineModes = null,
         ISet<string>? flamedOutPartIds = null)
+    {
+        if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0
+            || partCatalogue is null || partCatalogue.Count == 0)
+            return BuildThrusterGroupsUncached(parts!, activatedPartIds!, partCatalogue!, decouplerPartNames, inventory, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
+
+        var memos = _groupMemos ??= new GroupsMemo?[GroupMemoSlots];
+        for (var i = 0; i < memos.Length; i++)
+        {
+            if (memos[i] is { } memo && memo.Matches(parts, activatedPartIds, partCatalogue, decouplerPartNames, inventory, resourceDensities, thrustLimits, engineModes, flamedOutPartIds))
+                return memo.Result;
+        }
+
+        var result = BuildThrusterGroupsUncached(parts, activatedPartIds, partCatalogue, decouplerPartNames, inventory, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
+        memos[_groupMemoNext] = new GroupsMemo(parts, activatedPartIds, partCatalogue, decouplerPartNames, inventory, resourceDensities, thrustLimits, engineModes, flamedOutPartIds, result);
+        _groupMemoNext = (_groupMemoNext + 1) % memos.Length;
+        return result;
+    }
+
+    private const int GroupMemoSlots = 6;
+    [ThreadStatic] private static GroupsMemo?[]? _groupMemos;
+    [ThreadStatic] private static int _groupMemoNext;
+
+    /// <summary>One remembered <see cref="BuildThrusterGroups"/> answer with copies of the inputs it was built from (plan 1504).</summary>
+    private sealed class GroupsMemo
+    {
+        private readonly IReadOnlyList<CraftAssemblyPart> _parts;
+        private readonly int _partCount;
+        private readonly HashSet<string> _activatedCopy;
+        private readonly IReadOnlyDictionary<string, PartDefinition> _catalogue;
+        private readonly HashSet<string>? _decouplers;
+        private readonly bool _hasInventory;
+        private readonly string?[] _tankOwners;
+        private readonly string[] _tankResources;
+        private readonly Dictionary<string, double>? _densities;
+        private readonly Dictionary<string, double>? _limits;
+        private readonly Dictionary<string, bool>? _modes;
+        private readonly HashSet<string>? _flamedOut;
+        public IReadOnlyList<ThrusterGroup> Result { get; }
+
+        public GroupsMemo(
+            IReadOnlyList<CraftAssemblyPart> parts, HashSet<string> activated, IReadOnlyDictionary<string, PartDefinition> catalogue,
+            HashSet<string>? decouplers, ResourceInventory? inventory, IReadOnlyDictionary<string, double>? densities,
+            IReadOnlyDictionary<string, double>? limits, IReadOnlyDictionary<string, bool>? modes, ISet<string>? flamedOut,
+            IReadOnlyList<ThrusterGroup> result)
+        {
+            _parts = parts;
+            _partCount = parts.Count;
+            _activatedCopy = new HashSet<string>(activated, activated.Comparer);
+            _catalogue = catalogue;
+            _decouplers = decouplers;
+            _hasInventory = inventory is not null;
+            var tanks = inventory?.Tanks;
+            _tankOwners = new string?[tanks?.Count ?? 0];
+            _tankResources = new string[tanks?.Count ?? 0];
+            for (var i = 0; i < _tankOwners.Length; i++)
+            {
+                _tankOwners[i] = tanks![i].OwnerPartInstanceId;
+                _tankResources[i] = tanks[i].Definition.Name;
+            }
+            _densities = Copy(densities);
+            _limits = Copy(limits);
+            _modes = modes is null ? null : new Dictionary<string, bool>(modes.Count, StringComparer.Ordinal);
+            if (modes is not null)
+                foreach (var pair in modes)
+                    _modes![pair.Key] = pair.Value;
+            _flamedOut = flamedOut is null ? null : new HashSet<string>(flamedOut, StringComparer.Ordinal);
+            Result = result;
+        }
+
+        private static Dictionary<string, double>? Copy(IReadOnlyDictionary<string, double>? source)
+        {
+            if (source is null)
+                return null;
+            var copy = new Dictionary<string, double>(source.Count, StringComparer.Ordinal);
+            foreach (var pair in source)
+                copy[pair.Key] = pair.Value;
+            return copy;
+        }
+
+        public bool Matches(
+            IReadOnlyList<CraftAssemblyPart> parts, HashSet<string> activated, IReadOnlyDictionary<string, PartDefinition> catalogue,
+            HashSet<string>? decouplers, ResourceInventory? inventory, IReadOnlyDictionary<string, double>? densities,
+            IReadOnlyDictionary<string, double>? limits, IReadOnlyDictionary<string, bool>? modes, ISet<string>? flamedOut)
+        {
+            if (!ReferenceEquals(parts, _parts) || parts.Count != _partCount
+                || !ReferenceEquals(catalogue, _catalogue)
+                || !ReferenceEquals(decouplers, _decouplers)
+                || (inventory is not null) != _hasInventory
+                || activated.Count != _activatedCopy.Count)
+                return false;
+            if (inventory is not null)
+            {
+                var tanks = inventory.Tanks;
+                if (tanks.Count != _tankOwners.Length)
+                    return false;
+                for (var i = 0; i < _tankOwners.Length; i++)
+                {
+                    var tank = tanks[i];
+                    if (!string.Equals(tank.OwnerPartInstanceId, _tankOwners[i], StringComparison.Ordinal)
+                        || !string.Equals(tank.Definition.Name, _tankResources[i], StringComparison.Ordinal))
+                        return false;
+                }
+            }
+            foreach (var id in activated)
+            {
+                if (!_activatedCopy.Contains(id))
+                    return false;
+            }
+            return SameDoubles(densities, _densities)
+                && SameDoubles(limits, _limits)
+                && SameBools(modes, _modes)
+                && SameSet(flamedOut, _flamedOut);
+        }
+
+        private static bool SameDoubles(IReadOnlyDictionary<string, double>? now, Dictionary<string, double>? kept)
+        {
+            if (now is null || kept is null)
+                return now is null && kept is null;
+            if (now.Count != kept.Count)
+                return false;
+            foreach (var pair in now)
+            {
+                if (!kept.TryGetValue(pair.Key, out var v) || BitConverter.DoubleToInt64Bits(v) != BitConverter.DoubleToInt64Bits(pair.Value))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool SameBools(IReadOnlyDictionary<string, bool>? now, Dictionary<string, bool>? kept)
+        {
+            if (now is null || kept is null)
+                return now is null && kept is null;
+            if (now.Count != kept.Count)
+                return false;
+            foreach (var pair in now)
+            {
+                if (!kept.TryGetValue(pair.Key, out var v) || v != pair.Value)
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool SameSet(ISet<string>? now, HashSet<string>? kept)
+        {
+            if (now is null || kept is null)
+                return now is null && kept is null;
+            if (now.Count != kept.Count)
+                return false;
+            foreach (var id in now)
+            {
+                if (!kept.Contains(id))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    private static IReadOnlyList<ThrusterGroup> BuildThrusterGroupsUncached(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        HashSet<string>? decouplerPartNames,
+        ResourceInventory? inventory,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        IReadOnlyDictionary<string, double>? thrustLimits,
+        IReadOnlyDictionary<string, bool>? engineModes,
+        ISet<string>? flamedOutPartIds)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();

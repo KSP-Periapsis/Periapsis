@@ -215,26 +215,56 @@ public sealed class ResourceInventory
             return (this, 0);
 
         var list = Tanks.ToArray();
-        var remaining = resourceUnits;
-        double totalDrained = 0;
+        var totalDrained = DrainInto(list, resourceName, resourceUnits, allowedTankIndices);
 
-        var order = new List<int>(allowedTankIndices.Count);
-        foreach (var idx in allowedTankIndices)
+        if (totalDrained == 0)
+            return (this, 0);
+
+        return (new ResourceInventory(DryMassKg, list, CurrentStage), totalDrained);
+    }
+
+    /// <summary>The sort of the drain order, kept per thread so the drain allocates no closure or comparer (plan 1504).</summary>
+    private sealed class DrainOrderComparer : IComparer<int>
+    {
+        public ResourceTank[] List = Array.Empty<ResourceTank>();
+        public HashSet<int>? Allowed;
+
+        public int Compare(int a, int b)
         {
-            if (idx >= 0 && idx < list.Length)
-                order.Add(idx);
-        }
-        (int Drop, int Stage) Key(int i) => FeedTankSet.PriorityOf(allowedTankIndices, i, list[i].Stage);
-        order.Sort((a, b) =>
-        {
-            var ka = Key(a);
-            var kb = Key(b);
+            var ka = FeedTankSet.PriorityOf(Allowed, a, List[a].Stage);
+            var kb = FeedTankSet.PriorityOf(Allowed, b, List[b].Stage);
             var byDrop = kb.Drop.CompareTo(ka.Drop);
             if (byDrop != 0)
                 return byDrop;
             var byStage = kb.Stage.CompareTo(ka.Stage);
             return byStage != 0 ? byStage : a.CompareTo(b);
-        });
+        }
+    }
+
+    [ThreadStatic] private static DrainOrderComparer? _drainComparer;
+    [ThreadStatic] private static List<int>? _drainOrder;
+
+    /// <summary>
+    /// The drain of <see cref="Drain(string, double, HashSet{int})"/> applied to <paramref name="list"/> in place (a copy of the tank array that
+    /// the caller owns); returns the units drained. Plan 1504: a step that drains many groups copies the array once, not once per drain.
+    /// </summary>
+    private static double DrainInto(ResourceTank[] list, string resourceName, double resourceUnits, HashSet<int> allowedTankIndices)
+    {
+        var remaining = resourceUnits;
+        double totalDrained = 0;
+
+        var order = _drainOrder ??= new List<int>();
+        order.Clear();
+        foreach (var idx in allowedTankIndices)
+        {
+            if (idx >= 0 && idx < list.Length)
+                order.Add(idx);
+        }
+        var comparer = _drainComparer ??= new DrainOrderComparer();
+        comparer.List = list;
+        comparer.Allowed = allowedTankIndices;
+        order.Sort(comparer);
+        (int Drop, int Stage) Key(int i) => FeedTankSet.PriorityOf(allowedTankIndices, i, list[i].Stage);
 
         var start = 0;
         while (start < order.Count && remaining > 0)
@@ -276,10 +306,7 @@ public sealed class ResourceInventory
             start = end;
         }
 
-        if (totalDrained == 0)
-            return (this, 0);
-
-        return (new ResourceInventory(DryMassKg, list, CurrentStage), totalDrained);
+        return totalDrained;
     }
 
     /// <summary>
@@ -392,6 +419,65 @@ public sealed class ResourceInventory
             (inv, _) = inv.Drain(entry.Name, units, allowedTankIndices);
         }
         return inv;
+    }
+
+    /// <summary>
+    /// Plan 1504: several <see cref="DrainMix(IReadOnlyList{PropellantMixEntry}, double, HashSet{int})"/> calls in a row on one copy of the tanks.
+    /// A burning craft drains once per thruster group every step (51 groups on a 600-part craft), and each drain on its own copied the whole
+    /// tank array. The result is the one the fold of single drains gives, value for value; an inventory nothing drained from is returned as it is.
+    /// </summary>
+    public struct DrainBatch
+    {
+        private readonly ResourceInventory _source;
+        private ResourceTank[]? _list;
+        private bool _took;
+
+        public DrainBatch(ResourceInventory source)
+        {
+            _source = source;
+            _list = null;
+            _took = false;
+        }
+
+        /// <summary>The same as <c>inventory = inventory.DrainMix(mix, totalMassBurnedKg, allowedTankIndices)</c>.</summary>
+        public void DrainMix(IReadOnlyList<PropellantMixEntry> mix, double totalMassBurnedKg, HashSet<int> allowedTankIndices)
+        {
+            if (mix is null || mix.Count == 0 || totalMassBurnedKg <= 0)
+                return;
+
+            for (var m = 0; m < mix.Count; m++)
+            {
+                var entry = mix[m];
+                var massBurned = totalMassBurnedKg * entry.MassFraction;
+                if (massBurned <= 0)
+                    continue;
+                var tanks = (IReadOnlyList<ResourceTank>?)_list ?? _source.Tanks;
+                var tankIdx = -1;
+                for (var i = 0; i < tanks.Count; i++)
+                {
+                    if (string.Equals(tanks[i].Definition.Name, entry.Name, StringComparison.Ordinal))
+                    {
+                        tankIdx = i;
+                        break;
+                    }
+                }
+                if (tankIdx < 0)
+                    continue;
+                var density = tanks[tankIdx].Definition.DensityKgPerUnit;
+                if (density <= 0)
+                    continue;
+                var units = massBurned / density;
+                if (units <= 0 || allowedTankIndices is null || allowedTankIndices.Count == 0)
+                    continue;
+                // The first drain that can take anything copies the tanks; the others change that copy.
+                _list ??= _source.Tanks.ToArray();
+                if (DrainInto(_list, entry.Name, units, allowedTankIndices) > 0)
+                    _took = true;
+            }
+        }
+
+        /// <summary>The inventory after the drains: the source itself when none of them took anything.</summary>
+        public ResourceInventory Result => _took ? new ResourceInventory(_source.DryMassKg, _list!, _source.CurrentStage) : _source;
     }
 
     /// <summary>

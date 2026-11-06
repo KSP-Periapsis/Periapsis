@@ -72,7 +72,23 @@ public static class EngineModes
     public static bool TryReadMultiMode(PartDefinition definition, out MultiModeSpec? spec)
     {
         Guard.ThrowIfNull(definition);
-        spec = null;
+        // Plan 1504: a definition answers the same way every time, and the step asks for every activated engine on every tick (the node walk and its value
+        // lists were 80 KiB a tick on a 50-engine craft).
+        spec = MultiModeCache.GetValue(definition, static d => new MultiModeBox(ReadMultiMode(d))).Spec;
+        return spec is not null;
+    }
+
+    private sealed class MultiModeBox
+    {
+        public MultiModeBox(MultiModeSpec? spec) => Spec = spec;
+        public MultiModeSpec? Spec { get; }
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, MultiModeBox> MultiModeCache = new();
+
+    private static MultiModeSpec? ReadMultiMode(PartDefinition definition)
+    {
+        MultiModeSpec? spec = null;
         foreach (var child in definition.SourceNode.Nodes)
         {
             if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal))
@@ -84,9 +100,9 @@ public static class EngineModes
                               && string.Equals(av[0].Trim(), "false", StringComparison.OrdinalIgnoreCase);
             spec = new MultiModeSpec(
                 Trimmed(child, "primaryEngineID"), Trimmed(child, "secondaryEngineID"), !unavailable);
-            return true;
+            return spec;
         }
-        return false;
+        return null;
     }
 
     /// <summary>

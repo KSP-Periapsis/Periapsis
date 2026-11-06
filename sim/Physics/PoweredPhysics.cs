@@ -548,14 +548,16 @@ public static class PoweredPhysics
         var afterBurn = StepMotion(state, mu, tFire, mass0, aThrust, atmosphere, aeroProfile, rotationPeriodSeconds);
 
         // Drain per-group using the mix
-        var inv = inventory;
-        foreach (var group in thrusterGroups)
+        var drain = new ResourceInventory.DrainBatch(inventory);
+        for (var gi = 0; gi < thrusterGroups.Count; gi++)
         {
+            var group = thrusterGroups[gi];
             var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupFuelThrottle(group, throttle) * GroupScale(jetScales, group);
             var groupMassBurned = groupMdot * tFire;
             if (groupMassBurned > 0)
-                inv = inv.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
+                drain.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
         }
+        var inv = drain.Result;
 
         afterBurn = afterBurn with { Mass = inv.TotalMassKg };
 
@@ -704,14 +706,16 @@ public static class PoweredPhysics
         ResourceInventory invAfter;
         if (thrusterGroups is not null)
         {
-            invAfter = inventory;
-            foreach (var group in thrusterGroups)
+            var drain = new ResourceInventory.DrainBatch(inventory);
+            for (var gi = 0; gi < thrusterGroups.Count; gi++)
             {
+                var group = thrusterGroups[gi];
                 var groupMdot = group.Thruster.PropellantMassFlowKgPerSec * GroupFuelThrottle(group, throttle) * GroupScale(jetScales, group);
                 var groupMassBurned = groupMdot * tFire;
                 if (groupMassBurned > 0)
-                    invAfter = invAfter.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
+                    drain.DrainMix(group.Thruster.PropellantMix, groupMassBurned, group.FeedTankIndices);
             }
+            invAfter = drain.Result;
         }
         else
         {

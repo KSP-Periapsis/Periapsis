@@ -209,6 +209,26 @@ public static class StageWalk
     {
         // Plan 391: a walk down a children index (cached per part list) instead of a repeated scan of every part until nothing changes, which
         // was quadratic in the part count and took 12 ms of a frame on a 600-part craft.
+        // Plan 1504: the answer depends on the part list's ancestry alone, so it is kept per parent for the list (the stage analysis asks again for every
+        // decoupler of the craft each time it runs: 160 sets, 600 KiB a run on a 600-part craft). The sets are read-only to every caller.
+        var memo = DescendantsCache.GetValue(PartListLineage.RootOf(allParts), static _ => new Dictionary<string, HashSet<string>>(StringComparer.Ordinal));
+        lock (memo)
+        {
+            if (memo.TryGetValue(parentId, out var kept))
+                return kept;
+        }
+        var computed = ComputeDescendants(parentId, allParts);
+        lock (memo)
+            memo[parentId] = computed;
+        return computed;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, Dictionary<string, HashSet<string>>> DescendantsCache = new();
+
+    private static HashSet<string> ComputeDescendants(
+        string parentId,
+        IReadOnlyList<CraftAssemblyPart> allParts)
+    {
         var children = ChildrenOf(allParts);
         var result = new HashSet<string>(StringComparer.Ordinal);
         var stack = new Stack<string>();
