@@ -118,7 +118,7 @@ public sealed partial class MapView
 
     /// <summary>
     /// The body or other vessel under a screen position, or null: another vessel's dot, a body's sphere (a moon over its planet when both are under the pointer), then, further from the
-    /// pointer, the orbit line of a body or of another vessel (within <see cref="UiTheme.MapLinePickPixels"/>).
+    /// pointer, the orbit line of the current target only (within <see cref="UiTheme.MapLinePickPixels"/>; plan 1506).
     /// </summary>
     public TargetPick? PickTarget(Vector2 screen, bool includeLines = true, bool includeBodies = true)
     {
@@ -213,15 +213,18 @@ public sealed partial class MapView
         var best = (double)limit;
         TargetPick? pick = null;
         var primary = DemoFreePlaySession.PrimaryVesselIndex;
+        // Plan 1506 (as the original): only the current target's line is clickable (its menu clears the target); no other object's line picks or highlights.
+        var targetBody = _session.TargetBodyId;
+        var targetVessel = _session.TargetVesselIndex;
         foreach (var line in _set.Lines)
         {
             TargetPick candidate;
             switch (line.Kind)
             {
-                case OrbitLineKind.Body when line.Alpha >= 0.5f:
+                case OrbitLineKind.Body when line.Alpha >= 0.5f && targetBody == line.OwnerId:
                     candidate = new TargetPick(TargetKind.Body, line.OwnerId);
                     break;
-                case OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape when line.OwnerId != primary:
+                case OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape when line.OwnerId != primary && targetVessel == line.OwnerId:
                     candidate = new TargetPick(TargetKind.Vessel, line.OwnerId);
                     break;
                 default:

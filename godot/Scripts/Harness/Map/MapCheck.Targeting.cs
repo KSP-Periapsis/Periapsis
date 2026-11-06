@@ -17,7 +17,7 @@ namespace Periapsis.GodotHead.Map;
 /// the moon at that time; 2 px), with the session's distance in the label. <c>target-map-body.png</c>.</description></item>
 /// <item><description>A hover target 15 km away is placed and the map zoomed in on the vessel: a click on its dot opens the menu (title the vessel's name), Set as target makes it the vessel target and drops the body target;
 /// the dot is in the target colour. <c>target-map-vessel.png</c>.</description></item>
-/// <item><description>A click on the moon's orbit line far from the moon opens the menu for the moon, as the path popup does for the vessel's own paths. <c>target-map-path.png</c>.</description></item>
+/// <item><description>Plan 1506: a click on the moon's orbit line far from the moon does nothing while the moon is not the target; once it is, the same click opens its menu with Clear target. <c>target-map-path.png</c>.</description></item>
 /// </list>
 /// </summary>
 public sealed partial class MapCheck
@@ -172,6 +172,34 @@ public sealed partial class MapCheck
                     _finish();
                     return;
                 }
+                // Plan 1506: the moon is not the target, so its line neither picks nor opens a menu.
+                if (_map.PickTarget(screen) is not null)
+                    Fail("a click on the moon's orbit line picks something while the moon is not the target");
+                ClickAt(screen);
+                _step = 115;
+                _nextAt = t + 0.8;
+                break;
+            }
+            case 115:
+            {
+                if (_map.TargetPopup.Visible || _session.TargetBodyId is not null)
+                    Fail("a click on a non-target orbit line opened the target menu or set a target");
+                _report["lineClickNonTarget"] = new Dictionary<string, object?> { ["menuVisible"] = _map.TargetPopup.Visible, ["targetBody"] = _session.TargetBodyId };
+                // The current target's own line stays clickable: its menu offers Clear target.
+                _session.SetTargetBody(_tgMoonId);
+                _nextAt = t + 0.5;
+                _step = 116;
+                break;
+            }
+            case 116:
+            {
+                if (!TryMoonLinePoint(out var screen))
+                {
+                    Fail("no point of the target moon's orbit line to click");
+                    _done = true;
+                    _finish();
+                    return;
+                }
                 ClickAt(screen);
                 _tgWaitUntil = t + 6.0;
                 _step = 112;
@@ -204,14 +232,11 @@ public sealed partial class MapCheck
                 var candidate = SetScreen(line.Points[i]);
                 if (candidate.X < size.X * 0.15f || candidate.X > size.X * 0.85f || candidate.Y < size.Y * 0.15f || candidate.Y > size.Y * 0.6f)
                     continue;
-                if (_map.PickTarget(candidate) is { Kind: TargetKind.Body } pick && pick.Id == _tgMoonId)
+                // Not on a sphere or a dot: the line alone.
+                if (_map.PickTarget(candidate, includeLines: false) is null)
                 {
-                    // Not on a sphere or a dot: the line pick alone.
-                    if (_map.PickTarget(candidate, includeLines: false) is null)
-                    {
-                        screen = candidate;
-                        return true;
-                    }
+                    screen = candidate;
+                    return true;
                 }
             }
         }
@@ -255,8 +280,8 @@ public sealed partial class MapCheck
                     Fail(key + ": the click did not open the target menu");
                 else if (menu.TitleText != expectedName)
                     Fail($"{key}: the menu is for '{menu.TitleText}', expected '{expectedName}'");
-                else if (menu.TargetButton is null || menu.TargetButton.Text != "Set as target")
-                    Fail(key + ": no Set as target button");
+                else if (menu.TargetButton is null || menu.TargetButton.Text != (_step == 112 ? "Clear target" : "Set as target"))
+                    Fail(key + ": no " + (_step == 112 ? "Clear target" : "Set as target") + " button");
                 _saveShot(System.IO.Path.Combine(_outDir, _step switch { 102 => "target-map-menu-body.png", 107 => "target-map-menu-vessel.png", _ => "target-map-menu-path.png" }));
                 _nextAt = t + 0.1;
                 _step = _step switch { 102 => 103, 107 => 108, _ => 113 };
@@ -296,8 +321,8 @@ public sealed partial class MapCheck
                 {
                     ["targetBody"] = _session.TargetBodyId, ["expected"] = _tgMoonId, ["targetVesselIndex"] = _session.TargetVesselIndex,
                 };
-                if (_session.TargetBodyId != _tgMoonId)
-                    Fail("Set as target from the click on the moon's orbit line did not target the moon");
+                if (_session.TargetBodyId is not null)
+                    Fail("Clear target from the click on the target moon's orbit line did not clear the target");
                 CheckLabels("target-map-path");
                 _saveShot(System.IO.Path.Combine(_outDir, "target-map-path.png"));
                 Key(Godot.Key.M);

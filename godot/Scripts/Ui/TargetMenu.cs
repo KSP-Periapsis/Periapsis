@@ -138,9 +138,10 @@ public sealed partial class TargetReadout : Control
         _detail = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         _approach = UiKit.Text("", UiTheme.FontCaption, UiTheme.MapClosestApproach);
         // Plan 738: a landed craft with a vessel target in orbit gets the launch lines under the title: the countdown to the best launch in the chip size, then the plane and phase lines.
-        _launch = UiKit.Text("", UiTheme.FontChip, UiTheme.Gain);
-        _launchPlane = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
-        _launchPhase = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
+        // Plan 1506: drawn on the world like the burn and landing readouts, so they carry the same black outline.
+        _launch = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontChip, UiTheme.Gain));
+        _launchPlane = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontCaption, UiTheme.Text));
+        _launchPhase = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontCaption, UiTheme.Text));
         box.AddChild(_title);
         box.AddChild(_launch);
         box.AddChild(_launchPlane);
