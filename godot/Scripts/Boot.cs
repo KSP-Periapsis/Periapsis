@@ -372,6 +372,7 @@ public partial class Boot : Node3D
 
     public override void _Ready()
     {
+        WheelGuard.Install(GetTree());
         // Plan 420: a staged load runs one step a frame under the loading screen, which draws between steps; with no screen the same steps run here at once, as the one long _Ready did before.
         if (Loading is { } screen && !screen.IsFinished)
         {

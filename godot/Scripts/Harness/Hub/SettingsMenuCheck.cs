@@ -163,6 +163,32 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
                 Shot($"settings-menu-{tag}-bottom.png");
             }, 2);
         }
+        // Plan 1500: the wheel over a slider scrolls the page and never moves the slider (every slider in the window is checked for Scrollable too).
+        DoThenWait(() => { Window!.ShowPage("graphics"); Window.PageScroll!.ScrollVertical = 0; }, 4);
+        DoThenWait(() => Window!.PageScroll!.EnsureControlVisible(Window.Graphics.ShadowDistanceSlider), 3);
+        DoThenWait(() =>
+        {
+            var slider = Window!.Graphics.ShadowDistanceSlider;
+            _report["wheelValueBefore"] = slider.Value;
+            _report["wheelScrollBefore"] = Window.PageScroll!.ScrollVertical;
+            var at = slider.GetGlobalRect().GetCenter();
+            for (var i = 0; i < 3; i++)
+                FlowCheckInput.Wheel(_flow.GetViewport(), at, up: false);
+        }, 4);
+        _steps.Add(() =>
+        {
+            var slider = Window!.Graphics.ShadowDistanceSlider;
+            var before = (double)_report["wheelValueBefore"]!;
+            _report["wheelValueAfter"] = slider.Value;
+            _report["wheelScrollAfter"] = Window.PageScroll!.ScrollVertical;
+            Check(Math.Abs(slider.Value - before) < 1e-9, "the wheel over a slider must not change its value");
+            Check(Window.PageScroll.ScrollVertical > (int)_report["wheelScrollBefore"]!, "the wheel over a slider must scroll the page");
+            var sliders = Window.FindChildren("*", "Slider", true, false);
+            _report["wheelSliders"] = sliders.Count;
+            foreach (var node in sliders)
+                Check(node is Slider { Scrollable: false }, $"every slider in the settings window must ignore the wheel ({node.Name})");
+            return true;
+        });
         // A change applied from the menu is kept across closing and opening the window.
         DoThenWait(() => Window!.ShowPage("graphics"), 3);
         DoThenWait(() =>

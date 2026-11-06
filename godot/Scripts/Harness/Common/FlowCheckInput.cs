@@ -23,6 +23,15 @@ public static class FlowCheckInput
     public static void Motion(Viewport view, Vector2 at) =>
         view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at });
 
+    /// <summary>One mouse-wheel notch (up or down) with the cursor at <paramref name="at"/>, as a press and a release.</summary>
+    public static void Wheel(Viewport view, Vector2 at, bool up)
+    {
+        Motion(view, at);
+        var button = up ? MouseButton.WheelUp : MouseButton.WheelDown;
+        view.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = true, Factor = 1 });
+        view.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = false });
+    }
+
     /// <summary>A left click: the cursor moves there, presses and releases in this frame.</summary>
     public static void Click(Viewport view, Vector2 at)
     {

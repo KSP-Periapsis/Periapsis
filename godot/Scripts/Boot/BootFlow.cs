@@ -79,6 +79,7 @@ public partial class BootFlow : Node
     {
         // Plan 641: the log is kept in memory from the first moment ("Report bug" reads its tail); its first line is the build's version and the machine.
         LogRing.Start();
+        WheelGuard.Install(GetTree());
         _args = OS.GetCmdlineUserArgs();
         // Plan 718: a copy of this build started by the updater only swaps the builds and quits: no window, no menu.
         if (Updates.UpdateApplyMode.TryRun(_args, out var applyExit))
