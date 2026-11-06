@@ -161,7 +161,7 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
 - **Mod support lives per mod, in one top-level folder (owner, 2026-11-06).** Everything one mod needs sits under `mods/<ModName>/` at the
   repository root, outside `sim/` and `godot/`, so a mod's support (ours, or a mod written for Periapsis itself) is one place, not two:
   `mods/<ModName>/Sim/` (its own project referencing `sim/` and `data/`, no engine references, ADR-002) holds the modules only that mod has
-  (Firespitter's `FSengine`, DMagic's science parts), and `mods/<ModName>/Godot/` (referencing the head) holds anything it draws. The core
+  (Firespitter's `FSengine`, DMagic's science parts), and `mods/<ModName>/Head/` (referencing the presentation head; engine-neutral name) holds anything it draws. The core
   never names a mod: mods register their modules and aliases through one registry the core exposes. A mod module that does a stock module's
   job (ReStock's `ModuleRestockLaunchClamp` = `LaunchClamp`, `ModuleRestockLinkedMesh` = `CModuleLinkedMesh`) is one entry in that mod's
   alias table (`mods/<ModName>/Sim/Aliases.cs`), never a second name check at a call site: every "is this a clamp?" asks the module-family

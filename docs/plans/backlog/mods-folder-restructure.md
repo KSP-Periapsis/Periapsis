@@ -3,7 +3,7 @@
 **Goal.** Apply the AGENTS.md rule "Mod support lives per mod, in one top-level folder" (owner, 2026-11-06) to the code that exists:
 
 - A top-level `mods/` folder, one folder per mod: `mods/<ModName>/Sim/` (a project referencing `sim/` and `data/`, no engine) and
-  `mods/<ModName>/Godot/` (referencing the head) only when the mod draws something. One place per mod, so a mod written for Periapsis
+  `mods/<ModName>/Head/` (referencing the presentation head; engine-neutral name) only when the mod draws something. One place per mod, so a mod written for Periapsis
   itself drops in the same way.
 - A registry in the core (`sim/`) through which a mod registers its modules, aliases and drawing hooks; the core and the head never name a mod.
   Decide how the head finds the mod projects (project references listed in one file, or discovered by folder) and how a future third-party
