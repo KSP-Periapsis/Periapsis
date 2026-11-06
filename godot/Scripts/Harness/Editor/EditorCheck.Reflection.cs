@@ -199,6 +199,12 @@ public sealed partial class EditorCheck
             case "nudgeshot":
                 AddSym638Sph(shots: true, wings: true, nudges: true);
                 break;
+            case "nested":
+                AddSym1510Nested(shots: false);
+                break;
+            case "nestedshot":
+                AddSym1510Nested(shots: true);
+                break;
             case "drill":
                 AddDrill664(shots: false);
                 break;
@@ -391,6 +397,84 @@ public sealed partial class EditorCheck
                     Add(() => _stepSeconds > 0.4);
                     Do(() => Shot($"editor-655-{key}{_shotSuffix}.png"));
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Plan 1510 (<c>-sym638 nested</c>, <c>nestedshot</c>): the owner's recipe in the assembly building, through the real hover and click path. A tank, two radial decouplers with Mirror 2x, a tank on a
+    /// decoupler with Mirror 2x (one tank each side), then two thermometers with Mirror 2x on one of the side tanks, run twice: on the near tank and on the far one. The pair must be one on each tank, on
+    /// opposite sides of the vessel (the front of one tank, the back of the other: the point reflection about the vessel axis), the drawn holders at the draft's poses.
+    /// </summary>
+    private void AddSym1510Nested(bool shots)
+    {
+        OpenAndWait(CraftFacility.Vab);
+        foreach (var onFar in new[] { false, true })
+        {
+            var far = onFar;
+            var key = "nested-" + (far ? "far" : "near");
+            ResetHangar("fuelTank");
+            Do(() =>
+            {
+                PressSegment(Editor.Symmetry.MethodRow, 1); // Mirror
+                PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+            });
+            Place("decoupler-" + key, "radialDecoupler", () => Entry(0).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(0),
+                text => Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the decoupler must lie on the tank hull with one copy: {text}"));
+            Place("tank-" + key, "fuelTank",
+                () => Entry(Editor.Draft.Entries.Count - 2).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 2).AssemblyPose.Position, Entry(0).AssemblyPose.Position),
+                text => Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the side tank must lie on a decoupler with one copy: {text}"));
+            Place("sensor-" + key, "sensorThermometer",
+                () =>
+                {
+                    var tanks = Enumerable.Range(1, Editor.Draft.Entries.Count - 1).Where(i => Entry(i).PartName == "fuelTank").ToList();
+                    var near = tanks.OrderByDescending(i => Entry(i).AssemblyPose.Position.X).First();
+                    var far2 = tanks.OrderBy(i => Entry(i).AssemblyPose.Position.X).First();
+                    return Entry(far ? far2 : near).AssemblyPose.Position;
+                },
+                () => Az(90),
+                text => Check(text.Contains("surface") && text.Contains("copies=1"), $"{key}: the thermometer must lie on a side tank with one copy: {text}"));
+            Do(() =>
+            {
+                var report = new List<string>();
+                var sensors = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == "sensorThermometer").ToList();
+                var tanks = Enumerable.Range(1, Editor.Draft.Entries.Count - 1).Where(i => Entry(i).PartName == "fuelTank").ToList();
+                Check(sensors.Count == 2 && tanks.Count == 2, $"{key}: two thermometers and two side tanks expected, got {sensors.Count} and {tanks.Count}");
+                if (sensors.Count != 2 || tanks.Count != 2)
+                    return;
+                var parents = sensors.Select(i => Entry(i).ParentEntryId).Distinct().ToList();
+                Check(parents.Count == 2, $"{key}: the thermometers must stand one on each side tank");
+                var pa = Entry(tanks[0]).AssemblyPose.Position;
+                var pb = Entry(tanks[1]).AssemblyPose.Position;
+                var mid = (pa + pb) * 0.5;
+                var s0 = Entry(sensors[0]).AssemblyPose.Position;
+                var s1 = Entry(sensors[1]).AssemblyPose.Position;
+                var want = new Vec3(2 * mid.X - s0.X, s0.Y, 2 * mid.Z - s0.Z);
+                var err = (want - s1).Magnitude;
+                var sideZ0 = s0.Z - Entry(tanks.First(t => Entry(t).EntryId == Entry(sensors[0]).ParentEntryId)).AssemblyPose.Position.Z;
+                var sideZ1 = s1.Z - Entry(tanks.First(t => Entry(t).EntryId == Entry(sensors[1]).ParentEntryId)).AssemblyPose.Position.Z;
+                report.Add($"thermometer offsets in Z from their tanks: {sideZ0:F4} and {sideZ1:F4} (opposite signs: front and back); point-reflection error {err * 1000.0:F4} mm");
+                Check(err < 1e-6, $"{key}: the thermometer pair must be the point reflection about the vessel axis ({err:E2} m off)");
+                Check(sideZ0 * sideZ1 < 0 && Math.Abs(sideZ0) > 0.1, $"{key}: one thermometer on the near face of its tank and one on the far face (Z offsets {sideZ0:F3}, {sideZ1:F3})");
+                for (var k = 0; k < 2; k++)
+                {
+                    var holder = Editor.Scene.HolderAt(sensors[k])!;
+                    var drawn = Editor.Scene.Frames.ToAssembly(holder.GlobalTransform.Origin);
+                    var gap = (drawn - Entry(sensors[k]).AssemblyPose.Position).Magnitude;
+                    report.Add($"thermometer {k}: drawn holder {gap * 1000.0:F3} mm from the draft's pose");
+                    Check(gap < Sym638Tolerance, $"{key}: the drawn thermometer {k} must sit at the draft's pose ({gap * 1000.0:F3} mm)");
+                }
+                _fixes["sym1510-" + key] = report;
+                Editor.Placement.Cancel();
+            });
+            if (shots)
+            {
+                Do(() => Aim(Entry(0).AssemblyPose.Position, Az(90), 9.0));
+                Add(() => _stepSeconds > 0.4);
+                Do(() => Shot($"editor-1510-{key}-front{_shotSuffix}.png"));
+                Do(() => Aim(Entry(0).AssemblyPose.Position, Az(-90), 9.0));
+                Add(() => _stepSeconds > 0.4);
+                Do(() => Shot($"editor-1510-{key}-back{_shotSuffix}.png"));
             }
         }
     }
