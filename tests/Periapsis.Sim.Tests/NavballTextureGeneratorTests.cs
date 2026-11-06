@@ -132,3 +132,30 @@ public class NavballTextureGeneratorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => NavballTextureGenerator.Generate(32, 16, NavballTextureGenerator.NavballPalette.Default));
     }
 }
+
+public class NavballNorthLineTests
+{
+    [Fact]
+    public void North_meridian_is_drawn_in_the_north_colour_and_no_other_heading_has_it()
+    {
+        const int w = 512, h = 256;
+        var p = NavballTextureGenerator.NavballPalette.Default;
+        var data = NavballTextureGenerator.Generate(w, h, p);
+        bool IsNorth(double heading, double pitch)
+        {
+            var x = (int)(NavballTextureGenerator.LongitudeOfHeading(heading) / 360.0 * w);
+            var y = (int)((pitch + 90.0) / 180.0 * h);
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                var i = (y * w + x + dx) * 4;
+                // Red-ish: well above the sky's red and below the sky's and the white ink's green.
+                if (data[i] / 255.0 > 0.55 && data[i + 1] / 255.0 < 0.55)
+                    return true;
+            }
+            return false;
+        }
+        Assert.True(IsNorth(0, 15) || IsNorth(0, 25) || IsNorth(0, 35) || IsNorth(0, 45) || IsNorth(0, 65));
+        Assert.False(IsNorth(90, 45) || IsNorth(90, 55));
+        Assert.False(IsNorth(180, 45));
+    }
+}

@@ -64,6 +64,7 @@ public static class NavballTextureGenerator
             throw new ArgumentOutOfRangeException(nameof(width), "map too small");
         var canvas = new Canvas(width, height);
         canvas.FillBase(palette);
+        DrawNorthMeridian(canvas, palette);
         DrawPitchLadder(canvas, palette);
         DrawHorizon(canvas, palette);
         DrawPoles(canvas, palette);
@@ -77,6 +78,12 @@ public static class NavballTextureGenerator
     private const double TextStrokeHalfDegrees = 0.4;
     // The ribbon's text keeps clear of the +-10 degree ladder lines: it spans 3.8 to 3.8 + TextHeightDegrees from the horizon.
     private const double RibbonGapDegrees = 3.8;
+
+    /// <summary>Plan 1512: north is marked by a clear line from the horizon up to the pole along heading 000, in the north colour (no other heading line has it).</summary>
+    private static void DrawNorthMeridian(Canvas c, NavballPalette p) =>
+        c.Segment(LongitudeOfHeading(0), 0.0, LongitudeOfHeading(0), 88.0, NorthLineHalfWidthDegrees, p.North, 1f);
+
+    private const double NorthLineHalfWidthDegrees = 0.45;
 
     private static void DrawHorizon(Canvas c, NavballPalette p)
     {
@@ -124,7 +131,8 @@ public static class NavballTextureGenerator
             {
                 var lon = LongitudeOfHeading(heading);
                 c.Segment(lon - half, pitch, lon + half, pitch, PitchLineHalfWidthDegrees * (major ? 1.5 : 1.0), p.Ink, 1f);
-                if (abs >= 20 && abs <= 70 && (major || heading % 90 == 0))
+                // Plan 1512: the 60 ring is crowded (its lines are widest), so it carries every other number.
+                if (abs >= 20 && abs <= 70 && (major || heading % 90 == 0) && (abs != 60 || heading % 60 == 0))
                 {
                     // The number sits just above the line, widened by 1 / cos like everything on that row. Not on the +-10 lines: the ribbon's text is there.
                     c.Text(abs.ToString(System.Globalization.CultureInfo.InvariantCulture), lon, pitch + 0.9, TextHeightDegrees, p.Ink, 1.0 / cos);

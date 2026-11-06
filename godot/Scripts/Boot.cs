@@ -2543,6 +2543,11 @@ public partial class Boot : Node3D
         if (snapshot is not { } hud) return;
         _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
 
+        if (_hud.Navball is { } navballView)
+        {
+            navballView.BlendAlpha = _session.RenderBlendAlpha;
+            navballView.TickCounter = _session.PhysicsTicksTotal;
+        }
         // The resource summary is built only while the panel is open: it is only needed to draw it.
         _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
             _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);

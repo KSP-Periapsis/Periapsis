@@ -258,6 +258,14 @@ public sealed partial class NavballView : Control
     /// <summary>The harness's own attitude (frame-local forward and up) instead of the snapshot's, to photograph the ball at attitudes the pad cannot give; null in play.</summary>
     public (Vec3 Forward, Vec3 Up)? PreviewAttitude { get; set; }
 
+    /// <summary>Plan 1512: the 3D view's blend alpha between the last two physics ticks (null: draw the snapshot as it is).</summary>
+    public double? BlendAlpha { get; set; }
+
+    /// <summary>Plan 1512: the session's tick counter, which says when a new tick arrived.</summary>
+    public long TickCounter { get; set; }
+
+    private readonly NavballSmoother _smoother = new();
+
     /// <summary>The ball-local direction (mesh coordinates) that lies under the reticle at the ball's present pose.</summary>
     public Vector3 BallLocalUnderReticle() => (_ball.Basis.Inverse() * Vector3.Back).Normalized();
 
@@ -313,7 +321,9 @@ public sealed partial class NavballView : Control
         UpdateBallResolution();
         PollSharpMap();
         // A degenerate attitude pair holds the previous orientation: ball and markers stay together.
-        var (attitudeForward, attitudeUp) = PreviewAttitude ?? (snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame);
+        // Plan 1512: ball and markers are drawn between the last two physics ticks, as the 3D view is, so a low tick rate does not step them.
+        var smooth = _smoother.Smooth(new NavballSmoother.Inputs(snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame, snapshot.NavReference), TickCounter, PreviewAttitude is null ? BlendAlpha : null);
+        var (attitudeForward, attitudeUp) = PreviewAttitude ?? (smooth.Forward, smooth.Up);
         if (NavballPose.TryOrientation(attitudeForward, attitudeUp, out var orientation))
             _orientation = orientation;
         // Plan 1487: the ball's own world is drawn when something in it changed (a craft that holds its attitude re-drew the same 4x multisampled picture every frame), and once a second whatever happened.
@@ -327,7 +337,7 @@ public sealed partial class NavballView : Control
             _ballDirty = true;
         }
 
-        var frame = snapshot.NavReference;
+        var frame = smooth.Frame;
         _viewMode = snapshot.EffectiveViewMode;
         Place(NavballSymbols.Symbol.Prograde, frame, frame.Prograde);
         Place(NavballSymbols.Symbol.Retrograde, frame, frame.Retrograde);
