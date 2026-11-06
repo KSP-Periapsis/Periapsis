@@ -352,7 +352,11 @@ public sealed partial class PartWindowModel
                 m.Info.Add(new PartWindowInfoRow("Temp", TempText(info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0)));
         }
         if (info.Engine.HasValue)
+        {
             m.Info.Add(new PartWindowInfoRow("Engine", EngineText(info.Engine.Value)));
+            if (info.Engine.Value.GimbalText is { } gimbal)
+                m.Info.Add(new PartWindowInfoRow("Gimbal", Periapsis.Data.Localization.OwnText.Get("#PERI_pi_gimbal") + " " + gimbal));
+        }
         if (info.ParachutePhase.HasValue)
         {
             m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));

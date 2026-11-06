@@ -112,27 +112,6 @@ public sealed partial class MapView : Node3D
 
     private double _lastUpdateTicksMs;
 
-    /// <summary>Plan 1482: the shortest time between two lock notices of the map (a click on a locked control repeats it; the toast must not pile up).</summary>
-    public const double LockNoticeDebounceSeconds = 6.0;
-
-    private double _lastLockNoticeSeconds = double.NegativeInfinity;
-
-    /// <summary>Plan 1482: how many lock notices the map has posted (the harness reads it).</summary>
-    public int LockNoticesPosted { get; private set; }
-
-    /// <summary>Plan 1482: posts the notice for a click on a control the buildings lock (null when nothing is locked), at most once per <see cref="LockNoticeDebounceSeconds"/>; true when it was posted.</summary>
-    public bool PostLockNotice()
-    {
-        var body = _session.MapLockNotice() ?? _session.ManeuverFacilityRefusal();
-        var now = Time.GetTicksMsec() / 1000.0;
-        if (body is null || now - _lastLockNoticeSeconds < LockNoticeDebounceSeconds)
-            return false;
-        _lastLockNoticeSeconds = now;
-        LockNoticesPosted++;
-        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, DemoFreePlaySession.MapLockTitle, body, toast: true);
-        return true;
-    }
-
     /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_NODE_DRAG_OLD=1</c> drags a node with the old cadence (a rebuild every 200 ms at full quality, the handle on the lagging planned orbit).</summary>
     public static bool LegacyNodeDrag { get; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_OLD") == "1";
 
@@ -253,9 +232,7 @@ public sealed partial class MapView : Node3D
             _menu.Close();
             var nodeRefusal = _session.ManeuverFacilityRefusal();
             _pathMenu.OpenAt(position, ut, _session.UniversalTime, nodeRefusal);
-            // Plan 1370: the disabled button showed its reason only as a tooltip; the click says it too. Plan 1482: the same notice now says what else the building locks, and once per few seconds.
-            if (nodeRefusal is not null)
-                PostLockNotice();
+            // Plan 1514: a click on the path of a locked map posts no toast; the disabled button's tooltip says what it needs.
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
         CreateTargetMenu(); // Plan 416

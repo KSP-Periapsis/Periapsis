@@ -109,18 +109,14 @@ public sealed partial class MapCheck
                 var menu = _map.PathMenu;
                 _report["lockAfterFirstClick"] = new Dictionary<string, object?>
                 {
-                    ["noticesPosted"] = _map.LockNoticesPosted, ["messages"] = LockNoticeMessages(), ["menuVisible"] = menu.Visible,
+                    ["messages"] = LockNoticeMessages(), ["menuVisible"] = menu.Visible,
                     ["addNodeDisabled"] = menu.AddNodeButton.Disabled, ["addNodeTooltip"] = menu.AddNodeButton.TooltipText,
                 };
-                if (_map.LockNoticesPosted != 1 || LockNoticeMessages() != 1)
-                    Fail("a click on the path of a locked map must post exactly one notice (posted " + _map.LockNoticesPosted + ", messages " + LockNoticeMessages() + ")");
+                // Plan 1514: no toast for a path click on a locked map; the disabled button's tooltip is the reason.
+                if (LockNoticeMessages() != 0)
+                    Fail("a click on the path of a locked map must post no notice (messages " + LockNoticeMessages() + ")");
                 if (!menu.Visible || !menu.AddNodeButton.Disabled || menu.AddNodeButton.TooltipText.Length == 0)
                     Fail("the path menu must open with Add manoeuvre node off and its reason as the tooltip");
-                // The notice's text: names the buildings, the levels and the level that opens patched conics.
-                var text = _session.Messages.NewestFirst().FirstOrDefault(m => m.Title == DemoFreePlaySession.MapLockTitle)?.Body ?? "";
-                _report["lockNoticeText"] = text;
-                if (!text.Contains("Tracking Station") || !text.Contains("Mission Control") || !text.Contains("level 2"))
-                    Fail("the notice does not name the buildings and the level: " + text);
                 ClickAt(_lnPoint);
                 _nextAt = t + 0.4;
                 _step = 303;
@@ -128,9 +124,9 @@ public sealed partial class MapCheck
             }
             case 303:
             {
-                _report["lockAfterSecondClick"] = new Dictionary<string, object?> { ["noticesPosted"] = _map.LockNoticesPosted, ["messages"] = LockNoticeMessages() };
-                if (_map.LockNoticesPosted != 1 || LockNoticeMessages() != 1)
-                    Fail("a second click inside the debounce window must post no more (posted " + _map.LockNoticesPosted + ")");
+                _report["lockAfterSecondClick"] = new Dictionary<string, object?> { ["messages"] = LockNoticeMessages() };
+                if (LockNoticeMessages() != 0)
+                    Fail("a second click must post no notice either");
                 _nextAt = t + 0.3;
                 _step = 304;
                 break;

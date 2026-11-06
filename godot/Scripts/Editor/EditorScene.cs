@@ -654,12 +654,15 @@ void fragment() {
     public Aabb? CraftBounds()
     {
         Aabb? total = null;
-        foreach (var mesh in PlacedMeshes())
+        for (var i = 0; i < _holders.Count; i++)
         {
-            if (IsClampPiece(mesh))
-                continue;
-            var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
-            total = total is { } t ? t.Merge(box) : box;
+            if (i < _clamps.Count && _clamps[i] is not null)
+                continue; // plan 1514: a launch clamp part is left out of the size readout and the size limits altogether
+            foreach (var mesh in EditorPartModels.Meshes(_holders[i]))
+            {
+                var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+                total = total is { } t ? t.Merge(box) : box;
+            }
         }
         return total;
     }

@@ -138,4 +138,21 @@ public class PartInfoLines554Tests
         Assert.Contains("ElectricCharge 50 units", lines);
         Assert.Contains("Max temperature 1,200 K", lines);
     }
+
+    private static IReadOnlyList<string> EngineLines(string gimbalModule) => PartInfoLines.For(PartDefinition.Parse("""
+        PART
+        {
+            name = eng
+            mass = 1
+            MODULE { name = ModuleEngines
+                maxThrust = 100 }
+        """ + gimbalModule + "}"), "Engine");
+
+    [Fact]
+    public void Engine_shows_gimbal_range_and_zero_when_fixed()
+    {
+        Assert.Contains("Gimbal 3°", EngineLines("MODULE { name = ModuleGimbal\n gimbalRange = 3 }"));
+        Assert.Contains("Gimbal 0°", EngineLines(""));
+        Assert.Contains("Gimbal 4° / 1.5°", EngineLines("MODULE { name = ModuleGimbal\n gimbalRangeXP = 4\n gimbalRangeXN = 4\n gimbalRangeYP = 1.5\n gimbalRangeYN = 1.5 }"));
+    }
 }

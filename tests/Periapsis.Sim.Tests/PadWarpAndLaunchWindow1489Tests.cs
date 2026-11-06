@@ -3,6 +3,7 @@
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Vessel;
 using Xunit;
 using SimWorld = Periapsis.Sim.World.World;
 
@@ -131,6 +132,29 @@ public sealed class PadWarpAndLaunchWindow1489Tests
             Assert.NotEqual(previousPhase, phase);
             previousPhase = phase;
         }
+    }
+
+    [Fact]
+    public void Warp_to_a_launch_window_drops_to_1x_before_the_window_never_past_it()
+    {
+        var session = OnPad();
+        session.Step(1.0 / 30.0);
+        Assert.True(session.IsLanded);
+        session.World.AddVessel(new RailsVessel(2, new OrbitalElements(R + 160000, 0.0, 0.0, 0.0, 0.0, 90.0 * System.Math.PI / 180.0, 0.0, 2), session.UniversalTime, "Target"));
+        Assert.Null(session.SetTarget(session.World.Vessels.Count - 1));
+        var window = session.PadRendezvousNow()!.Value.Best!.Value.UniversalTime;
+        Assert.True(window - session.UniversalTime > 200.0, "the window should be well ahead");
+
+        var granted = 100.0;
+        while (granted > 1.0 + 1e-9)
+        {
+            granted = session.ClampWarpRate(100.0);
+            Assert.True(window - session.UniversalTime > 0.0, $"warp passed the window: granted {granted}, ut {session.UniversalTime}, window {window}, now best {session.PadRendezvousNow()?.Best?.UniversalTime}, landed {session.IsLanded}");
+            session.Step(0.05 * granted, granted);
+        }
+        var left = window - session.UniversalTime;
+        Assert.InRange(left, 10.0, 60.0); // stepped down at the same lead as a manoeuvre burn (at least 10 s, half a second of wall time at the rate)
+        Assert.Contains("launch window", session.WarpRefusalReason);
     }
 
     [Fact]

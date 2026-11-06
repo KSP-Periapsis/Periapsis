@@ -219,7 +219,7 @@ public sealed partial class DemoFreePlaySession
 
         var ecRate = DemoEngineModule.ElectricChargeRateAtFullThrust(def, _resourceDensities);
         var modeId = stockSpec is not null && EngineModes.IsMultiMode(def) ? stockSpec.EngineId : null;
-        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate, modeId, jetScale, isJet, airless);
+        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate, modeId, jetScale, isJet, airless, Periapsis.Data.Parts.PartInfoLines.GimbalRangeText(def));
     }
 
     private bool IsStarved()

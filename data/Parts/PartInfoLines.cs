@@ -67,7 +67,7 @@ public static class PartInfoLines
         }
 
         foreach (var module in node.Nodes.Where(n => n.Name == "MODULE"))
-            AddModule(rows, module);
+            AddModule(rows, module, node);
         var origin = part.Origin == Periapsis.Data.Content.ModOrigin.StockLabel ? T("#PERI_pi_origin_stock") : part.Origin;
         return new PartInfoCard(title, origin, rows);
     }
@@ -75,7 +75,7 @@ public static class PartInfoLines
     /// <summary>The lines as one block of text.</summary>
     public static string Text(PartDefinition part, string title, string? costText = null) => string.Join("\n", For(part, title, costText));
 
-    private static void AddModule(List<PartInfoRow> rows, ConfigNode module)
+    private static void AddModule(List<PartInfoRow> rows, ConfigNode module, ConfigNode partNode)
     {
         switch (First(module, "name"))
         {
@@ -91,6 +91,7 @@ public static class PartInfoLines
                     if (vac is not null)
                         rows.Add(new(T("#PERI_pi_isp"), asl is null ? Txt.Get("#PERI_pi_isp_vac", F(vac.Value, 0)) : Txt.Get("#PERI_pi_isp_both", F(vac.Value, 0), F(asl.Value, 0))));
                 }
+                rows.Add(new(T("#PERI_pi_gimbal"), GimbalText(partNode)));
                 var props = module.Nodes.Where(n => n.Name == "PROPELLANT").Select(p => First(p, "name")).Where(n => n is not null).ToList();
                 if (props.Count > 0)
                     rows.Add(new(T("#PERI_pi_burns"), string.Join(", ", props)));
@@ -171,6 +172,28 @@ public static class PartInfoLines
             return null;
         var first = profiles.Split(',')[0].Trim();
         return first.StartsWith("size", StringComparison.OrdinalIgnoreCase) && first.Length > 4 ? first.Substring(4) : first.Equals("srf", StringComparison.OrdinalIgnoreCase) ? T("#PERI_pi_surface") : first;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConfigNode, string> GimbalTexts = new();
+
+    /// <summary>Plan 1514: the gimbal range of a part's engine in degrees, "0°" with no gimbal module; the X and Y ranges are both shown when they differ. Read once per part definition.</summary>
+    private static string GimbalText(ConfigNode part) => GimbalTexts.GetValue(part, ReadGimbal);
+
+    /// <summary>The gimbal range text of a part definition (plan 1514).</summary>
+    public static string GimbalRangeText(PartDefinition part) => GimbalText(part.SourceNode);
+
+    private static string ReadGimbal(ConfigNode part)
+    {
+        double x = 0, y = 0;
+        foreach (var module in part.Nodes.Where(n => n.Name == "MODULE" && First(n, "name") == "ModuleGimbal"))
+        {
+            var all = Number(module, "gimbalRange");
+            var px = Math.Max(Number(module, "gimbalRangeXP") ?? 0, Number(module, "gimbalRangeXN") ?? 0);
+            var py = Math.Max(Number(module, "gimbalRangeYP") ?? 0, Number(module, "gimbalRangeYN") ?? 0);
+            x = Math.Max(x, px > 0 ? px : all ?? 0);
+            y = Math.Max(y, py > 0 ? py : all ?? 0);
+        }
+        return Math.Abs(x - y) < 1e-9 ? F(x, 1) + "°" : F(x, 1) + "° / " + F(y, 1) + "°";
     }
 
     private static string? First(ConfigNode node, string key)

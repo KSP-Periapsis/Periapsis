@@ -34,7 +34,9 @@ public readonly record struct PartEngineInfo(
     /// <summary>Plan 368: true for an engine whose thrust follows a jet curve.</summary>
     bool IsJet = false,
     /// <summary>Plan 369: the engine is flamed out because the air is too thin (<see cref="Periapsis.Sim.Resources.JetFlameout"/>), not because its propellant is gone.</summary>
-    bool ThinAirFlameout = false);
+    bool ThinAirFlameout = false,
+    /// <summary>Plan 1514: the gimbal range in degrees as text; null when not read.</summary>
+    string? GimbalText = null);
 
 /// <summary>
 /// Read-only snapshot of one part's state, built on demand for an open window (plan 072).

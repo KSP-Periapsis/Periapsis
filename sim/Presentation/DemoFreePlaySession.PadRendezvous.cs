@@ -17,7 +17,7 @@ public sealed partial class DemoFreePlaySession
     /// Plan 738: the launch windows to the vessel target, or null unless the controlled vessel is landed and the target is a vessel in a closed orbit about the same body. Cached; refreshed about four times a
     /// second of wall-clock time and at once when the target changes.
     /// </summary>
-    internal PadRendezvous.Result? PadRendezvousNow()
+    public PadRendezvous.Result? PadRendezvousNow()
     {
         if (!IsLanded || TargetVesselIndex is not int index || index < 0 || index >= World.Vessels.Count || index == PrimaryVesselIndex
             || !TryGetPrimaryRelativeState(out var self, out var body) || World.Vessels[index].Vessel is not { } target

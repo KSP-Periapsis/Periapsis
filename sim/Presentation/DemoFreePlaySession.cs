@@ -946,6 +946,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     private double _warpStoppedForNodeUt = double.NaN;
+    private double _warpStoppedForLaunchUt = double.NaN;
 
     /// <summary>Last commanded / integrated controls (seeded at create, updated by <see cref="Step"/>).</summary>
     public FlightControls CurrentControls => _controls;
@@ -5409,6 +5410,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return rate;
     }
 
+    /// <summary>The warp-stop rule of a manoeuvre burn and a launch window: true when the event is within 10 s or half a second of wall time at the requested rate (so a high rate steps down before it, never past it).</summary>
+    private bool WarpStopDue(double eventUt, double requestedRate) =>
+        eventUt - World.UniversalTime < System.Math.Max(10.0, requestedRate * 0.5);
+
     private double ClampWarpRateCore(double requestedRate)
     {
         // Plan 1391: the rate falls as an alarm nears (the original's warp safety multiplier) and is 1x by the alarm, so the warp stops at it.
@@ -5450,9 +5455,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 // Compute burn start from the burn duration estimate.
                 var burnStartUt = ManoeuvreBurnStartUt(node);
 
-                var timeToBurnStart = burnStartUt - now;
-                var window = System.Math.Max(10.0, requestedRate * 0.5);
-                if (timeToBurnStart < window)
+                if (WarpStopDue(burnStartUt, requestedRate))
                 {
                     _warpStoppedForNodeUt = node.UniversalTime;
                     WarpRefusalReason = "Time warp stopped before the manoeuvre burn";
@@ -5460,6 +5463,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 }
                 break; // only the next upcoming node matters
             }
+        }
+
+        // Plan 1514: the pad's countdown to a launch window to a target in orbit stops the warp the same way (10 s lead, stepping down early enough that a high rate cannot overshoot), once per window.
+        if (IsLanded && PadRendezvousNow() is { Best: { } launch } && launch.UniversalTime > World.UniversalTime
+            && !(System.Math.Abs(_warpStoppedForLaunchUt - launch.UniversalTime) < 1e-6) && WarpStopDue(launch.UniversalTime, requestedRate))
+        {
+            _warpStoppedForLaunchUt = launch.UniversalTime;
+            WarpRefusalReason = "Time warp stopped before the launch window";
+            return 1.0;
         }
 
         if (TimeWarp.AllowsPhysics(requestedRate))
