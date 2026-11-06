@@ -227,6 +227,27 @@ public sealed partial class DemoFreePlaySession
         return -1;
     }
 
+    /// <summary>
+    /// Plan 1511: true when <paramref name="entry"/> is the person or craft an accepted rescue (or part-recovery) contract strands, found the way <see cref="StrandedVesselIndex"/> finds it but for any
+    /// vessel record (a load decides the active vessel before the records are in the world). Such a vessel is the contract's, never chosen as the controlled vessel by a load.
+    /// </summary>
+    public bool IsContractStranded(WorldVessel entry)
+    {
+        if (!ContractsActive || entry.Kind is not (VesselKind.Eva or VesselKind.Craft))
+            return false;
+        foreach (var contract in Contracts!.Active)
+        {
+            if (contract.SpawnedPartId is { } partId && HoldsPart(entry, partId))
+                return true;
+            foreach (var key in new[] { contract.SpawnedPerson, contract.SpawnedPartId is null ? contract.SpawnedPartVessel : null })
+            {
+                if (!string.IsNullOrEmpty(key) && string.Equals(entry.Vessel.Name, key, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Plan 814: how close, in metres, one of the player's vessels must be for a stranded vessel to become the player's (rendezvous or boarding range): 300 m, the owner's recollection of the original (2026-11-01).</summary>
     public double StrandedOwnedWithinMetres { get; set; } = 300.0;
 

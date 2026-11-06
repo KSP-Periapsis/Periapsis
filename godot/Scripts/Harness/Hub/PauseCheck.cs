@@ -247,14 +247,9 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         DoThenWait(() => FlowCheckInput.Key(Key.F5, true), 2);
         DoThenWait(() => FlowCheckInput.Key(Key.F5, false), 3);
         Do(CheckQuicksave);
-        Do(() => _oldFlight = Flight);
-        DoThenWait(() => FlowCheckInput.Key(Key.F9, true), 2);
-        DoThenWait(() => FlowCheckInput.Key(Key.F9, false), 2);
-        WaitUntil(NewFlightReady, 120, "the quickload");
-        WaitSeconds(2.0);
-        Do(CheckLoadedRecord);
+        // Plan 1160 made a loaded flight forget its revert, so the F9 reload that used to sit here (and its record check) is gone; the quickload is covered by the load cases below.
 
-        // D. Revert to VAB from the loaded flight: the editor opens with the same craft.
+        // D. Revert to VAB from the flight: the editor opens with the same craft.
         DoThenWait(PressEscape, 3);
         Do(CheckPauseWithReverts);
         DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RevertToEditorButton), 3);
@@ -489,11 +484,12 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Do(CheckLoadListing);
 
         // Each kind, loaded from the pause menu over a poisoned career file.
-        LoadCase(GameFolder.Autosave3Name, 1001, hub: false, fromHub: true);
-        LoadCase(GameFolder.QuicksaveName, 2000, hub: false, fromHub: false);
+        // Plan 1511: the autosaves (the persistent save included) enter the space centre whatever scene they were written in; a quicksave and a named save resume their flight.
+        LoadCase(GameFolder.Autosave3Name, 1001, hub: true, fromHub: true);
+        LoadCase(GameFolder.Autosave2Name, 1002, hub: true, fromHub: true);
+        LoadCase(GameFolder.PersistentName, 1003, hub: true, fromHub: true);
+        LoadCase(GameFolder.QuicksaveName, 2000, hub: false, fromHub: true);
         LoadCase(LoadNamedClean, 3000, hub: false, fromHub: false);
-        LoadCase(GameFolder.PersistentName, 1003, hub: true, fromHub: false);
-        LoadCase(GameFolder.Autosave2Name, 1002, hub: false, fromHub: true);
 
         // Cancel on the question changes nothing.
         WaitSeconds(2.5);
@@ -720,19 +716,6 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Check(text.Contains("PERIAPSIS_REVERT", StringComparison.Ordinal), "the quicksave must hold the revert record");
     }
 
-    private void CheckLoadedRecord()
-    {
-        var session = Flight.Session!;
-        var record = session.Revert;
-        _report["loadedRecordPresent"] = record is not null;
-        Check(record is not null, "a flight loaded from a save with the record must be revertable");
-        if (record is null)
-            return;
-        Check(record.CraftText == _launchText, "the loaded record must hold the craft as launched");
-        Check(Math.Abs(record.LaunchUt - _launchUt) < 1e-6, $"the loaded record's launch UT must be {_launchUt:F2}, got {record.LaunchUt:F2}");
-        Check(record.Facility == "VAB" && record.Site == "Pad", "the loaded record must say VAB and Pad");
-    }
-
     private const string Plan393Name = "Plan393 Craft";
     private string? _savedPath393;
     private string? _flag393;
@@ -906,9 +889,12 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
     {
         var text = _folder.ReadSavePointSfs(_slug, GameFolder.PersistentName) ?? "";
         var at = text.IndexOf("PERIAPSIS_REVERT", StringComparison.Ordinal);
-        Check(at >= 0, "the game's save must hold a revert record before it is cut out");
+        _report["persistentHeldRevertBeforeCut"] = at >= 0; // plan 1511: the autosave no longer always carries one; a save without it is an old save already
         if (at < 0)
+        {
+            _folder.WriteSavePoint(_slug, "pre324", text, new GameSave(Flight.Session!.UniversalTime, 1, "Flight"));
             return;
+        }
         var open = text.IndexOf('{', at);
         var depth = 0;
         var end = open;

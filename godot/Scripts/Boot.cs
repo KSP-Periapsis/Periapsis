@@ -766,7 +766,8 @@ public partial class Boot : Node3D
                     _session.ForgetRevert(); // plan 1160: a loaded save has no revert to launch or to the building, whatever it was written with
                     Restored = QuickSaveExpectation.Capture(_session);
                     // Plan 788: a game saved in the space centre resumes there, with whatever vessels it holds kept behind the hub.
-                    if (resumed.HoldsNoVessel || resumeContent.SavedInSpaceCentre)
+                    // Plan 1511: and loading the running game (the persistent save, the autosaves) enters the space centre too; only a quicksave or a named save resumes its flight.
+                    if (LoadDestination.Decide(resumePoint, resumeContent.SavedInSpaceCentre, resumed.HoldsNoVessel) == LoadScene.SpaceCentre)
                         startInHub = true;
                 }
                 catch (Exception ex)

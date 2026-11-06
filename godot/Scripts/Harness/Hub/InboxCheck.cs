@@ -377,6 +377,9 @@ public sealed partial class InboxCheck : Node, IBootFlowCheck
         Do(() => { _unreadBeforeSave = Session.Messages.UnreadCount; _titlesBefore = Titles(Session.Messages.NewestFirst()); });
         Do(() => _oldFlight = Flight);
         Do(() => _flow.StartFlight(new BootRequest(_flow.InstallRoot, _flow.SavesRoot, _slug, GameFolder.PersistentName, null)));
+        // Plan 1511: loading the running game enters the space centre; the flight comes back with Resume.
+        WaitUntil(() => _flow.Flight is { HubActive: true } f && !ReferenceEquals(f, _oldFlight) && f.Hub is not null && _stepSeconds > 2.0, 240, "the game loaded into the space centre");
+        DoThenWait(() => (Flight.Hub!.View.FindChild("ResumeFlight", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed), 4);
         WaitUntil(NewFlightReady, 240, "the game loaded again");
         Do(() =>
         {

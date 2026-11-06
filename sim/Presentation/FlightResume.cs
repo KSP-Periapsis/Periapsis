@@ -57,7 +57,7 @@ public static class FlightResume
         // used to become the active vessel. The flyable vessels go first in their saved order, the rest after them.
         // Plan 626: and never debris (a craft with no pod or core): the craft last controlled, else the space centre.
         var missingReports = new List<Periapsis.Sim.Craft.MissingPartsReport>();
-        bool CanBePrimaryHere(Periapsis.Sim.World.WorldVessel v) => CanBePrimary(v) && !session.IsUncontrollableEntry(v);
+        bool CanBePrimaryHere(Periapsis.Sim.World.WorldVessel v) => CanBePrimary(v) && !session.IsUncontrollableEntry(v) && !session.IsContractStranded(v); // plan 1511: and never the person or craft a contract strands
         var ordered = loadedWorld.Vessels.Where(v => CanBePrimaryHere(v)).Concat(loadedWorld.Vessels.Where(v => !CanBePrimaryHere(v))).ToList();
         foreach (var loadedVessel in ordered)
         {
