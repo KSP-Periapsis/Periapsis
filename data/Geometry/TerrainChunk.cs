@@ -85,8 +85,94 @@ public static class TerrainChunk
     /// would show as a see-through wall, and the sphere-only edge mismatch between levels is
     /// the chord sag difference (under 0.2 m at level 5 on the home body).
     /// </summary>
-    public static MeshData GenerateWater(TerrainQuadtreeKey key, double bodyRadiusMetres) =>
-        Generate(key, bodyRadiusMetres, elevationMetresSampler: null, includeSkirt: false);
+    /// <remarks>
+    /// Plan 1499: sea is a sphere, so a chunk whose quads are short enough needs no 32 x 32 grid. <see cref="WaterStep"/> takes every second or fourth vertex of the grid where the chord sag
+    /// of the coarser quad stays under <paramref name="maxSagMetres"/> (0.25 m by default; 0 keeps the full grid). The kept vertices are exactly the full grid's, so the corners and the
+    /// coastline stay where they were; only the chunk's middle sags under the sphere by at most that much.
+    /// </remarks>
+    public static MeshData GenerateWater(TerrainQuadtreeKey key, double bodyRadiusMetres, double maxSagMetres = DefaultWaterSagMetres)
+    {
+        var step = WaterStep(key.Level, bodyRadiusMetres, maxSagMetres);
+        if (step == 1)
+            return Generate(key, bodyRadiusMetres, elevationMetresSampler: null, includeSkirt: false);
+        if (bodyRadiusMetres <= 0)
+            throw new ArgumentOutOfRangeException(nameof(bodyRadiusMetres), "must be positive");
+
+        GridOrigin(key, out double uStart, out double vStart, out double fullStep);
+        double edgeLen = TerrainQuadtree.NodeEdgeLength(key);
+        var centreDir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + edgeLen * 0.5, vStart + edgeLen * 0.5);
+        var centreWorld = centreDir * bodyRadiusMetres;
+        int quads = QuadsPerSide / step;
+        int side = quads + 1;
+        var positions = new Vec3d[side * side];
+        var uvs = new (double, double)[side * side];
+        for (int j = 0; j < side; j++)
+        {
+            for (int i = 0; i < side; i++)
+            {
+                var dir = TerrainQuadtree.CubeToSphereDir(key.Face, uStart + i * step * fullStep, vStart + j * step * fullStep);
+                positions[j * side + i] = dir * bodyRadiusMetres - centreWorld;
+                var (lat, lon) = LatLon(dir);
+                uvs[j * side + i] = EquirectUv(lat, lon);
+            }
+        }
+        return new MeshData(positions, centreWorld, uvs, WaterTriangles(key.Face, quads), new double[side * side], 0.0, 0.0);
+    }
+
+    /// <summary>Plan 1499: the largest sag, in metres, a water quad may have under the sea sphere (the chord of a quad of the coarser grid against the sphere; 0.25 m is under the terrain's own 0.3 m at 32 quads on level 5).</summary>
+    public const double DefaultWaterSagMetres = 0.25;
+
+    /// <summary>
+    /// Plan 1499: how many grid steps one water quad spans at <paramref name="level"/>: 4 (8 x 8 quads), 2 (16 x 16) or 1 (the full 32 x 32), the largest whose chord
+    /// sag is at most <paramref name="maxSagMetres"/>. The worst sag of a quad is at the middle of its diagonal (the triangles' shared edge): <c>c²/8R</c> for the diagonal chord
+    /// <c>c</c> = the quad's edge times the square root of 2, the edge being the nominal arc 2R/2^level/32 times the step (the cube projection only ever shortens it).
+    /// A limit of 0 or less gives 1.
+    /// </summary>
+    public static int WaterStep(int level, double bodyRadiusMetres, double maxSagMetres)
+    {
+        if (maxSagMetres <= 0 || bodyRadiusMetres <= 0)
+            return 1;
+        double arc = 2.0 / (1L << level) * bodyRadiusMetres / QuadsPerSide;
+        foreach (var step in new[] { 4, 2 })
+        {
+            var chord = arc * step * Math.Sqrt(2.0);
+            if (chord * chord / (8.0 * bodyRadiusMetres) <= maxSagMetres)
+                return step;
+        }
+        return 1;
+    }
+
+    private static readonly int[]?[,] WaterTriangleCache = new int[]?[6, 3];
+
+    /// <summary>The index buffer of a coarser water grid (<paramref name="quads"/> 16 or 8 per side), shared per face and wound like the terrain's.</summary>
+    private static int[] WaterTriangles(int face, int quads)
+    {
+        int slot = quads == 16 ? 0 : quads == 8 ? 1 : 2;
+        if (WaterTriangleCache[face, slot] is { } cached)
+            return cached;
+        int side = quads + 1;
+        var reference = new Vec3d[side * side];
+        var key = new TerrainQuadtreeKey(face, 0, 0, 0);
+        GridOrigin(key, out double uStart, out double vStart, out double fullStep);
+        var centre = TerrainQuadtree.CubeToSphereDir(face, 0, 0);
+        double step = fullStep * (QuadsPerSide / quads);
+        for (int j = 0; j < side; j++)
+            for (int i = 0; i < side; i++)
+                reference[j * side + i] = TerrainQuadtree.CubeToSphereDir(face, uStart + i * step, vStart + j * step) - centre;
+        var triangles = new int[quads * quads * 6];
+        int at = 0;
+        for (int j = 0; j < quads; j++)
+        {
+            for (int i = 0; i < quads; i++)
+            {
+                int i00 = j * side + i, i10 = j * side + i + 1, i01 = (j + 1) * side + i, i11 = (j + 1) * side + i + 1;
+                EmitTriangle(reference, centre, triangles, ref at, i00, i10, i01);
+                EmitTriangle(reference, centre, triangles, ref at, i10, i11, i01);
+            }
+        }
+        WaterTriangleCache[face, slot] = triangles;
+        return triangles;
+    }
 
     /// <summary>
     /// Elevation in metres at each of the <see cref="GridVertexCount"/> grid vertices, row-major
@@ -289,21 +375,43 @@ public static class TerrainChunk
         return positions;
     }
 
-    private static int[] BuildTriangles(Vec3d[] positions, Vec3d centreWorld, bool includeSkirt)
+    private static readonly int[]?[,] DecimatedCache = new int[]?[6, 2];
+
+    /// <summary>
+    /// Plan 1499: the terrain index buffer (grid and skirt) of a chunk drawn with every <paramref name="step"/>th vertex, 2 (16 x 16 quads) or 4 (8 x 8); the vertices are the full chunk's, only the
+    /// triangles skip. Shared per face and winding like <see cref="SharedTriangles"/>; a step of 1 is that buffer.
+    /// </summary>
+    public static int[] DecimatedTriangles(int face, int step)
     {
-        int gridTriCount = QuadsPerSide * QuadsPerSide * 6;
-        int skirtTriCount = includeSkirt ? 4 * QuadsPerSide * 6 : 0;
+        if (step <= 1)
+            return SharedTriangles(face, true);
+        if (step != 2 && step != 4)
+            throw new ArgumentOutOfRangeException(nameof(step), step, "must be 1, 2 or 4");
+        var cached = DecimatedCache[face, step == 2 ? 0 : 1];
+        if (cached != null)
+            return cached;
+        var reference = BuildReferencePositions(face, true, out var centreWorld);
+        var triangles = BuildTriangles(reference, centreWorld, true, step);
+        DecimatedCache[face, step == 2 ? 0 : 1] = triangles;
+        return triangles;
+    }
+
+    private static int[] BuildTriangles(Vec3d[] positions, Vec3d centreWorld, bool includeSkirt, int step = 1)
+    {
+        int quads = QuadsPerSide / step;
+        int gridTriCount = quads * quads * 6;
+        int skirtTriCount = includeSkirt ? 4 * quads * 6 : 0;
         var triangles = new int[gridTriCount + skirtTriCount];
         int triIdx = 0;
 
-        for (int j = 0; j < QuadsPerSide; j++)
+        for (int j = 0; j < QuadsPerSide; j += step)
         {
-            for (int i = 0; i < QuadsPerSide; i++)
+            for (int i = 0; i < QuadsPerSide; i += step)
             {
                 int i00 = j * VertsPerSide + i;
-                int i10 = j * VertsPerSide + (i + 1);
-                int i01 = (j + 1) * VertsPerSide + i;
-                int i11 = (j + 1) * VertsPerSide + (i + 1);
+                int i10 = j * VertsPerSide + (i + step);
+                int i01 = (j + step) * VertsPerSide + i;
+                int i11 = (j + step) * VertsPerSide + (i + step);
 
                 EmitTriangle(positions, centreWorld, triangles, ref triIdx, i00, i10, i01);
                 EmitTriangle(positions, centreWorld, triangles, ref triIdx, i10, i11, i01);
@@ -313,19 +421,20 @@ public static class TerrainChunk
         if (!includeSkirt)
             return triangles;
 
-        for (int k = 0; k < QuadsPerSide; k++)
+        for (int k = 0; k < QuadsPerSide; k += step)
         {
+            int k1 = k + step;
             // South (row 0) and east (col 32).
-            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx, k, k + 1, SkirtIndex(0, k), SkirtIndex(0, k + 1));
+            EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx, k, k1, SkirtIndex(0, k), SkirtIndex(0, k1));
             EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
-                k * VertsPerSide + (VertsPerSide - 1), (k + 1) * VertsPerSide + (VertsPerSide - 1),
-                SkirtIndex(1, k), SkirtIndex(1, k + 1));
+                k * VertsPerSide + (VertsPerSide - 1), k1 * VertsPerSide + (VertsPerSide - 1),
+                SkirtIndex(1, k), SkirtIndex(1, k1));
             // North (row 32) and west (col 0).
             EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
-                (VertsPerSide - 1) * VertsPerSide + k, (VertsPerSide - 1) * VertsPerSide + k + 1,
-                SkirtIndex(2, k), SkirtIndex(2, k + 1));
+                (VertsPerSide - 1) * VertsPerSide + k, (VertsPerSide - 1) * VertsPerSide + k1,
+                SkirtIndex(2, k), SkirtIndex(2, k1));
             EmitSkirtQuad(positions, centreWorld, triangles, ref triIdx,
-                k * VertsPerSide, (k + 1) * VertsPerSide, SkirtIndex(3, k), SkirtIndex(3, k + 1));
+                k * VertsPerSide, k1 * VertsPerSide, SkirtIndex(3, k), SkirtIndex(3, k1));
         }
 
         return triangles;

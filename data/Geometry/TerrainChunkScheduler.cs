@@ -74,6 +74,7 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
     /// <param name="buildWater">Build sea-level water for chunks that dip below 0 m.</param>
     /// <param name="diskCache">Elevation grids across sessions; null to always sample.</param>
     /// <param name="workerCount">Build threads; 0 = <see cref="TerrainBuildQueue.DefaultWorkerCount"/>.</param>
+    /// <param name="waterMaxSagMetres">Plan 1499: the most a coarser water grid may sag under the sea sphere (0 keeps the full grid at every level).</param>
     public TerrainChunkScheduler(
         double bodyRadius,
         Func<double, double, double> elevationSampler,
@@ -85,7 +86,8 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
         int maxLevel = 13,
         bool buildWater = false,
         TerrainChunkCache? diskCache = null,
-        int workerCount = 0)
+        int workerCount = 0,
+        double waterMaxSagMetres = TerrainChunk.DefaultWaterSagMetres)
     {
         Guard.ThrowIfNull(upload);
         Guard.ThrowIfNull(release);
@@ -101,7 +103,7 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
         _queue = new TerrainBuildQueue(
             workerCount > 0 ? workerCount : TerrainBuildQueue.DefaultWorkerCount,
             bodyRadius, elevationSampler, diskCache, displacementScale,
-            key => SkirtDepthMetres(key, bodyRadius), buildWater);
+            key => SkirtDepthMetres(key, bodyRadius), buildWater, waterMaxSagMetres: waterMaxSagMetres);
     }
 
     /// <summary>

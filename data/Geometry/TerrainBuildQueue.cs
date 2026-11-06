@@ -52,6 +52,7 @@ public sealed class TerrainBuildQueue : IDisposable
     private readonly double _displacementScale;
     private readonly Func<TerrainQuadtreeKey, double> _skirtDepth;
     private readonly bool _buildWater;
+    private readonly double _waterMaxSag;
 
     private readonly ConcurrentDictionary<TerrainQuadtreeKey, byte> _pending = new();
     private readonly ConcurrentQueue<TerrainQuadtreeKey> _urgent = new();
@@ -87,7 +88,8 @@ public sealed class TerrainBuildQueue : IDisposable
         double displacementScale,
         Func<TerrainQuadtreeKey, double> skirtDepthMetres,
         bool buildWater,
-        ThreadPriority priority = ThreadPriority.BelowNormal)
+        ThreadPriority priority = ThreadPriority.BelowNormal,
+        double waterMaxSagMetres = TerrainChunk.DefaultWaterSagMetres)
     {
         if (workerCount < 1)
             throw new ArgumentOutOfRangeException(nameof(workerCount), "must be at least 1");
@@ -102,6 +104,7 @@ public sealed class TerrainBuildQueue : IDisposable
         _displacementScale = displacementScale;
         _skirtDepth = skirtDepthMetres;
         _buildWater = buildWater;
+        _waterMaxSag = waterMaxSagMetres;
 
         _workers = new Thread[workerCount];
         for (int i = 0; i < workerCount; i++)
@@ -207,7 +210,7 @@ public sealed class TerrainBuildQueue : IDisposable
         var terrain = TerrainChunk.Build(key, _bodyRadius, grid, _displacementScale, _skirtDepth(key),
             edgeRingElevationsMetres: TerrainChunk.SampleEdgeRing(key, _sampler));
         TerrainChunk.MeshData? water = _buildWater && terrain.MinElevationMetres < 0.0
-            ? TerrainChunk.GenerateWater(key, _bodyRadius)
+            ? TerrainChunk.GenerateWater(key, _bodyRadius, _waterMaxSag)
             : null;
         return new Result(key, terrain, water, diskHit);
     }

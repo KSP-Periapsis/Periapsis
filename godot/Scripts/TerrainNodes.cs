@@ -47,6 +47,13 @@ public sealed class TerrainNodes : IDisposable
         public TerrainChunk.MeshData Data;
         /// <summary>The edges (bit 0 south, 1 east, 2 north, 3 west) whose neighbour is one level coarser, as the mesh's normals were built for.</summary>
         public int CoarserEdges;
+        public TerrainQuadtreeKey Key;
+        /// <summary>Plan 1499: the index step the terrain mesh is drawn with (1 whole grid, 2 every second vertex, 4 every fourth).</summary>
+        public int Step = 1;
+        /// <summary>Plan 1499: the cap each mesh lies in (the unit direction of its centre in body-local space, the largest angle from it to a vertex, the largest radius), for the horizon test.</summary>
+        public (Vec3d Direction, double Angle, double MaxRadius) TerrainCap, WaterCap;
+        /// <summary>Plan 1499: hidden by the horizon cull now (the node's <c>Visible</c> is false).</summary>
+        public bool TerrainCulled, WaterCulled;
     }
 
     private readonly TerrainBakeSystem? _bake;
@@ -64,6 +71,61 @@ public sealed class TerrainNodes : IDisposable
     private Vector3 _lastCamera;
     private Vector3? _lastForward;
     private int _skippedUpdates;
+    private double _lastLodScale;
+    private int _lastLodPreset;
+    private bool _cullDirty;
+    private bool _cullActive;
+    private double _occluderRadius;
+    private double _lodFovDegrees, _lodViewportHeight, _lodScale;
+    private int _lodPreset = 2;
+
+    /// <summary>Plan 1499: <c>PERIAPSIS_TERRAIN_LOD=legacy</c> keeps the old distance rule and the full water grid (the before picture of the same build).</summary>
+    public static readonly bool LegacyLod = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_LOD") == "legacy";
+
+    /// <summary>Plan 1499: <c>PERIAPSIS_TERRAIN_CULL=off</c> draws chunks behind the horizon too (the cull equality check, and the before picture). A harness may also set it.</summary>
+    public static bool HorizonCullEnabled { get; set; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_CULL") != "off";
+
+    /// <summary>Plan 1499: the radius of the ball inside the ground that the horizon test uses (0 until the lowest ground has been sampled, which turns the cull off meanwhile).</summary>
+    public double OccluderRadiusMetres => System.Threading.Volatile.Read(ref _occluderRadius);
+
+    /// <summary>Plan 1499: the camera's vertical field of view (degrees) and the viewport's height in pixels, which the screen-space split rule measures in. Called by the head each frame.</summary>
+    public void SetLodView(double verticalFovDegrees, double viewportHeightPixels)
+    {
+        _lodFovDegrees = verticalFovDegrees;
+        _lodViewportHeight = viewportHeightPixels;
+        _lodScale = verticalFovDegrees > 0 && viewportHeightPixels > 0 ? TerrainLodRules.ProjectionScalePixels(verticalFovDegrees, viewportHeightPixels) : 0.0;
+    }
+
+    /// <summary>Plan 1499: the graphics preset (0 Low, 1 Medium, 2 High), which sets how far apart the vertices may be on screen.</summary>
+    public void SetLodPreset(int preset) => _lodPreset = preset;
+
+    /// <summary>Plan 1499: the lowest ground over the whole body, on a worker (one sample a degree), for the occluder ball of the horizon test. 15 % of the relief range is added under it.</summary>
+    private void StartOccluderScan()
+    {
+        var elevation = _elevation;
+        var radius = _radiusMetres;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                double min = 0.0, max = 0.0;
+                for (var lat = -90; lat <= 90; lat++)
+                {
+                    for (var lon = -180; lon < 180; lon++)
+                    {
+                        var e = elevation(lat * Math.PI / 180.0, lon * Math.PI / 180.0);
+                        if (e < min) min = e;
+                        if (e > max) max = e;
+                    }
+                }
+                System.Threading.Volatile.Write(ref _occluderRadius, Math.Max(radius * 0.5, radius + min - 0.15 * (max - min) - 50.0));
+            }
+            catch (Exception)
+            {
+                // No occluder, no cull: the chunks stay drawn.
+            }
+        });
+    }
 
     /// <param name="parent">The body's spin node: terrain turns with the body.</param>
     /// <param name="radiusMetres">Body radius used for the chunk grid (the elevation is added to it).</param>
@@ -94,10 +156,12 @@ public sealed class TerrainNodes : IDisposable
             show: Show,
             hide: Hide,
             maxLevel: MaxLevel,
-            buildWater: withWater)
+            buildWater: withWater,
+            waterMaxSagMetres: LegacyLod ? 0.0 : TerrainChunk.DefaultWaterSagMetres)
         {
             UploadBudgetMs = UploadBudgetMs,
         };
+        StartOccluderScan();
     }
 
     public int DrawnChunkCount => _scheduler.ActiveChunkCount;
@@ -182,13 +246,14 @@ public sealed class TerrainNodes : IDisposable
         foreach (var chunk in _drawn.Values)
         {
             if (chunk.Water is not null)
-                chunk.Water.Visible = visible;
+                chunk.Water.Visible = visible && !chunk.WaterCulled;
         }
     }
 
     /// <summary>Plan 1499 measurement: what the camera could see of the drawn chunks.</summary>
     public readonly record struct ViewStatsResult(
-        int Drawn, int InFrustum, int InFrustumBelowHorizon, int Water, int WaterInFrustum, int WaterBelowHorizon, string VisibleLevels, double MedianVertexSpacingPixels, double MaxVertexSpacingPixels);
+        int Drawn, int InFrustum, int InFrustumBelowHorizon, int Water, int WaterInFrustum, int WaterBelowHorizon, string VisibleLevels, double MedianVertexSpacingPixels, double MaxVertexSpacingPixels,
+        int Culled = 0, int WaterCulled = 0, double OccluderDepthMetres = 0, string Steps = "");
 
     /// <summary>
     /// Plan 1499 measurement: the drawn terrain and water chunks against the camera's frustum (the box of each mesh, as the renderer culls), those of them that lie wholly below the body's horizon seen
@@ -229,21 +294,29 @@ public sealed class TerrainNodes : IDisposable
             }
             return true;
         }
+        var culled = 0;
+        var waterCulled = 0;
+        var steps = new SortedDictionary<int, int>();
         foreach (var (key, chunk) in _drawn)
         {
             var edge = 2.0 / (1 << key.Level) * _radiusMetres;
             var bound = edge * 0.75;
+            if (chunk.TerrainCulled)
+                culled++;
+            if (chunk.WaterCulled)
+                waterCulled++;
             if (chunk.Water is { } w)
             {
                 water++;
-                if (InView(w))
+                // Plan 1499: a node the horizon cull hid is not in the picture (the counts below are of what is drawn).
+                if (!chunk.WaterCulled && InView(w))
                 {
                     waterIn++;
                     if (Hidden(w, bound))
                         waterBelow++;
                 }
             }
-            if (!InView(chunk.Terrain))
+            if (chunk.TerrainCulled || !InView(chunk.Terrain))
                 continue;
             inFrustum++;
             levels[key.Level] = levels.GetValueOrDefault(key.Level) + 1;
@@ -253,13 +326,20 @@ public sealed class TerrainNodes : IDisposable
                 continue;
             }
             var distance = (chunk.Terrain.Position - cameraBody).Length();
-            spacings.Add(edge / 32.0 / Math.Max(distance, 1.0) * viewportHeight * 0.5 / tanHalf);
+            spacings.Add(edge / 32.0 * chunk.Step / Math.Max(distance, 1.0) * viewportHeight * 0.5 / tanHalf);
+            steps[chunk.Step] = steps.GetValueOrDefault(chunk.Step) + 1;
         }
         spacings.Sort();
         return new ViewStatsResult(
             _drawn.Count, inFrustum, belowHorizon, water, waterIn, waterBelow, string.Join(" ", levels.Select(l => l.Key + ":" + l.Value)),
-            spacings.Count == 0 ? 0 : spacings[spacings.Count / 2], spacings.Count == 0 ? 0 : spacings[^1]);
+            spacings.Count == 0 ? 0 : spacings[spacings.Count / 2], spacings.Count == 0 ? 0 : spacings[^1], culled, waterCulled, OccluderRadiusMetres - _radiusMetres, string.Join(" ", steps.Select(s => "1/" + s.Key + ":" + s.Value)));
     }
+
+    /// <summary>Plan 1499 harness: the keys of the chunks drawn now (a copy), to count the chunks that changed between two frames.</summary>
+    public HashSet<TerrainQuadtreeKey> DrawnKeySnapshot() => new(_drawn.Keys);
+
+    /// <summary>Plan 1499 harness: the quadtree's rule in force (the pixel target, 0 for the legacy distance rule).</summary>
+    public double TargetSpacingPixelsInForce => _scheduler.Quadtree.TargetSpacingPixels;
 
     /// <summary>Plan 466 harness: how many chunks are drawn at each quadtree level, as "level:count" pairs (which levels the triangles are spent on).</summary>
     public string DrawnLevelHistogram() =>
@@ -291,9 +371,12 @@ public sealed class TerrainNodes : IDisposable
     {
         // Plan 505: a camera that has not moved (the hub between clicks) with every build done asks the quadtree the same question: the level-of-detail ground lookup, the
         // quadtree walk and the display choice are repeated for the answer it already has. Once a second the scheduler runs anyway.
-        var sameView = _viewKnown && cameraBodyLocal == _lastCamera && cameraForwardBodyLocal == _lastForward;
+        _cullDirty = (HorizonCullEnabled && OccluderRadiusMetres > 0) != _cullActive;
+        var sameView = _viewKnown && cameraBodyLocal == _lastCamera && cameraForwardBodyLocal == _lastForward && _lodScale == _lastLodScale && _lodPreset == _lastLodPreset && !_cullDirty;
         _lastCamera = cameraBodyLocal;
         _lastForward = cameraForwardBodyLocal;
+        _lastLodScale = _lodScale;
+        _lastLodPreset = _lodPreset;
         _viewKnown = true;
         if (sameView && _quietFrames >= SettledFrames && _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && !_edgesDirty && ++_skippedUpdates < 60)
         {
@@ -307,9 +390,14 @@ public sealed class TerrainNodes : IDisposable
             SetMaterialForHarness(PlainMaterial ??= new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.5f, 0.5f) });
         using var scheduled = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.scheduler");
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
+        var tree = _scheduler.Quadtree;
+        tree.TargetSpacingPixels = LegacyLod || _lodScale <= 0 ? 0.0 : TerrainLodRules.TargetSpacingPixels(_lodPreset);
+        tree.ProjectionScalePixels = _lodScale;
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         _bake?.Pump();
         RefreshEdgeNormals();
+        CullHorizon(cameraBodyLocal);
+        UpdateDecimation(cameraBodyLocal);
         var active = _scheduler.ActiveChunkCount;
         _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle && !_edgesDirty ? _quietFrames + 1 : 0;
         _lastActive = active;
@@ -501,16 +589,117 @@ public sealed class TerrainNodes : IDisposable
 
     private ChunkMeshes Upload(TerrainBuildQueue.Result result)
     {
+        var step = InitialStep(result.Key, result.Terrain.CentreWorld);
         var chunk = new ChunkMeshes
         {
-            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId, _bake is not null && result.Key.Level <= TerrainBakeSystem.MaxBakedLevel, out var bakeAttributes), _terrainMaterial, result.Terrain.CentreWorld),
+            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId, _bake is not null && result.Key.Level <= TerrainBakeSystem.MaxBakedLevel, out var bakeAttributes, 0, result.Key.Face, step), _terrainMaterial, result.Terrain.CentreWorld),
             Data = result.Terrain,
+            Key = result.Key,
+            Step = step,
         };
         if (_bake is not null && bakeAttributes is not null)
             chunk.Bake = _bake.CreateSlot(result.Key.Level, result.Terrain.MinElevationMetres, result.Terrain.MaxElevationMetres, chunk.Terrain, bakeAttributes);
+        chunk.TerrainCap = CapOf(result.Terrain);
         if (result.Water is { } water && _waterMaterial is not null)
+        {
             chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false, _bodyId, false, out _), _waterMaterial, water.CentreWorld);
+            chunk.WaterCap = CapOf(water);
+        }
         return chunk;
+    }
+
+    /// <summary>
+    /// Plan 1499: the cap one chunk's mesh lies in, from its vertices (the skirt's too): the direction of its centre (Godot body-local: the mesh space with Z mirrored), the largest angle between that and a
+    /// vertex's direction, and the largest radius. Every triangle between the vertices is inside the cap (a cap under a quarter turn is convex).
+    /// </summary>
+    private static (Vec3d Direction, double Angle, double MaxRadius) CapOf(TerrainChunk.MeshData data)
+    {
+        var centre = data.CentreWorld;
+        var dir = centre.Normalized();
+        var maxAngle = 0.0;
+        var maxRadius = 0.0;
+        foreach (var p in data.PositionsLocal)
+        {
+            var w = centre + p;
+            var r = w.Length;
+            maxRadius = Math.Max(maxRadius, r);
+            maxAngle = Math.Max(maxAngle, Math.Acos(Math.Clamp(w.Dot(dir) / r, -1.0, 1.0)));
+        }
+        return (new Vec3d(dir.X, dir.Y, -dir.Z), maxAngle * 1.000001 + 1e-9, maxRadius * 1.000001);
+    }
+
+    private readonly System.Diagnostics.Stopwatch _decimationClock = new();
+
+    /// <summary>Plan 1499: the index step a chunk wants from the camera, or 1 when the screen-space rules are off.</summary>
+    private int WantedStep(TerrainQuadtreeKey key, Vector3 centreBodyLocal, Vector3 camera, int current)
+    {
+        if (LegacyLod || !DecimationEnabled || _lodScale <= 0)
+            return 1;
+        var distance = (centreBodyLocal - camera).Length();
+        var edgeMetres = TerrainQuadtree.NodeEdgeLength(key) * _radiusMetres;
+        var spacing = TerrainQuadtree.SpacingPixels(key, _radiusMetres, distance, _lodScale);
+        // A chunk that reaches the 1 km disc round the camera is drawn whole (its far corner is the half diagonal of its edge away from the centre).
+        var near = distance - 0.71 * edgeMetres < _scheduler.Quadtree.NearGuardMetres;
+        return TerrainLodRules.DecimationStep(current, spacing, TerrainLodRules.TargetSpacingPixels(_lodPreset), near);
+    }
+
+    private int InitialStep(TerrainQuadtreeKey key, Vec3d centreMesh) =>
+        _viewKnown ? WantedStep(key, new Vector3(centreMesh.X, centreMesh.Y, -centreMesh.Z), _lastCamera, 1) : 1;
+
+    /// <summary>Plan 1499: <c>PERIAPSIS_TERRAIN_DECIMATE=off</c> keeps every chunk whole (for the before pictures and the A/B).</summary>
+    public static bool DecimationEnabled { get; set; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_DECIMATE") != "off";
+
+    /// <summary>Plan 1499: chunks whose index step changed with the camera are drawn again with the new step (the vertex data is rebuilt, a fraction of a millisecond to two); finer first, within a budget.</summary>
+    private const double DecimationBudgetMs = 1.5;
+
+    private void UpdateDecimation(Vector3 camera)
+    {
+        _decimationClock.Restart();
+        for (var pass = 0; pass < 2; pass++)
+        {
+            foreach (var (key, chunk) in _drawn)
+            {
+                if (chunk.TerrainCulled)
+                    continue;
+                var want = WantedStep(key, chunk.Terrain.Position, camera, chunk.Step);
+                if (want == chunk.Step || (pass == 0) != (want < chunk.Step))
+                    continue;
+                if (pass == 1 && _decimationClock.Elapsed.TotalMilliseconds > DecimationBudgetMs)
+                    return;
+                chunk.Step = want;
+                chunk.Terrain.Mesh = BuildMesh(chunk.Data, withUv: true, _bodyId, false, out _, chunk.CoarserEdges, key.Face, want);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Plan 1499: hides the drawn chunks (terrain and water) that lie wholly behind the horizon seen from the camera (<see cref="TerrainHorizon"/>). They stay in the drawn set, so the scheduler and the cache are
+    /// unchanged and the chunks are drawn again the moment the camera moves back. Runs after every scheduler update; a node is written only when its state changes.
+    /// </summary>
+    private void CullHorizon(Vector3 cameraBodyLocal)
+    {
+        var occluder = OccluderRadiusMetres;
+        var active = HorizonCullEnabled && occluder > 0;
+        _cullActive = active;
+        var camera = new Vec3d(cameraBodyLocal.X, cameraBodyLocal.Y, cameraBodyLocal.Z);
+        foreach (var chunk in _drawn.Values)
+        {
+            var hidden = active && TerrainHorizon.IsHiddenCap(camera, chunk.TerrainCap.Direction, chunk.TerrainCap.Angle, chunk.TerrainCap.MaxRadius, occluder);
+            if (hidden != chunk.TerrainCulled)
+            {
+                chunk.TerrainCulled = hidden;
+                chunk.Terrain.Visible = !hidden;
+            }
+            if (chunk.Water is { } water)
+            {
+                var waterHidden = active && TerrainHorizon.IsHiddenCap(camera, chunk.WaterCap.Direction, chunk.WaterCap.Angle, chunk.WaterCap.MaxRadius, occluder);
+                if (waterHidden != chunk.WaterCulled)
+                {
+                    chunk.WaterCulled = waterHidden;
+                    water.Visible = !waterHidden;
+                }
+            }
+        }
     }
 
     private static MeshInstance3D MakeNode(string name, ArrayMesh mesh, Material material, Vec3d centre) =>
@@ -570,7 +759,7 @@ public sealed class TerrainNodes : IDisposable
                 pending = true;
                 continue;
             }
-            chunk.Terrain.Mesh = BuildMesh(chunk.Data, withUv: true, _bodyId, false, out _, mask);
+            chunk.Terrain.Mesh = BuildMesh(chunk.Data, withUv: true, _bodyId, false, out _, mask, key.Face, chunk.Step);
             chunk.CoarserEdges = mask;
             rebuilt++;
         }
@@ -604,7 +793,7 @@ public sealed class TerrainNodes : IDisposable
     /// One mesh from chunk data: positions are the chunk-local offsets mapped to Godot, normals are radial, UV is the
     /// equirectangular map coordinate and UV2 carries the elevation in metres in x (the same channel the Unity head uses).
     /// </summary>
-    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId, bool wantBake, out TerrainGroundBake.ChunkAttributes? bakeAttributes, int coarserEdges = 0)
+    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId, bool wantBake, out TerrainGroundBake.ChunkAttributes? bakeAttributes, int coarserEdges = 0, int face = 0, int step = 1)
     {
         bakeAttributes = null;
         var count = data.PositionsLocal.Length;
@@ -741,7 +930,8 @@ public sealed class TerrainNodes : IDisposable
             flags = WaterShader.CustomFlags;
         }
         arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.Index] = data.Triangles;
+        // Plan 1499: a terrain chunk far enough for its vertices to be closer than the preset needs draws every second or fourth one (the vertex data is the full chunk's).
+        arrays[(int)Mesh.ArrayType.Index] = withUv && step > 1 ? TerrainChunk.DecimatedTriangles(face, step) : data.Triangles;
 
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, flags);

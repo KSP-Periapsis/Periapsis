@@ -16,8 +16,28 @@ public sealed class TerrainQuadtree
     private readonly double _bodyRadius;
     private readonly int _maxLevel;
 
+    /// <summary>The legacy distance rule: a node splits while the camera is closer than this times half its edge arc (plan 058). Used when <see cref="TargetSpacingPixels"/> is 0, and as the near guard.</summary>
     public double SplitFactor { get; set; } = 1.5;
+
+    /// <summary>A node that split in the last update stays split until its vertex spacing is this much under the target (plan 1499), so a camera hovering on a boundary does not rebuild chunks.</summary>
     public double Hysteresis { get; set; } = 1.2;
+
+    /// <summary>
+    /// Plan 1499: the screen-space rule. A node splits while the distance between its grid vertices (its edge arc over <see cref="TerrainChunk.QuadsPerSide"/>, at the distance of its centre)
+    /// covers more than this many pixels. 0 keeps the legacy distance rule, which is what the head asks for with <c>PERIAPSIS_TERRAIN_LOD=legacy</c>. A leaf then has between half
+    /// the target and the target (a node splits at the target, its children are half as long).
+    /// </summary>
+    public double TargetSpacingPixels { get; set; }
+
+    /// <summary>Plan 1499: pixels per metre at one metre's distance, <c>viewport height / (2 tan(vertical field of view / 2))</c>. Set by the head from the camera each update; unused when <see cref="TargetSpacingPixels"/> is 0.</summary>
+    public double ProjectionScalePixels { get; set; }
+
+    /// <summary>Plan 1499: a node that reaches within this many metres of the camera is never coarser than the legacy rule would make it (the drawn ground near a craft stays as fine as it was; contact itself reads the elevation function, not the mesh).</summary>
+    public double NearGuardMetres { get; set; } = 1000.0;
+
+    /// <summary>Plan 1499: the vertex spacing, in pixels, of a node of <paramref name="key"/> seen from <paramref name="distanceMetres"/> (its centre's distance) with <paramref name="projectionScalePixels"/>.</summary>
+    public static double SpacingPixels(TerrainQuadtreeKey key, double bodyRadius, double distanceMetres, double projectionScalePixels) =>
+        NodeEdgeLength(key) * bodyRadius / TerrainChunk.QuadsPerSide / Math.Max(distanceMetres, 1.0) * projectionScalePixels;
 
     public TerrainQuadtree(double bodyRadius, int maxLevel = 13)
     {
@@ -67,12 +87,21 @@ public sealed class TerrainQuadtree
         // tells us if the node faces the camera. Negative = far side.
         bool aboveHorizon = centre.Dot(cameraPosition) > 0 || cameraPosition.Length < _bodyRadius;
 
-        bool shouldSplit = aboveHorizon
-            && distance < SplitFactor * boundRadius
-            && key.Level < _maxLevel;
+        bool legacySplit = distance < SplitFactor * boundRadius;
+        bool wantsSplit = legacySplit;
+        if (TargetSpacingPixels > 0 && ProjectionScalePixels > 0)
+        {
+            // Plan 1499: split while the vertices are further apart on screen than the target (a node that split last time holds on until it is Hysteresis times under it); a node that
+            // touches the near disc keeps the legacy rule, so the ground around the camera is never coarser than it was.
+            var target = _split.Contains(key) ? TargetSpacingPixels / Hysteresis : TargetSpacingPixels;
+            wantsSplit = SpacingPixels(key, _bodyRadius, distance, ProjectionScalePixels) > target
+                || (legacySplit && distance < NearGuardMetres + boundRadius);
+        }
+        bool shouldSplit = aboveHorizon && wantsSplit && key.Level < _maxLevel;
 
         if (shouldSplit)
         {
+            _nextSplit.Add(key);
             foreach (var child in key.Children)
                 BuildNode(child, cameraPosition, newLeaves);
         }

@@ -1,6 +1,6 @@
 # Plan 1499: terrain level of detail and culling (all bodies)
 
-**Branch:** `1499-terrain-lod-culling`. Task doc: `1499-terrain-lod-culling-task.md`. Status: **investigated and planned, waiting for approval**. Nothing but measurement hooks is implemented.
+**Branch:** `1499-terrain-lod-culling`. Task doc: `1499-terrain-lod-culling-task.md`. Status: **implemented (slices 1 to 4), see Outcome at the end**.
 
 ## Problem
 
@@ -164,3 +164,43 @@ These are small next to the shader. If the owner wants a real change at the moun
 - A new quadtree rule is engine-free and unit-tested in `data/` (distance, fov, resolution to leaf set; hysteresis; 2:1 balance still holds; no hole in the scheduler's coverage).
 - Per AGENTS.md: measure ms per frame against the stock baseline, repeat runs, keep new work out of the per-frame path when the view is unchanged (`Update` already skips a settled view).
 - Harness scenarios: temp `-saves`, `-content-settings`, `-game-settings`, `--audio-driver Dummy`, `--max-fps` only when not measuring.
+
+## Outcome (2026-11-06, implemented: slices 1 to 4; slice 5 out by the owner's decision)
+
+Status: **implemented, owner-approved** ("improve everything we can without losing fidelity; distant fidelity that is not perceivable is fine"). Decisions taken: targets Low 40 / Medium 32 / High 24 px, near guard 1 km, water by sag 0.25 m, measurement switches stay as harness tools, no cross-fade (the pop check passed).
+
+### What was built
+
+- **Slice 1, horizon cull** (`TerrainHorizon`, `TerrainNodes.CullHorizon`). A drawn chunk (terrain and water) is hidden (`Visible = false`, kept in the drawn set) when its cap (direction of its centre, the largest angle to a vertex, its largest radius, all read from its own vertices) is wholly behind the horizon of a ball inside the ground: radius = lowest ground of the body (sampled once a degree on a worker) less 15 % of the relief range. This is rigorous (anything hidden by the ball is hidden by the body) and so less aggressive than the plan's measure (`ViewStats`' old "below horizon" count used the sea-level sphere and 8 km of relief): measured, **0** visible chunks are below that old horizon at every view, and 23 to 46 of the drawn chunks are hidden. The horizon test is checked by brute force in `TerrainLodTests` (4000 random cameras and chunks, 40 points each: a hidden chunk's every point is behind the ball).
+- **Slice 2, water grid** (`TerrainChunk.WaterStep`, `GenerateWater`). Water at level 7 takes every second vertex of the 32 grid, level 8 and deeper every fourth (compact 17 x 17 and 9 x 9 meshes, the full grid's corners, coastline vertices unchanged); the worst sag (middle of a quad's diagonal) is under 0.25 m (test). Water chunks drawn in the frustum cost 128 or 512 triangles instead of 2048.
+- **Slice 3, pixel split rule** (`TerrainQuadtree.TargetSpacingPixels`, `ProjectionScalePixels`, `TerrainLodRules`). A node splits while its vertex spacing (edge arc over 32, at its centre's distance, times height / (2 tan(fov / 2))) is over the preset's target; a node that split last time holds on until it is 1.2 times under it (the hysteresis the quadtree had declared and never used); a node that reaches within 1 km of the camera keeps the legacy rule. The head feeds the camera's field of view and the viewport height every frame, so a zoom or a 4K window refines. **Finding:** the 2:1 balance grades every ring outward from the finest leaves near the camera, so the leaf count hardly depends on the target (Low and Medium equal the legacy count at 300 m; the test says so). The rule's real gain is hysteresis and fov/resolution awareness, and what slice 4 needs.
+- **Slice 4, index decimation** (`TerrainChunk.DecimatedTriangles`, `TerrainLodRules.DecimationStep`, `TerrainNodes.UpdateDecimation`). Because slice 3 alone cannot remove the balance-forced chunks, a drawn chunk is drawn with every 2nd or 4th vertex (the vertex data is the full chunk's, skirt included) at the coarsest step that keeps its on-screen vertex spacing at or under the preset's target (a 10 % band against flipping; a chunk within 1 km of the camera is always whole; finer is applied at once, coarser within a 1.5 ms budget). Every drawn mesh therefore has vertices at most the target apart, whatever level the balance forced: the picture at High keeps its 24 px or better. Chunks decimated in the views: 5 to 39 of 44 to 93 drawn in the frustum.
+
+### Measured (Medium, 1920x1080, sun 80 degrees up, `-harness terrain-lod`; before = `PERIAPSIS_TERRAIN_LOD=legacy PERIAPSIS_TERRAIN_CULL=off` of the same build; prims = triangles of the main viewport, which counts the depth pre-pass and the colour pass, so a terrain triangle counts twice; the GPU was shared with other agents running Godot: GPU ms differ by up to 2 ms between identical runs, read them as an order only)
+
+| View | Prims k before / after | Target | Draw calls before / after | GPU ms before / after | Chunks in frustum before / after (+ hidden) | Worst spacing px |
+|---|---|---|---|---|---|---|
+| Badlands 300 m | 628 / 490 | 480 | 222 / 184 | 12.7 / 12.1 | 105 / 90 (+43) | 31.9 |
+| Badlands 10 km | 501 / 457 | 400 | 161 / 144 | 11.1 / 9.1 | 47 / 44 (+36) | 31.6 |
+| Badlands 3 km along the range | 457 / 389 | 380 | 91 / 66 | 10.6 / 11.1 | 58 / 49 (+41) | 31.9 |
+| Mountains 300 m | 506 / 448 | - | 126 / 144 | 10.0 / 9.1 | 68 / 93 (+46) | 27.7 |
+| Mountains 10 km | 460 / 412 | - | 108 / 88 | 10.9 / 10.5 | 48 / 41 (+34) | 30.7 |
+| Mountains 3 km | 441 / 386 | - | 84 / 64 | 8.8 / 8.8 | 50 / 43 (+39) | 31.1 |
+| Airless 300 m | 399 / 256 | 330 | 92 / 76 | 13.6 / 10.1 | 87 / 71 (+30) | 28.8 |
+| Airless 10 km | 291 / 256 | 250 | 48 / 44 | 10.2 / 8.5 | 39 / 35 (+23) | 28.6 |
+| Airless 3 km | 290 / 248 | - | 46 / 38 | 10.9 / 10.6 | 39 / 31 (+26) | 30.0 |
+
+The "in frustum" before counts include chunks behind the horizon (they were drawn); after, the hidden ones are in brackets and are not drawn.
+
+Not met, and why: the plan's triangle targets at badlands 10 km (400 k) and 300 m (480 k), the range view (380 k) and airless 10 km (250 k). The scene without any terrain already costs 331 k primitives at badlands 10 km (plan 1499 measurements: sky, buildings, sea), so the target of 400 k left 69 k for the whole terrain; the result is 457 k, within 14 % of the floor. Triangle count at 300 m fell by 22 % (badlands) and 36 % (airless). The GPU did not move 1 ms at badlands 300 m: the ground shader (14 ms of 22 on a quiet GPU) is the cost there, as the plan said (plan 1502 works on it).
+
+- **Cull equality:** with the water hidden, the picture with the cull on against the cull off differs in 0 pixels in the four views whose own repeat (cull on against cull on, a few frames later) differs in 0, and in 31 to 494 pixels (largest channel difference 2) in the five views whose own repeat differs in 14 to 425 (the render noise of the water's neighbours and the ground bake; both counts are in the JSON: `CullOffDifferentPixels`, `NoiseFloorDifferentPixels`). The cull-off count never exceeds the noise floor by more than the noise itself.
+- **Pop check:** a 1 km flight at 30 m/s over the badlands at 3000 m (2000 frames): 4 chunk changes in all (legacy 15), none in a frame above 4; worst frame 30.6 ms (legacy 27.9, the vsync step), upload at most 1.93 ms.
+- **Hysteresis:** a camera swung 15 % in height (4 cycles of 90 frames): 0 chunk changes in any cycle (legacy 15 per cycle, 45 after the first).
+- **CPU:** `terrain.scheduler` unchanged in the flight (frame median 16.67 ms, the vsync step); upload 1.93 ms against the 2 ms budget. Render CPU 3.1 against 3.2 ms (badlands 300 m), 2.1 against 3.2 (10 km).
+- **Contact:** unchanged by construction (the sim samples the elevation function, not the mesh); the quick tier plus the targeted terrain tests pass.
+- **Not done:** the plan's skipped "no build requests below the horizon" (workers only); the 99th percentile mesh height error per level (the decimation keeps spacing at or under the target; it was not measured as height error).
+
+Pad scene (`-harness pad-idle`, Medium, 1920x1080, the home pad 3 s after launch; the hub's terrain and water are this view): main-viewport primitives **654 k before, 479 k after (-27 %)**; chunks in the frustum 92 before (some behind the horizon), 71 after. The 964 k of plan 1498's hub counted the hub's buildings and the 883 draw calls; the terrain-and-water part falls by the same 175 k. The full hub tour was not re-run (one tour is about an hour on the shared GPU).
+
+Corrections to the lines above: the scheduler's own cost was not measured separately from the frame (the flight's frame median is the vsync step), and the cull equality holds to the noise floor of the renderer (the cull-off count is within the cull-on repeat's count in every view), not to zero pixels in the five noisy views.

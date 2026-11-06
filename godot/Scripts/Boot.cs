@@ -121,6 +121,8 @@ public partial class Boot : Node3D
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
     private BodyLookCheck? _bodyLookCheck;
+    private TerrainLodCheck? _terrainLodCheck; // plan 1499: the terrain-lod scenario (runs as a bodylook scenario that makes this check)
+    private bool _terrainLodScenario;
     private double? _lookHeading;
     private SurfaceObjectsCheck? _surfaceObjectsCheck;
     private int _lookBodyId = 6;
@@ -495,6 +497,12 @@ public partial class Boot : Node3D
         }
 
         var harnessScenario = harness?.ToLowerInvariant();
+        // Plan 1499: terrain-lod starts like bodylook (the sim part, then a camera-only check) and runs TerrainLodCheck instead of one BodyLookCheck.
+        if (harnessScenario == "terrain-lod")
+        {
+            _terrainLodScenario = true;
+            harnessScenario = Harness.BodyLookScenario;
+        }
         // Plan 272: the quicksave scenario runs the player's own loop with a driver (QuickSaveCheck), not the fixed-step Harness.
         var quickScenario = harnessScenario == QuickSaveCheck.Scenario;
         if (quickScenario)
@@ -1599,7 +1607,11 @@ public partial class Boot : Node3D
         if (_absoluteScene && _boot is not null && FindBody(frame, currentBodyId) is { } homeBody)
             GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
         if (_bodies is not null && _camera is not null)
+        {
             _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
+            _bodies.CameraFovDegrees = _camera.Fov;
+            _bodies.ViewportHeightPixels = GetViewport().GetVisibleRect().Size.Y;
+        }
         using (PerfLog.Begin("pn.bodies"))
             _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
@@ -2083,6 +2095,15 @@ public partial class Boot : Node3D
                 return;
             }
 
+            if (_terrainLodCheck is not null)
+            {
+                PoseNodes(_lastHarnessFrame!);
+                _terrainLodCheck.Tick();
+                if (_terrainLodCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                return;
+            }
+
             if (_terrainCheck is not null)
             {
                 // Terrain measurements after the sim part: the sim stays put, the last frame is posed again each time.
@@ -2475,6 +2496,17 @@ public partial class Boot : Node3D
 
     private void BeginBodyLookCheck()
     {
+        if (_terrainLodScenario)
+        {
+            var lodSampler = _boot!.ElevationCatalog?.Sampler;
+            if (lodSampler is null || _camera is null || _bodies is null)
+                throw new InvalidOperationException("terrain-lod scenario needs the elevation sampler and the camera");
+            var lastFrame = _lastHarnessFrame!;
+            _terrainLodCheck = new TerrainLodCheck(
+                _bodies, _camera, lodSampler, _boot.BodyId, id => FindBody(lastFrame, id)?.RadiusMetres ?? 600_000.0, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg),
+                toSun => _sun?.SetWorldDirectionToSun(toSun));
+            return;
+        }
         var sampler = _boot!.ElevationCatalog?.Sampler;
         if (sampler is null || FindBody(_lastHarnessFrame!, _lookBodyId) is not { } body || _camera is null || _bodies is null)
             throw new InvalidOperationException("bodylook scenario needs the elevation sampler, the body, and the camera");
@@ -2493,9 +2525,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _terrainLodCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _firespitterCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _terrainLodCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _fuelFlowCheck is { Failed: true } || _transferCheck is { Failed: true } || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
             _harnessFailed = true;

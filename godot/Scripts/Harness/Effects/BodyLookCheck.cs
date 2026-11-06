@@ -145,6 +145,32 @@ public sealed class BodyLookCheck
 
     // Plan 1499 measurement: frames of GPU time, triangles and chunk counts taken before each picture (PERIAPSIS_LOOK_MEASURE=1), summed in the report.
     private static readonly bool MeasureRequested = System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_MEASURE") == "1";
+
+    /// <summary>Plan 1499: measure the view (the <c>terrain-lod</c> scenario sets it; <c>PERIAPSIS_LOOK_MEASURE=1</c> does for bodylook).</summary>
+    public bool MeasureView { get; set; } = MeasureRequested;
+
+    /// <summary>Plan 1499: after the measured picture, take another with the horizon cull off and count the pixels that differ (they must not).</summary>
+    public bool CullEquality { get; set; }
+
+    /// <summary>Plan 1499: leave out the chunk-edge normal statistics (they read every drawn mesh back, every frame, which a timing run must not do).</summary>
+    public bool SkipSeamStats { get; set; }
+
+    /// <summary>Plan 1499: one measured picture, for the <c>terrain-lod</c> table.</summary>
+    public sealed record ViewSample(
+        string Picture, double HeightMetres, double GpuMedianMs, double GpuMeanMs, double CpuRenderMedianMs, double PrimitivesK, double DrawCalls, double ChunksDrawn, double ChunksInFrustum,
+        double ChunksBelowHorizonDrawn, double ChunksCulled, double WaterInFrustum, double WaterCulled, double SpacingPxMedian, double SpacingPxMax, string Levels,
+        long CullOffDifferentPixels = -1, int CullOffMaxChannelDifference = -1, double CullOffPrimitivesK = 0, double OccluderDepthMetres = 0,
+        long CullOffWithWaterDifferentPixels = -1, int CullOffWithWaterMaxChannelDifference = -1, long NoiseFloorDifferentPixels = -1, int NoiseFloorMaxChannelDifference = -1);
+
+    /// <summary>Plan 1499: the measured pictures of this check, in order.</summary>
+    public List<ViewSample> Samples { get; } = new();
+
+    private double _occluderDepth;
+    private bool _eqCullWas = true;
+    private int _eqStage;
+    private int _eqFrames;
+    private double _eqOffPrimitives;
+    private readonly List<double> _mCulled = new(), _mWaterCulled = new(), _mDrawn = new();
     private const int MeasureWarmup = 30;
     private const int MeasureFrames = 90;
     private int _measureFrame;
@@ -248,9 +274,13 @@ public sealed class BodyLookCheck
                 _mFrustum.Add(v.InFrustum);
                 _mHorizon.Add(v.InFrustumBelowHorizon);
                 _mWater.Add(v.WaterInFrustum);
+                _mCulled.Add(v.Culled);
+                _mWaterCulled.Add(v.WaterCulled);
+                _mDrawn.Add(v.Drawn);
+                _occluderDepth = v.OccluderDepthMetres;
                 _mMedianPx.Add(v.MedianVertexSpacingPixels);
                 _mMaxPx.Add(v.MaxVertexSpacingPixels);
-                _mLevels = $"drawn {v.Drawn}; in frustum by level [{v.VisibleLevels}]";
+                _mLevels = $"drawn {v.Drawn}; in frustum by level [{v.VisibleLevels}]; index steps [{v.Steps}]";
             }
         }
         if (_measureFrame < MeasureWarmup + MeasureFrames)
@@ -264,9 +294,13 @@ public sealed class BodyLookCheck
             bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeWaitFrames = _bakeWaitFrames,
             bakeRejectedForSnow = terrain.Bake?.RejectedForSnow ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1,
         });
+        Samples.Add(new ViewSample(
+            $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png", HeightAbove(), Math.Round(Med(_mGpu), 2), Math.Round(_mGpu.Average(), 2), Math.Round(Med(_mCpu), 2), Math.Round(Med(_mPrim) / 1000.0, 1),
+            Math.Round(Med(_mCalls)), Med(_mDrawn), Med(_mFrustum), Med(_mHorizon), Med(_mCulled), Med(_mWater), Med(_mWaterCulled), Math.Round(Med(_mMedianPx), 1), Math.Round(Med(_mMaxPx), 1), _mLevels, OccluderDepthMetres: Math.Round(_occluderDepth)));
         _log($"[Periapsis.Godot] bodylook measure {HeightAbove():F0} m: {System.Text.Json.JsonSerializer.Serialize(_measurements[^1])}");
         _measureFrame = 0;
         _mGpu.Clear(); _mCpu.Clear(); _mPrim.Clear(); _mCalls.Clear(); _mFrustum.Clear(); _mHorizon.Clear(); _mWater.Clear(); _mMedianPx.Clear(); _mMaxPx.Clear();
+        _mCulled.Clear(); _mWaterCulled.Clear(); _mDrawn.Clear();
         return true;
     }
 
@@ -391,13 +425,13 @@ public sealed class BodyLookCheck
         }
 
         // Plan 1502: the measurement frames come before the normal-step statistics below (those walk every chunk, and ran on every measured frame).
-        if (MeasureRequested && terrain is not null && !_measureDone)
+        if (MeasureView && terrain is not null && !_measureDone && _eqStage == 0)
         {
             if (!Measure(terrain))
                 return;
             _measureDone = true;
         }
-        if (_height == 0 && terrain is not null)
+        if (_height == 0 && terrain is not null && !SkipSeamStats)
         {
             if (_bodies.TerrainMaterialFor(_bodyId) is { } material)
                 _log($"[Periapsis.Godot] bodylook: crater_edge {material.GetShaderParameter("crater_edge")}, look_a {material.GetShaderParameter("look_a")}, body_radius {material.GetShaderParameter("body_radius")}, lod_bias {material.GetShaderParameter("lod_bias")}");
@@ -405,7 +439,7 @@ public sealed class BodyLookCheck
             _normalSteps = terrain.NormalSteps(_ground, 1000.0);
             _log($"[Periapsis.Godot] bodylook: chunk-edge normal steps within 1000 m: {_normalSteps}");
         }
-        if (terrain is not null && HeightAbove() > 2000.0)
+        if (terrain is not null && HeightAbove() > 2000.0 && !SkipSeamStats)
         {
             // A camera high up sees the coarse chunks: the same measure over the ground it looks at (three times the height around the point).
             var radius = 3.0 * HeightAbove();
@@ -420,7 +454,82 @@ public sealed class BodyLookCheck
         }
         var name = $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png";
         var path = Path.Combine(_outDir, name);
-        _saveShot(path);
+        if (_eqStage == 0)
+            _saveShot(path);
+        if (CullEquality && terrain is not null && Samples.Count > 0)
+        {
+            // Plan 1499: the same view with the horizon cull off. The water's waves move with the engine's clock, so the exact comparison is of the terrain alone: the water hidden, a picture with the
+            // cull on (A) and one with it off (B), every pixel must match. Then the water shown with the cull off (C) against the first picture: only the waves may differ (reported, with the largest difference).
+            var terrainOnlyOn = Path.Combine(_outDir, name.Replace(".png", "-terrain-cull.png"));
+            var terrainOnlyOff = Path.Combine(_outDir, name.Replace(".png", "-terrain-nocull.png"));
+            var withWaterOff = Path.Combine(_outDir, name.Replace(".png", "-nocull.png"));
+            if (_eqStage == 0)
+            {
+                _eqStage = 1;
+                _eqFrames = 0;
+                _eqCullWas = TerrainNodes.HorizonCullEnabled;
+                terrain.SetWaterVisible(false);
+                return;
+            }
+            if (_eqStage == 1)
+            {
+                if (++_eqFrames < 4)
+                    return;
+                _saveShot(terrainOnlyOn);
+                _eqStage = 6;
+                _eqFrames = 0;
+                return;
+            }
+            if (_eqStage == 6)
+            {
+                // The noise floor: the same picture again a few frames later with the cull still on.
+                if (++_eqFrames < 4)
+                    return;
+                _saveShot(terrainOnlyOn.Replace("-terrain-cull.png", "-terrain-cull2.png"));
+                TerrainNodes.HorizonCullEnabled = false;
+                _eqStage = 2;
+                _eqFrames = 0;
+                return;
+            }
+            if (_eqStage == 2)
+            {
+                if (++_eqFrames < 4)
+                    return;
+                _eqOffPrimitives = RenderingServer.ViewportGetRenderInfo(_camera.GetViewport().GetViewportRid(), RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.PrimitivesInFrame) / 1000.0;
+                _saveShot(terrainOnlyOff);
+                terrain.SetWaterVisible(true);
+                _eqStage = 3;
+                _eqFrames = 0;
+                return;
+            }
+            if (_eqStage == 3)
+            {
+                if (++_eqFrames < 4)
+                    return;
+                _saveShot(withWaterOff);
+                TerrainNodes.HorizonCullEnabled = _eqCullWas;
+                _eqStage = 4;
+                _eqFrames = 0;
+                return;
+            }
+            if (_eqStage == 4 && ++_eqFrames < 3)
+                return;
+            if (_eqStage == 4)
+            {
+                var (different, maxDiff) = CountDifferentPixels(terrainOnlyOn, terrainOnlyOff);
+                var (withWater, withWaterMax) = CountDifferentPixels(path, withWaterOff);
+                var (noise, noiseMax) = CountDifferentPixels(terrainOnlyOn, terrainOnlyOn.Replace("-terrain-cull.png", "-terrain-cull2.png"));
+                var s = Samples[^1];
+                Samples[^1] = s with
+                {
+                    NoiseFloorDifferentPixels = noise, NoiseFloorMaxChannelDifference = noiseMax,
+                    CullOffDifferentPixels = different, CullOffMaxChannelDifference = maxDiff, CullOffPrimitivesK = Math.Round(_eqOffPrimitives, 1),
+                    CullOffWithWaterDifferentPixels = withWater, CullOffWithWaterMaxChannelDifference = withWaterMax,
+                };
+                _log($"[Periapsis.Godot] bodylook cull equality {name}: terrain alone {different} pixels differ (largest channel difference {maxDiff}); with the water {withWater} (largest {withWaterMax}); primitives with the cull off {_eqOffPrimitives:F1} k");
+                _eqStage = 5;
+            }
+        }
         if (AbRequested && globe && !_abDone.Contains(_height))
         {
             _abDone.Add(_height);
@@ -460,6 +569,7 @@ public sealed class BodyLookCheck
         _height++;
         _measureDone = false;
         _bakeWaitFrames = 0;
+        _eqStage = 0;
         _phaseFrames = 0;
         _phaseStartMs = Time.GetTicksMsec();
         if (_height >= Heights.Length)
@@ -468,6 +578,31 @@ public sealed class BodyLookCheck
             _camera.ClearFreeView();
             _phase = Phase.Done;
         }
+    }
+
+    /// <summary>Plan 1499: how many pixels of two same-sized pictures differ in any channel, and the largest channel difference.</summary>
+    public static (long Different, int MaxChannel) CountDifferentPixels(string pathA, string pathB)
+    {
+        var a = Image.LoadFromFile(pathA);
+        var b = Image.LoadFromFile(pathB);
+        if (a is null || b is null || a.GetWidth() != b.GetWidth() || a.GetHeight() != b.GetHeight())
+            return (-1, -1);
+        a.Convert(Image.Format.Rgb8);
+        b.Convert(Image.Format.Rgb8);
+        var da = a.GetData();
+        var db = b.GetData();
+        long different = 0;
+        var max = 0;
+        for (var p = 0; p < da.Length / 3; p++)
+        {
+            var m = 0;
+            for (var c = 0; c < 3; c++)
+                m = Math.Max(m, Math.Abs(da[p * 3 + c] - db[p * 3 + c]));
+            if (m > 0)
+                different++;
+            max = Math.Max(max, m);
+        }
+        return (different, max);
     }
 
     private void StepAb()

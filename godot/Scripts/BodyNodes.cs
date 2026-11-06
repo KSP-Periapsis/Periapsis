@@ -136,6 +136,15 @@ public sealed class BodyNodes
     /// <summary>The camera's forward in Godot world space (plan 345): terrain chunks are requested starting where the camera looks. Null leaves the order to the distance alone.</summary>
     public Vector3? CameraForwardWorld { get; set; }
 
+    /// <summary>Plan 1499: the camera's vertical field of view (degrees) and the viewport's height (pixels) the terrain's screen-space level of detail is measured in (0: the legacy distance rule).</summary>
+    public double CameraFovDegrees { get; set; }
+
+    /// <inheritdoc cref="CameraFovDegrees"/>
+    public double ViewportHeightPixels { get; set; }
+
+    /// <summary>Plan 1499: the graphics preset code (0 Low, 1 Medium, 2 High) the terrain's vertex spacing target follows.</summary>
+    public int TerrainLodPreset { get; set; } = 2;
+
     /// <summary>How long a body's terrain stays built after the camera left it, milliseconds (plan 345).</summary>
     public const ulong FreeTerrainAfterMs = 8000;
 
@@ -475,6 +484,8 @@ public sealed class BodyNodes
         entry.Terrain.Visible = want;
         if (want)
         {
+            entry.Terrain.SetLodView(CameraFovDegrees, ViewportHeightPixels);
+            entry.Terrain.SetLodPreset(TerrainLodPreset);
             Vector3? forward = TerrainCameraOverrideBodyLocal is null && CameraForwardWorld is { } look ? entry.Root.GlobalBasis.Inverse() * look : null;
             entry.Terrain.Update(TerrainCameraOverrideBodyLocal ?? entry.Root.ToLocal(cameraWorld), forward);
         }
