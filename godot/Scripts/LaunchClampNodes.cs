@@ -42,6 +42,15 @@ public sealed class LaunchClampNodes
     public Vector3 GroundWorld { get; private set; }
     public double TrussScale { get; private set; }
     public bool HasUnfolded { get; private set; }
+
+    /// <summary>Plan 1487: true while the last ground probe found nothing and the next try is not due (see <see cref="Unfold"/>).</summary>
+    public bool WaitingForGround => _probeFailed && !HasUnfolded && Time.GetTicksMsec() - _probeFailedMsec < ProbeRetryMsec;
+
+    private const ulong ProbeRetryMsec = 500;
+    private bool _probeFailed;
+    private ulong _probeFailedMsec;
+    private Vector3 _probeFailedHead;
+    private Vector3 _probeFailedUp;
     public Node3D Anchor => _anchor;
     public Node3D Truss => _truss;
     public string Label => _label;
@@ -85,9 +94,21 @@ public sealed class LaunchClampNodes
         // the node writes cost about 2.5 ms per clamp per frame, and a launch tower craft has several.
         if (HasUnfolded && !NeedsUnfold(head, up))
             return false;
+        // Plan 1487: a clamp with no ground under it (the probe found nothing) asked every frame, a ray cast and the pending-transform settling of its chain before it; where the ground can
+        // still appear (its collision is built later) the probe is asked again every half second, or at once when the clamp moved.
+        var nowMsec = Time.GetTicksMsec();
+        if (_probeFailed && !HasUnfolded && nowMsec - _probeFailedMsec < ProbeRetryMsec && head.DistanceSquaredTo(_probeFailedHead) < 1e-4 && up.Dot(_probeFailedUp) > 1.0 - 2.5e-7)
+            return false;
         var origin = head + up * LaunchClampRule.GroundProbeStartMetres;
         if (groundProbe(origin, -up) is not { } ground)
+        {
+            _probeFailed = true;
+            _probeFailedMsec = nowMsec;
+            _probeFailedHead = head;
+            _probeFailedUp = up;
             return false;
+        }
+        _probeFailed = false;
 
         // Anchor: upright (its model up on radial up, yaw kept), box top at ground + protrusion.
         var anchorGlobal = _anchor.GlobalTransform;

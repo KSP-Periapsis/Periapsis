@@ -275,7 +275,10 @@ public sealed partial class NavballView : Control
         Texture2D? wanted = _sharp ? _assets.Sharp.TryGetTexture() : null;
         wanted ??= _assets.Albedo;
         if (wanted is not null && !ReferenceEquals(_material.AlbedoTexture, wanted))
+        {
             _material.AlbedoTexture = wanted;
+            _ballForce = true;
+        }
     }
 
     /// <summary>Milliseconds the worker needed for the generated map (the harness reads it).</summary>
@@ -298,7 +301,10 @@ public sealed partial class NavballView : Control
         var side = Mathf.Clamp(Mathf.RoundToInt(_logicalSide * onScreen), 64, 3072);
         _pixelScale = side / (float)_logicalSide;
         if (_viewport.Size.X != side)
+        {
             _viewport.Size = new Vector2I(side, side);
+            _ballForce = true;
+        }
     }
 
     /// <summary>Updates the ball, markers, tab, gauge and readouts from one snapshot.</summary>
@@ -310,7 +316,16 @@ public sealed partial class NavballView : Control
         var (attitudeForward, attitudeUp) = PreviewAttitude ?? (snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame);
         if (NavballPose.TryOrientation(attitudeForward, attitudeUp, out var orientation))
             _orientation = orientation;
-        _ball.Basis = new Basis(ToGodot(_orientation.RowX), ToGodot(_orientation.RowY), ToGodot(_orientation.RowZ)).Transposed();
+        // Plan 1487: the ball's own world is drawn when something in it changed (a craft that holds its attitude re-drew the same 4x multisampled picture every frame), and once a second whatever happened.
+        _ballDirty = false;
+        var ballBasis = new Basis(ToGodot(_orientation.RowX), ToGodot(_orientation.RowY), ToGodot(_orientation.RowZ)).Transposed();
+        if (!_ballBasisWritten || !BasisNear(ballBasis, _lastBallBasis))
+        {
+            _ball.Basis = ballBasis;
+            _lastBallBasis = ballBasis;
+            _ballBasisWritten = true;
+            _ballDirty = true;
+        }
 
         var frame = snapshot.NavReference;
         _viewMode = snapshot.EffectiveViewMode;
@@ -334,6 +349,13 @@ public sealed partial class NavballView : Control
             Place(NavballSymbols.Symbol.Manoeuvre, frame, node);
         else
             Hide(NavballSymbols.Symbol.Manoeuvre);
+        var nowMsec = Time.GetTicksMsec();
+        if (_ballDirty || _ballForce || nowMsec - _ballDrawnMsec >= 1000)
+        {
+            _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            _ballDrawnMsec = nowMsec;
+            _ballForce = false;
+        }
 
         _headingDegreesText = HudText.HeadingBoxValue(HudText.HeadingBoxMode.Heading, snapshot);
         // Plan 671: the g mode shows a smoothed value, taken a few times a second, in a tone that warns near the crew's limit.
@@ -380,16 +402,38 @@ public sealed partial class NavballView : Control
         var sprite = _markers[symbol];
         // Plan 327: a marker near the rim (its direction 90 degrees from the view axis) shrinks and is held inside the rim, so the whole icon stays visible instead of being cut in half.
         var (position, scale) = FitToDisc(display);
-        sprite.Position = position * (BallRadius * MarkerRadius);
-        sprite.Scale = new Vector3(scale, scale, scale);
-        sprite.Visible = NavballPose.IsFrontHemisphere(display) && !SuppressMarkers;
+        var newPosition = position * (BallRadius * MarkerRadius);
+        var visible = NavballPose.IsFrontHemisphere(display) && !SuppressMarkers;
+        // Plan 1487: a marker that did not move is not written (a write is a change of the ball's world and a picture drawn again).
+        if (sprite.Visible != visible || (newPosition - sprite.Position).LengthSquared() > 1e-10f || Math.Abs(sprite.Scale.X - scale) > 1e-6f)
+        {
+            sprite.Position = newPosition;
+            sprite.Scale = new Vector3(scale, scale, scale);
+            sprite.Visible = visible;
+            _ballDirty = true;
+        }
     }
 
     private void Hide(NavballSymbols.Symbol symbol)
     {
         _display.Remove(symbol);
-        _markers[symbol].Visible = false;
+        if (_markers[symbol].Visible)
+        {
+            _markers[symbol].Visible = false;
+            _ballDirty = true;
+        }
     }
+
+    private bool _ballDirty;
+    private bool _ballForce;
+    private bool _ballBasisWritten;
+    private Basis _lastBallBasis;
+    private ulong _ballDrawnMsec;
+
+    private static bool BasisNear(Basis a, Basis b) =>
+        Math.Abs(a.X.X - b.X.X) < 1e-6f && Math.Abs(a.X.Y - b.X.Y) < 1e-6f && Math.Abs(a.X.Z - b.X.Z) < 1e-6f
+        && Math.Abs(a.Y.X - b.Y.X) < 1e-6f && Math.Abs(a.Y.Y - b.Y.Y) < 1e-6f && Math.Abs(a.Y.Z - b.Y.Z) < 1e-6f
+        && Math.Abs(a.Z.X - b.Z.X) < 1e-6f && Math.Abs(a.Z.Y - b.Z.Y) < 1e-6f && Math.Abs(a.Z.Z - b.Z.Z) < 1e-6f;
 
     /// <summary>
     /// Plan 321: sets the burn-timer arc's fill (<see cref="Periapsis.Sim.Presentation.BurnInfo.TimerArcFraction"/>), or null to hide it (no manoeuvre node selected).

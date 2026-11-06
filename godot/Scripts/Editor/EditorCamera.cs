@@ -341,6 +341,12 @@ public sealed partial class EditorCamera : Camera3D
 
     private Vector3? _previous;
     private bool _held;
+    private PoseKey _poseKey;
+    private bool _poseKeyValid;
+    private bool _atWanted;
+
+    /// <summary>Plan 1487: everything the orbit pose is worked out from (value equality, so a record struct).</summary>
+    private readonly record struct PoseKey(Vector3 Target, double Yaw, double Pitch, double Distance, Aabb? Hall, bool UseWalls, bool InTree);
 
     /// <summary>
     /// Places the camera for this frame. With a <paramref name="delta"/> (seconds) the camera eases between the places a wall lets it be while the hall holds it in, so an orbit along a wall does not make
@@ -351,10 +357,19 @@ public sealed partial class EditorCamera : Camera3D
         if (_free is { } free)
         {
             _previous = null;
+            _poseKeyValid = false;
             GlobalPosition = free.Position;
             LookAt(free.Target, Vector3.Up);
             return;
         }
+        // Plan 1487: the wall casts below (a sphere cast and up to a dozen rays against the building's shell) were 10 to 12 ms a frame with a 600-part craft in the room, whatever the
+        // camera did. What they answer depends only on these inputs (the shell does not move), so a camera at rest, not held by a wall, keeps its pose.
+        var poseKey = new PoseKey(_target, _yaw, _pitch, _distance, _hall, UseWalls, IsInsideTree());
+        // A camera a wall holds in is held at rest too (the orbit distance is more than the room gives); it is the same when the easing has arrived where the wall lets it be.
+        if (_poseKeyValid && (!_held || _atWanted) && poseKey.Equals(_poseKey) && _previous is { } rest && GlobalPosition.DistanceSquaredTo(rest) < 1e-10)
+            return;
+        _poseKey = poseKey;
+        _poseKeyValid = true;
         var dir = new Vector3(
             Math.Cos(_pitch) * Math.Sin(_yaw),
             Math.Sin(_pitch),
@@ -392,6 +407,7 @@ public sealed partial class EditorCamera : Camera3D
             held = held || place.DistanceTo(wanted) > 1e-3;
         }
         _held = held;
+        _atWanted = place.DistanceSquaredTo(wanted) < 1e-8;
         _previous = place;
         EffectiveDistance = place.DistanceTo(_target);
         GlobalPosition = place;

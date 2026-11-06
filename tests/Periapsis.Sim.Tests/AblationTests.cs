@@ -335,7 +335,7 @@ public class AblationTests
         }
         """;
 
-    private static DemoFreePlaySession CreateSession()
+    internal static DemoFreePlaySession CreateSession()
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));

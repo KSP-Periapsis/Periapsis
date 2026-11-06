@@ -1037,7 +1037,11 @@ public sealed class VesselNodes
         }
 
         _clampRedosLeft = 2;
-        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        _clampUpFrameKnown = false;
+        _clampTestedNow = false;
+        _clampRedoPendingPrev = _clampRedoPendingNow;
+        _clampRedoPendingNow = false;
+        var lap =Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         EnsureLayout(parts, vessel.PartNames);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.ensure-layout", ref lap);
         var rebuilt = _rebuiltPending;
@@ -1102,8 +1106,10 @@ public sealed class VesselNodes
                 partTransform = GodotFrames.FlippedPartTransform(partTransform, part.MirrorAxis);
             if (i >= _lastPartTransforms.Count)
                 _lastPartTransforms.AddRange(Enumerable.Repeat(default(Transform3D), i + 1 - _lastPartTransforms.Count));
+            _partWrittenNow = false;
             if (!_lastPartTransformValid.Contains(i) || partTransform != _lastPartTransforms[i])
             {
+                _partWrittenNow = true;
                 _partNodes[i].Transform = partTransform;
                 _lastPartTransforms[i] = partTransform;
                 _lastPartTransformValid.Add(i);
@@ -1129,6 +1135,12 @@ public sealed class VesselNodes
             }
         }
 
+        if (_clampTestedNow)
+        {
+            _clampRootAtTest = _lastRootTransform;
+            if (_clampUpFrame.LengthSquared() > 1e-6f)
+                _clampUpLast = _clampUpFrame.Normalized();
+        }
         lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         ChooseRealLights();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.choose-lights", ref lap);
@@ -1235,6 +1247,28 @@ public sealed class VesselNodes
     private Vector3? _chuteFlow;
     private double _chuteAirspeed;
 
+    private readonly HashSet<Node3D> _hiddenHolders = new();
+
+    // Plan 1487: what lets an unfolded launch clamp skip its per-frame test (see PosePart).
+    private bool _partWrittenNow;
+    private bool _clampTestedNow;
+    private Transform3D _clampRootAtTest;
+
+    /// <summary>True when the root is more than a few millimetres or a tenth of a milliradian from <paramref name="then"/> (a clamp's head and up follow the root, whose basis is a rotation).</summary>
+    private static bool RootDrifted(Transform3D now, Transform3D then)
+    {
+        if ((now.Origin - then.Origin).LengthSquared() > 1e-5f)
+            return true;
+        return Math.Abs(now.Basis.X.X - then.Basis.X.X) > 1e-4f || Math.Abs(now.Basis.X.Y - then.Basis.X.Y) > 1e-4f || Math.Abs(now.Basis.X.Z - then.Basis.X.Z) > 1e-4f
+            || Math.Abs(now.Basis.Y.X - then.Basis.Y.X) > 1e-4f || Math.Abs(now.Basis.Y.Y - then.Basis.Y.Y) > 1e-4f || Math.Abs(now.Basis.Y.Z - then.Basis.Y.Z) > 1e-4f
+            || Math.Abs(now.Basis.Z.X - then.Basis.Z.X) > 1e-4f || Math.Abs(now.Basis.Z.Y - then.Basis.Z.Y) > 1e-4f || Math.Abs(now.Basis.Z.Z - then.Basis.Z.Z) > 1e-4f;
+    }
+    private bool _clampUpFrameKnown;
+    private Vector3 _clampUpFrame;
+    private Vector3 _clampUpLast;
+    private bool _clampRedoPendingNow;
+    private bool _clampRedoPendingPrev;
+
     private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel, double deltaSeconds, IReadOnlyDictionary<string, double>? heatRatios)
     {
         var ppLap = PartLapsOn ? Periapsis.Sim.Diagnostics.FrameProfiler.Mark() : 0;
@@ -1243,8 +1277,18 @@ public sealed class VesselNodes
         var drawsBroken = index < _partPoses.Count && _partPoses[index] is { Wheel: not null };
         // Plan 1424: the broken look is applied after the deploy pose below (the deploy clip writes the strut's transform and undid the bend on the first frame after a load).
         var hide = part.Broken && !drawsBroken;
-        if (index < _partNodes.Count && _partNodes[index].Visible == hide)
-            _partNodes[index].Visible = !hide;
+        // Plan 1487: only this line writes a part holder's visibility, so the holders it hid are kept by reference and the other 600 are not asked (a call into the engine each, every frame).
+        if (index < _partNodes.Count && (hide || _hiddenHolders.Count > 0))
+        {
+            var holder = _partNodes[index];
+            if (hide)
+            {
+                if (_hiddenHolders.Add(holder) || holder.Visible)
+                    holder.Visible = false;
+            }
+            else if (_hiddenHolders.Remove(holder) || !holder.Visible)
+                holder.Visible = true;
+        }
         if (index < _partPoses.Count && _partPoses[index] is { } flipPoses)
             flipPoses.SetFlip(part.MirrorAxis, index < _partNodes.Count ? _partNodes[index] : null);
         if (index < _partPoses.Count && _partPoses[index] is { } poses)
@@ -1326,14 +1370,34 @@ public sealed class VesselNodes
         PartLaps.Lap(7, ref ppLap);
         if (index < _clamps.Count && _clamps[index] is { } clamp && GroundProbe is { } probe && UpProvider is { } up)
         {
+            // Plan 1487: an unfolded clamp whose holder was not written this frame, under a root that was not written and with the same site up, is where it was: its test (the node's world
+            // position, a call into the engine that also settles the pending transform of the whole chain) was 1.3 ms a frame of the 600-part craft on the pad.
+            if (!_clampUpFrameKnown)
+            {
+                _clampUpFrame = up();
+                _clampUpFrameKnown = true;
+            }
+            var upNow = _clampUpFrame;
+            // The root of a craft standing on the pad is rewritten every other frame (the physics settling is a fraction of a millimetre), which would run the test every second frame; it is
+            // run when the root is a few millimetres from where it was at the last test (the unfold's own tolerance is a centimetre and 0.7 mrad).
+            if ((clamp.HasUnfolded || clamp.WaitingForGround) && !_partWrittenNow && !_clampRedoPendingPrev && upNow.LengthSquared() > 1e-6f && upNow.Normalized().Dot(_clampUpLast) > 1.0 - 2.5e-9 && !RootDrifted(_lastRootTransform, _clampRootAtTest))
+            {
+                PartLaps.Lap(8, ref ppLap);
+                return;
+            }
+            _clampTestedNow = true;
+            if (PartLapsOn)
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("vn.clamp-tested", 0);
             // Plan 401: a redo of an unfolded clamp costs a ground probe of some 3 ms; at most two a frame, the rest next frame (a tower of eight did all of them in one 25 ms frame).
-            var upNow = up();
             if (!clamp.HasUnfolded || _clampRedosLeft > 0 || !clamp.NeedsUnfold(upNow))
             {
                 var redo = clamp.HasUnfolded;
                 if (clamp.Unfold(upNow, probe) && redo)
                     --_clampRedosLeft;
             }
+            // A clamp that still needs its redo (no budget left, or no ground under the probe) is tested again next frame whatever else stands still.
+            if (clamp.HasUnfolded && clamp.NeedsUnfold(upNow))
+                _clampRedoPendingNow = true;
         }
         PartLaps.Lap(8, ref ppLap);
     }
@@ -1356,6 +1420,7 @@ public sealed class VesselNodes
         // Plan 401: a layout change leaves the stashed part nodes in place for the rebuild to take; any other clear first settles this vessel's own stashes (the nodes of a part nobody took are
         // freed with the stash, not with this root).
         var keep = _inPlace;
+        _hiddenHolders.RemoveWhere(node => !GodotObject.IsInstanceValid(node));
         if (keep is null)
         {
             foreach (var stash in _handover.Items.Values)

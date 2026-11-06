@@ -93,6 +93,10 @@ public partial class Boot : Node3D
     private PartPicker? _picker;
     private CrewWarmup? _crewWarmup;
     private Map.MapView? _map;
+    private const ulong MapVesselPoseIntervalMsec = 200;
+    private ulong _vesselPosedMsec;
+    private bool _vesselPosedOnce;
+    private double _vesselSkippedSeconds;
     private readonly FlightMessageFeed _messageFeed = new();
     private readonly System.Collections.Generic.List<string> _messageScratch = new();
 
@@ -1236,29 +1240,45 @@ public partial class Boot : Node3D
                     return found.Duration;
             return null;
         };
+        // Plan 1487: both maps are built from the readouts, which change once per thermal step, not once per frame (the map of 600 parts was a dictionary and 25 KiB a frame).
+        // They are rebuilt only when the session's readouts were written (its version) or the session is another one.
+        (Periapsis.Sim.Presentation.DemoFreePlaySession? Session, int Version)? heatMapOf = null;
+        System.Collections.Generic.Dictionary<string, double>? heatMap = null;
         _vessel.HeatRatios = () =>
         {
             var thermal = _session.ThermalReadouts;
             if (thermal.Count == 0)
                 return null;
-            var map = new System.Collections.Generic.Dictionary<string, double>(thermal.Count, StringComparer.Ordinal);
+            if (heatMap is not null && heatMapOf is { } done && ReferenceEquals(done.Session, _session) && done.Version == _session.ThermalReadoutsVersion)
+                return heatMap;
+            // One dictionary for the life of the vessel hook, refilled (it is read within the frame it is handed out in, and by nobody after).
+            var map = heatMap ??= new System.Collections.Generic.Dictionary<string, double>(thermal.Count, StringComparer.Ordinal);
+            map.Clear();
             foreach (var readout in thermal)
             {
                 if (readout.InstanceId is not null)
                     map[readout.InstanceId] = readout.Ratio;
             }
+            heatMapOf = (_session, _session.ThermalReadoutsVersion);
             return map;
         };
         // Plan 448: the ablator left on each shield, for its char.
+        (Periapsis.Sim.Presentation.DemoFreePlaySession? Session, int Version)? ablatorMapOf = null;
+        System.Collections.Generic.Dictionary<string, double>? ablatorMap = null, ablatorMapStore = null;
         _vessel.AblatorFractions = () =>
         {
-            System.Collections.Generic.Dictionary<string, double>? map = null;
+            if (ablatorMapOf is { } done && ReferenceEquals(done.Session, _session) && done.Version == _session.ThermalReadoutsVersion)
+                return ablatorMap;
+            var map = ablatorMapStore ??= new System.Collections.Generic.Dictionary<string, double>(StringComparer.Ordinal);
+            map.Clear();
             foreach (var readout in _session.ThermalReadouts)
             {
                 if (readout.InstanceId is not null && readout.HasAblator)
-                    (map ??= new System.Collections.Generic.Dictionary<string, double>(StringComparer.Ordinal))[readout.InstanceId] = readout.AblatorFraction;
+                    map[readout.InstanceId] = readout.AblatorFraction;
             }
-            return map;
+            ablatorMap = map.Count > 0 ? map : null;
+            ablatorMapOf = (_session, _session.ThermalReadoutsVersion);
+            return ablatorMap;
         };
         if (harnessScenario is not null)
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, SurfaceSiteArg(site) is { } surfaceStart && surfaceStart.IsRunway() ? "runway" : site,
@@ -1578,9 +1598,11 @@ public partial class Boot : Node3D
             GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
         if (_bodies is not null && _camera is not null)
             _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
-        _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
+        using (PerfLog.Begin("pn.bodies"))
+            _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
-        _flags?.Update(frame);
+        using (PerfLog.Begin("pn.flags"))
+            _flags?.Update(frame);
         if (_asteroids is not null && _session is not null)
             _asteroids.Update(frame, _session.World); // plan 688
         if (_comets is not null && _session is not null)
@@ -1601,14 +1623,29 @@ public partial class Boot : Node3D
             _ground?.Reset();
             _groundBodyId = currentBodyId;
         }
-        UpdateSite();
-        UpdateSurfaceObjects(frame);
+        using (PerfLog.Begin("pn.site"))
+        {
+            UpdateSite();
+            UpdateSurfaceObjects(frame);
+        }
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
         {
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
             var primary = frame.Vessels[0];
             using (PerfLog.Begin("vessel-update"))
-                _vessel.Update(primary, deltaSeconds);
+            {
+                // Plan 1487: the map draws on its own layers with its own camera, so the craft's parts are not seen while it is open; they are posed five times a second (with the time
+                // they missed) and every frame again from the frame the map closes. A craft of 600 parts costs 4 to 5 ms a frame to pose.
+                _vesselSkippedSeconds += deltaSeconds;
+                var now = Time.GetTicksMsec();
+                if (_map is not { Active: true } || !_vesselPosedOnce || now - _vesselPosedMsec >= MapVesselPoseIntervalMsec)
+                {
+                    _vessel.Update(primary, _vesselSkippedSeconds);
+                    _vesselSkippedSeconds = 0.0;
+                    _vesselPosedMsec = now;
+                    _vesselPosedOnce = true;
+                }
+            }
             _forces?.Update(primary);
             if (home is { } body)
             {
@@ -1657,15 +1694,20 @@ public partial class Boot : Node3D
         }
         // Plan 286: the camera orbits the focused vessel; the controlled one stands at the origin, another at its own camera-local place.
         // Plan 308: the focus the keys and a double click set (a craft, a body, or none), with its distance and limits.
-        SyncCameraFocus(deltaSeconds);
-        _focusTarget = FlightFocusTarget(frame);
-        _iva?.Update(deltaSeconds, _map is { Active: true });
-        _camera?.UpdateOrbit(_focusTarget);
-        UpdateSky(frame);
+        using (PerfLog.Begin("pn.camera"))
+        {
+            SyncCameraFocus(deltaSeconds);
+            _focusTarget = FlightFocusTarget(frame);
+            _iva?.Update(deltaSeconds, _map is { Active: true });
+            _camera?.UpdateOrbit(_focusTarget);
+        }
+        using (PerfLog.Begin("pn.sky"))
+            UpdateSky(frame);
         UpdateEvaChute(frame);
         VesselNodes.FlushProfile(); // plan 618: the per-part laps of this frame's vessels
         var mapStartUsec = Time.GetTicksUsec();
-        _map?.Update();
+        using (PerfLog.Begin("pn.map"))
+            _map?.Update();
         // Plan 331: the cost of posing the flight scene (map excluded), for the map's frame-cost report.
         LastPoseMs = (mapStartUsec - poseStartUsec) / 1000.0;
     }

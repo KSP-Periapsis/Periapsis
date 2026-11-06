@@ -61,8 +61,22 @@ public readonly record struct PartThermalReadout(
 public sealed partial class DemoFreePlaySession
 {
     private readonly Dictionary<string, PartThermalKeys> _thermalKeysByPartName = new(StringComparer.Ordinal);
-    private IReadOnlyList<PartThermalReadout> _thermalReadouts = Array.Empty<PartThermalReadout>();
+    private IReadOnlyList<PartThermalReadout> _thermalReadoutsList = Array.Empty<PartThermalReadout>();
     private (double Time, IReadOnlyList<string> PartIds, string Message)? _lastOverheat;
+
+    /// <summary>Every write of the readouts counts (the step path refills one of two lists, so the list's identity says nothing about whether it changed).</summary>
+    private IReadOnlyList<PartThermalReadout> _thermalReadouts
+    {
+        get => _thermalReadoutsList;
+        set
+        {
+            _thermalReadoutsList = value;
+            ThermalReadoutsVersion++;
+        }
+    }
+
+    /// <summary>Plan 1487: counts the writes of <see cref="ThermalReadouts"/>; a reader that derives something from the readouts redoes it only when this changed.</summary>
+    public int ThermalReadoutsVersion { get; private set; }
 
     /// <summary>Per-part temperatures of the active vessel after the last step, hottest (by ratio) first.</summary>
     public IReadOnlyList<PartThermalReadout> ThermalReadouts => _thermalReadouts;
