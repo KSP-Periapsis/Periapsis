@@ -602,7 +602,7 @@ public sealed class SpaceCentreNodes
             SiteRoot.AddChild(holder);
             _holders[name] = holder;
             _current = node;
-            _tree = new FacilityTreeBuild(holder, result, _textures);
+            _tree = new FacilityTreeBuild(holder, result, _textures, generateLods: true);
         }
         catch (Exception ex)
         {
@@ -736,7 +736,7 @@ public sealed class SpaceCentreNodes
             _propRoots.Add((prop, result.RootNode));
             AddPropCollision(_collisionBuilder, prop, result.RootNode);
             _log($"[Periapsis.Godot] site prop '{prop.Name}' at ({prop.LocalPosition.X:F1}, {prop.LocalPosition.Y:F1}, {prop.LocalPosition.Z:F1}) scale {prop.LocalScale.X:F1}");
-            _propTree = new FacilityTreeBuild(holder, result, _textures);
+            _propTree = new FacilityTreeBuild(holder, result, _textures, generateLods: true);
         }
         catch (Exception ex)
         {

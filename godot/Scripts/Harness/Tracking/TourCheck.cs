@@ -463,6 +463,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             row[key] = value;
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_FACILITIES") == "1")
             row["facilities"] = flight.TourFacilityStats();
+        // Plan 1509: what the building level-of-detail pass cost once (meshes converted, triangles at full detail and at the coarsest level, milliseconds).
+        row["buildingLod"] = $"{MeshLod.Totals.Meshes} meshes, {MeshLod.Totals.BaseTriangles} -> {MeshLod.Totals.CoarsestTriangles} triangles, {MeshLod.Totals.Ms:F0} ms (enabled {MeshLod.Enabled})";
         row["managedLiveMB"] = Math.Round(GC.GetTotalMemory(true) / 1048576.0);
         row["workingSetAfterGcMB"] = Math.Round(Process.GetCurrentProcess().WorkingSet64 / 1048576.0);
         _table.Add(row);

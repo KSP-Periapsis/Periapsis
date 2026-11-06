@@ -42,6 +42,7 @@ public sealed class FacilityTreeBuild
     private readonly Dictionary<ObjectNode, Node3D> _built = new();
     private readonly List<FacilityAnimator> _animators = new();
     private bool _finished;
+    private readonly bool _generateLods;
 
     /// <summary>The skinned meshes of this tree (plan 398: a flag's cloth and rope), or null when it has none. Available once <see cref="Done"/>.</summary>
     public SkinNodes? Skin { get; private set; }
@@ -65,8 +66,9 @@ public sealed class FacilityTreeBuild
     /// Plan 276: an interior scene's statically batched objects carry vertices already placed in the scene root's space, so such an object takes no transform of its own and hangs
     /// straight from <paramref name="holder"/> (its children continue from there), as the Unity editor builds them. Off for the space centre's facilities, whose prefabs have none.
     /// </param>
-    public FacilityTreeBuild(Node3D holder, FacilityModelResult result, FacilityTextures textures, bool batchedInRootSpace = false)
+    public FacilityTreeBuild(Node3D holder, FacilityModelResult result, FacilityTextures textures, bool batchedInRootSpace = false, bool generateLods = false)
     {
+        _generateLods = generateLods;
         _holder = holder;
         _batchedInRootSpace = batchedInRootSpace;
         _result = result;
@@ -186,7 +188,7 @@ public sealed class FacilityTreeBuild
             ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k), toSite);
         }
         if (mesh.GetSurfaceCount() > 0)
-            holder.AddChild(new MeshInstance3D { Name = "mesh", Mesh = mesh });
+            holder.AddChild(new MeshInstance3D { Name = "mesh", Mesh = _generateLods ? MeshLod.Apply(mesh) : mesh });
         if (Census is not null)
         {
             var visual = node.Meshes.Where(m => !m.IsCollision).ToList();
