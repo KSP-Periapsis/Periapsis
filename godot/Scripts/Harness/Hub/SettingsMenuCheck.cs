@@ -138,6 +138,10 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
             if (Window is null)
                 return true;
             Check(!Window.General.ResetWindowsButton.IsInsideTree(), "the main menu's settings must not offer the window-position reset");
+            // Plan 1498: the General page's notes wrap, so the window keeps its own width (an unwrapped note made it 1700 pixels wide).
+            var generalWidth = Window.General.GetGlobalRect().Size.X;
+            _report["generalWidth"] = generalWidth;
+            Check(generalWidth <= Mathf.Min(UiTheme.Px(UiTheme.SettingsWidth) + 40f, _flow.GetViewport().GetVisibleRect().Size.X), $"the General page must keep the window's width ({UiTheme.SettingsWidth} px), is {generalWidth}");
             Shot("settings-menu-general.png");
             return true;
         });

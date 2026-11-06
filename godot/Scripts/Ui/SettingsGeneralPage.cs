@@ -89,7 +89,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         // While the handle moves only the number follows; the size changes when it is let go (the window under the cursor would move the handle otherwise).
         _scale.ValueChanged += value => _scaleText.Text = SettingsFormat.FormatUiScale(value);
         _scale.DragEnded += _ => ApplyScale();
-        AddChild(UiKit.Text(Txt.Get("#PERI_set_ui_scale_note"), UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(Note(Txt.Get("#PERI_set_ui_scale_note")));
 
         // Plan 436: the navball's place along the bottom and its size; its readouts, burn arc and boxes follow.
         _navballX = NavballSlider("NavballX", 0.0, 1.0, 0.01, _settings.NavballX ?? NavballRules.FractionOf(NavballRules.Left(1600.0, 282.0, null, UiTheme.NavballShiftLeft), 1600.0, 282.0), out var navXText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
@@ -106,7 +106,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         var fine = new CheckBox { Text = "Fine low throttle", ButtonPressed = _settings.FineLowThrottle, Name = "FineLowThrottle", FocusMode = FocusModeEnum.None };
         fine.Toggled += on => _settings.SetFineLowThrottle(on);
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_throttle_keys"), fine));
-        AddChild(UiKit.Text(Txt.Get("#PERI_set_throttle_note"), UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(Note(Txt.Get("#PERI_set_throttle_note")));
         // Plan 1488: Reset window positions moved here from the pause menu.
         // The layout is part of a game's save, so the main menu (no game) does not offer the reset.
         ResetWindowsButton = UiKit.ActionButton(Txt.Get("#PERI_pause_reset_windows"), Txt.Get("#PERI_pause_reset_windows_tip"));
@@ -168,7 +168,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         };
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_high"), physicsHigh));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_low"), physicsLow));
-        AddChild(UiKit.Text(Txt.Get("#PERI_set_physics_note"), UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(Note(Txt.Get("#PERI_set_physics_note")));
 
         if (_openDebug is not null)
         {
@@ -236,7 +236,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _channel.Select(_settings.Updates.DevChannel ? 1 : 0);
         _channel.ItemSelected += index => _settings.SetUpdates(_settings.Updates.WithDevChannel(index == 1));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_channel"), _channel));
-        AddChild(UiKit.Text("Stable is a release that has been played and promoted; Dev is every weekly build. Asking for updates sends nothing but the request itself to GitHub.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(Note("Stable is a release that has been played and promoted; Dev is every weekly build. Asking for updates sends nothing but the request itself to GitHub."));
         _updateStatus = UiKit.Text("", UiTheme.FontBody);
         _updateStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _updateStatus.Name = "UpdateStatus";
@@ -282,6 +282,18 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         if (previous is not null)
             _restoreButton.Text = Txt.Get("#PERI_set_restore_version", previous.ToString()!);
         _restoreButton.Disabled = busy;
+    }
+
+    /// <summary>
+    /// Plan 1498: a dim caption under a row, wrapped at the page's width. An unwrapped label's minimum width is its whole text, and the longest note (the updates one) made
+    /// the whole settings window 1700 pixels wide, wider than the screen at 1152x648.
+    /// </summary>
+    private static Label Note(string text)
+    {
+        var label = UiKit.Text(text, UiTheme.FontCaption, UiTheme.TextDim);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        return label;
     }
 
     private HSlider _navballX = null!, _navballSize = null!;

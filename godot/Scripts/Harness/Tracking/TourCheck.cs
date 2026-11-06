@@ -52,6 +52,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     private bool _abProbes;
     private string? _abOnly;
     private int? _quality;
+    private double? _shadowDistance;
     private (int Width, int Height)? _size;
     private string? _loadSlug;
 
@@ -99,6 +100,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         if (FlowCheckInput.Arg(args, "-tour-size") is { } size && size.Split('x') is { Length: 2 } parts && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
             check._size = (w, h);
         check._loadSlug = FlowCheckInput.Arg(args, "-tour-load");
+        if (double.TryParse(FlowCheckInput.Arg(args, "-tour-shadow-distance"), NumberStyles.Float, CultureInfo.InvariantCulture, out var shadowDistance))
+            check._shadowDistance = shadowDistance;
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
         ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
@@ -549,6 +552,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 DisplayApplier.ApplyWindowSize(size.Width, size.Height);
             if (_quality is { } preset)
                 Flight.TourSetQuality(preset);
+            if (_shadowDistance is { } shadowMetres)
+                Flight.Settings?.SetShadowDistance(shadowMetres);
             RenderingServer.ViewportSetMeasureRenderTime(Flight.GetViewport().GetViewportRid(), true);
             _report["window"] = $"{(int)Flight.GetViewport().GetVisibleRect().Size.X}x{(int)Flight.GetViewport().GetVisibleRect().Size.Y}";
         });
