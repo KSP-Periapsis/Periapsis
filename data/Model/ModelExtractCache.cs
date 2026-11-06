@@ -42,10 +42,10 @@ public static class ModelExtractCache
         lock (Gate)
             caching = _users > 0;
         if (!caching)
-            return MuMeshExtractor.ExtractFile(path);
+            return Timed(path);
         var info = new FileInfo(path);
         var key = (path, info.Exists ? info.Length : -1L, info.Exists ? info.LastWriteTimeUtc.Ticks : 0L);
-        var entry = Entries.GetOrAdd(key, _ => new Lazy<ModelExtract>(() => MuMeshExtractor.ExtractFile(path), LazyThreadSafetyMode.ExecutionAndPublication));
+        var entry = Entries.GetOrAdd(key, _ => new Lazy<ModelExtract>(() => Timed(path), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             return entry.Value;
@@ -57,6 +57,26 @@ public static class ModelExtractCache
             throw;
         }
     }
+
+    private static long _reads;
+    private static long _readTicks;
+
+    private static ModelExtract Timed(string path)
+    {
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            return MuMeshExtractor.ExtractFile(path);
+        }
+        finally
+        {
+            Interlocked.Increment(ref _reads);
+            Interlocked.Add(ref _readTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
+    }
+
+    /// <summary>Plan 1505: the files read and decoded so far in this process and the thread time all those reads took together, ms (a load's log line reads it).</summary>
+    public static (long Reads, double ThreadMs) ReadStats => (Interlocked.Read(ref _reads), Interlocked.Read(ref _readTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
 
     /// <summary>Models kept now (the tests read it).</summary>
     public static int Count => Entries.Count;

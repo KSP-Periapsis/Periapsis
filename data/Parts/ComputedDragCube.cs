@@ -58,18 +58,21 @@ public static class ComputedDragCube
         Action<Func<string, bool>?, Action<(double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z)>> each,
         Func<string, bool>? objectActive, double modelScale)
     {
-        var triangles = new List<double[]>();
+        // Plan 1505: the triangles are kept in one flat array (nine doubles each), not one array per triangle (a modded install's models hold millions in all, and the arrays were most of the cost).
+        var triangles = new double[9 * 1024];
+        var count = 0;
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
         each(objectActive, (a, b, c) =>
         {
-            var t = new[]
-            {
-                a.X * modelScale, a.Y * modelScale, a.Z * modelScale,
-                b.X * modelScale, b.Y * modelScale, b.Z * modelScale,
-                c.X * modelScale, c.Y * modelScale, c.Z * modelScale,
-            };
-            for (var i = 0; i < 9; i += 3)
+            if ((count + 1) * 9 > triangles.Length)
+                Array.Resize(ref triangles, triangles.Length * 2);
+            var t = triangles;
+            var o = count * 9;
+            t[o] = a.X * modelScale; t[o + 1] = a.Y * modelScale; t[o + 2] = a.Z * modelScale;
+            t[o + 3] = b.X * modelScale; t[o + 4] = b.Y * modelScale; t[o + 5] = b.Z * modelScale;
+            t[o + 6] = c.X * modelScale; t[o + 7] = c.Y * modelScale; t[o + 8] = c.Z * modelScale;
+            for (var i = o; i < o + 9; i += 3)
             {
                 if (t[i] < minX) minX = t[i];
                 if (t[i] > maxX) maxX = t[i];
@@ -78,9 +81,9 @@ public static class ComputedDragCube
                 if (t[i + 2] < minZ) minZ = t[i + 2];
                 if (t[i + 2] > maxZ) maxZ = t[i + 2];
             }
-            triangles.Add(t);
+            count++;
         });
-        if (triangles.Count == 0)
+        if (count == 0)
             return null;
         var min = new[] { minX, minY, minZ };
         var max = new[] { maxX, maxY, maxZ };
@@ -91,7 +94,7 @@ public static class ComputedDragCube
         var faces = new DragCubeFace[6];
         for (var axis = 0; axis < 3; axis++)
         {
-            var (area, plus, minus) = Project(triangles, axis, min, max);
+            var (area, plus, minus) = Project(triangles, count, axis, min, max);
             faces[axis * 2] = new DragCubeFace(area, Map(plus), extent[axis]);
             faces[axis * 2 + 1] = new DragCubeFace(area, Map(minus), extent[axis]);
         }
@@ -115,34 +118,56 @@ public static class ComputedDragCube
             var slash = p.Url.LastIndexOf('/');
             have.Add((slash >= 0 ? p.Url[(slash + 1)..] : p.Url).Replace('.', '_'));
         }
-        var extra = new List<PartDragCubes>();
+        // Plan 1505: each part's cube is rasterised on its own (a modded install has thousands; one core took 25 s), so the parts run on all cores and their entries are joined in part order,
+        // which is the order, and the table, the serial loop made.
+        var wanted = new List<PartDefinition>();
         foreach (var part in parts)
+            if (IsModPart(part) && !have.Contains(part.JoinKey) && part.TryGetDragCubes() is not { Count: > 0 })
+                wanted.Add(part);
+        var perPart = new List<PartDragCubes>?[wanted.Count];
+        System.Threading.Tasks.Parallel.For(0, wanted.Count, i => perPart[i] = CubesOfPart(wanted[i], installRoot));
+        var extra = new List<PartDragCubes>();
+        for (var i = 0; i < wanted.Count; i++)
+            if (perPart[i] is { } entries)
+            {
+                extra.AddRange(entries);
+                added?.Add(wanted[i].Name);
+            }
+        return extra.Count == 0 ? stored : new DragCubeSet(stored.Parts.Concat(extra).ToList(), stored.TotalCubeLines, stored.Rejections);
+    }
+
+    /// <summary>The part's entry (first) and the entries of the objects its other B9 subtypes show, or null when its model is missing or does not give a cube.</summary>
+    private static List<PartDragCubes>? CubesOfPart(PartDefinition part, string installRoot)
+    {
+        if (PartMeshBounds.ModelPath(part, installRoot) is not { } path || !File.Exists(path))
+            return null;
+        try
         {
-            if (!IsModPart(part) || have.Contains(part.JoinKey) || part.TryGetDragCubes() is { Count: > 0 })
-                continue;
-            if (PartMeshBounds.ModelPath(part, installRoot) is not { } path || !File.Exists(path))
-                continue;
+            var extract = ModelExtractCache.ExtractFile(path);
+            var variants = PartVariantsData.ReadPart(part);
+            Func<string, bool>? active = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+            if (extract is null || FromModel(extract, part, active, installRoot) is not { } cube)
+                return null;
+            var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";
+            var entries = new List<PartDragCubes> { new(folder + "/" + part.Name, new[] { cube }) };
+            // Plan 679: the cube of the objects another B9 subtype shows, an entry of its own beside the part's (the aero sampler tries the part name joined to the B9 key first).
             try
             {
-                var extract = ModelExtractCache.ExtractFile(path);
-                var variants = PartVariantsData.ReadPart(part);
-                Func<string, bool>? active = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
-                if (extract is null || FromModel(extract, part, active, installRoot) is not { } cube)
-                    continue;
-                var folder = part.SourceNode.SourceFile is { } s && s.LastIndexOf('/') > 0 ? s[..s.LastIndexOf('/')] : "Computed";
-                extra.Add(new PartDragCubes(folder + "/" + part.Name, new[] { cube }));
-                added?.Add(part.Name);
-                // Plan 679: the cube of the objects another B9 subtype shows, an entry of its own beside the part's (the aero sampler tries the part name joined to the B9 key first).
                 foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
                     if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, null, name), installRoot) is { } altCube)
-                        extra.Add(new PartDragCubes(folder + "/" + part.Name + "~" + alt.B9ExtentKey, new[] { altCube }));
+                        entries.Add(new PartDragCubes(folder + "/" + part.Name + "~" + alt.B9ExtentKey, new[] { altCube }));
             }
             catch (Exception)
             {
-                // a model that does not read keeps the mesh-box path (and no drag), as a part without a cube did before
+                // the part's own cube was made; the alternatives that did not read keep the part's
             }
+            return entries;
         }
-        return extra.Count == 0 ? stored : new DragCubeSet(stored.Parts.Concat(extra).ToList(), stored.TotalCubeLines, stored.Rejections);
+        catch (Exception)
+        {
+            // a model that does not read keeps the mesh-box path (and no drag), as a part without a cube did before
+            return null;
+        }
     }
 
     /// <summary>True when the part's config sits in a top-level folder other than <c>Squad</c> and <c>SquadExpansion</c> (a part read from text has no file and counts as stock).</summary>
@@ -157,7 +182,7 @@ public static class ComputedDragCube
     }
 
     /// <summary>The silhouette area along <paramref name="axis"/> and the Newtonian coefficient seen from its + side and its - side.</summary>
-    private static (double Area, double Plus, double Minus) Project(List<double[]> triangles, int axis, double[] min, double[] max)
+    private static (double Area, double Plus, double Minus) Project(double[] triangles, int count, int axis, double[] min, double[] max)
     {
         var u = (axis + 1) % 3;
         var v = (axis + 2) % 3;
@@ -176,8 +201,9 @@ public static class ComputedDragCube
             best[i + 1] = double.PositiveInfinity;
         }
 
-        foreach (var t in triangles)
+        for (var ti = 0; ti < count; ti++)
         {
+            var t = new ReadOnlySpan<double>(triangles, ti * 9, 9);
             double au = t[u], av = t[v], aw = t[axis];
             double bu = t[3 + u], bv = t[3 + v], bw = t[3 + axis];
             double cu = t[6 + u], cv = t[6 + v], cw = t[6 + axis];
@@ -185,11 +211,11 @@ public static class ComputedDragCube
             if (System.Math.Abs(det) < 1e-18)
                 continue; // edge-on along this axis: no area
             // Normal of the triangle and its squared cosine with the axis, from the cross product of two edges.
-            var e1 = new[] { t[3] - t[0], t[4] - t[1], t[5] - t[2] };
-            var e2 = new[] { t[6] - t[0], t[7] - t[1], t[8] - t[2] };
-            var nx = e1[1] * e2[2] - e1[2] * e2[1];
-            var ny = e1[2] * e2[0] - e1[0] * e2[2];
-            var nz = e1[0] * e2[1] - e1[1] * e2[0];
+            double e10 = t[3] - t[0], e11 = t[4] - t[1], e12 = t[5] - t[2];
+            double e20 = t[6] - t[0], e21 = t[7] - t[1], e22 = t[8] - t[2];
+            var nx = e11 * e22 - e12 * e21;
+            var ny = e12 * e20 - e10 * e22;
+            var nz = e10 * e21 - e11 * e20;
             var len2 = nx * nx + ny * ny + nz * nz;
             if (len2 <= 0)
                 continue;

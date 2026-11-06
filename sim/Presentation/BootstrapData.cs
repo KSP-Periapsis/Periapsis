@@ -115,7 +115,7 @@ public sealed class BootstrapData
             : new BootstrapRead<ResourceAbundanceTable>(null, Array.Empty<string>(), Array.Empty<string>(), null));
         // The ladder boxes, hatches and RCS directions of the part models: only when the reads run at once (a serial read leaves them to the session, as before the plan).
         if (parallel)
-            _partModels = Run("part models", () => _parts.GetAwaiter().GetResult().Value is { } catalogue ? PartModelData.Build(catalogue.Parts, root, parallel: true, PartModelData.MeshBoxWanted(_dragCubes.GetAwaiter().GetResult().Value)) : null);
+            _partModels = Run("part models", () => _parts.GetAwaiter().GetResult().Value is { } catalogue ? PartModelData.Build(catalogue.Parts, root, parallel: true, meshBoxSource: () => PartModelData.MeshBoxWanted(_dragCubes.GetAwaiter().GetResult().Value)) : null);
         // The surface objects are only wanted for the site flattens: read at once when parallel, on first use otherwise.
         _surfaceObjects = new Lazy<Task<IReadOnlyList<SurfaceObjectRecord>?>>(() => Run("surface objects", () => ReadSurfaceObjects(root)));
         if (parallel)

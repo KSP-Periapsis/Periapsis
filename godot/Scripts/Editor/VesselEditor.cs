@@ -565,7 +565,7 @@ public sealed partial class VesselEditor : Node
         _modal = new CanvasLayer { Layer = 31, Name = "EditorModal" };
         AddChild(_modal);
 
-        _previews = new PartPreviewRenderer(_models);
+        _previews = new PartPreviewRenderer(_models) { BudgetMs = LoadingBudgetMs }; // plan 1505: behind the loading screen several pictures a frame; _Process puts the play budget back
         AddChild(_previews);
         _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke(), PartCostLine);
         _cataloguePanel.LockedPartPressed += (part, words) => Note(Txt.Get("#PERI_ed_x_is_locked_y", DisplayName(part), words));
@@ -1805,8 +1805,13 @@ public sealed partial class VesselEditor : Node
             _contracts.Refresh();
     }
 
+    /// <summary>Plan 1505: the part pictures' per-frame set-up budget while the loading screen is up, ms (the first page's pictures arrive in a few frames).</summary>
+    private const double LoadingBudgetMs = 30.0;
+
     public override void _Process(double delta)
     {
+        if (_previews is not null && _previews.BudgetMs > 5.0 && FirstFrameReady)
+            _previews.BudgetMs = 5.0;
         if (!Active)
             return;
         TickSubassemblyPreview();

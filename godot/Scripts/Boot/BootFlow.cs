@@ -543,6 +543,7 @@ public partial class BootFlow : Node
     {
         PerfLog.Scene = "menu";
         GD.Print("[Periapsis.Godot] screen: start menu"); // plan 650: the distributable build's start check reads it
+        GD.Print($"[Periapsis.Godot] start menu shown {Time.GetTicksMsec()} ms after the engine started"); // plan 1505: the first transition of the loading table
         // Plan 617: the install's menu ambience bed under the music volume while the start menu is up (it needs the install, which the menu is only shown with).
         if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
         {

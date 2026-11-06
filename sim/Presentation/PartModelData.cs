@@ -41,7 +41,8 @@ public sealed record PartModelData(
 
     /// <summary>Reads the part models of <paramref name="parts"/> from the install at <paramref name="installRoot"/> (null or empty: nothing can be resolved, as without the environment variable before).</summary>
     /// <param name="meshBoxWanted">Plan 490: which parts also get their mesh box read (null: none); see <see cref="MeshBoxWanted"/>.</param>
-    public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel, Func<PartDefinition, bool>? meshBoxWanted = null)
+    /// <param name="meshBoxSource">Plan 1505: the same, asked for when the mesh boxes come to be read (the preload waits for the drag-cube table there, not before the other reads); used when <paramref name="meshBoxWanted"/> is null.</param>
+    public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel, Func<PartDefinition, bool>? meshBoxWanted = null, Func<Func<PartDefinition, bool>?>? meshBoxSource = null)
     {
         var rcs = RcsData.BuildByPartName(parts);
         string? failure = null;
@@ -50,11 +51,23 @@ public sealed record PartModelData(
         IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? robotics = null;
         IReadOnlyDictionary<string, DragCube>? meshBoxes = null;
         IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? hullPoints = null;
+        var phaseClock = System.Diagnostics.Stopwatch.StartNew();
+        void Phase(string what)
+        {
+            var (reads, readMs) = ModelExtractCache.ReadStats;
+            BootstrapData.Log?.Invoke($"[Periapsis] part models: {what} done at {phaseClock.ElapsedMilliseconds} ms ({reads} model files decoded so far, {readMs:0} thread-ms)");
+        }
         ModelExtractCache.Begin();
         try
         {
             System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartLadders>?>? laddersTask = null;
             System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartAirlock>?>? airlocksTask = null;
+            System.Threading.Tasks.Task<IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>>? hullTask = null;
+            if (parallel && !string.IsNullOrEmpty(installRoot))
+            {
+                var hullRoot = installRoot;
+                hullTask = System.Threading.Tasks.Task.Factory.StartNew(() => PartHullPoints.Build(parts, hullRoot, true), System.Threading.Tasks.TaskCreationOptions.LongRunning);
+            }
             if (!string.IsNullOrEmpty(installRoot))
             {
                 var root = installRoot;
@@ -112,11 +125,13 @@ public sealed record PartModelData(
                 failure = $"RCS thruster directions not resolved: {DemoFreePlaySession.InstallRootEnvironmentVariable} is not set";
             }
 
+            Phase("rcs directions");
             if (laddersTask is not null && airlocksTask is not null)
             {
                 ladders = laddersTask.GetAwaiter().GetResult();
                 airlocks = airlocksTask.GetAwaiter().GetResult();
             }
+            Phase("ladders and hatches");
 
             // Plan 753: where the mounts of a node set (the engine plates', the rotors') stand, read from their models (13 parts) and handed to the definitions.
             if (!string.IsNullOrEmpty(installRoot))
@@ -131,6 +146,7 @@ public sealed record PartModelData(
                 }
             }
 
+            Phase("dynamic nodes");
             // Plan 1484: the wheel collider numbers of the Firespitter wheels (radius, travel), read from their models and handed to the definitions.
             if (!string.IsNullOrEmpty(installRoot))
             {
@@ -144,6 +160,7 @@ public sealed record PartModelData(
                 }
             }
 
+            Phase("wheel geometry");
             // Plan 432: the robotic joints (21 servo and rotor models). Read after the others, from the same extraction cache; 21 small models.
             if (!string.IsNullOrEmpty(installRoot))
             {
@@ -157,7 +174,9 @@ public sealed record PartModelData(
                 }
             }
 
+            Phase("robotics");
             // Plan 490: the mesh boxes of the parts that need one (about fifty models, mostly engines), from the same extraction cache.
+            meshBoxWanted ??= meshBoxSource?.Invoke(); // plan 1505: the drag cubes are only waited for here, after everything that needs the catalogue alone
             if (!string.IsNullOrEmpty(installRoot) && meshBoxWanted is not null)
             {
                 try
@@ -170,12 +189,24 @@ public sealed record PartModelData(
                 }
             }
 
-            // Plan 541: the hull points of every part model, from the same extraction cache.
-            if (!string.IsNullOrEmpty(installRoot))
+            Phase("mesh boxes");
+            // Plan 541: the hull points of every part model, from the same extraction cache (plan 1505: started first, on the thread pool's cores, while the reads above run).
+            if (hullTask is not null)
             {
                 try
                 {
-                    hullPoints = PartHullPoints.Build(parts, installRoot);
+                    hullPoints = hullTask.GetAwaiter().GetResult();
+                }
+                catch (Exception)
+                {
+                    hullPoints = null;
+                }
+            }
+            else if (!string.IsNullOrEmpty(installRoot))
+            {
+                try
+                {
+                    hullPoints = PartHullPoints.Build(parts, installRoot, parallel);
                 }
                 catch (Exception)
                 {
@@ -185,6 +216,7 @@ public sealed record PartModelData(
         }
         finally
         {
+            Phase("hull points (end)");
             ModelExtractCache.End();
         }
         return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes, hullPoints);

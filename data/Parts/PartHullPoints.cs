@@ -18,6 +18,10 @@ public static class PartHullPoints
     /// a point within about 8 degrees of the true support direction, and a flat round base (an engine's skirt) keeps a ring of rim points to stand on, not three or four.</summary>
     public static readonly IReadOnlyList<(double X, double Y, double Z)> Directions = MakeDirections();
 
+    private static readonly double[] DirectionX = Directions.Select(d => d.X).ToArray();
+    private static readonly double[] DirectionY = Directions.Select(d => d.Y).ToArray();
+    private static readonly double[] DirectionZ = Directions.Select(d => d.Z).ToArray();
+
     private static IReadOnlyList<(double, double, double)> MakeDirections()
     {
         var list = new List<(double, double, double)>();
@@ -41,39 +45,56 @@ public static class PartHullPoints
     /// The points of each part of <paramref name="parts"/> that has a readable model, keyed as <see cref="PartMeshBounds.Build"/> keys its boxes (the join key; a variant that shows other objects under
     /// <see cref="PartExtentKey.Of"/>). A part with no model, or none that reads, is absent (the contact then takes its box).
     /// </summary>
-    public static IReadOnlyDictionary<string, Vec3d[]> Build(IReadOnlyList<PartDefinition> parts, string installRoot)
+    public static IReadOnlyDictionary<string, Vec3d[]> Build(IReadOnlyList<PartDefinition> parts, string installRoot, bool parallel = false)
     {
         Guard.ThrowIfNull(parts);
         var result = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal);
         if (string.IsNullOrEmpty(installRoot))
             return result;
-        foreach (var part in parts)
+        // Plan 1505: the parts are independent (each reads its own model through the shared extraction cache), so with <paramref name="parallel"/> they run on all cores; the entries are merged in part order,
+        // so the result is the one the serial loop gives (a later part overwrites an earlier one's key as before).
+        var perPart = new List<(string Key, Vec3d[] Points)>?[parts.Count];
+        if (parallel)
+            System.Threading.Tasks.Parallel.For(0, parts.Count, i => perPart[i] = BuildPart(parts[i], installRoot));
+        else
+            for (var i = 0; i < parts.Count; i++)
+                perPart[i] = BuildPart(parts[i], installRoot);
+        foreach (var entries in perPart)
+            if (entries is not null)
+                foreach (var (key, points) in entries)
+                    result[key] = points;
+        return result;
+    }
+
+    private static List<(string Key, Vec3d[] Points)>? BuildPart(PartDefinition part, string installRoot)
+    {
+        var result = new List<(string Key, Vec3d[] Points)>();
         {
             if (PartMeshBounds.ModelPath(part, installRoot) is not { } path || !File.Exists(path))
-                continue;
+                return null;
             ModelExtract? extract;
             try { extract = ModelExtractCache.ExtractFile(path); }
-            catch { continue; }
+            catch { return null; }
             if (extract?.RootObject is null)
-                continue;
+                return null;
             var variants = PartVariantsData.ReadPart(part);
             Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
             if (FromModel(extract, part, defaultActive, installRoot) is { } points)
-                result[part.JoinKey] = points;
+                result.Add((part.JoinKey, points));
             if (variants is not null)
                 foreach (var option in variants.Options)
                 {
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
                     if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(part, saved, name), installRoot) is { } variantPoints)
-                        result[PartExtentKey.Of(part.JoinKey, saved)] = variantPoints;
+                        result.Add((PartExtentKey.Of(part.JoinKey, saved), variantPoints));
                 }
             // Plan 679: the points of the objects another B9 subtype shows (see PartMeshBounds.Build).
             foreach (var alt in B9PartSwitch.HiddenAlternatives(part))
             {
                 var altKey = alt.B9ExtentKey;
                 if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, null, name), installRoot) is { } altPoints)
-                    result[PartExtentKey.Of(part.JoinKey, null, altKey)] = altPoints;
+                    result.Add((PartExtentKey.Of(part.JoinKey, null, altKey), altPoints));
                 if (variants is null)
                     continue;
                 foreach (var option in variants.Options)
@@ -81,7 +102,7 @@ public static class PartHullPoints
                     if (option.GameObjects.Count == 0 || variants.SavedNameFor(option.Name) is not { } saved)
                         continue;
                     if (FromModel(extract, part, name => PartVariantsData.IsObjectActive(alt, saved, name), installRoot) is { } altVariantPoints)
-                        result[PartExtentKey.Of(part.JoinKey, saved, altKey)] = altVariantPoints;
+                        result.Add((PartExtentKey.Of(part.JoinKey, saved, altKey), altVariantPoints));
                 }
             }
         }
@@ -110,6 +131,17 @@ public static class PartHullPoints
         return Points((active, visit) => PartMeshBounds.ForEachVertex(extract, active, visit), objectActive, modelScale);
     }
 
+    /// <summary>The support points of a cloud of vertices (as <see cref="FromModel(ModelExtract, double, Func{string, bool}?)"/> gives for a model's), one per direction of <see cref="Directions"/>, equal points merged.</summary>
+    public static Vec3d[]? FromVertices(IReadOnlyList<(double X, double Y, double Z)> vertices, double modelScale = 1.0)
+    {
+        Guard.ThrowIfNull(vertices);
+        return Points((_, visit) =>
+        {
+            foreach (var (x, y, z) in vertices)
+                visit(x, y, z);
+        }, null, modelScale);
+    }
+
     private static Vec3d[]? Points(Action<Func<string, bool>?, Action<double, double, double>> each, Func<string, bool>? objectActive, double modelScale)
     {
         var count = Directions.Count;
@@ -118,22 +150,65 @@ public static class PartHullPoints
         for (var i = 0; i < count; i++)
             best[i] = double.NegativeInfinity;
         var any = false;
+        // Plan 1505: the direction table as plain arrays (no tuple copy per direction), and a vertex whose position was seen before is skipped: it gives the same dots, and a strict
+        // greater-than keeps the first of equal vertices anyway, so the points are the ones the plain loop gives.
+        var dx = DirectionX;
+        var dy = DirectionY;
+        var dz = DirectionZ;
+        var seen = new HashSet<(double, double, double)>();
+        var vx = new List<double>();
+        var vy = new List<double>();
+        var vz = new List<double>();
         each(objectActive, (x, y, z) =>
         {
             any = true;
-            for (var i = 0; i < count; i++)
+            if (seen.Add((x, y, z)))
             {
-                var d = Directions[i];
-                var dot = x * d.X + y * d.Y + z * d.Z;
-                if (dot > best[i])
-                {
-                    best[i] = dot;
-                    at[i] = (x, y, z);
-                }
+                vx.Add(x);
+                vy.Add(y);
+                vz.Add(z);
             }
         });
         if (!any)
             return null;
+        // The unique vertices are taken in blocks of BlockSize in their order, each with its bounding box. For a direction, a block whose box cannot reach the best dot so far (by more than a rounding margin)
+        // holds no vertex that would replace it, so it is skipped whole; every other block is scanned vertex by vertex in order. The points are the ones the scan of every vertex gives.
+        const int BlockSize = 32;
+        const double Margin = 1e-9;
+        var total = vx.Count;
+        for (var start = 0; start < total; start += BlockSize)
+        {
+            var end = Math.Min(total, start + BlockSize);
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+            for (var k = start; k < end; k++)
+            {
+                if (vx[k] < minX) minX = vx[k];
+                if (vx[k] > maxX) maxX = vx[k];
+                if (vy[k] < minY) minY = vy[k];
+                if (vy[k] > maxY) maxY = vy[k];
+                if (vz[k] < minZ) minZ = vz[k];
+                if (vz[k] > maxZ) maxZ = vz[k];
+            }
+            for (var i = 0; i < dx.Length; i++)
+            {
+                var ddx = dx[i];
+                var ddy = dy[i];
+                var ddz = dz[i];
+                var bound = (ddx >= 0 ? ddx * maxX : ddx * minX) + (ddy >= 0 ? ddy * maxY : ddy * minY) + (ddz >= 0 ? ddz * maxZ : ddz * minZ);
+                if (bound < best[i] - Margin)
+                    continue;
+                for (var k = start; k < end; k++)
+                {
+                    var dot = vx[k] * ddx + vy[k] * ddy + vz[k] * ddz;
+                    if (dot > best[i])
+                    {
+                        best[i] = dot;
+                        at[i] = (vx[k], vy[k], vz[k]);
+                    }
+                }
+            }
+        }
         var list = new List<Vec3d>(count);
         for (var i = 0; i < count; i++)
         {

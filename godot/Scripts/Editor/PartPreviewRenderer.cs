@@ -23,8 +23,14 @@ public sealed partial class PartPreviewRenderer : Node
     public const int Size = 160;
 
     private const double StrayMetres = 30.0;
-    private const int PoolSize = 1;
+    private const int PoolSize = 4;
     private const double BudgetMilliseconds = 5.0;
+
+    /// <summary>
+    /// Plan 1505: the time one frame may spend setting up stages after the first one, in milliseconds. 5 in play; the editor raises it while its loading screen is up (the pictures of the first page
+    /// were drawn one a frame, a frame being 17 to 33 ms for a few ms of work) and puts it back when the first frame is ready.
+    /// </summary>
+    public double BudgetMs { get; set; } = BudgetMilliseconds;
     private const float ThreeQuarterYaw = 0.7f;
     private static readonly Vector3 ViewDirection = new Vector3(0.8f, 0.55f, 1.0f).Normalized();
 
@@ -164,7 +170,7 @@ public sealed partial class PartPreviewRenderer : Node
         var clock = Stopwatch.StartNew();
         foreach (var slot in _slots)
         {
-            if (_queue.Count == 0 || (slot != _slots[0] && clock.Elapsed.TotalMilliseconds > BudgetMilliseconds))
+            if (_queue.Count == 0 || (slot != _slots[0] && clock.Elapsed.TotalMilliseconds > BudgetMs))
                 break;
             var name = _queue[0];
             _queue.RemoveAt(0);

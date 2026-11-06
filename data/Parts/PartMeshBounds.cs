@@ -189,12 +189,15 @@ public static class PartMeshBounds
         WalkRenderMeshes(extract, objectActive, (mesh, rot, pos, scale) =>
         {
             var p = mesh.Positions;
-            (double X, double Y, double Z) At3(int v)
+            var vertexCount = p.Length / 3;
+            // Plan 1505: each vertex is carried to the model frame once (a triangle mesh shares every vertex between about six triangles, and each was transformed for each of them); the same arithmetic, so the same numbers.
+            var carried = new (double X, double Y, double Z)[vertexCount];
+            for (var v = 0; v < vertexCount; v++)
             {
                 var w = Add(pos, Rotate(rot, (p[v * 3] * scale.x, p[v * 3 + 1] * scale.y, p[v * 3 + 2] * scale.z)));
-                return (w.x, w.y, w.z);
+                carried[v] = (w.x, w.y, w.z);
             }
-            var vertexCount = p.Length / 3;
+            (double X, double Y, double Z) At3(int v) => carried[v];
             foreach (var submesh in mesh.Submeshes)
             {
                 var ix = submesh.Indices;
