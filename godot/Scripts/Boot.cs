@@ -71,6 +71,7 @@ public partial class Boot : Node3D
     private DemoFreePlaySession? _session;
     private FlightInput? _input;
     private BodyNodes? _bodies;
+    private string _harnessViewLevels = "";
     private VesselNodes? _vessel;
     private FlagNodes? _flags;
     private AsteroidNodes? _asteroids; // plan 688
@@ -2238,6 +2239,26 @@ public partial class Boot : Node3D
                 (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
             if (PerfLog.Profiling)
             {
+                // Plan 1499 measurement: the frame's triangles (visible viewport, and all passes) and the home terrain's drawn chunks.
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("render.primitives-k", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1000.0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("render.main-primitives-k", RenderingServer.ViewportGetRenderInfo(viewportRid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.PrimitivesInFrame) / 1000.0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.drawn-chunks", _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.DrawnChunkCount ?? 0);
+                if (_bodies?.TerrainFor(_boot?.BodyId ?? 0) is { } viewTerrain && GetViewport().GetCamera3D() is { } viewCamera)
+                {
+                    var vs = viewTerrain.ViewStats(viewCamera, 7000.0, GetViewport().GetVisibleRect().Size.Y);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-in-frustum", vs.InFrustum);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-below-horizon", vs.InFrustumBelowHorizon);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-water", vs.Water);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-water-in-frustum", vs.WaterInFrustum);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-water-below-horizon", vs.WaterBelowHorizon);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-median-spacing-px", vs.MedianVertexSpacingPixels);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("terrain.view-max-spacing-px", vs.MaxVertexSpacingPixels);
+                    if (_harnessViewLevels != vs.VisibleLevels)
+                    {
+                        _harnessViewLevels = vs.VisibleLevels;
+                        GD.Print("[Periapsis.Godot] terrain view levels in frustum: " + vs.VisibleLevels);
+                    }
+                }
                 // Plan 391: the engine's own accounting of the last frame (what the main thread spent in _Process calls, in physics, and setting the frame up for the renderer).
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("engine.process-time", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("engine.physics-time", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
@@ -2457,6 +2478,9 @@ public partial class Boot : Node3D
         var sampler = _boot!.ElevationCatalog?.Sampler;
         if (sampler is null || FindBody(_lastHarnessFrame!, _lookBodyId) is not { } body || _camera is null || _bodies is null)
             throw new InvalidOperationException("bodylook scenario needs the elevation sampler, the body, and the camera");
+        // Plan 1499 measurement: -look-find <biome key|rough> picks the roughest place (elevation spread over +-5 km) of that biome, or of any biome, between 70 degrees north and south.
+        if (_lookAt is null && ReadArg(OS.GetCmdlineUserArgs(), "-look-find") is { } findSpec)
+            _lookAt = BodyLookCheck.FindRough(sampler, _boot.ElevationCatalog?.Biomes, _lookBodyId, body.RadiusMetres, findSpec, msg => GD.Print(msg));
         _bodyLookCheck = new BodyLookCheck(
             _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag, CustomHeights = _lookHeights, CustomPitches = _lookPitches, HeadingDegrees = _lookHeading, RealSun = ReadArg(OS.GetCmdlineUserArgs(), "-look-real-sun") == "1" };
     }

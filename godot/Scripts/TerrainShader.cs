@@ -243,6 +243,13 @@ uniform vec2 fine_fade = vec2(60.0, 700.0);
 uniform vec2 coarse_fade = vec2(500.0, 6000.0);
 uniform vec2 smooth_fade = vec2(1500.0, 8000.0);
 uniform float detail_on = 1.0;
+// Plan 1502 harness: 0 leaves out the fine or the coarse detail lookups, or the whole procedural ground block (the cost split of the ground shader).
+uniform float fine_on = 1.0;
+uniform float coarse_on = 1.0;
+uniform float ground_on = 1.0;
+// Plan 1502: 1 = the cheaper detail lookups (a triplanar plane under plane_min weight is dropped, the fine layer turns its second lookup off past 400 m, the coarse layer has one); 0 = as before (plane_min 0.02).
+uniform float opt_detail = 1.0;
+uniform float plane_min = 0.08;
 // Plan 501 harness: 0 reads the colour map even where the ground block replaces it (the shader as it was before the plan).
 uniform float map_skip = 1.0;
 uniform float smooth_on = 1.0;
@@ -386,9 +393,9 @@ float detail_lookup(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile, m
     float d = 0.0;
     float used = 0.0;
     float k = scale / tile;
-    if (w.x > 0.02) { used += w.x; d += w.x * textureGrad(t, rot * p.yz * k + shift, rot * dx.yz * k, rot * dy.yz * k).r; }
-    if (w.y > 0.02) { used += w.y; d += w.y * textureGrad(t, rot * p.xz * k + shift, rot * dx.xz * k, rot * dy.xz * k).r; }
-    if (w.z > 0.02) { used += w.z; d += w.z * textureGrad(t, rot * p.xy * k + shift, rot * dx.xy * k, rot * dy.xy * k).r; }
+    if (w.x > plane_min) { used += w.x; d += w.x * textureGrad(t, rot * p.yz * k + shift, rot * dx.yz * k, rot * dy.yz * k).r; }
+    if (w.y > plane_min) { used += w.y; d += w.y * textureGrad(t, rot * p.xz * k + shift, rot * dx.xz * k, rot * dy.xz * k).r; }
+    if (w.z > plane_min) { used += w.z; d += w.z * textureGrad(t, rot * p.xy * k + shift, rot * dx.xy * k, rot * dy.xy * k).r; }
     return d / max(used, 0.001);
 }
 
@@ -582,7 +589,7 @@ void fragment() {
     vec3 tdy = dFdy(tile_pos);
     float smooth_f = (1.0 - smoothstep(smooth_fade.x, smooth_fade.y, dist)) * smooth_on;
     // Plan 501: on the home body inside the procedural fade (20 km) the ground block replaces the colour map's colour whole (proc_f is exactly 1 there), so the map is not read at all.
-    bool ground_covers = map_skip > 0.5 && map_base < 0.5 && proc_f > 0.9999 && detail_on > 0.5;
+    bool ground_covers = map_skip > 0.5 && map_base < 0.5 && proc_f > 0.9999 && detail_on > 0.5 && ground_on > 0.5;
     vec3 base = vec3(0.0);
     vec2 bump_slope = vec2(0.0);
     if (!ground_covers) {
@@ -597,8 +604,8 @@ void fragment() {
     }
     }
 
-    float fine_f = (1.0 - smoothstep(fine_fade.x, fine_fade.y, dist)) * detail_on;
-    float coarse_f = (1.0 - smoothstep(coarse_fade.x, coarse_fade.y, dist)) * detail_on;
+    float fine_f = (1.0 - smoothstep(fine_fade.x, fine_fade.y, dist)) * detail_on * fine_on;
+    float coarse_f = (1.0 - smoothstep(coarse_fade.x, coarse_fade.y, dist)) * detail_on * coarse_on;
     float m = 1.0;
     if (fine_f > 0.001 || coarse_f > 0.001) {
         vec3 w = pow(abs(normalize(mnormal)), vec3(4.0));
@@ -608,6 +615,9 @@ void fragment() {
         float coarse_sum = 0.0;
         // Plan 345: a layer that has faded out is not looked up at all (the fine one is gone past ~700 m, the coarse one past ~6 km), and the turned second lookup is a quality option.
         bool two = detail_quality > 1.5 || (detail_quality > 0.5 && dist < 1500.0);
+        // Plan 1502: the turned second lookup of the fine layer only within 400 m (its strength is under half there), none for the coarse layer (the slow strength noise breaks its repeat).
+        bool two_c = two && opt_detail < 0.5;
+        if (opt_detail > 0.5) { two = two && dist < 400.0; }
         if (fine_f > 0.001) {
             if (f.x > 0.01) { fine_sum += f.x * fine_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x, two) - 1.0); }
             if (f.y > 0.01) { fine_sum += f.y * fine_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y, two) - 1.0); }
@@ -615,10 +625,10 @@ void fragment() {
             if (f.w > 0.01) { fine_sum += f.w * fine_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w, two) - 1.0); }
         }
         if (coarse_f > 0.001) {
-            if (f.x > 0.01) { coarse_sum += f.x * coarse_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x * coarse_factor, two) - 1.0); }
-            if (f.y > 0.01) { coarse_sum += f.y * coarse_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y * coarse_factor, two) - 1.0); }
-            if (f.z > 0.01) { coarse_sum += f.z * coarse_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z * coarse_factor, two) - 1.0); }
-            if (f.w > 0.01) { coarse_sum += f.w * coarse_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w * coarse_factor, two) - 1.0); }
+            if (f.x > 0.01) { coarse_sum += f.x * coarse_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x * coarse_factor, two_c) - 1.0); }
+            if (f.y > 0.01) { coarse_sum += f.y * coarse_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y * coarse_factor, two_c) - 1.0); }
+            if (f.z > 0.01) { coarse_sum += f.z * coarse_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z * coarse_factor, two_c) - 1.0); }
+            if (f.w > 0.01) { coarse_sum += f.w * coarse_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w * coarse_factor, two_c) - 1.0); }
         }
         // Plan 351: the detail textures repeat (16 m and 256 m tiles); a slow non-periodic field varies how strongly each shows from place to place, so a repeat is never the same strength
         // as the last one (mean 1: the average look is unchanged).
@@ -630,7 +640,7 @@ void fragment() {
     }
 
     vec3 colour = base * max(m, 0.0);
-    if (proc_f > 0.001 && detail_on > 0.5) {
+    if (proc_f > 0.001 && detail_on > 0.5 && ground_on > 0.5) {
         float footprint = max(length(tdx), length(tdy));
         vec3 ground = vec3(0.0);
 //@@BAKED_BEGIN

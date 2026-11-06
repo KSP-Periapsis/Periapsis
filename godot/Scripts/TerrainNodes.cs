@@ -186,6 +186,81 @@ public sealed class TerrainNodes : IDisposable
         }
     }
 
+    /// <summary>Plan 1499 measurement: what the camera could see of the drawn chunks.</summary>
+    public readonly record struct ViewStatsResult(
+        int Drawn, int InFrustum, int InFrustumBelowHorizon, int Water, int WaterInFrustum, int WaterBelowHorizon, string VisibleLevels, double MedianVertexSpacingPixels, double MaxVertexSpacingPixels);
+
+    /// <summary>
+    /// Plan 1499 measurement: the drawn terrain and water chunks against the camera's frustum (the box of each mesh, as the renderer culls), those of them that lie wholly below the body's horizon seen
+    /// from the camera (the chunk's direction further from the camera's than the horizon angle over the highest ground plus the chunk's own angular half size), the levels in the frustum, and the
+    /// vertex spacing in pixels (the chunk edge over 32, at the distance of its centre, for a viewport of <paramref name="viewportHeight"/> pixels).
+    /// </summary>
+    public ViewStatsResult ViewStats(Camera3D camera, double maxElevationMetres, double viewportHeight)
+    {
+        var planes = camera.GetFrustum();
+        var cameraBody = _root.ToLocal(camera.GlobalPosition);
+        var d = cameraBody.Length();
+        var up = cameraBody / d;
+        var horizonAngle = d > _radiusMetres ? Math.Acos(_radiusMetres / d) : Math.PI;
+        var highAngle = Math.Acos(_radiusMetres / (_radiusMetres + maxElevationMetres));
+        var tanHalf = Math.Tan(Mathf.DegToRad(camera.Fov) * 0.5);
+        var inFrustum = 0;
+        var belowHorizon = 0;
+        var water = 0;
+        var waterIn = 0;
+        var waterBelow = 0;
+        var levels = new SortedDictionary<int, int>();
+        var spacings = new List<double>();
+        bool Hidden(MeshInstance3D node, double boundRadius)
+        {
+            var angle = Math.Acos(Math.Clamp(node.Position.Normalized().Dot(up), -1.0, 1.0));
+            return angle > horizonAngle + highAngle + boundRadius / _radiusMetres;
+        }
+        bool InView(MeshInstance3D node)
+        {
+            var box = node.GlobalTransform * node.Mesh.GetAabb();
+            foreach (var plane in planes)
+            {
+                var n = plane.Normal;
+                // The planes' normals point out of the frustum: the box is outside when even its corner furthest against the normal is in front.
+                var p = new Vector3(n.X >= 0 ? box.Position.X : box.End.X, n.Y >= 0 ? box.Position.Y : box.End.Y, n.Z >= 0 ? box.Position.Z : box.End.Z);
+                if (n.Dot(p) > plane.D)
+                    return false;
+            }
+            return true;
+        }
+        foreach (var (key, chunk) in _drawn)
+        {
+            var edge = 2.0 / (1 << key.Level) * _radiusMetres;
+            var bound = edge * 0.75;
+            if (chunk.Water is { } w)
+            {
+                water++;
+                if (InView(w))
+                {
+                    waterIn++;
+                    if (Hidden(w, bound))
+                        waterBelow++;
+                }
+            }
+            if (!InView(chunk.Terrain))
+                continue;
+            inFrustum++;
+            levels[key.Level] = levels.GetValueOrDefault(key.Level) + 1;
+            if (Hidden(chunk.Terrain, bound))
+            {
+                belowHorizon++;
+                continue;
+            }
+            var distance = (chunk.Terrain.Position - cameraBody).Length();
+            spacings.Add(edge / 32.0 / Math.Max(distance, 1.0) * viewportHeight * 0.5 / tanHalf);
+        }
+        spacings.Sort();
+        return new ViewStatsResult(
+            _drawn.Count, inFrustum, belowHorizon, water, waterIn, waterBelow, string.Join(" ", levels.Select(l => l.Key + ":" + l.Value)),
+            spacings.Count == 0 ? 0 : spacings[spacings.Count / 2], spacings.Count == 0 ? 0 : spacings[^1]);
+    }
+
     /// <summary>Plan 466 harness: how many chunks are drawn at each quadtree level, as "level:count" pairs (which levels the triangles are spent on).</summary>
     public string DrawnLevelHistogram() =>
         string.Join(" ", _drawn.Keys.GroupBy(k => k.Level).OrderBy(g => g.Key).Select(g => g.Key + ":" + g.Count()));
@@ -200,8 +275,13 @@ public sealed class TerrainNodes : IDisposable
     public bool Visible
     {
         get => _root.Visible;
-        set => _root.Visible = value;
+        set => _root.Visible = value && !HideForMeasurement;
     }
+
+    /// <summary>Plan 1499 measurement: <c>PERIAPSIS_TERRAIN_HIDE=1</c> never draws the terrain chunks (the water has <c>PERIAPSIS_NO_WATER=1</c>), to price the terrain against the rest of the scene in the same view.</summary>
+    private static readonly bool PlainForMeasurement = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_PLAIN") == "1";
+    private static StandardMaterial3D? PlainMaterial;
+    private static readonly bool HideForMeasurement = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_HIDE") == "1";
 
     /// <summary>
     /// Updates the quadtree for a camera position given in the body's local Godot space (metres from the body centre, the spin
@@ -223,6 +303,8 @@ public sealed class TerrainNodes : IDisposable
             return;
         }
         _skippedUpdates = 0;
+        if (PlainForMeasurement)
+            SetMaterialForHarness(PlainMaterial ??= new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.5f, 0.5f) });
         using var scheduled = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.scheduler");
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
         _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);

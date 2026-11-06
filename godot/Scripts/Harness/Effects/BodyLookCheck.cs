@@ -100,6 +100,176 @@ public sealed class BodyLookCheck
     public bool Done => _phase == Phase.Done;
     public bool Failed => _error is not null;
 
+    /// <summary>
+    /// Plan 1499 measurement: the roughest place on a body, for the worst case of the level of detail. Every 1.5 degrees from 70 south to 70 north the elevation spread (standard deviation of nine
+    /// samples, the point and eight around it at 5 km) is taken; with a biome key, only the points of that biome count (<c>rough</c>: any). Returns the point (radians) and logs it.
+    /// </summary>
+    public static (double Lat, double Lon)? FindRough(BodyElevationSampler sampler, BiomeCatalogue? biomes, int bodyId, double radius, string spec, Action<string> log)
+    {
+        var step = 1.5 * Math.PI / 180.0;
+        var around = 5000.0 / radius;
+        (double Lat, double Lon)? best = null;
+        var bestSpread = -1.0;
+        var bestElevation = 0.0;
+        var any = spec.Equals("rough", StringComparison.OrdinalIgnoreCase);
+        for (var lat = -70.0 * Math.PI / 180.0; lat <= 70.0 * Math.PI / 180.0; lat += step)
+        {
+            for (var lon = -Math.PI; lon < Math.PI; lon += step)
+            {
+                if (!any && (biomes?.Lookup(bodyId, lat, lon) is not { } biome || !biome.Attribute.Key.Equals(spec, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                var values = new List<double>(9);
+                for (var i = -1; i <= 1; i++)
+                {
+                    for (var j = -1; j <= 1; j++)
+                    {
+                        if (sampler.TryGetRenderElevationMetres(bodyId, lat + i * around, lon + j * around / Math.Max(Math.Cos(lat), 0.2), out var e))
+                            values.Add(e);
+                    }
+                }
+                if (values.Count < 9)
+                    continue;
+                var mean = values.Average();
+                var spread = Math.Sqrt(values.Sum(v => (v - mean) * (v - mean)) / values.Count);
+                if (spread > bestSpread)
+                {
+                    bestSpread = spread;
+                    best = (lat, lon);
+                    bestElevation = values[4];
+                }
+            }
+        }
+        log($"[Periapsis.Godot] bodylook find '{spec}': {(best is { } b ? $"lat {b.Lat * 180 / Math.PI:F2} lon {b.Lon * 180 / Math.PI:F2} elevation {bestElevation:F0} m, spread {bestSpread:F0} m" : "none")}");
+        return best;
+    }
+
+    // Plan 1499 measurement: frames of GPU time, triangles and chunk counts taken before each picture (PERIAPSIS_LOOK_MEASURE=1), summed in the report.
+    private static readonly bool MeasureRequested = System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_MEASURE") == "1";
+    private const int MeasureWarmup = 30;
+    private const int MeasureFrames = 90;
+    private int _measureFrame;
+    private readonly List<double> _mGpu = new(), _mCpu = new(), _mPrim = new(), _mCalls = new(), _mFrustum = new(), _mHorizon = new(), _mWater = new(), _mMedianPx = new(), _mMaxPx = new();
+    private string _mLevels = "";
+    private readonly List<object> _measurements = new();
+    private int _bakeWaitFrames;
+    private bool _measureDone;
+
+    // Plan 1502: PERIAPSIS_LOOK_VARIANTS="a=0,b=1|c=2||" runs the measurement as several shader-parameter variants taken in turn inside one process (an empty entry is the unchanged shader), three rounds of
+    // 15 settling and 45 measured frames each, so a GPU shared with other work drifts across all variants alike; the report gives each variant's median of its round medians.
+    private static readonly string[] Variants = System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_VARIANTS") is { Length: > 0 } variantText ? variantText.Split('|') : Array.Empty<string>();
+    private const int VariantRounds = 4, VariantSettle = 12, VariantFrames = 48;
+    private int _vSlot = -1, _vFrame;
+    private readonly Dictionary<string, Variant> _vDefaults = new();
+    private List<double>[]? _vGpu;
+
+    private void ApplyVariant(string text)
+    {
+        if (_bodies.TerrainMaterialFor(_bodyId) is not { } material)
+            return;
+        foreach (var (name, value) in _vDefaults)
+            material.SetShaderParameter(name, value);
+        foreach (var pair in text.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=');
+            if (parts.Length != 2)
+                continue;
+            if (!_vDefaults.ContainsKey(parts[0]))
+                _vDefaults[parts[0]] = material.GetShaderParameter(parts[0]);
+            var two = parts[1].Split(':');
+            if (two.Length == 2 && float.TryParse(two[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
+                && float.TryParse(two[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y))
+                material.SetShaderParameter(parts[0], new Vector2(x, y));
+            else if (float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                material.SetShaderParameter(parts[0], v);
+        }
+    }
+
+    /// <summary>True when every variant has been measured (the picture is then taken with the unchanged shader).</summary>
+    private bool MeasureVariants(TerrainNodes terrain)
+    {
+        if (terrain.Bake is { IsIdle: false } && _bakeWaitFrames < 1200)
+        {
+            _bakeWaitFrames++;
+            return false;
+        }
+        _vGpu ??= Enumerable.Range(0, Variants.Length).Select(_ => new List<double>()).ToArray();
+        var total = Variants.Length * VariantRounds;
+        if (_vSlot < 0 || _vFrame >= VariantSettle + VariantFrames)
+        {
+            if (_vSlot >= 0)
+                // The 20th percentile of the frames, not the median: other work on a shared GPU only ever adds time to a frame.
+                _vGpu[_vSlot % Variants.Length].Add(_vSamples.OrderBy(x => x).ElementAt(_vSamples.Count / 5));
+            _vSlot++;
+            _vFrame = 0;
+            _vSamples.Clear();
+            if (_vSlot >= total)
+            {
+                ApplyVariant("");
+                var rows = Variants.Select((text, i) => new { variant = text.Length == 0 ? "(unchanged)" : text, p20MedianOfRoundsMs = Math.Round(_vGpu[i].OrderBy(x => x).ElementAt(_vGpu[i].Count / 2), 2), p20MinMs = Math.Round(_vGpu[i].Min(), 2), roundsMs = _vGpu[i].Select(x => Math.Round(x, 2)).ToArray() }).ToArray();
+                _measurements.Add(new { heightMetres = HeightAbove(), variants = rows, bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeRejectedForSnow = terrain.Bake?.RejectedForSnow ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1 });
+                _log($"[Periapsis.Godot] bodylook measure {HeightAbove():F0} m: {System.Text.Json.JsonSerializer.Serialize(_measurements[^1])}");
+                _vSlot = -1;
+                _vGpu = null;
+                return true;
+            }
+            ApplyVariant(Variants[_vSlot % Variants.Length]);
+        }
+        _vFrame++;
+        if (_vFrame > VariantSettle)
+            _vSamples.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_camera.GetViewport().GetViewportRid()));
+        return false;
+    }
+
+    private readonly List<double> _vSamples = new();
+
+    private bool Measure(TerrainNodes terrain)
+    {
+        if (Variants.Length > 0)
+            return MeasureVariants(terrain);
+        var viewport = _camera.GetViewport();
+        // The ground bake (plan 501) finishes a few seconds after a view settles: a measurement before that reads the full shader on chunks the game would draw baked.
+        if (terrain.Bake is { IsIdle: false } && _bakeWaitFrames < 1200)
+        {
+            _bakeWaitFrames++;
+            _measureFrame = 0;
+            return false;
+        }
+        _measureFrame++;
+        if (_measureFrame > MeasureWarmup)
+        {
+            var rid = viewport.GetViewportRid();
+            _mGpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid));
+            _mCpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid));
+            _mPrim.Add(RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.PrimitivesInFrame));
+            _mCalls.Add(RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.DrawCallsInFrame));
+            if (viewport.GetCamera3D() is { } camera)
+            {
+                var v = terrain.ViewStats(camera, 8000.0, viewport.GetVisibleRect().Size.Y);
+                _mFrustum.Add(v.InFrustum);
+                _mHorizon.Add(v.InFrustumBelowHorizon);
+                _mWater.Add(v.WaterInFrustum);
+                _mMedianPx.Add(v.MedianVertexSpacingPixels);
+                _mMaxPx.Add(v.MaxVertexSpacingPixels);
+                _mLevels = $"drawn {v.Drawn}; in frustum by level [{v.VisibleLevels}]";
+            }
+        }
+        if (_measureFrame < MeasureWarmup + MeasureFrames)
+            return false;
+        double Med(List<double> l) => l.Count == 0 ? 0 : l.OrderBy(x => x).ElementAt(l.Count / 2);
+        _measurements.Add(new
+        {
+            heightMetres = HeightAbove(), gpuMedianMs = Math.Round(Med(_mGpu), 2), gpuMeanMs = Math.Round(_mGpu.Average(), 2), cpuRenderMedianMs = Math.Round(Med(_mCpu), 2),
+            primitivesVisible = Math.Round(Med(_mPrim)), drawCalls = Math.Round(Med(_mCalls)), chunksInFrustum = Med(_mFrustum), chunksBelowHorizon = Med(_mHorizon),
+            waterChunksInFrustum = Med(_mWater), vertexSpacingPxMedian = Math.Round(Med(_mMedianPx), 1), vertexSpacingPxMax = Math.Round(Med(_mMaxPx), 1), levels = _mLevels,
+            bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeWaitFrames = _bakeWaitFrames,
+            bakeRejectedForSnow = terrain.Bake?.RejectedForSnow ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1,
+        });
+        _log($"[Periapsis.Godot] bodylook measure {HeightAbove():F0} m: {System.Text.Json.JsonSerializer.Serialize(_measurements[^1])}");
+        _measureFrame = 0;
+        _mGpu.Clear(); _mCpu.Clear(); _mPrim.Clear(); _mCalls.Clear(); _mFrustum.Clear(); _mHorizon.Clear(); _mWater.Clear(); _mMedianPx.Clear(); _mMaxPx.Clear();
+        return true;
+    }
+
     private static (double Lat, double Lon) LatLon(Vector3 unit) => (Math.Asin(Math.Clamp(unit.Y, -1f, 1f)), Math.Atan2(unit.X, -unit.Z));
 
     private Vector3 Up => _ground.Normalized();
@@ -220,6 +390,13 @@ public sealed class BodyLookCheck
             return;
         }
 
+        // Plan 1502: the measurement frames come before the normal-step statistics below (those walk every chunk, and ran on every measured frame).
+        if (MeasureRequested && terrain is not null && !_measureDone)
+        {
+            if (!Measure(terrain))
+                return;
+            _measureDone = true;
+        }
         if (_height == 0 && terrain is not null)
         {
             if (_bodies.TerrainMaterialFor(_bodyId) is { } material)
@@ -281,6 +458,8 @@ public sealed class BodyLookCheck
         var spread = Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
         _results.Add(new { picture = name, heightMetres = HeightAbove(), lumaMean = Math.Round(mean, 4), lumaSpread = Math.Round(spread, 4) });
         _height++;
+        _measureDone = false;
+        _bakeWaitFrames = 0;
         _phaseFrames = 0;
         _phaseStartMs = Time.GetTicksMsec();
         if (_height >= Heights.Length)
@@ -320,7 +499,7 @@ public sealed class BodyLookCheck
         _phase = Phase.Done;
     }
 
-    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, chunkEdgeNormalSteps = _normalSteps, farChunkEdgeNormalSteps = _farNormalSteps, globeAlignment = _alignment, globeGpuAb = _abResults } };
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, measurements = _measurements, chunkEdgeNormalSteps = _normalSteps, farChunkEdgeNormalSteps = _farNormalSteps, globeAlignment = _alignment, globeGpuAb = _abResults } };
 
     private static bool IsSea(Color c) => c.B >= c.G && c.B > c.R * 1.3f;
 

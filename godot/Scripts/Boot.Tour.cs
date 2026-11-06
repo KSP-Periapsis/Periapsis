@@ -32,6 +32,22 @@ public partial class Boot
             _vessel is null ? 0 : CountNodes(_vessel.Root), _vessel?.Root.Visible ?? false);
     }
 
+    /// <summary>Plan 1499 measurement: for every visible terrain, the chunks the camera frustum holds, those wholly below the horizon, the water chunks likewise and the vertex spacing in pixels.</summary>
+    public string[] TourViewStats()
+    {
+        var list = new List<string>();
+        if (_bodies is null || _session is null || GetViewport().GetCamera3D() is not { } camera)
+            return list.ToArray();
+        foreach (var body in _session.World.Bodies)
+        {
+            if (_bodies.TerrainFor(body.Id) is not { Visible: true } t)
+                continue;
+            var v = t.ViewStats(camera, 8000.0, GetViewport().GetVisibleRect().Size.Y);
+            list.Add($"{body.Name}: drawn {v.Drawn}, in frustum {v.InFrustum} (below horizon {v.InFrustumBelowHorizon}), water {v.Water}/{v.WaterInFrustum}/{v.WaterBelowHorizon} (drawn/frustum/below horizon), levels in frustum [{v.VisibleLevels}], vertex spacing px median {v.MedianVertexSpacingPixels:F1} max {v.MaxVertexSpacingPixels:F1}");
+        }
+        return list.ToArray();
+    }
+
     /// <summary>Plan 466 harness: the home terrain's drawn chunks per quadtree level ("level:count ...").</summary>
     public string TourHomeTerrainLevels() => _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.DrawnLevelHistogram() ?? "";
 

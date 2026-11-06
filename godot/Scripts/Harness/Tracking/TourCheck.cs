@@ -447,6 +447,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["chunksCached"] = stats.Terrain.Sum(t => t.Cached),
             ["chunksPending"] = stats.Terrain.Sum(t => t.Pending),
             ["homeChunkLevels"] = flight.TourHomeTerrainLevels(),
+            ["terrainView"] = flight.TourViewStats(),
             ["terrainByBody"] = stats.Terrain.Where(t => t.HasTerrain).Select(t => $"{t.Name}: {(t.TerrainVisible ? "on" : "off")} drawn {t.Drawn} cached {t.Cached} pending {t.Pending}").ToArray(),
             ["workingSetMB"] = Math.Round(process.WorkingSet64 / 1048576.0),
             ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0),
