@@ -222,6 +222,9 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             if (!_stepStarted)
             {
                 _stepStarted = true;
+                // Plan 1497: a scene change (the tracking station, the hub again) puts the player's vertical sync back; a 16.7 ms cap read as 3.3 times the fresh hub. Every sample holds it off.
+                if (DisplayServer.WindowGetVsyncMode() != DisplayServer.VSyncMode.Disabled)
+                    DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
                 if (custom is not null)
                     _revert = custom();
                 if (toggle is { } index)
