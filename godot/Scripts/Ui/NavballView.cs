@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -150,6 +151,18 @@ public sealed partial class NavballView : Control
         var (modePill, modeLabel) = UiKit.Pill("SURFACE", UiTheme.FontChip, active: false);
         _modePill = modePill;
         _modeLabel = modeLabel;
+        // Plan 1515: a click on the chip steps the view mode like the mode key (the owner of the session handles ModeCycleRequested).
+        _modePill.MouseFilter = MouseFilterEnum.Stop;
+        _modePill.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _modePill.TooltipText = Txt.Get("#PERI_navball_mode_tooltip");
+        _modePill.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+            {
+                ModeCycleRequested?.Invoke();
+                AcceptEvent();
+            }
+        };
         AddChild(_modePill);
 
         var (speedBox, speedValue) = UiKit.Readout("SURFACE VELOCITY", "0.0 m/s", HorizontalAlignment.Right);
@@ -199,6 +212,9 @@ public sealed partial class NavballView : Control
         get => _headingMode;
         set => SetHeadingMode(value, notify: false);
     }
+
+    /// <summary>Plan 1515: raised when the mode chip is clicked; the flight scene steps the session's view mode.</summary>
+    public event Action? ModeCycleRequested;
 
     /// <summary>Raised when a click changed <see cref="HeadingMode"/>, so the choice can be stored.</summary>
     public event Action<HudText.HeadingBoxMode>? HeadingModeChanged;

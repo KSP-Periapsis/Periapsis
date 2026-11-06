@@ -504,7 +504,8 @@ public sealed partial class DemoFreePlaySession
             TerrainHeightPoint,
             ContractCometsNow,
             ContractObjectBodiesNow,
-            UnlockedCrewSeat);
+            UnlockedCrewSeat,
+            () => LimitsOf(FacilityBuildings.AstronautComplex).Eva != false);
     }
 
     /// <summary>Plan 814: the height of the ground above the datum at a point of <paramref name="bodyName"/> (latitude and longitude in degrees, body-fixed), metres; null without terrain data for it.</summary>

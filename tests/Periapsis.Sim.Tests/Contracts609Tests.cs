@@ -124,6 +124,38 @@ public class Contracts609Tests
     }
 
     [Fact]
+    public void Plan1515_no_person_is_stranded_while_crew_cannot_go_outside_and_one_is_offered_once_they_can()
+    {
+        for (var seed = 1; seed <= 40; seed++)
+        {
+            var fx = new ContractFixture(seed, tune: t => t.OfferTarget = 40);
+            fx.Engine.Host = new PartHost();
+            fx.Engine.World = () => WorldWithParts(fx) with { EvaAllowed = () => false };
+            fx.WithProgress(Orbited);
+            fx.Engine.RefreshOffers(fx.Ut, true);
+            foreach (var o in fx.Engine.Offered.Where(c => c.TypeName == ContractTypes.Recovery))
+                Assert.DoesNotContain(o.Parameters, p => p.Kind == ParameterKind.RescuePerson);
+        }
+        // With EVA unlocked the same game offers a rescue (Find throws when none is).
+        Find(c => c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson), Orbited);
+    }
+
+    [Fact]
+    public void Plan1515_a_rescue_that_cannot_be_finished_without_eva_is_cancelled_and_declined_with_no_penalty()
+    {
+        var (fx, _, offer) = Find(c => c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson), Orbited);
+        var preview = fx.Engine.PreviewOf(offer);
+        Assert.False(preview.Cancel.Reward.IsEmpty); // EVA open: cancelling costs the failure penalty
+        Assert.Null(fx.Engine.Accept(offer.Id, fx.Ut));
+        var funds = fx.State.Funds;
+        fx.Engine.World = () => WorldWithParts(fx) with { EvaAllowed = () => false };
+        Assert.True(fx.Engine.PreviewOf(offer).Cancel.Reward.IsEmpty);
+        Assert.Null(fx.Engine.Cancel(offer.Id, fx.Ut));
+        Assert.Equal(funds, fx.State.Funds, 9);
+        Assert.Equal(ContractState.Cancelled, offer.State);
+    }
+
+    [Fact]
     public void Accepting_an_orbit_recovery_puts_the_part_in_orbit_and_recovering_it_completes_the_contract()
     {
         var (fx, host, offer) = Find(OrbitPart, Orbited);

@@ -112,11 +112,14 @@ public sealed partial class ContractEngine
             _rewards.Preview(DeclineReward(c)));
     }
 
+    /// <summary>Plan 1515: a rescue that cannot be finished while crew may not go outside is let go with no penalty (cancelled or declined).</summary>
+    private bool EvaBlocked(Contract c) => c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson) && World() is { EvaUnlocked: false };
+
     private CareerReward CancelReward(Contract c) =>
-        new(RewardReason.ContractCancel, c.TitleKey, -c.Rewards.FailureFunds * _tuning.CancelPenaltyFraction, 0.0, -c.Rewards.FailureReputation * _tuning.CancelPenaltyFraction);
+        EvaBlocked(c) ? new(RewardReason.ContractCancel, c.TitleKey) : new(RewardReason.ContractCancel, c.TitleKey, -c.Rewards.FailureFunds * _tuning.CancelPenaltyFraction, 0.0, -c.Rewards.FailureReputation * _tuning.CancelPenaltyFraction);
 
     private CareerReward DeclineReward(Contract c) =>
-        new(RewardReason.ContractDecline, c.TitleKey, 0.0, 0.0, -c.Rewards.DeclineReputation * _difficulty().DeclinePenaltyMultiplier);
+        EvaBlocked(c) ? new(RewardReason.ContractDecline, c.TitleKey) : new(RewardReason.ContractDecline, c.TitleKey, 0.0, 0.0, -c.Rewards.DeclineReputation * _difficulty().DeclinePenaltyMultiplier);
 
     /// <summary>Why the offer cannot be accepted now, or null when it can.</summary>
     public string? AcceptRefusal(Contract c)

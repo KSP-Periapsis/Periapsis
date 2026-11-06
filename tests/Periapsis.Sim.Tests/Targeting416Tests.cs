@@ -233,6 +233,22 @@ public sealed class Targeting414Tests
     }
 
     [Fact]
+    public void Plan1515_a_burn_that_carries_the_target_past_the_leave_distance_keeps_the_target_view_until_the_throttle_is_idle()
+    {
+        var session = Session();
+        AddTargetAt(session, new Vec3(0, 0, 1900), new Vec3(0, 0, 0));
+        session.SetViewMode(FlightViewMode.Auto);
+        Assert.Equal(FlightViewMode.Docking, session.EffectiveViewMode);
+        session.SetControls(session.CurrentControls with { Throttle = 1.0 });
+        var target = session.World.Vessels.Count - 1;
+        var self = session.World.Vessels[0].Vessel.RelativeState(Mu);
+        session.World.ReplaceVessel(target, RailsAt(session, HomeId, new StateVector(self.Position + new Vec3(0, 0, 3000), self.Velocity), "Other"));
+        Assert.Equal(FlightViewMode.Docking, session.EffectiveViewMode);
+        session.SetControls(session.CurrentControls with { Throttle = 0.0 });
+        Assert.NotEqual(FlightViewMode.Docking, session.EffectiveViewMode);
+    }
+
+    [Fact]
     public void In_the_target_view_prograde_is_the_velocity_relative_to_the_target_and_retrograde_its_opposite()
     {
         var session = Session();

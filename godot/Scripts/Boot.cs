@@ -923,6 +923,7 @@ public partial class Boot : Node3D
             // Plan 671: a harness picture of a mode (PERIAPSIS_HEADING_BOX=3 for the g mode) without a click.
             if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_HEADING_BOX"), out var forcedBox))
                 headingNavball.HeadingMode = Periapsis.Sim.Presentation.HudText.HeadingBoxModeFromNumber(forcedBox);
+            headingNavball.ModeCycleRequested += () => _session?.CycleViewMode(); // plan 1515
             headingNavball.HeadingModeChanged += mode => SettingsOrOpen().SetGraphics(SettingsOrOpen().Graphics.WithHeadingBoxMode((int)mode));
         }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene

@@ -1553,15 +1553,30 @@ public sealed partial class DemoFreePlaySession
         get
         {
             if (ViewMode != FlightViewMode.Auto)
+            {
+                _autoViewBeforeBurn = null;
                 return ViewMode;
-            if (_isDrivable)
-                return FlightViewMode.Rover;
-            // Plan 416: near a vessel target the ball shows the target view (velocity relative to it, the target's markers).
-            if (AutoTargetView())
-                return FlightViewMode.Docking;
-            // Plan 436: a vessel on a landing trajectory low enough gets the surface frame, even where the altitude rule alone says Orbit.
-            return PrimaryUsesRadialCameraUp() || AutoLandingView() ? FlightViewMode.Surface : FlightViewMode.Orbit;
+            }
+            // Plan 1515 (owner design choice, an improvement on the original): while the craft thrusts (engine or RCS) the automatic view keeps what it was when the burn began; it is worked out again once the burn stops.
+            if (_autoViewBeforeBurn is { } held && (_controls.Throttle > 0 || IsThrusting || AnyRcsFiring(LastRcsTorqueFiringThrusters) || AnyRcsFiring(LastRcsTranslationFiringThrusters)))
+                return held;
+            var auto = AutoViewModeNow();
+            _autoViewBeforeBurn = auto;
+            return auto;
         }
+    }
+
+    private FlightViewMode? _autoViewBeforeBurn;
+
+    private FlightViewMode AutoViewModeNow()
+    {
+        if (_isDrivable)
+            return FlightViewMode.Rover;
+        // Plan 416: near a vessel target the ball shows the target view (velocity relative to it, the target's markers).
+        if (AutoTargetView())
+            return FlightViewMode.Docking;
+        // Plan 436: a vessel on a landing trajectory low enough gets the surface frame, even where the altitude rule alone says Orbit.
+        return PrimaryUsesRadialCameraUp() || AutoLandingView() ? FlightViewMode.Surface : FlightViewMode.Orbit;
     }
 
     /// <summary>Cycle Auto → Surface → Orbit → Docking → Rover (negative <paramref name="direction"/> reverses).</summary>

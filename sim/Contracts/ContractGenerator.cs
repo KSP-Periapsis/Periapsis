@@ -618,11 +618,12 @@ public sealed partial class ContractGenerator
     private Contract? MakeRescue(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
     {
         // Plan 609: the type's three variants (the install's AllowKerbalRescue, AllowPartRecovery, AllowCompoundRecovery). With only the rescue possible nothing is drawn, so a game without parts to strand offers what it did.
-        var person = world.CanSpawnRescue && def.Flag("AllowKerbalRescue", true);
+        // Plan 1515: no person is stranded while crew cannot go outside (the rescue could not be finished).
+        var person = world.CanSpawnRescue && world.EvaUnlocked && def.Flag("AllowKerbalRescue", true);
         // Plan 636: recovering a part needs a grappling unit to take hold of it. Owner's rule (2026-10-24, [H]): the install's Contracts.cfg states no such requirement. A game that is not asked (a fixture) is not gated.
         var grapple = world.UnlockedPartHasModule?.Invoke("ModuleGrappleNode") ?? true;
         var part = world.CanSpawnPart && grapple && def.Flag("AllowPartRecovery", true);
-        var compound = world.CanSpawnPart && grapple && world.CanSpawnRescue && def.Flag("AllowCompoundRecovery", true);
+        var compound = world.CanSpawnPart && grapple && world.CanSpawnRescue && world.EvaUnlocked && def.Flag("AllowCompoundRecovery", true);
         var kinds = new List<int>();
         if (person)
             kinds.Add(0);
