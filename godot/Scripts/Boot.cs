@@ -897,6 +897,9 @@ public partial class Boot : Node3D
             _hud.NavballPrefs = () => (envX, envSize);
         else
             _hud.NavballPrefs = () => (SettingsOrOpen().NavballX, SettingsOrOpen().NavballSize);
+        // Plan 1490: the ball's colour map follows Settings > Interface; PERIAPSIS_NAVBALL_STYLE=original|sharp forces one for a harness run.
+        var navballStyleEnv = System.Environment.GetEnvironmentVariable("PERIAPSIS_NAVBALL_STYLE");
+        _hud.NavballSharp = navballStyleEnv is "original" or "sharp" ? () => navballStyleEnv == "sharp" : () => SettingsOrOpen().NavballSharp;
         _hud.ApplyNavballPrefs();
         // Plan 386: the box above the navball (radar altitude, sea level or heading) is remembered in the settings.
         if (_hud.Navball is { } headingNavball)

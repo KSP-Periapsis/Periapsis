@@ -28,11 +28,17 @@ public partial class Hud : CanvasLayer
     /// <summary>Plan 436: reads the player's navball position (0..1 along the bottom, null = plan 321's place) and size factor from the settings.</summary>
     public Func<(double? X, double Size)>? NavballPrefs { get; set; }
 
+    /// <summary>Plan 1490: reads the Navball style setting (true = the generated, sharp map; false = the install's own); null keeps the view's default.</summary>
+    public Func<bool>? NavballSharp { get; set; }
+
     private (double? X, double Size) _appliedNavballPrefs = (null, 1.0);
 
     /// <summary>Plan 436: lays the HUD out again when the navball settings changed (polled each refresh).</summary>
     public void ApplyNavballPrefs()
     {
+        // Plan 1490: the ball's colour map (the generated one or the install's) follows the setting, polled with the rest.
+        if (Navball is not null && NavballSharp?.Invoke() is { } sharp && Navball.Sharp != sharp)
+            Navball.Sharp = sharp;
         if (NavballPrefs?.Invoke() is { } now && (now.X != _appliedNavballPrefs.X || Math.Abs(NavballRules.ClampSize(now.Size) - _appliedNavballPrefs.Size) > 1e-4))
             Place();
     }

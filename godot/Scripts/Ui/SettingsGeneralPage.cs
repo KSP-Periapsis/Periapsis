@@ -96,6 +96,13 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _navballSize = NavballSlider("NavballSize", NavballRules.MinSize, NavballRules.MaxSize, 0.05, _settings.NavballSize, out var navSizeText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_navball_pos"), NavballRow(_navballX, navXText)));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_navball_size"), NavballRow(_navballSize, navSizeText)));
+        // Plan 1490: the ball's colour map, drawn by this head (sharp at any size) or the install's own.
+        var style = new OptionButton { Name = "NavballStyle", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        style.AddItem(Txt.Get("#PERI_set_navball_style_sharp"));
+        style.AddItem(Txt.Get("#PERI_set_navball_style_original"));
+        style.Select(_settings.NavballSharp ? 0 : 1);
+        style.ItemSelected += index => _settings.SetNavballSharp(index == 0);
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_navball_style"), style));
         var fine = new CheckBox { Text = "Fine low throttle", ButtonPressed = _settings.FineLowThrottle, Name = "FineLowThrottle", FocusMode = FocusModeEnum.None };
         fine.Toggled += on => _settings.SetFineLowThrottle(on);
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_throttle_keys"), fine));

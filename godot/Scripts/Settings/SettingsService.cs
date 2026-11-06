@@ -120,6 +120,15 @@ public sealed class SettingsService
     /// <summary>Plan 436: the navball's size factor, <see cref="NavballRules.MinSize"/> to <see cref="NavballRules.MaxSize"/> (1 as designed).</summary>
     public double NavballSize => NavballRules.ClampSize(ReadUnit(NavballSizeKey, 1.0));
 
+    private const string NavballSharpKey = "navballSharp";
+
+    /// <summary>Plan 1490: the navball wears the colour map this head draws (sharp at any size; default) rather than the install's own 512 x 256 one.</summary>
+    public bool NavballSharp => Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(NavballSharpKey) != "0";
+
+    /// <summary>Stores the navball style.</summary>
+    public void SetNavballSharp(bool sharp) =>
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty).With(NavballSharpKey, sharp ? "1" : "0")));
+
     private double ReadUnit(string key, double fallback) =>
         double.TryParse(Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && !double.IsNaN(v) ? v : fallback;
 

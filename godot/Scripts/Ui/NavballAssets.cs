@@ -31,11 +31,15 @@ public sealed class NavballAssets
     /// </summary>
     public Vector2 ZenithUv { get; }
 
+    /// <summary>Plan 1490: the colour map the head draws itself (sharp at any size), generated in the background from the original's two base colours.</summary>
+    public NavballSharpMap Sharp { get; }
+
     private NavballAssets(ArrayMesh mesh, ImageTexture? albedo, Vector2 zenithUv)
     {
         BallMesh = mesh;
         Albedo = albedo;
         ZenithUv = zenithUv;
+        Sharp = new NavballSharpMap(albedo, zenithUv);
     }
 
     /// <summary>Loads the ball from <paramref name="installRoot"/>. Throws when the install has no navball model.</summary>

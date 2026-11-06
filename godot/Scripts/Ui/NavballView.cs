@@ -27,6 +27,11 @@ public sealed partial class NavballView : Control
 
     private readonly NavballAssets _assets;
     private readonly SubViewport _viewport;
+    private readonly TextureRect _ballPicture;
+    private readonly StandardMaterial3D _material;
+    private readonly int _logicalSide;
+    private float _pixelScale = 1f;
+    private bool _sharp;
     private readonly Camera3D _camera;
     private readonly Node3D _ball;
     private readonly Dictionary<NavballSymbols.Symbol, Sprite3D> _markers = new();
@@ -74,14 +79,17 @@ public sealed partial class NavballView : Control
 
         // The ball: its own 3D world so the main scene never shows in it.
         var side = Mathf.RoundToInt(_ballPx * CameraSize / (2f * BallRadius));
+        _logicalSide = side;
         _viewport = new SubViewport
         {
             Size = new Vector2I(side, side), TransparentBg = true, OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            AnisotropicFilteringLevel = Viewport.AnisotropicFiltering.Anisotropy16X,
         };
         _camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = CameraSize, Position = new Vector3(0, 0, 5), Near = 0.1f, Far = 20f };
         _viewport.AddChild(_camera);
-        _ball = new MeshInstance3D { Mesh = assets.BallMesh, MaterialOverride = BallMaterial(assets.Albedo), Name = "NavSphere" };
+        _material = BallMaterial(assets.Albedo);
+        _ball = new MeshInstance3D { Mesh = assets.BallMesh, MaterialOverride = _material, Name = "NavSphere" };
         _viewport.AddChild(_ball);
         foreach (var symbol in Enum.GetValues<NavballSymbols.Symbol>())
         {
@@ -94,13 +102,16 @@ public sealed partial class NavballView : Control
             _markers[symbol] = sprite;
             _viewport.AddChild(sprite);
         }
-        var container = new SubViewportContainer
+        // Plan 1490: the ball is drawn at the size it has on the screen (UpdateBallResolution), then shown 1:1; a container that stretched a
+        // viewport of the design size, under a control scaled afterwards, enlarged a finished picture and blurred it.
+        AddChild(_viewport);
+        _ballPicture = new TextureRect
         {
-            Stretch = true, MouseFilter = MouseFilterEnum.Ignore,
-            Position = _centre - new Vector2(side, side) * 0.5f, Size = new Vector2(side, side),
+            Texture = _viewport.GetTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = TextureFilterEnum.Linear, MouseFilter = MouseFilterEnum.Ignore,
+            Position = _centre - new Vector2(side, side) * 0.5f, Size = new Vector2(side, side), Name = "BallPicture",
         };
-        container.AddChild(_viewport);
-        AddChild(container);
+        AddChild(_ballPicture);
 
         // Plan 831: hover text for the markers on the ball (behind the pills and the other controls, so those keep their own).
         var hover = new MarkerHover(p => MarkerTooltipAt(p + _centre - new Vector2(_outerRadiusPx, _outerRadiusPx)))
@@ -221,7 +232,7 @@ public sealed partial class NavballView : Control
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
         if (albedo is not null)
             material.AlbedoTexture = albedo;
@@ -230,11 +241,74 @@ public sealed partial class NavballView : Control
         return material;
     }
 
+    /// <summary>
+    /// Plan 1490: which colour map the ball wears, the one this head draws (true, the default of the setting) or the install's own. The generated
+    /// map is swapped in as soon as the worker has drawn it; until then the original shows.
+    /// </summary>
+    public bool Sharp
+    {
+        get => _sharp;
+        set
+        {
+            _sharp = value;
+            ApplyMap();
+        }
+    }
+
+    /// <summary>The harness's own attitude (frame-local forward and up) instead of the snapshot's, to photograph the ball at attitudes the pad cannot give; null in play.</summary>
+    public (Vec3 Forward, Vec3 Up)? PreviewAttitude { get; set; }
+
+    /// <summary>The ball-local direction (mesh coordinates) that lies under the reticle at the ball's present pose.</summary>
+    public Vector3 BallLocalUnderReticle() => (_ball.Basis.Inverse() * Vector3.Back).Normalized();
+
+    /// <summary>True when the ball currently shows the generated map (the harness asks).</summary>
+    public bool ShowsSharpMap => _assets.Sharp.TryGetTexture() is { } sharp && ReferenceEquals(_material.AlbedoTexture, sharp);
+
+    private void PollSharpMap()
+    {
+        if (_sharp && !ShowsSharpMap && _assets.Sharp.IsReady)
+            ApplyMap();
+    }
+
+    private void ApplyMap()
+    {
+        Texture2D? wanted = _sharp ? _assets.Sharp.TryGetTexture() : null;
+        wanted ??= _assets.Albedo;
+        if (wanted is not null && !ReferenceEquals(_material.AlbedoTexture, wanted))
+            _material.AlbedoTexture = wanted;
+    }
+
+    /// <summary>Milliseconds the worker needed for the generated map (the harness reads it).</summary>
+    public double SharpGenerateMilliseconds => _assets.Sharp.GenerateMilliseconds;
+
+    /// <summary>The ball viewport's size in screen pixels (the harness reads it).</summary>
+    public Vector2I BallViewportPixels => _viewport.Size;
+
+    /// <summary>
+    /// Plan 1490: the viewport holds one texel per screen pixel of the ball, whatever the control's own scale (plan 436), the window's content
+    /// scale (the player's UI scale) and the display make of it. Re-measured every refresh; the viewport is resized only when the answer changes.
+    /// </summary>
+    private void UpdateBallResolution()
+    {
+        if (!IsInsideTree())
+            return;
+        var onScreen = (float)(GetGlobalTransform().Scale.X * GetViewport().GetFinalTransform().Scale.X);
+        if (!(onScreen > 0.05f) || float.IsInfinity(onScreen))
+            return;
+        var side = Mathf.Clamp(Mathf.RoundToInt(_logicalSide * onScreen), 64, 3072);
+        _pixelScale = side / (float)_logicalSide;
+        if (_viewport.Size.X != side)
+            _viewport.Size = new Vector2I(side, side);
+    }
+
     /// <summary>Updates the ball, markers, tab, gauge and readouts from one snapshot.</summary>
     public void Refresh(in FlightHudSnapshot snapshot)
     {
+        UpdateBallResolution();
+        PollSharpMap();
         // A degenerate attitude pair holds the previous orientation: ball and markers stay together.
-        if (NavballPose.TryOrientation(snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame, out var orientation))
+        var (attitudeForward, attitudeUp) = PreviewAttitude ?? (snapshot.VesselForwardInFrame, snapshot.VesselUpInFrame);
+        if (NavballPose.TryOrientation(attitudeForward, attitudeUp, out var orientation))
             _orientation = orientation;
         _ball.Basis = new Basis(ToGodot(_orientation.RowX), ToGodot(_orientation.RowY), ToGodot(_orientation.RowZ)).Transposed();
 
@@ -599,7 +673,7 @@ public sealed partial class NavballView : Control
             return null;
         var projected = _camera.UnprojectPosition(sprite.Position);
         var origin = _camera.UnprojectPosition(Vector3.Zero);
-        return projected - origin;
+        return (projected - origin) / _pixelScale;
     }
 
     private Periapsis.Sim.Presentation.FlightViewMode _viewMode;

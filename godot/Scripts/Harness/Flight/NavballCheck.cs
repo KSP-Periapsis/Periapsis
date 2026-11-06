@@ -20,7 +20,7 @@ namespace Periapsis.GodotHead;
 /// nose up on the pad, the radial-out marker (the zenith) must be at the centre and the ball's centre pixel must show the colour the colour
 /// map has at the painted zenith pole.
 /// </summary>
-public sealed class NavballCheck
+public sealed partial class NavballCheck
 {
     public const double CentreTolerancePixels = 2.0;
     /// <summary>Longest a hold is given to settle, in simulated seconds.</summary>
@@ -108,6 +108,8 @@ public sealed class NavballCheck
             }
             if (_padRead)
                 DriveSasLevels(t, snapshot);
+            if (_lookStage >= 0)
+                DriveLook(t, navball);
             return;
         }
 
@@ -321,6 +323,12 @@ public sealed class NavballCheck
             return;
         }
         _sasStage = 3;
+        if (LookEnabled)
+        {
+            _lookStage = 0;
+            _lookAt = t;
+            return;
+        }
         _done = true;
         _finish();
     }
@@ -335,5 +343,6 @@ public sealed class NavballCheck
         phases = _phases,
         pad = _pad,
         sasLevels = _sasLevels,
+        look = _look,
     };
 }
