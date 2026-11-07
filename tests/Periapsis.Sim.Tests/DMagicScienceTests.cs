@@ -270,6 +270,42 @@ public class DMagicScienceTests
         Assert.Equal("Deploy Magnetometer", Assert.Single(s.GetAvailableActions(0, boom), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation).Label);
     }
 
+    /// <summary>
+    /// Plan 1559: the modded copy's magnetometer boom draws nothing while it is stowed (it took the SCANsat ore scanner's 0.5 EC/s from launch) and offers no scanner Start/Stop; deployed, the scanner's
+    /// 0.5 and the boom module's 0.05 EC/s run, the scanner can be stopped, and retracting stops both again.
+    /// </summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_the_magnetometer_boom_draws_charge_only_while_deployed()
+    {
+        var s = Pad("dmmagBoom", above: true);
+        if (s is null)
+            return;
+        Run(s, 3);
+        var boom = PartOf(s, "dmmagBoom");
+        var stowedDraw = s.LastEcDrawRate;
+        _out.WriteLine("stowed draw " + stowedDraw);
+        Assert.True(stowedDraw < 0.01, "stowed draw " + stowedDraw);
+        Assert.DoesNotContain(s.GetAvailableActions(0, boom), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionModulePrefix, StringComparison.Ordinal));
+
+        Assert.Null(s.RunExperiment(0, boom, 0));
+        Run(s, 6);
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Extended, s.World.Vessels[0].DeployStates![boom].Phase);
+        var deployedDraw = s.LastEcDrawRate - stowedDraw;
+        _out.WriteLine("deployed draw above the pod's " + deployedDraw);
+        Assert.Equal(0.55, deployedDraw, 0.01); // the scanner's 0.5 and the boom module's 0.05
+        var stop = Assert.Single(s.GetAvailableActions(0, boom), a => a.ActionId.EndsWith(":StopScan", StringComparison.Ordinal));
+        Assert.Null(s.ExecuteAction(0, boom, stop.ActionId));
+        Run(s, 1);
+        Assert.Equal(0.05, s.LastEcDrawRate - stowedDraw, 0.01); // the boom module alone
+
+        Assert.Null(s.ExecuteAction(0, boom, DemoFreePlaySession.ActionToggleAnimation));
+        Run(s, 6);
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Retracted, s.World.Vessels[0].DeployStates![boom].Phase);
+        Assert.Equal(0.0, s.LastEcDrawRate - stowedDraw, 0.005);
+        Assert.DoesNotContain(s.GetAvailableActions(0, boom), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionModulePrefix, StringComparison.Ordinal));
+    }
+
     /// <summary>The recon scope counts five times the body's space threshold as "in space low": a place that is in space high for any other experiment.</summary>
     [InstallFact]
     [Trait("Tier", "Install")]

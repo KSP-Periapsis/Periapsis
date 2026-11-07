@@ -216,6 +216,12 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>Plan 1534: the named model objects this module lets go of as a debris piece of their own when the part is staged or its jettison action is used (a reactor's aeroshell panels), or null (the default). See <see cref="ObjectJettisonSpec"/>.</summary>
     public virtual ObjectJettisonSpec? ObjectJettison(ConfigNode module) => null;
 
+    /// <summary>Plan 1559: true when the module is switched on by its part's deploy animation: while the part is retracted it draws nothing, scans nothing and offers no action or readout. Only on a part that carries a module that <see cref="DrivesPartAnimation"/>. False by default.</summary>
+    public virtual bool FollowsPartAnimation => false;
+
+    /// <summary>Plan 1559: true when this module node is the part's deploy animation that the part's <see cref="FollowsPartAnimation"/> modules follow (the deployed state is the part's clip). False by default.</summary>
+    public virtual bool DrivesPartAnimation(ConfigNode module) => false;
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

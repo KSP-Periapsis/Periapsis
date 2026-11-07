@@ -24,7 +24,16 @@ public sealed partial class DemoFreePlaySession
     // Plan 1464: the numbers registered modules keep only while the game runs (not saved), by part instance id, module name and key.
     private readonly Dictionary<(string Part, string Module, string Key), double> _runtimeValues = new();
 
-    private sealed record ModulePart(string PartInstanceId, IReadOnlyList<IModuleBehaviour> Behaviours, double MaxTemperature = 0.0, IReadOnlyList<Periapsis.Data.Config.ConfigNode>? Kept = null);
+    // Plan 1559: Gated names the part's modules that wait for its deploy animation (null: none).
+    private sealed record ModulePart(string PartInstanceId, IReadOnlyList<IModuleBehaviour> Behaviours, double MaxTemperature = 0.0, IReadOnlyList<Periapsis.Data.Config.ConfigNode>? Kept = null, IReadOnlySet<string>? Gated = null);
+
+    /// <summary>Plan 1559: true while the part's deploy animation is out or going out (the state a gated module is switched on by); false when it is stowed or going in.</summary>
+    private static bool IsPartDeployed(WorldVessel entry, string partInstanceId) =>
+        entry.DeployStates is { } states && states.TryGetValue(partInstanceId, out var s) && s.Phase is DeployPhase.Extending or DeployPhase.Extended;
+
+    /// <summary>Plan 1559: true when the module of the part waits for a deploy animation that is stowed: it does nothing then.</summary>
+    private static bool IsWaitingForDeploy(WorldVessel entry, ModulePart carrier, string moduleName) =>
+        carrier.Gated is { } gated && gated.Contains(moduleName) && !IsPartDeployed(entry, carrier.PartInstanceId);
 
     // Plan 1431: the heat loops of the session: the loop temperatures and device state kept between steps, and what the last step did per part (for the part window).
     private readonly Periapsis.Data.Parts.Modules.HeatLoops.HeatSimulation _heatSimulation = new();
@@ -152,7 +161,7 @@ public sealed partial class DemoFreePlaySession
                     if (bound.SourceNode.GetValues("maxTemp") is { Count: > 0 } mt
                         && double.TryParse(mt[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
                         maxTemp = parsed;
-                    (found ??= new List<ModulePart>()).Add(new ModulePart(part.PartInstanceId, behaviours, maxTemp, part.KeptModules));
+                    (found ??= new List<ModulePart>()).Add(new ModulePart(part.PartInstanceId, behaviours, maxTemp, part.KeptModules, ModuleBehaviourRegistry.DeployGatedModules(bound)));
                     ImportPartState(part.PartInstanceId, part.KeptModules); // plan 1440: a loaded part's loop temperatures, sink heat and reactor core
                 }
             }
@@ -299,6 +308,8 @@ public sealed partial class DemoFreePlaySession
         {
             foreach (var behaviour in carrier.Behaviours)
             {
+                if (IsWaitingForDeploy(entry, carrier, behaviour.ModuleName))
+                    continue; // plan 1559: a boom's instrument draws nothing while the boom is stowed
                 var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept) { IsCatchUp = catchUp }, carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
                 var output = behaviour.Step(context);
                 if (output.InternalHeatKw > 0)
@@ -530,7 +541,7 @@ public sealed partial class DemoFreePlaySession
             if (!string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
                 continue;
             foreach (var b in carrier.Behaviours)
-                if (ContextFor(vesselIndex, partInstanceId, b.ModuleName) is { } context)
+                if (!IsWaitingForDeploy(World.Vessels[vesselIndex], carrier, b.ModuleName) && ContextFor(vesselIndex, partInstanceId, b.ModuleName) is { } context)
                     result.Add((b.ModuleName, b.Fields(context), b.Actions));
         }
         return result;
@@ -544,6 +555,10 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         if (FindBehaviour(entry, partInstanceId, moduleName) is not { } behaviour || ContextFor(vesselIndex, partInstanceId, moduleName) is not { } context)
             return "no such module";
+        if (entry.AssemblyParts is { } carrierParts)
+            foreach (var carrier in ModulePartsOf(carrierParts))
+                if (string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal) && IsWaitingForDeploy(entry, carrier, moduleName))
+                    return "deploy first"; // plan 1559: the part window offers nothing of it while stowed
         if (ModuleBehaviourRegistry.TryGet(moduleName, out var registered) && registered is ScanScienceModuleDefinition scanScience && actionId == scanScience.CollectActionId)
             return CollectScanScience(vesselIndex, partInstanceId); // plan 1402: the science goes into the part's store
         foreach (var setting in behaviour.InvokeSetting(actionId, context))

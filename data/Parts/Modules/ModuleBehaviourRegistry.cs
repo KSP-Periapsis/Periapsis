@@ -196,6 +196,32 @@ public static class ModuleBehaviourRegistry
     /// <summary>The stepped behaviours of a part definition's registered modules, in module order; empty when it has none. Read once per definition; the list is shared.</summary>
     public static IReadOnlyList<IModuleBehaviour> BehavioursOf(PartDefinition part) => Behaviours.GetValue(part, Build);
 
+    /// <summary>
+    /// Plan 1559: the names of the part's modules that wait for the part's deploy animation (<see cref="ModuleBehaviourDefinition.FollowsPartAnimation"/>), or null when none do. A module follows the
+    /// animation only on a part that also carries a module that drives it (<see cref="ModuleBehaviourDefinition.DrivesPartAnimation"/>). Read once per definition; the set is shared.
+    /// </summary>
+    public static IReadOnlySet<string>? DeployGatedModules(PartDefinition part) => GatedCache.GetValue(part, BuildGated).Set;
+
+    private sealed class GatedBox { public IReadOnlySet<string>? Set; }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, GatedBox> GatedCache = new();
+
+    private static GatedBox BuildGated(PartDefinition part)
+    {
+        var table = _byName;
+        var driven = false;
+        foreach (var child in part.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.DrivesPartAnimation(child))
+                driven = true;
+        if (!driven)
+            return new GatedBox();
+        HashSet<string>? set = null;
+        foreach (var child in part.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.FollowsPartAnimation)
+                (set ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
+        return new GatedBox { Set = set };
+    }
+
     private static IReadOnlyList<IModuleBehaviour> Build(PartDefinition part)
     {
         List<IModuleBehaviour>? list = null;

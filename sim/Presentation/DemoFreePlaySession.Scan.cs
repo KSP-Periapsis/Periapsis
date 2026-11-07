@@ -36,7 +36,8 @@ public sealed partial class DemoFreePlaySession
     private ScanCoverageStore? _scanStore;
     private double? _lastScanUt;
 
-    private sealed record ScanPart(string PartInstanceId, IReadOnlyList<(string Module, ScannerSpec Spec)> Specs);
+    // Plan 1559: Gated names the modules of the part that wait for its deploy animation (null: none).
+    private sealed record ScanPart(string PartInstanceId, IReadOnlyList<(string Module, ScannerSpec Spec)> Specs, IReadOnlySet<string>? Gated = null);
 
     private static readonly ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, IReadOnlyList<ScanPart>> ScanPartTables = new();
 
@@ -64,9 +65,10 @@ public sealed partial class DemoFreePlaySession
             {
                 if (part.PartName is not { } name || !catalogue.TryGetValue(name, out var def))
                     continue;
-                var specs = ScannerSpecs.Of(part.BoundDefinition(def));
+                var bound = part.BoundDefinition(def);
+                var specs = ScannerSpecs.Of(bound);
                 if (specs.Count > 0)
-                    (found ??= new List<ScanPart>()).Add(new ScanPart(part.PartInstanceId, specs));
+                    (found ??= new List<ScanPart>()).Add(new ScanPart(part.PartInstanceId, specs, ModuleBehaviourRegistry.DeployGatedModules(bound)));
             }
             return found is null ? Array.Empty<ScanPart>() : found;
         });
@@ -86,6 +88,8 @@ public sealed partial class DemoFreePlaySession
         foreach (var carrier in carriers)
             foreach (var (module, spec) in carrier.Specs)
             {
+                if (carrier.Gated is { } gated && gated.Contains(module) && !IsPartDeployed(entry, carrier.PartInstanceId))
+                    continue; // plan 1559: a scanner on a stowed boom scans nothing
                 if (ScannerSpecs.StoppedFlagOf(module) is { } stopFlag && entry.ConverterStates is { } flags && flags.TryGetValue(ConverterKey.ModuleFlag(carrier.PartInstanceId, module, stopFlag), out var stopped) && stopped)
                     continue;
                 if (spec.EcRate > 0.0 && pool <= 0.0)

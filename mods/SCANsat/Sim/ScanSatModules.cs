@@ -53,6 +53,9 @@ public sealed class ScanSatModuleDefinition : ScannerModuleDefinition
     /// <inheritdoc />
     public override string? StoppedFlag => FlagStopped;
 
+    /// <summary>Plan 1559 <b>[H]</b>: the scanner is an animated module in the sense of DMagic Orbital Science's published code (retracting its boom disables it, deploying enables it), so on a part with that animation it waits for the deploy.</summary>
+    public override bool FollowsPartAnimation => true;
+
     /// <inheritdoc />
     public override ScannerSpec? ReadSpec(ConfigNode module)
     {

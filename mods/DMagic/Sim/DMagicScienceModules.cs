@@ -40,7 +40,7 @@ public sealed class DMagicMod : IPeriapsisMod
         ["DMBathymetry"] = new(Pack, "As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated)", SameKeys),
         ["DMReconScope"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied", SameKeys),
         ["DMSIGINT"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; breaking of the dish and the survey contracts are not applied", SameKeys),
-        ["DMMagBoomModule"] = new(Pack, "Accepted: the field readout of the boom has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "none"),
+        ["DMMagBoomModule"] = new(Pack, "Takes its ElectricCharge RESOURCE rate only while the boom is deployed and runMagnetometer is true; nothing while it is stowed. The field readout has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "runMagnetometer, RESOURCE (ElectricCharge rate)"),
         ["DMEnviroSensor"] = new(Pack, "Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate", "sensorType"),
     };
 }
@@ -82,6 +82,9 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
 
     /// <inheritdoc />
     public override string Name => _name;
+
+    /// <summary>Plan 1559: the module's clip is the deploy state the part's animated modules (a SCANsat scanner, the magnetometer boom module) follow.</summary>
+    public override bool DrivesPartAnimation(ConfigNode module) => ModuleBehaviourRegistry.Text(module, "animationName") is not null;
 
     /// <inheritdoc />
     public override IReadOnlyList<ConfigNode> StockEquivalents(ConfigNode module)
@@ -140,6 +143,52 @@ public sealed class DMagicReadoutModuleDefinition : ModuleBehaviourDefinition
     public override string Name => _name;
 }
 
+/// <summary>
+/// Plan 1559 (<b>[P]</b>, from the mod's published <c>DMMagBoomModule</c> code, read as text on 2026-11-07): the magnetometer boom's instrument takes its <c>RESOURCE</c> electric charge only while
+/// the boom is deployed and <c>runMagnetometer</c> is true (the key's default is false; the part's file sets it). The module has no start or stop event of its own: retracting the boom is what stops it.
+/// The core holds the module while the boom is stowed (<see cref="FollowsPartAnimation"/>), so it draws nothing then.
+/// </summary>
+public sealed class DMagicMagBoomModuleDefinition : ModuleBehaviourDefinition
+{
+    /// <summary>The module name (a byte-matched data literal).</summary>
+    public const string ModuleName = "DMMagBoomModule";
+
+    /// <inheritdoc />
+    public override string Name => ModuleName;
+
+    /// <inheritdoc />
+    public override bool FollowsPartAnimation => true;
+
+    /// <inheritdoc />
+    public override IModuleBehaviour? Create(ConfigNode module)
+    {
+        if (!ModuleBehaviourRegistry.Bool(module, "runMagnetometer", false))
+            return null;
+        var rate = 0.0;
+        foreach (var child in module.Nodes)
+            if (string.Equals(child.Name, "RESOURCE", StringComparison.Ordinal) && string.Equals(ModuleBehaviourRegistry.Text(child, "name"), "ElectricCharge", StringComparison.Ordinal))
+                rate += ModuleBehaviourRegistry.Number(child, "rate", 0.0);
+        return rate > 0.0 ? new Instance(rate) : null;
+    }
+
+    private sealed class Instance : IModuleBehaviour
+    {
+        private readonly double _rate;
+
+        public Instance(double rate) => _rate = rate;
+
+        public string ModuleName => DMagicMagBoomModuleDefinition.ModuleName;
+
+        public IReadOnlyList<ModuleAction> Actions => Array.Empty<ModuleAction>();
+
+        public ModuleStepOutput Step(IModuleStepContext context) => context.PoolCharge > 0.0 ? new ModuleStepOutput(EcDrawRate: _rate) : ModuleStepOutput.None;
+
+        public IReadOnlyList<ModuleField> Fields(IModuleStepContext context) => Array.Empty<ModuleField>();
+
+        public IReadOnlyList<FlagChange> Invoke(string actionId, IModuleStepContext context) => Array.Empty<FlagChange>();
+    }
+}
+
 /// <summary>Plan 1476: the DMagic Orbital Science module definitions, registered through <see cref="DMagicMod"/>.</summary>
 public static class DMagicScienceModules
 {
@@ -167,7 +216,7 @@ public static class DMagicScienceModules
         new DMagicScienceModuleDefinition("DMBathymetry", ScienceModuleRules.Bathymetry),
         new DMagicScienceModuleDefinition("DMReconScope", ScienceModuleRules.SpaceScalePrefix + "5"),
         new DMagicScienceModuleDefinition("DMSIGINT", ScienceModuleRules.SpaceScalePrefix + "10"),
-        new DMagicReadoutModuleDefinition("DMMagBoomModule"),
+        new DMagicMagBoomModuleDefinition(),
         new DMagicReadoutModuleDefinition("DMEnviroSensor"),
     };
 }
