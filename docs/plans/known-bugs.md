@@ -53,6 +53,10 @@ are the record. Entries fixed before 2026-10-09 are in git history
 
 Owner wish 2026-11-07, their words: "I would like the stability enhanced to default to beeing on the stage 0". Read as: a launch clamp placed in the editor goes into the launch stage (the stage the first press fires, numbered 0 in our stage list if that is how the list counts; check the numbering and match the original, which puts new clamps with the first engines) instead of a stage of its own. Owner design choice where it differs from the original.
 
+### Resources panel flickers while burning - [reported]
+
+Owner report 2026-11-07: with engines burning, the flight resources overview flickers (the per-tick values jump, likely since the fixed physics ticks of plans 1485/1494 make the drain per frame uneven [H]). Owner fix: show the rates (and any value derived from them) averaged over about one second.
+
 ### Parachute deploy puffs - [reported, not reproduced]
 
 Owner report 2026-11-05 (night, ocean, low altitude, Mk16 chute opening on a two-pod stack): two hard-edged half-disc "smoke puffs" at a deploy, one among the shroud lines where they converge, one beside the pod. Plan 1491 found no source: no stock chute config has an `EFFECTS` node, no deploy effect exists in the head, and real descents (`chute` with `PERIAPSIS_CHUTE_LOOK=descent`, stock install and the modded copy's ReStock chute, semi and full stage, side and behind, 1 s and 5 s after each) show no emitting particle system and no puff. Needed: the craft file and mod list of that flight (or its save), or the part names of the two pods; then run the same harness on it (`PERIAPSIS_CHUTE_DESCENT=height:speed` for the speed and height, `-craft`). The census in `harness-chute.json` (`particleSystemsAtFullStage`, `chutePartMeshes`) names whatever draws.
