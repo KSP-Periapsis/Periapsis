@@ -38,7 +38,7 @@ public sealed partial class DemoFreePlaySession
         actionId.StartsWith(ActionTransferCrewPrefix, StringComparison.Ordinal) || string.Equals(actionId, ActionTransferResources, StringComparison.Ordinal);
 
     private string? TransferWindowRefusal(int vesselIndex) =>
-        vesselIndex != PrimaryVesselIndex ? "not controlled" : PrimaryKind != VesselKind.Craft ? "only on a craft" : null;
+        vesselIndex != PrimaryVesselIndex ? ActionText.NotControlled : PrimaryKind != VesselKind.Craft ? "only on a craft" : null;
 
     private string TitleOfPart(int vesselIndex, string partId) => GetPartInfo(vesselIndex, partId)?.DisplayName ?? partId;
 
@@ -256,7 +256,7 @@ public sealed partial class DemoFreePlaySession
 
     private void AddTransferCrewAction(List<PartAction> actions, int vesselIndex, string crewName, bool isControlled)
     {
-        var why = isControlled ? TransferWindowRefusal(vesselIndex) : "not controlled";
+        var why = isControlled ? TransferWindowRefusal(vesselIndex) : ActionText.NotControlled;
         if (why is null && CrewTransferTargets(vesselIndex, crewName).Count == 0)
             why = "no part with a free seat";
         actions.Add(new PartAction(ActionTransferCrewPrefix + crewName, "Transfer crew: " + crewName, why is null, why));
@@ -266,7 +266,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (TransferableResourcesOf(vesselIndex, partInstanceId).Count == 0)
             return;
-        var why = isControlled ? TransferWindowRefusal(vesselIndex) : "not controlled";
+        var why = isControlled ? TransferWindowRefusal(vesselIndex) : ActionText.NotControlled;
         actions.Add(new PartAction(ActionTransferResources, "Transfer resources", why is null, why));
     }
 }

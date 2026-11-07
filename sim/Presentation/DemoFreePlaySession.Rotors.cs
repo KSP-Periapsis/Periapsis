@@ -530,7 +530,7 @@ public sealed partial class DemoFreePlaySession
         if (!TryGetServoState(vesselIndex, partInstanceId, out var state, out var part) || part.Spec.Kind != RoboticKind.Rotor)
             return;
         var s = state.Settings;
-        string? reason = isControlled ? null : "not controlled";
+        string? reason = isControlled ? null : ActionText.NotControlled;
         actions.Add(new PartAction(ActionServoMoveToTarget, "Spin up", isControlled, reason));
         actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? "Brake off" : "Brake on", isControlled, reason));
         actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? "Motor off" : "Motor on", isControlled, reason));

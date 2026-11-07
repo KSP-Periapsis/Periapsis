@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -162,8 +163,8 @@ public sealed partial class EditorActionGroupsPanel : Control
 
         var leftColumn = new VBoxContainer();
         leftColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        leftColumn.AddChild(UiKit.Text("Action groups", UiTheme.FontHeading));
-        leftColumn.AddChild(UiKit.Text("Pick a group, then click a part on the craft", UiTheme.FontCaption, UiTheme.TextDim));
+        leftColumn.AddChild(UiKit.Text(Txt.Get("#PERI_ag_title"), UiTheme.FontHeading));
+        leftColumn.AddChild(UiKit.Text(Txt.Get("#PERI_ag_pick_hint"), UiTheme.FontCaption, UiTheme.TextDim));
         _lockBanner = UiKit.Text("", UiTheme.FontCaption, UiTheme.Loss);
         _lockBanner.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _lockBanner.Name = "LockBanner";
@@ -191,7 +192,7 @@ public sealed partial class EditorActionGroupsPanel : Control
         }
         leftColumn.AddChild(grid);
         leftColumn.AddChild(UiKit.HorizontalDivider());
-        leftColumn.AddChild(UiKit.Section("Selected part"));
+        leftColumn.AddChild(UiKit.Section(Txt.Get("#PERI_ag_selected_part")));
         _partBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _partBox.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var partScroll = UiKit.Scroll(_partBox);
@@ -209,9 +210,9 @@ public sealed partial class EditorActionGroupsPanel : Control
 
         var rightColumn = new VBoxContainer();
         rightColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _contentsTitle = UiKit.Text("Contents", UiTheme.FontHeading);
+        _contentsTitle = UiKit.Text(Txt.Get("#PERI_ag_contents"), UiTheme.FontHeading);
         rightColumn.AddChild(_contentsTitle);
-        rightColumn.AddChild(UiKit.Text("What the group's key runs", UiTheme.FontCaption, UiTheme.TextDim));
+        rightColumn.AddChild(UiKit.Text(Txt.Get("#PERI_ag_contents_hint"), UiTheme.FontCaption, UiTheme.TextDim));
         rightColumn.AddChild(UiKit.HorizontalDivider());
         _contentsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _contentsBox.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.StageCardGap));
@@ -285,7 +286,7 @@ public sealed partial class EditorActionGroupsPanel : Control
         _actionButtons.Clear();
         if (_partIds.Count == 0)
         {
-            _partBox.AddChild(UiKit.Text("No part selected. Only parts with an action can be picked.", UiTheme.FontCaption, UiTheme.TextDim));
+            _partBox.AddChild(UiKit.Text(Txt.Get("#PERI_ag_no_part"), UiTheme.FontCaption, UiTheme.TextDim));
         }
         else if (draft.TryGetEntry(_partIds[0], out var entry))
         {
@@ -296,9 +297,9 @@ public sealed partial class EditorActionGroupsPanel : Control
                 var (action, groups) = actions[i];
                 var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 box.AddChild(UiKit.Text(action.Label, UiTheme.FontChip));
-                box.AddChild(UiKit.Text("In: " + ActionGroups.Labels(groups), UiTheme.FontCaption, UiTheme.TextDim));
+                box.AddChild(UiKit.Text(Txt.Get("#PERI_ag_in", ActionGroups.Labels(groups)), UiTheme.FontCaption, UiTheme.TextDim));
                 var inGroup = (groups & SelectedGroup) != 0;
-                var button = UiKit.ActionButton((inGroup ? "Remove from " : "Add to ") + ActionGroups.Label(SelectedGroup));
+                var button = UiKit.ActionButton(Txt.Get(inGroup ? "#PERI_ag_remove_from" : "#PERI_ag_add_to", ActionGroups.Label(SelectedGroup)));
                 button.Name = "Toggle" + i;
                 button.ClipText = false;
                 UiKit.SetButtonLook(button, inGroup ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
@@ -315,7 +316,7 @@ public sealed partial class EditorActionGroupsPanel : Control
         _contentsTitle!.Text = ActionGroups.Label(SelectedGroup) + (rows.Count > 0 ? "  (" + rows.Count + ")" : "");
         var texts = new List<string>();
         if (rows.Count == 0)
-            _contentsBox.AddChild(UiKit.Text("Nothing is assigned to this group.", UiTheme.FontCaption, UiTheme.TextDim));
+            _contentsBox.AddChild(UiKit.Text(Txt.Get("#PERI_ag_empty"), UiTheme.FontCaption, UiTheme.TextDim));
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -330,7 +331,7 @@ public sealed partial class EditorActionGroupsPanel : Control
             label.MouseEntered += () => Hovered?.Invoke(ids);
             label.MouseExited += () => Hovered?.Invoke(Array.Empty<string>());
             line.AddChild(label);
-            var x = UiKit.ActionButton("x", "Take it out of the group");
+            var x = UiKit.ActionButton("x", Txt.Get("#PERI_ag_take_out"));
             x.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
             x.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ActionButtonHeight), UiTheme.Px(UiTheme.ActionButtonHeight));
             x.Name = "Remove" + i;

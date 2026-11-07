@@ -663,6 +663,10 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         Check(cache.RowText("Terrain") is { Count: "1" }, "the seeded terrain chunk must read as 1 file in its own row");
         Check(rowCounts == (int.TryParse(cache.RowText("Total")?.Count, out var totalCount) ? totalCount : -1), "the rows must add up to the total file count");
         Shot("settings-cache.png");
+        // Plan 1539: no control of the open settings window shows a raw #PERI_ key (a key missing from the tables).
+        var missingKeys = MissingKeyScan.Find(flight.OpenSettingsWindow!);
+        _report["missingKeys"] = missingKeys;
+        Check(missingKeys.Count == 0, "no control of the settings window may show a raw key: " + string.Join("; ", missingKeys));
         cache.ClearButton.EmitSignal(BaseButton.SignalName.Pressed);
         _report["clearAfterOnePress"] = File.Exists(_cacheSeedFile);
         Check(File.Exists(_cacheSeedFile), "one press on Clear cache must only ask for confirmation");

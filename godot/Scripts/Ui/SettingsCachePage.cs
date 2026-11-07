@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Godot;
 using Periapsis.Data.Cache;
 using Periapsis.Data.Settings;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -30,7 +31,7 @@ public sealed partial class SettingsCachePage : VBoxContainer
 
     private Control BuildFooter()
     {
-        _clear = UiKit.ActionButton("Clear cache");
+        _clear = UiKit.ActionButton(Txt.Get("#PERI_cache_clear"));
         _clear.Name = "ClearCache";
         _clear.Pressed += OnClearPressed;
         return _clear;
@@ -58,18 +59,18 @@ public sealed partial class SettingsCachePage : VBoxContainer
     public override void _Ready()
     {
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        AddChild(UiKit.Section("Cache folder"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_cache_folder")));
         _root.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(_root);
         AddChild(UiKit.HorizontalDivider());
-        AddChild(UiKit.Section("What it holds"));
+        AddChild(UiKit.Section(Txt.Get("#PERI_cache_holds")));
         foreach (var name in new[] { "Meshes", "Textures", "Terrain", "Previews", "Index", "Other", "Total" })
             AddChild(BuildRow(name));
         // Plan 1488: the Clear button is the page's footer, pinned by the window under the scroll area.
         _ = Footer;
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(_note);
-        AddChild(UiKit.Text("The cache is shared with the Unity head. Clearing it only makes the next load slower.", UiTheme.FontCaption, UiTheme.TextDim));
+        AddChild(UiKit.Text(Txt.Get("#PERI_cache_note"), UiTheme.FontCaption, UiTheme.TextDim));
         VisibilityChanged += () =>
         {
             if (IsVisibleInTree())
@@ -100,7 +101,7 @@ public sealed partial class SettingsCachePage : VBoxContainer
         foreach (var row in _rows.Values)
         {
             row.Count.Text = "";
-            row.Size.Text = "measuring…";
+            row.Size.Text = Txt.Get("#PERI_cache_measuring");
         }
         _root.Text = _path.GetCacheRootPath();
         Task.Run(() =>
@@ -118,18 +119,18 @@ public sealed partial class SettingsCachePage : VBoxContainer
                     try
                     {
                         manager.ClearCache();
-                        clearNote = "The cache was cleared.";
+                        clearNote = Txt.Get("#PERI_cache_cleared");
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        clearNote = "Could not clear the cache: " + ex.Message;
+                        clearNote = Txt.Get("#PERI_cache_clear_failed", ex.Message);
                     }
                 }
                 stats = manager.GetStatistics();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                error = "Could not read the cache: " + ex.Message;
+                error = Txt.Get("#PERI_cache_read_failed", ex.Message);
             }
             Callable.From(() => Apply(generation, stats, error, clearNote)).CallDeferred();
         });
@@ -165,11 +166,11 @@ public sealed partial class SettingsCachePage : VBoxContainer
         if (!_confirmClear)
         {
             _confirmClear = true;
-            _clear.Text = "Press again to delete the cache";
+            _clear.Text = Txt.Get("#PERI_cache_press_again");
             return;
         }
         _confirmClear = false;
-        _clear.Text = "Clear cache";
+        _clear.Text = Txt.Get("#PERI_cache_clear");
         Start(clear: true);
     }
 
@@ -187,8 +188,20 @@ public sealed partial class SettingsCachePage : VBoxContainer
         box.AddChild(count);
         box.AddChild(size);
         box.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        return UiKit.FormRow(name, box);
+        return UiKit.FormRow(RowLabel(name), box);
     }
+
+    /// <summary>Plan 1539: the row's caption in the player's language (the row key stays the English name the harness reads).</summary>
+    private static string RowLabel(string name) => name switch
+    {
+        "Meshes" => Txt.Get("#PERI_cache_meshes"),
+        "Textures" => Txt.Get("#PERI_cache_textures"),
+        "Terrain" => Txt.Get("#PERI_cache_terrain"),
+        "Previews" => Txt.Get("#PERI_cache_previews"),
+        "Index" => Txt.Get("#PERI_cache_index"),
+        "Other" => Txt.Get("#PERI_cache_other"),
+        _ => Txt.Get("#PERI_cache_total"),
+    };
 
     private void Set(string name, int count, long bytes)
     {

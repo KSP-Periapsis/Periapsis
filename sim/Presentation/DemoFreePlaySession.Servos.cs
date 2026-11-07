@@ -235,7 +235,7 @@ public sealed partial class DemoFreePlaySession
         if (!ServoParts.TryGet(partName, out _) || !TryGetServoState(vesselIndex, partInstanceId, out var state, out _))
             return;
         var s = state.Settings;
-        string? reason = isControlled ? null : "not controlled";
+        string? reason = isControlled ? null : ActionText.NotControlled;
         actions.Add(new PartAction(ActionServoMoveToTarget, "Move to target", isControlled && !s.Locked, reason ?? (s.Locked ? "locked" : null)));
         actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? "Unlock servo" : "Lock servo", isControlled, reason));
         actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? "Motor off" : "Motor on", isControlled, reason));

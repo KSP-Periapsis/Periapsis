@@ -144,7 +144,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ActorFor(vesselIndex, part.PartName) is not (ScienceActor.Inside or ScienceActor.Self))
-            return "not controlled";
+            return ActionText.NotControlled;
         if (TransmitRefusal(vesselIndex, data, antennaPartId) is { } refusal)
             return refusal;
         var entry = World.Vessels[vesselIndex];
@@ -319,7 +319,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], antennaPartId, out var antennaPart))
             return "no such part";
         if (ActorFor(vesselIndex, antennaPart.PartName) != ScienceActor.Inside)
-            return "not controlled";
+            return ActionText.NotControlled;
         var results = ResultsAboard(vesselIndex);
         if (results.Count == 0)
             return "no science aboard";

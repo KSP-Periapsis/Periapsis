@@ -142,6 +142,10 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
             var generalWidth = Window.General.GetGlobalRect().Size.X;
             _report["generalWidth"] = generalWidth;
             Check(generalWidth <= Mathf.Min(UiTheme.Px(UiTheme.SettingsWidth) + 40f, _flow.GetViewport().GetVisibleRect().Size.X), $"the General page must keep the window's width ({UiTheme.SettingsWidth} px), is {generalWidth}");
+            // Plan 1539: no control of the settings window (every page is built, shown or not) shows a raw #PERI_ key.
+            var missingKeys = MissingKeyScan.Find(Window);
+            _report["missingKeys"] = missingKeys;
+            Check(missingKeys.Count == 0, "no control of the settings window may show a raw key: " + string.Join("; ", missingKeys));
             Shot("settings-menu-general.png");
             return true;
         });

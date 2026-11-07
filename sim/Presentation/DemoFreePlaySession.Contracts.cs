@@ -716,7 +716,7 @@ public sealed partial class DemoFreePlaySession
     public static (bool Enabled, string? Reason) ContractRunTestState(ContractParameter parameter, bool isControlled, VesselObservation? observation)
     {
         if (!isControlled)
-            return (false, "not controlled");
+            return (false, ActionText.NotControlled);
         if (observation is null)
             return (false, "position unknown");
         var refusal = ContractEngine.TestRefusal(parameter, observation);

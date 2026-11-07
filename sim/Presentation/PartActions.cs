@@ -7,6 +7,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -180,8 +181,8 @@ public sealed partial class DemoFreePlaySession
         if (canJettison)
         {
             var gone = part.JettisonedObjects is not null;
-            actions.Add(new PartAction(ActionActivatePart, "Jettison panels", isControlled && !gone,
-                !isControlled ? "not controlled" : gone ? "already jettisoned" : null));
+            actions.Add(new PartAction(ActionActivatePart, Txt.Get("#PERI_act_jettison_panels"), isControlled && !gone,
+                !isControlled ? ActionText.NotControlled : gone ? Txt.Get("#PERI_act_already_jettisoned") : null));
         }
 
         // ActivatePart: enabled when the part is an engine, parachute, decoupler, or fairing
@@ -195,14 +196,14 @@ public sealed partial class DemoFreePlaySession
             else if (isEngine && alreadyActivated)
             {
                 // Plan 370: a running engine offers Shutdown (the activated set is the one shared state staging, thrust and effects read).
-                actions.Add(new PartAction(ActionShutdownEngine, "Shutdown engine", isControlled, isControlled ? null : "not controlled"));
+                actions.Add(new PartAction(ActionShutdownEngine, Txt.Get("#PERI_act_shutdown_engine"), isControlled, isControlled ? null : ActionText.NotControlled));
             }
             else
             actions.Add(new PartAction(
                 ActionActivatePart,
-                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : isFairing ? "Deploy" : "Stage decoupler",
+                isEngine ? Txt.Get("#PERI_act_activate_engine") : isParachute ? Txt.Get("#PERI_act_arm_chute") : isFairing ? Txt.Get("#PERI_act_deploy") : Txt.Get("#PERI_act_stage_decoupler"),
                 isControlled && !alreadyActivated,
-                !isControlled ? "not controlled" : alreadyActivated ? "already active" : null));
+                !isControlled ? ActionText.NotControlled : alreadyActivated ? Txt.Get("#PERI_act_already_active") : null));
         }
 
         // DecoupleHere
@@ -212,12 +213,12 @@ public sealed partial class DemoFreePlaySession
             var decoupleLabel = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var decoupleDef)
                 && PartStagingEligibility.DecoupleMenuName(decoupleDef) is { } menuName
                 ? menuName
-                : "Decouple here";
+                : Txt.Get("#PERI_act_decouple_here");
             actions.Add(new PartAction(
                 ActionDecoupleHere,
                 decoupleLabel,
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
         }
 
         // Plan 634: crossfeed through the part
@@ -228,9 +229,9 @@ public sealed partial class DemoFreePlaySession
         {
             actions.Add(new PartAction(
                 ActionUndockHere,
-                "Undock here",
+                Txt.Get("#PERI_act_undock_here"),
                 isControlled && DockedCutId(entry, part) is not null,
-                !isControlled ? "not controlled" : DockedCutId(entry, part) is null ? "not docked" : null));
+                !isControlled ? ActionText.NotControlled : DockedCutId(entry, part) is null ? Txt.Get("#PERI_act_not_docked") : null));
         }
 
         // Plan 1380: Control from here, on every command part and docking port; the active reference is greyed.
@@ -239,9 +240,9 @@ public sealed partial class DemoFreePlaySession
             var isReference = isControlled && string.Equals(ControlPartId, partInstanceId, StringComparison.Ordinal);
             actions.Add(new PartAction(
                 ActionControlFromHere,
-                "Control from here",
+                Txt.Get("#PERI_act_control_here"),
                 isControlled && !isReference,
-                !isControlled ? "not controlled" : isReference ? "already the control point" : null));
+                !isControlled ? ActionText.NotControlled : isReference ? Txt.Get("#PERI_act_already_control_point") : null));
         }
 
         // Grabbing unit (plan 606): Release, Decouple node, Free / Lock pivot.
@@ -252,10 +253,10 @@ public sealed partial class DemoFreePlaySession
         foreach (var name in crew)
         {
             // Plan 535: the same rule as the crew window's button (EvaRefusal), reason as the tooltip.
-            var evaRefusal = isControlled ? EvaRefusal(name) : "not available";
+            var evaRefusal = isControlled ? EvaRefusal(name) : Txt.Get("#PERI_act_not_available");
             actions.Add(new PartAction(
                 ActionGoEvaPrefix + name,
-                $"Go EVA: {name}",
+                Txt.Get("#PERI_act_go_eva", name),
                 evaRefusal is null,
                 evaRefusal));
             // Plan 758: and one to move the person to another part with a free seat.
@@ -272,7 +273,7 @@ public sealed partial class DemoFreePlaySession
             if (CrewCapacityOf(partName) > aboard)
             {
                 var why = WhyCannotBoardPart(vesselIndex, partInstanceId);
-                actions.Add(new PartAction(ActionBoard, "Board", why is null, why));
+                actions.Add(new PartAction(ActionBoard, Txt.Get("#PERI_act_board"), why is null, why));
             }
         }
 
@@ -283,9 +284,9 @@ public sealed partial class DemoFreePlaySession
                 ? l : 1.0;
             actions.Add(new PartAction(
                 ActionThrustLimit,
-                $"Thrust limit ({(int)(currentLimit * 100)}%)",
+                Txt.Get("#PERI_act_thrust_limit", ((int)(currentLimit * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 isControlled && !EngineThrottleLocked(partName),
-                !isControlled ? "not controlled" : EngineThrottleLocked(partName) ? "set in the editor" : null));
+                !isControlled ? ActionText.NotControlled : EngineThrottleLocked(partName) ? Txt.Get("#PERI_act_set_in_editor") : null));
         }
 
         // Engine mode (plan 092): only on a part with a MultiModeEngine module and two engine modules.
@@ -296,17 +297,17 @@ public sealed partial class DemoFreePlaySession
             var secondary = ActiveEngines.IsSecondary(entry.EngineModes, partInstanceId);
             actions.Add(new PartAction(
                 ActionToggleEngineMode,
-                $"Mode: {modeSpecs[secondary ? 1 : 0].EngineId ?? (secondary ? "secondary" : "primary")}",
+                Txt.Get("#PERI_act_mode", modeSpecs[secondary ? 1 : 0].EngineId ?? (secondary ? Txt.Get("#PERI_act_mode_secondary") : Txt.Get("#PERI_act_mode_primary"))),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
             if (modeSpec.AutoSwitchAvailable)
             {
                 var auto = EngineModes.IsAutoSwitchOn(modeSpec, entry.EngineAutoSwitch, partInstanceId);
                 actions.Add(new PartAction(
                     ActionToggleEngineAutoSwitch,
-                    $"Auto-switch: {(auto ? "on" : "off")}",
+                    auto ? Txt.Get("#PERI_act_autoswitch_on") : Txt.Get("#PERI_act_autoswitch_off"),
                     isControlled,
-                    isControlled ? null : "not controlled"));
+                    isControlled ? null : ActionText.NotControlled));
             }
         }
 
@@ -320,31 +321,31 @@ public sealed partial class DemoFreePlaySession
             var canForce = chutePhase == ParachutePhase.Armed && ChutesWaitingForSafeOpen.Contains(partInstanceId);
             actions.Add(new PartAction(
                 ActionParachuteDeploy,
-                "Deploy parachute",
+                Txt.Get("#PERI_act_deploy_chute"),
                 isControlled && (chutePhase == ParachutePhase.Stowed || canForce),
-                !isControlled ? "not controlled" : chutePhase != ParachutePhase.Stowed && !canForce ? $"phase is {chutePhase}" : null));
+                !isControlled ? ActionText.NotControlled : chutePhase != ParachutePhase.Stowed && !canForce ? Txt.Get("#PERI_act_phase_is", chutePhase.ToString()) : null));
 
             var isOpen = chutePhase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
                 or ParachutePhase.Deploying or ParachutePhase.Deployed;
             actions.Add(new PartAction(
                 ActionParachuteCut,
-                "Cut parachute",
+                Txt.Get("#PERI_act_cut_chute"),
                 isControlled && isOpen,
-                !isControlled ? "not controlled" : !isOpen ? "not deployed" : null));
+                !isControlled ? ActionText.NotControlled : !isOpen ? Txt.Get("#PERI_act_not_deployed") : null));
 
             // Plan 693: the Deploy Mode, one button that names the current mode and cycles on a click.
             var chuteMode = entry.ParachuteStates is { } modeStates && modeStates.TryGetValue(partInstanceId, out var modeState) ? modeState.Mode : ChuteDeployMode.WhenSafe;
             actions.Add(new PartAction(
                 ActionChuteMode,
-                "Deploy mode: " + ParachuteSafety.ModeText(chuteMode),
+                Txt.Get("#PERI_act_deploy_mode", ParachuteSafety.ModeText(chuteMode)),
                 isControlled && !isOpen,
-                !isControlled ? "not controlled" : isOpen ? "already deployed" : null));
+                !isControlled ? ActionText.NotControlled : isOpen ? Txt.Get("#PERI_act_already_deployed") : null));
         }
 
         // One toggle per deployable (plan 072c): Deploy while retracted or retracting, Retract
         // while extended or extending (reverses mid-move). A panel with no stow state gets no
         // button once it is deploying: it can only expand.
-        // Plan 581: a person outside another craft's part: deployables are reach-gated instead of refused as "not controlled".
+        // Plan 581: a person outside another craft's part: deployables are reach-gated instead of refused as not controlled.
         var evaOutside = !isControlled && PrimaryKind == VesselKind.Eva && entry.Kind == VesselKind.Craft;
         var evaReach = evaOutside ? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres) : null;
         if (isDeployablePanel)
@@ -360,7 +361,7 @@ public sealed partial class DemoFreePlaySession
             AddDeployToggle(actions, entry, partInstanceId, isControlled,
                 _wheelsByPartName![partName].Kind == WheelKind.Leg ? "leg" : "gear",
                 ActionDeployLeg, ActionRetractLeg, canRetract: true,
-                retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
+                retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? Txt.Get("#PERI_act_carrying_load") : null);
 
         // Wheel steering (plan 228): the two toggles the reference offers on a wheel that can steer.
         if (IsSteerableWheel(vesselIndex, partInstanceId))
@@ -369,12 +370,12 @@ public sealed partial class DemoFreePlaySession
                 ActionToggleWheelSteering,
                 WheelSteeringEnabledLabel(vesselIndex, partInstanceId),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
             actions.Add(new PartAction(
                 ActionToggleWheelSteerDirection,
                 WheelSteeringDirectionLabel(vesselIndex, partInstanceId),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
         }
 
         // Generic open/close animation (plan 193): one neutral toggle. A one-shot part (the inflatable heat shield)
@@ -386,12 +387,12 @@ public sealed partial class DemoFreePlaySession
             // Plan 477: the button names what a press does (the module's start or end event name for the state), never the action-group name.
             var animLabel = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var animDef)
                 ? AnimateGenericDeploy.ButtonLabel(animDef, animOpen)
-                : "Toggle";
+                : Txt.Get("#PERI_act_toggle");
             actions.Add(new PartAction(
                 ActionToggleAnimation,
                 animLabel,
                 (isControlled || evaOutside && evaReach is null) && !spent,
-                !isControlled && !evaOutside ? "not controlled" : spent ? "already played" : isControlled ? null : evaReach));
+                !isControlled && !evaOutside ? ActionText.NotControlled : spent ? Txt.Get("#PERI_act_already_played") : isControlled ? null : evaReach));
         }
 
         // Lights (plan 121): one toggle per light part. Switching on needs charge; an empty pool turns lights off.
@@ -401,9 +402,9 @@ public sealed partial class DemoFreePlaySession
             var noPower = !lightOn && LightRateOf(partName) > 0.0 && LightsHaveNoPower(entry);
             actions.Add(new PartAction(
                 ActionToggleLight,
-                lightOn ? "Lights off" : "Lights on",
+                lightOn ? Txt.Get("#PERI_act_lights_off") : Txt.Get("#PERI_act_lights_on"),
                 isControlled && !noPower,
-                !isControlled ? "not controlled" : noPower ? "no power" : null));
+                !isControlled ? ActionText.NotControlled : noPower ? Txt.Get("#PERI_act_no_power") : null));
         }
 
         // Converters (plans 195, 208): a part with one converter module (a fuel cell) gets Start / Stop; one with several (an
@@ -415,13 +416,13 @@ public sealed partial class DemoFreePlaySession
             foreach (var module in converterModules)
             {
                 var converterOn = IsConverterOn(vesselIndex, partInstanceId, module.ModuleIndex);
-                var verb = converterOn ? "Stop" : "Start";
                 actions.Add(new PartAction(
                     single ? ActionToggleConverter
                         : ActionToggleConverterPrefix + module.ModuleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    single ? verb : verb + " " + ConverterDisplayName(module),
+                    single ? (converterOn ? Txt.Get("#PERI_act_stop") : Txt.Get("#PERI_act_start"))
+                        : converterOn ? Txt.Get("#PERI_act_stop_x", ConverterDisplayName(module)) : Txt.Get("#PERI_act_start_x", ConverterDisplayName(module)),
                     isControlled,
-                    isControlled ? null : "not controlled"));
+                    isControlled ? null : ActionText.NotControlled));
             }
         }
 
@@ -431,9 +432,9 @@ public sealed partial class DemoFreePlaySession
             var ladderOut = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
             actions.Add(new PartAction(
                 ladderOut ? ActionRetractLadder : ActionExtendLadder,
-                ladderOut ? "Retract ladder" : "Extend ladder",
+                ladderOut ? Txt.Get("#PERI_act_retract_ladder") : Txt.Get("#PERI_act_extend_ladder"),
                 isControlled || evaOutside && evaReach is null,
-                isControlled ? null : evaOutside ? evaReach : "not controlled"));
+                isControlled ? null : evaOutside ? evaReach : ActionText.NotControlled));
         }
 
         // Surface drills (plan 208): Deploy / Retract the animation group, and Start / Stop the harvester.
@@ -445,22 +446,22 @@ public sealed partial class DemoFreePlaySession
             var drillOn = IsDrillOn(vesselIndex, partInstanceId);
             actions.Add(new PartAction(
                 ActionToggleDrill,
-                drillOn ? "Stop" : "Start",
+                drillOn ? Txt.Get("#PERI_act_stop") : Txt.Get("#PERI_act_start"),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
         }
 
         // Plan 685: a survey scanner surveys the body it orbits (the refusal says what orbit it needs).
         if (IsSurveyPart(partName))
             actions.Add(new PartAction(
                 ActionSurvey,
-                "Perform orbital survey",
+                Txt.Get("#PERI_act_orbital_survey"),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
 
         // Plan 756: a command part renames the vessel and sets its type, in flight like the original (a craft only: a person or a flag has no command part).
         if (isControlled && entry.Kind == VesselKind.Craft && PartDefinitionByName(partName) is { } commandDefinition && Periapsis.Sim.Contracts.ContractModules.Has(commandDefinition, "ModuleCommand"))
-            actions.Add(new PartAction(ActionRenameVessel, "Vessel properties", true, null));
+            actions.Add(new PartAction(ActionRenameVessel, Txt.Get("#PERI_act_vessel_properties"), true, null));
 
         // Probe hibernation (plan 197): Hibernate / Wake, and Hibernate in warp on / off. Waking stays possible asleep.
         if (IsHibernationPart(partName))
@@ -468,15 +469,15 @@ public sealed partial class DemoFreePlaySession
             var asleep = IsHibernationOn(vesselIndex, partInstanceId);
             actions.Add(new PartAction(
                 ActionToggleHibernation,
-                asleep ? "Wake" : "Hibernate",
+                asleep ? Txt.Get("#PERI_act_wake") : Txt.Get("#PERI_act_hibernate"),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
             var onWarp = IsHibernateOnWarp(vesselIndex, partInstanceId);
             actions.Add(new PartAction(
                 ActionToggleHibernateOnWarp,
-                onWarp ? "Hibernate in warp: on" : "Hibernate in warp: off",
+                onWarp ? Txt.Get("#PERI_act_hib_warp_on") : Txt.Get("#PERI_act_hib_warp_off"),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
         }
 
         // Plan 697: an asteroid drill, Start / Stop (the rock it digs is the one the craft holds).
@@ -485,9 +486,9 @@ public sealed partial class DemoFreePlaySession
             var asteroidDrillOn = IsAsteroidDrillOn(vesselIndex, partInstanceId);
             actions.Add(new PartAction(
                 ActionToggleAsteroidDrill,
-                asteroidDrillOn ? "Stop asteroid harvester" : "Start asteroid harvester",
+                asteroidDrillOn ? Txt.Get("#PERI_act_stop_asteroid") : Txt.Get("#PERI_act_start_asteroid"),
                 isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled ? null : ActionText.NotControlled));
         }
 
         // Plan 432: servos (move to target, lock, motor, target steps, direction).
@@ -511,8 +512,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 581: what needs the craft itself under control (staging, engines, lights, converters, ...) says so plainly to a person outside.
         if (evaOutside)
             for (var i = 0; i < actions.Count; i++)
-                if (actions[i].DisabledReason == "not controlled")
-                    actions[i] = actions[i] with { DisabledReason = "board the craft to use this" };
+                if (string.Equals(actions[i].DisabledReason, ActionText.NotControlled, StringComparison.Ordinal))
+                    actions[i] = actions[i] with { DisabledReason = ActionText.BoardToUse };
 
         return actions;
     }
@@ -529,22 +530,22 @@ public sealed partial class DemoFreePlaySession
     {
         // Plan 581: a person outside works the deployables of another craft within reach (the original's EVA-reachable events).
         var can = isControlled || evaOutside && evaReach is null;
-        var why = isControlled ? null : evaOutside ? evaReach : "not controlled";
+        var why = isControlled ? null : evaOutside ? evaReach : ActionText.NotControlled;
         // Plan 430: a broken part cannot be moved until it is repaired.
         if (IsBroken(entry, partInstanceId))
         {
-            actions.Add(new PartAction(deployId, "Deploy " + noun, false, "broken"));
+            actions.Add(new PartAction(deployId, ActionText.Deploy(noun), false, Txt.Get("#PERI_act_broken")));
             return;
         }
         var state = DeployStateOf(entry, partInstanceId);
         var deploying = state.Phase is DeployPhase.Extended or DeployPhase.Extending;
         if (!deploying)
         {
-            actions.Add(new PartAction(deployId, "Deploy " + noun, can, why));
+            actions.Add(new PartAction(deployId, ActionText.Deploy(noun), can, why));
         }
         else if (canRetract)
         {
-            actions.Add(new PartAction(retractId, "Retract " + noun,
+            actions.Add(new PartAction(retractId, ActionText.Retract(noun),
                 can && retractBlockedReason is null,
                 !can ? why : retractBlockedReason));
         }
@@ -743,7 +744,7 @@ public sealed partial class DemoFreePlaySession
         if (string.Equals(actionId, ActionControlFromHere, StringComparison.Ordinal))
         {
             if (vesselIndex != PrimaryVesselIndex)
-                return "not controlled";
+                return ActionText.NotControlled;
             if (!DockingMagnet.IsDockingPort(PartNameOf(entry, partInstanceId)) && !IsCommandPartName(PartNameOf(entry, partInstanceId)))
                 return "not a command part or docking port";
             World.SetControlPart(vesselIndex, partInstanceId);

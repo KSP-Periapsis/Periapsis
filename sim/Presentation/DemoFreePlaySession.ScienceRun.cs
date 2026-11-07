@@ -378,7 +378,7 @@ public sealed partial class DemoFreePlaySession
         var m = modules[module];
         var actor = ActorFor(vesselIndex, part.PartName);
         if (actor == ScienceActor.None)
-            return "not controlled";
+            return ActionText.NotControlled;
         if (ScienceExperiments?.Find(m.ExperimentId) is not { } def)
             return "unknown experiment";
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
@@ -509,7 +509,7 @@ public sealed partial class DemoFreePlaySession
             return "cannot be reset";
         switch (ActorFor(vesselIndex, part.PartName))
         {
-            case ScienceActor.None: return "not controlled";
+            case ScienceActor.None: return ActionText.NotControlled;
             case ScienceActor.Inside when !m.Rerunnable: return "needs a person outside";
             case ScienceActor.Outside:
                 if (!m.ResettableOnEva)
@@ -786,7 +786,7 @@ public sealed partial class DemoFreePlaySession
     public string? CollectAllRefusal(int vesselIndex, string partId)
     {
         if (vesselIndex != PrimaryVesselIndex || PrimaryKind != VesselKind.Craft)
-            return "not controlled";
+            return ActionText.NotControlled;
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
@@ -860,7 +860,7 @@ public sealed partial class DemoFreePlaySession
     public string? TransferStoredData(int vesselIndex, string fromPartId, int dataIndex, string toPartId)
     {
         if (vesselIndex != PrimaryVesselIndex)
-            return "not controlled";
+            return ActionText.NotControlled;
         if (!TransferAllowed(vesselIndex, fromPartId, toPartId))
             return "these containers do not transfer";
         var from = ScienceStateOf(vesselIndex, fromPartId);
@@ -880,7 +880,7 @@ public sealed partial class DemoFreePlaySession
     public string? DiscardStoredData(int vesselIndex, string partId, int dataIndex)
     {
         if (ActorFor(vesselIndex, vesselIndex >= 0 && vesselIndex < World.Vessels.Count && TryFindPart(World.Vessels[vesselIndex], partId, out var p) ? p.PartName : null) == ScienceActor.None)
-            return "not controlled";
+            return ActionText.NotControlled;
         var state = ScienceStateOf(vesselIndex, partId);
         if (dataIndex < 0 || dataIndex >= state.Stored.Count)
             return "no data";
@@ -926,7 +926,7 @@ public sealed partial class DemoFreePlaySession
                 actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, "Run " + def.Title) + ScienceRemainingBadge(ExperimentScienceRemaining(vesselIndex, partInstanceId, k)), runWhy is null, runWhy));
             if (ms.Data is not null)
             {
-                actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, "Review data"), actor != ScienceActor.None, actor == ScienceActor.None ? "not controlled" : null));
+                actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, "Review data"), actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
                 if (actor is ScienceActor.Outside or ScienceActor.Self && m.DataIsCollectable)
                 {
                     var takeWhy = (actor == ScienceActor.Outside ? ReachRefusal(vesselIndex, partInstanceId, m.InteractionRange ?? DefaultScienceReachMetres) : null)
@@ -1168,7 +1168,7 @@ public sealed partial class DemoFreePlaySession
         var actor = ActorFor(vi, part.PartName);
         var inModule = module != ScienceDialogRequest.ContainerModule;
         buttons.Add(new ScienceDialogButton(ScienceDialogButton.Keep, inModule ? "Keep" : "Close", true, null));
-        var xmitWhy = actor == ScienceActor.None ? "not controlled" : actor == ScienceActor.Outside ? "go back to the vessel" : TransmitRefusal(vi, d);
+        var xmitWhy = actor == ScienceActor.None ? ActionText.NotControlled : actor == ScienceActor.Outside ? "go back to the vessel" : TransmitRefusal(vi, d);
         buttons.Add(new ScienceDialogButton(ScienceDialogButton.Transmit, "Transmit", xmitWhy is null, xmitWhy));
         if (inModule)
         {
@@ -1184,7 +1184,7 @@ public sealed partial class DemoFreePlaySession
         }
         else
         {
-            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Discard, "Discard", actor != ScienceActor.None, actor == ScienceActor.None ? "not controlled" : null));
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Discard, "Discard", actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
             if (World.Vessels[vi].AssemblyParts is { } parts)
             {
                 foreach (var other in parts)

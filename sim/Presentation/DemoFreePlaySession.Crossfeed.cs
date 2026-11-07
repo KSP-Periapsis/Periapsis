@@ -35,7 +35,7 @@ public sealed partial class DemoFreePlaySession
             ActionToggleCrossfeed,
             on ? "Crossfeed: On" : "Crossfeed: Off",
             isControlled && allowed,
-            !isControlled ? "not controlled" : allowed ? null : "locked"));
+            !isControlled ? ActionText.NotControlled : allowed ? null : "locked"));
     }
 
     private string? ToggleCrossfeed(int vesselIndex, string partInstanceId)

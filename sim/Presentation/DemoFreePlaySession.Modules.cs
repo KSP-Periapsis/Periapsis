@@ -507,7 +507,7 @@ public sealed partial class DemoFreePlaySession
     {
         foreach (var (module, _, moduleActions) in GetModuleStatuses(vesselIndex, partInstanceId))
             foreach (var a in moduleActions)
-                actions.Add(new PartAction(ActionModulePrefix + module + ":" + a.Id, a.Label, isControlled, isControlled ? null : "not controlled"));
+                actions.Add(new PartAction(ActionModulePrefix + module + ":" + a.Id, a.Label, isControlled, isControlled ? null : ActionText.NotControlled));
     }
 
     private string? ExecuteModuleAction(int vesselIndex, string partInstanceId, string actionId)

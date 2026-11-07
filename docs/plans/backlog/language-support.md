@@ -39,6 +39,13 @@ locked and loaded warnings, drag description, re-root, overwrite, subassembly no
 `PartWindows` transmit warning, `KalWindow` status, `AlarmClockWindow` node line, `ScanMapWindow` statistics, `TechTreeWindow` and `AdministrationWindow` detail lines, the settings name lists (`SettingsGraphicsPage.Words`
 maps `data/Settings`' English names; the data lists stay English identifiers for the harness and bug report), and the Controls page's action names (a table-key map in `SettingsControlsPage`, the catalogue in `data/`
 keeps English).
+**Progress, plan 1539 (2026-11-07).** 891 to **981 keys**, each in all seven languages. Done: the part window's action list (`PartActions.cs`: every label and greyed-out reason, plan 1534's "Jettison panels"; the
+shared `not controlled` reason of about 60 call sites in the other `DemoFreePlaySession.*` partials is `ActionText.NotControlled`, a property: compare with it, never with a literal), `SettingsCachePage`,
+`EditorActionGroupsPanel` (its group names still come from `ActionGroups.Label` in `data/`, English). `MissingKeyScan` (harness) fails `-harness settings-menu` and `-harness settings` on any control that shows a raw `#PERI_`
+key; new harness checks for other windows can call it. Plan 1517's part description hover needed nothing (the text is the install's localised description). **Still left:** wheel-steering, servo, KAL, rotor, science and
+grapple action labels (their own partials), `ActionGroups.Label(s)`, the rest of the literals a census still finds in `godot/Scripts` (about 300: `Boot*`, `Hub/HubController`, `Tracking/TrackingStationController`,
+`Map/*` menus, `ContractsWindow`, `CraftPicker`, `CrewTransferWindow`, `EditorCrewWindow`, `TransferPanel`, `VesselsPanel`, `Updates/UpdateService`), the sim texts listed after 1468 below, and the **fonts**: not done, not
+verified (Godot's default font allows system fallback; check a Chinese and a Russian UI on a machine without those system fonts, then ship a font if the fallback shows boxes).
 **Still left after 1468 (unchanged from the 1467 list below unless named above):** the sim texts built from several parts (`DemoFreePlaySession` flight messages, launch and control refusals such as `LaunchRefusal`,
 `LimitViolations.Text`, `ControlRules.Refusal`, `HubFacilityRules.DisplayName`, `ManoeuvreEditing` text, the stage labels), `MissionControlWindow` detail lines and `MissionControlModel` texts, the rest of
 `PartWindow`, `UpdateService`, `UiKit` leftovers, `DebugWindow` (may stay English), the KAL and alarm-clock models' own composites, and `KeyMap`-style tables outside the Controls page. A census of

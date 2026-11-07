@@ -37,7 +37,7 @@ public sealed partial class DemoFreePlaySession
                 var chosen = string.Equals(subtype.Name, current, StringComparison.Ordinal);
                 actions.Add(new PartAction(ActionB9Prefix + module.ModuleId + PartWindowModel.B9ActionSeparator + subtype.Name,
                     PartWindowModel.B9ModuleLabel(module, localization) + ": " + PartWindowModel.B9SubtypeLabel(subtype, localization) + (chosen ? " (set)" : ""),
-                    isControlled && !chosen, chosen ? "already set" : isControlled ? null : "not controlled"));
+                    isControlled && !chosen, chosen ? "already set" : isControlled ? null : ActionText.NotControlled));
             }
         }
     }

@@ -119,13 +119,13 @@ public sealed partial class DemoFreePlaySession
             return;
         var latched = IsGrappleLatched(vesselIndex, partInstanceId);
         actions.Add(new PartAction(ActionGrappleRelease, "Release", isControlled && latched,
-            !isControlled ? "not controlled" : !latched ? "holding nothing" : null));
+            !isControlled ? ActionText.NotControlled : !latched ? "holding nothing" : null));
         var mounted = TryFindPart(entry, partInstanceId, out var part) && part.ParentInstanceId is not null
             && !string.Equals(GrappleCapture.LatchCutId(entry.AssemblyParts, entry.DockedNames, partInstanceId), partInstanceId, StringComparison.Ordinal);
         actions.Add(new PartAction(ActionGrappleDecouple, "Decouple node", isControlled && mounted,
-            !isControlled ? "not controlled" : !mounted ? "not mounted on a part" : null));
+            !isControlled ? ActionText.NotControlled : !mounted ? "not mounted on a part" : null));
         actions.Add(new PartAction(ActionGrappleFreePivot, GrappleFreePivotOf(vesselIndex, partInstanceId) ? "Lock pivot" : "Free pivot",
-            isControlled, isControlled ? null : "not controlled"));
+            isControlled, isControlled ? null : ActionText.NotControlled));
     }
 
     private string? ExecuteGrappleAction(int vesselIndex, string partInstanceId, string actionId)

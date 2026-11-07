@@ -263,7 +263,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (!IsKalPart(partName) || GetKalState(vesselIndex, partInstanceId) is not { } kal)
             return;
-        string? reason = isControlled ? null : "not controlled";
+        string? reason = isControlled ? null : ActionText.NotControlled;
         var playing = kal.Run == KalRun.Playing;
         actions.Add(new PartAction(ActionKalToggle, playing ? "Pause" : kal.Run == KalRun.Paused ? "Resume" : "Play", isControlled, reason));
         actions.Add(new PartAction(ActionKalPlayForward, "Play forward", isControlled, reason));
