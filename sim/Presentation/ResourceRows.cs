@@ -64,29 +64,73 @@ public static class ResourceRows
         : System.Math.Round(info.LowestFraction * 100.0, System.MidpointRounding.ToEven).ToString("0", Inv) + "% of rated"
           + (info.FlamedOutCount > 0 ? ", " + info.FlamedOutCount.ToString(Inv) + " flamed out" : "");
 
-    /// <summary>Keeps the last amount of one row so its drain can be worked out from the change since the last refresh.</summary>
+    /// <summary>
+    /// Plan 1521: the length of the averaging window of a shown rate, in universal (sim) seconds. A flight steps in fixed ticks (30 or 10 Hz)
+    /// while frames come at another rate, so the amount changes in some frames and not in others; a per-frame difference made the rate
+    /// jump between 0 (shown as nothing), 1x and 2x of the true value. Over a second every tick pattern averages out. [H] owner's choice.
+    /// </summary>
+    public const double RateWindowSeconds = 1.0;
+
+    /// <summary>Plan 1521: a rate is not shown before the samples span this many universal seconds (a single tick of 10 Hz is 0.1 s).</summary>
+    public const double MinRateSpanSeconds = 0.25;
+
+    /// <summary>
+    /// Keeps the recent amounts of one row (a window of <see cref="RateWindowSeconds"/> of universal time) so its drain is the average change
+    /// over that window, not the change since the last refresh. Cheap per frame: one sample added, old ones skipped by index.
+    /// </summary>
     public sealed class RateTracker
     {
-        private double? _lastUt;
-        private double _lastAmount;
+        private readonly System.Collections.Generic.List<(double Ut, double Amount)> _samples = new();
+        private int _head;
         private bool _lastThisStage;
+        private int _lastStageIndex;
+        private double _lastCapacity;
+        private double? _rate;
 
         /// <summary>
         /// The drain (units per second, positive = draining). EC on the whole vessel comes from the sim's net rate (exact; zero while
-        /// steady); anything else from the change in the shown amount per game second, so it holds under time warp; null on the first call.
+        /// steady); anything else the average change of the shown amount per game second over the last <see cref="RateWindowSeconds"/>
+        /// (so it holds under time warp); null until the samples span <see cref="MinRateSpanSeconds"/>. The window restarts when the
+        /// scope, the stage or the capacity changes (a staging), so a stage change shows promptly, and when time goes backwards.
         /// </summary>
         public double? Update(ResourceRow row, bool thisStage, ResourceSummary summary, double universalTime)
         {
-            var amount = thisStage ? row.StageAmount : row.WholeAmount;
-            double? drain = null;
             if (row.IsElectricCharge && !thisStage)
-                drain = summary.EcSteady ? 0.0 : -summary.EcNetRate;
-            else if (_lastUt.HasValue && _lastThisStage == thisStage && universalTime > _lastUt.Value)
-                drain = (_lastAmount - amount) / (universalTime - _lastUt.Value);
-            _lastUt = universalTime;
-            _lastAmount = amount;
+                return summary.EcSteady ? 0.0 : -summary.EcNetRate;
+
+            var amount = thisStage ? row.StageAmount : row.WholeAmount;
+            var capacity = thisStage ? row.StageCapacity : row.WholeCapacity;
+            var last = _samples.Count > _head ? _samples[_samples.Count - 1].Ut : double.NaN;
+            if (_lastThisStage != thisStage || _lastStageIndex != summary.ThisStage || System.Math.Abs(_lastCapacity - capacity) > 1e-9
+                || (_samples.Count > _head && universalTime < last))
+                Reset();
             _lastThisStage = thisStage;
-            return drain;
+            _lastStageIndex = summary.ThisStage;
+            _lastCapacity = capacity;
+
+            if (_samples.Count == _head || universalTime > _samples[_samples.Count - 1].Ut)
+            {
+                _samples.Add((universalTime, amount));
+                // Drop what is older than the window, but keep one sample at or before its start.
+                while (_samples.Count - _head >= 2 && _samples[_head + 1].Ut <= universalTime - RateWindowSeconds)
+                    _head++;
+                if (_head > 64 && _head * 2 > _samples.Count)
+                {
+                    _samples.RemoveRange(0, _head);
+                    _head = 0;
+                }
+                var first = _samples[_head];
+                var span = universalTime - first.Ut;
+                _rate = span >= MinRateSpanSeconds ? (first.Amount - amount) / span : null;
+            }
+            return _rate; // time did not advance (paused): the last average stands
+        }
+
+        private void Reset()
+        {
+            _samples.Clear();
+            _head = 0;
+            _rate = null;
         }
     }
 }
