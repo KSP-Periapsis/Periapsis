@@ -26,12 +26,7 @@ public static class ModuleBehaviourRegistry
     private static Dictionary<string, ModuleBehaviourDefinition> BuiltIn()
     {
         var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
-        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new AdvancedColorChangerBehaviour() })
-            map[definition.Name] = definition;
-        // Plan 1445: the antenna feed family (feed, feedable transmitter, deployable reflector).
-        foreach (var definition in AntennaFeedModules.All)
-            map[definition.Name] = definition;
-        // Plan 1522: the modules of the installed mod support (mods/<ModName>/Sim, found by ModPlugins).
+        // Plan 1522, 1533: every module is a mod's, from the installed mod support (mods/<ModName>/Sim, found by ModPlugins); the core has none of its own.
         foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
             foreach (var definition in mod.Modules)
                 map[definition.Name] = definition;
@@ -93,6 +88,28 @@ public static class ModuleBehaviourRegistry
     /// <summary>Plan 1532: true when the registered module <paramref name="moduleName"/> reads the scan coverage while the vessel is not landed (see <see cref="ModuleBehaviourDefinition.ReadsScanInFlight"/>).</summary>
     public static bool ReadsScanInFlight(string moduleName) =>
         _byName.TryGetValue(moduleName, out var definition) && definition.ReadsScanInFlight;
+
+    /// <summary>Plan 1533: the stock deployable module the registered module <paramref name="moduleName"/> deploys like (see <see cref="ModuleBehaviourDefinition.DeploysLike"/>), or null.</summary>
+    public static string? DeploysLike(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) ? definition.DeploysLike : null;
+
+    /// <summary>Plan 1533: true when the registered module <paramref name="moduleName"/> is an engine of its own (see <see cref="ModuleBehaviourDefinition.IsEngine"/>).</summary>
+    public static bool IsEngine(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) && definition.IsEngine;
+
+    /// <summary>Plan 1533: true when the registered module <paramref name="moduleName"/> reads what the part's antenna feed finds (see <see cref="ModuleBehaviourDefinition.ReadsFeed"/>).</summary>
+    public static bool ReadsFeed(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) && definition.ReadsFeed;
+
+    /// <summary>Plan 1533: the name of the model transforms that are the faces of the part's solar panel, from the first registered module that names them (see <see cref="ModuleBehaviourDefinition.PanelTransformName"/>), or null.</summary>
+    public static string? PanelTransformNameOf(PartDefinition part)
+    {
+        var table = _byName;
+        foreach (var child in part.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.PanelTransformName(child) is { Length: > 0 } transform)
+                return transform;
+        return null;
+    }
 
     /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
     public static double? EngineHoldOf(PartDefinition part) => EngineHolds.GetValue(part, p =>

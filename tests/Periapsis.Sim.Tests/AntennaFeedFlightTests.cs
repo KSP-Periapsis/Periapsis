@@ -4,6 +4,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.NearFuture;
 using Periapsis.Sim.CommNet;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;

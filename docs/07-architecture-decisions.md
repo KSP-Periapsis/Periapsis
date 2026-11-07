@@ -353,8 +353,13 @@ itself had no place to go.
 - **Modules only the mod has** (a Firespitter engine, a DMagic experiment) are `ModuleBehaviourDefinition`s in the mod's `Sim/` project, listed by its `IPeriapsisMod.Modules`. The built-in registry set
   (`ModuleBehaviourRegistry.BuiltInNames`) includes every installed mod's definitions, so the generated modding reference and the unsupported-module report behave as before.
 
-**Consequences.** No behaviour changes. Moving the existing mod code is incremental, mod by mod, and what is left is listed in `docs/plans/backlog/mods-folder-restructure.md`. A mod whose code is entangled with
-the core first needs those hooks made generic (plan 1531 did so for Firespitter: the engine rotor model `EngineRotor`, the wheel model keys `WheelModelKeys`, `IPeriapsisMod.ResolvePartModels`).
+**Consequences.** No behaviour changes. Moving the existing mod code was incremental (plans 1522, 1525, 1531, 1532, 1533) and is finished: every mod with support (DMagic, ReStock, WBI, Animated Intakes, SCANsat, Firespitter,
+SystemHeat, Near Future with Deployable Engines) has its project. A mod whose code is entangled with the core first needs those hooks made generic (plan 1531: `EngineRotor`, `WheelModelKeys`, `IPeriapsisMod.ResolvePartModels`;
+plan 1533: `ReadsFeed`, `PanelTransformName`, `IsEngine` and `DeploysLike` on `ModuleBehaviourDefinition`, and the session's feed model `IFeedModel`, found by `FeedModels` in the mod assemblies, so a `Periapsis.Mod.*`
+project may reference `sim/` for a rule that needs `Vec3` and the model readers). **What stays in the core, on purpose:** (1) the scan coverage layer (`sim/Scanning`, `ScanTypes`, `ScanCoverage`) and the heat loop model
+(`HeatLoops`: `HeatSimulation`, `HeatLoopModel`, `IHeatModule`) are generic features the mod modules feed, not mod code; (2) data literals a loader must byte-match (the `SCANsatCoverage` contract parameter and requirement
+types, the `SCAN_*`/`SCANsat_*` palette nodes, `B9PartSwitch`'s module names, which is a part-patching feature of the core); (3) provenance prose and doc comments that cite a mod's published source; (4) the compatibility rows of
+mod folders that have no support project (`sim/Docs/ModCompatibilityNotes`). A new mod's support goes under `mods/`; a mod name found in `sim/`, `data/` or `godot/` code outside those four is a bug.
 
 ---
 

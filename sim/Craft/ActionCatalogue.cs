@@ -170,9 +170,9 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("DeployAction"), "Deploy parachute", PartActionKind.ParachuteDeploy, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("CutAction"), "Cut parachute", PartActionKind.ParachuteCut, DefaultOf(ActionGroupFlags.None)));
                     break;
-                case "ModuleDeployableSolarPanel" or "ModuleDeployableAntenna" or "ModuleDeployableReflector" or "ModuleDeployableRadiator"
-                    when ordinal == 0 && string.Equals(deployModule, name, StringComparison.Ordinal):
-                    var noun = name == "ModuleDeployableSolarPanel" ? "panels" : name is "ModuleDeployableAntenna" or "ModuleDeployableReflector" ? "antenna" : "radiator";
+                // Plan 1533: a module of a mod that deploys like a stock one (a dish reflector is an antenna) is asked of its definition (CraftDeployStates.DeployKindOf).
+                case var deployName when ordinal == 0 && CraftDeployStates.DeployKindOf(deployName) is { } deployKind && string.Equals(deployModule, deployName, StringComparison.Ordinal):
+                    var noun = deployKind == "ModuleDeployableSolarPanel" ? "panels" : deployKind == "ModuleDeployableAntenna" ? "antenna" : "radiator";
                     list.Add(new CatalogueAction(K("ExtendPanelsAction"), "Toggle " + noun, PartActionKind.DeployToggle, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("ExtendAction"), "Extend " + noun, PartActionKind.DeployExtend, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("RetractAction"), "Retract " + noun, PartActionKind.DeployRetract, DefaultOf(ActionGroupFlags.None)));

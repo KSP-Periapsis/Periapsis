@@ -2,9 +2,10 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts.Modules;
 using Periapsis.Sim.Curves;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
 /// Plan 1398 (plan 1387 follow-up F7): the engine modules of Near Future Propulsion, as instances of one generic rule, "a numeric setting tunes the part's engine modules"

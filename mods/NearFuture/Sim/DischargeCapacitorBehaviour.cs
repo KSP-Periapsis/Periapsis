@@ -2,8 +2,9 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts.Modules;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
 /// <c>DischargeCapacitor</c> of Near Future Electrical (plans 1395, 1445, <b>[P]</b>): a part that turns electric charge into <c>StoredCharge</c> slowly and gives it back fast. Source of the rule: the mod's

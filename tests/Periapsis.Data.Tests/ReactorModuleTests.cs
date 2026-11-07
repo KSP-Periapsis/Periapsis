@@ -2,7 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
-using Periapsis.Data.Parts.Modules.SystemHeat;
+using Periapsis.Data.Parts.Modules.HeatLoops;
 
 namespace Periapsis.Data.Tests;
 

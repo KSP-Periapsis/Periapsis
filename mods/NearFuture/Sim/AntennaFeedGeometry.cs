@@ -6,27 +6,20 @@ using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.CommNet;
 using Periapsis.Sim.Presentation;
 
-namespace Periapsis.Sim.CommNet;
+namespace Periapsis.Mod.NearFuture;
 
-/// <summary>A feed's ray in the part's own axes: the point and direction (unit) the published module casts from, its scale and ray length.</summary>
-public readonly record struct FeedRayModel(Vec3 Position, Vec3 Direction, double Scale, double RayDistance);
+/// <summary>Plan 1533: the antenna feed rule as the session's feed model (<see cref="IFeedModel"/>), found by <see cref="FeedModels"/>.</summary>
+public sealed class NearFutureFeedModel : IFeedModel
+{
+    /// <inheritdoc />
+    public AntennaFeedPartModel? Resolve(PartDefinition part, string installRoot) => AntennaFeedGeometry.Resolve(part, installRoot);
 
-/// <summary>A reflector's dish colliders in the part's own axes in the extended pose: triangles as flat vertex triples (three per triangle) and the range the reflector adds.</summary>
-public sealed record DishModel(double AddedRange, IReadOnlyList<Vec3> Triangles);
-
-/// <summary>What one part contributes to the feed rule: its feed ray and/or its dish colliders (null when it has none).</summary>
-public sealed record AntennaFeedPartModel(FeedRayModel? Feed, DishModel? Dish);
-
-/// <summary>A feed of a vessel in the assembly frame.</summary>
-public readonly record struct FeedSource(string PartId, Vec3 Position, Vec3 Direction, double Scale, double RayDistance);
-
-/// <summary>An extended reflector of a vessel in the assembly frame: its dish triangles (flat vertex triples) and added range.</summary>
-public sealed record DishSource(string PartId, string Title, double AddedRange, IReadOnlyList<Vec3> Triangles);
-
-/// <summary>The reflector a feed uses and the range it adds.</summary>
-public readonly record struct FeedHit(string ReflectorPartId, string ReflectorTitle, double BonusMetres, double DistanceMetres);
+    /// <inheritdoc />
+    public FeedHit? Cast(FeedSource feed, IReadOnlyList<DishSource> dishes) => AntennaFeedGeometry.Cast(feed, dishes);
+}
 
 /// <summary>
 /// The antenna feed rule of Near Future Exploration (plan 1445, <b>[P]</b>; published source in <see cref="AntennaFeedModules"/>): a ray from <c>RayDistance</c> in front of the feed point back toward

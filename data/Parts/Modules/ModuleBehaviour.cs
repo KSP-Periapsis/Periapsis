@@ -74,7 +74,7 @@ public interface IModuleStepContext
     double? RuntimeValue(string key) => null;
 
     /// <summary>Plan 1431: what the vessel's heat loops did for this part in the last step (null before the first step or when the session has no loops).</summary>
-    Periapsis.Data.Parts.Modules.SystemHeat.HeatPartReadout? Heat => null;
+    Periapsis.Data.Parts.Modules.HeatLoops.HeatPartReadout? Heat => null;
 
     /// <summary>Plan 1431: the state the heat devices keep between steps (a sink's stored heat), shared by the session; null in a test that gives none.</summary>
     IDictionary<string, double>? HeatState => null;
@@ -88,6 +88,13 @@ public interface IModuleStepContext
     /// <summary>Plan 1431: the part's <c>maxTemp</c> in K (0 when unknown): the loop through it overheats above it.</summary>
     double PartMaxTemperature => 0.0;
 }
+
+/// <summary>
+/// What an antenna feed finds in front of it, as the session works it out for the part window (plan 1445, moved to the core by plan 1533; the rule that fills it is a mod's, see <see cref="ModuleBehaviourDefinition.ReadsFeed"/>):
+/// <paramref name="BonusMetres"/> the range the reflector adds, <paramref name="ReflectorTitle"/> the part it uses, <paramref name="EffectivenessPercent"/> the feed's scale as a percent.
+/// <paramref name="BonusMetres"/> is 0 and <paramref name="ReflectorTitle"/> null when no extended reflector is in line.
+/// </summary>
+public sealed record AntennaFeedReadout(double BonusMetres, string? ReflectorTitle, double EffectivenessPercent);
 
 /// <summary>Plan 1402: what a scanner's part-window readout needs of the vessel's place: the body's name, the altitude above the surface (metres), whether the ground below is sunlit, and the body's coverage (percent, 0 to 100) of a set of scan-type bits.</summary>
 public sealed record ScanReadout(string BodyName, double Altitude, bool Sunlit, Func<int, double> CoveragePercent)
@@ -193,6 +200,18 @@ public abstract class ModuleBehaviourDefinition
 
     /// <summary>Plan 1532: true when the module's part window reads the scan coverage under the vessel while it is not landed (a scanner, a scan experiment); false by default. Scanners and scan experiments (<see cref="ScannerModuleDefinition"/>, <see cref="ScanScienceModuleDefinition"/>) say true.</summary>
     public virtual bool ReadsScanInFlight => false;
+
+    /// <summary>Plan 1533: true when the module's part window reads what the part's antenna feed finds (<see cref="IModuleStepContext.Feed"/>, filled by the session from the mod's feed model); false by default.</summary>
+    public virtual bool ReadsFeed => false;
+
+    /// <summary>Plan 1533: true when the module is an engine of its own (a part with it is listed under Engine in the part catalogue); false by default. A module that writes a stock engine node needs no flag.</summary>
+    public virtual bool IsEngine => false;
+
+    /// <summary>Plan 1533: the stock deployable module (<c>ModuleDeployableSolarPanel</c>, <c>ModuleDeployableAntenna</c> or <c>ModuleDeployableRadiator</c>) this module deploys like (a dish reflector is an antenna), or null (the default). Craft files, saves, action lists and the part window then treat it as that module.</summary>
+    public virtual string? DeploysLike => null;
+
+    /// <summary>Plan 1533: the name of the model transforms whose forwards are the panel's faces (a curved solar panel's array), or null (the default). The output of a solar panel is then the mean of the sun cosines over them (see <see cref="PanelTransformFan"/>).</summary>
+    public virtual string? PanelTransformName(ConfigNode module) => null;
 
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();

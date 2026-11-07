@@ -2,7 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 
-namespace Periapsis.Data.Parts.Modules.SystemHeat;
+namespace Periapsis.Data.Parts.Modules.HeatLoops;
 
 /// <summary>What the loops did, for the part window of one part (plan 1431).</summary>
 public sealed class HeatPartReadout

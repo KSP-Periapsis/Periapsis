@@ -69,7 +69,7 @@ public static class PartCatalogueQuery
     };
 
     private static bool HasEngineModule(PartDefinition part) =>
-        part.SourceNode.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name") is { Count: > 0 } names && names[0].Trim() is { } m && (m.StartsWith("ModuleEngines", StringComparison.Ordinal) || m == "FSengine"));
+        part.SourceNode.Nodes.Any(n => n.Name == "MODULE" && n.GetValues("name") is { Count: > 0 } names && names[0].Trim() is { } m && (m.StartsWith("ModuleEngines", StringComparison.Ordinal) || Modules.ModuleBehaviourRegistry.IsEngine(m)));
 
     /// <summary>Parts grouped by section, each section's parts sorted by display name (ordinal, case-insensitive), then by part name for a tie.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<PartDefinition>> GroupByCategory(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName)

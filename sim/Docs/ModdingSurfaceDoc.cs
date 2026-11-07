@@ -19,18 +19,6 @@ public static class ModdingSurfaceDoc
     /// <summary>Pack, behaviour and the config keys of one module name (hand-written; the names themselves come from the registry).</summary>
     private sealed record Note(string Pack, string Behaviour, string Keys);
 
-    private static readonly Dictionary<string, Note> ModuleNotes = new(StringComparer.Ordinal)
-    {
-        ["ModuleCurvedSolarPanel"] = new("Near Future Solar", "Stock equivalent: written as a stock solar panel beside the module", "TotalEnergyRate, ResourceName, Deployable, DeployAnimation"),
-        ["DischargeCapacitor"] = new("Near Future Electrical", "Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout", "ChargeRate, ChargeRatio, DischargeRate, MaximumCharge"),
-        ["VariableISPEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine modules, per mode", "CurThrustSetting, EnergyUsage; VARIABLEISPMODE nodes with an IspThrustCurve node"),
-        ["VariablePowerEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine module", "CurPowerSetting, ConstantThrust; PowerCurve and IspCurve nodes"),
-        ["ModuleAdvancedColorChanger"] = new("Near Future Spacecraft", "Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module", "shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes"),
-        ["ModuleAntennaFeed"] = new("Near Future Exploration", "Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows", "FeedTransformName, RayDistance, FeedScale"),
-        ["ModuleDataTransmitterFeedeable"] = new("Near Future Exploration", "Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable)", "the stock transmitter keys"),
-        ["ModuleDeployableReflector"] = new("Near Future Exploration", "Deployable antenna part (extend and retract) whose dish colliders give the feed its added range", "AddedRange, DishColliderName, animationName"),
-    };
-
     private static readonly Dictionary<string, Note> B9Notes = new(StringComparer.Ordinal)
     {
         [B9PartSwitch.SwitchModuleName] = new("B9PartSwitch", "Subtypes: model, texture, resources, nodes, mass and cost, heat tolerance (docs/26 and plans 1390 and 673)", "see plan 1390"),
@@ -85,20 +73,20 @@ public static class ModdingSurfaceDoc
         sb.AppendLine("| Module name | Pack | Behaviour | Config keys read |");
         sb.AppendLine("|---|---|---|---|");
         var builtIn = ModuleBehaviourRegistry.BuiltInNames;
-        // Plan 1525: a mod's own rows come from the mod (IPeriapsisMod.ModuleNotes), the rest from the table above.
-        var notes = new Dictionary<string, Note>(ModuleNotes, StringComparer.Ordinal);
+        // Plan 1525, 1533: every module's row comes from its mod (IPeriapsisMod.ModuleNotes); no module is built into the core.
+        var notes = new Dictionary<string, Note>(StringComparer.Ordinal);
         foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
             foreach (var (name, note) in mod.ModuleNotes)
                 notes[name] = new Note(note.Pack, note.Behaviour, note.Keys);
         foreach (var name in builtIn)
         {
             if (!notes.TryGetValue(name, out var note))
-                throw new InvalidOperationException($"module '{name}' is in the registry but has no note in ModdingSurfaceDoc.ModuleNotes or its mod's ModuleNotes");
+                throw new InvalidOperationException($"module '{name}' is in the registry but has no note in its mod's ModuleNotes");
             sb.AppendLine($"| `{name}` | {Cell(note.Pack)} | {Cell(note.Behaviour)} | {Cell(note.Keys)} |");
         }
         foreach (var name in notes.Keys)
             if (!builtIn.Contains(name))
-                throw new InvalidOperationException($"ModdingSurfaceDoc.ModuleNotes has '{name}', which is not in the registry");
+                throw new InvalidOperationException($"a mod's ModuleNotes has '{name}', which is not in the registry");
         return sb.ToString();
     }
 

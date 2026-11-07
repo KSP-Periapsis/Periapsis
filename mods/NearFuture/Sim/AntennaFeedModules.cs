@@ -2,15 +2,9 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts.Modules;
 
-namespace Periapsis.Data.Parts.Modules;
-
-/// <summary>
-/// What an antenna feed finds in front of it, as the session works it out for the part window (plan 1445): <paramref name="BonusMetres"/> the range the reflector adds (reflector's
-/// <c>AddedRange</c> times the feed's <c>FeedScale</c>), <paramref name="ReflectorTitle"/> the part it uses, <paramref name="EffectivenessPercent"/> the feed's <c>FeedScale</c> as a percent.
-/// <paramref name="BonusMetres"/> is 0 and <paramref name="ReflectorTitle"/> null when no extended reflector is in line.
-/// </summary>
-public sealed record AntennaFeedReadout(double BonusMetres, string? ReflectorTitle, double EffectivenessPercent);
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
 /// The Near Future Exploration antenna feed family (plan 1445, <b>[P]</b>). Source of the rules: the mod's published code (MIT), read as text on 2026-11-03, no binary opened:
@@ -73,12 +67,16 @@ public static class AntennaFeedModules
     {
         public override string Name => ReflectorModuleName;
 
+        public override string? DeploysLike => "ModuleDeployableAntenna";
+
         public override IReadOnlyList<ConfigNode> StockEquivalents(ConfigNode module) => new[] { Renamed(module, "ModuleDeployableAntenna") };
     }
 
     private sealed class AntennaFeed : ModuleBehaviourDefinition
     {
         public override string Name => FeedModuleName;
+
+        public override bool ReadsFeed => true;
 
         public override IModuleBehaviour? Create(ConfigNode module) => new Instance(FeedScaleOf(module));
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
 /// <c>ModuleAdvancedColorChanger</c> of Near Future Spacecraft (plan 1452, <b>[P]</b>: the mod's published source, <c>NearFutureSpacecraft/Source/NearFutureUtils/ModuleAdvancedColorChanger.cs</c>, read as text;

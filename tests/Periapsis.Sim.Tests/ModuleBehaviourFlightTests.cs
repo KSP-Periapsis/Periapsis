@@ -122,7 +122,7 @@ public class ModuleBehaviourFlightTests
         {
             var def = catalogue.ByName[name];
             Assert.True(SolarPanelData.TryRead(def, out var plain));
-            var fan = CurvedSolarPanelFan.Resolve(def, root);
+            var fan = PanelTransformFan.Resolve(def, root);
             Assert.NotNull(fan);
             var entry = plain with { PanelForwards = fan };
             var part = new CraftAssemblyPart("panel_1", def.Name, new Pose(Vec3.Zero, Quat.Identity), MassKg: 178.0);

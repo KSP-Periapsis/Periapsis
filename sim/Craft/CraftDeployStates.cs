@@ -24,9 +24,19 @@ public static class CraftDeployStates
     {
         "ModuleDeployableSolarPanel",
         "ModuleDeployableAntenna",
-        "ModuleDeployableReflector", // plan 1445: a dish reflector deploys like an antenna
         "ModuleDeployableRadiator",
     };
+
+    /// <summary>
+    /// Plan 1533: the stock deployable module <paramref name="moduleName"/> is or deploys like (plan 1445: a dish reflector of a mod deploys like an antenna, asked of its registered definition),
+    /// or null when it is no deployable panel, antenna or radiator.
+    /// </summary>
+    public static string? DeployKindOf(string moduleName)
+    {
+        if (Array.IndexOf(DeployablePanelModules, moduleName) >= 0)
+            return moduleName;
+        return Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.DeploysLike(moduleName) is { } like && Array.IndexOf(DeployablePanelModules, like) >= 0 ? like : null;
+    }
 
     /// <summary>True for a wheel part that deploys: a landing leg or retractable gear.</summary>
     public static bool IsDeployableWheel(WheelSpec spec) => spec.Kind == WheelKind.Leg || spec.Deployable;
@@ -178,12 +188,8 @@ public static class CraftDeployStates
             if (names.Count == 0)
                 continue;
             var moduleName = names[0].Trim();
-            foreach (var candidate in DeployablePanelModules)
-            {
-                if (string.Equals(moduleName, candidate, StringComparison.Ordinal)
-                    && node.GetValues("animationName").Count > 0)
-                    return candidate;
-            }
+            if (DeployKindOf(moduleName) is not null && node.GetValues("animationName").Count > 0)
+                return moduleName;
         }
         return null;
     }
@@ -258,16 +264,7 @@ public static class CraftDeployStates
                     continue;
                 var moduleName = names[0].Trim();
 
-                bool isPanelModule = false;
-                foreach (var candidate in DeployablePanelModules)
-                {
-                    if (string.Equals(moduleName, candidate, StringComparison.Ordinal))
-                    {
-                        isPanelModule = true;
-                        break;
-                    }
-                }
-                if (!isPanelModule)
+                if (DeployKindOf(moduleName) is null)
                     continue;
 
                 var stateValues = node.GetValues("deployState");

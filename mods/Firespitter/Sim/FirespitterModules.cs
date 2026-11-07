@@ -106,6 +106,9 @@ public sealed class FsEngineDefinition : ModuleBehaviourDefinition
     /// <inheritdoc />
     public override string Name => ModuleName;
 
+    /// <inheritdoc />
+    public override bool IsEngine => true;
+
     /// <summary>Standard gravity (m/s2) of the stock Isp definition.</summary>
     private const double G0 = 9.80665;
 

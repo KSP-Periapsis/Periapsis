@@ -4,6 +4,7 @@ using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Science;
+using Periapsis.Mod.NearFuture;
 
 namespace Periapsis.Data.Tests;
 

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Plan 1532 (ADR-019): the state-driver modules of Near Future and Deployable Engines (a colour or animation that follows throttle, engine state or mode, look-at constraints, the engine deploy hold). Data layer only, no engine (ADR-002). -->
+  <!-- Plans 1532, 1533 (ADR-019): the modules of Near Future and Deployable Engines: the state drivers (a colour or animation that follows throttle, engine state or mode, look-at constraints, the engine deploy hold),
+       the curved solar panel, the discharge capacitor, the variable engines, the advanced colour changer and the antenna feed family (its rule is the session's IFeedModel, so this project also references the sim). No engine (ADR-002). -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <LangVersion>latest</LangVersion>
@@ -13,6 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
     <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
   </ItemGroup>
 

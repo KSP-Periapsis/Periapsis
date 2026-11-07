@@ -10,7 +10,7 @@ using Periapsis.Sim.Save;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>
-/// Plan 1445: the antenna feed rule in the session (<see cref="AntennaFeedGeometry"/>): which extended reflector each feed part of a vessel looks at, and the range it adds to the feed's transmitter.
+/// Plan 1445: the antenna feed rule in the session (the installed mod's <see cref="IFeedModel"/>, plan 1533): which extended reflector each feed part of a vessel looks at, and the range it adds to the feed's transmitter.
 /// The vessel's antenna summary (<see cref="AntennaSummaryOf"/>) and so every link of the network use the raised power; the part window's feed rows read the same result.
 /// </summary>
 public sealed partial class DemoFreePlaySession
@@ -28,7 +28,7 @@ public sealed partial class DemoFreePlaySession
             return cached;
         AntennaFeedPartModel? model = null;
         if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } root)
-            model = AntennaFeedGeometry.Resolve(definition, root);
+            model = FeedModels.Resolve(definition, root);
         _feedModels[partName] = model;
         return model;
     }
@@ -68,7 +68,7 @@ public sealed partial class DemoFreePlaySession
         var hits = new Dictionary<string, FeedHit>(StringComparer.Ordinal);
         if (dishes.Count > 0)
             foreach (var feed in feeds)
-                if (AntennaFeedGeometry.Cast(feed, dishes) is { } hit)
+                if (FeedModels.Cast(feed, dishes) is { } hit)
                     hits[feed.PartId] = hit;
         _feedHits[vesselIndex] = (parts, entry.DeployStates, hits);
         return hits;

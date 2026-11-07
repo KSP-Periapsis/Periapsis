@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
 /// <c>ModuleCurvedSolarPanel</c> of Near Future Solar (plan 1395, <b>[P]</b>): the module is a solar panel whose rated output is <c>TotalEnergyRate</c> and which may deploy. Source of the rule: the mod's
@@ -23,6 +25,9 @@ public sealed class CurvedSolarPanelBehaviour : ModuleBehaviourDefinition
 
     /// <inheritdoc />
     public override string Name => ModuleName;
+
+    /// <summary>Plan 1397, 1533: the transforms of the panel's array, whose forwards the core reads from the model (<see cref="PanelTransformFan"/>).</summary>
+    public override string? PanelTransformName(ConfigNode module) => ModuleBehaviourRegistry.Text(module, "PanelTransformName");
 
     /// <inheritdoc />
     public override IReadOnlyList<ConfigNode> StockEquivalents(ConfigNode module)

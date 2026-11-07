@@ -251,9 +251,9 @@ public static class PartStagingEligibility
     {
         foreach (var node in StageActionModules(part))
         {
-            // Plan 1445: a dish reflector (ModuleDeployableReflector) deploys through the same animation and actions.
-            if ((string.Equals(GetModuleName(node), "ModuleDeployableAntenna", StringComparison.Ordinal)
-                || string.Equals(GetModuleName(node), "ModuleDeployableReflector", StringComparison.Ordinal))
+            // Plan 1445, 1533: a dish reflector of a mod deploys through the same animation and actions (its definition says it deploys like an antenna).
+            if (GetModuleName(node) is { } moduleName
+                && string.Equals(Periapsis.Sim.Craft.CraftDeployStates.DeployKindOf(moduleName), "ModuleDeployableAntenna", StringComparison.Ordinal)
                 && node.GetValues(AnimationNameKey).Count > 0)
                 return true;
         }

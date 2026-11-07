@@ -245,7 +245,7 @@ public sealed partial class DemoFreePlaySession
                     ids.Add(id);
         burnt.Clear();
         foreach (var id in ids)
-            _heatSimulation.State.Remove(Periapsis.Data.Parts.Modules.SystemHeat.HeatSimulation.StateKey(id, "overheatSeconds"));
+            _heatSimulation.State.Remove(Periapsis.Data.Parts.Modules.HeatLoops.HeatSimulation.StateKey(id, "overheatSeconds"));
         if (ids.Count > 0)
             ApplyOverheat(ids, body);
     }

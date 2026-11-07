@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-namespace Periapsis.Data.Parts.Modules.SystemHeat;
+namespace Periapsis.Data.Parts.Modules.HeatLoops;
 
 /// <summary>
 /// One part's membership of a coolant loop (plan 1431): a heat module of a part (<c>ModuleSystemHeat</c>) that sits in loop <see cref="Loop"/> and adds <see cref="Volume"/> of coolant.

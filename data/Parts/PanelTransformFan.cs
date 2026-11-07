@@ -7,31 +7,17 @@ using Periapsis.Data.Parts.Modules;
 namespace Periapsis.Data.Parts;
 
 /// <summary>
-/// The panel transforms of a curved solar panel (plan 1397, <b>[P]</b>). The mod's published code (MIT), https://github.com/post-kerbin-mining-corporation/NearFutureSolar/blob/master/Source/ModuleCurvedSolarPanel.cs,
-/// read as text on 2026-11-02, finds the transforms with <c>part.FindModelTransforms(PanelTransformName)</c> and for each takes the cosine of the angle between the transform's <b>forward</b> (local +Z) and the
-/// direction to the sun, clamped to 0..1, times <c>TotalEnergyRate / count</c>. This reads those transforms from the part's model: every object of that name, its forward carried through the chain of
-/// rotations from the model root (the root's own included), in the model (assembly) frame, as <c>PartAxisToBody</c>'s input for a fixed panel.
+/// The panel transforms of a solar panel made of several faces (plan 1397, <b>[P]</b>; generic since plan 1533: the registered module that names the transforms is a mod's, see
+/// <see cref="ModuleBehaviourDefinition.PanelTransformName"/>). The published rule of the curved panel (the mod's code, MIT, read as text 2026-11-02) finds the transforms by name and for each takes the cosine of
+/// the angle between the transform's <b>forward</b> (local +Z) and the direction to the sun, clamped to 0..1, times the rated output over the count. This reads those transforms from the part's model: every
+/// object of that name, its forward carried through the chain of rotations from the model root (the root's own included), in the model (assembly) frame, as <c>PartAxisToBody</c>'s input for a fixed panel.
 /// </summary>
-public static class CurvedSolarPanelFan
+public static class PanelTransformFan
 {
-    /// <summary>The forwards of the part's panel transforms (model frame), or null when it has no curved panel module, names no transform, or the model has none.</summary>
+    /// <summary>The forwards of the part's panel transforms (model frame), or null when no module names a transform, or the model has none.</summary>
     public static IReadOnlyList<(double X, double Y, double Z)>? Resolve(PartDefinition part, string installRoot)
     {
-        string? transformName = null;
-        foreach (var node in part.SourceNode.Nodes)
-        {
-            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
-                continue;
-            var names = node.GetValues("name");
-            if (names.Count == 0 || !string.Equals(names[0], CurvedSolarPanelBehaviour.ModuleName, StringComparison.Ordinal))
-                continue;
-            var t = ModuleBehaviourRegistry.Text(node, "PanelTransformName");
-            if (!string.IsNullOrEmpty(t))
-            {
-                transformName = t;
-                break;
-            }
-        }
+        var transformName = ModuleBehaviourRegistry.PanelTransformNameOf(part);
         if (transformName is null || LadderData.ModelPathOf(part, installRoot) is not { } path || !File.Exists(path))
             return null;
         ModelExtract extract;
