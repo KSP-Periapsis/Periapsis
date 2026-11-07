@@ -270,6 +270,9 @@ public sealed partial class NavballView : Control
         }
     }
 
+    /// <summary>The ball's assets (plan 1536: the first-person room's navballs are drawn with the same palette and glyph field).</summary>
+    public NavballAssets Assets => _assets;
+
     /// <summary>The harness's own attitude (frame-local forward and up) instead of the snapshot's, to photograph the ball at attitudes the pad cannot give; null in play.</summary>
     public (Vec3 Forward, Vec3 Up)? PreviewAttitude { get; set; }
 

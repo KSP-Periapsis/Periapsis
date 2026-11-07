@@ -530,6 +530,11 @@ public sealed partial class IvaCheck
             if (gauges.Buttons.Total > 0 && gauges.Buttons.Lit == litBefore)
                 Problem($"{spaceName}: pressing the buttons lit none");
         }
+        // Plan 1536: no drawn prop mesh may be left without its image (a plain white square where the original shows a picture).
+        var plainFaces = PlainFaces(interior);
+        entry["plainFaces"] = plainFaces;
+        if (plainFaces.Count > 0)
+            Problem($"{spaceName}: props with a drawn mesh that has no texture: {string.Join(", ", plainFaces.Keys)}");
         entry["seatsInSpace"] = space.Seats.Count;
         entry["seatNodesFound"] = interior.SeatNodes.Count(n => n is not null);
         entry["buildMs"] = Math.Round(interior.BuildMilliseconds, 1);

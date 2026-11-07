@@ -419,6 +419,12 @@ public sealed partial class IvaView : Node
     /// <summary>How often the vessel's readings are taken for the gauges, per second (plan 787); the needles ease toward the last reading every frame.</summary>
     public const double GaugeHertz = 20.0;
 
+    /// <summary>Plan 1536: the flight navball's assets (palette and glyph field), which the room's navball balls are drawn with; null until the HUD has them.</summary>
+    public Func<Periapsis.GodotHead.Ui.NavballAssets?>? NavballAssets { get; set; }
+
+    /// <summary>Plan 1536: whether the navball setting is the generated face (true) or the install's map.</summary>
+    public Func<bool>? NavballSharp { get; set; }
+
     private FlightHudSnapshot? _gaugeReading;
     private double _gaugeClock;
     private InteriorGauges? _gaugesFor;
@@ -428,6 +434,8 @@ public sealed partial class IvaView : Node
         if (_interior is not { Gauges.Count: > 0 } room)
             return;
         var fresh = !ReferenceEquals(_gaugesFor, room.Gauges);
+        if (NavballAssets?.Invoke() is { } navballAssets)
+            room.Gauges.SetNavballLook(navballAssets, NavballSharp?.Invoke() ?? true);
         _gaugeClock += deltaSeconds;
         if (fresh || _gaugeClock >= 1.0 / GaugeHertz)
         {

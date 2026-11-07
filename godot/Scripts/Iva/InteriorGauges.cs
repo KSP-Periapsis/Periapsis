@@ -2,12 +2,14 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Config;
 using Periapsis.Data.Interior;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.GodotHead.Ui;
 
 namespace Periapsis.GodotHead.Iva;
 
@@ -156,6 +158,19 @@ public sealed class InteriorGauges
         private Basis _last = Basis.Identity;
         private bool _written;
         private NavballPose.NavballOrientation _orientation = new(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
+        private NavReferenceFrame? _lastFrame;
+
+        /// <summary>Plan 1536: the symbols that stand where the prop's own marker quads sit at rest, one per marker, children of <see cref="MarkerRoot"/> (the ball's centre, in the prop model's frame).</summary>
+        public readonly List<(IvaNavballRules.Marker Marker, Sprite3D Sprite)> Markers = new();
+        public Node3D? MarkerRoot;
+        public double Radius;
+
+        /// <summary>Plan 1536: the ball is drawn by the flight navball's shader; the node is turned so its mesh axes meet the shader's (<see cref="ToFlight"/>).</summary>
+        public bool Sharp;
+        public ShaderMaterial? SharpMaterial;
+        public Basis ToFlight;
+        public Basis FrameOfParentInverse;
+        public Vector3 RestScale = Vector3.One;
 
         public override void Update(in FlightHudSnapshot hud, double seconds, bool snap)
         {
@@ -164,12 +179,84 @@ public sealed class InteriorGauges
             var ball = new Basis(new Vector3((float)_orientation.RowX.X, (float)_orientation.RowX.Y, (float)_orientation.RowX.Z),
                 new Vector3((float)_orientation.RowY.X, (float)_orientation.RowY.Y, (float)_orientation.RowY.Z),
                 new Vector3((float)_orientation.RowZ.X, (float)_orientation.RowZ.Y, (float)_orientation.RowZ.Z)).Transposed();
-            // The ball's display-frame turn, carried into the prop's model frame (a rotation conjugated by a rotation: the display's right, up and toward-viewer are the prop's x, z and y).
-            if (!snap && _written && ball.IsEqualApprox(_last))
+            // The markers follow the direction they stand for, not only the attitude: a craft that holds still while its velocity turns moves prograde.
+            var frame = hud.NavReference;
+            var frameMoved = _lastFrame is not { } last || !last.Equals(frame);
+            if (!snap && _written && !frameMoved && ball.IsEqualApprox(_last))
                 return;
             _written = true;
             _last = ball;
-            Pivot.Set(DisplayToModel * ball * DisplayToModel.Inverse());
+            _lastFrame = frame;
+            // The ball's display-frame turn, carried into the prop's model frame (a rotation conjugated by a rotation: the display's right, up and toward-viewer are the prop's x, z and y).
+            if (Sharp)
+                Sphere.Basis = FrameOfParentInverse * (DisplayToModel * ball * ToFlight) * Basis.FromScale(RestScale);
+            else
+                Pivot.Set(DisplayToModel * ball * DisplayToModel.Inverse());
+            PlaceMarkers(frame);
+        }
+
+        /// <summary>
+        /// Harness (plan 1536), read from the nodes' global transforms, in sharp mode: the angle between the ball's point under the viewer (the mesh point whose flight-ball direction is the craft's nose)
+        /// and the prop's face normal, and the largest angle between a shown marker's direction from the ball's centre and the mesh point its frame direction names. Both are 0 when the chain of
+        /// frames from the mesh to the room is right. Null with no markers or a ball not in the tree.
+        /// </summary>
+        public (double PoseDegrees, double MarkerDegrees, int Checked)? Measure()
+        {
+            if (!Sharp || MarkerRoot is null || !GodotObject.IsInstanceValid(Sphere) || !Sphere.IsInsideTree() || !MarkerRoot.IsInsideTree() || _lastFrame is not { } frame)
+                return null;
+            var model = (Node3D)MarkerRoot.GetParent();
+            var toMesh = ToFlight.Inverse();
+            var nose = new Vector3((float)_orientation.RowZ.X, (float)_orientation.RowZ.Y, (float)_orientation.RowZ.Z);
+            var seen = (Sphere.GlobalBasis * (toMesh * nose)).Normalized();
+            var expected = (model.GlobalBasis * (DisplayToModel * new Vector3(0, 0, 1))).Normalized();
+            var pose = Mathf.RadToDeg(seen.AngleTo(expected));
+            var worst = 0.0;
+            var count = 0;
+            foreach (var place in IvaNavballRules.Place(_orientation, frame))
+            {
+                if (!place.Shown)
+                    continue;
+                var sprite = Markers.First(m => m.Marker == place.Marker).Sprite;
+                var world = IvaNavballRules.DirectionOf(frame, place.Marker) ?? new Vec3(0, 0, 1);
+                var local = NavReference.ToFrameLocal(world, frame.Right, frame.Up, frame.Forward);
+                var mesh = toMesh * new Vector3((float)local.X, (float)local.Y, (float)local.Z);
+                var onBall = (Sphere.GlobalBasis * mesh).Normalized();
+                var drawn = (sprite.GlobalPosition - MarkerRoot.GlobalPosition).Normalized();
+                worst = Math.Max(worst, Mathf.RadToDeg(onBall.AngleTo(drawn)));
+                count++;
+            }
+            return (pose, worst, count);
+        }
+
+        /// <summary>Forgets what was written, so the next update poses the ball and the markers again (the ball's look changed).</summary>
+        public void Invalidate()
+        {
+            _written = false;
+            _lastFrame = null;
+        }
+
+        private void PlaceMarkers(NavReferenceFrame frame)
+        {
+            if (Markers.Count == 0 || MarkerRoot is null)
+                return;
+            var places = IvaNavballRules.Place(_orientation, frame);
+            foreach (var place in places)
+            {
+                foreach (var (marker, sprite) in Markers)
+                {
+                    if (marker != place.Marker)
+                        continue;
+                    if (sprite.Visible != place.Shown)
+                        sprite.Visible = place.Shown;
+                    if (!place.Shown)
+                        break;
+                    var direction = DisplayToModel * new Vector3((float)place.Display.X, (float)place.Display.Y, (float)place.Display.Z);
+                    var position = direction * (float)(Radius * (1.0 + IvaNavballRules.MarkerLiftOfRadius));
+                    if ((sprite.Position - position).LengthSquared() > 1e-14f)
+                        sprite.Position = position;
+                    break;
+                }
+            }
         }
     }
 
@@ -501,7 +588,9 @@ public sealed class InteriorGauges
                         // Display right, up and toward-viewer are the prop's model x, z and y (a rotation: the model map reflects, and the order x, z, y reflects once more).
                         var f = GodotFrames.ModelBasis;
                         var map = new Basis(f * new Vector3(1f, 0f, 0f), f * new Vector3(0f, 0f, 1f), f * new Vector3(0f, 1f, 0f));
-                        _gauges.Add(new NavballGauge { Kind = kind, Prop = prop.Name, Sphere = sphere, Pivot = new Pivot(sphere, FaceNormal), DisplayToModel = map });
+                        var ball = new NavballGauge { Kind = kind, Prop = prop.Name, Sphere = sphere, Pivot = new Pivot(sphere, FaceNormal), DisplayToModel = map };
+                        BindNavballMarkers(holder, module, ball);
+                        _gauges.Add(ball);
                     }
                     break;
                 case "InternalIndicatorPanel":
@@ -524,6 +613,184 @@ public sealed class InteriorGauges
                     break;
             }
         }
+    }
+
+    /// <summary>The module's keys that name a marker quad (the install's navball props stack all of them, and two the config does not name, at one rest spot).</summary>
+    private static readonly string[] MarkerNodeKeys =
+    {
+        "progradeVectorName", "retrogradeVectorName", "progradeWaypointName", "retrogradeWaypointName", "normalVectorName", "antiNormalVectorName",
+        "radialInVectorName", "radialOutVectorName", "maneuverArrowName", "navWaypointVectorName",
+    };
+
+    private static readonly string[] MarkerNodesUnnamed = { "progradeDeltaV", "retrogradeDeltaV" };
+
+    /// <summary>
+    /// Plan 1536: the prop's marker quads sit at one spot on the ball and the one with no image drew a plain white square over the rest. They are hidden, and the flight navball's symbols
+    /// (<see cref="NavballSymbols"/>, the same shapes and tints) are placed on the ball by <see cref="IvaNavballRules"/>. The symbols hang from a node at the ball's centre in the prop model's frame.
+    /// </summary>
+    private void BindNavballMarkers(Node3D holder, ConfigNode module, NavballGauge ball)
+    {
+        foreach (var key in MarkerNodeKeys)
+        {
+            if (NodeOf(holder, module, key) is { } quad)
+                quad.Visible = false;
+        }
+        foreach (var name in MarkerNodesUnnamed)
+        {
+            if (InteriorNodes.FindModelNode(holder, name) is { } quad)
+                quad.Visible = false;
+        }
+        Node3D? model = null;
+        for (Node? p = ball.Sphere; p is not null; p = p.GetParent())
+        {
+            if (p.Name == "Model" && p is Node3D wrapper)
+            {
+                model = wrapper;
+                break;
+            }
+        }
+        var mesh = LampMeshes(ball.Sphere).FirstOrDefault(m => m.Mesh is not null);
+        if (model is null || mesh?.Mesh is not { } shape)
+            return;
+        var relative = RelativeTo(ball.Sphere, model);
+        ball.Radius = shape.GetAabb().Size.X * 0.5 * relative.Basis.X.Length();
+        ball.MarkerRoot = new Node3D { Name = "NavMarkers", Position = relative.Origin };
+        model.AddChild(ball.MarkerRoot);
+        var side = IvaNavballRules.MarkerSideOfRadius * ball.Radius;
+        foreach (var marker in IvaNavballRules.All)
+        {
+            var sprite = new Sprite3D
+            {
+                Name = marker.ToString(),
+                Texture = NavballSymbols.Get(SymbolOf(marker)),
+                Shaded = false,
+                DoubleSided = true,
+                PixelSize = (float)(side / NavballSymbols.TextureSize),
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+                Visible = false,
+                Basis = ball.DisplayToModel,
+            };
+            ball.MarkerRoot.AddChild(sprite);
+            ball.Markers.Add((marker, sprite));
+        }
+        // The mesh's own axes to the flight ball's (mesh vertex (x, y, z) of the file sits at (-x, z, -y) there): the shader reads a direction in the flight ball's axes.
+        var meshMap = new Basis(GodotFrames.ModelPoint(new Vector3(1, 0, 0)), GodotFrames.ModelPoint(new Vector3(0, 1, 0)), GodotFrames.ModelPoint(new Vector3(0, 0, 1)));
+        var flightMap = new Basis(new Vector3(-1, 0, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0));
+        ball.ToFlight = flightMap * meshMap.Inverse();
+        ball.RestScale = new Vector3(0.998f, 0.998f, 0.998f);
+        var frame = Basis.Identity;
+        for (var p = ball.Sphere.GetParent() as Node3D; p is not null && p.Name != "Model"; p = p.GetParent() as Node3D)
+            frame = p.Basis * frame;
+        ball.FrameOfParentInverse = frame.Inverse();
+    }
+
+    private static NavballSymbols.Symbol SymbolOf(IvaNavballRules.Marker marker) => marker switch
+    {
+        IvaNavballRules.Marker.Prograde => NavballSymbols.Symbol.Prograde,
+        IvaNavballRules.Marker.Retrograde => NavballSymbols.Symbol.Retrograde,
+        IvaNavballRules.Marker.Normal => NavballSymbols.Symbol.Normal,
+        IvaNavballRules.Marker.AntiNormal => NavballSymbols.Symbol.AntiNormal,
+        IvaNavballRules.Marker.RadialOut => NavballSymbols.Symbol.RadialOut,
+        IvaNavballRules.Marker.RadialIn => NavballSymbols.Symbol.RadialIn,
+        IvaNavballRules.Marker.Target => NavballSymbols.Symbol.Target,
+        IvaNavballRules.Marker.AntiTarget => NavballSymbols.Symbol.AntiTarget,
+        _ => NavballSymbols.Symbol.Manoeuvre,
+    };
+
+    /// <summary>
+    /// Plan 1536: the room's balls wear the flight navball's procedural face (<paramref name="assets"/>' palette and glyph field) when <paramref name="sharp"/>, else the install's map as the model
+    /// has it. Called every frame by the view; it does nothing once the answer is applied (the glyph field is drawn by a worker, so the first frames may still show the install's map).
+    /// </summary>
+    public void SetNavballLook(NavballAssets? assets, bool sharp)
+    {
+        foreach (var gauge in _gauges)
+        {
+            if (gauge is not NavballGauge ball || ball.Sharp == sharp || ball.Markers.Count == 0)
+                continue;
+            if (sharp)
+            {
+                if (assets?.Sharp.TryGetTexture() is not { } glyphs)
+                    continue;
+                ball.SharpMaterial = NavballShader.CreateMaterial(glyphs, assets.Sharp.Palette, ball.ToFlight);
+                foreach (var mesh in LampMeshes(ball.Sphere))
+                    mesh.MaterialOverride = ball.SharpMaterial;
+                ball.Sharp = true;
+            }
+            else
+            {
+                foreach (var mesh in LampMeshes(ball.Sphere))
+                    mesh.MaterialOverride = null;
+                ball.Sharp = false;
+                ball.SharpMaterial = null;
+            }
+            ball.Invalidate();
+        }
+    }
+
+    /// <summary>True when every navball of the room wears the flight ball's procedural face (harness).</summary>
+    public bool NavballsSharp
+    {
+        get
+        {
+            var any = false;
+            foreach (var g in _gauges)
+            {
+                if (g is NavballGauge b)
+                {
+                    any = true;
+                    if (!b.Sharp)
+                        return false;
+                }
+            }
+            return any;
+        }
+    }
+
+    /// <summary>Harness: each navball's measured pose and marker errors (see <c>NavballGauge.Measure</c>).</summary>
+    public IEnumerable<(double PoseDegrees, double MarkerDegrees, int Checked)> NavballMeasures
+    {
+        get
+        {
+            foreach (var g in _gauges)
+            {
+                if (g is NavballGauge b && b.Measure() is { } m)
+                    yield return m;
+            }
+        }
+    }
+
+    /// <summary>The navball markers drawn now and the markers in all (harness).</summary>
+    public (int Shown, int Total) NavballMarkers
+    {
+        get
+        {
+            var shown = 0;
+            var total = 0;
+            foreach (var g in _gauges)
+            {
+                if (g is not NavballGauge b)
+                    continue;
+                foreach (var (_, sprite) in b.Markers)
+                {
+                    total++;
+                    if (sprite.Visible)
+                        shown++;
+                }
+            }
+            return (shown, total);
+        }
+    }
+
+    /// <summary>The prop quads of the navball markers still drawn (harness: 0 once they are replaced).</summary>
+    public int PropMarkerQuadsVisible(Node3D holder)
+    {
+        var count = 0;
+        foreach (var name in MarkerNodesUnnamed.Concat(new[] { "progradeVector", "retrogradeVector", "progradeWaypoint", "retrogradeWaypoint", "NormalVector", "antiNormalVector", "RadialInVector", "RadialOutVector", "NavWaypointVector", "ManeuverArrow" }))
+        {
+            if (InteriorNodes.FindModelNode(holder, name) is { } quad && quad.Visible)
+                count++;
+        }
+        return count;
     }
 
     private void BindAxis(Node3D holder, InternalPropDefinition prop, ConfigNode module, string kind, Func<FlightControls, double> command)

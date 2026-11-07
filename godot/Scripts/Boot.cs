@@ -935,7 +935,12 @@ public partial class Boot : Node3D
         // Plan 575: a person going outside faces where the camera looks. Godot world axes are the sim's inertial axes under the plain map (docs/23 §1), so the way back is (x, -z, y).
         _input.CameraForward = () => _camera is { } cam ? new Periapsis.Sim.Math.Vec3(-cam.GlobalBasis.Z.X, cam.GlobalBasis.Z.Z, -cam.GlobalBasis.Z.Y) : null;
         // Plan 403: the first-person view (C): built only when first stepped into, the interiors freed on stepping out.
-        _iva = new Iva.IvaView(_session, _vessel, _camera, () => _hud.CrewMoodNow, roots.InstallRoot, Log);
+        _iva = new Iva.IvaView(_session, _vessel, _camera, () => _hud.CrewMoodNow, roots.InstallRoot, Log)
+        {
+            // Plan 1536: the room's navballs are drawn with the flight navball's own face.
+            NavballAssets = () => _hud?.Navball?.Assets,
+            NavballSharp = () => _hud?.Navball?.Sharp ?? true,
+        };
         AddChild(_iva);
         if (_sound is not null)
             _sound.CockpitProbe = () => _iva is { Active: true };

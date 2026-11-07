@@ -24,6 +24,40 @@ public sealed partial class IvaCheck
     /// <summary>How far the picture's mean green or blue may stand above its mean red (0 to 1) before the cabin counts as tinted cyan.</summary>
     private const double CabinCyanMargin = 0.06;
 
+    /// <summary>For each kind of prop the room placed: its meshes with no albedo texture, as "mesh/material" names (diagnostic: a face that should show an image reads here).</summary>
+    private static Dictionary<string, List<string>> PlainFaces(InteriorNodes interior)
+    {
+        var result = new Dictionary<string, List<string>>();
+        foreach (var child in interior.Root.GetChildren())
+        {
+            if (child is not Node3D holder || !holder.Name.ToString().StartsWith("Prop_", StringComparison.Ordinal))
+                continue;
+            var key = holder.Name.ToString();
+            if (result.ContainsKey(key))
+                continue;
+            var list = new List<string>();
+            foreach (var found in holder.FindChildren("*", "MeshInstance3D", true, false))
+            {
+                if (found is not MeshInstance3D { Mesh: { } mesh } instance)
+                    continue;
+                var hidden = false;
+                for (Node? n = instance; n is not null && n != holder; n = n.GetParent())
+                    hidden |= n is Node3D { Visible: false };
+                if (hidden)
+                    continue;
+                for (var s = 0; s < mesh.GetSurfaceCount(); s++)
+                {
+                    var material = (instance.GetSurfaceOverrideMaterial(s) ?? instance.MaterialOverride ?? mesh.SurfaceGetMaterial(s)) as BaseMaterial3D;
+                    if (material is { AlbedoTexture: null })
+                        list.Add($"{instance.Name}/{material.ResourceName}/{material.AlbedoColor.ToHtml()}");
+                }
+            }
+            if (list.Count > 0)
+                result[key] = list;
+        }
+        return result;
+    }
+
     private void PlanGauges()
     {
         _planned = true;
@@ -49,6 +83,7 @@ public sealed partial class IvaCheck
                 ["step"] = "room", ["space"] = interior.Space.Name, ["props"] = interior.PropsBuilt, ["gauges"] = gauges.Count,
                 ["byKind"] = gauges.Rows.GroupBy(r => r.Kind).ToDictionary(g => g.Key, g => g.Count()), ["lamps"] = gauges.Lamps.Total, ["lampsLit"] = restLit, ["missed"] = gauges.Missed,
             });
+            _gaugeRows.Add(new Dictionary<string, object?> { ["step"] = "plainFaces", ["props"] = PlainFaces(interior) });
             if (gauges.Count == 0)
                 Problem("the room has no gauges bound");
             // Look down at the panel the way a pilot would.
@@ -126,6 +161,9 @@ public sealed partial class IvaCheck
         }
         _queue.Enqueue((30, () => { }));
         _queue.Enqueue((20, () => Shot("iva-gauges-flight")));
+        // Plan 1536: the navball at the top of the panel, in the middle of the picture (the climb's markers on the flight ball's face).
+        _queue.Enqueue((2, () => _view.SetLook(0, -2)));
+        _queue.Enqueue((20, () => Shot("iva-gauges-navball")));
         _queue.Enqueue((2, () =>
         {
             if (_view.Interior is not { } interior)
@@ -160,6 +198,33 @@ public sealed partial class IvaCheck
             {
                 if (total.GetValueOrDefault(kind) > 0 && moved.GetValueOrDefault(kind) == 0)
                     Problem($"{kind}: none of {total[kind]} moved");
+            }
+            // Plan 1536: the room's navball wears the flight ball's face, its marker quads are replaced by symbols, and the chain of frames from the mesh to the room is right (read from global transforms).
+            var measures = gauges.NavballMeasures.ToList();
+            var quads = 0;
+            foreach (var child in interior.Root.GetChildren())
+            {
+                if (child is Node3D holder && holder.Name.ToString().StartsWith("Prop_NavBall", StringComparison.Ordinal))
+                    quads += gauges.PropMarkerQuadsVisible(holder);
+            }
+            _gaugeRows.Add(new Dictionary<string, object?>
+            {
+                ["step"] = "navball", ["balls"] = gauges.Rows.Count(r => r.Kind == "InternalNavBall"), ["sharp"] = gauges.NavballsSharp, ["markersShown"] = gauges.NavballMarkers.Shown, ["markersTotal"] = gauges.NavballMarkers.Total,
+                ["propQuadsStillVisible"] = quads, ["poseErrorDegrees"] = measures.Select(m => Math.Round(m.PoseDegrees, 4)).ToList(), ["markerErrorDegrees"] = measures.Select(m => Math.Round(m.MarkerDegrees, 4)).ToList(),
+                ["markersChecked"] = measures.Select(m => m.Checked).ToList(),
+            });
+            if (gauges.Rows.Any(r => r.Kind == "InternalNavBall"))
+            {
+                if (!gauges.NavballsSharp)
+                    Problem("the room's navball is not drawn with the flight ball's face");
+                if (quads > 0)
+                    Problem($"{quads} prop marker quads are still drawn on the navball");
+                if (measures.Count == 0)
+                    Problem("the navball could not be measured");
+                if (measures.Any(m => m.PoseDegrees > 0.05 || m.MarkerDegrees > 0.05))
+                    Problem("a navball's pose or markers are off the ball's own directions");
+                if (measures.Any(m => m.Checked < 1))
+                    Problem("no navball marker was shown to check");
             }
             if (gauges.Lamps.Total > 0 && gauges.Lamps.Lit == restLit)
                 Problem("the lamps did not change over the climb");

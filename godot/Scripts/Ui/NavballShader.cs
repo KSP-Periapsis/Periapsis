@@ -33,6 +33,14 @@ public static class NavballShader
         return material;
     }
 
+    /// <summary>Plan 1536: a material for a ball whose mesh is in other axes than the flight ball's: <paramref name="toFlight"/> carries a mesh-local direction to the flight ball's.</summary>
+    public static ShaderMaterial CreateMaterial(Texture2D glyphField, NavballTextureGenerator.NavballPalette p, Basis toFlight)
+    {
+        var material = CreateMaterial(glyphField, p);
+        material.SetShaderParameter("to_flight", toFlight);
+        return material;
+    }
+
     private static Color ToColor(NavballTextureGenerator.Rgb c) => new(c.R, c.G, c.B);
 
     private const string Code = @"
@@ -45,6 +53,8 @@ uniform vec3 ground_col : source_color;
 uniform vec3 ink_col : source_color;
 uniform vec3 north_col : source_color;
 uniform vec3 nadir_col : source_color;
+// Plan 1536: the map of a mesh's own axes onto the flight ball's (identity for the flight ball itself; the first-person room's ball mesh has the model axes).
+uniform mat3 to_flight = mat3(1.0);
 
 varying vec3 lp;
 
@@ -99,7 +109,7 @@ float text_cov(int c0, int c1, int c2, int n, float dlh, float baseLat, float la
 }
 
 void fragment() {
-    vec3 d = normalize(lp);
+    vec3 d = normalize(to_flight * lp);
     vec3 ddx = dFdx(d);
     vec3 ddy = dFdy(d);
     float lon = degrees(atan(d.x, -d.z));
