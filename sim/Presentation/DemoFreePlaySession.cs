@@ -2426,6 +2426,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.navball", ref lapH);
                 // Plan 368: a jet's thrust is what the air and its spool give it (the last step's applied thrust), not its rated figure.
                 if (_thruster?.JetTerms is not null)
                     thrust = AppliedThrustNewtons;
+                // Plan 1519: a throttle-locked engine (a solid booster) burns whatever the throttle says, so the throttle-scaled
+                // rated figure drops it (TWR 0.0 with the liquid engine shut down and both boosters firing). What the last step
+                // really applied counts every burning engine; the larger of the two is the readout.
+                else if (AppliedThrustNewtons > thrust)
+                    thrust = AppliedThrustNewtons;
                 twr = thrust / (inv.TotalMassKg * g);
             }
         }
