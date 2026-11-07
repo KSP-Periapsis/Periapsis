@@ -251,11 +251,18 @@ public sealed partial class EditorCheck
                 var missing = missingParts.Length;
                 if (missing > 0)
                     return _stepSeconds > PreviewTimeoutSeconds && FailOnce($"{name}: {missing} of {tiles.Count} previews not ready after {PreviewTimeoutSeconds} s ({string.Join(", ", missingParts.Take(6))})");
-                var flat = tiles.Where(t => !PictureLooksRendered(Editor.Catalogue.TilePicture(t)!)).ToArray();
+                var flatStats = new Dictionary<string, string>();
+                var flat = tiles.Where(t =>
+                {
+                    if (PictureLooksRendered(Editor.Catalogue.TilePicture(t)!, out var stats))
+                        return false;
+                    flatStats[t] = stats;
+                    return true;
+                }).ToArray();
                 foreach (var part in flat)
                     Editor.Catalogue.TilePicture(part)!.GetImage().SavePng(System.IO.Path.Combine(_outDir, $"flat-{part}.png"));
                 foreach (var part in flat)
-                    Check(false, $"{name}/{part}: the preview is empty or one colour");
+                    Check(false, $"{name}/{part}: the preview is empty or one colour ({flatStats[part]})");
                 _categoryReport[name] = new Dictionary<string, object?> { ["tiles"] = tiles.Count, ["secondsToAllPreviews"] = Math.Round(_stepSeconds, 2), ["flat"] = flat };
                 return true;
             });
@@ -374,7 +381,7 @@ public sealed partial class EditorCheck
         Do(() =>
         {
             var tiles = Editor.Catalogue.ListedPartNames;
-            var expected = PartCatalogueQuery.Filter(Editor.PartCatalogue.ListedParts, p => p.Name, "tank").Count;
+            var expected = PartCatalogueQuery.Filter(Editor.PartCatalogue.ListedParts, Editor.DisplayName, "tank").Count; // plan 1529: the panel searches the display name, a mod's part name need not say "tank"
             _report["searchTank"] = new Dictionary<string, int> { ["tiles"] = tiles.Count, ["expected"] = expected };
             Check(tiles.Count > 0 && tiles.Count == expected, "searching tank must list what the shared filter lists");
             Shot("editor-catalogue-search.png");
@@ -415,14 +422,20 @@ public sealed partial class EditorCheck
         return true;
     }
 
-    /// <summary>True when the picture has opaque coverage and more than a handful of distinct colours (not blank, not one flat colour).</summary>
-    private static bool PictureLooksRendered(Texture2D texture)
+    /// <summary>
+    /// True when the picture has opaque coverage and more than a handful of distinct colours (not blank, not one flat colour). Plan 1529: colours are counted in 64 steps a channel
+    /// (a near-black solar panel or a grey fuel rod is a few shades of 16 but many of 64) and a thin arm may cover under 3 % of the tile: 0.5 % of it counts.
+    /// <paramref name="stats"/> says the numbers behind the answer.
+    /// </summary>
+    private static bool PictureLooksRendered(Texture2D texture, out string stats)
     {
+        stats = "empty";
         var image = texture.GetImage();
         if (image is null || image.IsEmpty())
             return false;
         var opaque = 0;
         var colours = new HashSet<int>();
+        float maxChannel = 0f, alphaSum = 0f;
         for (var y = 0; y < image.GetHeight(); y += 2)
         {
             for (var x = 0; x < image.GetWidth(); x += 2)
@@ -431,10 +444,13 @@ public sealed partial class EditorCheck
                 if (c.A < 0.12f)
                     continue;
                 opaque++;
-                colours.Add(((int)(c.R * 15) << 8) | ((int)(c.G * 15) << 4) | (int)(c.B * 15));
+                maxChannel = Math.Max(maxChannel, Math.Max(c.R, Math.Max(c.G, c.B)));
+                alphaSum += c.A;
+                colours.Add(((int)(c.R * 63) << 12) | ((int)(c.G * 63) << 6) | (int)(c.B * 63));
             }
         }
         var total = (image.GetWidth() / 2) * (image.GetHeight() / 2);
-        return opaque > total * 0.03 && colours.Count >= 6;
+        stats = $"opaque {opaque} of {total} samples, {colours.Count} colours, brightest channel {maxChannel:0.000}, mean alpha {(opaque > 0 ? alphaSum / opaque : 0f):0.00}";
+        return opaque > total * 0.005 && colours.Count >= 6;
     }
 }

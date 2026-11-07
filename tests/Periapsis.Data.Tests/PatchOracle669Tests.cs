@@ -46,14 +46,19 @@ public sealed class PatchOracle669Tests : IDisposable
             return null;
         var parsed = ConfigParser.ParseFile(cache);
         Assert.True(parsed.Success && parsed.File is not null);
-        var o = new Oracle { Cache = parsed.File!, Db = ConfigDatabase.Build(Path.Combine(root!, "GameData")) };
-        foreach (var url in o.Cache.Nodes.Where(n => n.Name == "UrlConfig"))
+        // Plan 1529: the cache is a snapshot; mods installed in the corpus after it was written (their folders appear in no parentUrl) are left out of our
+        // database, or every file of theirs reads as a count mismatch (2026-11-04: 21 mod folders were added to a cache written on 2026-10-26).
+        var byFile = new Dictionary<string, List<ConfigNode>>(StringComparer.Ordinal);
+        foreach (var url in parsed.File!.Nodes.Where(n => n.Name == "UrlConfig"))
         {
             var u = url.GetValues("parentUrl")[0];
-            if (!o.ByFile.TryGetValue(u, out var list))
-                o.ByFile[u] = list = new List<ConfigNode>();
+            if (!byFile.TryGetValue(u, out var list))
+                byFile[u] = list = new List<ConfigNode>();
             list.AddRange(url.Nodes);
         }
+        var cached = byFile.Keys.Where(u => u.Contains('/') && !u.StartsWith('/')).Select(u => u.Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var gameData = Path.Combine(root!, "GameData");
+        var o = new Oracle { Cache = parsed.File!, Db = ConfigDatabase.Build(gameData, mods: new ModSet(cached)), ByFile = byFile };
         // The English dictionary of every Localization node (later files replace earlier keys), raw text as written in the files.
         foreach (var f in o.Db.CatalogueFiles)
             foreach (var l in f.File!.Nodes.Where(x => x.Name == "Localization"))
