@@ -451,7 +451,7 @@ public sealed partial class DemoFreePlaySession
                 }
         var context = new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept,
             moduleName is ScanSatModuleDefinition.ModuleName or ScanSatModuleDefinition.ResourceScannerModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex)
-                || moduleName == ScanResourceDisplayDefinition.ModuleName // plan 1464: the display reads the ground under the vessel, landed too
+                || ModuleBehaviourRegistry.ReadsScanWhenLanded(moduleName) // plan 1464: a resource display reads the ground under the vessel, landed too
                 ? ScanReadoutOf(vesselIndex, entry, IsVesselLanded(vesselIndex)) : null)
         {
             Runtime = key => _runtimeValues.TryGetValue((partInstanceId, moduleName, key), out var value) ? value : null,

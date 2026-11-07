@@ -3,8 +3,9 @@
 using System;
 using System.Collections.Generic;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
 
-namespace Periapsis.Data.Parts;
+namespace Periapsis.Mod.ReStock;
 
 /// <summary>
 /// Plan 1472: the depth-mask objects of a part. The ReStock air intakes carry a second <c>MODEL</c> (<c>ReStock/Assets/Aero/DepthMasks/...</c>) whose one object has a placeholder material (the unlit

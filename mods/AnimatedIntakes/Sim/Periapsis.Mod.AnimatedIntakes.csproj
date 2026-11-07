@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1525 (ADR-019): the Animated Intakes mod's AnimatedIntake module. Data layer only, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.AnimatedIntakes</RootNamespace>
+    <AssemblyName>Periapsis.Mod.AnimatedIntakes</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Support for the Animated Intakes mod's AnimatedIntake module.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

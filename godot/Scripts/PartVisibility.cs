@@ -97,13 +97,13 @@ public static class PartVisibility
     }
 
     /// <summary>
-    /// Plan 1472: hides the depth-mask objects a part names (<see cref="DepthMaskData"/>: the ReStock intakes' placeholder disc, which the pack's module turns into a depth mask that draws no colour).
-    /// Called once on a freshly built template, after its extra <c>MODEL</c> blocks are in. Returns how many were hidden.
+    /// Plan 1472: hides the objects a part's installed mods say are never drawn (plan 1525, <see cref="Periapsis.Data.Mods.ModPlugins.HiddenObjectsOf"/>: a mod's placeholder, such as the depth-mask disc of an air intake that the
+    /// mod's own module turns into a depth mask that draws no colour). Called once on a freshly built template, after its extra <c>MODEL</c> blocks are in. Returns how many were hidden.
     /// </summary>
     public static int HideDepthMasks(Node3D clone, PartDefinition definition)
     {
         var hidden = 0;
-        foreach (var name in DepthMaskData.MaskTransforms(definition))
+        foreach (var name in Periapsis.Data.Mods.ModPlugins.HiddenObjectsOf(definition))
         {
             if (GodotClipTree.FindBelow(clone, name) is { } mask)
             {

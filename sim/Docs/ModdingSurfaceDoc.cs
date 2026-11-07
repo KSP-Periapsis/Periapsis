@@ -56,24 +56,6 @@ public static class ModdingSurfaceDoc
         ["FSinfoPopup"] = new("Firespitter", "Accepted: a pop-up window of part information, nothing to follow", "none"),
         ["FSmaintenanceInfo"] = new("Firespitter", "Accepted: the cockpit's maintenance counters, nothing to follow", "none"),
         ["FSradarAltitude"] = new("Firespitter", "Accepted: a part window row of the radar altitude, which is not shown (the flight data has the altitude)", "none"),
-        ["WBIHoverController"] = new("Near Future Aeronautics", "Stepped: vertical-speed hold for the part's own engine (full thrust below the target climb rate, none at or above it, the engine ignores the main throttle); part window actions toggle, target up and down, kill", "verticalSpeedIncrements"),
-        ["WBIPropSpinner"] = new("Near Future Aeronautics", "State driver: the rotor transform turns while the engine runs, blades swap for a blurred disc at high thrust (heads turn the transforms)", "rotorTransformName, standardBladesName, blurredRotorName, rotorRotationAxis, rotorRPM, blurredRotorRPM, blurredRotorFactor, rotorSpoolTime, minThrustRotorBlur"),
-        ["AnimatedIntake"] = new("Near Future Aeronautics", "Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open", "CloseAnimationName"),
-        ["SCANresourceDisplay"] = new("SCANsat", "Part window row: the resource's abundance under the vessel (percent with the high-resolution resource scan, a five-point band with the low one, no data without, too high above the scanner's limit)", "ResourceName"),
-        ["DMModuleScienceAnimate"] = new("DMagic Orbital Science", "Stock equivalent: a stock experiment (the keys it shares are copied) plus a deploy clip the experiment opens and the reset closes; animation timing, several stored samples and asteroid reports are not read", "experimentID, animationName, xmitDataScalar, dataIsCollectable, rerunnable, usageReqMaskInternal, usageReqMaskExternal, interactionRange, experimentActionName, resetActionName, collectActionName, customFailMessage"),
-        ["DMUniversalStorageScience"] = new("DMagic Orbital Science", "Same as DMModuleScienceAnimate (the ray transform for the storage rack is cosmetic)", "the DMModuleScienceAnimate keys"),
-        ["DMSoilMoisture"] = new("DMagic Orbital Science", "Same as DMModuleScienceAnimate (the transmission switch and dish spin are cosmetic); noScience makes it only an antenna", "the DMModuleScienceAnimate keys, noScience"),
-        ["DMUniversalStorageSoilMoisture"] = new("DMagic Orbital Science", "Same as DMSoilMoisture", "the DMModuleScienceAnimate keys, noScience"),
-        ["DMSolarCollector"] = new("DMagic Orbital Science", "Same as DMModuleScienceAnimate (the looping clip is not played)", "the DMModuleScienceAnimate keys"),
-        ["DMUniversalStorageSolarCollector"] = new("DMagic Orbital Science", "Same as DMSolarCollector", "the DMModuleScienceAnimate keys"),
-        ["DMRoverGooMat"] = new("DMagic Orbital Science", "Same as DMModuleScienceAnimate (the sample clips are not played)", "the DMModuleScienceAnimate keys"),
-        ["DMXRayDiffract"] = new("DMagic Orbital Science", "Same as DMModuleScienceAnimate; the drill's ground contact is the experiment's landed situation", "the DMModuleScienceAnimate keys"),
-        ["DMBioDrill"] = new("DMagic Orbital Science", "As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied", "the DMModuleScienceAnimate keys"),
-        ["DMBathymetry"] = new("DMagic Orbital Science", "As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated)", "the DMModuleScienceAnimate keys"),
-        ["DMReconScope"] = new("DMagic Orbital Science", "As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied", "the DMModuleScienceAnimate keys"),
-        ["DMSIGINT"] = new("DMagic Orbital Science", "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; breaking of the dish and the survey contracts are not applied", "the DMModuleScienceAnimate keys"),
-        ["DMMagBoomModule"] = new("DMagic Orbital Science", "Accepted: the field readout of the boom has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "none"),
-        ["DMEnviroSensor"] = new("DMagic Orbital Science", "Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate", "sensorType"),
         ["ModuleMultiStateEngine"] =new("Deployable Engines", "State driver: the engine-mode animation", "EngineAnimationName, EngineIDAtTimeZero"),
     };
 
@@ -131,13 +113,18 @@ public static class ModdingSurfaceDoc
         sb.AppendLine("| Module name | Pack | Behaviour | Config keys read |");
         sb.AppendLine("|---|---|---|---|");
         var builtIn = ModuleBehaviourRegistry.BuiltInNames;
+        // Plan 1525: a mod's own rows come from the mod (IPeriapsisMod.ModuleNotes), the rest from the table above.
+        var notes = new Dictionary<string, Note>(ModuleNotes, StringComparer.Ordinal);
+        foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
+            foreach (var (name, note) in mod.ModuleNotes)
+                notes[name] = new Note(note.Pack, note.Behaviour, note.Keys);
         foreach (var name in builtIn)
         {
-            if (!ModuleNotes.TryGetValue(name, out var note))
-                throw new InvalidOperationException($"module '{name}' is in the registry but has no note in ModdingSurfaceDoc.ModuleNotes");
+            if (!notes.TryGetValue(name, out var note))
+                throw new InvalidOperationException($"module '{name}' is in the registry but has no note in ModdingSurfaceDoc.ModuleNotes or its mod's ModuleNotes");
             sb.AppendLine($"| `{name}` | {Cell(note.Pack)} | {Cell(note.Behaviour)} | {Cell(note.Keys)} |");
         }
-        foreach (var name in ModuleNotes.Keys)
+        foreach (var name in notes.Keys)
             if (!builtIn.Contains(name))
                 throw new InvalidOperationException($"ModdingSurfaceDoc.ModuleNotes has '{name}', which is not in the registry");
         return sb.ToString();

@@ -15,6 +15,28 @@ public sealed class DMagicMod : IPeriapsisMod
 
     /// <inheritdoc />
     public IReadOnlyList<ModuleBehaviourDefinition> Modules => DMagicScienceModules.All;
+
+    private const string Pack = "DMagic Orbital Science";
+    private const string SameKeys = "the DMModuleScienceAnimate keys";
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes { get; } = new Dictionary<string, ModuleDocNote>(StringComparer.Ordinal)
+    {
+        ["DMModuleScienceAnimate"] = new(Pack, "Stock equivalent: a stock experiment (the keys it shares are copied) plus a deploy clip the experiment opens and the reset closes; animation timing, several stored samples and asteroid reports are not read", "experimentID, animationName, xmitDataScalar, dataIsCollectable, rerunnable, usageReqMaskInternal, usageReqMaskExternal, interactionRange, experimentActionName, resetActionName, collectActionName, customFailMessage"),
+        ["DMUniversalStorageScience"] = new(Pack, "Same as DMModuleScienceAnimate (the ray transform for the storage rack is cosmetic)", SameKeys),
+        ["DMSoilMoisture"] = new(Pack, "Same as DMModuleScienceAnimate (the transmission switch and dish spin are cosmetic); noScience makes it only an antenna", SameKeys + ", noScience"),
+        ["DMUniversalStorageSoilMoisture"] = new(Pack, "Same as DMSoilMoisture", SameKeys + ", noScience"),
+        ["DMSolarCollector"] = new(Pack, "Same as DMModuleScienceAnimate (the looping clip is not played)", SameKeys),
+        ["DMUniversalStorageSolarCollector"] = new(Pack, "Same as DMSolarCollector", SameKeys),
+        ["DMRoverGooMat"] = new(Pack, "Same as DMModuleScienceAnimate (the sample clips are not played)", SameKeys),
+        ["DMXRayDiffract"] = new(Pack, "Same as DMModuleScienceAnimate; the drill's ground contact is the experiment's landed situation", SameKeys),
+        ["DMBioDrill"] = new(Pack, "As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied", SameKeys),
+        ["DMBathymetry"] = new(Pack, "As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated)", SameKeys),
+        ["DMReconScope"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied", SameKeys),
+        ["DMSIGINT"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; breaking of the dish and the survey contracts are not applied", SameKeys),
+        ["DMMagBoomModule"] = new(Pack, "Accepted: the field readout of the boom has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "none"),
+        ["DMEnviroSensor"] = new(Pack, "Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate", "sensorType"),
+    };
 }
 
 /// <summary>

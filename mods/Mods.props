@@ -6,5 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)DMagic\Sim\Periapsis.Mod.DMagic.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)ReStock\Sim\Periapsis.Mod.ReStock.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)WBI\Sim\Periapsis.Mod.WBI.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)AnimatedIntakes\Sim\Periapsis.Mod.AnimatedIntakes.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)SCANsat\Sim\Periapsis.Mod.SCANsat.csproj" />
   </ItemGroup>
 </Project>

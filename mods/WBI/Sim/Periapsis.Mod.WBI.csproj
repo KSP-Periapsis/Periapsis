@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1525 (ADR-019): Wild Blue Industries (Kerbal Actuators) support: the hover controller and the prop spinner. Data layer only, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.WBI</RootNamespace>
+    <AssemblyName>Periapsis.Mod.WBI</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Support for the Wild Blue Industries Kerbal Actuators modules (hover controller, prop spinner).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

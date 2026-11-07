@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 
 namespace Periapsis.Data.Mods;
@@ -18,6 +19,20 @@ public interface IPeriapsisMod
 
     /// <summary>The mod's module names that do a stock module's job: the mod's name for the module to the stock module name (read by <see cref="ModuleFamilies"/>).</summary>
     IReadOnlyDictionary<string, string> Aliases => EmptyAliases.Value;
+
+    /// <summary>Plan 1525: the mod's rows of the modding-surface table (<c>docs/42</c>), one per module in <see cref="Modules"/>: its pack, what it does and the config keys it reads.</summary>
+    IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes => EmptyNotes.Value;
+
+    /// <summary>Plan 1525: the names of the model objects of <paramref name="part"/> the mod says are never drawn (a placeholder the mod's own plugin turns into something invisible). Empty by default.</summary>
+    IReadOnlyList<string> HiddenObjects(PartDefinition part) => Array.Empty<string>();
+}
+
+/// <summary>Plan 1525: the hand-written columns of one module's row in the modding-surface table.</summary>
+public sealed record ModuleDocNote(string Pack, string Behaviour, string Keys);
+
+internal static class EmptyNotes
+{
+    internal static readonly IReadOnlyDictionary<string, ModuleDocNote> Value = new Dictionary<string, ModuleDocNote>(0);
 }
 
 internal static class EmptyAliases

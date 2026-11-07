@@ -185,6 +185,12 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>Plan 1447: the look-at constraints this module adds (a transform aimed at another every frame); empty by default.</summary>
     public virtual IReadOnlyList<LookConstraintSpec> LookConstraints(ConfigNode module) => Array.Empty<LookConstraintSpec>();
 
+    /// <summary>Plan 1525: the climb-rate hold this module is (a hover assist), or null (the default). The session drives the part's engine from it (see <see cref="ClimbHoldSpec"/>).</summary>
+    public virtual ClimbHoldSpec? ClimbHold => null;
+
+    /// <summary>Plan 1525: true when the module's part window reads the scan coverage under the vessel even when it is landed (a resource display reads the ground); false by default.</summary>
+    public virtual bool ReadsScanWhenLanded => false;
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

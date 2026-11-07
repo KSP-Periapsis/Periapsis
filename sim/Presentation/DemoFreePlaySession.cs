@@ -9745,8 +9745,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             foreach (var idx in g.EnginePartIndices)
             {
                 var part = assemblyParts[idx];
+                Periapsis.Data.Parts.Modules.ClimbHoldSpec? holdSpec = null;
                 var hoverTarget = 0.0;
-                var hovering = hover is not null && hover.TryGetValue(part.PartInstanceId, out hoverTarget);
+                if (hover is not null && hover.TryGetValue(part.PartInstanceId, out var hoverHold))
+                    (hoverTarget, holdSpec) = hoverHold;
+                var hovering = holdSpec is not null;
                 if (part.PartName is null || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
                     || !DemoEngineModule.TryParseStockEngine(
                         def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
@@ -9777,7 +9780,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     continue;
                 }
                 // Plan 411: a throttle-locked engine (a solid booster) ignores the throttle; its thrust limiter is the only dial.
-                var partThrottle = hovering ? Periapsis.Data.Parts.Modules.HoverControllerDefinition.Throttle(climbRate, hoverTarget) : throttle; // plan 1464
+                var partThrottle = holdSpec is not null ? holdSpec.Throttle(climbRate, hoverTarget) : throttle; // plan 1464
                 var target = live ? (spec.ThrottleLocked ? 1.0 : partThrottle) * limit : 0.0;
                 double current;
                 if (_engineSpool.TryGetValue(part.PartInstanceId, out var known))

@@ -40,9 +40,6 @@ public static class ModuleBehaviourRegistry
         // Plan 1403: the state-driven animation and colour modules.
         foreach (var definition in StateDriverModules.All)
             map[definition.Name] = definition;
-        // Plan 1464: the Near Future Aeronautics' plugin modules (hover assist, rotor spinner, intake door) and the SCANsat resource display.
-        foreach (var definition in AeronauticsModules.All)
-            map[definition.Name] = definition;
         // Plan 1484: Firespitter's engine, propeller, alternator and wheel modules.
         foreach (var definition in FirespitterModules.All)
             map[definition.Name] = definition;
@@ -96,6 +93,14 @@ public static class ModuleBehaviourRegistry
                     (list ??= new List<PropSpinSpec>()).Add(spec);
         return list is null ? Array.Empty<PropSpinSpec>() : list;
     });
+
+    /// <summary>Plan 1525: the climb-rate hold the registered module <paramref name="moduleName"/> is (see <see cref="ModuleBehaviourDefinition.ClimbHold"/>), or null.</summary>
+    public static ClimbHoldSpec? ClimbHoldOf(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) ? definition.ClimbHold : null;
+
+    /// <summary>Plan 1525: true when the registered module <paramref name="moduleName"/> reads the scan coverage even when landed (see <see cref="ModuleBehaviourDefinition.ReadsScanWhenLanded"/>).</summary>
+    public static bool ReadsScanWhenLanded(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) && definition.ReadsScanWhenLanded;
 
     /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
     public static double? EngineHoldOf(PartDefinition part) => EngineHolds.GetValue(part, p =>

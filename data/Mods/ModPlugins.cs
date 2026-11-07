@@ -20,6 +20,16 @@ public static class ModPlugins
     /// <summary>Every installed mod, in assembly-name order.</summary>
     public static IReadOnlyList<IPeriapsisMod> Installed => Found.Value;
 
+    /// <summary>Plan 1525: the model objects of <paramref name="part"/> that installed mods say are never drawn (see <see cref="IPeriapsisMod.HiddenObjects"/>); empty when none. Asked once per definition by the head.</summary>
+    public static IReadOnlyList<string> HiddenObjectsOf(Periapsis.Data.Parts.PartDefinition part)
+    {
+        List<string>? names = null;
+        foreach (var mod in Installed)
+            foreach (var name in mod.HiddenObjects(part))
+                (names ??= new List<string>()).Add(name);
+        return names ?? (IReadOnlyList<string>)Array.Empty<string>();
+    }
+
     private static IReadOnlyList<IPeriapsisMod> Discover()
     {
         var assemblies = new SortedDictionary<string, Assembly>(StringComparer.Ordinal);

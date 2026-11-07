@@ -4,6 +4,8 @@ using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.SCANsat;
+using Periapsis.Mod.WBI;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
@@ -12,7 +14,7 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>
-/// Plan 1464: <c>WBIHoverController</c>, <c>WBIPropSpinner</c>, <c>AnimatedIntake</c> and <c>SCANresourceDisplay</c> (<see cref="AeronauticsModules"/>), and the census of the modded copy.
+/// Plan 1464: <c>WBIHoverController</c>, <c>WBIPropSpinner</c>, <c>AnimatedIntake</c> and <c>SCANresourceDisplay</c> (mods/WBI, mods/AnimatedIntakes, mods/SCANsat; plan 1525 split plan 1464's one file by mod), and the census of the modded copy.
 /// </summary>
 public class AeronauticsModuleTests
 {

@@ -11,26 +11,26 @@ using Periapsis.Sim.World;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>
-/// Plan 1464: the vertical-speed hold of <c>WBIHoverController</c> in the session (<see cref="HoverControllerDefinition"/>). A part whose hover switch is on has its engine driven by the hold instead of the main
-/// throttle: <see cref="StampEngineSpool"/> asks <see cref="HoverTargetsOf"/> which parts hold, and gives each one's engine the throttle <see cref="HoverControllerDefinition.Throttle"/> of the vessel's climb rate
+/// Plan 1464: the vertical-speed hold of a hover-assist module in the session (<see cref="ClimbHoldSpec"/>, plan 1525: the module is the mod's, found by <see cref="ModuleBehaviourRegistry.ClimbHoldOf"/>). A part whose hover switch is on has its engine driven by the hold instead of the main
+/// throttle: <see cref="StampEngineSpool"/> asks <see cref="HoverTargetsOf"/> which parts hold, and gives each one's engine the throttle <see cref="ClimbHoldSpec.Throttle"/> of the vessel's climb rate
 /// against its target (the engine's own spool rates smooth the on and off). The target lives in <see cref="_runtimeValues"/> (set by the part window's actions, not saved), the switch in the vessel's switch map.
 /// </summary>
 public sealed partial class DemoFreePlaySession
 {
     /// <summary>The hover target (m/s) of each part of <paramref name="parts"/> whose hover switch is on, by part instance id; null when none is (no allocation then).</summary>
-    private Dictionary<string, double>? HoverTargetsOf(IReadOnlyList<CraftAssemblyPart> parts, WorldVessel entry)
+    private Dictionary<string, (double Target, ClimbHoldSpec Spec)>? HoverTargetsOf(IReadOnlyList<CraftAssemblyPart> parts, WorldVessel entry)
     {
         if (entry.ConverterStates is not { Count: > 0 } flags)
             return null;
-        Dictionary<string, double>? found = null;
+        Dictionary<string, (double Target, ClimbHoldSpec Spec)>? found = null;
         foreach (var carrier in ModulePartsOf(parts))
             foreach (var behaviour in carrier.Behaviours)
             {
-                if (!string.Equals(behaviour.ModuleName, HoverControllerDefinition.ModuleName, StringComparison.Ordinal)
-                    || !flags.TryGetValue(ConverterKey.ModuleFlag(carrier.PartInstanceId, HoverControllerDefinition.ModuleName, HoverControllerDefinition.FlagHover), out var on) || !on)
+                if (ModuleBehaviourRegistry.ClimbHoldOf(behaviour.ModuleName) is not { } hold
+                    || !flags.TryGetValue(ConverterKey.ModuleFlag(carrier.PartInstanceId, hold.ModuleName, hold.SwitchFlag), out var on) || !on)
                     continue;
-                (found ??= new Dictionary<string, double>(StringComparer.Ordinal))[carrier.PartInstanceId] =
-                    _runtimeValues.TryGetValue((carrier.PartInstanceId, HoverControllerDefinition.ModuleName, HoverControllerDefinition.KeyVerticalSpeed), out var target) ? target : 0.0;
+                (found ??= new Dictionary<string, (double Target, ClimbHoldSpec Spec)>(StringComparer.Ordinal))[carrier.PartInstanceId] =
+                    (_runtimeValues.TryGetValue((carrier.PartInstanceId, hold.ModuleName, hold.TargetKey), out var target) ? target : 0.0, hold);
             }
         return found;
     }
@@ -40,7 +40,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex] is not { AssemblyParts: { } parts } entry)
             return null;
-        return HoverTargetsOf(parts, entry) is { } targets && targets.TryGetValue(partInstanceId, out var target) ? target : null;
+        return HoverTargetsOf(parts, entry) is { } targets && targets.TryGetValue(partInstanceId, out var hold) ? hold.Target : null;
     }
 
     /// <summary>True while a part of the primary vessel holds hover with its engine activated: the step runs the powered path even at zero throttle, as for a throttle-locked engine.</summary>
