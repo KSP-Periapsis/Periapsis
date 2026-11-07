@@ -3705,6 +3705,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
 
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
+        // Plan 1523: no attitude control runs in rails warp, so the wheels draw nothing; the last step's torque is not held through it.
+        _railsWarpStep = railsOnly;
+        if (railsOnly)
+            _railsWheelTorque = Vec3.Zero;
 
         // Plan 121: an unmanned craft with an empty charge pool cannot be steered, staged or throttled.
         ApplyControlAuthority();
@@ -10039,7 +10043,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     private double WheelDemandFraction()
     {
-        if (_ecWheelCapacity.IsZero)
+        if (_ecWheelCapacity.IsZero || _railsWarpStep)
             return 0.0;
         // Plan 370: on rails (no flight session) the torque of the attitude-only step; it was 0 here, so a craft that turned under its wheels
         // in orbit drew no charge until something (a switch to a person and back) put it on physics again.
@@ -10051,6 +10055,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return System.Math.Min(1.0, f);
     }
     private Vec3 _railsWheelTorque;
+    /// <summary>True during a rails-warp step (plan 1523): reaction wheels draw no charge.</summary>
+    private bool _railsWarpStep;
     private int _ecSnapshotTankCount = -1;
 
     /// <summary>

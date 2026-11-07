@@ -87,6 +87,61 @@ public class AttitudeEc370Tests
         Assert.True(drawn > 0.3, $"wheels on rails drew {drawn:F3} EC in a second");
     }
 
+    private static DemoFreePlaySession? OrbitSession()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        var craft = root is null ? null : Path.Combine(root, "Ships", "SPH", "Aeris 4A.craft");
+        if (craft is null || !File.Exists(craft)) return null;
+        var s = FlightSessionBootstrap.Create(new FlightSessionRequest
+        {
+            InstallRoot = root!, ElevationCatalog = Plane355.SharedElevation.Value, CraftPath = craft, AltitudeMetres = 100_000,
+        }).Session;
+        for (var i = 0; i < 30; i++) s.Step(1.0 / 60);
+        s.StabilityAssistEnabled = true;
+        s.RcsEnabled = false;
+        Run(s, 0.0, 20.0);
+        SetEc(s, 500);
+        return s;
+    }
+
+    private static double Warp(DemoFreePlaySession s, double warp, double seconds, double stick)
+    {
+        var ec = Ec(s);
+        for (var i = 0; i < (int)(seconds * 60); i++)
+        {
+            s.SetControls(new FlightControls(0, s.CurrentControls.Attitude, stick, 0, 0));
+            s.Step(warp / 60.0, warp);
+        }
+        return (ec - Ec(s)) / (seconds * warp);
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Rails_warp_after_torquing_drains_only_the_steady_consumers()
+    {
+        // Plan 1523: the wheel demand of the last 1x step was held through the warp (the rails step integrated it at the last rate).
+        var torqued = OrbitSession();
+        var idle = OrbitSession();
+        if (torqued is null || idle is null) return;
+        Assert.True(Run(torqued, 1.0, 1.0) > 0.3, "the wheels drew while torquing");
+        Run(idle, 0.0, 1.0);
+        var withWheels = Warp(torqued, 100, 2.0, 0.0);
+        var without = Warp(idle, 100, 2.0, 0.0);
+        _out.WriteLine($"rails warp drain per sim second: after torque {withWheels:F4}, idle {without:F4}");
+        Assert.Equal(FlightMode.Rails, torqued.FlightMode);
+        Assert.True(System.Math.Abs(withWheels - without) < 0.02, $"{withWheels:F4} against {without:F4} EC/s");
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Physics_warp_still_draws_charge_for_the_wheels()
+    {
+        var s = OrbitSession();
+        if (s is null) return;
+        var drawn = Warp(s, 2, 1.0, 1.0);
+        Assert.True(drawn > 0.3, $"wheels at physics warp 2x drew {drawn:F3} EC/s");
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Assist_damping_a_spin_draws_charge()
