@@ -356,7 +356,8 @@ public static class VesselCollisionShape
         var com = CraftAssembly.ComputeCom(parts);
         Vec3 ToFrame(Vec3 assemblyOffset) => attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyOffset));
 
-        var boxes = new List<PartBox>();
+        // Plan 1538: sized once (a list that grows by doubling left 3 to 4 times its final size as garbage for a 600-part craft).
+        var boxes = new List<PartBox>(parts.Count);
         foreach (var p in parts)
         {
             if (excludedPartInstanceIds is not null && excludedPartInstanceIds.Contains(p.PartInstanceId))

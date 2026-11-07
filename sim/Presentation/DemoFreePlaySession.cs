@@ -574,6 +574,8 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Parachute module data per part name, from the part catalogue (plan 050).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? _parachuteDataByPartName;
+    private IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? _parachuteNamesSource;
+    private HashSet<string>? _parachuteNamesSet;
 
     /// <summary>
     /// Reaction-wheel capacity <b>per part name</b>, from the part catalogue. Joined against the
@@ -2525,10 +2527,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.fuel-fraction", ref lapH);
             && World.Vessels[PrimaryVesselIndex].AssemblyParts is { Count: > 0 } hudParts)
         {
             var nextStage = PrimaryInventory?.CurrentStage ?? 0;
-            var parachutePartNames = new HashSet<string>(StringComparer.Ordinal);
-            if (_parachuteDataByPartName is not null)
-                foreach (var name in _parachuteDataByPartName.Keys)
-                    parachutePartNames.Add(name);
+            // Plan 1538: the names of the chute parts are read once per table (the table is replaced, never edited).
+            if (!ReferenceEquals(_parachuteNamesSource, _parachuteDataByPartName) || _parachuteNamesSet is null)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                if (_parachuteDataByPartName is not null)
+                    foreach (var name in _parachuteDataByPartName.Keys)
+                        names.Add(name);
+                _parachuteNamesSet = names;
+                _parachuteNamesSource = _parachuteDataByPartName;
+            }
+            var parachutePartNames = _parachuteNamesSet;
 
             // Plan 391: the rows follow the part list, the lit and burning sets, the inventory, the chute states and the next stage; while none of them
             // is a new object (or a set of another size) the rows of the last frame are still right.

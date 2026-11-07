@@ -1134,8 +1134,32 @@ public sealed partial class DemoFreePlaySession
                     new Vec3(FlagBaseHalfWidthMetres, FlagBaseHalfHeightMetres, FlagBaseHalfWidthMetres))),
             };
         }
-        return VesselCollisionShape.PartBoxes(parts, _partExtentsByPartName, attitude, CompoundPartIds(parts));
+        if (parts is null)
+            return VesselCollisionShape.PartBoxes(parts, _partExtentsByPartName, attitude, CompoundPartIds(parts));
+
+        // Plan 1538: the boxes of one part list at one attitude are the same wherever they are asked for in a step (the primary's, once for every piece in reach of it);
+        // a few are kept, the lists are never edited. A new attitude or a new part list builds a new one.
+        foreach (var kept in _collisionBoxMemo)
+        {
+            if (kept is not null && ReferenceEquals(kept.Parts, parts) && SameBits(kept.Attitude, attitude))
+                return kept.Boxes;
+        }
+        var built = VesselCollisionShape.PartBoxes(parts, _partExtentsByPartName, attitude, CompoundPartIds(parts));
+        _collisionBoxMemo[_collisionBoxMemoNext] = new CollisionBoxesMemo(parts, attitude, built);
+        _collisionBoxMemoNext = (_collisionBoxMemoNext + 1) % _collisionBoxMemo.Length;
+        return built;
     }
+
+    private sealed record CollisionBoxesMemo(IReadOnlyList<CraftAssemblyPart> Parts, Quat Attitude, IReadOnlyList<PartBox> Boxes);
+
+    private readonly CollisionBoxesMemo?[] _collisionBoxMemo = new CollisionBoxesMemo?[4];
+    private int _collisionBoxMemoNext;
+
+    private static bool SameBits(Quat a, Quat b) =>
+        BitConverter.DoubleToInt64Bits(a.X) == BitConverter.DoubleToInt64Bits(b.X)
+        && BitConverter.DoubleToInt64Bits(a.Y) == BitConverter.DoubleToInt64Bits(b.Y)
+        && BitConverter.DoubleToInt64Bits(a.Z) == BitConverter.DoubleToInt64Bits(b.Z)
+        && BitConverter.DoubleToInt64Bits(a.W) == BitConverter.DoubleToInt64Bits(b.W);
 
     /// <summary>Plan 323: null when the controlled person could board this part now, else why not (the part window's Board button).</summary>
     public string? WhyCannotBoardPart(int vesselIndex, string partId) =>

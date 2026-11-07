@@ -153,65 +153,28 @@ public static class StageStack
         if (parts is null || parts.Count == 0 || partCatalogue is null)
             return Array.Empty<StageStackRow>();
 
-        // Group all stageable parts by stage, tracking icon kind per part
-        var partsByStage = new SortedDictionary<int, StagePartCounts>();
-        foreach (var part in parts)
-        {
-            if (part.Stage is not int stage || stage < 0)
-                continue;
-
-            if (!partsByStage.TryGetValue(stage, out var counts))
-            {
-                counts = new StagePartCounts();
-                partsByStage[stage] = counts;
-            }
-
-            var partName = part.PartName;
-            if (partName is null || !partCatalogue.TryGetValue(partName, out var def))
-                continue;
-
-            // Classify the part: engine, decoupler, or parachute
-            if (IsEngine(def))
-            {
-                counts.EnginePartIds.Add(part.PartInstanceId);
-                if (activatedPartIds?.Contains(part.PartInstanceId) ?? false)
-                    counts.ActivatedEngineCount++;
-                if (burningPartIds?.Contains(part.PartInstanceId) ?? false)
-                    counts.BurningEngineCount++;
-
-                var kind = StageIconClassifier.Classify(def);
-                counts.EnginePartKindById[part.PartInstanceId] = kind;
-            }
-            else if (decouplerPartNames?.Contains(partName) ?? false)
-            {
-                counts.DecouplerCount++;
-                counts.DecouplerKind = StageIconClassifier.Classify(def);
-            }
-            else if (parachutePartNames?.Contains(partName) ?? false)
-            {
-                counts.ParachuteCount++;
-                counts.ParachutePartIds.Add(part.PartInstanceId);
-            }
-            else if (PartStagingEligibility.IsDeployableSolarPanel(def))
-            {
-                // Plan 1436: a deployable panel the player staged keeps its stage row (staging deploys it).
-                counts.DeployableCount++;
-            }
-            else if (part.JettisonOnly is null && part.JettisonedObjects is null // the released piece and a part that has let go have nothing left to fire
-                && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(def) is not null)
-            {
-                // Plan 1540: a part whose only stage action is letting go of named objects (a reactor's aeroshell panels) gets a decoupler-like card.
-                counts.JettisonCount++;
-            }
-        }
+        // Group all stageable parts by stage, tracking icon kind per part. Plan 1538: this grouping reads only the part list, the catalogue and the
+        // decoupler and parachute name sets, so it is kept per part list (a list is replaced, never edited); the lit and burning counts are read live below.
+        var partsByStage = GroupByStage(parts, partCatalogue, decouplerPartNames, parachutePartNames);
 
         if (partsByStage.Count == 0)
             return Array.Empty<StageStackRow>();
 
         // Build rows in reverse order (highest stage first)
-        var rows = new List<StageStackRow>();
-        foreach (var (stage, counts) in partsByStage.Reverse())
+        var rows = new List<StageStackRow>(partsByStage.Count);
+        for (var s = partsByStage.Count - 1; s >= 0; s--)
         {
+            var (stage, counts) = partsByStage[s];
+            var activatedEngineCount = 0;
+            var burningEngineCount = 0;
+            foreach (var engineId in counts.EnginePartIds)
+            {
+                if (activatedPartIds?.Contains(engineId) ?? false)
+                    activatedEngineCount++;
+                if (burningPartIds?.Contains(engineId) ?? false)
+                    burningEngineCount++;
+            }
+
             // Skip stages with no stageable parts
             if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0 && counts.DeployableCount == 0 && counts.JettisonCount == 0)
                 continue;
@@ -227,8 +190,8 @@ public static class StageStack
             {
                 Stage = stage,
                 EngineCount = counts.EnginePartIds.Count,
-                ActivatedEngineCount = counts.ActivatedEngineCount,
-                BurningEngineCount = counts.BurningEngineCount,
+                ActivatedEngineCount = activatedEngineCount,
+                BurningEngineCount = burningEngineCount,
                 DecouplerCount = counts.DecouplerCount,
                 ParachuteCount = counts.ParachuteCount,
                 FuelFraction = dropFraction,
@@ -239,6 +202,94 @@ public static class StageStack
         }
 
         return rows;
+    }
+
+    private sealed class GroupingEntry
+    {
+        public IReadOnlyDictionary<string, PartDefinition>? Catalogue;
+        public HashSet<string>? DecouplersCopy;
+        public HashSet<string>? ChutesCopy;
+        public List<(int Stage, StagePartCounts Counts)>? Groups;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, GroupingEntry> GroupingCache = new();
+
+    /// <summary>True when the set is the one the entry was built from, or has the same names (the caller may build a fresh set every frame).</summary>
+    private static bool SameNames(HashSet<string>? now, HashSet<string>? keptCopy)
+    {
+        if (now is null || keptCopy is null)
+            return now is null && keptCopy is null;
+        return keptCopy.Count == now.Count && keptCopy.SetEquals(now);
+    }
+
+    private static List<(int Stage, StagePartCounts Counts)> GroupByStage(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        HashSet<string>? decouplerPartNames,
+        HashSet<string>? parachutePartNames)
+    {
+        var entry = GroupingCache.GetValue(parts, static _ => new GroupingEntry());
+        lock (entry)
+        {
+            if (entry.Groups is not null && ReferenceEquals(entry.Catalogue, partCatalogue)
+                && SameNames(decouplerPartNames, entry.DecouplersCopy)
+                && SameNames(parachutePartNames, entry.ChutesCopy))
+                return entry.Groups;
+
+            var partsByStage = new SortedDictionary<int, StagePartCounts>();
+            foreach (var part in parts)
+            {
+                if (part.Stage is not int stage || stage < 0)
+                    continue;
+
+                if (!partsByStage.TryGetValue(stage, out var counts))
+                {
+                    counts = new StagePartCounts();
+                    partsByStage[stage] = counts;
+                }
+
+                var partName = part.PartName;
+                if (partName is null || !partCatalogue.TryGetValue(partName, out var def))
+                    continue;
+
+                // Classify the part: engine, decoupler, or parachute
+                if (IsEngine(def))
+                {
+                    counts.EnginePartIds.Add(part.PartInstanceId);
+                    counts.EnginePartKindById[part.PartInstanceId] = StageIconClassifier.Classify(def);
+                }
+                else if (decouplerPartNames?.Contains(partName) ?? false)
+                {
+                    counts.DecouplerCount++;
+                    counts.DecouplerKind = StageIconClassifier.Classify(def);
+                }
+                else if (parachutePartNames?.Contains(partName) ?? false)
+                {
+                    counts.ParachuteCount++;
+                    counts.ParachutePartIds.Add(part.PartInstanceId);
+                }
+                else if (PartStagingEligibility.IsDeployableSolarPanel(def))
+                {
+                    // Plan 1436: a deployable panel the player staged keeps its stage row (staging deploys it).
+                    counts.DeployableCount++;
+                }
+                else if (part.JettisonOnly is null && part.JettisonedObjects is null // the released piece and a part that has let go have nothing left to fire
+                    && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(def) is not null)
+                {
+                    // Plan 1540: a part whose only stage action is letting go of named objects (a reactor's aeroshell panels) gets a decoupler-like card.
+                    counts.JettisonCount++;
+                }
+            }
+
+            var list =new List<(int, StagePartCounts)>(partsByStage.Count);
+            foreach (var kv in partsByStage)
+                list.Add((kv.Key, kv.Value));
+            entry.Catalogue = partCatalogue;
+            entry.DecouplersCopy = decouplerPartNames is null ? null : new HashSet<string>(decouplerPartNames, StringComparer.Ordinal);
+            entry.ChutesCopy = parachutePartNames is null ? null : new HashSet<string>(parachutePartNames, StringComparer.Ordinal);
+            entry.Groups = list;
+            return list;
+        }
     }
 
     /// <summary>
@@ -270,7 +321,8 @@ public static class StageStack
         IReadOnlyDictionary<string, ParachuteState>? parachuteStates)
     {
         // Key: (kind, engineState, chuteState) → count
-        var groups = new Dictionary<(StageIconKind, EngineIconState, ChuteIconState, ChuteSafety?), int>();
+        // Plan 1538: a list in first-seen order (what the dictionary enumerated), a handful of entries, no LINQ.
+        var groups = new List<StageIconGroup>(4);
 
         // Engines: group by kind and state
         foreach (var (partId, kind) in counts.EnginePartKindById)
@@ -288,17 +340,13 @@ public static class StageStack
             else
                 state = EngineIconState.FiredIdle;
 
-            var key = (kind, state, ChuteIconState.Stowed, (ChuteSafety?)null);
-            groups.TryGetValue(key, out var c);
-            groups[key] = c + 1;
+            AddGroup(groups, kind, state, ChuteIconState.Stowed, null, 1);
         }
 
         // Decouplers: always NotFired (they have no state beyond fired/unfired)
         if (counts.DecouplerCount > 0)
         {
-            var key = (counts.DecouplerKind, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
-            groups.TryGetValue(key, out var c);
-            groups[key] = c + counts.DecouplerCount;
+            AddGroup(groups, counts.DecouplerKind, EngineIconState.NotFired, ChuteIconState.Stowed, null, counts.DecouplerCount);
         }
 
         // Parachutes: state from the vessel's chute states
@@ -327,44 +375,62 @@ public static class StageStack
                 chuteState = ChuteIconState.Armed;
             }
 
-            var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState, chuteSafety);
-            groups.TryGetValue(key, out var c);
-            groups[key] = c + 1;
+            AddGroup(groups, StageIconKind.Parachute, EngineIconState.NotFired, chuteState, chuteSafety, 1);
         }
 
         if (counts.JettisonCount > 0)
         {
             // Plan 1540: the panels leave sideways, so the radial decoupler's icon.
-            var key = (StageIconKind.DecouplerRadial, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
-            groups.TryGetValue(key, out var c);
-            groups[key] = c + counts.JettisonCount;
+            AddGroup(groups, StageIconKind.DecouplerRadial, EngineIconState.NotFired, ChuteIconState.Stowed, null, counts.JettisonCount);
         }
 
         if (counts.DeployableCount > 0)
         {
-            var key = (StageIconKind.Unknown, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
-            groups.TryGetValue(key, out var c);
-            groups[key] = c + counts.DeployableCount;
+            AddGroup(groups, StageIconKind.Unknown, EngineIconState.NotFired, ChuteIconState.Stowed, null, counts.DeployableCount);
         }
 
         if (groups.Count == 0)
             return Array.Empty<StageIconGroup>();
 
-        // Order: engines/boosters first, then decouplers, then chutes, then unknown.
-        var ordered = groups
-            .OrderBy(g => g.Key.Item1 switch
+        // Order: engines/boosters first, then decouplers, then chutes, then unknown (a stable insertion sort, as OrderBy was).
+        for (var i = 1; i < groups.Count; i++)
+        {
+            var item = groups[i];
+            var rank = IconRank(item.Kind);
+            var j = i - 1;
+            while (j >= 0 && IconRank(groups[j].Kind) > rank)
             {
-                StageIconKind.LiquidEngine => 0,
-                StageIconKind.SolidBooster => 1,
-                StageIconKind.DecouplerStack => 2,
-                StageIconKind.DecouplerRadial => 3,
-                StageIconKind.Parachute => 4,
-                _ => 5,
-            })
-            .Select(g => new StageIconGroup(g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Value, g.Key.Item4))
-            .ToList();
+                groups[j + 1] = groups[j];
+                j--;
+            }
+            groups[j + 1] = item;
+        }
 
-        return ordered;
+        return groups;
+    }
+
+    private static int IconRank(StageIconKind kind) => kind switch
+    {
+        StageIconKind.LiquidEngine => 0,
+        StageIconKind.SolidBooster => 1,
+        StageIconKind.DecouplerStack => 2,
+        StageIconKind.DecouplerRadial => 3,
+        StageIconKind.Parachute => 4,
+        _ => 5,
+    };
+
+    private static void AddGroup(List<StageIconGroup> groups, StageIconKind kind, EngineIconState engine, ChuteIconState chute, ChuteSafety? safety, int count)
+    {
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (g.Kind == kind && g.EngineState == engine && g.ChuteState == chute && g.Safety == safety)
+            {
+                groups[i] = g with { Count = g.Count + count };
+                return;
+            }
+        }
+        groups.Add(new StageIconGroup(kind, engine, chute, count, safety));
     }
 
     private static bool IsEngine(PartDefinition part)
@@ -465,8 +531,6 @@ public static class StageStack
     {
         public HashSet<string> EnginePartIds { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, StageIconKind> EnginePartKindById { get; } = new(StringComparer.Ordinal);
-        public int ActivatedEngineCount { get; set; }
-        public int BurningEngineCount { get; set; }
         public int DecouplerCount { get; set; }
         public StageIconKind DecouplerKind { get; set; } = StageIconKind.DecouplerStack;
         public int ParachuteCount { get; set; }
