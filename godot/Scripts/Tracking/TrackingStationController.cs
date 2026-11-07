@@ -8,6 +8,7 @@ using Periapsis.GodotHead.Map;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Contracts;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Tracking;
 
@@ -555,7 +556,7 @@ public sealed partial class TrackingStationController : Node
             waypoint.Description,
             parameter is null ? "" : _session.SurveyPlaceText(parameter),
             isTarget,
-            _session.World.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex ? "There is no vessel to target from" : null));
+            _session.World.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex ? Txt.Get("#PERI_tsc_no_vessel_to_target_from") : null));
     }
 
     /// <summary>"Open in Mission Control" of the selected waypoint's panel: the host leaves the station and shows the contract.</summary>
@@ -680,7 +681,7 @@ public sealed partial class TrackingStationController : Node
             return;
         var isFlag = row.Kind == Periapsis.Sim.World.VesselKind.Flag;
         var plaque = isFlag && row.Index >= 0 && row.Index < _session.World.Vessels.Count ? _session.World.Vessels[row.Index].PlaqueText ?? "" : "";
-        _renameDialog = new Ui.RenameDialog("Rename", _session.DialogText("#autoLOC_226963", "Site Name:"), isFlag ? _session.DialogText("#autoLOC_226969", "Plaque Text:") : null,
+        _renameDialog = new Ui.RenameDialog(Txt.Get("#PERI_ts_rename"),_session.DialogText("#autoLOC_226963", "Site Name:"), isFlag ? _session.DialogText("#autoLOC_226969", "Plaque Text:") : null,
             _session.DialogText("#autoLOC_226975", "OK"), _session.DialogText("#autoLOC_226976", "Cancel"), row.Name, plaque);
         _renameDialog.Confirmed += (name, newPlaque) =>
         {
@@ -695,7 +696,7 @@ public sealed partial class TrackingStationController : Node
             if (refusal is not null)
                 _view.ShowNotice(refusal);
             else
-                SaveEdit(index, "Renamed to " + VesselTypes.CleanName(name));
+                SaveEdit(index, Txt.Get("#PERI_tsc_renamed_to", VesselTypes.CleanName(name) ?? ""));
         };
         _renameDialog.Cancelled += CloseRenameDialog;
         _view.AddChild(_renameDialog);
@@ -728,7 +729,7 @@ public sealed partial class TrackingStationController : Node
             _view.ShowNotice(refusal);
             return;
         }
-        SaveEdit(row.Index, "Renamed to " + cleaned);
+        SaveEdit(row.Index, Txt.Get("#PERI_tsc_renamed_to", cleaned));
     }
 
     /// <summary>Gives the selected craft the type <paramref name="typeName"/>: the list, its filters and the map colours update at once.</summary>
@@ -764,12 +765,12 @@ public sealed partial class TrackingStationController : Node
             return;
         if (TrackingStationRules.Fly(row) is { } refusal)
         {
-            _view.ShowNotice("Cannot fly: " + refusal);
+            _view.ShowNotice(Txt.Get("#PERI_tsc_cannot_fly", refusal));
             return;
         }
         if (!row.IsControlled && _session.SwitchControlTo(row.Index) is { } failed)
         {
-            _view.ShowNotice("Cannot take control: " + failed);
+            _view.ShowNotice(Txt.Get("#PERI_tsc_cannot_take_control", failed));
             return;
         }
         FlyRequested?.Invoke();

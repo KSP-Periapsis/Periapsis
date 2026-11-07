@@ -5,6 +5,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.CommNet;
 using Periapsis.Sim.Math;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -61,10 +62,10 @@ public sealed partial class MapView
 
     private static string ModeText(NetworkOverlayMode mode) => mode switch
     {
-        NetworkOverlayMode.All => "Network: all links",
-        NetworkOverlayMode.Off => "Network: off",
-        NetworkOverlayMode.ActiveVessel => "Network: this vessel",
-        _ => "Network: active link",
+        NetworkOverlayMode.All => Txt.Get("#PERI_map_net_all"),
+        NetworkOverlayMode.Off => Txt.Get("#PERI_map_net_off"),
+        NetworkOverlayMode.ActiveVessel => Txt.Get("#PERI_map_net_vessel"),
+        _ => Txt.Get("#PERI_map_net_active"),
     };
 
     private void CreateNetworkUi()
@@ -77,12 +78,12 @@ public sealed partial class MapView
         Overlays.Register(new OverlayEntry
         {
             Id = NetworkOverlayId,
-            Group = "Network",
-            Label = "Communication links",
+            Group = Txt.Get("#PERI_map_group_network"),
+            Label = Txt.Get("#PERI_map_net_label"),
             Available = () => _session.CommNetEnabled && !StationMode, // the tracking station draws no network lines (plan 429)
             IsOn = () => _networkMode != NetworkOverlayMode.Off,
             Toggle = () => NetworkMode = NextMode(_networkMode),
-            Detail = () => ModeText(_networkMode) + " (press to change)",
+            Detail = () => Txt.Get("#PERI_map_net_detail", ModeText(_networkMode)),
         });
     }
 

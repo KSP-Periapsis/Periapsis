@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Periapsis.Sim.Scanning;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -87,15 +88,15 @@ void fragment() {
             return;
         var label = layer switch
         {
-            ScanMapLayer.Altimetry => "Scanned altimetry",
-            ScanMapLayer.Slope => "Scanned slope",
-            ScanMapLayer.Biome => "Scanned biomes",
-            _ => "Scanned " + resource,
+            ScanMapLayer.Altimetry => Txt.Get("#PERI_map_scan_altimetry"),
+            ScanMapLayer.Slope => Txt.Get("#PERI_map_scan_slope"),
+            ScanMapLayer.Biome => Txt.Get("#PERI_map_scan_biomes"),
+            _ => Txt.Get("#PERI_map_scan_resource", resource ?? ""),
         };
         Overlays.Register(new Ui.OverlayEntry
         {
             Id = id,
-            Group = "Scanned ground",
+            Group = Txt.Get("#PERI_map_group_scanned"),
             Label = label,
             Available = () => layer == ScanMapLayer.Resource ? resource is not null && _scanResourceAvailable.Contains(resource) : _scanAvailable.Contains(layer),
             IsOn = () => _scanLayer == layer && (layer != ScanMapLayer.Resource || _scanResource == resource),

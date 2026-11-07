@@ -9,6 +9,7 @@ using Periapsis.Sim.Math;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Robotics;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -167,15 +168,15 @@ public sealed partial class DemoFreePlaySession
     {
         var ci = CultureInfo.InvariantCulture;
         var unit = info.Unit;
-        var state = info.Overloaded ? string.Format(ci, "OVERLOADED ({0:0} % of its limit), holding", info.LoadRatio * 100.0)
-            : info.LoopLocked ? "locked by a loop"
-            : info.Locked ? "locked"
-            : !info.MotorOn ? "motor off"
-            : info.PowerCut ? "no power"
-            : info.Moving ? string.Format(ci, "moving to {0:0.0} {1} at {2:0.#} {1}/s, {3:0.00} EC/s", info.Target, unit, info.Speed, info.EcPerSecond)
-            : string.Format(ci, "holding, target {0:0.0} {1}", info.Target, unit);
-        var line = string.Format(ci, "Servo: {0:0.0} {1}, {2}", info.Coordinate, unit, state);
-        return info.LoadRatio >= JointConstants.LoadWarningRatio && !info.Overloaded ? string.Format(ci, "{0}, load {1:0} % of its limit", line, info.LoadRatio * 100.0) : line;
+        var state = info.Overloaded ? Txt.Get("#PERI_servo_overloaded", (info.LoadRatio * 100.0).ToString("0", ci))
+            : info.LoopLocked ? Txt.Get("#PERI_servo_loop_locked")
+            : info.Locked ? Txt.Get("#PERI_act_locked")
+            : !info.MotorOn ? Txt.Get("#PERI_servo_motor_off")
+            : info.PowerCut ? Txt.Get("#PERI_servo_no_power")
+            : info.Moving ? Txt.Get("#PERI_servo_moving", info.Target.ToString("0.0", ci) + " " + unit, info.Speed.ToString("0.#", ci) + " " + unit, info.EcPerSecond.ToString("0.00", ci))
+            : Txt.Get("#PERI_servo_holding", info.Target.ToString("0.0", ci) + " " + unit);
+        var line = Txt.Get("#PERI_servo_line", info.Coordinate.ToString("0.0", ci) + " " + unit, state);
+        return info.LoadRatio >= JointConstants.LoadWarningRatio && !info.Overloaded ? Txt.Get("#PERI_servo_load", line, (info.LoadRatio * 100.0).ToString("0", ci)) : line;
     }
 
     // ── Changing ──────────────────────────────────────────────────────────────────────
@@ -239,12 +240,12 @@ public sealed partial class DemoFreePlaySession
             return;
         var s = state.Settings;
         string? reason = isControlled ? null : ActionText.NotControlled;
-        actions.Add(new PartAction(ActionServoMoveToTarget, "Move to target", isControlled && !s.Locked, reason ?? (s.Locked ? "locked" : null)));
-        actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? "Unlock servo" : "Lock servo", isControlled, reason));
-        actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? "Motor off" : "Motor on", isControlled, reason));
-        actions.Add(new PartAction(ActionServoIncrement, "Target up", isControlled, reason));
-        actions.Add(new PartAction(ActionServoDecrement, "Target down", isControlled, reason));
-        actions.Add(new PartAction(ActionServoReverse, s.Inverted ? "Direction: reversed" : "Direction: normal", isControlled, reason));
+        actions.Add(new PartAction(ActionServoMoveToTarget, Txt.Get("#PERI_act_servo_move"), isControlled && !s.Locked, reason ?? (s.Locked ? Txt.Get("#PERI_act_locked") : null)));
+        actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? Txt.Get("#PERI_act_servo_unlock") : Txt.Get("#PERI_act_servo_lock"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? Txt.Get("#PERI_act_motor_off") : Txt.Get("#PERI_act_motor_on"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoIncrement, Txt.Get("#PERI_act_target_up"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoDecrement, Txt.Get("#PERI_act_target_down"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoReverse, s.Inverted ? Txt.Get("#PERI_act_dir_reversed") : Txt.Get("#PERI_act_dir_normal"), isControlled, reason));
     }
 
     // ── Spawn ─────────────────────────────────────────────────────────────────────────

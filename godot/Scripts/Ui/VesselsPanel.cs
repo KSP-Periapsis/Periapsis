@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -156,15 +157,15 @@ public sealed partial class VesselsPanel : DraggablePanel
 
         var buttons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var index = row.Index;
-        var switchButton = UiKit.ActionButton("Switch", "Take control of this vessel");
+        var switchButton = UiKit.ActionButton(Txt.Get("#PERI_al_switch"), Txt.Get("#PERI_vp_switch_tip"));
         switchButton.Name = "SwitchBtn";
         switchButton.Disabled = !row.CanSwitch;
         switchButton.Pressed += () =>
         {
             if (_session.SwitchControlTo(index) is { } failed)
-                Message?.Invoke("Cannot take control: " + failed);
+                Message?.Invoke(Txt.Get("#PERI_tsc_cannot_take_control", failed));
         };
-        var targetButton = UiKit.ActionButton(row.IsTarget ? "Untarget" : "Target", "Make this vessel the target (Y cycles)");
+        var targetButton = UiKit.ActionButton(row.IsTarget ? Txt.Get("#PERI_vp_untarget") : Txt.Get("#PERI_sim_target"), Txt.Get("#PERI_vp_target_tip"));
         targetButton.Name = "TargetBtn";
         targetButton.Disabled = !row.CanTarget;
         var wasTarget = row.IsTarget;
@@ -176,7 +177,7 @@ public sealed partial class VesselsPanel : DraggablePanel
                 return;
             }
             if (_session.SetTarget(index) is { } failed)
-                Message?.Invoke("Cannot target: " + failed);
+                Message?.Invoke(Txt.Get("#PERI_vp_cannot_target", failed));
         };
         buttons.AddChild(switchButton);
         buttons.AddChild(targetButton);

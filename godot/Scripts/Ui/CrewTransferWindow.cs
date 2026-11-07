@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -46,7 +47,7 @@ public sealed partial class CrewTransferWindow : DraggablePanel
         column.AddChild(UiKit.TitleBar(this, "TRANSFER CREW", out var close));
         close.Pressed += () => Finished?.Invoke(this);
         // The original's words: "Select a part to transfer <name> to".
-        _prompt = UiKit.Text("Select a part to transfer " + crewName + " to", UiTheme.FontBody, UiTheme.TextDim);
+        _prompt = UiKit.Text(Txt.Get("#PERI_ctw_select_part", crewName),UiTheme.FontBody, UiTheme.TextDim);
         _prompt.Name = "Prompt";
         // A wrapping label needs a width to wrap at, or its height is worked out for no width at all and the window grows tall.
         _prompt.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -98,7 +99,7 @@ public sealed partial class CrewTransferWindow : DraggablePanel
         _buttons.Clear();
         if (targets.Count == 0)
         {
-            var none = UiKit.Text("No other part has seats.", UiTheme.FontBody, UiTheme.TextDim);
+            var none = UiKit.Text(Txt.Get("#PERI_ctw_none"),UiTheme.FontBody, UiTheme.TextDim);
             none.Name = "None";
             _rows.AddChild(none);
         }
@@ -107,7 +108,7 @@ public sealed partial class CrewTransferWindow : DraggablePanel
             var refusal = _session.CrewTransferRefusal(VesselIndex, _crewName, target.PartId);
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-            var button = UiKit.ActionButton(target.Title, refusal ?? "Move " + _crewName + " to " + target.Title);
+            var button = UiKit.ActionButton(target.Title, refusal ?? Txt.Get("#PERI_ctw_move_tip", _crewName, target.Title));
             button.Name = "To_" + target.PartId;
             button.Disabled = refusal is not null;
             var partId = target.PartId;

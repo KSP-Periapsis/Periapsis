@@ -367,7 +367,7 @@ public partial class Boot : Node3D
     private int _readyFrames;
     private double _readyWaited;
 
-    /// <summary>True from the end of the load until <see cref=Txt.Get("#PERI_ed_ready")/> was called (the harness reads it).</summary>
+    /// <summary>True from the end of the load until <c>Ready</c> was called (the harness reads it).</summary>
     public bool AwaitingReady => _loadComplete && _loadingHold;
 
     /// <summary>True once the load is done and the scene was ready to use (a loaded flight or hub the player can act in).</summary>
@@ -412,7 +412,7 @@ public partial class Boot : Node3D
     /// <summary>
     /// Plan 420: the scene is ready to use when the staged load is done, three frames have been posed, the space centre's buildings and collision are built (when the install has them) and the
     /// ground terrain under the camera has settled. Called every frame from the end of the load until it is true; then the load timeline is closed, the hold on the session and the keys is
-    /// let go and <see cref=Txt.Get("#PERI_ed_ready")/> is called (the boot flow takes the loading screen away). In a scripted run (no loading screen) it only closes the timeline.
+    /// let go and <c>Ready</c> is called (the boot flow takes the loading screen away). In a scripted run (no loading screen) it only closes the timeline.
     /// </summary>
     private void WatchReady(double delta)
     {
@@ -658,7 +658,7 @@ public partial class Boot : Node3D
             resumeContent = readTask.GetAwaiter().GetResult();
             if (resumeContent is null)
             {
-                Leave($"Resume failed: {Request?.GameSlug}/{resumePoint} could not be read");
+                Leave(Txt.Get("#PERI_boot_resume_unreadable", Request?.GameSlug + "/" + resumePoint));
                 yield break;
             }
         }
@@ -773,7 +773,7 @@ public partial class Boot : Node3D
                 catch (Exception ex)
                 {
                     GD.PushError($"[Periapsis.Godot] resume failed: {ex.GetType().Name}: {ex.Message}");
-                    Leave($"Resume failed: {Request!.GameSlug}/{resumePoint}: {ex.Message}");
+                    Leave(Txt.Get("#PERI_boot_resume_failed", Request!.GameSlug + "/" + resumePoint, ex.Message));
                     yield break;
                 }
             }
@@ -1923,7 +1923,8 @@ public partial class Boot : Node3D
         foreach (var editor in _editors.Values)
             editor.RefreshLimits();
         _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Good,
-            HubFacilityRules.DisplayName(building) + " is now level " + level.ToString(CultureInfo.InvariantCulture), "Funds in hand: " + (_session.Funds is { } funds ? DemoFreePlaySession.FundsText(funds.Balance) : "none") + ".", toast: true);
+            Txt.Get("#PERI_boot_facility_level", HubFacilityRules.DisplayName(building), level.ToString(CultureInfo.InvariantCulture)),
+            Txt.Get("#PERI_boot_funds_in_hand", _session.Funds is { } funds ? DemoFreePlaySession.FundsText(funds.Balance) : Txt.Get("#PERI_boot_none")), toast: true);
         GD.Print($"[Periapsis.Godot] facility {building} is now level {level}");
     }
 

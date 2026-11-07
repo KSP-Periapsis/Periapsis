@@ -98,7 +98,7 @@ public sealed partial class CraftPicker : Control
         {
             var siteRow = new HBoxContainer();
             siteRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-            var siteLabel = UiKit.Text("Launch site", UiTheme.FontBody, UiTheme.TextDim);
+            var siteLabel = UiKit.Text(Txt.Get("#PERI_cp_launch_site"), UiTheme.FontBody, UiTheme.TextDim);
             siteLabel.VerticalAlignment = VerticalAlignment.Center;
             siteRow.AddChild(siteLabel);
             _siteChoice = new OptionButton { Name = "LaunchSite", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None };
@@ -113,9 +113,9 @@ public sealed partial class CraftPicker : Control
         // Plan 327: two tabs instead of one long list: "Own" (the game's craft for this building) and "Stock" (the install's).
         var tabs = new HBoxContainer();
         tabs.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        foreach (var (source, caption) in new[] { (CraftSource.Game, "Own"), (CraftSource.Install, "Stock") })
+        foreach (var (source, caption, shown) in new[] { (CraftSource.Game, "Own", Txt.Get("#PERI_cp_own")), (CraftSource.Install, "Stock", Txt.Get("#PERI_pi_origin_stock")) })
         {
-            var tab = UiKit.ActionButton(caption);
+            var tab = UiKit.ActionButton(shown);
             tab.Name = caption + "Tab";
             tab.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             tab.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
@@ -131,8 +131,8 @@ public sealed partial class CraftPicker : Control
         list.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var (source, text) in new[]
         {
-            (CraftSource.Game, "No craft of your own here. Build one in the assembly building."),
-            (CraftSource.Install, "No stock craft here."),
+            (CraftSource.Game, Txt.Get("#PERI_cp_no_own")),
+            (CraftSource.Install, Txt.Get("#PERI_cp_no_stock")),
         })
         {
             var empty = UiKit.Text(text, UiTheme.FontBody, UiTheme.TextDim);
@@ -153,7 +153,7 @@ public sealed partial class CraftPicker : Control
         scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.PickerListHeight));
         column.AddChild(scroll);
 
-        var cancel = UiKit.ActionButton("Cancel");
+        var cancel = UiKit.ActionButton(Txt.Get("#PERI_menu_cancel"));
         cancel.Name = "Cancel";
         cancel.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
         cancel.Pressed += Cancel;
@@ -345,7 +345,7 @@ public sealed partial class CraftPicker : Control
         name.MouseFilter = MouseFilterEnum.Ignore;
         row.AddChild(name);
         var meta = UiKit.Text(
-            (entry.Source == CraftSource.Game ? "Game" : "Install") + "   " + entry.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            (entry.Source == CraftSource.Game ? Txt.Get("#PERI_cp_src_game") : Txt.Get("#PERI_cp_src_install")) + "   " + entry.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             UiTheme.FontCaption, UiTheme.TextDim);
         meta.VerticalAlignment = VerticalAlignment.Center;
         meta.MouseFilter = MouseFilterEnum.Ignore;

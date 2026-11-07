@@ -113,6 +113,7 @@ public partial class BootFlow : Node
         JitTrace.StartIfRequested(); // plan 456
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
+        Ui.UiFonts.Install(); // plan 1546: the bundled CJK fallback behind the default font
         Periapsis.Data.Localization.LocalizationDictionary.LanguageOverride = ReadArg("-language"); // plan 1461: a check's language; the install's own is the rule
         Periapsis.Data.Localization.LocalizationDictionary.SelectActiveLanguage(""); // the override or PERIAPSIS_LANGUAGE now, the picker included
         _settingsPath = ReadArg("-content-settings");

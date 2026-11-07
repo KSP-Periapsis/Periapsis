@@ -10,6 +10,7 @@ using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Robotics;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -124,17 +125,17 @@ public sealed partial class DemoFreePlaySession
     public static string RotorLineText(RotorInfo info)
     {
         var ci = CultureInfo.InvariantCulture;
-        var state = info.Braked ? "brake on"
-            : !info.MotorOn ? "motor off"
-            : info.PowerCut ? "no power"
-            : info.Starved ? "starved of fuel or air"
-            : System.Math.Abs(info.TargetRpm) < 0.5 ? "idle"
-            : string.Format(ci, "target {0:0} rpm", info.TargetRpm);
-        var line = string.Format(ci, "Rotor: {0:0} rpm, {1}", info.Rpm, state);
+        var state = info.Braked ? Txt.Get("#PERI_rotor_brake_on")
+            : !info.MotorOn ? Txt.Get("#PERI_servo_motor_off")
+            : info.PowerCut ? Txt.Get("#PERI_servo_no_power")
+            : info.Starved ? Txt.Get("#PERI_rotor_starved")
+            : System.Math.Abs(info.TargetRpm) < 0.5 ? Txt.Get("#PERI_rotor_idle")
+            : Txt.Get("#PERI_rotor_target", info.TargetRpm.ToString("0", ci));
+        var line = Txt.Get("#PERI_rotor_line", info.Rpm.ToString("0", ci), state);
         if (info.EcPerSecond > 0)
-            line += string.Format(ci, ", {0:0.00} EC/s", info.EcPerSecond);
+            line += Txt.Get("#PERI_line_ec", info.EcPerSecond.ToString("0.00", ci));
         if (info.Blades > 0)
-            line += string.Format(ci, ", {0} blades at {1:0} % pitch, thrust {2:0.0} kN", info.Blades, info.Pitch * 100.0, info.Thrust / 1000.0);
+            line += Txt.Get("#PERI_rotor_blades", info.Blades.ToString(ci), (info.Pitch * 100.0).ToString("0", ci), (info.Thrust / 1000.0).ToString("0.0", ci));
         return line;
     }
 
@@ -531,14 +532,14 @@ public sealed partial class DemoFreePlaySession
             return;
         var s = state.Settings;
         string? reason = isControlled ? null : ActionText.NotControlled;
-        actions.Add(new PartAction(ActionServoMoveToTarget, "Spin up", isControlled, reason));
-        actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? "Brake off" : "Brake on", isControlled, reason));
-        actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? "Motor off" : "Motor on", isControlled, reason));
-        actions.Add(new PartAction(ActionServoIncrement, "RPM target up", isControlled, reason));
-        actions.Add(new PartAction(ActionServoDecrement, "RPM target down", isControlled, reason));
-        actions.Add(new PartAction(ActionServoReverse, s.Inverted ? "Direction: reversed" : "Direction: normal", isControlled, reason));
-        actions.Add(new PartAction(ActionRotorPitchUp, "Blade pitch up", isControlled, reason));
-        actions.Add(new PartAction(ActionRotorPitchDown, "Blade pitch down", isControlled, reason));
+        actions.Add(new PartAction(ActionServoMoveToTarget, Txt.Get("#PERI_act_rotor_spin_up"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoToggleLock, s.Locked ? Txt.Get("#PERI_act_rotor_brake_off") : Txt.Get("#PERI_act_rotor_brake_on"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoToggleMotor, s.MotorOn ? Txt.Get("#PERI_act_motor_off") : Txt.Get("#PERI_act_motor_on"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoIncrement, Txt.Get("#PERI_act_rotor_rpm_up"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoDecrement, Txt.Get("#PERI_act_rotor_rpm_down"), isControlled, reason));
+        actions.Add(new PartAction(ActionServoReverse, s.Inverted ? Txt.Get("#PERI_act_dir_reversed") : Txt.Get("#PERI_act_dir_normal"), isControlled, reason));
+        actions.Add(new PartAction(ActionRotorPitchUp, Txt.Get("#PERI_act_rotor_pitch_up"), isControlled, reason));
+        actions.Add(new PartAction(ActionRotorPitchDown, Txt.Get("#PERI_act_rotor_pitch_down"), isControlled, reason));
     }
 
     private string? ExecuteRotorAction(int vesselIndex, string partInstanceId, string actionId, ServoPart part)

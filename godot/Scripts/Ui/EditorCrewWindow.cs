@@ -8,6 +8,7 @@ using System.Text;
 using Godot;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -76,7 +77,7 @@ public sealed partial class EditorCrewWindow : Control
 
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        column.AddChild(UiKit.Text("Crew", UiTheme.FontHeading));
+        column.AddChild(UiKit.Text(Txt.Get("#PERI_ed_crew"), UiTheme.FontHeading));
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_status);
         column.AddChild(UiKit.HorizontalDivider());
@@ -99,12 +100,12 @@ public sealed partial class EditorCrewWindow : Control
         pickScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.EditorCrewListHeight));
         pickScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
         _pick.AddChild(pickScroll);
-        var cancel = UiKit.ActionButton("Cancel", "Keep the seat as it is");
+        var cancel = UiKit.ActionButton(Txt.Get("#PERI_menu_cancel"), Txt.Get("#PERI_ecw_cancel_tip"));
         cancel.Name = "PickCancel";
         cancel.Pressed += ClosePick;
         _pick.AddChild(cancel);
         column.AddChild(_pick);
-        _reset = UiKit.ActionButton("Back to the default fill", "Clear every seat choice");
+        _reset = UiKit.ActionButton(Txt.Get("#PERI_ecw_reset"), Txt.Get("#PERI_ecw_reset_tip"));
         _reset.Name = "ResetCrew";
         _reset.Pressed += () =>
         {
@@ -200,7 +201,7 @@ public sealed partial class EditorCrewWindow : Control
             }
         }
         if (parts.Count == 0)
-            _list.AddChild(UiKit.Text("No part of this craft has seats.", UiTheme.FontBody, UiTheme.TextDim));
+            _list.AddChild(UiKit.Text(Txt.Get("#PERI_ecw_no_seats"),UiTheme.FontBody, UiTheme.TextDim));
         UpdateStatus();
     }
 
@@ -225,12 +226,12 @@ public sealed partial class EditorCrewWindow : Control
             child.QueueFree();
         }
         _pickButtons.Clear();
-        var part = partIndex < _draft().Entries.Count ? _displayName(_draft().Entries[partIndex].PartName) : "seat";
-        _pickTitle.Text = $"Who sits in {part}, seat {seatIndex + 1}?";
+        var part = partIndex < _draft().Entries.Count ? _displayName(_draft().Entries[partIndex].PartName) : Txt.Get("#PERI_ecw_seat");
+        _pickTitle.Text = Txt.Get("#PERI_ecw_who_sits", part, (seatIndex + 1).ToString(CultureInfo.InvariantCulture));
         var current = crew.SeatsOf(partIndex, capacity)[seatIndex];
         foreach (var choice in crew.Options(partIndex, seatIndex))
         {
-            var label = choice == EditorCrewAssignment.Auto ? "Default fill" : choice == EditorCrewAssignment.Empty ? "Empty seat" : crew.Describe(choice);
+            var label = choice == EditorCrewAssignment.Auto ? Txt.Get("#PERI_ecw_default_fill") : choice == EditorCrewAssignment.Empty ? Txt.Get("#PERI_ecw_empty_seat") :crew.Describe(choice);
             var option = UiKit.ActionButton((choice == current ? "> " : "") + label);
             option.Name = "Pick_" + choice;
             var picked = choice;
@@ -272,7 +273,7 @@ public sealed partial class EditorCrewWindow : Control
     {
         var chosen = _crew().Chosen;
         if (_status is not null)
-            _status.Text = chosen ? "Crew: as chosen" : "Crew: default fill";
+            _status.Text = chosen ? Txt.Get("#PERI_ecw_status_chosen") : Txt.Get("#PERI_ecw_status_default");
         if (_reset is not null)
             _reset.Visible = chosen;
     }

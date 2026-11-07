@@ -7,6 +7,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -67,7 +68,7 @@ public sealed partial class MapView
             _targetMenu.OpenAt(position, waypoint.NumberedTitle + ", " + waypoint.SiteText.ToLowerInvariant(),
                 _session.TargetWaypoint is { } held && held.ContractId == contractId && held.ParameterId == parameterId,
                 () => _session.SetTargetWaypoint(contractId, parameterId), () => _session.ClearTarget(),
-                new[] { new TargetMenu.Entry("Focus", "Centre the map on its body", () => FocusBody(waypoint.BodyId)) });
+                new[] { new TargetMenu.Entry(Txt.Get("#PERI_map_focus"), Txt.Get("#PERI_map_focus_body_tip"),() => FocusBody(waypoint.BodyId)) });
             return;
         }
         if (pick.Kind == TargetKind.Body)
@@ -81,18 +82,18 @@ public sealed partial class MapView
         {
             if (pick.Id < 0 || pick.Id >= _session.World.Vessels.Count)
                 return;
-            name = string.IsNullOrEmpty(_session.World.Vessels[pick.Id].Vessel.Name) ? "Vessel " + pick.Id : _session.World.Vessels[pick.Id].Vessel.Name!;
+            name = string.IsNullOrEmpty(_session.World.Vessels[pick.Id].Vessel.Name) ? Txt.Get("#PERI_map_vessel_n", pick.Id.ToString(CultureInfo.InvariantCulture)) : _session.World.Vessels[pick.Id].Vessel.Name!;
             isTarget = _session.TargetVesselIndex == pick.Id;
             set = () => _session.SetTarget(pick.Id);
             focus = () => FocusVessel(pick.Id);
             // Plan 1300: the same switch the flight view's menu, the vessel list and the tracking station use; a refusal shows as a disabled entry with its reason.
             var index = pick.Id;
             var refusal = _session.SwitchRefusal(index);
-            switchEntry = new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => SwitchToVessel(index), refusal is null);
+            switchEntry = new TargetMenu.Entry(Txt.Get("#PERI_map_switch_to_vessel"), refusal ?? Txt.Get("#PERI_vp_switch_tip"),() => SwitchToVessel(index), refusal is null);
         }
         _menu.Close();
         _pathMenu.Close();
-        var entries = new List<TargetMenu.Entry> { new("Focus", "Centre the map on this", focus) };
+        var entries = new List<TargetMenu.Entry> { new(Txt.Get("#PERI_map_focus"), Txt.Get("#PERI_map_focus_this_tip"), focus) };
         if (switchEntry is { } entry)
             entries.Add(entry);
         _targetMenu.OpenAt(position, name, isTarget, set, () => _session.ClearTarget(), entries);

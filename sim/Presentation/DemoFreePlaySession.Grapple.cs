@@ -8,6 +8,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -118,13 +119,13 @@ public sealed partial class DemoFreePlaySession
         if (!IsGrappleUnit(vesselIndex, partInstanceId))
             return;
         var latched = IsGrappleLatched(vesselIndex, partInstanceId);
-        actions.Add(new PartAction(ActionGrappleRelease, "Release", isControlled && latched,
-            !isControlled ? ActionText.NotControlled : !latched ? "holding nothing" : null));
+        actions.Add(new PartAction(ActionGrappleRelease, Txt.Get("#PERI_act_grapple_release"), isControlled && latched,
+            !isControlled ? ActionText.NotControlled : !latched ? Txt.Get("#PERI_act_grapple_holds_nothing") : null));
         var mounted = TryFindPart(entry, partInstanceId, out var part) && part.ParentInstanceId is not null
             && !string.Equals(GrappleCapture.LatchCutId(entry.AssemblyParts, entry.DockedNames, partInstanceId), partInstanceId, StringComparison.Ordinal);
-        actions.Add(new PartAction(ActionGrappleDecouple, "Decouple node", isControlled && mounted,
-            !isControlled ? ActionText.NotControlled : !mounted ? "not mounted on a part" : null));
-        actions.Add(new PartAction(ActionGrappleFreePivot, GrappleFreePivotOf(vesselIndex, partInstanceId) ? "Lock pivot" : "Free pivot",
+        actions.Add(new PartAction(ActionGrappleDecouple, Txt.Get("#PERI_act_grapple_decouple"), isControlled && mounted,
+            !isControlled ? ActionText.NotControlled : !mounted ? Txt.Get("#PERI_act_grapple_not_mounted") : null));
+        actions.Add(new PartAction(ActionGrappleFreePivot, GrappleFreePivotOf(vesselIndex, partInstanceId) ? Txt.Get("#PERI_act_grapple_lock_pivot") : Txt.Get("#PERI_act_grapple_free_pivot"),
             isControlled, isControlled ? null : ActionText.NotControlled));
     }
 

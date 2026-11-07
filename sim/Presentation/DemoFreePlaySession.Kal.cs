@@ -8,6 +8,7 @@ using Periapsis.Sim.Messages;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Robotics;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -190,18 +191,25 @@ public sealed partial class DemoFreePlaySession
 
     private double KalEcRate(string partName) => DefinitionByName(partName)?.Robotics?.Controller?.ElectricChargeRate ?? 0.0;
 
+    private static string KalModeWord(KalMode mode) => mode switch
+    {
+        KalMode.Loop => Txt.Get("#PERI_kal_m_repeat"),
+        KalMode.PingPong => Txt.Get("#PERI_kal_m_ping_pong"),
+        _ => Txt.Get("#PERI_kal_m_once"),
+    };
+
     /// <summary>The KAL line of a part window: "KAL: playing 3.2 of 10.0 s (repeat, 100 %), 4 tracks, 0.10 EC/s".</summary>
     public static string KalLineText(KalInfo info)
     {
         var ci = CultureInfo.InvariantCulture;
-        var mode = info.Mode switch { KalMode.Loop => "repeat", KalMode.PingPong => "ping-pong", _ => "once" };
-        var state = info.NoPower ? "no power, frozen"
-            : info.Run switch { KalRun.Playing => info.Direction < 0 ? "playing in reverse" : "playing", KalRun.Paused => "paused", _ => "stopped" };
-        var line = string.Format(ci, "KAL: {0} {1:0.0} of {2:0.0} s ({3}, {4:0} %), {5} track{6}", state, info.PlayHead, info.Duration, mode, info.Speed * 100.0, info.Tracks, info.Tracks == 1 ? string.Empty : "s");
+        var mode = KalModeWord(info.Mode);
+        var state = info.NoPower ? Txt.Get("#PERI_kal_frozen")
+            : info.Run switch { KalRun.Playing => info.Direction < 0 ? Txt.Get("#PERI_kal_playing_in_reverse") : Txt.Get("#PERI_kal_playing"), KalRun.Paused => Txt.Get("#PERI_kal_paused"), _ => Txt.Get("#PERI_kal_stopped") };
+        var line = Txt.Get("#PERI_kal_line", state, info.PlayHead.ToString("0.0", ci), info.Duration.ToString("0.0", ci), mode, (info.Speed * 100.0).ToString("0", ci), info.Tracks.ToString(ci));
         if (info.Missing > 0)
-            line += string.Format(ci, ", {0} skipped (part gone)", info.Missing);
+            line += Txt.Get("#PERI_kal_line_skipped", info.Missing.ToString(ci));
         if (info.EcPerSecond > 0)
-            line += string.Format(ci, ", {0:0.00} EC/s", info.EcPerSecond);
+            line += Txt.Get("#PERI_line_ec", info.EcPerSecond.ToString("0.00", ci));
         return line;
     }
 
@@ -265,13 +273,13 @@ public sealed partial class DemoFreePlaySession
             return;
         string? reason = isControlled ? null : ActionText.NotControlled;
         var playing = kal.Run == KalRun.Playing;
-        actions.Add(new PartAction(ActionKalToggle, playing ? "Pause" : kal.Run == KalRun.Paused ? "Resume" : "Play", isControlled, reason));
-        actions.Add(new PartAction(ActionKalPlayForward, "Play forward", isControlled, reason));
-        actions.Add(new PartAction(ActionKalPlayReverse, "Play in reverse", isControlled, reason));
+        actions.Add(new PartAction(ActionKalToggle, playing ? Txt.Get("#PERI_kal_pause") : kal.Run == KalRun.Paused ? Txt.Get("#PERI_act_kal_resume") : Txt.Get("#PERI_kal_play"), isControlled, reason));
+        actions.Add(new PartAction(ActionKalPlayForward, Txt.Get("#PERI_act_kal_play_forward"), isControlled, reason));
+        actions.Add(new PartAction(ActionKalPlayReverse, Txt.Get("#PERI_act_kal_play_reverse"), isControlled, reason));
         var canStop = kal.Run != KalRun.Stopped || kal.PlayHead > 0.0;
-        actions.Add(new PartAction(ActionKalStop, "Stop", isControlled && canStop, reason ?? (canStop ? null : "already stopped")));
-        actions.Add(new PartAction(ActionKalToggleLoopMode, "Loop: " + (kal.Program.Mode switch { KalMode.Loop => "repeat", KalMode.PingPong => "ping-pong", _ => "once" }), isControlled, reason));
-        actions.Add(new PartAction(ActionKalOpenEditor, "Open KAL editor", true, null));
+        actions.Add(new PartAction(ActionKalStop, Txt.Get("#PERI_kal_stop"), isControlled && canStop, reason ?? (canStop ? null : Txt.Get("#PERI_act_kal_already_stopped"))));
+        actions.Add(new PartAction(ActionKalToggleLoopMode, Txt.Get("#PERI_act_kal_loop", KalModeWord(kal.Program.Mode)), isControlled, reason));
+        actions.Add(new PartAction(ActionKalOpenEditor, Txt.Get("#PERI_act_kal_open_editor"), true, null));
     }
 
     private Dictionary<string, ServoPart> KalTargetsFor(IReadOnlyList<CraftAssemblyPart> parts)
@@ -331,7 +339,7 @@ public sealed partial class DemoFreePlaySession
         var ids = new HashSet<string>(parts.Select(p => p.PartInstanceId), StringComparer.Ordinal);
         var missing = kal.Program.Missing(ids.Contains);
         if (missing.Count > 0)
-            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, "KAL tracks skipped", missing.Count + (missing.Count == 1 ? " track names" : " tracks name") + " a part that is no longer on the vessel; the rest play.");
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Txt.Get("#PERI_kal_skipped_title"), Txt.Get("#PERI_kal_skipped_text", missing.Count.ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>

@@ -135,7 +135,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !IsBroken(World.Vessels[vesselIndex], partInstanceId))
             return;
         var why = RepairRefusal(vesselIndex, partInstanceId);
-        actions.Add(new PartAction(ActionRepairPart, "Repair", why is null, why));
+        actions.Add(new PartAction(ActionRepairPart, Periapsis.Data.Localization.OwnText.Get("#PERI_act_repair"), why is null, why));
     }
 
     /// <summary>

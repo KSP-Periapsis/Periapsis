@@ -70,14 +70,24 @@ public static class ActionGroups
     /// <summary>The label a head shows for a single group ("Custom 03").</summary>
     public static string Label(ActionGroupFlags group) =>
         group >= ActionGroupFlags.Custom01 && group <= ActionGroupFlags.Custom10
-            ? "Custom " + group.ToString().Substring(6)
-            : group.ToString();
+            ? Periapsis.Data.Localization.OwnText.Get("#PERI_ag_custom", group.ToString().Substring(6))
+            : group switch
+            {
+                ActionGroupFlags.Stage => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_stage"),
+                ActionGroupFlags.Gear => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_gear"),
+                ActionGroupFlags.Light => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_light"),
+                ActionGroupFlags.RCS => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_rcs"),
+                ActionGroupFlags.SAS => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_sas"),
+                ActionGroupFlags.Brakes => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_brakes"),
+                ActionGroupFlags.Abort => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_abort"),
+                _ => group.ToString(),
+            };
 
     /// <summary>The label list of a flag set ("Light, Custom 02"), or "None".</summary>
     public static string Labels(ActionGroupFlags flags)
     {
         if (flags == ActionGroupFlags.None)
-            return "None";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_ag_none");
         var sb = new StringBuilder();
         foreach (var g in All)
             if ((flags & g) != 0)

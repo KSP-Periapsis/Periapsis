@@ -248,11 +248,11 @@ public sealed partial class DemoFreePlaySession
         if (IsWorldItem(vesselIndex)) // inventory step 6
         {
             var takeWhy = TakeItemRefusal(vesselIndex);
-            actions.Add(new PartAction(ActionTakeItem, "Take", takeWhy is null, takeWhy));
+            actions.Add(new PartAction(ActionTakeItem, Periapsis.Data.Localization.OwnText.Get("#PERI_act_take_item"), takeWhy is null, takeWhy));
         }
         if (entry.ParachuteStates is not { } chutes || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
             return;
-        actions.Add(new PartAction(ActionRepackChute, "Repack parachute", RepackRefusal(vesselIndex, partInstanceId) is null, RepackRefusal(vesselIndex, partInstanceId)));
+        actions.Add(new PartAction(ActionRepackChute, Periapsis.Data.Localization.OwnText.Get("#PERI_act_repack_chute"), RepackRefusal(vesselIndex, partInstanceId) is null, RepackRefusal(vesselIndex, partInstanceId)));
     }
 
     /// <summary>Why the controlled person cannot repack the parachute <paramref name="partInstanceId"/> of vessel <paramref name="vesselIndex"/>, or null when they can (a used chute, within reach, level 1).</summary>

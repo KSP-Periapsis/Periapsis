@@ -12,6 +12,7 @@ using Periapsis.Sim.Physics;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.Science;
 using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -899,12 +900,12 @@ public sealed partial class DemoFreePlaySession
         {
             if (IsTransmittingThrough(vesselIndex, partInstanceId))
             {
-                actions.Add(new PartAction(ActionScienceTransmitAllCancel, "Cancel", true, null)); // plan 793: stops the queue
+                actions.Add(new PartAction(ActionScienceTransmitAllCancel, Txt.Get("#PERI_act_cancel"), true, null)); // plan 793: stops the queue
             }
             else
             {
                 var allWhy = TransmitAllRefusal(vesselIndex, partInstanceId);
-                actions.Add(new PartAction(ActionScienceTransmitAll, "Transmit all", allWhy is null, allWhy));
+                actions.Add(new PartAction(ActionScienceTransmitAll, Txt.Get("#PERI_act_sci_transmit_all"), allWhy is null, allWhy));
             }
         }
         if (!HasScienceModules(partName))
@@ -923,22 +924,22 @@ public sealed partial class DemoFreePlaySession
             // hideUIwhenUnavailable: a button that can never work here is not drawn at all.
             var hidden = m.HideUiWhenUnavailable && (SituationRefusal(def, m) is not null || actor == ScienceActor.None);
             if (!hidden && (actor != ScienceActor.None || runWhy is null))
-                actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, "Run " + def.Title) + ScienceRemainingBadge(ExperimentScienceRemaining(vesselIndex, partInstanceId, k)), runWhy is null, runWhy));
+                actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, Txt.Get("#PERI_act_sci_run", def.Title)) + ScienceRemainingBadge(ExperimentScienceRemaining(vesselIndex, partInstanceId, k)), runWhy is null, runWhy));
             if (ms.Data is not null)
             {
-                actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, "Review data"), actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
+                actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, Txt.Get("#PERI_act_sci_review")), actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
                 if (actor is ScienceActor.Outside or ScienceActor.Self && m.DataIsCollectable)
                 {
                     var takeWhy = (actor == ScienceActor.Outside ? ReachRefusal(vesselIndex, partInstanceId, m.InteractionRange ?? DefaultScienceReachMetres) : null)
-                        ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd, null, sv == vesselIndex) : "no container");
-                    actions.Add(new PartAction(ActionScienceTakePrefix + k.ToString(inv), ScienceText(m.CollectActionName, "Take data"), takeWhy is null, takeWhy));
+                        ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd, null, sv == vesselIndex) : Txt.Get("#PERI_act_sci_no_container"));
+                    actions.Add(new PartAction(ActionScienceTakePrefix + k.ToString(inv), ScienceText(m.CollectActionName, Txt.Get("#PERI_act_sci_take")), takeWhy is null, takeWhy));
                 }
             }
             if (ms.Deployed || ms.Data is not null)
             {
                 var resetWhy = ExperimentResetRefusal(vesselIndex, partInstanceId, k);
                 if (resetWhy is null || actor != ScienceActor.None)
-                    actions.Add(new PartAction(ActionScienceResetPrefix + k.ToString(inv), ScienceText(m.ResetActionName, "Reset"), resetWhy is null, resetWhy));
+                    actions.Add(new PartAction(ActionScienceResetPrefix + k.ToString(inv), ScienceText(m.ResetActionName, Txt.Get("#PERI_act_sci_reset")), resetWhy is null, resetWhy));
             }
         }
         var containers = ContainerModulesOf(partName);
@@ -947,36 +948,36 @@ public sealed partial class DemoFreePlaySession
             var c = containers[0];
             var count = state.Stored.Count;
             actions.Add(new PartAction(ActionScienceContainerReview,
-                ScienceText(c.ReviewActionName, "Review stored data") + " (" + count.ToString(inv) + ")", count > 0 && actor != ScienceActor.Outside || count > 0 && ReachRefusal(vesselIndex, partInstanceId, c.StorageRange > 0 ? c.StorageRange : DefaultScienceReachMetres) is null,
-                count == 0 ? "empty" : null));
+                ScienceText(c.ReviewActionName, Txt.Get("#PERI_act_sci_review_stored")) + " (" + count.ToString(inv) + ")", count > 0 && actor != ScienceActor.Outside || count > 0 && ReachRefusal(vesselIndex, partInstanceId, c.StorageRange > 0 ? c.StorageRange : DefaultScienceReachMetres) is null,
+                count == 0 ? Txt.Get("#PERI_act_sci_empty") : null));
             if (actor == ScienceActor.Outside)
             {
                 var storeWhy = ContainerStoreRefusal(vesselIndex, partInstanceId);
-                actions.Add(new PartAction(ActionScienceContainerStore, ScienceText(c.StoreActionName, "Store experiments"), storeWhy is null, storeWhy));
+                actions.Add(new PartAction(ActionScienceContainerStore, ScienceText(c.StoreActionName, Txt.Get("#PERI_act_sci_store")), storeWhy is null, storeWhy));
                 var collectWhy = ContainerCollectRefusal(vesselIndex, partInstanceId);
-                actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, "Take data"), collectWhy is null, collectWhy));
+                actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, Txt.Get("#PERI_act_sci_take")), collectWhy is null, collectWhy));
             }
         }
         // Plan 569: only the experiment storage unit (the container that states showStatus) offers it; a pod does not. No crew is needed.
         if (containers.Count > 0 && containers[0].ShowStatus && actor == ScienceActor.Inside)
         {
             var gatherWhy = CollectAllRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceCollectAll, "Collect All", gatherWhy is null, gatherWhy));
+            actions.Add(new PartAction(ActionScienceCollectAll, Txt.Get("#PERI_act_sci_collect_all"),gatherWhy is null, gatherWhy));
         }
         if (TryLabOf(partName, out var lab, out var converter) && converter is not null && actor == ScienceActor.Inside)
         {
             var on = ScienceStateOf(vesselIndex, partInstanceId).Lab?.Running ?? false;
             var why = on ? null : LabCannotRun(vesselIndex, partInstanceId, lab);
             actions.Add(new PartAction(ActionScienceLabToggle,
-                ScienceText(on ? converter.StopActionName : converter.StartActionName, on ? "Stop research" : "Start research"), why is null, why));
+                ScienceText(on ? converter.StopActionName : converter.StartActionName, on ? Txt.Get("#PERI_act_sci_stop_research") : Txt.Get("#PERI_act_sci_start_research")), why is null, why));
             var collectWhy = LabCollectAllRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceLabCollectAll, "Collect all", collectWhy is null, collectWhy));
+            actions.Add(new PartAction(ActionScienceLabCollectAll, Txt.Get("#PERI_act_sci_lab_collect_all"),collectWhy is null, collectWhy));
             var cleanWhy = LabCleanRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceLabClean, "Clean experiments", cleanWhy is null, cleanWhy));
+            actions.Add(new PartAction(ActionScienceLabClean, Txt.Get("#PERI_act_sci_clean"),cleanWhy is null, cleanWhy));
             var sendWhy = LabTransmitRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceLabTransmit, "Transmit lab science", sendWhy is null, sendWhy));
+            actions.Add(new PartAction(ActionScienceLabTransmit, Txt.Get("#PERI_act_sci_lab_transmit"),sendWhy is null, sendWhy));
             var levelWhy = LevelUpCrewRefusal(vesselIndex, partInstanceId);
-            actions.Add(new PartAction(ActionScienceLabLevelUp, "Level Up Crew", levelWhy is null, levelWhy));
+            actions.Add(new PartAction(ActionScienceLabLevelUp, Txt.Get("#PERI_act_sci_level_up"),levelWhy is null, levelWhy));
         }
     }
 

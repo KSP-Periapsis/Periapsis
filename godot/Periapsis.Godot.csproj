@@ -19,6 +19,11 @@
     <EmbeddedResource Include="Data\jit-warm-types.txt" LogicalName="jit-warm-types.txt" />
   </ItemGroup>
 
+  <!-- Plan 1546: the UI's CJK fallback font (Droid Sans Fallback, Apache-2.0; see NOTICE and Data\Fonts\LICENSE.DroidSans.txt), read by UiFonts. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\Fonts\DroidSansFallback.woff2" LogicalName="fonts/DroidSansFallback.woff2" />
+  </ItemGroup>
+
   <!-- Engine-free sim and data layers, consumed directly (no plugin copy step). -->
   <ItemGroup>
     <ProjectReference Include="..\sim\Periapsis.Sim.csproj" />

@@ -6,6 +6,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Contracts;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -66,8 +67,11 @@ public sealed partial class MapView
         if (_areaPlace is not { } place)
             return "";
         if (_area is { } node)
-            return (StationMode ? "" : ContractTitleOf(HighlightedContractId) + ", ") + place.Describe() + ": " + (node.Map.CellCount == 0 ? "no such ground on the body" : node.Map.CellCount.ToString("N0", CultureInfo.InvariantCulture) + " cells");
-        return place.Describe() + (_areaBuilding ? ": working it out" : ": not on the map");
+        {
+            var where = (StationMode ? "" : ContractTitleOf(HighlightedContractId) + ", ") + place.Describe();
+            return node.Map.CellCount == 0 ? Txt.Get("#PERI_map_area_no_ground", where) : Txt.Get("#PERI_map_area_cells", where, node.Map.CellCount.ToString("N0", CultureInfo.InvariantCulture));
+        }
+        return Txt.Get(_areaBuilding ? "#PERI_map_area_working" : "#PERI_map_area_not_on_map", place.Describe());
     }
 
     /// <summary>"View in tracking station" of a contract with a place: highlights it, switches the overlay on and focuses its body.</summary>
@@ -124,8 +128,8 @@ public sealed partial class MapView
         Overlays.Register(new OverlayEntry
         {
             Id = ContractAreaOverlayId,
-            Group = "Contracts",
-            Label = "Contract area",
+            Group = Txt.Get("#PERI_map_group_contracts"),
+            Label = Txt.Get("#PERI_map_contract_area"),
             Available = () => StationMode ? _areaPlace is not null : FlightAreaChoices.Count > 0,
             IsOn = () => _areaOn && (StationMode || HighlightedContractId != 0),
             Toggle = () =>
@@ -136,7 +140,7 @@ public sealed partial class MapView
                     CycleFlightContractArea();
             },
             Detail = () => !StationMode && HighlightedContractId == 0
-                ? "press to pick a contract (" + FlightAreaChoices.Count + ")"
+                ? Txt.Get("#PERI_map_area_pick", FlightAreaChoices.Count.ToString(CultureInfo.InvariantCulture))
                 : ContractAreaDetail(),
         });
     }

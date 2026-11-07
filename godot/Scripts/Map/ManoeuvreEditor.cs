@@ -5,6 +5,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -227,7 +228,7 @@ public sealed class ManoeuvreEditor
         if (!click || wasRetime || suppressed)
         {
             // Plan 1370: a release over the vessel's own path that places nothing says why (it used to do nothing, which looked like a node that could not be set).
-            var why = wasRetime ? "the click ended a node drag" : suppressed ? "the click was the second of a double click" : "the pointer moved between press and release";
+            var why = wasRetime ? Txt.Get("#PERI_me_why_drag") : suppressed ? Txt.Get("#PERI_me_why_double") : Txt.Get("#PERI_me_why_moved");
             ReportIgnored(position, why);
             return;
         }
@@ -289,9 +290,9 @@ public sealed class ManoeuvreEditor
     {
         if (!TryFindOnLines(position, -1, out _, out _, out _))
             return;
-        LastRefusal = "Click ignored: " + why + ".";
+        LastRefusal = Txt.Get("#PERI_me_ignored_refusal", why);
         _log("[Periapsis.Godot] map click on a path ignored: " + why);
-        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Info, "Click ignored", "No node placed: " + why + ". Click the path again.", toast: true);
+        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Info, Txt.Get("#PERI_me_ignored_title"), Txt.Get("#PERI_me_ignored_text", why), toast: true);
     }
 
     private void Place(Vector2 position)
@@ -332,7 +333,7 @@ public sealed class ManoeuvreEditor
             LastRefusal = reason;
             _log("[Periapsis.Godot] manoeuvre node not placed: " + reason);
             // Plan 435: a refusal tells the player why (it used to go to the log only, so a click that did nothing looked broken).
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, "No manoeuvre node placed", reason ?? "", toast: true);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_me_not_placed"), reason ?? "", toast: true);
         }
     }
 

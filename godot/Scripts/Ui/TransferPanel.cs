@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -57,7 +58,7 @@ public sealed partial class TransferPanel : DraggablePanel
         column.AddChild(UiKit.Text("TRANSFER", UiTheme.FontHeading, UiTheme.Text));
         column.AddChild(UiKit.Text(TransferToolModel.SelectPrompt, UiTheme.FontCaption, UiTheme.TextDim));
         // Plan 870: the first row plans to whatever is targeted (a body or a vessel); greyed out with the reason when it cannot.
-        TargetRowButton = UiKit.ActionButton(TransferToolModel.TargetRowLabel, "Plan a transfer to the current target");
+        TargetRowButton = UiKit.ActionButton(TransferToolModel.TargetRowLabel, Txt.Get("#PERI_tp_plan_to_target_tip"));
         TargetRowButton.Name = "TargetRow";
         TargetRowButton.ToggleMode = true;
         TargetRowButton.Pressed += SelectTargetRow;
@@ -74,7 +75,7 @@ public sealed partial class TransferPanel : DraggablePanel
         InPlaneCheck = new CheckBox { Text = TransferToolModel.InPlaneOptionLabel, ButtonPressed = session.TransferWaitsForInPlaneWindow, Name = "InPlaneWindow", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.InPlaneOptionHint };
         InPlaneCheck.Toggled += InPlaneToggled;
         column.AddChild(InPlaneCheck);
-        PlanButton = UiKit.ActionButton("Plan transfer", "Add the departure burn to the manoeuvre plan");
+        PlanButton = UiKit.ActionButton(Txt.Get("#PERI_tp_plan"), Txt.Get("#PERI_tp_plan_tip"));
         PlanButton.Name = "PlanTransferBtn";
         PlanButton.Pressed += Plan;
         column.AddChild(PlanButton);
@@ -122,7 +123,7 @@ public sealed partial class TransferPanel : DraggablePanel
         {
             _shownStatus = status;
             TargetRowButton.Disabled = status.Refusal is not null;
-            TargetRowButton.TooltipText = status.Refusal ?? "Plan a transfer to " + status.Name;
+            TargetRowButton.TooltipText = status.Refusal ?? Txt.Get("#PERI_tp_plan_to_x_tip", status.Name ?? "");
             _targetNote.Text = status.Refusal ?? status.Name ?? "";
         }
         if (status.Refusal is not null)
@@ -148,7 +149,7 @@ public sealed partial class TransferPanel : DraggablePanel
         foreach (var body in targets)
         {
             var id = body.Id;
-            var button = UiKit.ActionButton(DemoFreePlaySession.DebugBodyName(body), "Plan a transfer to this body");
+            var button = UiKit.ActionButton(DemoFreePlaySession.DebugBodyName(body), Txt.Get("#PERI_tp_plan_to_body_tip"));
             button.Name = "Target_" + id;
             button.ToggleMode = true;
             button.ButtonPressed = id == _selected;

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Globalization;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead;
 
@@ -138,16 +140,16 @@ public sealed partial class HubController : Node
     /// <summary>The line a hover shows under a facility's name.</summary>
     public static string HintFor(HubClick click) => click.Kind switch
     {
-        HubClickKind.OpenCraftPicker => "Click to pick a craft",
-        HubClickKind.ResumeFlight => "Click to go on with the flight",
-        HubClickKind.EnterTrackingStation => "Click to open the tracking station",
-        HubClickKind.OpenScienceArchive => "Click to open the science archive",
-        HubClickKind.OpenTechTree => "Click to open research and development",
-        HubClickKind.OpenAstronautComplex => "Click to open the astronaut complex",
-        HubClickKind.OpenMissionControl => "Click to open mission control",
-        HubClickKind.OpenAdministration => "Click to open the administration",
-        HubClickKind.OpenVesselEditor => "Vessel editor (not in this head yet)",
-        _ => "Not implemented yet",
+        HubClickKind.OpenCraftPicker => Txt.Get("#PERI_hubc_pick_craft"),
+        HubClickKind.ResumeFlight => Txt.Get("#PERI_hubc_resume_flight"),
+        HubClickKind.EnterTrackingStation => Txt.Get("#PERI_hubc_tracking"),
+        HubClickKind.OpenScienceArchive => Txt.Get("#PERI_hubc_science_archive"),
+        HubClickKind.OpenTechTree => Txt.Get("#PERI_hubc_tech_tree"),
+        HubClickKind.OpenAstronautComplex => Txt.Get("#PERI_hubc_astronauts"),
+        HubClickKind.OpenMissionControl => Txt.Get("#PERI_hubc_mission_control"),
+        HubClickKind.OpenAdministration => Txt.Get("#PERI_hubc_administration"),
+        HubClickKind.OpenVesselEditor => Txt.Get("#PERI_hubc_editor_missing"),
+        _ => Txt.Get("#PERI_hubc_not_implemented"),
     };
 
     /// <summary>Counts <paramref name="deltaSeconds"/> of time and refreshes what follows the scene (the status line, the cursor label).</summary>
@@ -158,15 +160,15 @@ public sealed partial class HubController : Node
         View.Tick(deltaSeconds);
         var site = _site();
         View.SetStatus(site is null
-            ? "Waiting for the home body"
-            : site.Done ? "" : $"Building the site: {site.FacilitiesBuilt} of {site.FacilityCount}");
+            ? Txt.Get("#PERI_hubc_waiting_home")
+            : site.Done ? "" : Txt.Get("#PERI_hubc_building_site", site.FacilitiesBuilt.ToString(CultureInfo.InvariantCulture), site.FacilityCount.ToString(CultureInfo.InvariantCulture)));
         if (Picker.Hovered is { } name)
         {
             var click = HubFacilityRules.Resolve(name, _vesselInWorld());
             var hint = HintFor(click);
             // Plan 417: a building with levels says its level and that a right click opens its info and upgrade panel.
             if (LevelLineOf?.Invoke(name) is { } level)
-                hint = click.Kind == HubClickKind.None ? level + " - right-click for details" : level + " - " + hint + "; right-click for details";
+                hint = click.Kind == HubClickKind.None ? Txt.Get("#PERI_hubc_level_details", level) : Txt.Get("#PERI_hubc_level_hint_details", level, hint);
             View.SetHover(HubFacilityRules.DisplayName(name), hint, Picker.CursorPosition);
         }
         else

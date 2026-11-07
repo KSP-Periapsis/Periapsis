@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Resources;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -113,8 +114,8 @@ void fragment() {
         Overlays.Register(new OverlayEntry
         {
             Id = ResourceOverlayId(AbundanceResource),
-            Group = "Resources",
-            Label = AbundanceResource + " abundance",
+            Group = Txt.Get("#PERI_map_group_resources"),
+            Label = Txt.Get("#PERI_map_abundance", AbundanceResource),
             Available = () => _abundance.Count > 0,
             IsOn = () => _abundanceOn,
             Toggle = () => _abundanceOn = !_abundanceOn,

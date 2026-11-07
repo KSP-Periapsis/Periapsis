@@ -258,8 +258,8 @@ public sealed partial class DemoFreePlaySession
     {
         var why = isControlled ? TransferWindowRefusal(vesselIndex) : ActionText.NotControlled;
         if (why is null && CrewTransferTargets(vesselIndex, crewName).Count == 0)
-            why = "no part with a free seat";
-        actions.Add(new PartAction(ActionTransferCrewPrefix + crewName, "Transfer crew: " + crewName, why is null, why));
+            why = Periapsis.Data.Localization.OwnText.Get("#PERI_act_no_free_seat");
+        actions.Add(new PartAction(ActionTransferCrewPrefix + crewName, Periapsis.Data.Localization.OwnText.Get("#PERI_act_transfer_crew", crewName), why is null, why));
     }
 
     private void AddTransferResourcesAction(List<PartAction> actions, int vesselIndex, string partInstanceId, bool isControlled)
@@ -267,6 +267,6 @@ public sealed partial class DemoFreePlaySession
         if (TransferableResourcesOf(vesselIndex, partInstanceId).Count == 0)
             return;
         var why = isControlled ? TransferWindowRefusal(vesselIndex) : ActionText.NotControlled;
-        actions.Add(new PartAction(ActionTransferResources, "Transfer resources", why is null, why));
+        actions.Add(new PartAction(ActionTransferResources, Periapsis.Data.Localization.OwnText.Get("#PERI_act_transfer_resources"), why is null, why));
     }
 }

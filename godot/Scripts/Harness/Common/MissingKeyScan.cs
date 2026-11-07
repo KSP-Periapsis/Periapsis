@@ -20,6 +20,38 @@ public static class MissingKeyScan
         return found;
     }
 
+    /// <summary>
+    /// Plan 1546: the distinct characters under <paramref name="root"/> that the control's own font (the theme font and the fallbacks the game bundles; a system
+    /// fallback is not counted) has no glyph for, so a machine without system fonts for a script would draw them as boxes.
+    /// </summary>
+    public static List<string> MissingGlyphs(Node root)
+    {
+        var missing = new SortedSet<string>(System.StringComparer.Ordinal);
+        WalkGlyphs(root, missing);
+        return new List<string>(missing);
+    }
+
+    private static void WalkGlyphs(Node node, SortedSet<string> missing)
+    {
+        if (node is Control { Visible: true } control)
+        {
+            var text = control switch
+            {
+                Label label => label.Text,
+                Button button => button.Text,
+                LineEdit edit => edit.Text,
+                RichTextLabel rich => rich.Text,
+                _ => null,
+            };
+            if (!string.IsNullOrEmpty(text) && control.GetThemeFont("font") is { } font)
+                foreach (var rune in text.EnumerateRunes())
+                    if (rune.Value > 0x7F && !System.Text.Rune.IsWhiteSpace(rune) && !font.HasChar(rune.Value))
+                        missing.Add(rune.ToString());
+        }
+        foreach (var child in node.GetChildren())
+            WalkGlyphs(child, missing);
+    }
+
     private static void Walk(Node root, Node node, List<string> found)
     {
         if (node is Control control)

@@ -709,7 +709,7 @@ public sealed partial class DemoFreePlaySession
         if (!ContractsActive || Contracts!.ActiveTestFor(partName) is not { UseStaging: false } parameter)
             return null;
         var (enabled, reason) = ContractRunTestState(parameter, isControlled, isControlled ? ContractObservationOf(vesselIndex) : null);
-        return new PartAction(ActionRunTest, "Run test", enabled, reason);
+        return new PartAction(ActionRunTest, Periapsis.Data.Localization.OwnText.Get("#PERI_act_run_test"), enabled, reason);
     }
 
     /// <summary>Whether the "Run test" action can be used now, and when not why (not controlled, or the first unmet parameter).</summary>

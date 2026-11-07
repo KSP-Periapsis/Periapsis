@@ -46,6 +46,32 @@ public class OwnTextTests
         }
     }
 
+    /// <summary>Plan 1546: the keys of the action labels, hub, map and updater texts are really translated in the two languages that need their own font (not left as English).</summary>
+    [Theory]
+    [InlineData("zh-cn")]
+    [InlineData("ru")]
+    public void The_plan_1546_texts_are_translated_not_copied(string code)
+    {
+        string[] prefixes = { "#PERI_act_", "#PERI_servo_", "#PERI_rotor_", "#PERI_kal_m_", "#PERI_hubc_", "#PERI_map_", "#PERI_upd_", "#PERI_cw_", "#PERI_ecw_", "#PERI_ctw_", "#PERI_me_" };
+        string[] same = { "#PERI_ag_rcs", "#PERI_ag_sas" }; // acronyms stay as they are
+        var copied = OwnText.Dictionary.Keys("en-us")
+            .Where(k => prefixes.Any(p => k.StartsWith(p, StringComparison.Ordinal)) && !same.Contains(k))
+            .Where(k => OwnText.Dictionary.Lookup(code, k) == OwnText.Dictionary.Lookup("en-us", k))
+            .ToList();
+        Assert.Empty(copied);
+    }
+
+    [Fact]
+    public void The_bundled_fallback_font_is_in_the_repository_with_its_licence()
+    {
+        var root = RepoRoot();
+        if (root is null)
+            return;
+        Assert.True(File.Exists(Path.Combine(root, "godot", "Data", "Fonts", "DroidSansFallback.woff2")));
+        Assert.True(File.Exists(Path.Combine(root, "godot", "Data", "Fonts", "LICENSE.DroidSans.txt")));
+        Assert.Contains("DroidSansFallback", File.ReadAllText(Path.Combine(root, "NOTICE")));
+    }
+
     [Fact]
     public void A_language_is_read_through_the_active_language_with_english_behind_it()
     {

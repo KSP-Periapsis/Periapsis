@@ -403,7 +403,7 @@ public sealed partial class VesselEditor : Node
         var shown = _previews.Rendered + _previews.Pending;
         var pictures = shown == 0 ? 1.0 : (double)_previews.Rendered / shown;
         var room = _interior.IsReady ? 1.0 : _interior.Objects > 0 ? 0.5 : 0.0;
-        var text = !_interior.IsReady ? Txt.Get("#PERI_ed_building_the_hangar") : _previews.Pending > 0 ? $"Drawing the part pictures ({_previews.Rendered} of {shown})" : Txt.Get("#PERI_ed_ready");
+        var text = !_interior.IsReady ? Txt.Get("#PERI_ed_building_the_hangar") : _previews.Pending > 0 ? Txt.Get("#PERI_ed_drawing_pictures", _previews.Rendered.ToString(CultureInfo.InvariantCulture), shown.ToString(CultureInfo.InvariantCulture)) : Txt.Get("#PERI_ed_ready");
         return (0.6 * room + 0.4 * pictures, text);
     }
 

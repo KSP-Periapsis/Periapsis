@@ -14,6 +14,10 @@ Every project-authored source file carries the same two-line header
 
 Third-party content (TextMesh Pro, Liberation Sans, EmojiOne) was bundled only in the removed Unity head, which survives on the `unity` branch with its own terms.
 
+- godot/Data/Fonts/DroidSansFallback.woff2: the Droid Sans Fallback font (CJK glyphs), Copyright (C) 2008 The Android Open Source Project, under the Apache
+  License, Version 2.0 (godot/Data/Fonts/LICENSE.DroidSans.txt). Taken unmodified from the Godot engine's own font set (WOFF2 form); the head embeds it as
+  the last fallback of the UI's default font so Chinese text draws on a machine with no system font for the script.
+
 - data/Scene/CrunchDecoder.cs: a C# port (an altered source version, marked as such in its header) of the DXT1 and DXT5 paths of crn_decomp.h, a texture
   transcoder for the public "crunch" format, under the zlib licence:
   Copyright (c) 2010-2016 Richard Geldreich, Jr. and Binomial LLC. This software is provided 'as-is', without any express or implied warranty. In no event

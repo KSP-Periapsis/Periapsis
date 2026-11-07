@@ -21,13 +21,42 @@ public static class HarnessJson
         if (node is not JsonObject body)
             return new JsonObject { ["version"] = BuildInfo.Display, ["report"] = node }.ToJsonString(options);
         if (body.ContainsKey("version"))
+        {
+            AddRawKeys(body);
             return body.ToJsonString(options);
+        }
         var result = new JsonObject { ["version"] = BuildInfo.Display };
         foreach (var member in body.ToList())
         {
             body.Remove(member.Key);
             result[member.Key] = member.Value;
         }
+        AddRawKeys(result);
         return result.ToJsonString(options);
+    }
+
+    /// <summary>
+    /// Plan 1546: every scenario's report passes through here, so the scene as it stands then is scanned once for a control that shows a raw <c>#PERI_</c> key
+    /// (<see cref="MissingKeyScan"/>); a hit is written as <c>"missingKeysOnScreen"</c> (absent when clean). A sweep of the reports greps for the member.
+    /// </summary>
+    private static void AddRawKeys(JsonObject body)
+    {
+        if (body.ContainsKey("missingKeysOnScreen"))
+            return;
+        try
+        {
+            if ((Godot.Engine.GetMainLoop() as Godot.SceneTree)?.Root is not { } root)
+                return;
+            var found = MissingKeyScan.Find(root);
+            if (found.Count > 0)
+                body["missingKeysOnScreen"] = new JsonArray(found.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
+            var glyphs = MissingKeyScan.MissingGlyphs(root);
+            if (glyphs.Count > 0)
+                body["missingGlyphsOnScreen"] = new JsonArray(glyphs.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
+        }
+        catch (System.Exception)
+        {
+            // the scene is gone or this is not the main thread: the scan is a convenience, never a reason to lose the report
+        }
     }
 }

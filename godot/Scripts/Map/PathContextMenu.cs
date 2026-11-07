@@ -4,6 +4,7 @@ using System;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -35,9 +36,9 @@ public sealed partial class PathContextMenu : PanelContainer
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PathMenuWidth), 0);
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.75f));
-        WarpButton = UiKit.ActionButton("Warp here", "Time-warp to this point, stopping just before it");
+        WarpButton = UiKit.ActionButton(Txt.Get("#PERI_map_warp_here"), Txt.Get("#PERI_map_warp_here_tip"));
         WarpButton.Name = "WarpHere";
-        AddNodeButton = UiKit.ActionButton("Add manoeuvre node", "Place a manoeuvre node at this point");
+        AddNodeButton = UiKit.ActionButton(Txt.Get("#PERI_map_add_node"), Txt.Get("#PERI_map_add_node_tip"));
         AddNodeButton.Name = "AddNode";
         WarpButton.Pressed += () =>
         {
@@ -64,7 +65,7 @@ public sealed partial class PathContextMenu : PanelContainer
         Ut = ut;
         WarpButton.Disabled = ut - nowUt <= DemoFreePlaySession.WarpStopLeadSeconds;
         AddNodeButton.Disabled = nodeRefusal is not null;
-        AddNodeButton.TooltipText = nodeRefusal ?? "Place a manoeuvre node at this point";
+        AddNodeButton.TooltipText = nodeRefusal ?? Txt.Get("#PERI_map_add_node_tip");
         Visible = true;
         ResetSize();
         var viewport = GetViewportRect().Size;

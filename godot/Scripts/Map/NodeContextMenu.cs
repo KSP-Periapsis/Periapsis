@@ -4,6 +4,7 @@ using System;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Map;
 
@@ -36,9 +37,9 @@ public sealed partial class NodeContextMenu : PanelContainer
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ContextMenuWidth), 0);
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.75f));
-        WarpButton = Entry(column, "Warp to node", "Time-warp to just before this node's burn starts", "WarpToNode", () => WarpChosen?.Invoke());
-        EditButton = Entry(column, "Edit node", "Open the manoeuvre panel on this node", "EditNode", () => EditChosen?.Invoke());
-        DeleteButton = Entry(column, "Delete node", "Remove this node from the plan", "Delete", () => DeleteChosen?.Invoke());
+        WarpButton = Entry(column, Txt.Get("#PERI_map_warp_to_node"), Txt.Get("#PERI_map_warp_to_node_tip"),"WarpToNode", () => WarpChosen?.Invoke());
+        EditButton = Entry(column, Txt.Get("#PERI_map_edit_node"), Txt.Get("#PERI_map_edit_node_tip"),"EditNode", () => EditChosen?.Invoke());
+        DeleteButton = Entry(column, Txt.Get("#PERI_map_delete_node"), Txt.Get("#PERI_map_delete_node_tip"),"Delete", () => DeleteChosen?.Invoke());
         AddChild(column);
     }
 

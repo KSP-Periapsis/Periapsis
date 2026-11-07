@@ -11,6 +11,7 @@ using Periapsis.Data.Settings;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Diagnostics;
 using Periapsis.Sim.Updates;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Updates;
 
@@ -215,17 +216,17 @@ public sealed partial class UpdateService : Node
         if (!Updatable)
         {
             if (manual)
-                Say("This is a developer build; it is not updated by the game.", false);
+                Say(Txt.Get("#PERI_upd_dev_build"), false);
             return;
         }
         if (!_env.ChecksAllowed && manual)
         {
-            Say("Updates are switched off in this run.", false);
+            Say(Txt.Get("#PERI_upd_switched_off"), false);
             return;
         }
         Phase = UpdatePhase.Checking;
         if (manual)
-            Say("Checking for updates...", false);
+            Say(Txt.Get("#PERI_upd_checking"), false);
         var channel = _settings.Updates.DevChannel ? UpdateChannel.Dev : UpdateChannel.Stable;
         var platform = _env.Platform;
         var current = _env.CurrentVersion;
@@ -282,16 +283,14 @@ public sealed partial class UpdateService : Node
             return;
         if (!CanInstall)
         {
-            Say("This copy of the game cannot be updated in place (its folder is read-only"
-                + (_env.Platform == UpdatePlatform.MacOS ? ", or the app was opened from where it was downloaded: move it to Applications first" : "")
-                + "). The release page has the new version.", true);
+            Say(Txt.Get(_env.Platform == UpdatePlatform.MacOS ? "#PERI_upd_read_only_mac" : "#PERI_upd_read_only"), true);
             ExternalOpen.Open(offer.PageUrl);
             return;
         }
         Phase = UpdatePhase.Downloading;
         _bytesDone = 0;
         _bytesTotal = offer.AssetSize;
-        Say("Downloading version " + offer.Version + "...", false);
+        Say(Txt.Get("#PERI_upd_downloading", offer.Version.ToString()), false);
         _cancel = new CancellationTokenSource();
         var cancel = _cancel.Token;
         var progress = new Progress<(long Done, long Total)>(p =>
@@ -310,20 +309,20 @@ public sealed partial class UpdateService : Node
                 Directory.CreateDirectory(dir);
                 using var client = NewClient();
                 if (offer.ChecksumsUrl is null)
-                    throw new UpdateException("The release has no checksum file, so it is not installed.");
+                    throw new UpdateException(Txt.Get("#PERI_upd_no_checksum_file"));
                 var sums = await client.GetAssetTextAsync(offer.ChecksumsUrl, cancel).ConfigureAwait(false);
-                var expected = Checksums.Find(sums, offer.AssetName) ?? throw new UpdateException("The release's checksum file does not list the download.");
+                var expected = Checksums.Find(sums, offer.AssetName) ?? throw new UpdateException(Txt.Get("#PERI_upd_checksum_not_listed"));
                 var archive = Path.Combine(dir, offer.AssetName);
                 await client.DownloadAssetAsync(offer.AssetUrl, archive, offer.AssetSize, progress, cancel).ConfigureAwait(false);
                 _mainThread.Enqueue(() =>
                 {
                     Phase = UpdatePhase.Preparing;
-                    Say("Checking the download...", false);
+                    Say(Txt.Get("#PERI_upd_checking_download"), false);
                 });
                 if (!Checksums.Matches(archive, expected))
                 {
                     File.Delete(archive);
-                    throw new UpdateException("The download is damaged (its checksum does not match), so it was not installed.");
+                    throw new UpdateException(Txt.Get("#PERI_upd_damaged"));
                 }
                 var staged = UpdateInstaller.Stage(archive, Path.Combine(dir, "staged"), _env.Platform, offer.Version);
                 File.Delete(archive);
@@ -336,7 +335,7 @@ public sealed partial class UpdateService : Node
                 _mainThread.Enqueue(() =>
                 {
                     Phase = UpdatePhase.Idle;
-                    Say("The update was cancelled.", false);
+                    Say(Txt.Get("#PERI_upd_cancelled"), false);
                 });
             }
             catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
@@ -357,11 +356,11 @@ public sealed partial class UpdateService : Node
             return;
         if (!CanInstall)
         {
-            Say("This copy of the game cannot be changed in place.", true);
+            Say(Txt.Get("#PERI_upd_cannot_change"), true);
             return;
         }
         Phase = UpdatePhase.Preparing;
-        Say("Preparing to restore version " + backup.Value.Label + "...", false);
+        Say(Txt.Get("#PERI_upd_restoring", backup.Value.Label), false);
         var request = MakeRequest(backup.Value.Unit, backup.Value.Label, restore: true);
         Task.Run(() =>
         {
@@ -419,7 +418,7 @@ public sealed partial class UpdateService : Node
             Directory.Delete(Path.GetDirectoryName(helperUnit)!, recursive: true);
         Directory.CreateDirectory(Path.GetDirectoryName(helperUnit)!);
         UpdateInstaller.CopyUnit(_env.InstallUnit!, helperUnit, _env.Platform);
-        return UpdateInstaller.FindExecutable(helperUnit, _env.Platform) ?? throw new UpdateException("The game's own copy for the update could not be made.");
+        return UpdateInstaller.FindExecutable(helperUnit, _env.Platform) ?? throw new UpdateException(Txt.Get("#PERI_upd_copy_failed"));
     }
 
     private void Hand(UpdateApplyRequest request, string helperExecutable)
@@ -428,7 +427,7 @@ public sealed partial class UpdateService : Node
         var requestFile = Path.Combine(_env.UpdatesRoot, UpdateApplyRequest.FileName);
         request.Save(requestFile);
         Phase = UpdatePhase.Restarting;
-        Say("Restarting to finish the update...", false);
+        Say(Txt.Get("#PERI_upd_restarting"), false);
         if (_env.Scripted)
         {
             GD.Print("[Periapsis.Godot] updater: scripted run, the swap is recorded but not started: " + requestFile);
@@ -446,7 +445,7 @@ public sealed partial class UpdateService : Node
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Fail("The update could not be started: " + ex.Message);
+            Fail(Txt.Get("#PERI_upd_start_failed", ex.Message));
             return;
         }
         GetTree().Quit();

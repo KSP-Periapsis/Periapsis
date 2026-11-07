@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -100,7 +101,7 @@ public sealed partial class ContractsWindow : DraggablePanel
             return;
         _lastLiveMs = now;
         var tracker = ObservationSource is { } source ? _model.Tracker(source()) : _model.Tracker(Live);
-        _header.Text = tracker.Count == 0 ? "No active contracts" : tracker.Count.ToString(CultureInfo.InvariantCulture) + (tracker.Count == 1 ? " active contract" : " active contracts");
+        _header.Text = tracker.Count == 0 ? Txt.Get("#PERI_cw_none_active") : Txt.Get("#PERI_cw_active_count", tracker.Count.ToString(CultureInfo.InvariantCulture));
         var signature = MissionControlModel.TrackerSignature(tracker) + "|" + _session.TargetKey + "|" + CanViewInStation;
         if (signature == _shown)
             return;
@@ -187,7 +188,7 @@ public sealed partial class ContractsWindow : DraggablePanel
 
     private void AddViewInStationButton(int contractId)
     {
-        var button = UiKit.ActionButton("View in tracking station", "Open the tracking station on this contract's orbit, waypoints or area");
+        var button = UiKit.ActionButton(Txt.Get("#PERI_cw_view_in_ts"), Txt.Get("#PERI_cw_view_in_ts_tip"));
         button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         button.CustomMinimumSize = new Vector2(UiTheme.Px(200f), UiTheme.Px(UiTheme.ActionButtonHeight));
         button.Name = "ViewInStation_" + contractId.ToString(CultureInfo.InvariantCulture);
@@ -200,7 +201,7 @@ public sealed partial class ContractsWindow : DraggablePanel
     private void AddTargetButton(MissionControlParameter p)
     {
         var isTarget = _session.TargetWaypoint is { } target && target.ContractId == p.ContractId && target.ParameterId == p.ParameterId;
-        var button = UiKit.ActionButton(isTarget ? "Clear target" : "Set as target", "Make this waypoint the target: the navball, the HUD and the map show it");
+        var button = UiKit.ActionButton(isTarget ? Txt.Get("#PERI_cw_clear_target") : Txt.Get("#PERI_cw_set_target"), Txt.Get("#PERI_cw_set_target_tip"));
         button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         button.CustomMinimumSize = new Vector2(UiTheme.Px(140f), UiTheme.Px(UiTheme.ActionButtonHeight));
         button.Name = "WaypointTarget_" + p.ContractId.ToString(CultureInfo.InvariantCulture) + "_" + p.ParameterId.ToString(CultureInfo.InvariantCulture);
