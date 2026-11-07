@@ -147,7 +147,31 @@ public sealed class ModelEmitterNodes
                 continue;
             }
             e.Node.AmountRatio = (float)ratio;
-            e.Node.Emitting = true;        }
+            if (!e.Node.Visible)
+                e.Node.Visible = true; // plan 1554: ClearStopped hides a stopped emitter
+            e.Node.Emitting = true;
+        }
+    }
+
+    /// <summary>The scene group every emitter node is in (<see cref="ClearStopped"/> finds them there, whichever vessel or thruster owns them).</summary>
+    public const string Group = "model-emitter";
+
+    /// <summary>
+    /// Plan 1554: Godot simulates a particle system only while some camera draws it, and the map's camera draws only the map's layer, so the particles of an emitter that stopped
+    /// while the map was open stay frozen where they were and play out their remaining life (a flame of up to the effect's lifetime) on the first frames after the map closes.
+    /// Called when the map closes: every emitter that is not emitting loses its particles and is hidden until <see cref="Apply"/> starts it again.
+    /// </summary>
+    public static void ClearStopped(SceneTree tree)
+    {
+        foreach (var node in tree.GetNodesInGroup(Group))
+        {
+            if (node is GpuParticles3D { Emitting: false } particles)
+            {
+                particles.Restart();
+                particles.Emitting = false;
+                particles.Visible = false;
+            }
+        }
     }
 
     /// <summary>Stops every emitter at once (the part is gone or effects are off).</summary>
@@ -196,6 +220,7 @@ public sealed class ModelEmitterNodes
             foreach (var t in templates)
             {
                 var node = new GpuParticles3D { Name = "ModelEmitter", Emitting = false };
+                node.AddToGroup(Group);
                 var e = new Emitter { Node = node, Process = new ParticleProcessMaterial(), Entry = entry, Params = t.Params, Mode = mode };
                 var entryRotation = UnityEuler(entry.LocalRotationDegrees);
                 var position = Rotate(entryRotation, t.Position) + new System.Numerics.Vector3((float)entry.LocalPosition.X, (float)entry.LocalPosition.Y, (float)entry.LocalPosition.Z);

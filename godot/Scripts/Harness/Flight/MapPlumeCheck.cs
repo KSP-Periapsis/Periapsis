@@ -42,15 +42,64 @@ public sealed class MapPlumeCheck
     /// <summary>True when a flame was drawn after the map closed, or the run never exercised the case (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
-    public MapPlumeCheck(DemoFreePlaySession session, VesselNodes vessel, MapView map)
+    // Orbit (plan 1554): one burn from 1 s to 4 s, the map open from 2.5 s (the burn stops behind it), closed at 15 s, long after the engine stopped and the physics rate dropped.
+    private const double OrbitCutAt = 4.0, OrbitMapOpenAt = 2.5, OrbitMapCloseAt = 15.0, OrbitWarpFrom = 6.0, OrbitWarpTo = 12.0, OrbitWarpRate = 50.0;
+    /// <summary>The scenario's length: the orbit run waits several seconds behind the open map after the burn, so it is longer.</summary>
+    public static double SecondsFor(string? site) => string.Equals(site, "orbit", StringComparison.OrdinalIgnoreCase) ? OrbitMapCloseAt + 4.0 : ScenarioSeconds;
+
+    private readonly bool _orbit;
+    private double _glowBaseline;
+    private bool _glowBaselineTaken;
+    private double _glowBehindMapAtClose;
+    private int _framesGlowAfterClose, _framesEmitterAfterClose, _framesRailsAfterClose, _framesPhysicsAfterClose;
+    private double _maxGlowAfterClose;
+    private double _lastGlowAfterClose = -1, _lastEmitterAfterClose = -1;
+    private int _stalePartsAtClose = -1, _framesRailsBehindMap;
+
+    public MapPlumeCheck(DemoFreePlaySession session, VesselNodes vessel, MapView map, bool orbit = false)
     {
         _session = session;
         _vessel = vessel;
         _map = map;
+        _orbit = orbit;
     }
 
-    private static (double Start, double Phase)? CycleAt(double t)
+    private const double ProbeLifetime = 1.0;
+    private Godot.GpuParticles3D? _probe;
+    private int _framesProbeDrawnAfterClose;
+    private double _lastProbeDrawnAfterClose = -1;
+
+    /// <summary>
+    /// Plan 1554: the stock parts have no model emitter, so a stand-in of the same kind (a GpuParticles3D in the model-emitter group under the vessel root, lifetime 1 s) burns with the engines.
+    /// Made after the staging, which rebuilds the vessel's nodes and frees what hangs under the root.
+    /// </summary>
+    private void EnsureProbe()
     {
+        if (_probe is not null && Godot.GodotObject.IsInstanceValid(_probe))
+            return;
+        _probe = new Godot.GpuParticles3D
+        {
+            Name = "MapPlumeProbe",
+            Amount = 32,
+            Lifetime = ProbeLifetime,
+            Emitting = false,
+            OneShot = false,
+            LocalCoords = true,
+            ProcessMaterial = new Godot.ParticleProcessMaterial { Gravity = Godot.Vector3.Zero, InitialVelocityMin = 4f, InitialVelocityMax = 6f, Direction = new Godot.Vector3(0, -1, 0), Spread = 5f },
+            DrawPass1 = new Godot.SphereMesh { Radius = 0.2f, Height = 0.4f },
+            VisibilityAabb = new Godot.Aabb(new Godot.Vector3(-20, -20, -20), new Godot.Vector3(40, 40, 40)),
+        };
+        _probe.AddToGroup(ModelEmitterNodes.Group);
+        _vessel.Root.AddChild(_probe);
+    }
+
+    /// <summary>True while the stand-in emitter's particle system is drawn: shown in the tree and not yet inactive (every particle dead).</summary>
+    private bool ProbeDrawn() => _probe is { } p && Godot.GodotObject.IsInstanceValid(p) && p.IsVisibleInTree() && !Godot.RenderingServer.ParticlesIsInactive(p.GetBase());
+
+    private (double Start, double Phase)? CycleAt(double t)
+    {
+        if (_orbit)
+            return t >= OrbitMapOpenAt - 1e-9 ? (OrbitMapOpenAt, t - OrbitMapOpenAt) : null;
         foreach (var start in CycleStarts)
         {
             if (t >= start - 1e-9 && t < start + RelightAfterOpen - 1e-9)
@@ -59,8 +108,135 @@ public sealed class MapPlumeCheck
         return null;
     }
 
+    /// <summary>The brightest glow channel of any slot of any part (what the nozzle and heat glow have applied to the materials).</summary>
+    private double MaxGlow()
+    {
+        var best = 0.0;
+        foreach (var glow in _vessel.Glows)
+        {
+            if (glow is null)
+                continue;
+            foreach (var slot in glow.Slots)
+            {
+                var c = slot.Applied;
+                best = Math.Max(best, Math.Max(c.R, Math.Max(c.G, c.B)));
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Particle emitters of an engine's own effect models that are emitting.</summary>
+    private int EmittingNodes()
+    {
+        var n = 0;
+        foreach (var plumes in _vessel.Plumes)
+        {
+            if (plumes?.ModelEmitters is not { } emitters)
+                continue;
+            foreach (var e in emitters.Emitters)
+            {
+                if (e.NodeEmitting)
+                    n++;
+            }
+        }
+        return n;
+    }
+
+    /// <summary>The time warp of the orbit run (rails warp from 6 s to 12 s, behind the open map, as a player warps to the next burn); null on the pad run (rate 1).</summary>
+    public double? Rate { get; private set; }
+
+    private void DriveOrbit(double t)
+    {
+        Rate = t >= OrbitWarpFrom && t < OrbitWarpTo ? OrbitWarpRate : 1.0;
+        var stageNow = !_staged && t >= StageAtSeconds;
+        if (stageNow)
+            _staged = true;
+        var throttle = t >= StageAtSeconds && t < OrbitCutAt ? 1.0 : 0.0;
+        if (t >= StageAtSeconds + 0.3)
+            EnsureProbe();
+        if (_probe is { } probe && Godot.GodotObject.IsInstanceValid(probe) && probe.Emitting != throttle > 0.0)
+        {
+            if (throttle > 0.0)
+                probe.Visible = true; // what ModelEmitterNodes.Apply does when an emitter starts
+            probe.Emitting = throttle > 0.0;
+        }
+        var held = _session.CurrentControls;
+        _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow));
+        var mapWanted = t >= OrbitMapOpenAt - 1e-9 && t < OrbitMapCloseAt - 1e-9;
+        if (mapWanted != _map.Active)
+            _map.SetShown(mapWanted);
+    }
+
+    private void SampleOrbit(double t, RenderFrameSnapshot frame, int tubes, int running)
+    {
+        var glow = MaxGlow();
+        var emitting = EmittingNodes();
+        if (t < StageAtSeconds)
+        {
+            if (!_glowBaselineTaken)
+                _glowBaseline = glow;
+            _glowBaselineTaken = true;
+            return;
+        }
+        if (t < OrbitCutAt)
+        {
+            _tubesBeforeCut = Math.Max(_tubesBeforeCut, tubes);
+            return;
+        }
+        if (_map.Active)
+        {
+            _framesBehindMap++;
+            if (tubes > 0)
+                _staleFramesBehindMap++;
+            if (_session.PrimaryPhysics is null)
+                _framesRailsBehindMap++;
+            _glowBehindMapAtClose = glow;
+            _stalePartsAtClose = running;
+            return;
+        }
+        var since = Math.Round(t - OrbitMapCloseAt, 3);
+        _framesAfterClose++;
+        var rails = _session.PrimaryPhysics is null;
+        if (rails)
+            _framesRailsAfterClose++;
+        else
+            _framesPhysicsAfterClose++;
+        if (running > 0)
+            _framesRunningAfterClose++;
+        if (tubes > 0)
+        {
+            _framesFlameAfterClose++;
+            if (_firstFlameFrameTubes < 0)
+                _firstFlameFrameTubes = tubes;
+            _lastFlameAfterClose = since;
+        }
+        if (emitting > 0)
+        {
+            _framesEmitterAfterClose++;
+            _lastEmitterAfterClose = since;
+        }
+        if (ProbeDrawn())
+        {
+            _framesProbeDrawnAfterClose++;
+            _lastProbeDrawnAfterClose = since;
+        }
+        if (glow > _glowBaseline + 0.02)
+        {
+            _framesGlowAfterClose++;
+            _lastGlowAfterClose = since;
+        }
+        _maxGlowAfterClose = Math.Max(_maxGlowAfterClose, glow);
+        if (_closeFrames.Count < 24)
+            _closeFrames.Add(new { afterCloseSeconds = since, tubes, running, emittingNodes = emitting, glow = Math.Round(glow, 3), onRails = rails, physicsHz = _session.PhysicsRateHz });
+    }
+
     public void DriveBeforeStep(double t)
     {
+        if (_orbit)
+        {
+            DriveOrbit(t);
+            return;
+        }
         var stageNow = !_staged && t >= StageAtSeconds;
         if (stageNow)
             _staged = true;
@@ -82,6 +258,11 @@ public sealed class MapPlumeCheck
             return;
         var tubes = ShownTubes();
         var running = parts.Count(p => p.EngineRunning);
+        if (_orbit)
+        {
+            SampleOrbit(t, frame, tubes, running);
+            return;
+        }
         if (CycleAt(t) is not { } cycle)
         {
             if (t >= StageAtSeconds + 0.5)
@@ -113,9 +294,24 @@ public sealed class MapPlumeCheck
 
     public object Report()
     {
-        Failed = _tubesBeforeCut == 0 || _framesAfterClose == 0 || _framesFlameAfterClose > 0 || _framesRunningAfterClose > 0;
+        Failed = _tubesBeforeCut == 0 || _framesAfterClose == 0 || _framesFlameAfterClose > 0 || _framesRunningAfterClose > 0
+            || _framesEmitterAfterClose > 0 || _framesProbeDrawnAfterClose > 0;
         return new
         {
+            framesStoppedEmitterDrawnAfterClose = _framesProbeDrawnAfterClose,
+            lastStoppedEmitterDrawnAfterCloseSeconds = _lastProbeDrawnAfterClose,
+            orbit = _orbit,
+            glowBaseline = Math.Round(_glowBaseline, 3),
+            glowLastFrameBehindMap = Math.Round(_glowBehindMapAtClose, 3),
+            enginesRunningLastFrameBehindMap = _stalePartsAtClose,
+            framesGlowAfterClose = _framesGlowAfterClose,
+            lastGlowAfterCloseSeconds = _lastGlowAfterClose,
+            maxGlowAfterClose = Math.Round(_maxGlowAfterClose, 3),
+            framesEmitterNodeEmittingAfterClose = _framesEmitterAfterClose,
+            lastEmitterAfterCloseSeconds = _lastEmitterAfterClose,
+            framesOnRailsBehindMap = _framesRailsBehindMap,
+            framesOnRailsAfterClose = _framesRailsAfterClose,
+            framesPhysicsAfterClose = _framesPhysicsAfterClose,
             tubesShownWhileBurning = _tubesBeforeCut,
             framesBehindOpenMapAfterCut = _framesBehindMap,
             framesBehindOpenMapStillShowingFlame = _staleFramesBehindMap,
