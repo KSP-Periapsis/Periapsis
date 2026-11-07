@@ -27,12 +27,14 @@ public static class ModPlugins
             if (loaded.GetName().Name is { } name && name.StartsWith(AssemblyPrefix, StringComparison.Ordinal))
                 assemblies[name] = loaded;
         var directory = AppContext.BaseDirectory;
+        // The context this assembly is in, not the default one: under the Godot editor (a harness run) the game's assemblies are in the engine's own context, where the default one cannot find Periapsis.Data for a mod.
+        var context = AssemblyLoadContext.GetLoadContext(typeof(ModPlugins).Assembly) ?? AssemblyLoadContext.Default;
         if (Directory.Exists(directory))
             foreach (var path in Directory.EnumerateFiles(directory, AssemblyPrefix + "*.dll"))
             {
                 var name = Path.GetFileNameWithoutExtension(path);
                 if (!assemblies.ContainsKey(name))
-                    assemblies[name] = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+                    assemblies[name] = context.LoadFromAssemblyPath(path);
             }
 
         var mods = new List<IPeriapsisMod>();

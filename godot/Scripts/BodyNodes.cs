@@ -466,8 +466,14 @@ public sealed class BodyNodes
                 TerrainShader.SetQuality(entry.TerrainMaterial, _lodBias, _detailQuality);
                 surface = entry.TerrainMaterial;
                 // Plan 501: the home body's mid and far chunks draw a ground colour baked on a background thread.
-                if (!TerrainShadingRules.UsesMapAsBase(id) && BakeAllowed && TerrainBakeSystem.IsSupported)
-                    bake = MakeBake(entry.TerrainMaterial, colourMap, radius, BiomeImagesFor(id));
+                // Plan 1524: the other bodies' ground (their colour map dressed by the macro field, slopes and craters) is baked too.
+                if (BakeAllowed && TerrainBakeSystem.IsSupported)
+                {
+                    if (!TerrainShadingRules.UsesMapAsBase(id))
+                        bake = MakeBake(entry.TerrainMaterial, colourMap, radius, BiomeImagesFor(id));
+                    else if (AirlessBakeAllowed)
+                        bake = MakeAirlessBake(entry.TerrainMaterial, colourMap, id, radius, BiomeImagesFor(id));
+                }
             }
             entry.Terrain = new TerrainNodes(
                 entry.Root, radius,
@@ -498,7 +504,36 @@ public sealed class BodyNodes
     /// <summary>Plan 501: <c>PERIAPSIS_TERRAIN_BAKE=off</c> draws every chunk with the full ground shader (the before picture, and the cost reference of the A/B run).</summary>
     public static readonly bool BakeAllowed = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_BAKE") != "off";
 
+    /// <summary>Plan 1524: <c>PERIAPSIS_TERRAIN_BAKE=home</c> bakes the home body only (the other bodies draw the full ground shader, the before picture of plan 1524).</summary>
+    public static readonly bool AirlessBakeAllowed = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_BAKE") != "home";
+
     private System.Threading.Tasks.Task<(TerrainGroundBake.MapMip Mid, TerrainGroundBake.MapMip Broad)>? _homeMapMips;
+    private readonly Dictionary<int, System.Threading.Tasks.Task<(TerrainGroundBake.MapMip Mip5, TerrainGroundBake.MapMip Mip6)>> _bodyMapMips = new();
+
+    /// <summary>
+    /// Plan 1524: the ground bake of a body whose colour map is the base. The map's two blurred copies the palette reads (mips 5 and 6) are made once per body on a worker; chunks bake with
+    /// <see cref="TerrainGroundBake.BakeAirlessChunk"/>.
+    /// </summary>
+    private TerrainBakeSystem MakeAirlessBake(ShaderMaterial material, Texture2D colourMap, int bodyId, double radius, BiomeSurfaceImages? biome)
+    {
+        if (!_bodyMapMips.TryGetValue(bodyId, out var mips))
+        {
+            var image = colourMap.GetImage();
+            if (image.IsCompressed())
+                image.Decompress();
+            image.Convert(Image.Format.Rgba8);
+            image.ClearMipmaps();
+            var bytes = image.GetData();
+            int width = image.GetWidth(), height = image.GetHeight();
+            image.Dispose();
+            _bodyMapMips[bodyId] = mips = System.Threading.Tasks.Task.Run(() => (TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 5), TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 6)));
+        }
+        var weightFix = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") != "0";
+        var cratersOn = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") != "off";
+        var edgeFade = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") != "0";
+        var surface = System.Threading.Tasks.Task.Run(() => new TerrainGroundBake.AirlessSurface(radius, bodyId, biome, mips.Result.Mip5, mips.Result.Mip6, weightFix, cratersOn, edgeFade));
+        return new TerrainBakeSystem(material, (attributes, lodBias, biomeOn) => TerrainGroundBake.BakeAirlessChunk(surface.Result, attributes, TerrainBakeSystem.TextureSize, lodBias, biomeOn), true, _lodBias, _biomeDressing && biome is not null, _log);
+    }
 
     /// <summary>
     /// Plan 501: the ground bake of the home terrain. The colour map's pixels are read once (a read-back of the image), the two blurred copies the ground tint needs (mip 5 and mip 8) and the bake
@@ -523,7 +558,7 @@ public sealed class BodyNodes
         var beachVaries = System.Environment.GetEnvironmentVariable("PERIAPSIS_BEACH_VARY") != "0";
         var weightFix = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") != "0";
         var surface = System.Threading.Tasks.Task.Run(() => new TerrainGroundBake.Surface(radius, biome, mips.Result.Mid, mips.Result.Broad, beachVaries, weightFix));
-        return new TerrainBakeSystem(material, surface, _lodBias, _biomeDressing && biome is not null, _log);
+        return new TerrainBakeSystem(material, (attributes, lodBias, biomeOn) => TerrainGroundBake.BakeChunk(surface.Result, attributes, TerrainBakeSystem.TextureSize, lodBias, biomeOn), false, _lodBias, _biomeDressing && biome is not null, _log);
     }
 
     /// <summary>Plan 343: the baked biome images of a body, made once per run (the terrain is freed and rebuilt as the camera comes and goes), or null for a body with no biome map.</summary>

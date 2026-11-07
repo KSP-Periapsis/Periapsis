@@ -46,6 +46,8 @@ public sealed class TerrainBakeSystem
         internal bool Shown;
         /// <summary>Plan 1516: the chunk has snow in it: its layer also holds the snow texture (the full-snow ground), and the shader mixes by the per-pixel snow cover.</summary>
         internal bool Snowy;
+        /// <summary>Plan 1524: the bake of the inputs of this version refused the chunk (it has snow in it on a body whose bake cannot hold the snow cover): it keeps the full shader until the inputs change.</summary>
+        internal int RejectedVersion = -1;
         internal int Level;
         internal TerrainGroundBake.ChunkAttributes? Attributes;
         internal MeshInstance3D? Node;
@@ -55,14 +57,18 @@ public sealed class TerrainBakeSystem
         public bool IsBaked(TerrainBakeSystem system) => Layer >= 0 && Version == system._version;
     }
 
-    private readonly record struct Result(Slot Slot, TerrainGroundBake.BakeResult Data, int Version, double Milliseconds);
+    private readonly record struct Result(Slot Slot, TerrainGroundBake.BakeResult? Data, int Version, double Milliseconds);
+
+    /// <summary>Plan 1524: bakes one chunk (attributes, the preset's lod bias, the biome switch) on a worker, or null when the chunk keeps the full shader.</summary>
+    public delegate TerrainGroundBake.BakeResult? ChunkBaker(TerrainGroundBake.ChunkAttributes attributes, float lodBias, bool biomeOn);
 
     private readonly ShaderMaterial _full;
     private readonly ShaderMaterial _baked;
     private readonly Dictionary<string, Variant> _synced = new();
     private readonly Dictionary<int, Slot> _owners = new();
     private bool _enabled = true;
-    private readonly Task<TerrainGroundBake.Surface> _surface;
+    private readonly ChunkBaker _bake;
+    private readonly bool _airless;
     private readonly Action<string> _log;
     private readonly RenderingDevice _rd;
     private readonly Rid _rdTexture;
@@ -92,6 +98,8 @@ public sealed class TerrainBakeSystem
     /// <summary>Plan 1516: the ground bakes finished of a chunk with snow in it (they used to be rejected and draw with the full shader).</summary>
     public int SnowyBaked { get; private set; }
     public int Stolen { get; private set; }
+    /// <summary>Plan 1524: the bakes the baker refused (a chunk with snow on a map-based body): those chunks draw with the full shader.</summary>
+    public int RejectedChunks { get; private set; }
 
     public int LayersInUse => _layersInUse;
 
@@ -124,10 +132,13 @@ public sealed class TerrainBakeSystem
     public static bool IsSupported => RenderingServer.GetRenderingDevice() is not null;
 
     /// <param name="material">The terrain's full material: the baked variant's material is made from it and follows its values.</param>
-    public TerrainBakeSystem(ShaderMaterial material, Task<TerrainGroundBake.Surface> surface, float lodBias, bool biomeOn, Action<string> log)
+    /// <param name="bake">What the workers bake a chunk with (the home body's ground, or plan 1524's ground of another body).</param>
+    /// <param name="airless">Plan 1524: the bake is of a body whose colour map is the base (<see cref="TerrainGroundBake.BakeAirlessChunk"/>): its second texture holds the craters, no chunk has a shore, no chunk is snowy.</param>
+    public TerrainBakeSystem(ShaderMaterial material, ChunkBaker bake, bool airless, float lodBias, bool biomeOn, Action<string> log)
     {
         _full = material;
-        _surface = surface;
+        _bake = bake;
+        _airless = airless;
         _log = log;
         _lodBias = lodBias;
         _biomeOn = biomeOn;
@@ -164,8 +175,8 @@ public sealed class TerrainBakeSystem
         _snowArray.TextureRdRid = _rdSnowTexture;
         for (var i = LayerCapacity - 1; i >= 0; i--)
             _free.Push(i);
-        _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize);
-        _log($"[Periapsis.Godot] terrain ground bake: {LayerCapacity} layers of {TextureSize} x {TextureSize} and {TerrainGroundBake.SnowSize} x {TerrainGroundBake.SnowSize} for snow ({ArrayBytes / 1048576.0:F1} MiB, {LayerBytes / 1024.0:F0} KiB a chunk), made in {clock.Elapsed.TotalMilliseconds:F0} ms");
+        _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize, airless);
+        _log($"[Periapsis.Godot] terrain ground bake{(airless ? " (map-based body)" : "")}: {LayerCapacity} layers of {TextureSize} x {TextureSize} and {TerrainGroundBake.SnowSize} x {TerrainGroundBake.SnowSize} for {(airless ? "craters" : "snow")} ({ArrayBytes / 1048576.0:F1} MiB, {LayerBytes / 1024.0:F0} KiB a chunk), made in {clock.Elapsed.TotalMilliseconds:F0} ms");
         var count = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
         _workers = new Thread[count];
         for (var i = 0; i < count; i++)
@@ -202,7 +213,7 @@ public sealed class TerrainBakeSystem
     {
         if (level > MaxBakedLevel)
             return null;
-        if (level <= ShoreFullShaderLevel && minElevationMetres < ShoreBandTopMetres && maxElevationMetres > 0.0)
+        if (!_airless && level <= ShoreFullShaderLevel && minElevationMetres < ShoreBandTopMetres && maxElevationMetres > 0.0)
             return null;
         return new Slot { Level = level, Node = node, Attributes = attributes };
     }
@@ -210,7 +221,7 @@ public sealed class TerrainBakeSystem
     /// <summary>Asks for the slot's ground to be baked (idempotent), when it is drawn and has no current layer.</summary>
     public void Request(Slot slot)
     {
-        if (slot.Released || slot.Queued || !slot.Shown || slot.Attributes is null || (slot.Layer >= 0 && slot.Version == _version))
+        if (slot.Released || slot.Queued || !slot.Shown || slot.Attributes is null || (slot.Layer >= 0 && slot.Version == _version) || slot.RejectedVersion == _version)
             return;
         slot.Queued = true;
         lock (_queue)
@@ -273,7 +284,8 @@ public sealed class TerrainBakeSystem
         if (slot.Layer >= 0)
         {
             node.SetInstanceShaderParameter("bake_layer", slot.Layer);
-            node.SetInstanceShaderParameter("bake_snow", slot.Snowy ? 1.0f : 0.0f);
+            if (!_airless)
+                node.SetInstanceShaderParameter("bake_snow", slot.Snowy ? 1.0f : 0.0f);
         }
         node.MaterialOverride = MaterialFor(slot);
     }
@@ -332,6 +344,12 @@ public sealed class TerrainBakeSystem
             Request(slot);
             return false;
         }
+        if (result.Data is not { } data)
+        {
+            slot.RejectedVersion = result.Version;
+            RejectedChunks++;
+            return false;
+        }
         var layer = slot.Layer;
         if (layer < 0)
         {
@@ -345,13 +363,14 @@ public sealed class TerrainBakeSystem
             if (!slot.Shown)
                 slot.HiddenEntry = _hidden.AddLast(slot);
         }
-        _rd.TextureUpdate(_rdTexture, (uint)layer, result.Data.Ground);
-        if (result.Data.Snow is { } snow)
+        _rd.TextureUpdate(_rdTexture, (uint)layer, data.Ground);
+        if (data.Snow is { } second)
         {
-            _rd.TextureUpdate(_rdSnowTexture, (uint)layer, snow);
-            SnowyBaked++;
+            _rd.TextureUpdate(_rdSnowTexture, (uint)layer, second);
+            if (!_airless)
+                SnowyBaked++;
         }
-        slot.Snowy = result.Data.Snow is not null;
+        slot.Snowy = !_airless && data.Snow is not null;
         slot.Version = result.Version;
         _owners[layer] = slot;
         Apply(slot);
@@ -410,7 +429,7 @@ public sealed class TerrainBakeSystem
                 var lod = _lodBias;
                 var biome = _biomeOn;
                 var clock = Stopwatch.StartNew();
-                var bytes = TerrainGroundBake.BakeChunk(_surface.Result, attributes, TextureSize, lod, biome);
+                var bytes = _bake(attributes, lod, biome);
                 _results.Enqueue(new Result(slot, bytes, version, clock.Elapsed.TotalMilliseconds));
             }
             catch (Exception e)

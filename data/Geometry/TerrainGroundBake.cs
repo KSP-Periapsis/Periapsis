@@ -17,7 +17,7 @@ namespace Periapsis.Data.Geometry;
 /// <para>A texel is placed at its position on the chunk's 32 x 32 grid and gets its vertex attributes the way the GPU would interpolate them across the grid's triangles (the same diagonal), so the
 /// baked and the live ground agree up to the texel size. The octave retirement (<c>vis</c>) uses the texel's own footprint, so the texture carries no noise finer than it can hold.</para>
 /// </remarks>
-public static class TerrainGroundBake
+public static partial class TerrainGroundBake
 {
     /// <summary>Vertices per side of a chunk's grid (<see cref="TerrainChunk.VertsPerSide"/>).</summary>
     public const int Side = TerrainChunk.VertsPerSide;
@@ -367,7 +367,7 @@ public static class TerrainGroundBake
         return MathF.Sqrt(x * x + y * y + z * z);
     }
 
-    private static byte[] EncodeWithMips(float[] colour, int size)
+    private static byte[] EncodeWithMips(float[] colour, int size, bool srgb = true)
     {
         var data = new byte[ByteCount(size)];
         var offset = 0;
@@ -377,9 +377,9 @@ public static class TerrainGroundBake
         {
             for (var p = 0; p < s * s; p++)
             {
-                data[offset + p * 4] = EncodeColour(level[p * 4]);
-                data[offset + p * 4 + 1] = EncodeColour(level[p * 4 + 1]);
-                data[offset + p * 4 + 2] = EncodeColour(level[p * 4 + 2]);
+                data[offset + p * 4] = srgb ? EncodeColour(level[p * 4]) : (byte)(Math.Clamp(level[p * 4], 0.0f, 1.0f) * 255.0f + 0.5f);
+                data[offset + p * 4 + 1] = srgb ? EncodeColour(level[p * 4 + 1]) : (byte)(Math.Clamp(level[p * 4 + 1], 0.0f, 1.0f) * 255.0f + 0.5f);
+                data[offset + p * 4 + 2] = srgb ? EncodeColour(level[p * 4 + 2]) : (byte)(Math.Clamp(level[p * 4 + 2], 0.0f, 1.0f) * 255.0f + 0.5f);
                 data[offset + p * 4 + 3] = (byte)(level[p * 4 + 3] * 255.0f + 0.5f);
             }
             offset += s * s * 4;

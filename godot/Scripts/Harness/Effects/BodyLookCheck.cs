@@ -194,11 +194,18 @@ public sealed class BodyLookCheck
             return;
         foreach (var (name, value) in _vDefaults)
             material.SetShaderParameter(name, value);
+        // Plan 1524: bake=0 draws every chunk with the full ground shader (the baked layers stay), bake=1 as the game does.
+        _bodies.TerrainFor(_bodyId)?.Bake?.SetEnabled(true);
         foreach (var pair in text.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = pair.Split('=');
             if (parts.Length != 2)
                 continue;
+            if (parts[0] == "bake")
+            {
+                _bodies.TerrainFor(_bodyId)?.Bake?.SetEnabled(parts[1] != "0");
+                continue;
+            }
             if (!_vDefaults.ContainsKey(parts[0]))
                 _vDefaults[parts[0]] = material.GetShaderParameter(parts[0]);
             var two = parts[1].Split(':');
@@ -232,7 +239,7 @@ public sealed class BodyLookCheck
             {
                 ApplyVariant("");
                 var rows = Variants.Select((text, i) => new { variant = text.Length == 0 ? "(unchanged)" : text, p20MedianOfRoundsMs = Math.Round(_vGpu[i].OrderBy(x => x).ElementAt(_vGpu[i].Count / 2), 2), p20MinMs = Math.Round(_vGpu[i].Min(), 2), roundsMs = _vGpu[i].Select(x => Math.Round(x, 2)).ToArray() }).ToArray();
-                _measurements.Add(new { heightMetres = HeightAbove(), variants = rows, bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeSnowyBaked = terrain.Bake?.SnowyBaked ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1 });
+                _measurements.Add(new { heightMetres = HeightAbove(), variants = rows, bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeSnowyBaked = terrain.Bake?.SnowyBaked ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeRejectedChunks = terrain.Bake?.RejectedChunks ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1, bakeWorkerSeconds = Math.Round((terrain.Bake?.BakeMillisecondsTotal ?? 0) / 1000.0, 1) });
                 _log($"[Periapsis.Godot] bodylook measure {HeightAbove():F0} m: {System.Text.Json.JsonSerializer.Serialize(_measurements[^1])}");
                 _vSlot = -1;
                 _vGpu = null;
@@ -293,6 +300,7 @@ public sealed class BodyLookCheck
             waterChunksInFrustum = Med(_mWater), vertexSpacingPxMedian = Math.Round(Med(_mMedianPx), 1), vertexSpacingPxMax = Math.Round(Med(_mMaxPx), 1), levels = _mLevels,
             bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeWaitFrames = _bakeWaitFrames,
             bakeSnowyBaked = terrain.Bake?.SnowyBaked ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1,
+            bakeRejectedChunks = terrain.Bake?.RejectedChunks ?? -1, bakeWorkerSeconds = Math.Round((terrain.Bake?.BakeMillisecondsTotal ?? 0) / 1000.0, 1),
         });
         Samples.Add(new ViewSample(
             $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png", HeightAbove(), Math.Round(Med(_mGpu), 2), Math.Round(_mGpu.Average(), 2), Math.Round(Med(_mCpu), 2), Math.Round(Med(_mPrim) / 1000.0, 1),

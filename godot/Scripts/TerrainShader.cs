@@ -39,7 +39,7 @@ public static class TerrainShader
     /// texture array instead, and only the fine noise octaves, the detail textures, the lighting and the haze run per pixel. A smaller program than the full one with a branch around the ground
     /// block: the full shader's registers are those of its largest path whichever path a pixel takes, so the saving only comes with a program that does not contain the heavy path.
     /// </summary>
-    public static Shader BakedShader => _bakedShader ??= MakeShader(BakedCode, "TerrainShadingBaked");
+    public static Shader BakedShader => _bakedShader ??= MakeShader(BakedCode(false), "TerrainShadingBaked");
 
     private static Shader MakeShader(string code, string name)
     {
@@ -47,10 +47,24 @@ public static class TerrainShader
         return new Shader { Code = code, ResourceName = name };
     }
 
+    /// <summary>
+    /// Plan 1524: the baked variant for a body whose colour map is the base (every body but the home one): the same program with the ground read from the airless bake (colour, tone, craters) instead of the
+    /// home body's (colour, snow); a smaller program than either the full shader or the home variant, since neither path's ground block is in it.
+    /// </summary>
+    public static Shader BakedAirlessShader => _bakedAirlessShader ??= MakeShader(BakedCode(true), "TerrainShadingBakedAirless");
+
+    private static Shader? _bakedAirlessShader;
+
     private static string FullCode => Strip(Template, "BAKEDECL", "BAKEVERT", "BAKED");
 
-    private static string BakedCode => Strip(Template, "HEAVY", "FULL").Replace("@@COLOUR_SCALE@@", TerrainGroundBake.ColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))
-        .Replace("@@SNOW_SCALE@@", TerrainGroundBake.SnowColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
+    private static string BakedCode(bool airless) => Strip(Template, "HEAVY", "FULL", airless ? "BAKEHOME" : "BAKEAIR")
+        .Replace("@@COLOUR_SCALE@@", F(TerrainGroundBake.ColourScale))
+        .Replace("@@SNOW_SCALE@@", F(TerrainGroundBake.SnowColourScale))
+        .Replace("@@AIR_SCALE@@", F(TerrainGroundBake.AirColourScale))
+        .Replace("@@TONE_SCALE@@", F(TerrainGroundBake.AirToneScale))
+        .Replace("@@CRATER_RANGE@@", F(TerrainGroundBake.CraterRange));
+
+    private static string F(float value) => value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The text with every part between <c>//@@NAME_BEGIN</c> and <c>//@@NAME_END</c> (for each name given) removed.</summary>
     private static string Strip(string text, params string[] names)
@@ -68,12 +82,12 @@ public static class TerrainShader
     }
 
     private static readonly string[] BakedOnlyUniforms = { "bake_tex", "bake_size", "bake_layer", "bake_snow_tex", "bake_snow_size", "bake_snow" };
-    private static string[]? _bakedUniforms;
+    private static readonly Dictionary<Shader, string[]> BakedUniformNames = new();
 
-    /// <summary>Plan 501: a material of the baked variant for a full one: the same values for every uniform both programs have, and the layers of the baked ground.</summary>
-    public static ShaderMaterial CreateBakedMaterial(ShaderMaterial full, Texture layers, int size, Texture snowLayers, int snowSize)
+    /// <summary>Plan 501: a material of the baked variant for a full one: the same values for every uniform both programs have, and the layers of the baked ground. Plan 1524: <paramref name="airless"/> picks the variant for a body whose map is the base.</summary>
+    public static ShaderMaterial CreateBakedMaterial(ShaderMaterial full, Texture layers, int size, Texture snowLayers, int snowSize, bool airless = false)
     {
-        var baked = new ShaderMaterial { Shader = BakedShader, ResourceName = full.ResourceName + " baked" };
+        var baked = new ShaderMaterial { Shader = airless ? BakedAirlessShader : BakedShader, ResourceName = full.ResourceName + " baked" };
         baked.SetShaderParameter("bake_tex", layers);
         baked.SetShaderParameter("bake_size", (float)size);
         baked.SetShaderParameter("bake_snow_tex", snowLayers);
@@ -88,8 +102,10 @@ public static class TerrainShader
     /// </summary>
     public static void SyncBaked(ShaderMaterial full, ShaderMaterial baked, Dictionary<string, Variant>? last)
     {
-        _bakedUniforms ??= BakedShader.GetShaderUniformList().Select(entry => entry.AsGodotDictionary()["name"].AsString()).Where(name => Array.IndexOf(BakedOnlyUniforms, name) < 0).ToArray();
-        foreach (var name in _bakedUniforms)
+        var shader = baked.Shader;
+        if (!BakedUniformNames.TryGetValue(shader, out var names))
+            BakedUniformNames[shader] = names = shader.GetShaderUniformList().Select(entry => entry.AsGodotDictionary()["name"].AsString()).Where(name => Array.IndexOf(BakedOnlyUniforms, name) < 0).ToArray();
+        foreach (var name in names)
         {
             var value = full.GetShaderParameter(name);
             if (last is not null)
@@ -597,7 +613,8 @@ void fragment() {
     vec3 tdy = dFdy(tile_pos);
     float smooth_f = (1.0 - smoothstep(smooth_fade.x, smooth_fade.y, dist)) * smooth_on;
     // Plan 501: on the home body inside the procedural fade (20 km) the ground block replaces the colour map's colour whole (proc_f is exactly 1 there), so the map is not read at all.
-    bool ground_covers = map_skip > 0.5 && map_base < 0.5 && proc_f > 0.9999 && detail_on > 0.5 && ground_on > 0.5;
+    // Plan 1524: the same on a body whose colour map is the base: the ground block's palette comes from its own map reads (body_look), and the relief maps that need the base's bump start 20 km out, past this.
+    bool ground_covers = map_skip > 0.5 && proc_f > 0.9999 && detail_on > 0.5 && ground_on > 0.5;
     vec3 base = vec3(0.0);
     vec2 bump_slope = vec2(0.0);
     if (!ground_covers) {
@@ -652,6 +669,7 @@ void fragment() {
         float footprint = max(length(tdx), length(tdy));
         vec3 ground = vec3(0.0);
 //@@BAKED_BEGIN
+//@@BAKEHOME_BEGIN
         {
             // Plan 501: the baked ground (everything but the fine octaves), the fine noise's effect on its brightness applied here. The baked colour already holds the factor of the coarse noise
             // alone, so the fine noise multiplies it by the ratio of the full factor to that one (the sea floor takes none, as in the full block, which mixes it in after the factor).
@@ -692,6 +710,29 @@ void fragment() {
                 ground = mix(ground, floor_b * tint_b, under_b);
             }
         }
+//@@BAKEHOME_END
+//@@BAKEAIR_BEGIN
+        {
+            // Plan 1524: the ground of a body whose colour map is the base, baked (TerrainGroundBake.BakeAirlessChunk): rgb = the colour without the tone over the colour scale (sRGB code), a = the tone without the
+            // fine noise over the tone scale; the second array holds the craters: r = the sun-independent change, g and b = the wall direction's east and north parts (coded over +-the crater range), whose dot
+            // product with the live sun (in the body's frame) is the walls' shading. The fine noise takes its part of the tone here.
+            vec2 bake_uv = (chunk_t * (bake_size - 1.0) + 0.5) / bake_size;
+            vec4 bk = texture(bake_tex, vec3(bake_uv, float(bake_layer)));
+            float n_fine_a = fine_noise(tile_pos, footprint);
+            vec3 bk_lin = mix(bk.rgb / 12.92, pow((bk.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), bk.rgb));
+            float tone_a = max(bk.a * @@TONE_SCALE@@ + 0.3 * look_a.x * n_fine_a, 0.12);
+            float crater_k = 1.0;
+            if (look_a.w > 0.001) {
+                vec2 crater_uv = (chunk_t * (bake_snow_size - 1.0) + 0.5) / bake_snow_size;
+                vec3 bc = texture(bake_snow_tex, vec3(crater_uv, float(bake_layer))).rgb * (2.0 * @@CRATER_RANGE@@) - @@CRATER_RANGE@@;
+                vec3 sun_a = transpose(mat3(MODEL_MATRIX)) * relief_sun;
+                vec3 east_a = vec3(cos(lon), 0.0, sin(lon));
+                vec3 north_a = vec3(-sin(lat) * sin(lon), cos(lat), sin(lat) * cos(lon));
+                crater_k = max(1.0 + bc.x + bc.y * dot(east_a, sun_a) + bc.z * dot(north_a, sun_a), 0.2);
+            }
+            ground = bk_lin * @@AIR_SCALE@@ * tone_a * crater_k;
+        }
+//@@BAKEAIR_END
 //@@BAKED_END
 //@@FULL_BEGIN
         vec3 gn = ground_noise(tile_pos, body_pos, footprint);
