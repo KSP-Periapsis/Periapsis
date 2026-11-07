@@ -1585,13 +1585,28 @@ public sealed partial class DemoFreePlaySession
         return PrimaryUsesRadialCameraUp() || AutoLandingView() ? FlightViewMode.Surface : FlightViewMode.Orbit;
     }
 
-    /// <summary>Cycle Auto → Surface → Orbit → Docking → Rover (negative <paramref name="direction"/> reverses).</summary>
+    /// <summary>
+    /// Cycle Auto → Surface → Orbit → Docking → Rover (negative <paramref name="direction"/> reverses). Plan 1545: a step never lands on a
+    /// mode that shows what the ball already shows (Auto resolving to Surface, then Surface, listed Surface twice), and Docking (the target
+    /// view) needs a target, Rover a drivable craft: each mode the player sees is listed once.
+    /// </summary>
     public void CycleViewMode(int direction = 1)
     {
-        var next = ((int)ViewMode + direction) % 5;
-        if (next < 0)
-            next += 5;
-        ViewMode = (FlightViewMode)next;
+        var shown = EffectiveViewMode;
+        var step = direction < 0 ? -1 : 1;
+        var candidate = (int)ViewMode;
+        for (var i = 0; i < 5; i++)
+        {
+            candidate = ((candidate + step) % 5 + 5) % 5;
+            var mode = (FlightViewMode)candidate;
+            var resolved = mode == FlightViewMode.Auto ? AutoViewModeNow() : mode;
+            if (resolved == shown)
+                continue;
+            if ((mode == FlightViewMode.Docking && !HasTarget) || (mode == FlightViewMode.Rover && !_isDrivable))
+                continue;
+            ViewMode = mode;
+            return;
+        }
     }
 
     /// <summary>Lock or return to Auto. Used by tests and a future UI control.</summary>

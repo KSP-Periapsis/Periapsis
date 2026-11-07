@@ -23,7 +23,9 @@ public class SasModeLevelTests
     [InlineData(3, StabilityHoldMode.AntiTarget, true)]
     [InlineData(3, StabilityHoldMode.Manoeuvre, true)]
     [InlineData(5, StabilityHoldMode.Manoeuvre, true)]
-    [InlineData(0, StabilityHoldMode.Up, true)]
+    [InlineData(0, StabilityHoldMode.Up, false)]
+    [InlineData(2, StabilityHoldMode.Up, false)]
+    [InlineData(3, StabilityHoldMode.Up, true)]
     public void The_level_table(int level, StabilityHoldMode mode, bool allowed) =>
         Assert.Equal(allowed, SasModeLevels.Allows(level, mode));
 

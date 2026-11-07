@@ -26,7 +26,7 @@ public sealed partial class FlightReadouts : Control
         (StabilityHoldMode.AntiNormal, NavballSymbols.Symbol.AntiNormal, "", NavballSymbols.NameOf(NavballSymbols.Symbol.AntiNormal)),
         (StabilityHoldMode.RadialOut, NavballSymbols.Symbol.RadialOut, "", NavballSymbols.NameOf(NavballSymbols.Symbol.RadialOut)),
         (StabilityHoldMode.RadialIn, NavballSymbols.Symbol.RadialIn, "", NavballSymbols.NameOf(NavballSymbols.Symbol.RadialIn)),
-        (StabilityHoldMode.Up, null, "UP", "hold the local vertical, away from the body's centre (landing aid)"),
+        (StabilityHoldMode.Up, null, "", "#PERI_hud_hold_up"),
         (StabilityHoldMode.Target, NavballSymbols.Symbol.Target, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Target)),
         (StabilityHoldMode.AntiTarget, NavballSymbols.Symbol.AntiTarget, "", NavballSymbols.NameOf(NavballSymbols.Symbol.AntiTarget)),
         (StabilityHoldMode.Manoeuvre, NavballSymbols.Symbol.Manoeuvre, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Manoeuvre)),
@@ -108,7 +108,8 @@ public sealed partial class FlightReadouts : Control
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var (mode, symbol, text, tooltip) in HoldButtons)
         {
-            var button = UiKit.IconButton(symbol is { } s ? NavballSymbols.Get(s) : null, text, tooltip);
+            var glyph = symbol is { } s ? NavballSymbols.Get(s) : mode == StabilityHoldMode.Up ? NavballSymbols.GetUp() : null;
+            var button = UiKit.IconButton(glyph, text, tooltip.StartsWith('#') ? Txt.Get(tooltip) : tooltip);
             button.Name = mode.ToString();
             var captured = mode;
             if (mode == StabilityHoldMode.Current && clickAssist is not null)

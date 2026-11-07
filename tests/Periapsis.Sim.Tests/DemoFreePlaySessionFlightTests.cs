@@ -39,20 +39,16 @@ public class DemoFreePlaySessionFlightTests
         Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
         Assert.Equal(FlightViewMode.Surface, pad.EffectiveViewMode);
 
-        pad.CycleViewMode();
-        Assert.Equal(FlightViewMode.Surface, pad.ViewMode);
+        // Plan 1545: Auto shows Surface here, so a step must not list Surface again; no target and no rover, so Docking and Rover are skipped.
         pad.CycleViewMode();
         Assert.Equal(FlightViewMode.Orbit, pad.ViewMode);
         Assert.Equal(FlightViewMode.Orbit, pad.EffectiveViewMode);
         pad.CycleViewMode();
-        Assert.Equal(FlightViewMode.Docking, pad.ViewMode);
-        Assert.Equal(FlightViewMode.Docking, pad.EffectiveViewMode);
-        // Plan 039c added a fifth mode, Rover, to the cycle (Auto -> Surface -> Orbit -> Docking ->
-        // Rover -> Auto) — one more step now separates Docking from the return to Auto.
-        pad.CycleViewMode();
-        Assert.Equal(FlightViewMode.Rover, pad.ViewMode);
-        pad.CycleViewMode();
         Assert.Equal(FlightViewMode.Auto, pad.ViewMode);
+        Assert.Equal(FlightViewMode.Surface, pad.EffectiveViewMode);
+        // Backwards from Auto reaches Orbit as well, never a second Surface.
+        pad.CycleViewMode(-1);
+        Assert.Equal(FlightViewMode.Orbit, pad.EffectiveViewMode);
 
         var orbit = TestCraftHelper.CreateSession(bodyId: 2);
         Assert.Equal(FlightViewMode.Orbit, orbit.EffectiveViewMode);

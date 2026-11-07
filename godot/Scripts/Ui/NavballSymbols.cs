@@ -33,8 +33,58 @@ public static class NavballSymbols
     /// <summary>The glyph, built once and cached.</summary>
     public static ImageTexture Get(Symbol symbol) => Cache[(int)symbol] ??= ImageTexture.CreateFromImage(Build(symbol));
 
+    private static ImageTexture? _upCache;
+
+    /// <summary>
+    /// Plan 1545: the "hold the local vertical" button's glyph, an arrow pointing up. Not a <see cref="Symbol"/>: the ball has no marker for it, so it
+    /// must not get a sprite there (the ball makes one per enum value).
+    /// </summary>
+    public static ImageTexture GetUp() => _upCache ??= ImageTexture.CreateFromImage(BuildUp());
+
+    /// <summary>The up arrow's coverage at a point (+Y up): a head triangle on a shaft.</summary>
+    public static float UpArrowCoverage(float dx, float dy)
+    {
+        var half = Stroke * 0.5f;
+        var head = 0f;
+        if (dy <= Radius && dy >= 0f)
+        {
+            var halfWidth = Radius * 0.85f * ((Radius - dy) / Radius);
+            head = Mathf.Clamp(halfWidth - Mathf.Abs(dx) + 0.5f, 0f, 1f);
+        }
+        var shaft = 0f;
+        if (dy < 0f && dy >= -Radius)
+            shaft = Mathf.Clamp(half * 0.8f - Mathf.Abs(dx) + 0.5f, 0f, 1f);
+        return Mathf.Max(head, shaft);
+    }
+
+    private static Image BuildUp()
+    {
+        var tint = UiTheme.MarkerRadial;
+        var pixels = new byte[TexSize * TexSize * 4];
+        var centre = (TexSize - 1) * 0.5f;
+        for (var y = 0; y < TexSize; y++)
+        {
+            for (var x = 0; x < TexSize; x++)
+            {
+                var coverage = UpArrowCoverage(x - centre, centre - y);
+                var i = (y * TexSize + x) * 4;
+                pixels[i] = (byte)(Mathf.Clamp(tint.R, 0f, 1f) * 255f);
+                pixels[i + 1] = (byte)(Mathf.Clamp(tint.G, 0f, 1f) * 255f);
+                pixels[i + 2] = (byte)(Mathf.Clamp(tint.B, 0f, 1f) * 255f);
+                pixels[i + 3] = (byte)(Mathf.Clamp(coverage, 0f, 1f) * 255f);
+            }
+        }
+        var image = Image.CreateFromData(TexSize, TexSize, false, Image.Format.Rgba8, pixels);
+        image.GenerateMipmaps();
+        return image;
+    }
+
     /// <summary>Drops the cache, so the next <see cref="Get"/> uses the current <see cref="UiTheme"/> tints.</summary>
-    public static void ResetCache() => Array.Clear(Cache);
+    public static void ResetCache()
+    {
+        Array.Clear(Cache);
+        _upCache = null;
+    }
 
     /// <summary>The button's hover text.</summary>
     public static string NameOf(Symbol symbol) => symbol switch

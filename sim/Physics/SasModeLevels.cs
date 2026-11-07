@@ -5,7 +5,7 @@ namespace Periapsis.Sim.Physics;
 /// <summary>
 /// Which stability-assist hold modes a craft's assist service level opens (owner observation of the original, 2026-11-03):
 /// (public wiki, Pilot page): level 0 holds the attitude only, 1 adds prograde and retrograde, 2 adds normal, anti-normal, radial in and radial out,
-/// 3 adds target, anti-target and the manoeuvre mode; 4 and 5 add nothing. The local-vertical hold (<see cref="StabilityHoldMode.Up"/>, our landing aid) is not an original mode and is always open.
+/// 3 adds target, anti-target and the manoeuvre mode; 4 and 5 add nothing. The local-vertical hold (<see cref="StabilityHoldMode.Up"/>, our landing aid) is not an original mode; the owner put it behind the same level as the manoeuvre hold (plan 1545).
 /// </summary>
 public static class SasModeLevels
 {
@@ -15,9 +15,9 @@ public static class SasModeLevels
     /// <summary>The lowest service level that opens <paramref name="mode"/>.</summary>
     public static int RequiredLevel(StabilityHoldMode mode) => mode switch
     {
-        StabilityHoldMode.Current or StabilityHoldMode.Up => 0,
+        StabilityHoldMode.Current => 0,
         StabilityHoldMode.Prograde or StabilityHoldMode.Retrograde => 1,
-        StabilityHoldMode.Manoeuvre or StabilityHoldMode.Target or StabilityHoldMode.AntiTarget => 3,
+        StabilityHoldMode.Manoeuvre or StabilityHoldMode.Target or StabilityHoldMode.AntiTarget or StabilityHoldMode.Up => 3,
         _ => 2,
     };
 

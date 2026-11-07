@@ -266,21 +266,20 @@ public class RoverDrivingTests
     }
 
     [Fact]
-    public void CycleViewMode_WrapsThroughAllFiveModes()
+    public void CycleViewMode_ListsEachShownModeOnce_PlainCraftHasNoDockingOrRover()
     {
         var session = TestCraftHelper.CreateSession(spawnOnPad: false, bodyId: 2, bodiesConfigText: BodyText);
         Assert.Equal(FlightViewMode.Auto, session.ViewMode);
+        Assert.Equal(FlightViewMode.Orbit, session.EffectiveViewMode);
 
-        session.CycleViewMode();
-        Assert.Equal(FlightViewMode.Surface, session.ViewMode);
-        session.CycleViewMode();
-        Assert.Equal(FlightViewMode.Orbit, session.ViewMode);
-        session.CycleViewMode();
-        Assert.Equal(FlightViewMode.Docking, session.ViewMode);
-        session.CycleViewMode();
-        Assert.Equal(FlightViewMode.Rover, session.ViewMode);
-        session.CycleViewMode();
-        Assert.Equal(FlightViewMode.Auto, session.ViewMode);
+        // Plan 1545: Auto already shows Orbit, so the first step is Surface, the next Orbit again; never the same picture twice in a row.
+        for (var i = 0; i < 6; i++)
+        {
+            var before = session.EffectiveViewMode;
+            session.CycleViewMode();
+            Assert.NotEqual(before, session.EffectiveViewMode);
+            Assert.True(session.EffectiveViewMode is FlightViewMode.Orbit or FlightViewMode.Surface);
+        }
     }
 
     [Fact]

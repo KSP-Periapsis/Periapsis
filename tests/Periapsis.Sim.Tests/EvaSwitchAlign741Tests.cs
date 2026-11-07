@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.World;
 using Xunit;
@@ -74,6 +75,49 @@ public class EvaSwitchAlign741Tests
         var att = session.EffectiveAttitude;
         Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitY), camUp) > System.Math.Cos(1 * System.Math.PI / 180.0));
         Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitZ), camForward) > System.Math.Cos(1 * System.Math.PI / 180.0));
+    }
+
+    private static (double Forward, double Up) AnglesToCamera(DemoFreePlaySession s, Vec3 camForward, Vec3 camUp)
+    {
+        var att = s.EffectiveAttitude;
+        double Deg(Vec3 a, Vec3 b) => System.Math.Acos(System.Math.Clamp(Vec3.Dot(a, b), -1.0, 1.0)) * 180.0 / System.Math.PI;
+        return (Deg(att.Rotate(Vec3.UnitZ), camForward), Deg(att.Rotate(Vec3.UnitY), camUp));
+    }
+
+    /// <summary>Plan 1545: the person ends up looking the way the camera looks (forward and up), after steps of play, from a normal pod and from a stranded rescue cabin.</summary>
+    [Theory]
+    [InlineData(false, StabilityHoldMode.Current)]
+    [InlineData(true, StabilityHoldMode.Current)]
+    [InlineData(true, StabilityHoldMode.Prograde)]
+    [InlineData(true, StabilityHoldMode.RadialOut)]
+    public void EvaFromAPodOrARescueCabin_IsAlignedWithTheCamera(bool rescueCabin, StabilityHoldMode holdBefore)
+    {
+        var session = EvaSessionTests.CreatePodOnTheGround();
+        Assert.True(session.DebugSetCircularOrbit(2, 100_000, out var message), message);
+        for (var i = 0; i < 50; i++) session.Step(0.02);
+        session.EvaStartsOnLadder = false;
+        session.SasRuleEnforced = false;
+        var name = session.PrimaryCrew.Values.Single().Single();
+        if (rescueCabin)
+        {
+            session.TechParts = Periapsis.Data.Parts.PartCatalogue.FromText("PART\n{\n\tname = test.pod\n\tmass = 1\n\tcost = 100\n\ttitle = Test Pod\n\tcategory = Pods\n\tCrewCapacity = 1\n}\n");
+            Assert.NotNull(session.SpawnStrandedCabin("Cabin (stranded)", "test.pod", "Rescued Kerman", "Earth", 150_000));
+            var cabin = session.World.Vessels.ToList().FindIndex(v => v.Vessel.Name == "Cabin (stranded)");
+            Assert.True(cabin >= 0);
+            session.StabilityHoldMode = holdBefore;
+            Assert.Null(session.SwitchControlTo(cabin));
+            name = "Rescued Kerman";
+        }
+        var camForward = new Vec3(0.3, 0.8, 0.1).Normalized;
+        var camUp = (new Vec3(0.2, -0.1, 1.0) - camForward * Vec3.Dot(new Vec3(0.2, -0.1, 1.0), camForward)).Normalized;
+        session.EvaCameraForward = camForward;
+        session.EvaCameraUp = camUp;
+        Assert.Null(session.GoEva(name));
+        var (f0, u0) = AnglesToCamera(session, camForward, camUp);
+        for (var i = 0; i < 60; i++) session.Step(0.02);
+        var (f1, u1) = AnglesToCamera(session, camForward, camUp);
+        Assert.True(f0 < 1.0 && u0 < 1.0, $"at the moment of stepping out: forward {f0:F2} deg, up {u0:F2} deg off the camera");
+        Assert.True(f1 < 1.0 && u1 < 1.0, $"after 1.2 s: forward {f1:F2} deg, up {u1:F2} deg off the camera");
     }
 
     [Fact]
