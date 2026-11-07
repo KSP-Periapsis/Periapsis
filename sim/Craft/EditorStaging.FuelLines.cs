@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Text;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.Sim.Craft;
@@ -38,6 +39,9 @@ public sealed partial class EditorStaging
 
     private bool IsEngineEntry(EditorAssemblyDraftEntry e) =>
         _catalogue.TryGet(e.PartName, out var def) && def is not null && PartStagingEligibility.IsEngine(def);
+
+    private bool IsClampEntry(EditorAssemblyDraftEntry e) =>
+        _catalogue.TryGet(e.PartName, out var def) && LaunchClampData.HasClamp(def);
 
     private bool IsDecouplerEntry(EditorAssemblyDraftEntry e) => _decouplerNames.Contains(e.PartName);
 

@@ -64,7 +64,7 @@ public sealed partial class EditorStaging
         {
             var top = draft.StageCount - 1;
             var topIsEnginesOnly = top >= 0
-                && draft.Entries.Where(e => e.Stage == top).All(e => IsEngineEntry(e));
+                && draft.Entries.Where(e => e.Stage == top).All(e => IsEngineEntry(e) || IsClampEntry(e)); // plan 1520: a clamp is at home in the launch stage
             var target = topIsEnginesOnly && draft.Entries.Any(e => e.Stage == top) ? top : draft.AddStage();
             var moved = false;
             foreach (var e in bottom)

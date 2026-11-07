@@ -158,6 +158,7 @@ public sealed partial class EditorStaging
         }
         var stagedAny = false;
         var fresh = new HashSet<string>(StringComparer.Ordinal);
+        var freshClamps = new List<string>();
         while (true)
         {
             EditorAssemblyDraftEntry? next = null;
@@ -184,9 +185,17 @@ public sealed partial class EditorStaging
             {
                 stage = FindOrCreateParachuteStage(draft);
             }
+            else if (LaunchClampData.HasClamp(nextDef))
+            {
+                // Plan 1520: a launch clamp goes into the launch stage (the one the first press fires, displayed "Stage 0"), never a stage of its own beside it.
+                stage = FindOrCreateLaunchStage(draft);
+                freshClamps.Add(entry.EntryId);
+            }
             else
             {
                 partner = FindDecouplerEnginePartner(draft, entry, nextDef);
+                if (partner is { } clampPartner && IsClampEntry(clampPartner))
+                    partner = null; // plan 1520: a clamp never pairs with an engine, it goes to the launch stage on its own
                 // Plan 365: engines that draw fuel through fuel lines light together in one stage, and a decoupler never joins such an engine's stage (each decoupler
                 // pair keeps a stage of its own so the boosters can be dropped one pair at a time). Both leave the pairing rule out.
                 var crossFedEngine = PartStagingEligibility.IsEngine(nextDef) ? FindCrossFedEngine(draft, entry, onlyStaged: true) : null;
@@ -221,7 +230,43 @@ public sealed partial class EditorStaging
         {
             OrderBoostersAndDecouplers(draft, _autoPlacedIds);
             ApplyFuelLineStaging(draft);
+            // Plan 1520: engines or decouplers staged in the same call may have opened a stage above the clamp's; the clamp follows to the launch stage.
+            // A clamp left alone in a stage of its own by an earlier call (the first engine came after it) is brought along too; one the player put among other parts stays.
+            foreach (var e in draft.Entries)
+            {
+                if (e.Stage is not int s || !_autoPlacedIds.Contains(e.EntryId) || freshClamps.Contains(e.EntryId) || !IsClampEntry(e))
+                    continue;
+                if (draft.Entries.Where(o => o.Stage == s).All(IsClampEntry))
+                    freshClamps.Add(e.EntryId);
+            }
+            if (freshClamps.Count > 0)
+            {
+                foreach (var id in freshClamps)
+                {
+                    if (!draft.TryGetEntry(id, out var clamp) || clamp.Stage is null)
+                        continue;
+                    var launch = FindOrCreateLaunchStage(draft);
+                    if (clamp.Stage != launch)
+                        draft.AssignStage(id, launch);
+                }
+                RemoveEmptyStages(draft);
+            }
         }
+    }
+
+    /// <summary>
+    /// Plan 1520: the raw index of the launch stage, the raw-highest one (it fires first, displayed "Stage 0"). A craft with no stage yet, or whose top stage is the
+    /// parachutes' (a dedicated stage that fires last), gets a new one on top.
+    /// </summary>
+    public int FindOrCreateLaunchStage(EditorAssemblyDraft draft)
+    {
+        var top = draft.StageCount - 1;
+        if (top < 0)
+            return draft.AddStage();
+        var members = draft.Entries.Where(e => e.Stage == top).ToList();
+        if (members.Count > 0 && members.All(m => _parachuteNames.Contains(m.PartName)))
+            return draft.AddStage();
+        return top;
     }
 
     /// <summary>
