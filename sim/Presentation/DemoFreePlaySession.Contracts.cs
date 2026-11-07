@@ -107,12 +107,10 @@ public sealed partial class DemoFreePlaySession
         Contracts.Tick(ut);
         if (World.Vessels.Count > 0)
             Contracts.Observe(ut, BuildContractObservations());
-        FlushOfferedNotice();
     }
 
     // ---- messages (plan 422) ----------------------------------------------------------------------------------------------------------------
 
-    private int _offeredBatch;
     private MissionControlModel? _missionControl;
 
     /// <summary>The view model of Mission Control and the tracker (one per session; it keeps the tab and the filter).</summary>
@@ -146,8 +144,7 @@ public sealed partial class DemoFreePlaySession
         switch (n.Kind)
         {
             case ContractNoticeKind.Offered:
-                _offeredBatch++;
-                break;
+                break; // plan 1560 (owner): a new offer posts no message; Mission Control lists it
             case ContractNoticeKind.Accepted:
                 PostMessage(MessageCategory.Contract, MessageSeverity.Info, t.Render(ContractTextKeys.AcceptedToast), Join(t.Render(ContractTextKeys.AcceptedLine, new[] { agent, title }), reward));
                 break;
@@ -195,18 +192,6 @@ public sealed partial class DemoFreePlaySession
         return taken;
     }
 
-    private void FlushOfferedNotice()
-    {
-        if (_offeredBatch <= 0)
-            return;
-        var count = _offeredBatch;
-        _offeredBatch = 0;
-        if (count == 1 && Contracts!.Offered.LastOrDefault() is { } only)
-            PostMessage(MessageCategory.Contract, MessageSeverity.Info, ContractTexts.Render(ContractTextKeys.OfferedLine, new[] { " " + (string.IsNullOrEmpty(only.Agent) ? "Mission Control" : only.Agent), MissionControl.TitleOf(only) }), "");
-        else
-            PostMessage(MessageCategory.Contract, MessageSeverity.Info, count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " new contracts are on offer", "Open Mission Control to read and accept them.");
-    }
-
     /// <summary>Runs the contracts clock at the current time (the hub does it when Mission Control opens, so offers exist before any flight).</summary>
     public void ContractsTickNow()
     {
@@ -214,7 +199,6 @@ public sealed partial class DemoFreePlaySession
             return;
         Contracts!.HomeBody = HomeBodyName;
         Contracts.Tick(World.UniversalTime);
-        FlushOfferedNotice();
     }
 
     // ---- what the engine sees ---------------------------------------------------------------------------------------------------------------
@@ -924,7 +908,6 @@ public sealed partial class DemoFreePlaySession
             return 0;
         Contracts!.HomeBody = HomeBodyName;
         var made = Contracts.RefreshOffers(World.UniversalTime, replace: true);
-        FlushOfferedNotice();
         return made;
     }
 

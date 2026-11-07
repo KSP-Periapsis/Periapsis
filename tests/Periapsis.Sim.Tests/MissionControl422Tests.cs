@@ -216,14 +216,14 @@ public class MissionControl422Tests
     private static List<GameMessage> Contract(DemoFreePlaySession s) => s.Messages.NewestFirst().Where(m => m.Category == MessageCategory.Contract).ToList();
 
     [Fact]
-    public void New_offers_are_announced_once_per_tick_not_once_per_offer()
+    public void New_offers_post_no_message_but_are_listed()
     {
         var (s, _) = ContractsSession421Tests.CareerSession();
         s.Step(1.0);
-        var offered = Contract(s).Where(m => m.Title.Contains("new contracts") || m.Title.Contains("offered")).ToList();
-        Assert.Single(offered);
-        Assert.Contains("new contracts are on offer", offered[0].Title);
-        Assert.Equal(MessageSeverity.Info, offered[0].Severity);
+        Assert.NotEmpty(s.Contracts!.Offered);
+        Assert.DoesNotContain(Contract(s), m => m.Title.Contains("new contracts") || m.Title.Contains("offered") || m.Title.Contains("autoLOC_6002414"));
+        s.RefreshContractOffers();
+        Assert.DoesNotContain(Contract(s), m => m.Title.Contains("new contracts"));
     }
 
     [Fact]
