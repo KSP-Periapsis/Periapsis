@@ -81,6 +81,14 @@ public partial class BootFlow : Node
         LogRing.Start();
         WheelGuard.Install(GetTree());
         _args = OS.GetCmdlineUserArgs();
+        // Plan 1541: -harness before the "--" separator is ignored by the engine; never show the menu for it: hide the window, say so, quit.
+        if (BootRouting.HarnessBeforeSeparator(OS.GetCmdlineArgs(), _args))
+        {
+            BackgroundWindow.Apply(new[] { "-harness" });
+            GD.PushError("-harness was given before the '--' separator, so the engine ignored it. Put Godot's own options first, then '--', then '-harness <scenario> ...'. Nothing was started.");
+            GetTree().Quit(2);
+            return;
+        }
         // Plan 718: a copy of this build started by the updater only swaps the builds and quits: no window, no menu.
         if (Updates.UpdateApplyMode.TryRun(_args, out var applyExit))
         {

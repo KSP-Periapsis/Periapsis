@@ -419,9 +419,9 @@ public sealed partial class CameraInputCheck
                 var shown = cards[i].FuelBarShown;
                 var cardOk = shown == (i == fuelRow) && cards[i].DeltaVText == "Δv " + HudText.FormatStageDeltaV(rows![i].DeltaVMetresPerSecond);
                 if (i == fuelRow)
-                    cardOk &= Math.Abs(cards[i].FuelFraction - rows![i].FuelFraction) < 0.002; // the bar keeps three decimals
+                    cardOk &= Math.Abs(cards[i].FuelFraction - (rows![i].DeltaVFraction ?? rows![i].FuelFraction)) < 0.002; // the bar keeps three decimals; plan 1540: it follows the Δv text
                 fuelOk &= cardOk;
-                fuelLog.Add(new Dictionary<string, object?> { ["stage"] = cards[i].Stage, ["shown"] = shown, ["fraction"] = cards[i].FuelFraction, ["snapshotFraction"] = rows![i].FuelFraction, ["deltaV"] = cards[i].DeltaVText });
+                fuelLog.Add(new Dictionary<string, object?> { ["stage"] = cards[i].Stage, ["shown"] = shown, ["fraction"] = cards[i].FuelFraction, ["snapshotFraction"] = rows![i].DeltaVFraction ?? rows![i].FuelFraction, ["deltaV"] = cards[i].DeltaVText });
             }
         }
         _keys[afterStaging ? "readoutsAfterStaging" : "readouts"] = new Dictionary<string, object?>

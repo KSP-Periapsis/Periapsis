@@ -7,6 +7,15 @@ namespace Periapsis.Data.Tests;
 /// <summary>Plan 272: install validation and the boot routing decision both heads share.</summary>
 public class BootRouting272Tests
 {
+    [Fact]
+    public void Harness_before_the_separator_is_detected_only_when_the_user_arguments_lack_it()
+    {
+        Assert.True(BootRouting.HarnessBeforeSeparator(new[] { "--max-fps", "30", "-harness", "launch" }, Array.Empty<string>()));
+        Assert.False(BootRouting.HarnessBeforeSeparator(new[] { "--max-fps", "30" }, new[] { "-harness", "launch" }));
+        Assert.False(BootRouting.HarnessBeforeSeparator(Array.Empty<string>(), Array.Empty<string>()));
+        Assert.False(BootRouting.HarnessBeforeSeparator(new[] { "-harness", "x" }, new[] { "-harness", "x" }));
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Empty_folder_and_folder_without_GameData_are_rejected_and_route_to_the_picker()

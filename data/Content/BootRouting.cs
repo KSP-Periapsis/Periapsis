@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
+
 namespace Periapsis.Data.Content;
 
 /// <summary>What a head was asked to enter at start-up: nothing (show the menu), a flight, or the space centre.</summary>
@@ -37,6 +39,15 @@ public enum BootDestination
 /// </summary>
 public static class BootRouting
 {
+    /// <summary>
+    /// Plan 1541: <c>-harness</c> given before the <c>--</c> separator is an engine argument the engine ignores, and the head then showed its start menu on the owner's desktop.
+    /// Returns true when a harness request sits among the engine's own arguments and not among the user arguments: the launch is refused (no window, an error, exit 2).
+    /// </summary>
+    public static bool HarnessBeforeSeparator(string[] engineArgs, string[] userArgs) =>
+        Array.Exists(engineArgs, a => IsHarnessFlag(a)) && !Array.Exists(userArgs, a => IsHarnessFlag(a));
+
+    private static bool IsHarnessFlag(string a) => string.Equals(a, "-harness", StringComparison.OrdinalIgnoreCase);
+
     /// <param name="installPath">The remembered or passed install folder; null or empty when none.</param>
     /// <param name="entry">What was asked for at start-up.</param>
     public static BootDestination Decide(string? installPath, BootEntry entry)

@@ -146,7 +146,11 @@ plus godot, commit with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Install (read-only):** for example `C:\Program Files (x86)\Steam\steamapps\common\Kerbal Space Program`; pass the local path in `PERIAPSIS_KSP_INSTALL` and `-install`.
 - **600-part benchmark craft:** `tools/bench/CPU Test 600 v23_5.craft`, a CurseForge shareable made for CPU testing. Its
   source and licence note are in `tools/bench/README.md`. Point `PERIAPSIS_BENCH_CRAFT` or `-craft` at it.
-- **Reference launch distances:** Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2551.73 m (2585.14 m before plan 677's burning
+- **Reference launch distances (plan 1541):** since plan 1485 a harness frame is one physics tick at the default 30 Hz, so a plain `launch` reads Kerbal X **3887.1957 m**
+  (264.7869 m/s) and CPU Test 600 with `PERIAPSIS_LAUNCH_STAGE_EVERY=2` **2525.2172 m** (111.4847 m/s). The old figures below are the 60 Hz step and come back with `-physics-hz 60`
+  (measured 2026-11-07: 3896.5934 m and 2553.2867 m). Kerbal X by step: `-physics-hz 30` 3887.1957 m, `60` 3896.5934 m, `120` 3894.6635 m (the figures depend on the step, within 0.25 %,
+  and do not converge monotonically: the old 3896.50 m was a 60 Hz reading, not a truth to approach). `48618c36` already read 3887.1957 m: the shift is plan 1485's step size (0.25 % and 1.1 %), not a regression.
+  Old figures: Kerbal X `launch` 3896.50 m; CPU Test 600 with a stage every 2 s 2551.73 m (2585.14 m before plan 677's burning
   dropped stages, 2587.33 m before plan 639's separation collisions; plans 662 and 680 checked the changes are legitimate; plan 693's chute safety left it unchanged). Re-check them after physics or performance changes.
 - **Full suite:** about 20 minutes with the install set. Long runs mean load, not a hang (plan 444).
 - **Wiki values:** use them only when the owner opens a page in the browser pane. Read it with `get_page_text`, and label
