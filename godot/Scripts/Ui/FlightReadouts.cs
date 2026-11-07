@@ -254,7 +254,7 @@ public sealed partial class FlightReadouts : Control
         {
             if (m != mode)
                 continue;
-            return symbol is { } s ? "hold " + Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(s), view) : tooltip;
+            return symbol is { } s ? "hold " + Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(s), view) : tooltip.StartsWith('#') ? Txt.Get(tooltip) : tooltip;
         }
         return "";
     }
